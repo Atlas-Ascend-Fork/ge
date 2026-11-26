@@ -33,7 +33,7 @@ uint32_t GetPlatform() {
       {"Kirin9030", static_cast<uint32_t>(Platform::PLATFORM_KIRIN9030)},
       {"Kirin9050", static_cast<uint32_t>(Platform::PLATFORM_KIRIN9050)},
       {"Kirin8020", static_cast<uint32_t>(Platform::PLATFORM_KIRIN8020)},
-      {"Kirin9020s", static_cast<uint32_t>(Platform::PLATFORM_KIRIN9030S)},
+      {"Kirin9030s", static_cast<uint32_t>(Platform::PLATFORM_KIRIN9030S)},
   };
   std::string soc_version;
   (void)ge::GetContext().GetOption(ge::SOC_VERSION, soc_version);
