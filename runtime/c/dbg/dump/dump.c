@@ -159,7 +159,7 @@ void DbgStepIdCounterPlus(void *dbgHandle) {
   }
   ModelDbgHandle *modelDbgHandle = (ModelDbgHandle *)dbgHandle;
   if (!modelDbgHandle->isSendFlag) {
-    GELOGI("not sent dump info, stepId not need plus plus.");
+    GELOGI("Dump info is not sent, stepId does not need to be incremented.");
     return;
   }
   (*modelDbgHandle->stepIdAddr)++;

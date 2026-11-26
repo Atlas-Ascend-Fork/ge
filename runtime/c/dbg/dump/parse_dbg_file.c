@@ -51,7 +51,7 @@ static Status ProcOptTlvList(uint32_t len, uint8_t *tlvValue, void *appInfo) {
       break;
     }
     offset += sizeof(struct DbgOpDescParamTlv1);
-    GELOGI("taskId[%d] taskNum[%u].", opDesc->task_id, modelDbgHandle->totalTaskNum);
+    GELOGD("taskId[%u] taskNum[%u].", opDesc->task_id, modelDbgHandle->totalTaskNum);
     if (opDesc->task_id >= modelDbgHandle->totalTaskNum) {
       return ACL_ERROR_GE_INTERNAL_ERROR;
     }
