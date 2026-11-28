@@ -60,7 +60,7 @@ layer {
 ```
 
 - bottom输入中的bbox\_delta对应caffe原始网络中的mbox\_loc，score对应caffe原始网络中的mbox\_conf\_flatten，anchors对应caffe原始网络中的mbox\_priorbox；num\_classes取值需要与原始网络模型中的取值保持一致。
-- top输出多batch场景下:
+- top输出多batch场景下：
   - out\_boxnum输出shape是\(batchnum,8\)，每个batchnum的第一个值是实际框的个数。
   - y输出shape是\(batchnum,len,8\)，其中len是keep\_top\_k 128对齐后的取值（如batch为2，keep\_top\_k为200，则最后输出shape为\(2,256,8\)），前256\*8个数据为第一个batch的结果。
 

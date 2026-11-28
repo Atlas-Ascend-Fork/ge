@@ -638,8 +638,8 @@ dag = df.FlowGraph([out for out in flow_node0_out], options)
 
 - 当ge.graph\_key配置值只包含大小写字母（A-Z，a-z）、数字（0-9）、下划线（\_）、中划线（-）并且长度不超过128时
   - 索引文件命名为：ge.graph\_key + “.idx”。
-  - 模型缓存文件命名为: ge.graph\_key + 当前时间 + “.om”。
-  - 变量格式文件命名为: ge.graph\_key + 当前时间 + “.rdcpkt”。
+  - 模型缓存文件命名为：ge.graph\_key + 当前时间 + “.om”。
+  - 变量格式文件命名为：ge.graph\_key + 当前时间 + “.rdcpkt”。
 
 - 不满足上面条件时，系统会报错。
 

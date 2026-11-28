@@ -22,7 +22,7 @@ get_out_data_nodes_and_port_indexes(out_index: int) -> List[Tuple[Node, int]
 
 ## 返回值说明
 
-\(List\[Tuple\[Node, int\]\]\) \(输出节点, 端口索引\) 列表。
+\(List\[Tuple\[Node, int\]\]\)：输出节点列表，端口索引列表。
 
 ## 约束说明
 

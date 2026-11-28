@@ -17,13 +17,13 @@
 
 - 整型：接受int64\_t、uint32\_t、int32\_t类型的整型值
 
-    以int64\_t为例，使用:
+    以int64\_t为例，使用：
 
     SetOutputAttr\(const char\_t \*dst\_name, const char\_t \*name, int64\_t attr\_value\);
 
     SetOutputAttr\(const int32\_t index, const char\_t \*name, int64\_t attr\_value\);
 
-    设置属性值，以:
+    设置属性值，以：
 
     GetOutputAttr\(const int32\_t index, const char\_t \*name, int64\_t &attr\_value\) const;
 

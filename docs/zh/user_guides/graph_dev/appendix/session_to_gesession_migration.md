@@ -148,7 +148,7 @@
     ```
 
 - 构造gert::Tensor的方法
-  - 方法1: 使用TensorData构造（推荐）
+  - 方法1：使用TensorData构造（推荐）
 
     ```c++
     #include "exe_graph/runtime/tensor.h"
@@ -170,7 +170,7 @@
     // tensor.SetDataType(ge::DT_FLOAT);
     ```
 
-  - 方法2: 使用构造函数直接创建
+  - 方法2：使用构造函数直接创建
 
     ```c++
     // 从 shape、format 和 dtype 构造
@@ -185,7 +185,7 @@
     tensor.SetData(std::move(td));
     ```
 
-  - 方法3: 构造Device Tensor
+  - 方法3：构造Device Tensor
 
     ```c++
     // 分配Device内存

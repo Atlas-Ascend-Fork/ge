@@ -17,6 +17,6 @@
 
 ## 适合专家
 
-| [开启AIPP](../AIPP/enable_aipp.md) | [单算子模型转换](../sinlgeop_model_convert/sinlgeop_model_convert.md) | [专题](../custom_network_modify_caffe/special_topics.md) |
+| [开启AIPP](../AIPP/enable_aipp.md) | [单算子模型转换](../singleop_model_convert/singleop_model_convert.md) | [专题](../custom_network_modify_caffe/special_topics.md) |
 | --- | --- | --- |
 | 介绍什么是AIPP、模型转换时如何开启AIPP、根据配置文件模板如何构造AIPP配置文件，以及根据色域转换功能如何输出满足要求的图片数据等功能，并给出典型场景下的配置示例。 | 介绍什么是单算子描述文件、如何构造单算子描述文件，以及如何将该文件转成适配AI处理器的离线模型，用于验证单算子功能。 | 介绍Caffe、TensorFlow等模型在某些无法直接使用ATC工具的场景，如何通过定制修改模型，来实现顺利使用ATC工具的功能。 |

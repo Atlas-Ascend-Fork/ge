@@ -1033,7 +1033,7 @@ auto = session->AddGraph(0, graph, graph_options);
 
 2. 图发生变化后，如果需要重新编译。请参考如下步骤。
 
-   **说明:**
+   **说明：**
    <br>图变化包括：修改graphpp对应的graph或config.json、修改UDF的实现文件和修改部署信息。
    <br>如果ge.graph\_compiler\_cache\_dir配置了"cache.conf"，并且cache\_debug\_mode=true，则不需要手工删除图缓存的文件。
 
