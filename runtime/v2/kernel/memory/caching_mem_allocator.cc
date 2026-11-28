@@ -138,11 +138,7 @@ ge::Status CachingMemAllocator::Finalize(bool no_log) {
 }
 
 ge::Status CachingMemAllocator::WaitForLaunchSubmissions() const {
-  auto scheduler = TaskScheduler::GetCurrentScheduler();
-  if (scheduler == nullptr) {
-    return ge::SUCCESS;
-  }
-  return scheduler->WaitForLaunchSubmissions();
+  return TaskScheduler::WaitForCurrentLaunchSubmissions();
 }
 
 ge::Status CachingMemAllocator::Synchronize() const {

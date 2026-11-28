@@ -457,6 +457,7 @@ set(BASE_COMMON_TEST_FILES
     "om2/dynamic_codegen/program_info_collector_unittest.cc"
     "om2/dynamic_codegen/execution_plan_coverage_unittest.cc"
     "om2/dynamic_codegen/const_value_coverage_unittest.cc"
+    "om2/dynamic_codegen/exec_const_packer_unittest.cc"
     "om2/dynamic_codegen/kernel_collect_coverage_unittest.cc"
     "om2/dynamic_codegen/program_codegen_coverage_unittest.cc"
     "om2/dynamic_codegen/program_info_dumper_unittest.cc"
@@ -469,6 +470,13 @@ set(BASE_COMMON_TEST_FILES
     "om2/dynamic_codegen/program_body_codegen_unittest.cc"
     "om2/dynamic_codegen/shared_library_loading_unittest.cc"
     "om2/dynamic_codegen/control_flow_codegen_unittest.cc"
+    "om2/dynamic_codegen/lightweight_calc_unittest.cc"
+    "om2/dynamic_codegen/lightweight_identity_unittest.cc"
+    "om2/dynamic_codegen/gather_shapes_release_unittest.cc"
+    "om2/dynamic_codegen/sync_stream_elide_pass_unittest.cc"
+    "om2/dynamic_codegen/cacheable_func_handle_pass_unittest.cc"
+    "om2/dynamic_codegen/memory_fast_path_pass_unittest.cc"
+    "om2/dynamic_codegen/fuse_codegen_group_pass_unittest.cc"
 )
 
 set(OM2_COMPATIBILITY_TEST_FILES
@@ -858,6 +866,7 @@ target_link_options(ut_libge_multiparts_utest PRIVATE
 target_link_libraries(ut_libge_multiparts_utest
     intf_llt_pub
     ge_metadef_headers
+    mockcpp
     ascendcl_stub
     -Wl,-z,muldefs
     symengine

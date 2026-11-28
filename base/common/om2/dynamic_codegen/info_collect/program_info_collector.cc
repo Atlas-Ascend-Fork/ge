@@ -9,6 +9,7 @@
  */
 
 #include "program_info_collector.h"
+#include "common_collector_utils.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -68,10 +69,12 @@ void SetResourceBinding(ChainInfo &chain, const ChainBindingKind binding_kind, c
   chain.binding_phase = binding_phase;
 }
 
-void CollectKernelBindings(const ProgramBlock &block, ProgramInfo &program_info,
-                           std::unordered_set<uint32_t> &used_runtime_chains) {
+ge::graphStatus CollectKernelBindings(const ProgramBlock &block, ProgramInfo &program_info,
+                                      std::unordered_set<uint32_t> &used_runtime_chains) {
   for (const auto &kernel : block.kernels) {
-    for (const auto &port : kernel.inputs) {
+    for (size_t port_index = 0U; port_index < kernel.inputs.size(); ++port_index) {
+      const auto &port = kernel.inputs[port_index];
+      GE_ASSERT_TRUE(port.chain_index < program_info.chains.size());
       auto &chain = program_info.chains[port.chain_index];
       if (chain.source_kind == ChainSourceKind::kRuntimeBinding) {
         used_runtime_chains.insert(chain.index);
@@ -79,33 +82,22 @@ void CollectKernelBindings(const ProgramBlock &block, ProgramInfo &program_info,
       if (chain.source_kind != ChainSourceKind::kConstant) {
         continue;
       }
-      // These two values are process-local objects.  A Const producer only carries
-      // their serialized identity; the actual object must be supplied at Load.
-      if (port.value_type == Om2ValueType::kGertOpImplSpaceRegistryV2Ptr) {
-        SetResourceBinding(chain, ChainBindingKind::kSpaceRegistry, ChainBindingPhase::kLoad);
-      } else if (port.value_type == Om2ValueType::kGertCustomOpRegistryPtr) {
-        SetResourceBinding(chain, ChainBindingKind::kCustomOpRegistry, ChainBindingPhase::kLoad);
-      } else if ((port.value_type == Om2ValueType::kGertKernelBinDataPtr) ||
-                 (port.value_type == Om2ValueType::kGeKernelBinPtr)) {
-        SetResourceBinding(chain,
-                           port.value_type == Om2ValueType::kGeKernelBinPtr ? ChainBindingKind::kGeKernelBinary
-                                                                            : ChainBindingKind::kBinary,
-                           ChainBindingPhase::kLoad);
-        const auto key_iter = kernel.binary_resource_keys.find(port.chain_index);
-        if (key_iter != kernel.binary_resource_keys.cend()) {
-          const auto iter = program_info.binary_resource_keys.find(chain.index);
-          if (iter == program_info.binary_resource_keys.cend()) {
-            program_info.binary_resource_keys.emplace(chain.index, key_iter->second);
-          } else {
-            if (iter->second != key_iter->second) {
-              GELOGE(ge::GRAPH_PARAM_INVALID, "OM2 binary chain %u has conflicting resource keys", chain.index);
-              return;
-            }
-          }
-        }
+      const auto kind = ResolveConstResourceBinding(kernel, port_index);
+      if (kind == ChainBindingKind::kNone) {
+        continue;
+      }
+      GE_ASSERT_TRUE((chain.binding_kind == ChainBindingKind::kNone) || (chain.binding_kind == kind),
+                     "OM2 Const chain %u has conflicting resource bindings", chain.index);
+      SetResourceBinding(chain, kind, ChainBindingPhase::kLoad);
+      const auto key = kernel.binary_resource_keys.find(port.chain_index);
+      if (key != kernel.binary_resource_keys.cend()) {
+        const auto inserted = program_info.binary_resource_keys.emplace(chain.index, key->second);
+        GE_ASSERT_TRUE(inserted.second || (inserted.first->second == key->second),
+                       "OM2 binary chain %u has conflicting resource keys", chain.index);
       }
     }
   }
+  return ge::GRAPH_SUCCESS;
 }
 
 void CollectStepBindings(const ProgramBlock &block, const ProgramInfo &program_info,
@@ -285,7 +277,7 @@ ge::graphStatus ProgramInfoCollector::Collect(ge::ExecuteGraph &execute_graph, P
   GE_ASSERT_GRAPH_SUCCESS(ConstValueCollector().Collect(execute_graph, chain_normalizer, program_info));
 
   GELOGI("OM2 ProgramInfo collected: chains=%zu, constants=%zu, init=%zu, main=%zu, deinit=%zu",
-         program_info.chains.size(), program_info.const_chains.size(), program_info.init.kernels.size(),
+         program_info.chains.size(), program_info.exec_const_entries.size(), program_info.init.kernels.size(),
          program_info.main.kernels.size(), program_info.deinit.kernels.size());
   return ge::GRAPH_SUCCESS;
 }
@@ -293,9 +285,9 @@ ge::graphStatus ProgramInfoCollector::Collect(ge::ExecuteGraph &execute_graph, P
 ge::graphStatus ProgramInfoCollector::CollectChainBindings(ProgramInfo &program_info) const {
   std::unordered_set<uint32_t> used_runtime_chains;
   CollectStepBindings(program_info.main, program_info, used_runtime_chains);
-  CollectKernelBindings(program_info.init, program_info, used_runtime_chains);
-  CollectKernelBindings(program_info.main, program_info, used_runtime_chains);
-  CollectKernelBindings(program_info.deinit, program_info, used_runtime_chains);
+  GE_ASSERT_GRAPH_SUCCESS(CollectKernelBindings(program_info.init, program_info, used_runtime_chains));
+  GE_ASSERT_GRAPH_SUCCESS(CollectKernelBindings(program_info.main, program_info, used_runtime_chains));
+  GE_ASSERT_GRAPH_SUCCESS(CollectKernelBindings(program_info.deinit, program_info, used_runtime_chains));
 
   for (const auto chain_index : used_runtime_chains) {
     const auto &chain = program_info.chains[chain_index];

@@ -21,6 +21,7 @@
 #include "core/executor/multi_thread_topological/executor/schedule/task/task_package.h"
 #include "core/executor/multi_thread_topological/executor/schedule/worker/task_worker_factory.h"
 #include "exe_graph/runtime/kernel_context.h"
+#include "core/executor/multi_thread_topological/executor/schedule/scheduler/task_scheduler.h"
 
 namespace gert {
 namespace {
@@ -31,6 +32,8 @@ struct WorkerInvocation {
   void *opaque = nullptr;
   size_t worker_id = 0U;
   std::atomic<bool> *abort = nullptr;
+  bool is_memory_worker = false;
+  gert::TaskScheduler::SubmissionWait wait = nullptr;
 };
 
 KernelStatus RunWorkerInvocation(KernelRunContext *context) {
@@ -43,6 +46,8 @@ KernelStatus RunWorkerInvocation(KernelRunContext *context) {
       ((invocation->abort != nullptr) && invocation->abort->load(std::memory_order_acquire))) {
     return ge::GRAPH_FAILED;
   }
+  const TaskScheduler::SubmissionWaitScope wait_scope(invocation->is_memory_worker ? invocation->wait : nullptr,
+                                                      invocation->opaque);
   return invocation->func(invocation->opaque, invocation->worker_id);
 }
 
@@ -76,6 +81,7 @@ class Om2StaticWorkerPool {
       }
 
       invocations_[i].worker_id = i;
+      invocations_[i].is_memory_worker = worker_types[i] == ExecTaskType::MEMORY;
       invocations_[i].abort = &abort_;
       invocation_chains_[i].Set(&invocations_[i], nullptr);
       auto *input = reinterpret_cast<AsyncAnyValue *>(&invocation_chains_[i]);
@@ -116,7 +122,8 @@ class Om2StaticWorkerPool {
     return valid_;
   }
 
-  uint32_t Run(void *const stream, const Om2StaticWorkerFunc func, void *const opaque) {
+  uint32_t Run(void *const stream, const Om2StaticWorkerFunc func, void *const opaque,
+               TaskScheduler::SubmissionWait wait = nullptr) {
     if (!valid_ || (stream == nullptr) || (func == nullptr)) {
       return ge::GRAPH_FAILED;
     }
@@ -126,6 +133,7 @@ class Om2StaticWorkerPool {
     for (size_t i = 0U; i < workers_.size(); ++i) {
       invocations_[i].func = func;
       invocations_[i].opaque = opaque;
+      invocations_[i].wait = wait;
       workers_[i]->SetExecuteStream(stream);
       if (!workers_[i]->Submit(*tasks_[i])) {
         break;
@@ -210,4 +218,28 @@ extern "C" VISIBILITY_EXPORT uint32_t GeOm2RunStaticWorkerPool(void *const handl
 
 extern "C" VISIBILITY_EXPORT void GeOm2DestroyStaticWorkerPool(void *const handle) {
   delete static_cast<gert::Om2StaticWorkerPool *>(handle);
+}
+
+extern "C" VISIBILITY_EXPORT uint32_t GeOm2RunStaticWorkerPoolWithSubmissionWait(
+    void *const pool, void *const stream, uint32_t (*const run)(void *, uint64_t),
+    uint32_t (*const wait_for_launch_submissions)(void *), void *const context) {
+  if (pool == nullptr || run == nullptr || wait_for_launch_submissions == nullptr) {
+    return ge::GRAPH_FAILED;
+  }
+  // These callbacks and their context are borrowed for the synchronous Run.
+  struct WorkerCallbacks {
+    uint32_t (*run)(void *, uint64_t);
+    uint32_t (*wait)(void *);
+    void *context;
+  };
+  WorkerCallbacks callbacks{run, wait_for_launch_submissions, context};
+  const auto run_worker = [](void *opaque, size_t worker_id) -> uint32_t {
+    const auto &args = *static_cast<const WorkerCallbacks *>(opaque);
+    return args.run(args.context, worker_id);
+  };
+  const auto wait = [](void *opaque) -> uint32_t {
+    const auto &args = *static_cast<const WorkerCallbacks *>(opaque);
+    return args.wait(args.context);
+  };
+  return static_cast<gert::Om2StaticWorkerPool *>(pool)->Run(stream, run_worker, &callbacks, wait);
 }

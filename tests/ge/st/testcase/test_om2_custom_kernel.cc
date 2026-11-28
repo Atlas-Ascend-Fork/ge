@@ -108,7 +108,7 @@ TEST_F(Om2CustomKernelST, RunsDynamicallyRegisteredKernelsWithRestoredModelBuffe
 
   ASSERT_EQ(model.models.size(), 1U);
   ge::om2_test::GeneratedModelRunner runner;
-  ASSERT_TRUE(runner.Open(model.models[0]->runtime->so_artifact)) << runner.Error();
+  ASSERT_TRUE(runner.Open(*model.models[0]->runtime)) << runner.Error();
   for (int i = 0; i < 2; ++i) {
     ASSERT_EQ(runner.Load(GertModelLoadConfig{}), ACL_SUCCESS);
     int64_t checksum = -1;
@@ -229,7 +229,7 @@ TEST_F(Om2CustomKernelST, MissingRuntimeKernelFailsLoadAfterDefaultCollection) {
   ASSERT_EQ(ge::Om2PackageHelper().BuildGertModelDataFromGraph(*facade, model), ge::SUCCESS);
   ASSERT_EQ(model.models.size(), 1U);
   ge::om2_test::GeneratedModelRunner runner;
-  ASSERT_TRUE(runner.Open(model.models[0]->runtime->so_artifact)) << runner.Error();
+  ASSERT_TRUE(runner.Open(*model.models[0]->runtime)) << runner.Error();
   EXPECT_NE(runner.Load(GertModelLoadConfig{}), ACL_SUCCESS);
 }
 

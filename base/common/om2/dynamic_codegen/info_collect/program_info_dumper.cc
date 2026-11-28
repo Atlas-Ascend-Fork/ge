@@ -173,16 +173,10 @@ std::string ProgramInfoDumper::Dump(const ProgramInfo &program_info) {
            << ",\"binding_kind\":" << static_cast<uint32_t>(chain.binding_kind)
            << ",\"source_index\":" << chain.source_index << '}';
   }
-  stream << "],\"const_chains\":[";
-  for (size_t i = 0U; i < program_info.const_chains.size(); ++i) {
-    if (i > 0U) {
-      stream << ',';
-    }
-    const auto &chain = program_info.const_chains[i];
-    stream << "{\"chain_index\":" << chain.chain_index << ",\"producer_name\":\"" << Escape(chain.producer_name)
-           << "\",\"value_type\":" << static_cast<uint32_t>(chain.value.type) << '}';
-  }
-  stream << "],\"custom_const_chains\":[";
+  stream << "],\"exec_const\":{\"entry_count\":" << program_info.exec_const_entries.size()
+         << ",\"blob_size\":" << program_info.exec_const_blob.size()
+         << ",\"arena_size\":" << program_info.exec_const_arena_size << '}';
+  stream << ",\"custom_const_chains\":[";
   for (size_t i = 0U; i < program_info.custom_const_chains.size(); ++i) {
     if (i > 0U) {
       stream << ',';

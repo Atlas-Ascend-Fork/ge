@@ -10,7 +10,9 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
+#include <string_view>
 #include <cstdint>
 #include <cstring>
 #include <initializer_list>
@@ -34,6 +36,7 @@
 #include "graph/utils/op_desc_utils_ex.h"
 #include "graph/utils/tensor_utils.h"
 #include "common/share_graph.h"
+#include "common/om2/dynamic_codegen/info_collect/kernel_code_builder.h"
 #include "faker/fake_value.h"
 #include "faker/ge_model_builder.h"
 #include "stub/gert_runtime_stub.h"
@@ -51,6 +54,91 @@ class Om2DynamicGeGeneratorST : public om2_test::DynamicPackageTest, public test
         {{"ge.buildConfig", "make -s CXXFLAGS='-std=c++17 -fPIC -O0 -D_GLIBCXX_USE_CXX11_ABI=0'"}});
   }
 };
+
+using Om2DynamicRankST = om2_test::DynamicPackageTest;
+
+void PrepareRankGraph(const ComputeGraphPtr &graph) {
+  auto data = std::make_shared<OpDesc>("data", DATA);
+  auto rank = std::make_shared<OpDesc>("rank", "Rank");
+  auto output = std::make_shared<OpDesc>("NetOutput", NETOUTPUT);
+  const GeTensorDesc input_desc(GeShape({-2}), FORMAT_ND, DT_FLOAT);
+  const GeTensorDesc output_desc(GeShape(), FORMAT_ND, DT_INT32);
+  ASSERT_EQ(data->AddInputDesc("x", input_desc), GRAPH_SUCCESS);
+  ASSERT_EQ(data->AddOutputDesc("y", input_desc), GRAPH_SUCCESS);
+  ASSERT_TRUE(AttrUtils::SetInt(data, "index", 0));
+  ASSERT_EQ(rank->AddInputDesc("x", input_desc), GRAPH_SUCCESS);
+  rank->AppendIrInput("x", kIrInputRequired);
+  ASSERT_EQ(rank->AddOutputDesc("y", output_desc), GRAPH_SUCCESS);
+  ASSERT_EQ(output->AddInputDesc(output_desc), GRAPH_SUCCESS);
+  output->SetSrcName({"rank"});
+  output->SetSrcIndex({0});
+  auto input_node = graph->AddNode(data);
+  auto rank_node = graph->AddNode(rank);
+  auto output_node = graph->AddNode(output);
+  ASSERT_NE(input_node, nullptr);
+  ASSERT_NE(rank_node, nullptr);
+  ASSERT_NE(output_node, nullptr);
+  graph->SetInputSize(1U);
+  graph->SetGraphUnknownFlag(true);
+  ASSERT_NE(graph->AddInputNode(input_node), nullptr);
+  ASSERT_EQ(GraphUtils::AddEdge(input_node->GetOutDataAnchor(0), rank_node->GetInDataAnchor(0)), GRAPH_SUCCESS);
+  ASSERT_EQ(GraphUtils::AddEdge(rank_node->GetOutDataAnchor(0), output_node->GetInDataAnchor(0)), GRAPH_SUCCESS);
+  ASSERT_EQ(graph->TopologicalSorting(), GRAPH_SUCCESS);
+}
+
+void CheckRankOutputs(om2_test::GeneratedModelRunner &runner) {
+  for (const auto shape : {std::initializer_list<int64_t>{1, 2}, std::initializer_list<int64_t>{1, 2, 1, 2}}) {
+    auto input = gert::TensorFaker().Shape(shape).Placement(gert::kOnHost).DataType(DT_FLOAT).Build();
+    auto output =
+        gert::TensorFaker().Shape({}).Placement(gert::kOnHost).DataType(DT_INT32).Value<int32_t>({-1}).Build();
+    gert::Tensor *inputs[] = {input.GetTensor()};
+    gert::Tensor *outputs[] = {output.GetTensor()};
+    GertModelRunConfig run;
+    run.input_count = 1U;
+    run.input_data = inputs;
+    run.output_count = 1U;
+    run.output_data = outputs;
+    ASSERT_EQ(runner.Run(run), ACL_SUCCESS);
+    EXPECT_EQ(output.GetTensor()->GetDataType(), DT_INT32);
+    ASSERT_NE(output.GetTensor()->GetData<int32_t>(), nullptr);
+    EXPECT_EQ(output.GetTensor()->GetData<int32_t>()[0], static_cast<int32_t>(shape.size()));
+  }
+}
+
+TEST_F(Om2DynamicRankST, RankKernelUsesRegisteredOutputsCreatorAcrossInputRanks) {
+  // slow_test_limit = 3000, includes compilation of the generated model SO.
+  gert::GertRuntimeStub runtime_stub;
+  GetThreadLocalContext().SetGraphOption(
+      {{"ge.buildConfig", "make -s CXXFLAGS='-std=c++17 -fPIC -O0 -D_GLIBCXX_USE_CXX11_ABI=0'"}});
+  auto graph = std::make_shared<ComputeGraph>("om2_rank");
+  ASSERT_NO_FATAL_FAILURE(PrepareRankGraph(graph));
+  auto root = gert::GeModelBuilder(graph).BuildGeRootModel();
+  ASSERT_NE(root, nullptr);
+  EXPECT_EQ(gert::om2::KernelCodeBuilderFactory::GetInstance().Create("RankKernel"), nullptr);
+  gert::GertModelData model;
+  ASSERT_EQ(Om2PackageHelper().BuildDynamicGertModelData(root, model), SUCCESS);
+  ASSERT_EQ(model.models.size(), 1U);
+  ASSERT_NE(model.models[0]->runtime, nullptr);
+  const auto &runtime = *model.models[0]->runtime;
+  const auto uses_rank =
+      std::any_of(runtime.source_artifacts.cbegin(), runtime.source_artifacts.cend(), [](const auto &source) {
+        return std::string_view(reinterpret_cast<const char *>(source.data.get()), source.data_size)
+                   .find("RankKernel") != std::string_view::npos;
+      });
+  ASSERT_TRUE(uses_rank);
+
+  gert::RtSession session;
+  om2_test::GeneratedModelRunner runner;
+  ASSERT_TRUE(runner.Open(runtime)) << runner.Error();
+  GertModelDynamicLoadConfig dynamic;
+  dynamic.rt_session = &session;
+  GertModelLoadConfig load;
+  load.dynamic_config = &dynamic;
+  ASSERT_EQ(runner.Load(load), ACL_SUCCESS);
+  ASSERT_NO_FATAL_FAILURE(CheckRankOutputs(runner));
+  EXPECT_EQ(runner.Unload(), ACL_SUCCESS);
+  session.DestroyResources();
+}
 
 void RunGatherShapes(om2_test::GeneratedModelRunner &runner, const std::initializer_list<int64_t> first_shape,
                      const std::initializer_list<int64_t> second_shape) {
@@ -147,7 +235,7 @@ TEST_P(Om2DynamicGeGeneratorST, GeneratesPackagesAndRunsHostModelWithChangingSha
     }
   } session_cleanup{session};
   om2_test::GeneratedModelRunner runner;
-  ASSERT_TRUE(runner.Open(restored.models[0U]->runtime->so_artifact)) << runner.Error();
+  ASSERT_TRUE(runner.Open(*restored.models[0U]->runtime)) << runner.Error();
   GertModelDynamicLoadConfig dynamic_config;
   GertModelLoadConfig load;
   load.dynamic_config = &dynamic_config;
@@ -243,7 +331,7 @@ TEST_F(Om2DynamicGeWeightGeneratorST, EmptyModelReservesIndexBeforeConsumedRootW
     }
   } session_cleanup{session};
   om2_test::GeneratedModelRunner runner;
-  ASSERT_TRUE(runner.Open(restored.models[0U]->runtime->so_artifact)) << runner.Error();
+  ASSERT_TRUE(runner.Open(*restored.models[0U]->runtime)) << runner.Error();
   GertModelDynamicLoadConfig dynamic_config;
   GertModelLoadConfig load;
   load.dynamic_config = &dynamic_config;
@@ -554,7 +642,7 @@ struct WeightedReshapeModels {
       }
     } session_cleanup{session};
     om2_test::GeneratedModelRunner runner;
-    ASSERT_TRUE(runner.Open(restored.models[0U]->runtime->so_artifact)) << runner.Error();
+    ASSERT_TRUE(runner.Open(*restored.models[0U]->runtime)) << runner.Error();
     GertModelDynamicLoadConfig dynamic_config;
     GertModelLoadConfig load;
     load.dynamic_config = &dynamic_config;
@@ -685,7 +773,7 @@ TEST_F(Om2DynamicGeWeightGeneratorST, GeneratedIfSelectsDifferentHostInputsAcros
     }
   } session_cleanup{session};
   om2_test::GeneratedModelRunner runner;
-  ASSERT_TRUE(runner.Open(restored.models[0U]->runtime->so_artifact)) << runner.Error();
+  ASSERT_TRUE(runner.Open(*restored.models[0U]->runtime)) << runner.Error();
   GertModelDynamicLoadConfig dynamic_config;
   GertModelLoadConfig load;
   load.dynamic_config = &dynamic_config;

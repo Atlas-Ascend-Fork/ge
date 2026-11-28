@@ -18,7 +18,7 @@
 
 namespace gert {
 namespace om2 {
-// om2动态当前限制：Discuss full submission protection support. Preserve Launch-to-Free ordering until then.
+// Restore the original topological order before deciding which waits the static plan needs.
 ge::graphStatus RestoreLaunchFreeDependencies(ge::ExecuteGraph &root_graph) {
   auto graphs = root_graph.GetAllSubgraphs();
   graphs.emplace_back(&root_graph);
@@ -31,6 +31,8 @@ ge::graphStatus RestoreLaunchFreeDependencies(ge::ExecuteGraph &root_graph) {
     }
     const auto direct_nodes = graph->GetDirectNode();
     const std::unordered_set<ge::FastNode *> nodes(direct_nodes.cbegin(), direct_nodes.cend());
+    const auto existing = graph->GetExtAttr<FreeLaunchRelations>(kOm2RestoredLaunchFreeEdges);
+    auto restored = existing == nullptr ? FreeLaunchRelations{} : *existing;
     for (const auto &relation : *relations) {
       auto *const free_node = relation.first;
       auto *const launch_node = relation.second;
@@ -43,8 +45,10 @@ ge::graphStatus RestoreLaunchFreeDependencies(ge::ExecuteGraph &root_graph) {
         continue;
       }
       GE_ASSERT_NOTNULL(graph->AddEdge(launch_node, ge::kControlEdgeIndex, free_node, ge::kControlEdgeIndex));
+      restored.push_back(relation);
       changed = true;
     }
+    GE_ASSERT_TRUE(graph->SetExtAttr(kOm2RestoredLaunchFreeEdges, restored));
   }
   return changed ? root_graph.TopologicalSorting() : ge::GRAPH_SUCCESS;
 }

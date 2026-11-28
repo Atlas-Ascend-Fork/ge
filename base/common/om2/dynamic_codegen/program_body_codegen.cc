@@ -33,11 +33,10 @@
 #include "exe_graph/runtime/continuous_buffer.h"
 #include "exe_graph/runtime/gert_tensor_data.h"
 #include "framework/runtime/model_desc.h"
-#include "engine/aicore/launch_kernel/rt_kernel_launch_args_ex.h"
 #include "framework/common/debug/ge_log.h"
 #include "framework/common/gert_model_data_utils.h"
-#include "kernel/tensor_attr.h"
 #include "common/om2/codegen/emitter/stable_parts/stable_part_provider.h"
+#include "common/om2/dynamic_codegen/info_collect/exec_const_packer.h"
 #include "common/om2/dynamic_codegen/info_collect/kernel_code_builder.h"
 #include "common/om2/dynamic_codegen/multithread_program_plan.h"
 #include "common/om2/dynamic_codegen/prepare/compute_node_info_validation.h"
@@ -74,16 +73,6 @@ struct DynamicChainCodegenInfo {
   int64_t source_index;
   std::string cpp_symbol;
   std::string resource_key;
-};
-
-struct DynamicConstChainCodegenInfo {
-  uint32_t chain_index;
-  std::string producer_name;
-  Om2ConstValue value;
-  bool custom = false;
-  std::string initializer;
-  std::vector<uint8_t> payload;
-  bool payload_is_string = true;
 };
 
 struct BinaryBindingCodegenInfo {
@@ -281,9 +270,14 @@ struct FusedGroupInfo {
 };
 
 struct DynamicProgramModel {
+  size_t func_handle_cache_slot_count = 0U;
   std::string model_name;
   std::vector<DynamicChainCodegenInfo> chains;
-  std::vector<DynamicConstChainCodegenInfo> const_chains;
+  std::vector<CustomConstRestoreDescriptor> custom_const_chains;
+  std::vector<ExecConstEntry> exec_const_entries;
+  uint64_t exec_const_total_size = 0U;
+  uint64_t exec_const_hash = 0U;
+  uint64_t exec_const_arena_size = 0U;
   std::vector<DynamicKernelCodegenInfo> init;
   std::vector<DynamicKernelCodegenInfo> main;
   std::vector<DynamicKernelCodegenInfo> deinit;
@@ -293,7 +287,9 @@ struct DynamicProgramModel {
   size_t thread_num = 1U;
   MultiThreadProgramPlan main_multithread_plan;
   bool main_multithread_enabled = false;
+  std::set<std::pair<size_t, uint32_t>> observed_progress;
   std::vector<FusedGroupInfo> main_fused_groups;
+  std::vector<SerialFusedGroupPlan> serial_fused_groups;
   std::set<uint32_t> main_fused_member_kernels;
   ModelResourceInfo resources;
   StructuredResourceCodegenInfo structured_resources;
@@ -506,10 +502,37 @@ std::vector<FusedGroupInfo> AnalyzeFusableGroups(const DynamicProgramModel &mode
 void CollectFusedMemberKernels(const std::vector<FusedGroupInfo> &groups, const DynamicProgramModel &model,
                                std::set<uint32_t> &members);
 
+void CollectObservedProgress(const MultiThreadProgramPlan &plan,
+                             std::set<std::pair<size_t, uint32_t>> &observed_progress) {
+  const auto collect = [&observed_progress](const std::vector<StaticWorkerPlan> &workers) {
+    for (size_t lane = 0U; lane < workers.size(); ++lane) {
+      for (const auto &unit : workers[lane].units) {
+        if (unit.publishes_launch_progress) {
+          observed_progress.emplace(lane, unit.progress);
+        }
+        for (const auto &wait : unit.waits) {
+          observed_progress.emplace(wait.worker_index, wait.progress);
+        }
+      }
+    }
+  };
+  collect(plan.workers);
+  for (const auto &dispatch : plan.branch_dispatches) {
+    for (const auto &branch : dispatch.branches) {
+      collect(branch.workers);
+    }
+  }
+}
+
 DynamicProgramModel BuildDynamicProgramModel(const ProgramInfo &program_info, const ProgramBodyCodegenOption &option) {
   DynamicProgramModel model;
   model.model_name = option.model_name;
+  model.func_handle_cache_slot_count = program_info.func_handle_cache_slot_count;
   model.resources = program_info.resources;
+  model.exec_const_entries = program_info.exec_const_entries;
+  model.exec_const_total_size = program_info.exec_const_blob.size();
+  model.exec_const_hash = program_info.exec_const_hash;
+  model.exec_const_arena_size = program_info.exec_const_arena_size;
   model.structured_resources_valid = BuildStructuredResources(program_info.resources, model.structured_resources);
   model.chains.reserve(program_info.chains.size());
   for (const auto &chain : program_info.chains) {
@@ -519,16 +542,7 @@ DynamicProgramModel BuildDynamicProgramModel(const ProgramInfo &program_info, co
          MakeStableSymbol("chain", std::to_string(chain.index), chain.index),
          binary_key == program_info.binary_resource_keys.cend() ? std::string() : binary_key->second});
   }
-  model.const_chains.reserve(program_info.const_chains.size());
-  for (const auto &chain : program_info.const_chains) {
-    model.const_chains.push_back({chain.chain_index, chain.producer_name, chain.value, false, {}, {}, true});
-  }
-  for (const auto &chain : program_info.custom_const_chains) {
-    Om2ConstValue value;
-    value.type = Om2ValueType::kUnknown;
-    model.const_chains.push_back({chain.chain_index, chain.producer_name, value, true, chain.initializer, chain.payload,
-                                  chain.payload_is_string});
-  }
+  model.custom_const_chains = program_info.custom_const_chains;
   const auto append_kernels = [&model](const std::string &block_name, const std::vector<KernelProgramInfo> &kernels,
                                        std::vector<DynamicKernelCodegenInfo> &output) {
     output.reserve(output.size() + kernels.size());
@@ -582,6 +596,13 @@ DynamicProgramModel BuildDynamicProgramModel(const ProgramInfo &program_info, co
     model.main_multithread_enabled =
         BuildMultiThreadProgramPlan(program_info.main, kernel_types, option.thread_num, model.main_multithread_plan);
     if (model.main_multithread_enabled) {
+      CollectObservedProgress(model.main_multithread_plan, model.observed_progress);
+      for (const auto kernel : model.main_multithread_plan.upgraded_hold_addr_free_kernels) {
+        model.main[kernel].kernel_type += "HoldAddr";
+      }
+      GELOGI("[OM2][ProgramBody] Removed Launch-to-Free waits=%zu, candidates=%zu, deferred_branch_free_edges=%zu",
+             model.main_multithread_plan.removed_launch_free_edges, program_info.main.restored_launch_free_edges.size(),
+             model.main_multithread_plan.deferred_branch_free_edges);
       GELOGI(
           "[OM2][ProgramBody] Main execution mode=static_multithread, requested_threads=%zu, worker_count=%zu, "
           "plan_type=%u",
@@ -594,6 +615,9 @@ DynamicProgramModel BuildDynamicProgramModel(const ProgramInfo &program_info, co
   } else {
     GELOGI("[OM2][ProgramBody] Main execution mode=serial, requested_threads=%zu, plan_type=%u", option.thread_num,
            static_cast<uint32_t>(program_info.main.plan_type));
+  }
+  if (!model.main_multithread_enabled && program_info.has_serial_fused_groups) {
+    model.serial_fused_groups = program_info.serial_fused_groups;
   }
   model.main_fused_groups = AnalyzeFusableGroups(model);
   CollectFusedMemberKernels(model.main_fused_groups, model, model.main_fused_member_kernels);
@@ -852,108 +876,8 @@ struct GeneratedModelMetadataDef {
   return types.str();
 }
 
-std::string EmitTypedConstChainSupport() {
+std::string EmitCustomConstChainSupport() {
   return R"(
-struct DfxExeArgConstDef {
-  bool need_assert;
-  bool need_print;
-  int64_t buffer_size;
-};
-
-struct BuildTensorAttrConstDef {
-  int32_t placement;
-  int32_t data_type;
-  int32_t storage_format;
-  int32_t origin_format;
-};
-
-struct LaunchKernelAttrConstDef {
-  int32_t id;
-  uint32_t value;
-};
-
-struct ComputeNodeDescConstDef {
-  size_t input_num;
-  size_t output_num;
-  size_t workspace_cap;
-  size_t max_tiling_data;
-  bool need_shape_buffer;
-  bool need_overflow;
-  GeneratedArrayRef<uint8_t> compiled_args;
-};
-
-struct DynDescConstDef {
-  bool is_group_first;
-  uint32_t io_group_id;
-  uint32_t io_index;
-  uint32_t dyn_num;
-  uint32_t group_size;
-  uint32_t group_offset;
-  uint32_t ptr_offset;
-};
-
-struct ArgsInfoConstDef {
-  int32_t arg_type;
-  int32_t arg_format;
-  int32_t start_index;
-  uint32_t arg_size;
-  bool folded_first;
-  bool be_folded;
-  DynDescConstDef dyn_desc;
-  size_t data_size;
-};
-
-struct ArgsInfosDescConstDef {
-  size_t input_num;
-  size_t output_num;
-  size_t input_valid_num;
-  size_t output_valid_num;
-  GeneratedArrayRef<ArgsInfoConstDef> args_infos;
-};
-
-struct ContinuousVectorVectorInt32ConstDef {
-  GeneratedArrayRef<GeneratedArrayRef<int32_t>> vectors;
-};
-
-template <typename T>
-struct ContinuousVectorConstDef {
-  GeneratedArrayRef<T> values;
-};
-
-struct OpExecuteOptionsConstDef {
-  GeneratedArrayRef<uint8_t> bytes;
-};
-
-struct MixCoreArgsConstDef {
-  uint32_t mix_type;
-  uint32_t all_core_num;
-  uint32_t vec_core_num;
-  uint32_t ai_core_num;
-};
-
-// Layout-compatible with gert::kernel::MemoryBaseTypeOffset from
-// kernel/known_subgraph/davinci_model_kernel.h: enum(4B)+pad, int64 offset, uint64 size.
-struct MemoryBaseTypeOffsetConstDef {
-  uint32_t base_type;
-  int64_t offset;
-  uint64_t size;
-};
-
-// Layout-compatible with gert::kernel::FileConstantNameAndMem from
-// kernel/known_subgraph/davinci_model_kernel.h (kMaxFileNameLen + 1 == 256).
-struct GeneratedFileConstantNameAndMem {
-  char name[256];
-  const void *mem;
-  size_t size;
-};
-
-struct StorageShapeConstDef {
-  uint32_t origin_dim_num;
-  uint32_t storage_dim_num;
-  int64_t origin_dims[gert::Shape::kMaxDimNum];
-  int64_t storage_dims[gert::Shape::kMaxDimNum];
-};
-
 struct GertTensorDataConstDef {
   uint64_t address;
   uint64_t size;
@@ -981,100 +905,6 @@ struct TensorConstDef {
   int64_t origin_dims[gert::Shape::kMaxDimNum];
   int64_t storage_dims[gert::Shape::kMaxDimNum];
 };
-
-template <typename T>
-aclError InitInlineConst(gert::Chain &chain, const void *definition) {
-  if (definition == nullptr) {
-    return kFailed;
-  }
-  static_assert(sizeof(T) <= sizeof(void *), "Chain value is too large");
-  void *bits = nullptr;
-  if (memcpy_s(&bits, sizeof(bits), definition, sizeof(T)) != EOK) {
-    return kFailed;
-  }
-  chain.Set(bits, nullptr);
-  return kOk;
-}
-
-template <typename T>
-aclError InitOwnedConst(gert::Chain &chain, const void *definition) {
-  if (definition == nullptr) {
-    return kFailed;
-  }
-  auto *const storage = new (std::nothrow) T(*static_cast<const T *>(definition));
-  if (storage == nullptr) {
-    return kFailed;
-  }
-  chain.SetWithDefaultDeleter(storage);
-  return kOk;
-}
-
-aclError InitNullConst(gert::Chain &chain, const void *) {
-  chain.Set(nullptr, nullptr);
-  return kOk;
-}
-
-aclError InitLaunchKernelAttrsConst(gert::Chain &chain, const void *definition) {
-  if (definition == nullptr) {
-    return kFailed;
-  }
-  const auto &def = *static_cast<const GeneratedArrayRef<LaunchKernelAttrConstDef> *>(definition);
-  if ((def.size != 5U) || (def.data == nullptr)) {
-    return kFailed;
-  }
-  auto attrs = std::make_unique<aclrtLaunchKernelAttr[]>(def.size);
-  for (size_t i = 0U; i < def.size; ++i) {
-    attrs[i].id = static_cast<aclrtLaunchKernelAttrId>(def[i].id);
-    switch (attrs[i].id) {
-      case ACL_RT_LAUNCH_KERNEL_ATTR_SCHEM_MODE:
-        if (def[i].value > std::numeric_limits<uint8_t>::max()) {
-          return kFailed;
-        }
-        attrs[i].value.schemMode = static_cast<uint8_t>(def[i].value);
-        break;
-      case ACL_RT_LAUNCH_KERNEL_ATTR_DYN_UBUF_SIZE:
-        attrs[i].value.dynUBufSize = def[i].value;
-        break;
-      case ACL_RT_LAUNCH_KERNEL_ATTR_ENGINE_TYPE:
-        attrs[i].value.engineType = static_cast<aclrtEngineType>(def[i].value);
-        break;
-      case ACL_RT_LAUNCH_KERNEL_ATTR_BLOCKDIM_OFFSET:
-        attrs[i].value.blockDimOffset = def[i].value;
-        break;
-      case ACL_RT_LAUNCH_KERNEL_ATTR_ENABLE_PROFILING:
-        attrs[i].value.enableProfiling = def[i].value;
-        break;
-      default:
-        return kFailed;
-    }
-  }
-  chain.SetWithDefaultDeleter<aclrtLaunchKernelAttr[]>(attrs.release());
-  return kOk;
-}
-
-aclError InitLaunchKernelConfigConst(gert::Chain &chain, const void *definition) {
-  if ((definition == nullptr) || (*static_cast<const size_t *>(definition) != 5U)) {
-    return kFailed;
-  }
-  auto *const config = new (std::nothrow) aclrtLaunchKernelCfg{};
-  if (config == nullptr) {
-    return kFailed;
-  }
-  config->numAttrs = *static_cast<const size_t *>(definition);
-  // PrepareLaunchConfig binds this instance's attribute array before launch.
-  chain.SetWithDefaultDeleter(config);
-  return kOk;
-}
-
-aclError InitStringConst(gert::Chain &chain, const void *definition) {
-  chain.Set(const_cast<void *>(definition), nullptr);
-  return kOk;
-}
-
-aclError InitRawBytesConst(gert::Chain &chain, const void *definition) {
-  chain.Set(const_cast<void *>(definition), nullptr);
-  return kOk;
-}
 
 aclError InitModelBufferDataConst(gert::Chain &chain, const void *definition) {
   if (definition == nullptr) {
@@ -1185,101 +1015,6 @@ aclError InitTensorDataOffsetConst(gert::Chain &chain, const void *definition) {
   return kOk;
 }
 
-aclError InitTaskConfigConst(gert::Chain &chain, const void *) {
-  const rtTaskCfgInfo_t value{};
-  return InitOwnedConst<rtTaskCfgInfo_t>(chain, &value);
-}
-
-aclError InitDfxExeArgConst(gert::Chain &chain, const void *definition) {
-  if (definition == nullptr) {
-    return kFailed;
-  }
-  const auto &def = *static_cast<const DfxExeArgConstDef *>(definition);
-  const gert::DfxExeArg value{def.need_assert, def.need_print, def.buffer_size};
-  return InitOwnedConst<gert::DfxExeArg>(chain, &value);
-}
-
-aclError InitBuildTensorAttrConst(gert::Chain &chain, const void *definition) {
-  if (definition == nullptr) {
-    return kFailed;
-  }
-  const auto &def = *static_cast<const BuildTensorAttrConstDef *>(definition);
-  gert::kernel::BuildTensorAttr value{};
-  value.placement = static_cast<gert::TensorPlacement>(def.placement);
-  value.data_type = static_cast<ge::DataType>(def.data_type);
-  value.storage_format.SetStorageFormat(static_cast<ge::Format>(def.storage_format));
-  value.storage_format.SetOriginFormat(static_cast<ge::Format>(def.origin_format));
-  return InitOwnedConst<gert::kernel::BuildTensorAttr>(chain, &value);
-}
-
-aclError InitOpExecuteOptionsConst(gert::Chain &chain, const void *definition) {
-  if (definition == nullptr) {
-    return kFailed;
-  }
-  const auto &def = *static_cast<const OpExecuteOptionsConstDef *>(definition);
-  if (def.bytes.size != sizeof(gert::OpExecuteOptions)) {
-    return kFailed;
-  }
-  gert::OpExecuteOptions value{};
-  if (memcpy_s(&value, sizeof(value), def.bytes.data, def.bytes.size) != EOK) {
-    return kFailed;
-  }
-  return InitOwnedConst<gert::OpExecuteOptions>(chain, &value);
-}
-
-aclError InitMixCoreArgsConst(gert::Chain &chain, const void *definition) {
-  if (definition == nullptr) {
-    return kFailed;
-  }
-  const auto &def = *static_cast<const MixCoreArgsConstDef *>(definition);
-  if ((def.mix_type != 0U) && (def.mix_type != 1U)) {
-    return kFailed;
-  }
-  gert::kernel::MixCoreArgs value{};
-  value.mix_type = static_cast<gert::kernel::MixType>(def.mix_type);
-  value.all_core_num = def.all_core_num;
-  value.vec_core_num = def.vec_core_num;
-  value.ai_core_num = def.ai_core_num;
-  return InitOwnedConst<gert::kernel::MixCoreArgs>(chain, &value);
-}
-
-aclError InitMemoryBaseTypeOffsetConst(gert::Chain &chain, const void *definition) {
-  if (definition == nullptr) {
-    return kFailed;
-  }
-  const auto &def = *static_cast<const MemoryBaseTypeOffsetConstDef *>(definition);
-  auto *const item = new (std::nothrow) MemoryBaseTypeOffsetConstDef{def.base_type, def.offset, def.size};
-  if (item == nullptr) {
-    return kFailed;
-  }
-  chain.SetWithDefaultDeleter(item);
-  return kOk;
-}
-
-aclError InitStorageShapeConst(gert::Chain &chain, const void *definition) {
-  if (definition == nullptr) {
-    return kFailed;
-  }
-  const auto &def = *static_cast<const StorageShapeConstDef *>(definition);
-  if ((def.origin_dim_num > gert::Shape::kMaxDimNum) || (def.storage_dim_num > gert::Shape::kMaxDimNum)) {
-    return kFailed;
-  }
-  auto *const shape = new (std::nothrow) gert::StorageShape();
-  if (shape == nullptr) {
-    return kFailed;
-  }
-  shape->MutableOriginShape().SetDimNum(def.origin_dim_num);
-  shape->MutableStorageShape().SetDimNum(def.storage_dim_num);
-  for (size_t i = 0U; i < def.origin_dim_num; ++i) {
-    shape->MutableOriginShape().SetDim(i, def.origin_dims[i]);
-  }
-  for (size_t i = 0U; i < def.storage_dim_num; ++i) {
-    shape->MutableStorageShape().SetDim(i, def.storage_dims[i]);
-  }
-  chain.SetWithDefaultDeleter(shape);
-  return kOk;
-}
-
 aclError InitGertTensorDataConst(gert::Chain &chain, const void *definition) {
   if (definition == nullptr) {
     return kFailed;
@@ -1381,165 +1116,12 @@ aclError InitGertTensorConst(gert::Chain &chain, const void *definition) {
   return kOk;
 }
 
-aclError InitComputeNodeDescConst(gert::Chain &chain, const void *definition) {
-  if (definition == nullptr) {
-    return kFailed;
-  }
-  const auto &def = *static_cast<const ComputeNodeDescConstDef *>(definition);
-  const size_t total_size = sizeof(gert::RtKernelLaunchArgsEx::ComputeNodeDesc) + def.compiled_args.size;
-  auto storage = std::make_unique<uint8_t[]>(total_size);
-  auto *desc = reinterpret_cast<gert::RtKernelLaunchArgsEx::ComputeNodeDesc *>(storage.get());
-  desc->input_num = def.input_num;
-  desc->output_num = def.output_num;
-  desc->workspace_cap = def.workspace_cap;
-  desc->max_tiling_data = def.max_tiling_data;
-  desc->need_shape_buffer = def.need_shape_buffer;
-  desc->need_overflow = def.need_overflow;
-  desc->compiled_args_size = def.compiled_args.size;
-  if (def.compiled_args.size > 0U) {
-    if (memcpy_s(desc->compiled_args, def.compiled_args.size,
-                 def.compiled_args.data, def.compiled_args.size) != EOK) {
-      return kFailed;
-    }
-  }
-  chain.SetWithDefaultDeleter<uint8_t[]>(storage.release());
-  return kOk;
-}
-
-aclError InitArgsInfosDescConst(gert::Chain &chain, const void *definition) {
-  if (definition == nullptr) {
-    return kFailed;
-  }
-  const auto &def = *static_cast<const ArgsInfosDescConstDef *>(definition);
-  const size_t total_size = sizeof(gert::ArgsInfosDesc) + def.args_infos.size * sizeof(gert::ArgsInfosDesc::ArgsInfo);
-  auto storage = std::make_unique<uint8_t[]>(total_size);
-  auto *desc = reinterpret_cast<gert::ArgsInfosDesc *>(storage.get());
-  desc->Init(def.input_num, def.output_num, def.input_valid_num, def.output_valid_num);
-  auto *infos = reinterpret_cast<gert::ArgsInfosDesc::ArgsInfo *>(desc->MutableArgsInfoBase());
-  for (size_t i = 0U; i < def.args_infos.size; ++i) {
-    const auto &info = def.args_infos[i];
-    infos[i].Init(static_cast<gert::ArgsInfosDesc::ArgsInfo::ArgsInfoType>(info.arg_type),
-                  static_cast<gert::ArgsInfosDesc::ArgsInfo::ArgsInfoFormat>(info.arg_format),
-                  info.start_index, info.arg_size);
-    infos[i].folded_first = info.folded_first;
-    infos[i].be_folded = info.be_folded;
-    infos[i].dyn_desc = {info.dyn_desc.is_group_first, info.dyn_desc.io_group_id, info.dyn_desc.io_index,
-                         info.dyn_desc.dyn_num, info.dyn_desc.group_size, info.dyn_desc.group_offset,
-                         info.dyn_desc.ptr_offset};
-    infos[i].data_size = info.data_size;
-  }
-  chain.SetWithDefaultDeleter<uint8_t[]>(storage.release());
-  return kOk;
-}
-
-aclError InitContinuousVectorVectorInt32Const(gert::Chain &chain, const void *definition) {
-  if (definition == nullptr) {
-    return kFailed;
-  }
-  const auto &def = *static_cast<const ContinuousVectorVectorInt32ConstDef *>(definition);
-  size_t element_num = 0U;
-  for (const auto &vector : def.vectors) {
-    element_num += vector.size;
-  }
-  const size_t total_size = gert::ContinuousVectorVector::GetOverHeadLength(def.vectors.size) +
-      def.vectors.size * sizeof(gert::ContinuousVector) + element_num * sizeof(int32_t);
-  auto storage = std::make_unique<uint8_t[]>(total_size);
-  auto *value = new (storage.get()) gert::ContinuousVectorVector();
-  value->Init(def.vectors.size);
-  for (const auto &vector : def.vectors) {
-    auto *output = value->Add<int32_t>(vector.size);
-    if (output == nullptr) {
-      return kFailed;
-    }
-    std::copy(vector.begin(), vector.end(), static_cast<int32_t *>(output->MutableData()));
-  }
-  chain.SetWithDefaultDeleter<uint8_t[]>(storage.release());
-  return kOk;
-}
-
-template <typename T>
-aclError InitContinuousVectorConst(gert::Chain &chain, const void *definition) {
-  if (definition == nullptr) {
-    return kFailed;
-  }
-  const auto &def = *static_cast<const ContinuousVectorConstDef<T> *>(definition);
-  const size_t total_size = sizeof(gert::ContinuousVector) + def.values.size * sizeof(T);
-  auto storage = std::make_unique<uint8_t[]>(total_size);
-  auto *value = new (storage.get()) gert::ContinuousVector();
-  value->Init(def.values.size);
-  if (value->SetSize(def.values.size) != ge::GRAPH_SUCCESS) {
-    return kFailed;
-  }
-  if (def.values.size > 0U) {
-    std::copy(def.values.begin(), def.values.end(), static_cast<T *>(value->MutableData()));
-  }
-  chain.SetWithDefaultDeleter<uint8_t[]>(storage.release());
-  return kOk;
-}
-
 )";
 }
 
-bool IsPortableConstType(const Om2ValueType type) {
-  switch (type) {
-    case Om2ValueType::kBool:
-    case Om2ValueType::kInt32T:
-    case Om2ValueType::kInt64T:
-    case Om2ValueType::kUInt32T:
-    case Om2ValueType::kUInt64T:
-    case Om2ValueType::kSizeT:
-    case Om2ValueType::kGeDataType:
-    case Om2ValueType::kGertTensorPlacement:
-    case Om2ValueType::kGertCoreTypeIndexPtr:
-    case Om2ValueType::kGeOppImplVersion:
-    case Om2ValueType::kRtTaskCfgInfoTPtr:
-    case Om2ValueType::kAclrtLaunchKernelAttrPtr:
-    case Om2ValueType::kAclrtLaunchKernelCfgPtr:
-    case Om2ValueType::kGertDfxExeArgPtr:
-    case Om2ValueType::kGertBuildTensorAttrPtr:
-    case Om2ValueType::kRtKernelLaunchArgsExComputeNodeDescPtr:
-    case Om2ValueType::kGertArgsInfosDescPtr:
-    case Om2ValueType::kGertContinuousVectorVectorInt32Ptr:
-    case Om2ValueType::kTypedContinuousVectorInt64Ptr:
-    case Om2ValueType::kTypedContinuousVectorSizeTPtr:
-    case Om2ValueType::kTypedContinuousVectorArgsIndexToIoIndexPtr:
-    case Om2ValueType::kGertOpExecuteOptionsPtr:
-    case Om2ValueType::kGertMixCoreArgsPtr:
-    case Om2ValueType::kAclnnDeterministicConfigPtr:
-    case Om2ValueType::kAclnnOriginalDeterministicConfigPtr:
-    case Om2ValueType::kMemoryBaseTypeOffsetPtr:
-    case Om2ValueType::kContinuousVectorFileConstantNameAndMemPtr:
-    case Om2ValueType::kGertTensorPtr:
-    case Om2ValueType::kCStringPtr:
-    case Om2ValueType::kBytePtr:
-      return true;
-    default:
-      return false;
-  }
-}
-
-std::string EmitTypedConstChainRef(const DynamicProgramModel &program_model) {
-  if (program_model.const_chains.empty()) {
+std::string EmitCustomConstChainRef(const DynamicProgramModel &program_model) {
+  if (program_model.custom_const_chains.empty()) {
     return "{nullptr, 0U}";
-  }
-  for (const auto &chain : program_model.const_chains) {
-    if (chain.custom) {
-      if (chain.initializer.empty() || (chain.payload.empty() && chain.initializer != "model_buffer_data") ||
-          (chain.payload_is_string && (chain.payload.back() != 0U))) {
-        GELOGE(ge::GRAPH_PARAM_INVALID, "OM2 custom const chain %u has invalid initializer payload", chain.chain_index);
-        return {};
-      }
-      continue;
-    }
-    if (!IsPortableConstType(chain.value.type)) {
-      if (chain.value.is_null_pointer) {
-        continue;
-      }
-      GELOGE(ge::GRAPH_PARAM_INVALID,
-             "OM2 const chain %u has non-serializable value type %u; runtime bindings must be supplied by Load/Run",
-             chain.chain_index, static_cast<uint32_t>(chain.value.type));
-      return {};
-    }
   }
   const auto emit_byte_ref = [](const std::vector<uint8_t> &values) {
     if (values.empty()) {
@@ -1553,492 +1135,153 @@ std::string EmitTypedConstChainRef(const DynamicProgramModel &program_model) {
     out << "}, " << values.size() << "U}";
     return out.str();
   };
-  const auto emit_typed_array_ref = [](const auto &values, const char *type_name) {
-    if (values.empty()) {
-      return std::string("{nullptr, 0U}");
-    }
-    std::ostringstream out;
-    out << "{(const " << type_name << "[]){";
-    for (size_t i = 0U; i < values.size(); ++i) {
-      out << values[i] << (i + 1U == values.size() ? "" : ", ");
-    }
-    out << "}, " << values.size() << "U}";
-    return out.str();
-  };
   std::ostringstream ss;
-  ss << "{(const ConstChainDef[]){\n";
-  for (const auto &chain : program_model.const_chains) {
-    const auto &value = chain.value;
+  ss << "{(const CustomConstChainDef[]){\n";
+  for (const auto &chain : program_model.custom_const_chains) {
+    if (chain.initializer.empty() ||
+        (chain.payload.empty() && (chain.payload_is_string || chain.initializer != "model_buffer_data")) ||
+        (chain.payload_is_string && chain.payload.back() != 0U)) {
+      GELOGE(ge::GRAPH_PARAM_INVALID, "OM2 custom const chain %u has invalid initializer payload", chain.chain_index);
+      return {};
+    }
     ss << "    {\n"
        << "      " << chain.chain_index << "U,\n"
        << "      \"" << EscapeForStringLiteral(chain.producer_name) << "\",\n"
        << "      ";
-    if (chain.custom) {
-      if (chain.initializer == "storage_shape") {
-        constexpr size_t kShapePayloadSize = sizeof(uint32_t) * 2U + sizeof(int64_t) * gert::Shape::kMaxDimNum * 2U;
-        if (chain.payload.size() != kShapePayloadSize) {
-          GELOGE(ge::GRAPH_PARAM_INVALID, "OM2 storage shape chain %u has invalid payload size %zu", chain.chain_index,
-                 chain.payload.size());
-          return {};
-        }
-        const auto read_value = [&chain](const size_t offset, auto &value) {
-          return memcpy_s(&value, sizeof(value), chain.payload.data() + offset, sizeof(value)) == EOK;
-        };
-        uint32_t origin_dim_num = 0U;
-        uint32_t storage_dim_num = 0U;
-        const size_t storage_base = sizeof(uint32_t) + sizeof(int64_t) * gert::Shape::kMaxDimNum;
-        if (!read_value(0U, origin_dim_num) || !read_value(storage_base, storage_dim_num)) {
-          return {};
-        }
-        if ((origin_dim_num > gert::Shape::kMaxDimNum) || (storage_dim_num > gert::Shape::kMaxDimNum)) {
-          GELOGE(ge::GRAPH_PARAM_INVALID, "OM2 storage shape chain %u has invalid dim count", chain.chain_index);
-          return {};
-        }
-        ss << "&InitStorageShapeConst, (const StorageShapeConstDef[]){{" << origin_dim_num << "U, " << storage_dim_num
-           << "U, {";
-        for (size_t i = 0U; i < gert::Shape::kMaxDimNum; ++i) {
-          int64_t dim = 0;
-          if (!read_value(sizeof(uint32_t) + i * sizeof(int64_t), dim)) {
-            return {};
-          }
-          ss << dim << (i + 1U == gert::Shape::kMaxDimNum ? "" : ", ");
-        }
-        ss << "}, {";
-        for (size_t i = 0U; i < gert::Shape::kMaxDimNum; ++i) {
-          int64_t dim = 0;
-          if (!read_value(storage_base + sizeof(uint32_t) + i * sizeof(int64_t), dim)) {
-            return {};
-          }
-          ss << dim << (i + 1U == gert::Shape::kMaxDimNum ? "" : ", ");
-        }
-        ss << "}}}";
-      } else if (chain.initializer == "gert_tensor") {
-        if (chain.payload.size() != sizeof(TensorConstPayload)) {
-          GELOGE(ge::GRAPH_PARAM_INVALID, "OM2 Tensor chain %u has invalid payload size %zu", chain.chain_index,
-                 chain.payload.size());
-          return {};
-        }
-        TensorConstPayload def{};
-        if (memcpy_s(&def, sizeof(def), chain.payload.data(), sizeof(def)) != EOK) {
-          return {};
-        }
-        if ((def.origin_dim_num > gert::Shape::kMaxDimNum) || (def.storage_dim_num > gert::Shape::kMaxDimNum) ||
-            (def.expand_dims_size > gert::ExpandDimsType::kMaxExpandSize)) {
-          GELOGE(ge::GRAPH_PARAM_INVALID, "OM2 Tensor chain %u has invalid shape fields", chain.chain_index);
-          return {};
-        }
-        int32_t placement = def.placement;
-        // kTensorPlacementEnd is the ABI-valid state of a Tensor that owns no data, which is what the
-        // collector normalizes an address-less, zero-sized payload to so that op impls see the same
-        // state RT2 shows them.  Clamping it to kOnHost here would silently undo that and make impls
-        // such as ReshapeInferShapeImpl report an empty tensor, so only clamp genuinely invalid values.
-        const bool payload_owns_no_data = (def.address == 0ULL) && (def.size == 0ULL);
-        const bool payload_placement_valid =
-            ((placement >= static_cast<int32_t>(gert::kOnDeviceHbm)) &&
-             (placement < static_cast<int32_t>(gert::kTensorPlacementEnd))) ||
-            ((placement == static_cast<int32_t>(gert::kTensorPlacementEnd)) && payload_owns_no_data);
-        if (!payload_placement_valid) {
-          placement = static_cast<int32_t>(gert::kOnHost);
-        }
-        // Model-weight Tensor constants are rebound from the host-weight
-        // table during Load. Keep the captured address as an initialization
-        // fallback for runtime-created tensors that are not host weights.
-        ss << "&InitGertTensorConst, (const TensorConstDef[]){ {" << def.address << "ULL, " << def.size << "ULL, "
-           << placement << ", " << def.data_type << ", " << def.origin_format << ", " << def.storage_format << ", "
-           << def.expand_dims_size << "ULL, " << def.expand_dims_mask << "ULL, " << def.origin_dim_num << "U, "
-           << def.storage_dim_num << "U, {";
-        for (size_t i = 0U; i < gert::Shape::kMaxDimNum; ++i) {
-          ss << def.origin_dims[i] << (i + 1U == gert::Shape::kMaxDimNum ? "" : ", ");
-        }
-        ss << "}, {";
-        for (size_t i = 0U; i < gert::Shape::kMaxDimNum; ++i) {
-          ss << def.storage_dims[i] << (i + 1U == gert::Shape::kMaxDimNum ? "" : ", ");
-        }
-        ss << "} }}";
-      } else {
-        std::string initializer_ref;
-        if (chain.initializer == "aicpu_host_proc_func") {
-          initializer_ref = "&InitAicpuHostProcFuncConst, ";
-        } else if (chain.initializer == "tensor_data_offset") {
-          initializer_ref = "&InitTensorDataOffsetConst, ";
-        } else if (chain.initializer == "gert_tensor_data") {
-          initializer_ref = "&InitGertTensorDataConst, ";
-        } else if (chain.initializer == "gert_tensor_data_object") {
-          initializer_ref = "&InitTensorDataObjectConst, ";
-        } else if (chain.initializer == "model_buffer_data") {
-          initializer_ref = "&InitModelBufferDataConst, ";
-        } else if (chain.initializer == "process_local_pointer") {
-          initializer_ref = "&InitProcessLocalPointerConst, ";
-        } else if (chain.initializer == "null_pointer") {
-          initializer_ref = "&InitNullPointerConst, ";
-        } else {
-          initializer_ref = "&" + chain.initializer + ", ";
-        }
-        ss << initializer_ref;
-        if (chain.initializer == "model_buffer_data") {
-          ss << "(const GeneratedArrayRef<uint8_t>[]){ " << emit_byte_ref(chain.payload) << " }";
-        } else if (chain.initializer == "gert_tensor_data") {
-          if (!chain.payload_is_string || chain.payload.empty() || chain.payload.back() != 0U) {
-            GELOGE(ge::GRAPH_PARAM_INVALID, "OM2 GertTensorData chain %u has invalid payload", chain.chain_index);
-            return {};
-          }
-          unsigned long long address = 0ULL;
-          unsigned long long size = 0ULL;
-          int placement = 0;
-          long long stream_id = 0LL;
-          char trailing = '\0';
-          const auto *payload = reinterpret_cast<const char *>(chain.payload.data());
-          constexpr int kGertTensorDataFieldCount = 4;
-          if (sscanf_s(payload, "%llu,%llu,%d,%lld%c", &address, &size, &placement, &stream_id, &trailing,
-                       static_cast<unsigned int>(sizeof(trailing))) != kGertTensorDataFieldCount) {
-            GELOGE(ge::GRAPH_PARAM_INVALID, "OM2 GertTensorData chain %u has malformed payload", chain.chain_index);
-            return {};
-          }
-          if ((address > static_cast<unsigned long long>(std::numeric_limits<uintptr_t>::max())) ||
-              (size > static_cast<unsigned long long>(std::numeric_limits<size_t>::max())) ||
-              (placement < static_cast<int>(gert::kOnDeviceHbm)) ||
-              (placement >= static_cast<int>(gert::kTensorPlacementEnd))) {
-            GELOGE(ge::GRAPH_PARAM_INVALID, "OM2 GertTensorData chain %u has invalid fields", chain.chain_index);
-            return {};
-          }
-          ss << "(const GertTensorDataConstDef[]){ {" << address << "ULL, " << size << "ULL, " << placement << ", "
-             << stream_id << "LL} }";
-        } else if (chain.initializer == "gert_tensor_data_object") {
-          if (!chain.payload_is_string || chain.payload.empty() || (chain.payload.back() != 0U)) {
-            GELOGE(ge::GRAPH_PARAM_INVALID, "OM2 TensorData chain %u has invalid payload", chain.chain_index);
-            return {};
-          }
-          unsigned long long address = 0ULL;
-          unsigned long long size = 0ULL;
-          int placement = 0;
-          char trailing = '\0';
-          const auto *payload = reinterpret_cast<const char *>(chain.payload.data());
-          constexpr int kTensorDataFieldCount = 3;
-          if (sscanf_s(payload, "%llu,%llu,%d%c", &address, &size, &placement, &trailing,
-                       static_cast<unsigned int>(sizeof(trailing))) != kTensorDataFieldCount) {
-            GELOGE(ge::GRAPH_PARAM_INVALID, "OM2 TensorData chain %u has malformed payload", chain.chain_index);
-            return {};
-          }
-          // Mirror InitTensorDataObjectConst's contract so a bad chain fails here, with its index in
-          // the log, instead of surfacing as an opaque kFailed at load time.
-          const bool owns_no_data = (address == 0ULL) && (size == 0ULL);
-          const bool placement_valid = ((placement >= static_cast<int>(gert::kOnDeviceHbm)) &&
-                                        (placement < static_cast<int>(gert::kTensorPlacementEnd))) ||
-                                       ((placement == static_cast<int>(gert::kTensorPlacementEnd)) && owns_no_data);
-          if ((address > static_cast<unsigned long long>(std::numeric_limits<uintptr_t>::max())) ||
-              (size > static_cast<unsigned long long>(std::numeric_limits<size_t>::max())) || !placement_valid) {
-            GELOGE(ge::GRAPH_PARAM_INVALID, "OM2 TensorData chain %u has invalid fields: placement=%d size=%llu",
-                   chain.chain_index, placement, size);
-            return {};
-          }
-          ss << "(const TensorDataObjectConstDef[]){ {" << address << "ULL, " << size << "ULL, " << placement << "} }";
-        } else if (chain.payload_is_string) {
-          ss << EmitWrappedStringLiteral(
-              std::string(reinterpret_cast<const char *>(chain.payload.data()), chain.payload.size() - 1U), "      ");
-        } else {
-          ss << "(const uint8_t[]){";
-          for (size_t i = 0U; i < chain.payload.size(); ++i) {
-            ss << static_cast<uint32_t>(chain.payload[i]) << "U" << (i + 1U == chain.payload.size() ? "" : ", ");
-          }
-          ss << "}";
-        }
+    if (chain.initializer == "gert_tensor") {
+      if (chain.payload.size() != sizeof(TensorConstPayload)) {
+        GELOGE(ge::GRAPH_PARAM_INVALID, "OM2 Tensor chain %u has invalid payload size %zu", chain.chain_index,
+               chain.payload.size());
+        return {};
       }
-    } else if (value.is_null_pointer) {
-      ss << "&InitNullConst, nullptr";
+      TensorConstPayload def{};
+      if (memcpy_s(&def, sizeof(def), chain.payload.data(), sizeof(def)) != EOK) {
+        return {};
+      }
+      if ((def.origin_dim_num > gert::Shape::kMaxDimNum) || (def.storage_dim_num > gert::Shape::kMaxDimNum) ||
+          (def.expand_dims_size > gert::ExpandDimsType::kMaxExpandSize)) {
+        GELOGE(ge::GRAPH_PARAM_INVALID, "OM2 Tensor chain %u has invalid shape fields", chain.chain_index);
+        return {};
+      }
+      int32_t placement = def.placement;
+      // kTensorPlacementEnd is the ABI-valid state of a Tensor that owns no data, which is what the
+      // collector normalizes an address-less, zero-sized payload to so that op impls see the same
+      // state RT2 shows them.  Clamping it to kOnHost here would silently undo that and make impls
+      // such as ReshapeInferShapeImpl report an empty tensor, so only clamp genuinely invalid values.
+      const bool payload_owns_no_data = (def.address == 0ULL) && (def.size == 0ULL);
+      const bool payload_placement_valid =
+          ((placement >= static_cast<int32_t>(gert::kOnDeviceHbm)) &&
+           (placement < static_cast<int32_t>(gert::kTensorPlacementEnd))) ||
+          ((placement == static_cast<int32_t>(gert::kTensorPlacementEnd)) && payload_owns_no_data);
+      if (!payload_placement_valid) {
+        placement = static_cast<int32_t>(gert::kOnHost);
+      }
+      // Model-weight Tensor constants are rebound from the host-weight
+      // table during Load. Keep the captured address as an initialization
+      // fallback for runtime-created tensors that are not host weights.
+      ss << "&InitGertTensorConst, (const TensorConstDef[]){ {" << def.address << "ULL, " << def.size << "ULL, "
+         << placement << ", " << def.data_type << ", " << def.origin_format << ", " << def.storage_format << ", "
+         << def.expand_dims_size << "ULL, " << def.expand_dims_mask << "ULL, " << def.origin_dim_num << "U, "
+         << def.storage_dim_num << "U, {";
+      for (size_t i = 0U; i < gert::Shape::kMaxDimNum; ++i) {
+        ss << def.origin_dims[i] << (i + 1U == gert::Shape::kMaxDimNum ? "" : ", ");
+      }
+      ss << "}, {";
+      for (size_t i = 0U; i < gert::Shape::kMaxDimNum; ++i) {
+        ss << def.storage_dims[i] << (i + 1U == gert::Shape::kMaxDimNum ? "" : ", ");
+      }
+      ss << "} }}";
     } else {
-      switch (value.type) {
-        case Om2ValueType::kBool:
-          ss << "&InitInlineConst<bool>, (const bool[]){" << (value.unsigned_value != 0U ? "true" : "false") << "}";
-          break;
-        case Om2ValueType::kInt32T:
-          ss << "&InitInlineConst<int32_t>, (const int32_t[]){" << value.signed_value << "}";
-          break;
-        case Om2ValueType::kInt64T:
-          ss << "&InitInlineConst<int64_t>, (const int64_t[]){" << value.signed_value << "}";
-          break;
-        case Om2ValueType::kUInt32T:
-        case Om2ValueType::kGeDataType:
-        case Om2ValueType::kGertTensorPlacement:
-        case Om2ValueType::kGertCoreTypeIndexPtr:
-        case Om2ValueType::kGeOppImplVersion:
-          ss << "&InitInlineConst<uint32_t>, (const uint32_t[]){" << value.unsigned_value << "U}";
-          break;
-        case Om2ValueType::kUInt64T:
-          ss << "&InitInlineConst<uint64_t>, (const uint64_t[]){" << value.unsigned_value << "U}";
-          break;
-        case Om2ValueType::kSizeT:
-          ss << "&InitInlineConst<size_t>, (const size_t[]){" << value.unsigned_value << "U}";
-          break;
-        case Om2ValueType::kCStringPtr:
-          ss << "&InitStringConst,\n      " << EmitWrappedStringLiteral(value.string_value, "      ");
-          break;
-        case Om2ValueType::kBytePtr:
-          ss << "&InitRawBytesConst, (const uint8_t[]){";
-          if (value.raw_bytes.empty()) {
-            ss << "0U";
-          } else {
-            for (size_t i = 0U; i < value.raw_bytes.size(); ++i) {
-              ss << static_cast<uint32_t>(value.raw_bytes[i]) << "U" << (i + 1U == value.raw_bytes.size() ? "" : ", ");
-            }
-          }
-          ss << "}";
-          break;
-        case Om2ValueType::kRtTaskCfgInfoTPtr:
-          ss << "&InitTaskConfigConst, nullptr";
-          break;
-        case Om2ValueType::kAclrtLaunchKernelAttrPtr:
-          ss << "&InitLaunchKernelAttrsConst, (const GeneratedArrayRef<LaunchKernelAttrConstDef>[]){{"
-             << "(const LaunchKernelAttrConstDef[]){";
-          for (size_t i = 0U; i < value.launch_kernel_attrs.size(); ++i) {
-            const auto &attr = value.launch_kernel_attrs[i];
-            ss << "{" << attr.id << ", " << attr.value << "U}"
-               << (i + 1U == value.launch_kernel_attrs.size() ? "" : ", ");
-          }
-          ss << "}, " << value.launch_kernel_attrs.size() << "U}}";
-          break;
-        case Om2ValueType::kAclrtLaunchKernelCfgPtr:
-          ss << "&InitLaunchKernelConfigConst, (const size_t[]){" << value.unsigned_value << "U}";
-          break;
-        case Om2ValueType::kGertDfxExeArgPtr:
-          ss << "&InitDfxExeArgConst, (const DfxExeArgConstDef[]){{"
-             << (value.dfx_exe_arg.need_assert ? "true" : "false") << ", "
-             << (value.dfx_exe_arg.need_print ? "true" : "false") << ", " << value.dfx_exe_arg.buffer_size << "}}";
-          break;
-        case Om2ValueType::kGertBuildTensorAttrPtr:
-          ss << "&InitBuildTensorAttrConst, (const BuildTensorAttrConstDef[]){{" << value.build_tensor_attr.placement
-             << ", " << value.build_tensor_attr.data_type << ", " << value.build_tensor_attr.storage_format << ", "
-             << value.build_tensor_attr.origin_format << "}}";
-          break;
-        case Om2ValueType::kRtKernelLaunchArgsExComputeNodeDescPtr: {
-          const auto &def = value.compute_node_desc;
-          ss << "&InitComputeNodeDescConst, (const ComputeNodeDescConstDef[]){{" << def.input_num << "U, "
-             << def.output_num << "U, " << def.workspace_cap << "U, " << def.max_tiling_data << "U, "
-             << (def.need_shape_buffer ? "true" : "false") << ", " << (def.need_overflow ? "true" : "false") << ", "
-             << emit_byte_ref(def.compiled_args) << "}}";
-          break;
-        }
-        case Om2ValueType::kGertArgsInfosDescPtr: {
-          const auto &def = value.args_infos_desc;
-          ss << "&InitArgsInfosDescConst,\n"
-             << "      (const ArgsInfosDescConstDef[]){{\n"
-             << "        " << def.input_args_info_num << "U,\n"
-             << "        " << def.output_args_info_num << "U,\n"
-             << "        " << def.input_valid_num << "U,\n"
-             << "        " << def.output_valid_num << "U,\n"
-             << "        ";
-          if (def.args_infos.empty()) {
-            ss << "{nullptr, 0U}";
-          } else {
-            ss << "{(const ArgsInfoConstDef[]){\n";
-            for (size_t i = 0U; i < def.args_infos.size(); ++i) {
-              const auto &info = def.args_infos[i];
-              ss << "          {\n"
-                 << "            " << info.arg_type << ",\n"
-                 << "            " << info.arg_format << ",\n"
-                 << "            " << info.start_index << ",\n"
-                 << "            " << info.arg_size << "U,\n"
-                 << "            " << (info.folded_first ? "true" : "false") << ",\n"
-                 << "            " << (info.be_folded ? "true" : "false") << ",\n"
-                 << "            {" << (info.dyn_desc.is_group_first ? "true" : "false") << ", "
-                 << info.dyn_desc.io_group_id << "U, " << info.dyn_desc.io_index << "U, " << info.dyn_desc.dyn_num
-                 << "U, " << info.dyn_desc.group_size << "U, " << info.dyn_desc.group_offset << "U, "
-                 << info.dyn_desc.ptr_offset << "U},\n"
-                 << "            " << info.data_size << "U\n"
-                 << "          }" << (i + 1U == def.args_infos.size() ? "" : ",") << "\n";
-            }
-            ss << "        }, " << def.args_infos.size() << "U}";
-          }
-          ss << "\n      }}";
-          break;
-        }
-        case Om2ValueType::kGertContinuousVectorVectorInt32Ptr: {
-          const auto &vectors = value.continuous_vector_vector_int32;
-          ss << "&InitContinuousVectorVectorInt32Const,\n"
-             << "      (const ContinuousVectorVectorInt32ConstDef[]){{\n"
-             << "        ";
-          if (vectors.empty()) {
-            ss << "{nullptr, 0U}";
-          } else {
-            ss << "{(const GeneratedArrayRef<int32_t>[]){\n";
-            for (size_t i = 0U; i < vectors.size(); ++i) {
-              if (vectors[i].empty()) {
-                ss << "          {nullptr, 0U}";
-              } else {
-                ss << "          {(const int32_t[]){";
-                for (size_t j = 0U; j < vectors[i].size(); ++j) {
-                  ss << vectors[i][j] << (j + 1U == vectors[i].size() ? "" : ", ");
-                }
-                ss << "}, " << vectors[i].size() << "U}";
-              }
-              ss << (i + 1U == vectors.size() ? "" : ",") << "\n";
-            }
-            ss << "        }, " << vectors.size() << "U}";
-          }
-          ss << "\n      }}";
-          break;
-        }
-        case Om2ValueType::kTypedContinuousVectorInt64Ptr: {
-          const auto &values = value.continuous_vector_int64;
-          ss << "&InitContinuousVectorConst<int64_t>,\n"
-             << "      (const ContinuousVectorConstDef<int64_t>[]){" << emit_typed_array_ref(values, "int64_t") << "}";
-          break;
-        }
-        case Om2ValueType::kTypedContinuousVectorSizeTPtr: {
-          const auto &values = value.continuous_vector_size_t;
-          ss << "&InitContinuousVectorConst<size_t>,\n"
-             << "      (const ContinuousVectorConstDef<size_t>[]){" << emit_typed_array_ref(values, "size_t") << "}";
-          break;
-        }
-        case Om2ValueType::kTypedContinuousVectorArgsIndexToIoIndexPtr: {
-          const auto &values = value.continuous_vector_args_index_to_io_index;
-          ss << "&InitContinuousVectorConst<GeneratedArgsIndexToIoIndex>,\n"
-             << "      (const ContinuousVectorConstDef<GeneratedArgsIndexToIoIndex>[]){";
-          if (values.empty()) {
-            ss << "{nullptr, 0U}";
-          } else {
-            ss << "{(const GeneratedArgsIndexToIoIndex[]){";
-            for (size_t i = 0U; i < values.size(); ++i) {
-              const auto &item = values[i];
-              ss << "{" << item.args_role << ", " << item.args_index << "U, " << item.io_index << "U}"
-                 << (i + 1U == values.size() ? "" : ", ");
-            }
-            ss << "}, " << values.size() << "U}";
-          }
-          ss << "}";
-          break;
-        }
-        case Om2ValueType::kGertOpExecuteOptionsPtr:
-          ss << "&InitOpExecuteOptionsConst, (const OpExecuteOptionsConstDef[]){{"
-             << emit_byte_ref(value.op_execute_options) << "}}";
-          break;
-        case Om2ValueType::kGertMixCoreArgsPtr: {
-          const auto &mix_args = value.mix_core_args;
-          ss << "&InitMixCoreArgsConst, (const MixCoreArgsConstDef[]){{" << mix_args.mix_type << "U, "
-             << mix_args.all_core_num << "U, " << mix_args.vec_core_num << "U, " << mix_args.ai_core_num << "U}}";
-          break;
-        }
-        case Om2ValueType::kAclnnDeterministicConfigPtr: {
-          const auto &config = value.aclnn_deterministic_config;
-          ss << "&InitOwnedConst<gert::kernel::AclnnDeterministicConfig>, "
-             << "(const gert::kernel::AclnnDeterministicConfig[]){{" << (config.has_op_deterministic ? "true" : "false")
-             << ", " << config.op_deterministic << ", " << (config.has_op_deterministic_level ? "true" : "false")
-             << ", " << config.op_deterministic_level << "}}";
-          break;
-        }
-        case Om2ValueType::kAclnnOriginalDeterministicConfigPtr: {
-          const auto &config = value.aclnn_original_deterministic_config;
-          ss << "&InitOwnedConst<gert::kernel::AclnnOriginalDeterministicConfig>, "
-             << "(const gert::kernel::AclnnOriginalDeterministicConfig[]){{" << config.deterministic << ", "
-             << config.deterministic_level << ", {}}}";
-          break;
-        }
-        case Om2ValueType::kMemoryBaseTypeOffsetPtr: {
-          const auto &offsets = value.memory_base_type_offsets;
-          if (offsets.empty()) {
-            GELOGE(ge::GRAPH_PARAM_INVALID, "OM2 MemoryBaseTypeOffset chain %u has no items", chain.chain_index);
-            return {};
-          }
-          ss << "&InitMemoryBaseTypeOffsetConst, (const MemoryBaseTypeOffsetConstDef[]){";
-          for (size_t i = 0U; i < offsets.size(); ++i) {
-            ss << "{" << offsets[i].base_type << "U, " << offsets[i].offset << "LL, " << offsets[i].size << "ULL}"
-               << (i + 1U == offsets.size() ? "" : ", ");
-          }
-          ss << "}";
-          break;
-        }
-        case Om2ValueType::kContinuousVectorFileConstantNameAndMemPtr: {
-          const auto &name_and_mems = value.file_constant_name_and_mems;
-          ss << "&InitContinuousVectorConst<GeneratedFileConstantNameAndMem>, "
-             << "(const ContinuousVectorConstDef<GeneratedFileConstantNameAndMem>[]){";
-          if (name_and_mems.empty()) {
-            ss << "{nullptr, 0U}";
-          } else {
-            ss << "{(const GeneratedFileConstantNameAndMem[]){";
-            for (size_t i = 0U; i < name_and_mems.size(); ++i) {
-              ss << "{\"" << EscapeForStringLiteral(name_and_mems[i].name) << "\", "
-                 << "(const void *)(uintptr_t)" << name_and_mems[i].mem << "ULL, " << name_and_mems[i].size << "U}"
-                 << (i + 1U == name_and_mems.size() ? "" : ", ");
-            }
-            ss << "}, " << name_and_mems.size() << "U}";
-          }
-          ss << "}";
-          break;
-        }
-        case Om2ValueType::kGertTensorPtr: {
-          // Tensor constants carry portable metadata; their data address is
-          // patched from the OM2 host-weight table during Load. Never emit the
-          // process-local pointer captured in the source Tensor object.
-          const auto &tensor = value.tensor;
-          if ((tensor.origin_shape.size() > gert::Shape::kMaxDimNum) ||
-              (tensor.storage_shape.size() > gert::Shape::kMaxDimNum)) {
-            GELOGE(ge::GRAPH_PARAM_INVALID, "OM2 Tensor chain %u has invalid shape rank", chain.chain_index);
-            return {};
-          }
-          int32_t placement = tensor.placement;
-          if ((placement < static_cast<int32_t>(gert::kOnDeviceHbm)) ||
-              (placement >= static_cast<int32_t>(gert::kTensorPlacementEnd))) {
-            // FX converter Tensor metadata can carry the kTensorPlacementEnd
-            // sentinel even when the payload is backed by host weights.  OM2
-            // binds all serialized Tensor payloads from host-weight memory, so
-            // normalize that sentinel to the ABI-valid host placement.
-            placement = static_cast<int32_t>(gert::kOnHost);
-          }
-          ss << "&InitGertTensorConst, (const TensorConstDef[]){ {0ULL, 0ULL, " << placement << ", " << tensor.data_type
-             << ", " << tensor.origin_format << ", " << tensor.storage_format << ", 0ULL, 0ULL, "
-             << tensor.origin_shape.size() << "U, " << tensor.storage_shape.size() << "U, {";
-          for (size_t i = 0U; i < gert::Shape::kMaxDimNum; ++i) {
-            ss << (i < tensor.origin_shape.size() ? tensor.origin_shape[i] : 0LL) << "LL"
-               << (i + 1U == gert::Shape::kMaxDimNum ? "" : ", ");
-          }
-          ss << "}, {";
-          for (size_t i = 0U; i < gert::Shape::kMaxDimNum; ++i) {
-            ss << (i < tensor.storage_shape.size() ? tensor.storage_shape[i] : 0LL) << "LL"
-               << (i + 1U == gert::Shape::kMaxDimNum ? "" : ", ");
-          }
-          ss << "} }}";
-          break;
-        }
-        case Om2ValueType::kVoidPtr:
-        case Om2ValueType::kGertTensorDataPtr:
-        case Om2ValueType::kGertTensorDataObjectPtr:
-        case Om2ValueType::kGertShapePtr:
-        case Om2ValueType::kGertStorageShapePtr:
-        case Om2ValueType::kGertAllocatorPtr:
-        case Om2ValueType::kGeAllocatorPtr:
-        case Om2ValueType::kGertAllocatorsPtr:
-        case Om2ValueType::kRtStreamTPtr:
-        case Om2ValueType::kTypedContinuousVectorRtStreamTPtr:
-        case Om2ValueType::kRtNotifyTPtr:
-        case Om2ValueType::kTypedContinuousVectorRtNotifyTPtr:
-        case Om2ValueType::kGertAllocatorVectorPtr:
-        case Om2ValueType::kGertTensorDataVectorPtr:
-        case Om2ValueType::kGertModelDescPtr:
-        case Om2ValueType::kRtSessionPtr:
-        case Om2ValueType::kOuterWeightMemPtr:
-        case Om2ValueType::kGertOpImplSpaceRegistryV2Ptr:
-        case Om2ValueType::kGertCustomOpRegistryPtr:
-        case Om2ValueType::kGertKernelBinDataPtr:
-        case Om2ValueType::kGeKernelBinPtr:
-        case Om2ValueType::kKernelFuncPtr:
-        case Om2ValueType::kGertRtKernelLaunchArgsExPtr:
-        case Om2ValueType::kFePlatFormInfosPtr:
-        case Om2ValueType::kGertTilingFwkDataPtr:
-        case Om2ValueType::kGertCacheableTilingFwkDataPtr:
-        case Om2ValueType::kGeOpDescPtr:
-        case Om2ValueType::kAicpuArgsHandlerPtr:
-        case Om2ValueType::kGertAicpuExtInfoHandlerPtr:
-        case Om2ValueType::kGertCoreNumInfosPtr:
-        case Om2ValueType::kAicpuHostProcFuncPtr:
-        case Om2ValueType::kGeDavinciModelPtr:
-        case Om2ValueType::kGertOpImplSpaceRegistryV2ArrayPtr:
+      std::string initializer_ref;
+      if (chain.initializer == "aicpu_host_proc_func") {
+        initializer_ref = "&InitAicpuHostProcFuncConst, ";
+      } else if (chain.initializer == "tensor_data_offset") {
+        initializer_ref = "&InitTensorDataOffsetConst, ";
+      } else if (chain.initializer == "gert_tensor_data") {
+        initializer_ref = "&InitGertTensorDataConst, ";
+      } else if (chain.initializer == "gert_tensor_data_object") {
+        initializer_ref = "&InitTensorDataObjectConst, ";
+      } else if (chain.initializer == "model_buffer_data") {
+        initializer_ref = "&InitModelBufferDataConst, ";
+      } else if (chain.initializer == "process_local_pointer") {
+        initializer_ref = "&InitProcessLocalPointerConst, ";
+      } else if (chain.initializer == "null_pointer") {
+        initializer_ref = "&InitNullPointerConst, ";
+      } else {
+        initializer_ref = "&" + chain.initializer + ", ";
+      }
+      ss << initializer_ref;
+      if (chain.initializer == "model_buffer_data") {
+        ss << "(const GeneratedArrayRef<uint8_t>[]){ " << emit_byte_ref(chain.payload) << " }";
+      } else if (chain.initializer == "gert_tensor_data") {
+        if (!chain.payload_is_string || chain.payload.empty() || chain.payload.back() != 0U) {
+          GELOGE(ge::GRAPH_PARAM_INVALID, "OM2 GertTensorData chain %u has invalid payload", chain.chain_index);
           return {};
-        case Om2ValueType::kUnknown:
+        }
+        unsigned long long address = 0ULL;
+        unsigned long long size = 0ULL;
+        int placement = 0;
+        long long stream_id = 0LL;
+        char trailing = '\0';
+        const auto *payload = reinterpret_cast<const char *>(chain.payload.data());
+        constexpr int kGertTensorDataFieldCount = 4;
+        if (sscanf_s(payload, "%llu,%llu,%d,%lld%c", &address, &size, &placement, &stream_id, &trailing,
+                     static_cast<unsigned int>(sizeof(trailing))) != kGertTensorDataFieldCount) {
+          GELOGE(ge::GRAPH_PARAM_INVALID, "OM2 GertTensorData chain %u has malformed payload", chain.chain_index);
           return {};
+        }
+        if ((address > static_cast<unsigned long long>(std::numeric_limits<uintptr_t>::max())) ||
+            (size > static_cast<unsigned long long>(std::numeric_limits<size_t>::max())) ||
+            (placement < static_cast<int>(gert::kOnDeviceHbm)) ||
+            (placement >= static_cast<int>(gert::kTensorPlacementEnd))) {
+          GELOGE(ge::GRAPH_PARAM_INVALID, "OM2 GertTensorData chain %u has invalid fields", chain.chain_index);
+          return {};
+        }
+        ss << "(const GertTensorDataConstDef[]){ {" << address << "ULL, " << size << "ULL, " << placement << ", "
+           << stream_id << "LL} }";
+      } else if (chain.initializer == "gert_tensor_data_object") {
+        if (!chain.payload_is_string || chain.payload.empty() || (chain.payload.back() != 0U)) {
+          GELOGE(ge::GRAPH_PARAM_INVALID, "OM2 TensorData chain %u has invalid payload", chain.chain_index);
+          return {};
+        }
+        unsigned long long address = 0ULL;
+        unsigned long long size = 0ULL;
+        int placement = 0;
+        char trailing = '\0';
+        const auto *payload = reinterpret_cast<const char *>(chain.payload.data());
+        constexpr int kTensorDataFieldCount = 3;
+        if (sscanf_s(payload, "%llu,%llu,%d%c", &address, &size, &placement, &trailing,
+                     static_cast<unsigned int>(sizeof(trailing))) != kTensorDataFieldCount) {
+          GELOGE(ge::GRAPH_PARAM_INVALID, "OM2 TensorData chain %u has malformed payload", chain.chain_index);
+          return {};
+        }
+        // Mirror InitTensorDataObjectConst's contract so a bad chain fails here, with its index in
+        // the log, instead of surfacing as an opaque kFailed at load time.
+        const bool owns_no_data = (address == 0ULL) && (size == 0ULL);
+        const bool placement_valid = ((placement >= static_cast<int>(gert::kOnDeviceHbm)) &&
+                                      (placement < static_cast<int>(gert::kTensorPlacementEnd))) ||
+                                     ((placement == static_cast<int>(gert::kTensorPlacementEnd)) && owns_no_data);
+        if ((address > static_cast<unsigned long long>(std::numeric_limits<uintptr_t>::max())) ||
+            (size > static_cast<unsigned long long>(std::numeric_limits<size_t>::max())) || !placement_valid) {
+          GELOGE(ge::GRAPH_PARAM_INVALID, "OM2 TensorData chain %u has invalid fields: placement=%d size=%llu",
+                 chain.chain_index, placement, size);
+          return {};
+        }
+        ss << "(const TensorDataObjectConstDef[]){ {" << address << "ULL, " << size << "ULL, " << placement << "} }";
+      } else if (chain.payload_is_string) {
+        ss << EmitWrappedStringLiteral(
+            std::string(reinterpret_cast<const char *>(chain.payload.data()), chain.payload.size() - 1U), "      ");
+      } else {
+        ss << "(const uint8_t[]){";
+        for (size_t i = 0U; i < chain.payload.size(); ++i) {
+          ss << static_cast<uint32_t>(chain.payload[i]) << "U" << (i + 1U == chain.payload.size() ? "" : ", ");
+        }
+        ss << "}";
       }
     }
     ss << "\n    },\n";
   }
-  ss << "  }, " << program_model.const_chains.size() << "U}";
+  ss << "  }, " << program_model.custom_const_chains.size() << "U}";
   return ss.str();
 }
 
@@ -2067,25 +1310,16 @@ std::vector<uint32_t> CollectBindingChains(const DynamicProgramModel &program_mo
 
 ge::graphStatus CollectHostTensorBindings(const DynamicProgramModel &program_model,
                                           std::vector<HostTensorBindingCodegenInfo> &bindings) {
-  for (const auto &chain : program_model.const_chains) {
-    if (chain.custom && chain.initializer == "gert_tensor") {
-      if (chain.payload.size() != sizeof(TensorConstPayload)) {
-        continue;
-      }
-      TensorConstPayload payload{};
-      GE_ASSERT_EOK(memcpy_s(&payload, sizeof(payload), chain.payload.data(), sizeof(payload)));
-      if ((payload.has_weight_index != 0U) && (payload.size != 0U)) {
-        bindings.push_back({chain.chain_index, static_cast<uint32_t>(payload.weight_index), payload.weight_data_offset,
-                            payload.weight_data_size});
-      }
+  for (const auto &chain : program_model.custom_const_chains) {
+    if (chain.initializer != "gert_tensor" || chain.payload.size() != sizeof(TensorConstPayload)) {
       continue;
     }
-    if ((chain.value.type != Om2ValueType::kGertTensorPtr) || !chain.value.tensor.has_weight_index ||
-        (chain.value.tensor.data_size == 0U)) {
-      continue;
+    TensorConstPayload payload{};
+    GE_ASSERT_EOK(memcpy_s(&payload, sizeof(payload), chain.payload.data(), sizeof(payload)));
+    if ((payload.has_weight_index != 0U) && (payload.size != 0U)) {
+      bindings.push_back({chain.chain_index, static_cast<uint32_t>(payload.weight_index), payload.weight_data_offset,
+                          payload.weight_data_size});
     }
-    bindings.push_back({chain.chain_index, chain.value.tensor.weight_index, chain.value.tensor.data_offset,
-                        chain.value.tensor.data_size});
   }
   return ge::GRAPH_SUCCESS;
 }
@@ -2355,11 +1589,65 @@ int FusedStepRole(const DynamicProgramModel &program_model, const uint32_t regio
   return -1;
 }
 
+struct DirectMainRuns {
+  std::ostringstream tables;
+  std::vector<std::string> names;
+
+  std::string EmitTables() const {
+    std::ostringstream out;
+    out << tables.str() << "static constexpr std::array<DirectRunDef, " << names.size() << "U> kMainDirectRuns{{";
+    for (const auto &name : names) {
+      if (name.empty()) {
+        out << "{ nullptr, {nullptr, 0U} },";
+      } else {
+        out << "{ " << name << "Ops, {" << name << ", ArraySize(" << name << ")} },";
+      }
+    }
+    out << "}};\n";
+    return out.str();
+  }
+};
+
+bool AppendDirectRun(const DynamicProgramModel &model, uint32_t region_index, size_t begin, size_t end,
+                     const std::string &name, DirectMainRuns &runs) {
+  const auto &steps = model.main_regions[region_index].steps;
+  std::ostringstream ops;
+  std::ostringstream sequence;
+  size_t count = 0U;
+  for (size_t i = begin; i < end; ++i) {
+    const auto &step = steps[i];
+    if ((step.kind != ProgramStepKind::kKernel) || (step.kernel_index >= model.main.size())) {
+      return false;
+    }
+    const FusedGroupInfo *group = nullptr;
+    if (FusedStepRole(model, region_index, i, &group) == 0) {
+      continue;
+    }
+    const auto impl = model.main[step.kernel_index].impl_type;
+    if (impl == KernelImplType::kEmptyImpl) {
+      continue;
+    }
+    ++count;
+    ops << (group != nullptr || impl == KernelImplType::kCodegenImpl ? "1U," : "0U,");
+    sequence << (group == nullptr ? step.kernel_index : group->fused_dispatch_index) << "U,";
+  }
+  if (count == 0U) {
+    runs.names.emplace_back();
+    return true;
+  }
+  runs.tables << "static constexpr uint8_t " << name << "Ops[] = {" << ops.str() << "};\n"
+              << "static constexpr uint32_t " << name << "[] = {" << sequence.str() << "};\n";
+  runs.names.push_back(name);
+  return true;
+}
+
 bool EmitRegionRunCalls(const DynamicProgramModel &program_model, const uint32_t region_index, const size_t indent,
-                        std::unordered_set<uint32_t> &active_regions, std::ostringstream &calls);
+                        std::unordered_set<uint32_t> &active_regions, std::ostringstream &calls,
+                        DirectMainRuns *direct_runs = nullptr);
 
 bool EmitIfRunCalls(const DynamicProgramModel &program_model, const ProgramStep &step, const size_t indent,
-                    std::unordered_set<uint32_t> &active_regions, std::ostringstream &calls) {
+                    std::unordered_set<uint32_t> &active_regions, std::ostringstream &calls,
+                    DirectMainRuns *direct_runs = nullptr) {
   if ((step.if_info.selector_chain_index >= program_model.chains.size()) ||
       (step.if_info.selector_value_type != Om2ValueType::kUInt32T)) {
     return false;
@@ -2369,7 +1657,7 @@ bool EmitIfRunCalls(const DynamicProgramModel &program_model, const ProgramStep 
                                           ? step.condition_region_index
                                           : step.if_info.condition_region_index;
   if (condition_region_index != kInvalidProgramIndex) {
-    if (!EmitRegionRunCalls(program_model, condition_region_index, indent, active_regions, calls)) {
+    if (!EmitRegionRunCalls(program_model, condition_region_index, indent, active_regions, calls, direct_runs)) {
       return false;
     }
   }
@@ -2380,7 +1668,7 @@ bool EmitIfRunCalls(const DynamicProgramModel &program_model, const ProgramStep 
       return false;
     }
     calls << current_indent << "  case " << branch.selector_value << "U:\n";
-    if (!EmitRegionRunCalls(program_model, branch.region_index, indent + 4U, active_regions, calls)) {
+    if (!EmitRegionRunCalls(program_model, branch.region_index, indent + 4U, active_regions, calls, direct_runs)) {
       return false;
     }
     calls << current_indent << "    break;\n";
@@ -2390,7 +1678,8 @@ bool EmitIfRunCalls(const DynamicProgramModel &program_model, const ProgramStep 
 }
 
 bool EmitRegionRunCalls(const DynamicProgramModel &program_model, const uint32_t region_index, const size_t indent,
-                        std::unordered_set<uint32_t> &active_regions, std::ostringstream &calls) {
+                        std::unordered_set<uint32_t> &active_regions, std::ostringstream &calls,
+                        DirectMainRuns *direct_runs) {
   if ((region_index >= program_model.main_regions.size()) || !active_regions.insert(region_index).second) {
     GELOGE(ge::GRAPH_FAILED, "[OM2][ProgramBody] invalid or recursive region index %u (region count %zu)", region_index,
            program_model.main_regions.size());
@@ -2398,7 +1687,7 @@ bool EmitRegionRunCalls(const DynamicProgramModel &program_model, const uint32_t
   }
   const auto &region = program_model.main_regions[region_index];
   const std::string current_indent(indent, ' ');
-  const auto flush_kernel_run = [&program_model, &calls, &current_indent](
+  const auto flush_kernel_run = [&program_model, &calls, &current_indent, direct_runs](
                                     const uint32_t local_region_index, const size_t run_begin, const size_t run_end) {
     const auto &steps = program_model.main_regions[local_region_index].steps;
     if (run_end <= run_begin) {
@@ -2407,6 +1696,16 @@ bool EmitRegionRunCalls(const DynamicProgramModel &program_model, const uint32_t
     const std::string ops_name =
         "kMainRunR" + std::to_string(local_region_index) + "_" + std::to_string(run_begin) + "Ops";
     const std::string seq_name = "kMainRunR" + std::to_string(local_region_index) + "_" + std::to_string(run_begin);
+    if (direct_runs != nullptr) {
+      const auto run_id = direct_runs->names.size();
+      if (!AppendDirectRun(program_model, local_region_index, run_begin, run_end,
+                           seq_name + "_" + std::to_string(run_id), *direct_runs)) {
+        return false;
+      }
+      calls << current_indent << "OM2_ASSERT_SUCCESS(RunMainDirectSteps(main_run_slices_[" << run_id
+            << "U].offset, main_run_slices_[" << run_id << "U].count));\n";
+      return true;
+    }
     calls << current_indent << "static constexpr uint8_t " << ops_name << "[] = {";
     bool ops_first = true;
     for (size_t index = run_begin; index < run_end; ++index) {
@@ -2475,7 +1774,7 @@ bool EmitRegionRunCalls(const DynamicProgramModel &program_model, const uint32_t
     if (step.kind != ProgramStepKind::kIf) {
       return false;
     }
-    if (!EmitIfRunCalls(program_model, step, indent, active_regions, calls)) {
+    if (!EmitIfRunCalls(program_model, step, indent, active_regions, calls, direct_runs)) {
       return false;
     }
   }
@@ -2488,69 +1787,23 @@ bool EmitRegionRunCalls(const DynamicProgramModel &program_model, const uint32_t
   return true;
 }
 
-bool EmitSequentialMainCalls(const DynamicProgramModel &program_model, std::string &output) {
-  std::ostringstream calls;
-  if (program_model.main_root_region_index >= program_model.main_regions.size()) {
-    GELOGE(ge::GRAPH_FAILED, "[OM2][ProgramBody] invalid main root region index %u (region count %zu)",
-           program_model.main_root_region_index, program_model.main_regions.size());
+bool EmitSequentialMainCalls(const DynamicProgramModel &model, DirectMainRuns &runs, std::string &output) {
+  if (model.main_root_region_index >= model.main_regions.size()) {
     return false;
   }
-  const auto &root_region = program_model.main_regions[program_model.main_root_region_index];
-  if (root_region.steps.empty()) {
-    output = calls.str();
-    return true;
+  const auto &steps = model.main_regions[model.main_root_region_index].steps;
+  if (!steps.empty() &&
+      !AppendDirectRun(model, model.main_root_region_index, 0U, steps.size(), "kMainSequence", runs)) {
+    return false;
   }
-  calls << "  static constexpr uint8_t kMainSequenceOps[] = {";
-  bool is_first_op = true;
-  for (size_t step_index = 0U; step_index < root_region.steps.size(); ++step_index) {
-    const auto &step = root_region.steps[step_index];
-    if ((step.kind != ProgramStepKind::kKernel) || (step.kernel_index >= program_model.main.size())) {
-      GELOGE(ge::GRAPH_FAILED, "[OM2][ProgramBody] sequential root contains unsupported step kind %u kernel %u",
-             static_cast<uint32_t>(step.kind), step.kernel_index);
-      return false;
-    }
-    const FusedGroupInfo *group = nullptr;
-    if (FusedStepRole(program_model, program_model.main_root_region_index, step_index, &group) == 0) {
-      continue;
-    }
-    if (!is_first_op) {
-      calls << ", ";
-    }
-    if (group != nullptr) {
-      calls << "1U";
-    } else {
-      calls << ((program_model.main[step.kernel_index].impl_type == KernelImplType::kCodegenImpl)
-                    ? "1U"
-                    : ((program_model.main[step.kernel_index].impl_type == KernelImplType::kEmptyImpl) ? "2U" : "0U"));
-    }
-    is_first_op = false;
-  }
-  calls << "};\n"
-        << "  static constexpr uint32_t kMainSequence[] = {";
-  bool is_first = true;
-  for (size_t step_index = 0U; step_index < root_region.steps.size(); ++step_index) {
-    const FusedGroupInfo *group = nullptr;
-    const int role = FusedStepRole(program_model, program_model.main_root_region_index, step_index, &group);
-    if (role == 0) {
-      continue;
-    }
-    if (!is_first) {
-      calls << ", ";
-    }
-    calls << ((role == 1) ? group->fused_dispatch_index : root_region.steps[step_index].kernel_index) << "U";
-    is_first = false;
-  }
-  calls << "};\n";
-  calls << "    OM2_ASSERT_SUCCESS(RunKernelSequence(kMainKernelPhase, kMainSequenceOps, kMainSequence,"
-           " ArraySize(kMainSequence)));\n";
-  output = calls.str();
+  output = "    OM2_ASSERT_SUCCESS(RunMainDirectSteps(0U, main_direct_steps_.size()));\n";
   return true;
 }
 
-bool EmitStructuredMainCalls(const DynamicProgramModel &program_model, std::string &output) {
+bool EmitStructuredMainCalls(const DynamicProgramModel &program_model, DirectMainRuns &runs, std::string &output) {
   std::ostringstream calls;
   std::unordered_set<uint32_t> active_regions;
-  if (!EmitRegionRunCalls(program_model, program_model.main_root_region_index, 4U, active_regions, calls)) {
+  if (!EmitRegionRunCalls(program_model, program_model.main_root_region_index, 4U, active_regions, calls, &runs)) {
     GELOGE(ge::GRAPH_FAILED, "[OM2][ProgramBody] failed structured main root region %u",
            program_model.main_root_region_index);
     return false;
@@ -2559,18 +1812,24 @@ bool EmitStructuredMainCalls(const DynamicProgramModel &program_model, std::stri
   return true;
 }
 
-bool EmitMainProgramCalls(const DynamicProgramModel &program_model, std::string &output) {
+bool EmitMainProgramCalls(const DynamicProgramModel &program_model, DirectMainRuns &runs, std::string &output) {
   switch (program_model.main_plan_type) {
     case ProgramPlanType::kSequential:
-      return EmitSequentialMainCalls(program_model, output);
+      return EmitSequentialMainCalls(program_model, runs, output);
     case ProgramPlanType::kStructuredTopological:
     case ProgramPlanType::kStructuredTopologicalPriority:
-      return EmitStructuredMainCalls(program_model, output);
+      return EmitStructuredMainCalls(program_model, runs, output);
   }
   return false;
 }
 
-enum class MtRowOp : uint32_t { kWait = 0U, kRunKernel = 1U, kRunIsland = 2U, kRunKernelImpl = 3U };
+enum class MtRowOp : uint32_t {
+  kWait = 0U,
+  kRunKernel = 1U,
+  kRunIsland = 2U,
+  kRunKernelImpl = 3U,
+  kRunBranchDispatch = 4U
+};
 
 struct GeneratedMtRow {
   MtRowOp op = MtRowOp::kWait;
@@ -2578,6 +1837,224 @@ struct GeneratedMtRow {
   uint32_t b = 0U;
   uint32_t c = 0U;
 };
+
+std::string EmitDirectImpls(const DynamicProgramModel &model) {
+  std::ostringstream out;
+  std::ostringstream entries;
+  size_t count = 0U;
+  const auto append = [&](char phase, size_t ordinal, uint32_t dispatch_index) {
+    out << "  static ge::graphStatus DirectThunk" << phase << ordinal
+        << "(gert::KernelContext *ctx) { auto *self = reinterpret_cast<Om2DynamicProgramBody *>(ctx); "
+        << "return self->DirectImplStatus(self->RunKernelImpl" << phase << ordinal << "()); }\n";
+    entries << "{" << dispatch_index << "U, &DirectThunk" << phase << ordinal << "},";
+    ++count;
+  };
+  for (size_t i = 0U; i < model.main.size(); ++i) {
+    if ((model.main[i].impl_type == KernelImplType::kCodegenImpl) &&
+        (model.main_fused_member_kernels.count(static_cast<uint32_t>(i)) == 0U)) {
+      append('M', i, static_cast<uint32_t>(i));
+    }
+  }
+  for (size_t i = 0U; i < model.main_fused_groups.size(); ++i) {
+    append('F', i, model.main_fused_groups[i].fused_dispatch_index);
+  }
+  out << "  static constexpr std::array<DirectImplDef, " << count << "U> kMainDirectImpls{{" << entries.str()
+      << "}};\n";
+  return out.str();
+}
+
+std::string EmitMainDirectSupport(const DynamicProgramModel &model) {
+  if (model.main_multithread_enabled) {
+    return {};
+  }
+  return R"(  struct DirectStep {
+    gert::KernelRegistry::KernelFunc fn{nullptr};
+    gert::KernelContext *ctx{nullptr};
+  };
+  static_assert(sizeof(DirectStep) == 16U, "DirectStep must remain two pointers");
+
+  struct DirectStepMeta {
+    uint32_t index{0U};
+    uint8_t op{0U};
+  };
+  struct DirectRunSlice {
+    size_t offset;
+    size_t count;
+  };
+  struct DirectImplDef {
+    uint32_t index;
+    gert::KernelRegistry::KernelFunc fn;
+  };
+
+  ge::graphStatus DirectImplStatus(aclError ret) {
+    if (ret == kOk) {
+      return ge::GRAPH_SUCCESS;
+    }
+    last_impl_error_ = ret;
+    return ge::GRAPH_FAILED;
+  }
+
+)" + EmitDirectImpls(model) +
+         R"(
+  aclError InitMainDirectSteps() {
+    const auto &entries = kernel_entries_[kMainKernelPhase];
+    size_t step_count = 0U;
+    for (const auto &run : kMainDirectRuns) {
+      for (size_t i = 0U; i < run.sequence.size; ++i) {
+        step_count += run.ops[i] != 2U;
+      }
+    }
+    main_direct_steps_.reserve(step_count);
+    main_direct_step_meta_.reserve(step_count);
+    for (size_t run_id = 0U; run_id < kMainDirectRuns.size(); ++run_id) {
+      const auto &run = kMainDirectRuns[run_id];
+      const auto offset = main_direct_steps_.size();
+      for (size_t i = 0U; i < run.sequence.size; ++i) {
+        const auto op = run.ops[i];
+        const auto index = run.sequence[i];
+        if (op == 2U) {
+          continue;
+        }
+        if (op == 0U) {
+          if (index >= entries.size()) {
+            return kFailed;
+          }
+          const auto &entry = entries[index];
+          if ((entry.funcs == nullptr) || (entry.funcs->run_func == nullptr) || (entry.context == nullptr)) {
+            return kFailed;
+          }
+          main_direct_steps_.push_back({entry.funcs->run_func, entry.context});
+        } else {
+          if (kMainDirectImpls.empty()) {
+            return kFailed;
+          }
+          const auto it = std::lower_bound(kMainDirectImpls.begin(), kMainDirectImpls.end(), index,
+                                           [](const DirectImplDef &entry, uint32_t id) { return entry.index < id; });
+          if ((it == kMainDirectImpls.end()) || (it->index != index)) {
+            return kFailed;
+          }
+          main_direct_steps_.push_back({it->fn, reinterpret_cast<gert::KernelContext *>(this)});
+        }
+        main_direct_step_meta_.push_back({index, op});
+      }
+      main_run_slices_[run_id] = {offset, main_direct_steps_.size() - offset};
+    }
+    return kOk;
+  }
+
+  static aclError LogDirectStepFailure(uint32_t index, aclError ret) {
+    (void)std::fprintf(stderr, "[OM2][ProgramBody] RunKernel failed, phase=%u index=%u ret=%d\n",
+                       kMainKernelPhase, index, static_cast<int32_t>(ret));
+    return ret;
+  }
+
+  aclError HandleDirectStepFailure(size_t step_idx, ge::graphStatus status) const {
+    const auto &meta = main_direct_step_meta_[step_idx];
+    return LogDirectStepFailure(meta.index, meta.op == 0U ? ToAclStatus(status) : last_impl_error_);
+  }
+
+  aclError RunMainDirectStepsTrace(size_t offset, size_t count) {
+    for (size_t i = 0U; i < count; ++i) {
+      const auto &meta = main_direct_step_meta_[offset + i];
+      if (meta.op == 0U) {
+        const auto ret = RunKernel(kMainKernelPhase, meta.index);
+        if (ret != kOk) {
+          return LogDirectStepFailure(meta.index, ret);
+        }
+      } else {
+        const auto &step = main_direct_steps_[offset + i];
+        const auto status = step.fn(step.ctx);
+        if (status != ge::GRAPH_SUCCESS) {
+          return HandleDirectStepFailure(offset + i, status);
+        }
+      }
+    }
+    return kOk;
+  }
+
+  aclError RunMainDirectSteps(size_t offset, size_t count) {
+    if (count == 0U) {
+      return kOk;
+    }
+    if (__builtin_expect(kKernelTraceEnabled, 0)) {
+      return RunMainDirectStepsTrace(offset, count);
+    }
+    const DirectStep *const steps = main_direct_steps_.data() + offset;
+    for (size_t i = 0U; i < count; ++i) {
+      const ge::graphStatus status = steps[i].fn(steps[i].ctx);
+      if (__builtin_expect(status != ge::GRAPH_SUCCESS, 0)) {
+        return HandleDirectStepFailure(offset + i, status);
+      }
+    }
+    return kOk;
+  }
+
+  std::vector<DirectStep> main_direct_steps_;
+  std::vector<DirectStepMeta> main_direct_step_meta_;
+  std::array<DirectRunSlice, kMainDirectRuns.size()> main_run_slices_{};
+  aclError last_impl_error_{kOk};
+
+)";
+}
+
+std::string EmitFuncHandleCacheSupport(const size_t slot_count) {
+  if (slot_count == 0U) {
+    return {};
+  }
+  std::ostringstream out;
+  out << R"(  struct FuncHandleCacheSlot {
+    const void *bin_handle{nullptr};
+    uint64_t tiling_key{0U};
+    const char *kernel_name{nullptr};
+    uint32_t with_handle_flag{0U};
+    void *func_handle{nullptr};
+  };
+  static inline aclError ResolveCachedFuncHandle(FuncHandleCacheSlot &slot, const gert::Chain &bin_chain,
+                                                  const gert::Chain &key_chain, const gert::Chain &name_chain,
+                                                  const gert::Chain &flag_chain, gert::Chain &out_chain,
+                                                  const bool kernel_name_is_const) {
+    auto *bin_handle = bin_chain.GetValue<void *>();
+    const auto *tiling_key_ptr = key_chain.GetPointer<uint64_t>();
+    auto *kernel_name = name_chain.GetValue<char *>();
+    auto *out = out_chain.GetPointer<void *>();
+    if ((bin_handle == nullptr) || (tiling_key_ptr == nullptr) || (kernel_name == nullptr) || (out == nullptr)) {
+      return kFailed;
+    }
+    const auto tiling_key = *tiling_key_ptr;
+    const auto with_handle_flag = flag_chain.GetValue<uint32_t>();
+    void *func_handle = nullptr;
+    if (with_handle_flag != 0U) {
+      if ((slot.func_handle != nullptr) && (slot.with_handle_flag != 0U) &&
+          (slot.bin_handle == bin_handle) && (slot.tiling_key == tiling_key)) {
+        *out = slot.func_handle;
+        return kOk;
+      }
+      if ((aclrtBinaryGetFunctionByEntry(bin_handle, tiling_key, &func_handle) != ACL_SUCCESS) ||
+          (func_handle == nullptr)) {
+        return kFailed;
+      }
+      slot = {bin_handle, tiling_key, kernel_name, with_handle_flag, func_handle};
+    } else {
+      if (kernel_name_is_const && (slot.func_handle != nullptr) && (slot.with_handle_flag == 0U) &&
+          (slot.bin_handle == bin_handle) && (slot.kernel_name == kernel_name)) {
+        *out = slot.func_handle;
+        return kOk;
+      }
+      if ((aclrtBinaryGetFunction(bin_handle, kernel_name, &func_handle) != ACL_SUCCESS) ||
+          (func_handle == nullptr)) {
+        return kFailed;
+      }
+      if (kernel_name_is_const) {
+        slot = {bin_handle, tiling_key, kernel_name, with_handle_flag, func_handle};
+      }
+    }
+    *out = func_handle;
+    return kOk;
+  }
+  std::array<FuncHandleCacheSlot, )"
+      << slot_count << "U> func_handle_cache_{};\n";
+  return out.str();
+}
 
 std::string EmitKernelImplSupport(const DynamicProgramModel &program_model) {
   struct PhaseKernels {
@@ -2606,7 +2083,8 @@ std::string EmitKernelImplSupport(const DynamicProgramModel &program_model) {
       indexes.push_back(index);
       trampolines << "  aclError RunKernelImpl" << phase.letter << index << "() {\n"
                   << "    OM2_ASSERT_SUCCESS(" << kernel.cpp_symbol << "());\n"
-                  << "    OM2_LOGI(\"[KernelTrace][" << EscapeForStringLiteral(kernel.execution_node_name) << "]\");\n"
+                  << "    if (kKernelTraceEnabled) { OM2_LOGI(\"[KernelTrace]["
+                  << EscapeForStringLiteral(kernel.execution_node_name) << "]\"); }\n"
                   << "    return kOk;\n"
                   << "  }\n\n";
     }
@@ -2640,6 +2118,9 @@ std::string EmitKernelImplSupport(const DynamicProgramModel &program_model) {
   }
   out << "  aclError RunKernelImplDispatch(const uint32_t phase, const uint32_t kernel_index) {\n";
   for (size_t phase_index = 0U; phase_index < 3U; ++phase_index) {
+    if ((phase_index == 1U) && !program_model.main_multithread_enabled) {
+      continue;
+    }
     const bool phase_has_fused = (phase_index == 1U) && !program_model.main_fused_groups.empty();
     if (impl_indexes[phase_index].empty() && !phase_has_fused) {
       continue;
@@ -2737,15 +2218,9 @@ bool BuildFusedFunctionBody(const DynamicProgramModel &model, const std::vector<
   return true;
 }
 
-// Detects consecutive own-kernel runs whose intermediate chains have exactly one producer and
-// one consumer across the whole model (no fallback/empty readers, no If selector use, no
-// model output, chain born as kKernelOutput).  Only the Main block is fused; MultiThread
-// plans keep per-kernel units, so fused analysis is skipped when MT is enabled.
-std::vector<FusedGroupInfo> AnalyzeFusableGroups(const DynamicProgramModel &model) {
+// MT retains its lane/progress-based fusion rules independently of the serial plan.
+std::vector<FusedGroupInfo> AnalyzeMultithreadFusableGroups(const DynamicProgramModel &model) {
   std::vector<FusedGroupInfo> groups;
-  if (model.main_regions.empty()) {
-    return groups;
-  }
   const auto count_port_uses = [](const std::vector<DynamicKernelCodegenInfo> &kernels,
                                   const std::vector<KernelPortInfo> DynamicKernelCodegenInfo::*ports,
                                   std::unordered_map<uint32_t, uint32_t> &uses) {
@@ -2819,8 +2294,14 @@ std::vector<FusedGroupInfo> AnalyzeFusableGroups(const DynamicProgramModel &mode
       }
     }
   }
+  for (const auto &dispatch : model.main_multithread_plan.branch_dispatches) {
+    if_sub_regions.erase(dispatch.condition_region_index);
+    for (const auto &branch : dispatch.branches) {
+      if_sub_regions.erase(branch.region_index);
+    }
+  }
   for (uint32_t region_index = 0U; region_index < model.main_regions.size(); ++region_index) {
-    if (model.main_multithread_enabled && (if_sub_regions.count(region_index) == 0U)) {
+    if (if_sub_regions.count(region_index) == 0U) {
       continue;
     }
     const auto &region = model.main_regions[region_index];
@@ -2830,8 +2311,7 @@ std::vector<FusedGroupInfo> AnalyzeFusableGroups(const DynamicProgramModel &mode
         return;
       }
       const auto &region = model.main_regions[region_index];
-      // Greedily extend the group while the intermediate chain between consecutive kernels is
-      // localizable; a kernel pair joins a group only through its direct successor edge.
+      // MT islands keep the linked-chain rule.
       size_t group_begin = begin;
       while (group_begin < end) {
         size_t group_end = group_begin + 1U;
@@ -2839,6 +2319,10 @@ std::vector<FusedGroupInfo> AnalyzeFusableGroups(const DynamicProgramModel &mode
         while (group_end < end) {
           const auto &producer = model.main[region.steps[group_end - 1U].kernel_index];
           const auto &consumer = model.main[region.steps[group_end].kernel_index];
+          if ((producer.impl_type != KernelImplType::kCodegenImpl) ||
+              (consumer.impl_type != KernelImplType::kCodegenImpl)) {
+            break;
+          }
           bool linked = false;
           for (const auto &output : producer.outputs) {
             if (!is_localizable(output.chain_index)) {
@@ -2882,14 +2366,6 @@ std::vector<FusedGroupInfo> AnalyzeFusableGroups(const DynamicProgramModel &mode
     // MT fusion works on the scheduled worker units: consecutive own-kernel units on one lane
     // can fuse only when no intermediate progress is observed by another lane (a fused unit
     // publishes only its last member's progress, so any wait on an earlier member would hang).
-    std::set<std::pair<size_t, uint32_t>> waited_progress;
-    for (const auto &worker : model.main_multithread_plan.workers) {
-      for (const auto &unit : worker.units) {
-        for (const auto &wait : unit.waits) {
-          waited_progress.insert({wait.worker_index, wait.progress});
-        }
-      }
-    }
     for (size_t worker_index = 0U; worker_index < model.main_multithread_plan.workers.size(); ++worker_index) {
       const auto &units = model.main_multithread_plan.workers[worker_index].units;
       size_t group_begin = 0U;
@@ -2899,6 +2375,24 @@ std::vector<FusedGroupInfo> AnalyzeFusableGroups(const DynamicProgramModel &mode
         while (group_end < units.size()) {
           const auto &producer_unit = units[group_end - 1U];
           const auto &consumer_unit = units[group_end];
+          if (producer_unit.required_launch_progress != 0U ||
+              model.observed_progress.count({worker_index, producer_unit.progress}) != 0U) {
+            break;  // intermediate progress and submission-wait updates must stay observable
+          }
+          // The submission wait proof relies on cross-lane waits pointing forward in
+          // program order. A fused row must not hoist a new wait ahead of its first member.
+          if (model.main_multithread_plan.RequiresSubmissionWait() &&
+              !std::all_of(consumer_unit.waits.cbegin(), consumer_unit.waits.cend(),
+                           [&](const WorkerProgressRequirement &required) {
+                             const auto &head_waits = units[group_begin].waits;
+                             return std::any_of(head_waits.cbegin(), head_waits.cend(),
+                                                [&](const WorkerProgressRequirement &head) {
+                                                  return head.worker_index == required.worker_index &&
+                                                         head.progress >= required.progress;
+                                                });
+                           })) {
+            break;
+          }
           bool linked = false;
           if ((producer_unit.kind == ExecutionUnitKind::kKernel) &&
               (consumer_unit.kind == ExecutionUnitKind::kKernel)) {
@@ -2919,8 +2413,8 @@ std::vector<FusedGroupInfo> AnalyzeFusableGroups(const DynamicProgramModel &mode
               }
             }
           }
-          if (!linked || (waited_progress.count({worker_index, static_cast<uint32_t>(group_end)}) != 0U)) {
-            break;  // current tail becomes a non-tail member; its progress must stay observable
+          if (!linked) {
+            break;
           }
           ++group_end;
         }
@@ -2938,6 +2432,27 @@ std::vector<FusedGroupInfo> AnalyzeFusableGroups(const DynamicProgramModel &mode
     }
   }
 
+  return groups;
+}
+
+std::vector<FusedGroupInfo> AnalyzeFusableGroups(const DynamicProgramModel &model) {
+  std::vector<FusedGroupInfo> groups;
+  if (model.main_regions.empty()) {
+    return groups;
+  }
+  if (model.main_multithread_enabled) {
+    groups = AnalyzeMultithreadFusableGroups(model);
+  } else {
+    for (const auto &plan : model.serial_fused_groups) {
+      FusedGroupInfo group;
+      group.region_index = plan.region_index;
+      group.step_begin = plan.step_begin;
+      group.step_end = plan.step_end;
+      group.localized_chains.insert(plan.localized_chains.begin(), plan.localized_chains.end());
+      groups.push_back(std::move(group));
+    }
+  }
+
   std::vector<FusedGroupInfo> valid_groups;
   for (auto &group : groups) {
     std::vector<uint32_t> kernel_indexes;
@@ -2951,7 +2466,10 @@ std::vector<FusedGroupInfo> AnalyzeFusableGroups(const DynamicProgramModel &mode
     } else {
       const auto &region = model.main_regions[group.region_index];
       for (size_t step = group.step_begin; step < group.step_end; ++step) {
-        kernel_indexes.push_back(region.steps[step].kernel_index);
+        const auto index = region.steps[step].kernel_index;
+        if (model.main[index].impl_type != KernelImplType::kEmptyImpl) {
+          kernel_indexes.push_back(index);
+        }
       }
       group.function_symbol =
           "main_fused_r" + std::to_string(group.region_index) + "_s" + std::to_string(group.step_begin);
@@ -2980,31 +2498,77 @@ void CollectFusedMemberKernels(const std::vector<FusedGroupInfo> &groups, const 
     }
     const auto &region = model.main_regions[group.region_index];
     for (size_t step = group.step_begin; step < group.step_end; ++step) {
-      members.insert(region.steps[step].kernel_index);
+      const auto index = region.steps[step].kernel_index;
+      if (model.main[index].impl_type != KernelImplType::kEmptyImpl) {
+        members.insert(index);
+      }
     }
   }
+}
+
+bool EmitBranchDispatch(const DynamicProgramModel &model, const PlannedBranchDispatch &dispatch, size_t dispatch_index,
+                        size_t offset_base, std::ostringstream &methods) {
+  if (dispatch.selector_chain_index >= model.chains.size()) {
+    return false;
+  }
+  methods << "  aclError RunMainBranchDispatch" << dispatch_index << "(size_t worker_lane) {\n"
+          << "    if (worker_lane == " << dispatch.selector_worker_index << "U) {\n";
+  if (dispatch.condition_region_index != kInvalidProgramIndex) {
+    std::unordered_set<uint32_t> active_regions;
+    if (!EmitRegionRunCalls(model, dispatch.condition_region_index, 6U, active_regions, methods)) {
+      return false;
+    }
+  }
+  methods << "      switch (chains_[" << dispatch.selector_chain_index << "U].GetValue<uint32_t>()) {\n";
+  for (size_t b = 0U; b < dispatch.branches.size(); ++b) {
+    methods << "        case " << dispatch.branches[b].selector_value << "U: selected_branch_[" << dispatch_index
+            << "U] = " << b << "U; break;\n";
+  }
+  methods << "        default: return kFailed;\n"
+          << "      }\n"
+          << "      worker_progress_[worker_lane].value.store(" << dispatch.enter_progress
+          << "U, std::memory_order_release);\n"
+          << "    } else {\n"
+          << "      const auto ret = WaitLaneProgress(" << dispatch.selector_worker_index << "U, "
+          << dispatch.enter_progress << "U, (1U << 31) | " << dispatch_index << "U);\n"
+          << "      if (ret != kOk) { return ret; }\n"
+          << "    }\n"
+          << "    switch (selected_branch_[" << dispatch_index << "U]) {\n";
+  for (size_t b = 0U; b < dispatch.branches.size(); ++b) {
+    methods << "      case " << b << "U: {\n"
+            << "        const size_t offset = " << offset_base << "U + worker_lane;\n"
+            << "        return RunMainWorkerSteps(worker_lane, kWmtRows + kWmtBranchOffsets[offset],\n"
+            << "                                  kWmtRows + kWmtBranchOffsets[offset + 1U]);\n"
+            << "      }\n";
+    offset_base += dispatch.branches[b].workers.size();
+  }
+  methods << "      default: return kFailed;\n"
+          << "    }\n"
+          << "  }\n\n";
+  return true;
 }
 
 std::string EmitMultiThreadProgramSupport(const DynamicProgramModel &program_model) {
   if (!program_model.main_multithread_enabled) {
     return {};
   }
+  const bool protect_submissions = program_model.main_multithread_plan.RequiresSubmissionWait();
   std::ostringstream methods;
   methods << "  void SetWorkerError(const aclError error) {\n"
           << "    aclError expected = kOk;\n"
-          << "    (void)worker_error_.compare_exchange_strong(expected, error, std::memory_order_acq_rel);\n"
+          << "    (void)worker_error_.value.compare_exchange_strong(expected, error, std::memory_order_acq_rel);\n"
           << "  }\n\n"
           << "  // Shared wait helper: spins until lane reaches progress. unit_id high bit marks islands.\n"
           << "  // Defined once so per-wait call sites stay one line; keeps the generated so small.\n"
           << "  aclError WaitLaneProgress(const size_t lane, const uint32_t progress, const uint32_t unit_id) {\n"
           << "    uint32_t spin = 0U;\n"
-          << "    while (worker_progress_[lane].load(std::memory_order_acquire) < progress) {\n"
-          << "      const aclError wait_error = worker_error_.load(std::memory_order_acquire);\n"
+          << "    while (worker_progress_[lane].value.load(std::memory_order_acquire) < progress) {\n"
+          << "      const aclError wait_error = worker_error_.value.load(std::memory_order_relaxed);\n"
           << "      if (wait_error != kOk) {\n"
           << "        OM2_LOGI(\"[KernelTrace][WaitAbort][unit=%u][island=%s][waiting_lane=%zu]\"\n"
           << "                 \"[need_progress=%u][got_progress=%u][error=%d]\",\n"
           << "                 unit_id & ~(1U << 31), (unit_id & (1U << 31)) != 0U ? \"yes\" : \"no\",\n"
-          << "                 lane, progress, worker_progress_[lane].load(std::memory_order_acquire),\n"
+          << "                 lane, progress, worker_progress_[lane].value.load(std::memory_order_acquire),\n"
           << "                 static_cast<int32_t>(wait_error));\n"
           << "        return wait_error;\n"
           << "      }\n"
@@ -3012,12 +2576,29 @@ std::string EmitMultiThreadProgramSupport(const DynamicProgramModel &program_mod
           << "        OM2_LOGI(\"[KernelTrace][WaitStuck][unit=%u][island=%s][waiting_lane=%zu]\"\n"
           << "                 \"[need_progress=%u][got_progress=%u]\",\n"
           << "                 unit_id & ~(1U << 31), (unit_id & (1U << 31)) != 0U ? \"yes\" : \"no\",\n"
-          << "                 lane, progress, worker_progress_[lane].load(std::memory_order_acquire));\n"
+          << "                 lane, progress, worker_progress_[lane].value.load(std::memory_order_acquire));\n"
           << "      }\n"
-          << "      std::this_thread::yield();\n"
+          << "      if (spin <= 256U) {\n"
+          << "#if defined(__aarch64__)\n"
+          << "        asm volatile(\"yield\" ::: \"memory\");\n"
+          << "#elif defined(__x86_64__)\n"
+          << "        __builtin_ia32_pause();\n"
+          << "#endif\n"
+          << "      } else {\n"
+          << "        std::this_thread::yield();\n"
+          << "      }\n"
           << "    }\n"
           << "    return kOk;\n"
           << "  }\n\n";
+  if (protect_submissions) {
+    methods << "  static uint32_t WaitForMainLaunchSubmissions(void *opaque) {\n"
+            << "    auto &body = *static_cast<Om2DynamicProgramBody *>(opaque);\n"
+            << "    const auto ret = body.WaitLaneProgress(" << program_model.main_multithread_plan.launch_worker_index
+            << "U, body.required_launch_progress_, 0U);\n"
+            << "    return static_cast<uint32_t>(ret == kOk ? "
+               "body.worker_error_.value.load(std::memory_order_acquire) : ret);\n"
+            << "  }\n\n";
+  }
   for (const auto &worker : program_model.main_multithread_plan.workers) {
     for (const auto &unit : worker.units) {
       if (unit.kind != ExecutionUnitKind::kStructuredIsland) {
@@ -3043,6 +2624,29 @@ std::string EmitMultiThreadProgramSupport(const DynamicProgramModel &program_mod
   std::vector<size_t> worker_offsets;
   std::unordered_set<uint32_t> island_cases;
   std::unordered_set<uint32_t> kernel_impl_cases;
+  const auto published_progress = [&](size_t lane, uint32_t progress) {
+    return program_model.observed_progress.count({lane, progress}) != 0U ? progress : 0U;
+  };
+  const auto append_kernel = [&](size_t lane, const PlannedExecutionUnit &unit) {
+    if (unit.kernel_index >= program_model.main.size()) {
+      return false;
+    }
+    const auto &kernel = program_model.main[unit.kernel_index];
+    auto op = MtRowOp::kRunKernel;
+    if (kernel.impl_type == KernelImplType::kCodegenImpl) {
+      op = MtRowOp::kRunKernelImpl;
+      kernel_impl_cases.insert(unit.kernel_index);
+    } else if (kernel.impl_type != KernelImplType::kRunFuncImpl) {
+      return false;
+    }
+    rows.push_back({op, unit.kernel_index, unit.required_launch_progress, published_progress(lane, unit.progress)});
+    return true;
+  };
+  const auto append_waits = [&](const PlannedExecutionUnit &unit, uint32_t unit_id) {
+    for (const auto &wait : unit.waits) {
+      rows.push_back({MtRowOp::kWait, static_cast<uint32_t>(wait.worker_index), wait.progress, unit_id});
+    }
+  };
   const auto mt_fused_role = [&program_model](const size_t worker_index, const size_t unit_index,
                                               const FusedGroupInfo **out_group) {
     for (const auto &group : program_model.main_fused_groups) {
@@ -3063,7 +2667,6 @@ std::string EmitMultiThreadProgramSupport(const DynamicProgramModel &program_mod
     worker_offsets.push_back(rows.size());
     for (size_t local_index = 0U; local_index < worker.units.size(); ++local_index) {
       const auto &unit = worker.units[local_index];
-      const auto progress = static_cast<uint32_t>(local_index + 1U);
       const uint32_t unit_id =
           (unit.kind == ExecutionUnitKind::kKernel) ? unit.kernel_index : ((1U << 31) | unit.root_step_index);
       const FusedGroupInfo *fused_group = nullptr;
@@ -3085,39 +2688,59 @@ std::string EmitMultiThreadProgramSupport(const DynamicProgramModel &program_mod
         for (const auto &wait : merged_waits) {
           rows.push_back(GeneratedMtRow{MtRowOp::kWait, static_cast<uint32_t>(wait.first), wait.second, unit_id});
         }
-        rows.push_back(GeneratedMtRow{MtRowOp::kRunKernelImpl, fused_group->fused_dispatch_index, 0U,
-                                      static_cast<uint32_t>(fused_group->unit_end)});
+        rows.push_back(
+            GeneratedMtRow{MtRowOp::kRunKernelImpl, fused_group->fused_dispatch_index,
+                           worker.units[fused_group->unit_end - 1U].required_launch_progress,
+                           published_progress(worker_index, worker.units[fused_group->unit_end - 1U].progress)});
         continue;
       }
-      for (const auto &wait : unit.waits) {
-        rows.push_back(
-            GeneratedMtRow{MtRowOp::kWait, static_cast<uint32_t>(wait.worker_index), wait.progress, unit_id});
-      }
+      append_waits(unit, unit_id);
       if (unit.kind == ExecutionUnitKind::kKernel) {
-        if (unit.kernel_index >= program_model.main.size()) {
+        if (!append_kernel(worker_index, unit)) {
           return {};
         }
-        const auto &kernel = program_model.main[unit.kernel_index];
-        if (kernel.impl_type == KernelImplType::kRunFuncImpl) {
-          rows.push_back(GeneratedMtRow{MtRowOp::kRunKernel, unit.kernel_index, 0U, progress});
-        } else if (kernel.impl_type == KernelImplType::kCodegenImpl) {
-          kernel_impl_cases.insert(unit.kernel_index);
-          rows.push_back(GeneratedMtRow{MtRowOp::kRunKernelImpl, unit.kernel_index, 0U, progress});
-        } else {
-          return {};
-        }
+      } else if (unit.kind == ExecutionUnitKind::kBranchDispatch) {
+        rows.push_back(
+            {MtRowOp::kRunBranchDispatch, unit.dispatch_index, 0U, published_progress(worker_index, unit.progress)});
       } else {
         if (unit.root_step_index >= program_model.main_regions[program_model.main_root_region_index].steps.size()) {
           return {};
         }
         island_cases.insert(unit.root_step_index);
-        rows.push_back(GeneratedMtRow{MtRowOp::kRunIsland, unit.root_step_index, 0U, progress});
+        rows.push_back(GeneratedMtRow{MtRowOp::kRunIsland, unit.root_step_index, 0U, unit.progress});
       }
     }
   }
   worker_offsets.push_back(rows.size());
 
-  methods << "  enum class MtOp : uint32_t { kWait = 0U, kRunKernel = 1U, kRunIsland = 2U, kRunKernelImpl = 3U };\n"
+  const auto &dispatches = program_model.main_multithread_plan.branch_dispatches;
+  std::vector<size_t> branch_offsets;
+  for (size_t d = 0U; d < dispatches.size(); ++d) {
+    if (!EmitBranchDispatch(program_model, dispatches[d], d, branch_offsets.size(), methods)) {
+      return {};
+    }
+    for (const auto &branch : dispatches[d].branches) {
+      for (size_t lane = 0U; lane < branch.workers.size(); ++lane) {
+        branch_offsets.push_back(rows.size());
+        for (const auto &unit : branch.workers[lane].units) {
+          append_waits(unit, unit.kernel_index);
+          if (!append_kernel(lane, unit)) {
+            return {};
+          }
+        }
+      }
+    }
+  }
+  if (!branch_offsets.empty()) {
+    methods << "  static constexpr size_t kWmtBranchOffsets[] = {";
+    for (const auto offset : branch_offsets) {
+      methods << offset << "U, ";
+    }
+    methods << rows.size() << "U};\n";
+  }
+
+  methods << "  enum class MtOp : uint32_t { kWait = 0U, kRunKernel = 1U, kRunIsland = 2U, "
+          << "kRunKernelImpl = 3U, kRunBranchDispatch = 4U };\n"
           << "  struct MtRow {\n"
           << "    MtOp op;\n"
           << "    uint32_t a;\n"
@@ -3125,13 +2748,10 @@ std::string EmitMultiThreadProgramSupport(const DynamicProgramModel &program_mod
           << "    uint32_t c;\n"
           << "  };\n"
           << "  static constexpr MtRow kWmtRows[] = {\n";
+  constexpr const char *op_names[] = {"kWait", "kRunKernel", "kRunIsland", "kRunKernelImpl", "kRunBranchDispatch"};
   for (const auto &row : rows) {
-    const char *const op_name =
-        (row.op == MtRowOp::kWait)
-            ? "kWait"
-            : ((row.op == MtRowOp::kRunKernel) ? "kRunKernel"
-                                               : ((row.op == MtRowOp::kRunIsland) ? "kRunIsland" : "kRunKernelImpl"));
-    methods << "    MtRow{MtOp::" << op_name << ", " << row.a << "U, " << row.b << "U, " << row.c << "U},\n";
+    methods << "    MtRow{MtOp::" << op_names[static_cast<size_t>(row.op)] << ", " << row.a << "U, " << row.b << "U, "
+            << row.c << "U},\n";
   }
   methods << "  };\n"
           << "  static constexpr size_t kWmtWorkerCount = " << program_model.main_multithread_plan.workers.size()
@@ -3154,7 +2774,7 @@ std::string EmitMultiThreadProgramSupport(const DynamicProgramModel &program_mod
       << "        }\n"
       << "        continue;\n"
       << "      }\n"
-      << "      const aclError prior_error = worker_error_.load(std::memory_order_acquire);\n"
+      << "      const aclError prior_error = worker_error_.value.load(std::memory_order_relaxed);\n"
       << "      if (prior_error != kOk) {\n"
       << "        return prior_error;\n"
       << "      }\n"
@@ -3172,6 +2792,15 @@ std::string EmitMultiThreadProgramSupport(const DynamicProgramModel &program_mod
           << "            kernel_ret = kFailed;\n"
           << "            break;\n"
           << "        }\n";
+  if (!dispatches.empty()) {
+    methods << "      } else if (step->op == MtOp::kRunBranchDispatch) {\n"
+            << "        switch (step->a) {\n";
+    for (size_t d = 0U; d < dispatches.size(); ++d) {
+      methods << "          case " << d << "U: kernel_ret = RunMainBranchDispatch" << d << "(worker_lane); break;\n";
+    }
+    methods << "          default: kernel_ret = kFailed; break;\n"
+            << "        }\n";
+  }
   const bool mt_has_kernel_impl =
       !kernel_impl_cases.empty() ||
       std::any_of(program_model.main_fused_groups.cbegin(), program_model.main_fused_groups.cend(),
@@ -3186,8 +2815,15 @@ std::string EmitMultiThreadProgramSupport(const DynamicProgramModel &program_mod
           << "      if (kernel_ret != kOk) {\n"
           << "        SetWorkerError(kernel_ret);\n"
           << "        return kernel_ret;\n"
+          << "      }\n";
+  if (protect_submissions) {
+    methods << "      if (step->b != 0U) {\n"
+            << "        required_launch_progress_ = std::max(required_launch_progress_, step->b);\n"
+            << "      }\n";
+  }
+  methods << "      if (step->c != 0U) {\n"
+          << "        worker_progress_[worker_lane].value.store(step->c, std::memory_order_release);\n"
           << "      }\n"
-          << "      worker_progress_[worker_lane].store(step->c, std::memory_order_release);\n"
           << "    }\n"
           << "    return kOk;\n"
           << "  }\n\n"
@@ -3198,7 +2834,8 @@ std::string EmitMultiThreadProgramSupport(const DynamicProgramModel &program_mod
           << "    return RunMainWorkerSteps(worker_index, kWmtRows + kWmtWorkerOffsets[worker_index],\n"
           << "                              kWmtRows + kWmtWorkerOffsets[worker_index + 1U]);\n"
           << "  }\n\n"
-          << "  static uint32_t RunMainWorkerEntry(void *const opaque, const size_t worker_index) {\n"
+          << "  static uint32_t RunMainWorkerEntry(void *const opaque, const "
+          << (protect_submissions ? "uint64_t" : "size_t") << " worker_index) {\n"
           << "    if (opaque == nullptr) {\n"
           << "      return static_cast<uint32_t>(kFailed);\n"
           << "    }\n"
@@ -3231,24 +2868,208 @@ std::string EmitMultiThreadProgramSupport(const DynamicProgramModel &program_mod
           << "  }\n\n"
           << "  aclError RunMainWorkers() {\n"
           << "    for (auto &progress : worker_progress_) {\n"
-          << "      progress.store(0U, std::memory_order_relaxed);\n"
+          << "      progress.value.store(0U, std::memory_order_relaxed);\n"
           << "    }\n"
-          << "    worker_error_.store(kOk, std::memory_order_release);\n"
-          << "    const aclError pool_ret = static_cast<aclError>(\n"
-          << "        GeOm2RunStaticWorkerPool(worker_pool_, run_stream_, &RunMainWorkerEntry, this));\n"
-          << "    const aclError worker_ret = worker_error_.load(std::memory_order_acquire);\n"
+          << "    worker_error_.value.store(kOk, std::memory_order_release);\n";
+  if (!dispatches.empty()) {
+    methods << "    selected_branch_.fill(kInvalidBranchIndex);\n";
+  }
+  if (protect_submissions) {
+    methods << "    required_launch_progress_ = 0U;\n"
+            << "    const aclError pool_ret = static_cast<aclError>(\n"
+            << "        GeOm2RunStaticWorkerPoolWithSubmissionWait(\n"
+            << "            worker_pool_, run_stream_, &RunMainWorkerEntry, &WaitForMainLaunchSubmissions, this));\n";
+  } else {
+    methods << "    const aclError pool_ret = static_cast<aclError>(\n"
+            << "        GeOm2RunStaticWorkerPool(worker_pool_, run_stream_, &RunMainWorkerEntry, this));\n";
+  }
+  methods << "    const aclError worker_ret = worker_error_.value.load(std::memory_order_acquire);\n"
           << "    const aclError final_ret = worker_ret == kOk ? pool_ret : worker_ret;\n"
           << "    if (final_ret != kOk) {\n"
           << "      OM2_LOGI(\"[KernelTrace][RunMainWorkersFail][ret=%d][worker_error=%d]\",\n"
           << "               static_cast<int32_t>(final_ret), static_cast<int32_t>(worker_ret));\n"
           << "      for (size_t lane = 0U; lane < worker_progress_.size(); ++lane) {\n"
           << "        OM2_LOGI(\"[KernelTrace][LaneState][lane=%zu][progress=%u]\",\n"
-          << "                 lane, worker_progress_[lane].load(std::memory_order_acquire));\n"
+          << "                 lane, worker_progress_[lane].value.load(std::memory_order_acquire));\n"
           << "      }\n"
           << "    }\n"
           << "    return final_ret;\n"
           << "  }\n\n";
   return methods.str();
+}
+
+std::string EmitExecConstTable(const DynamicProgramModel &model) {
+  std::ostringstream out;
+  out << R"(struct ExecConstEntryDef {
+  uint32_t chain_index;
+  uint64_t blob_offset;
+  uint64_t arena_offset;
+  uint64_t size;
+  bool is_string;
+  bool is_inline;
+};
+
+)" << "constexpr std::array<ExecConstEntryDef, "
+      << model.exec_const_entries.size() << "U> kExecConstEntries{{\n"
+      << std::boolalpha;
+  for (const auto &entry : model.exec_const_entries) {
+    out << "  {" << entry.chain_index << "U, " << entry.blob_offset << "ULL, " << entry.arena_offset << "ULL, "
+        << entry.size << "ULL, " << entry.is_string << ", " << entry.is_inline << "},\n";
+  }
+  out << "}};\n"
+      << "constexpr uint64_t kExecConstTotalSize = " << model.exec_const_total_size << "ULL;\n"
+      << "constexpr uint64_t kExecConstHash = " << model.exec_const_hash << "ULL;\n"
+      << "constexpr uint64_t kExecConstArenaSize = " << model.exec_const_arena_size << "ULL;\n"
+      << "constexpr size_t kExecConstAlignment = " << kExecConstAlignment << "U;\n"
+      << "constexpr uint64_t kExecConstHashBasis = " << kExecConstHashBasis << "ULL;\n"
+      << "constexpr uint64_t kExecConstHashPrime = " << kExecConstHashPrime << "ULL;\n";
+  return out.str();
+}
+
+std::string EmitMemoryFastPathSupport(const DynamicProgramModel &model) {
+  const auto uses = [&model](const char *name) {
+    for (const auto *kernels : {&model.init, &model.main, &model.deinit}) {
+      for (const auto &kernel : *kernels) {
+        if (((kernel.impl_type == KernelImplType::kCodegenImpl) &&
+             (kernel.generated_function.find(name) != std::string::npos)) ||
+            ((kernel.output_policy == OutputCreatePolicy::kCodegenImpl) &&
+             (kernel.generated_outputs_creator_code.find(name) != std::string::npos))) {
+          return true;
+        }
+      }
+    }
+    return false;
+  };
+  std::ostringstream out;
+  if (uses("InitEmptyBatchHbmOutput(")) {
+    out << R"(  static inline aclError InitEmptyBatchHbmOutput(gert::Chain &chain) {
+    auto storage = gert::ContinuousVector::Create<gert::GertTensorData *>(0U);
+    if (storage == nullptr) {
+      return kFailed;
+    }
+    reinterpret_cast<gert::ContinuousVector *>(storage.get())->SetSize(0U);
+    chain.SetWithDefaultDeleter<uint8_t[]>(storage.release());
+    return kOk;
+  }
+
+)";
+  }
+  if (uses("InitLightweightBatchHbmOutput(")) {
+    out << R"(  static inline aclError InitLightweightBatchHbmOutput(gert::Chain &chain) {
+    const auto *funcs = gert::KernelRegistry::GetInstance().FindKernelFuncs("AllocBatchHbm");
+    if (funcs == nullptr || funcs->outputs_creator == nullptr) {
+      return kFailed;
+    }
+    // KernelRunContext already contains one value slot; no trailing allocation is needed.
+    gert::KernelContext context{};
+    auto *run_context = context.GetContext();
+    run_context->input_size = 0U;
+    run_context->output_size = 1U;
+    run_context->output_start = run_context->values;
+    run_context->values[0U] = reinterpret_cast<AsyncAnyValue *>(&chain);
+    if (funcs->outputs_creator(nullptr, &context) != ge::GRAPH_SUCCESS) {
+      return kFailed;
+    }
+    auto *addrs = chain.GetPointer<gert::TypedContinuousVector<gert::GertTensorData *>>();
+    if (addrs == nullptr) {
+      return kFailed;
+    }
+    addrs->SetSize(0U);
+    return kOk;
+  }
+
+)";
+  }
+  const bool alloc_batch = uses("AllocLightweightBatchHbm(");
+  if (alloc_batch || uses("FreeLightweightBatchHbm(")) {
+    out << R"(  static inline aclError FreeLightweightBatchHbm(gert::Chain &chain) {
+    auto *addrs = chain.GetPointer<gert::TypedContinuousVector<gert::GertTensorData *>>();
+    if (addrs == nullptr) {
+      return kFailed;
+    }
+    if (__builtin_expect(addrs->GetSize() == 0U, 1)) {
+      return kOk;
+    }
+    auto **data = addrs->MutableData();
+    if (data == nullptr) {
+      return kFailed;
+    }
+    for (size_t i = 0U; i < addrs->GetSize(); ++i) {
+      if (data[i] != nullptr) {
+        (void)data[i]->Free();
+      }
+    }
+    addrs->SetSize(0U);
+    return kOk;
+  }
+
+)";
+  }
+  if (alloc_batch) {
+    out << R"(  static inline aclError AllocLightweightBatchHbm(const gert::Chain &allocator_chain,
+                                                const gert::Chain &sizes_chain, gert::Chain &addrs_chain) {
+    auto *allocator = allocator_chain.GetValue<gert::GertAllocator *>();
+    const auto *sizes = sizes_chain.GetPointer<gert::TypedContinuousVector<size_t>>();
+    auto *addrs = addrs_chain.GetPointer<gert::TypedContinuousVector<gert::GertTensorData *>>();
+    if (allocator == nullptr || sizes == nullptr || addrs == nullptr) {
+      return kFailed;
+    }
+    if (__builtin_expect((sizes->GetSize() == 0U) && (addrs->GetSize() == 0U), 1)) {
+      return kOk;
+    }
+    if (sizes->GetSize() > addrs->GetCapacity()) {
+      return kFailed;
+    }
+    if (FreeLightweightBatchHbm(addrs_chain) != kOk) {
+      return kFailed;
+    }
+    const auto *sizes_data = sizes->GetData();
+    auto **addrs_data = addrs->MutableData();
+    if (sizes_data == nullptr || addrs_data == nullptr) {
+      return kFailed;
+    }
+    for (size_t i = 0U; i < sizes->GetSize(); ++i) {
+      const auto placement = allocator->GetPlacement();
+      if (sizes_data[i] == 0U) {
+        // GertTensorData's owning constructor is hidden in Release runtimes.
+        (void)addrs_data[i]->Free();
+        (void)addrs_data[i]->MutableTensorData().SetAddr(nullptr, nullptr);
+        addrs_data[i]->SetSize(0U);
+        addrs_data[i]->SetPlacement(placement);
+        addrs->SetSize(i + 1U);
+        continue;
+      }
+      *addrs_data[i] = allocator->MallocTensorData(sizes_data[i]);
+      addrs->SetSize(i + 1U);
+      if (addrs_data[i]->GetGertMemBlock() == nullptr || addrs_data[i]->GetAddr() == nullptr) {
+        (void)addrs_data[i]->Free();
+        addrs->SetSize(i);
+        (void)FreeLightweightBatchHbm(addrs_chain);
+        return kFailed;
+      }
+    }
+    return kOk;
+  }
+
+)";
+  }
+  if (uses("FreeLightweightMemory(")) {
+    out << R"(  static inline aclError FreeLightweightMemory(gert::Chain &chain) {
+    auto *data = chain.GetPointer<gert::GertTensorData>();
+    return data == nullptr ? kFailed : ToAclStatus(data->Free());
+  }
+
+)";
+  }
+  if (uses("FreeLightweightTensorMemory(")) {
+    out << R"(  static inline aclError FreeLightweightTensorMemory(gert::Chain &chain) {
+    auto *tensor = chain.GetPointer<gert::Tensor>();
+    return tensor == nullptr ? kFailed : ToAclStatus(tensor->MutableTensorData().Free());
+  }
+
+)";
+  }
+  return out.str();
 }
 
 std::string BuildExecutableSource(const DynamicProgramModel &program_model, const ProgramBodyCodegenOption &option) {
@@ -3304,10 +3125,10 @@ std::string BuildExecutableSource(const DynamicProgramModel &program_model, cons
     GELOGE(ge::GRAPH_FAILED, "[OM2][ProgramBody] model I/O chain source indices are not contiguous");
     return {};
   }
-  const std::string const_chain_ref = EmitTypedConstChainRef(program_model);
-  if (!program_model.const_chains.empty() && const_chain_ref.empty()) {
+  const std::string custom_const_chain_ref = EmitCustomConstChainRef(program_model);
+  if (!program_model.custom_const_chains.empty() && custom_const_chain_ref.empty()) {
     GELOGE(ge::GRAPH_FAILED, "[OM2][ProgramBody] failed to emit %zu Const chain references",
-           program_model.const_chains.size());
+           program_model.custom_const_chains.size());
     return {};
   }
 
@@ -3358,10 +3179,20 @@ std::string BuildExecutableSource(const DynamicProgramModel &program_model, cons
   };
   const std::string init_output_creation_calls = emit_output_creation_calls(program_model.init, "init");
   const std::string main_output_creation_calls = emit_output_creation_calls(program_model.main, "main");
+  const auto needs_tensor_padding = [](const auto &kernels) {
+    return std::any_of(kernels.begin(), kernels.end(), [](const auto &kernel) {
+      return kernel.impl_type == KernelImplType::kCodegenImpl &&
+             (kernel.kernel_type == "CalcTensorSizeFromShape" || kernel.kernel_type == "CalcTensorSizeFromStorage");
+    });
+  };
+  const bool calibrate_tensor_padding = needs_tensor_padding(program_model.init) ||
+                                        needs_tensor_padding(program_model.main) ||
+                                        needs_tensor_padding(program_model.deinit);
   std::string main_kernel_calls;
+  DirectMainRuns direct_runs;
   if (program_model.main_multithread_enabled) {
     main_kernel_calls = "    OM2_ASSERT_SUCCESS(RunMainWorkers());\n";
-  } else if (!EmitMainProgramCalls(program_model, main_kernel_calls)) {
+  } else if (!EmitMainProgramCalls(program_model, direct_runs, main_kernel_calls)) {
     GELOGE(ge::GRAPH_FAILED,
            "[OM2][ProgramBody] failed to emit main calls: plan %u root %u regions %zu steps(root) %zu",
            static_cast<uint32_t>(program_model.main_plan_type), program_model.main_root_region_index,
@@ -3376,6 +3207,8 @@ std::string BuildExecutableSource(const DynamicProgramModel &program_model, cons
     return {};
   }
   const std::string kernel_impl_support = EmitKernelImplSupport(program_model);
+  const std::string func_handle_cache_reset =
+      program_model.func_handle_cache_slot_count == 0U ? "" : "    func_handle_cache_.fill({});\n";
   const std::string init_worker_pool_call =
       program_model.main_multithread_enabled ? "    OM2_ASSERT_SUCCESS(InitMainWorkerPool());\n" : std::string();
   const std::string destroy_worker_pool_call =
@@ -3384,10 +3217,21 @@ std::string BuildExecutableSource(const DynamicProgramModel &program_model, cons
   if (program_model.main_multithread_enabled) {
     multithread_fields =
         "  void *worker_pool_{nullptr};\n"
-        "  std::array<std::atomic<uint32_t>, " +
+        "  struct alignas(64) AlignedWorkerProgress { std::atomic<uint32_t> value{0U}; };\n"
+        "  struct alignas(64) AlignedWorkerError { std::atomic<aclError> value{kOk}; };\n"
+        "  std::array<AlignedWorkerProgress, " +
         std::to_string(program_model.main_multithread_plan.workers.size()) +
         "U> worker_progress_{};\n"
-        "  std::atomic<aclError> worker_error_{kOk};\n";
+        "  AlignedWorkerError worker_error_{};\n";
+    if (!program_model.main_multithread_plan.branch_dispatches.empty()) {
+      multithread_fields +=
+          "  static constexpr uint32_t kInvalidBranchIndex = 0xFFFFFFFFU;\n"
+          "  std::array<uint32_t, " +
+          std::to_string(program_model.main_multithread_plan.branch_dispatches.size()) + "U> selected_branch_{};\n";
+    }
+    if (program_model.main_multithread_plan.RequiresSubmissionWait()) {
+      multithread_fields += "  uint32_t required_launch_progress_{0U};\n";
+    }
   }
   std::string codegen_functions;
   const auto append_codegen_functions = [&codegen_functions](const auto &kernels) {
@@ -3422,10 +3266,10 @@ std::string BuildExecutableSource(const DynamicProgramModel &program_model, cons
 #include "om2_model_api.h"
 #include "om2_model_api_utils.h"
 #include "generated_program_assets.h"
-#include "om2_runtime_value_types.h"
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -3439,6 +3283,7 @@ std::string BuildExecutableSource(const DynamicProgramModel &program_model, cons
 #include <new>
 #include <set>
 #include <string>
+#include <type_traits>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -3469,6 +3314,9 @@ std::string BuildExecutableSource(const DynamicProgramModel &program_model, cons
     ss << R"(extern "C" void *GeOm2CreateStaticWorkerPool(size_t worker_count, const uint32_t *worker_types);
 extern "C" uint32_t GeOm2RunStaticWorkerPool(
     void *handle, void *stream, uint32_t (*func)(void *, size_t), void *opaque);
+extern "C" uint32_t GeOm2RunStaticWorkerPoolWithSubmissionWait(
+    void *pool, void *stream, uint32_t (*run)(void *, uint64_t), uint32_t (*wait_for_launch_submissions)(void *),
+    void *context);
 extern "C" void GeOm2DestroyStaticWorkerPool(void *handle);
 
 )";
@@ -3495,27 +3343,6 @@ struct OuterWeightMem {
   const void *weight_ptr;
   size_t weight_size;
 };
-
-namespace kernel {
-struct AclnnDeterministicConfig {
-  bool has_op_deterministic = false;
-  int32_t op_deterministic = 0;
-  bool has_op_deterministic_level = false;
-  int32_t op_deterministic_level = 0;
-};
-struct AclnnOriginalDeterministicConfig {
-  int32_t deterministic = 0;
-  int32_t deterministic_level = 0;
-  int8_t reserved[4]{};
-};
-enum class MixType : uint32_t { MIX_AICORE = 0U, MIX_VECTOR_CORE = 1U };
-struct MixCoreArgs {
-  MixType mix_type;
-  uint32_t all_core_num;
-  uint32_t vec_core_num;
-  uint32_t ai_core_num;
-};
-}  // namespace kernel
 
 class AicpuResourceManager {
  public:
@@ -3678,7 +3505,7 @@ struct RuntimeBindingDef {
   GeneratedArrayRef<uint32_t> rt_sessions;
 };
 
-struct ConstChainDef {
+struct CustomConstChainDef {
   uint32_t chain_index;
   const char *producer_name;
   aclError (*initialize)(gert::Chain &chain, const void *definition);
@@ -3723,6 +3550,8 @@ struct ParsedLoadConfig {
   uint64_t session_id{0U};
   void **constants{nullptr};
   void *rt_session{nullptr};
+  const void *exec_const_data{nullptr};
+  uint64_t exec_const_size{0U};
 };
 
 struct ParsedRunConfig {
@@ -3737,10 +3566,11 @@ struct ParsedRunConfig {
 )";
   std::string metadata_initializer;
   ss << EmitStructuredResources(program_model, model_input_chains, model_output_chains, metadata_initializer);
-  ss << EmitTypedConstChainSupport();
+  ss << EmitCustomConstChainSupport();
+  ss << EmitExecConstTable(program_model);
   ss << R"(struct ChainTableDef {
   size_t count;
-  GeneratedArrayRef<ConstChainDef> constants;
+  GeneratedArrayRef<CustomConstChainDef> custom_constants;
   RuntimeBindingDef runtime_bindings;
 };
 
@@ -3751,7 +3581,7 @@ struct Om2ModelDef {
 };
 )";
   ss << "static const Om2ModelDef kOm2Model = {\n  " << metadata_initializer << ",\n  {\n    "
-     << program_model.chains.size() << "U,\n    " << const_chain_ref << ",\n    "
+     << program_model.chains.size() << "U,\n    " << custom_const_chain_ref << ",\n    "
      << EmitRuntimeBindingInitializer(stream_chains, external_allocator_chains, model_desc_chains,
                                       space_registry_chains, custom_op_registry_chains, binary_bindings,
                                       outer_weight_mem_chains, host_tensor_bindings,
@@ -3764,6 +3594,13 @@ template <typename T, size_t N>
 constexpr size_t ArraySize(const T (&)[N]) {
   return N;
 }
+
+struct DirectRunDef {
+  const uint8_t *ops;
+  GeneratedArrayRef<uint32_t> sequence;
+};
+)" << direct_runs.EmitTables()
+     << R"(
 
 aclError ToAclStatus(const ge::graphStatus status) {
   return status == ge::GRAPH_SUCCESS ? kOk : kFailed;
@@ -3820,13 +3657,8 @@ void InitGeneratedTensorDesc(const GeneratedTensorDescDef &def, gert::CompileTim
   desc.SetDataType(static_cast<ge::DataType>(def.data_type));
   desc.SetOriginFormat(static_cast<ge::Format>(def.origin_format));
   desc.SetStorageFormat(static_cast<ge::Format>(def.storage_format));
-  gert::ExpandDimsType expand_dims;
-  for (size_t i = 0U; i < def.expand_dims_size; ++i) {
-    if ((def.expand_dims_mask & (1ULL << i)) != 0U) {
-      expand_dims.SetExpandIndex(i);
-    }
-  }
-  desc.SetExpandDimsType(expand_dims);
+  const auto expand_bits = (def.expand_dims_size << gert::ExpandDimsType::kMaxExpandSize) | def.expand_dims_mask;
+  desc.SetExpandDimsType(gert::ExpandDimsType(static_cast<int64_t>(expand_bits)));
   desc.SetExist(def.exists);
 }
 
@@ -4106,6 +3938,85 @@ aclError MaterializeSoFiles(const std::vector<const SharedLibraryView *> &sos, s
   return kOk;
 }
 
+)" << R"(
+// Global helpers. Include <limits>, "graph/types.h", and "graph/utils/type_utils.h".
+template <bool Aligned>
+static inline aclError PublishOm2TensorSize(uint64_t size, const uint64_t padding, uint64_t &output) {
+  if constexpr (Aligned) {
+    constexpr uint64_t kAlignment = 32U;
+    constexpr uint64_t kMaxSize = std::numeric_limits<uint64_t>::max();
+    if (size > kMaxSize - (kAlignment - 1U)) {
+      return kFailed;
+    }
+    size = (size + kAlignment - 1U) & ~(kAlignment - 1U);
+    if (size > kMaxSize - padding) {
+      return kFailed;
+    }
+    size += padding;
+    if (size == 0U) {
+      size = kAlignment;
+    }
+  }
+  output = size;
+  return kOk;
+}
+
+template <uint32_t Shift, bool Aligned>
+static inline aclError CalcOm2TensorSizeByShift(const gert::Shape &shape, const uint64_t padding, uint64_t &output) {
+  const auto elements = shape.GetShapeSize();
+  constexpr auto kMaxElements = std::numeric_limits<int64_t>::max() >> Shift;
+  if ((elements < 0) || (elements > kMaxElements)) {
+    return kFailed;
+  }
+  return PublishOm2TensorSize<Aligned>(static_cast<uint64_t>(elements) << Shift, padding, output);
+}
+
+template <bool Aligned>
+static inline aclError CalcOm2TensorSizeGeneric(const gert::Shape &shape, const ge::DataType dtype,
+                                               const uint64_t padding, uint64_t &output) {
+  const auto elements = shape.GetShapeSize();
+  if (elements < 0) {
+    return kFailed;
+  }
+  if constexpr (Aligned) {
+    if (dtype == ge::DT_STRING) {
+      uint32_t width = 0U;
+      if (!ge::TypeUtils::GetDataTypeLength(dtype, width) ||
+          ((width != 0U) && (elements > std::numeric_limits<int64_t>::max() / width))) {
+        return kFailed;
+      }
+      return PublishOm2TensorSize<Aligned>(static_cast<uint64_t>(elements) * width, padding, output);
+    }
+  }
+  const auto size = ge::GetSizeInBytes(elements, dtype);
+  if (size < 0) {
+    return kFailed;
+  }
+  return PublishOm2TensorSize<Aligned>(static_cast<uint64_t>(size), padding, output);
+}
+
+static inline const gert::Shape &GetOm2CalcStorageShape(const gert::Shape &shape) {
+  return shape;
+}
+
+static inline const gert::Shape &GetOm2CalcStorageShape(const gert::StorageShape &shape) {
+  return shape.GetStorageShape();
+}
+
+template <uint32_t Shift, bool Aligned, typename ShapeType>
+static inline aclError RunCalcOm2TensorSize(const ShapeType *shape, const ge::DataType dtype,
+                                           const uint64_t padding, uint64_t &output) {
+  if (shape == nullptr) {
+    return kFailed;
+  }
+  const auto &storage = GetOm2CalcStorageShape(*shape);
+  if constexpr (Shift == std::numeric_limits<uint32_t>::max()) {
+    return CalcOm2TensorSizeGeneric<Aligned>(storage, dtype, padding, output);
+  } else {
+    return CalcOm2TensorSizeByShift<Shift, Aligned>(storage, padding, output);
+  }
+}
+
 )" << R"(class Om2DynamicProgramBody {
  public:
   Om2DynamicProgramBody() : chains_(kOm2Model.chains.count) {}
@@ -4118,7 +4029,8 @@ aclError MaterializeSoFiles(const std::vector<const SharedLibraryView *> &sos, s
     if (state_ != State::kCreated) {
       return kFailed;
     }
-    OM2_LOGI("[KernelTrace] Start model tracing.");
+)" << func_handle_cache_reset
+     << R"(    if (kKernelTraceEnabled) { OM2_LOGI("[KernelTrace] Start model tracing."); }
     ParsedLoadConfig parsed;
     OM2_ASSERT_SUCCESS(ParseLoadConfig(config, parsed));
     instance_handle_ = config.instance_handle;
@@ -4134,20 +4046,22 @@ aclError MaterializeSoFiles(const std::vector<const SharedLibraryView *> &sos, s
     OM2_ASSERT_SUCCESS(ResolveKernelFuncs(kOm2Model.program.init));
     OM2_ASSERT_SUCCESS(ResolveKernelFuncs(kOm2Model.program.main));
     OM2_ASSERT_SUCCESS(ResolveKernelFuncs(kOm2Model.program.deinit));
-    OM2_ASSERT_SUCCESS(InitConstantChains());
+    OM2_ASSERT_SUCCESS(InitCustomConstChains());
+    OM2_ASSERT_SUCCESS(InitExecConstChains(parsed.exec_const_data, parsed.exec_const_size));
     OM2_ASSERT_SUCCESS(BindLoadValues(nullptr, parsed.external_allocators, parsed.session_id,
                                       parsed.constants, parsed.rt_session));
-    OM2_ASSERT_SUCCESS(InitContexts(kOm2Model.program.init, kernel_entries_[kInitKernelPhase]));
-    OM2_ASSERT_SUCCESS(InitContexts(kOm2Model.program.main, kernel_entries_[kMainKernelPhase]));
-    OM2_ASSERT_SUCCESS(InitContexts(kOm2Model.program.deinit, kernel_entries_[kDeInitKernelPhase]));
-)" << init_output_creation_calls
-     << main_output_creation_calls << R"(    OM2_ASSERT_SUCCESS(RunInitProgram());
+    OM2_ASSERT_SUCCESS(InitContexts(kOm2Model.program.init, kInitKernelPhase));
+    OM2_ASSERT_SUCCESS(InitContexts(kOm2Model.program.main, kMainKernelPhase));
+    OM2_ASSERT_SUCCESS(InitContexts(kOm2Model.program.deinit, kDeInitKernelPhase));
+)" << (calibrate_tensor_padding ? "    OM2_ASSERT_SUCCESS(InitTensorPaddingSize());\n" : "")
+     << (program_model.main_multithread_enabled ? "" : "    OM2_ASSERT_SUCCESS(InitMainDirectSteps());\n")
+     << init_output_creation_calls << main_output_creation_calls << R"(    OM2_ASSERT_SUCCESS(RunInitProgram());
     // Main may run on another stream, so initialization must finish before Load returns.
     OM2_ASSERT_SUCCESS(stream_notify_resources_.Synchronize());
 )" << init_worker_pool_call
      << R"(    state_ = State::kLoaded;
     OM2_DISMISS_GUARD(load_failure);
-    OM2_LOGI("[KernelTrace] End model tracing.");
+    if (kKernelTraceEnabled) { OM2_LOGI("[KernelTrace] End model tracing."); }
     return kOk;
   }
 
@@ -4159,7 +4073,7 @@ aclError MaterializeSoFiles(const std::vector<const SharedLibraryView *> &sos, s
     OM2_ASSERT_SUCCESS(ParseRunConfig(config, stream, parsed));
     OM2_ASSERT_SUCCESS(stream_notify_resources_.BindRunStream(parsed.stream));
     run_stream_ = parsed.stream;
-    OM2_LOGI("[KernelTrace] Start model tracing.");
+    if (kKernelTraceEnabled) { OM2_LOGI("[KernelTrace] Start model tracing."); }
     const auto *callbacks = config.run_callbacks;
     const GertModelRunReportInfo report{sizeof(GertModelRunReportInfo), model_id_, is_async ? stream : nullptr,
                                        is_async ? 1U : 0U};
@@ -4185,7 +4099,7 @@ aclError MaterializeSoFiles(const std::vector<const SharedLibraryView *> &sos, s
         (callbacks->report_run_info_postprocess != nullptr)) {
       (void)callbacks->report_run_info_postprocess(instance_handle_, &report);
     }
-    OM2_LOGI("[KernelTrace] End model tracing.");
+    if (kKernelTraceEnabled) { OM2_LOGI("[KernelTrace] End model tracing."); }
     return run_ret;
   }
 
@@ -4220,7 +4134,8 @@ aclError MaterializeSoFiles(const std::vector<const SharedLibraryView *> &sos, s
     const gert::KernelRegistry::KernelFuncs *funcs{nullptr};
     gert::KernelContext *context{nullptr};
   };
-  // om2动态当前限制：Discuss the final runtime resource ownership design.
+)" << EmitFuncHandleCacheSupport(program_model.func_handle_cache_slot_count)
+     << R"(  // om2动态当前限制：Discuss the final runtime resource ownership design.
   // These pbody records are a temporary codegen adaptation.
   struct CustAicpuBinResource {
     aclrtBinHandle handle{nullptr};
@@ -4235,6 +4150,8 @@ aclError MaterializeSoFiles(const std::vector<const SharedLibraryView *> &sos, s
     }
     parsed.external_allocators = gert::om2::GetExternalAllocator(config);
     parsed.rt_session = gert::om2::GetRtSession(config);
+    parsed.exec_const_data = gert::om2::GetExecConstData(config);
+    parsed.exec_const_size = gert::om2::GetExecConstSize(config);
     parsed.session_id = config.session_id == nullptr ? 0U : *config.session_id;
     parsed.constants = config.constants;
     if ((kOm2Model.chains.runtime_bindings.host_tensors.size != 0U) && (parsed.constants == nullptr)) {
@@ -4462,8 +4379,8 @@ aclError MaterializeSoFiles(const std::vector<const SharedLibraryView *> &sos, s
     return kOk;
   }
 
-  aclError InitConstantChains() {
-    for (const auto &def : kOm2Model.chains.constants) {
+  aclError InitCustomConstChains() {
+    for (const auto &def : kOm2Model.chains.custom_constants) {
       if ((def.chain_index >= chains_.size()) || (def.initialize == nullptr)) {
         return kFailed;
       }
@@ -4473,6 +4390,68 @@ aclError MaterializeSoFiles(const std::vector<const SharedLibraryView *> &sos, s
                            def.chain_index, def.producer_name == nullptr ? "" : def.producer_name, ret);
         (void)std::fflush(stderr);
         return ret;
+      }
+    }
+    return kOk;
+  }
+
+  aclError InitExecConstChains(const void *blob_data, uint64_t blob_size) {
+    if (kExecConstEntries.empty()) {
+      return kOk;
+    }
+    if ((blob_size != kExecConstTotalSize) || (blob_size > std::numeric_limits<size_t>::max()) ||
+        ((blob_size != 0U) && (blob_data == nullptr))) {
+      return kFailed;
+    }
+    const auto *blob = static_cast<const uint8_t *>(blob_data);
+    uint64_t hash = kExecConstHashBasis;
+    for (size_t i = 0U; i < blob_size; ++i) {
+      hash = (hash ^ blob[i]) * kExecConstHashPrime;
+    }
+    if (hash != kExecConstHash) {
+      return kFailed;
+    }
+
+    uint8_t *arena_base = nullptr;
+    if (kExecConstArenaSize != 0U) {
+      if (kExecConstArenaSize > std::numeric_limits<size_t>::max() - (kExecConstAlignment - 1U)) {
+        return kFailed;
+      }
+      size_t space = static_cast<size_t>(kExecConstArenaSize) + (kExecConstAlignment - 1U);
+      exec_const_arena_.reset(new (std::nothrow) uint8_t[space]());
+      void *buffer = exec_const_arena_.get();
+      if (buffer == nullptr) {
+        return kFailed;
+      }
+      arena_base = static_cast<uint8_t *>(std::align(kExecConstAlignment, kExecConstArenaSize, buffer, space));
+      if (arena_base == nullptr) {
+        return kFailed;
+      }
+    }
+    for (const auto &entry : kExecConstEntries) {
+      if ((entry.chain_index >= chains_.size()) || (entry.blob_offset > blob_size) ||
+          (entry.size > blob_size - entry.blob_offset) ||
+          (entry.is_inline != (!entry.is_string && (entry.size <= sizeof(void *))))) {
+        return kFailed;
+      }
+      auto &chain = chains_[entry.chain_index];
+      if (entry.is_inline) {
+        uint64_t value = 0U;
+        if ((entry.size != 0U) && (memcpy_s(&value, sizeof(value), blob + entry.blob_offset, entry.size) != EOK)) {
+          return kFailed;
+        }
+        chain.Set(reinterpret_cast<void *>(value), nullptr);
+      } else {
+        const uint64_t slot_size = std::max<uint64_t>(entry.size, 1U);
+        if ((arena_base == nullptr) || (entry.arena_offset % kExecConstAlignment != 0U) ||
+            (entry.arena_offset > kExecConstArenaSize) || (slot_size > kExecConstArenaSize - entry.arena_offset)) {
+          return kFailed;
+        }
+        auto *slot = arena_base + entry.arena_offset;
+        if ((entry.size != 0U) && (memcpy_s(slot, entry.size, blob + entry.blob_offset, entry.size) != EOK)) {
+          return kFailed;
+        }
+        chain.Set(slot, nullptr);
       }
     }
     return kOk;
@@ -4700,22 +4679,129 @@ aclError MaterializeSoFiles(const std::vector<const SharedLibraryView *> &sos, s
     }
   }
 
-  aclError InitContexts(const GeneratedArrayRef<KernelDef> &defs, std::vector<KernelEntry> &entries) {
-    entries.clear();
-    entries.resize(defs.size);
-    for (size_t i = 0U; i < defs.size; ++i) {
-      const auto &def = defs[i];
-      if (def.impl_type != kRunFuncImpl) {
-        continue;
+  struct ContextSlot {
+    size_t offset;
+    size_t extend_offset;
+  };
+
+  static bool AlignContextSize(size_t size, size_t alignment, size_t &aligned) {
+    const size_t padding = (alignment - size % alignment) % alignment;
+    if (size > std::numeric_limits<size_t>::max() - padding) {
+      return false;
+    }
+    aligned = size + padding;
+    return true;
+  }
+
+  aclError InitTensorPaddingSize() {
+    tensor_padding_size_ = 0U;
+    const auto *funcs = gert::KernelRegistry::GetInstance().FindKernelFuncs("CalcTensorSizeFromShape");
+    if (funcs == nullptr) {
+      return kOk;
+    }
+    if (funcs->run_func == nullptr) {
+      return kFailed;
+    }
+
+    gert::Shape shape{1};
+    gert::Chain dtype{};
+    gert::Chain shape_value{};
+    gert::Chain result{};
+    dtype.GetValue<ge::DataType>() = ge::DT_UINT8;
+    shape_value.Set(&shape, nullptr);
+
+    constexpr size_t kProbeValues = 3U;
+    constexpr size_t kProbeBytes = offsetof(KernelRunContext, values) + kProbeValues * sizeof(AsyncAnyValue *);
+    alignas(gert::KernelContext) std::array<uint8_t, kProbeBytes> storage{};
+    auto *probe = ::new (storage.data()) gert::KernelContext{};
+    auto *context = probe->GetContext();
+    auto **values = reinterpret_cast<AsyncAnyValue **>(storage.data() + offsetof(KernelRunContext, values));
+    context->input_size = 2U;
+    context->output_size = 1U;
+    context->output_start = values + 2U;
+    values[0U] = reinterpret_cast<AsyncAnyValue *>(&dtype);
+    values[1U] = reinterpret_cast<AsyncAnyValue *>(&shape_value);
+    values[2U] = reinterpret_cast<AsyncAnyValue *>(&result);
+
+    constexpr uint64_t kAlignedProbeSize = 32U;
+    if (funcs->run_func(probe) != ge::GRAPH_SUCCESS) {
+      return kFailed;
+    }
+    const auto size = result.GetValue<uint64_t>();
+    if ((size < kAlignedProbeSize) || (size - kAlignedProbeSize > std::numeric_limits<int64_t>::max())) {
+      return kFailed;
+    }
+    tensor_padding_size_ = size - kAlignedProbeSize;
+    return kOk;
+  }
+
+  uint64_t tensor_padding_size_ = 0U;
+
+  aclError InitContexts(const GeneratedArrayRef<KernelDef> &defs, uint32_t phase) {
+    static_assert(std::is_trivially_destructible<gert::KernelContext>::value, "arena context needs explicit teardown");
+    static_assert(std::is_trivially_destructible<gert::KernelExtendInfo>::value, "arena metadata needs explicit teardown");
+    static_assert(alignof(gert::KernelContext) <= alignof(std::max_align_t), "unsupported context alignment");
+    static_assert(alignof(gert::KernelExtendInfo) <= alignof(std::max_align_t), "unsupported metadata alignment");
+    constexpr auto kUnassigned = std::numeric_limits<size_t>::max();
+    std::vector<ContextSlot> slots(defs.size, {kUnassigned, 0U});
+    size_t arena_size = 0U;
+    const auto assign_slot = [&](size_t index) {
+      if (index >= defs.size) {
+        return false;
       }
-      const size_t value_count = def.inputs.size + def.outputs.size;
-      const size_t context_size = sizeof(KernelRunContext) + sizeof(AsyncAnyValue *) * value_count;
-      auto storage = std::make_unique<uint8_t[]>(context_size + sizeof(gert::KernelExtendInfo));
-      if (memset_s(storage.get(), context_size + sizeof(gert::KernelExtendInfo), 0,
-                   context_size + sizeof(gert::KernelExtendInfo)) != EOK) {
+      if (slots[index].offset != kUnassigned || defs[index].impl_type != kRunFuncImpl) {
+        return true;
+      }
+      const auto &def = defs[index];
+      constexpr auto max_values = (kUnassigned - sizeof(gert::KernelContext)) / sizeof(AsyncAnyValue *);
+      if ((def.inputs.size > max_values) || (def.outputs.size > max_values - def.inputs.size)) {
+        return false;
+      }
+      const auto count = def.inputs.size + def.outputs.size;
+      // Preserve the context header and trailing value storage used by the standalone allocations.
+      const auto context_size = sizeof(gert::KernelContext) + sizeof(AsyncAnyValue *) * count;
+      size_t offset = 0U;
+      size_t extend_offset = 0U;
+      if (!AlignContextSize(arena_size, alignof(std::max_align_t), offset) ||
+          !AlignContextSize(context_size, alignof(gert::KernelExtendInfo), extend_offset) ||
+          (extend_offset > kUnassigned - sizeof(gert::KernelExtendInfo)) ||
+          (offset > kUnassigned - extend_offset - sizeof(gert::KernelExtendInfo))) {
+        return false;
+      }
+      slots[index] = {offset, extend_offset};
+      arena_size = offset + extend_offset + sizeof(gert::KernelExtendInfo);
+      return true;
+    };
+    if (phase == kMainKernelPhase) {
+      for (const auto &run : kMainDirectRuns) {
+        for (size_t i = 0U; i < run.sequence.size; ++i) {
+          if (run.ops[i] == 0U && !assign_slot(run.sequence[i])) {
+            return kFailed;
+          }
+        }
+      }
+    }
+    for (size_t i = 0U; i < defs.size; ++i) {
+      if (!assign_slot(i)) {
         return kFailed;
       }
-      auto *context = reinterpret_cast<gert::KernelContext *>(storage.get());
+    }
+
+    auto &entries = kernel_entries_[phase];
+    entries.resize(defs.size);
+    if (arena_size == 0U) {
+      return kOk;
+    }
+    auto &arena = context_arenas_[phase];
+    arena = std::make_unique<uint8_t[]>(arena_size);
+    for (size_t i = 0U; i < defs.size; ++i) {
+      const auto &slot = slots[i];
+      if (slot.offset == kUnassigned) {
+        continue;
+      }
+      const auto &def = defs[i];
+      auto *storage = arena.get() + slot.offset;
+      auto *context = new (storage) gert::KernelContext{};
       auto *run_context = context->GetContext();
       run_context->input_size = def.inputs.size;
       run_context->output_size = def.outputs.size;
@@ -4726,7 +4812,8 @@ aclError MaterializeSoFiles(const std::vector<const SharedLibraryView *> &sos, s
         }
         run_context->compute_node_info = const_cast<gert::ComputeNodeInfo *>(compute_node_infos_[def.compute_node_index]);
       }
-      auto *kernel_extend_info = reinterpret_cast<gert::KernelExtendInfo *>(storage.get() + context_size);
+      // The SDK exposes KernelExtendInfo as a raw context record with deleted constructors.
+      auto *kernel_extend_info = reinterpret_cast<gert::KernelExtendInfo *>(storage + slot.extend_offset);
       kernel_extend_info->SetKernelName(def.execution_node_name);
       kernel_extend_info->SetKernelType(def.kernel_type);
       run_context->kernel_extend_info = kernel_extend_info;
@@ -4741,22 +4828,88 @@ aclError MaterializeSoFiles(const std::vector<const SharedLibraryView *> &sos, s
       KernelEntry entry;
       entry.funcs = kernel_funcs_.at(def.kernel_type);
       entry.context = context;
-      contexts_.emplace_back(std::move(storage));
       entries[i] = entry;
       kernels_[def.execution_node_name] = entry;
     }
     return kOk;
   }
 
-  aclError InitInlineGertTensorDataOutput(gert::Chain &chain, const size_t data_size,
-                                          const gert::TensorPlacement placement, const int64_t stream_id) {
+  // Matches the immutable Const port layout defined by RT2's BuildTensorAttr.
+  struct Om2BuildTensorAttrView {
+    gert::TensorPlacement placement;
+    ge::DataType data_type;
+    gert::StorageFormat storage_format;
+  };
+
+  static inline aclError BuildLightweightRefTensor(const gert::Chain &shape_chain, const gert::Chain &data_chain,
+                                     const gert::Chain &attr_chain, gert::Chain &output) {
+    const auto *shape = shape_chain.GetPointer<gert::StorageShape>();
+    const auto *data = data_chain.GetPointer<gert::GertTensorData>();
+    const auto *attr_bytes = attr_chain.GetValue<const void *>();
+    auto *tensor = output.GetPointer<gert::Tensor>();
+    if (shape == nullptr || data == nullptr || attr_bytes == nullptr || tensor == nullptr) {
+      return kFailed;
+    }
+    Om2BuildTensorAttrView attr{};
+    if (memcpy_s(&attr, sizeof(attr), attr_bytes, sizeof(attr)) != EOK) {
+      return kFailed;
+    }
+    tensor->MutableStorageShape() = shape->GetStorageShape();
+    tensor->MutableOriginShape() = shape->GetOriginShape();
+    tensor->SetDataType(attr.data_type);
+    tensor->SetPlacement(attr.placement);
+    tensor->MutableFormat() = attr.storage_format;
+    tensor->MutableTensorData() = gert::TensorData{data->GetAddr(), nullptr, data->GetSize(), data->GetPlacement()};
+    return kOk;
+  }
+
+  using LightweightChainPair = std::pair<const gert::Chain *, gert::Chain *>;
+
+  static inline aclError InitLightweightIdentityOutputs(std::initializer_list<gert::Chain *> shapes) {
+    return InitHeapChainOutputs<gert::StorageShape>(shapes);
+  }
+
+  static inline aclError CopyLightweightIdentity(std::initializer_list<LightweightChainPair> shapes) {
+    for (const auto &entry : shapes) {
+      const auto *input = entry.first->GetPointer<gert::StorageShape>();
+      auto *output = entry.second->GetPointer<gert::StorageShape>();
+      if (input == nullptr || output == nullptr) {
+        return kFailed;
+      }
+      *output = *input;
+    }
+    return kOk;
+  }
+
+  static inline void PointLightweightFromInputs(std::initializer_list<LightweightChainPair> entries) {
+    for (const auto &entry : entries) {
+      entry.second->Set(entry.first->GetValue<void *>(), nullptr);
+    }
+  }
+
+  template <typename T>
+  static aclError InitHeapChainOutputs(std::initializer_list<gert::Chain *> outputs) {
+    for (auto *chain : outputs) {
+      auto *value = new (std::nothrow) T();
+      if (value == nullptr) {
+        return kFailed;
+      }
+      chain->SetWithDefaultDeleter(value);
+    }
+    return kOk;
+  }
+
+  aclError InitGatherShapesOutput(gert::Chain &chain, const size_t data_size) {
     if (data_size > std::numeric_limits<size_t>::max() - sizeof(gert::GertTensorData)) {
       return kFailed;
     }
-    const size_t storage_size = sizeof(gert::GertTensorData) + data_size;
-    auto storage = std::make_unique<uint8_t[]>(storage_size);
-    new (storage.get()) gert::GertTensorData(storage.get() + sizeof(gert::GertTensorData), data_size,
-                                             placement, stream_id);
+    auto storage = std::make_unique<uint8_t[]>(sizeof(gert::GertTensorData) + data_size);
+    // Matches RT2 BuildGatherShapesOutput: inline storage, host placement, stream -1.
+    // Its native creator requires a FastNode, unavailable to Load's null-node callback.
+    auto *data = new (storage.get()) gert::GertTensorData();
+    (void)data->MutableTensorData().SetAddr(storage.get() + sizeof(gert::GertTensorData), nullptr);
+    data->SetSize(data_size);
+    data->SetPlacement(gert::kOnHost);
     chain.SetWithDefaultDeleter<uint8_t[]>(storage.release());
     return kOk;
   }
@@ -4824,7 +4977,8 @@ aclError MaterializeSoFiles(const std::vector<const SharedLibraryView *> &sos, s
     return kOk;
   }
 
-)" << kernel_impl_support
+)" << EmitMemoryFastPathSupport(program_model)
+     << kernel_impl_support
      << R"(  aclError RunKernelSequence(const uint32_t phase, const uint8_t *const ops, const uint32_t *const sequence,
                                const size_t count) {
     for (size_t index = 0U; index < count; ++index) {
@@ -4842,7 +4996,8 @@ aclError MaterializeSoFiles(const std::vector<const SharedLibraryView *> &sos, s
     return kOk;
   }
 
-  aclError RunInitProgram() {
+)" << EmitMainDirectSupport(program_model)
+     << R"(  aclError RunInitProgram() {
 )" << init_kernel_calls
      << R"(    return kOk;
   }
@@ -4949,7 +5104,8 @@ aclError MaterializeSoFiles(const std::vector<const SharedLibraryView *> &sos, s
       (void)aclrtSynchronizeStream(sync_run_stream_);
     }
     (void)stream_notify_resources_.Synchronize();
-    // Also covers partial Init failures, for which the deinit program did not run.
+)" << func_handle_cache_reset
+     << R"(    // Also covers partial Init failures, for which the deinit program did not run.
     for (auto it = cust_aicpu_bin_resources_.begin(); it != cust_aicpu_bin_resources_.end();) {
       (void)ReleaseCustAicpuBinResource(it->second);
       if (it->second.handle == nullptr) {
@@ -4962,6 +5118,18 @@ aclError MaterializeSoFiles(const std::vector<const SharedLibraryView *> &sos, s
     // allocated in producer order, so release consumers first and allocator owners last.
     for (auto chain = chains_.rbegin(); chain != chains_.rend(); ++chain) {
       chain->Set(nullptr, nullptr);
+    }
+    exec_const_arena_.reset();
+)" << (program_model.main_multithread_enabled ? "" : R"(    main_direct_steps_.clear();
+    main_direct_step_meta_.clear();
+    main_run_slices_.fill({});
+    last_impl_error_ = kOk;
+)") << R"(    kernels_.clear();
+    for (auto &entries : kernel_entries_) {
+      entries.clear();
+    }
+    for (auto &arena : context_arenas_) {
+      arena.reset();
     }
 )" << (has_ge_kernel_bins ? "    ge_kernel_bins_.clear();\n" : "")
      << R"(
@@ -4984,7 +5152,7 @@ aclError MaterializeSoFiles(const std::vector<const SharedLibraryView *> &sos, s
   std::vector<std::unique_ptr<uint8_t[]>> compute_node_info_holders_;
   std::vector<std::unique_ptr<uint8_t[]>> binary_holders_;
   StreamNotifyResources stream_notify_resources_;
-  std::vector<std::unique_ptr<uint8_t[]>> contexts_;
+  std::array<std::unique_ptr<uint8_t[]>, 3U> context_arenas_;
   std::vector<const gert::ComputeNodeInfo *> compute_node_infos_;
   gert::ModelDesc *model_desc_{nullptr};
   void *rt_session_{nullptr};
@@ -5003,6 +5171,7 @@ aclError MaterializeSoFiles(const std::vector<const SharedLibraryView *> &sos, s
   std::map<std::string, KernelEntry> kernels_;
   std::map<std::string, aclrtBinHandle> aicpu_bin_handles_;
   std::map<uint32_t, CustAicpuBinResource> cust_aicpu_bin_resources_;
+  std::unique_ptr<uint8_t[]> exec_const_arena_;
   std::vector<gert::Chain> chains_;
   std::array<std::vector<KernelEntry>, 3U> kernel_entries_;
 )" << multithread_fields
@@ -5080,106 +5249,6 @@ std::string BuildGeneratedProgramAssetsHeader(const DynamicProgramModel &program
   ss << "}  // namespace om2::generated\n\n";
   ss << "#endif  // " << program_model.model_name << "_GENERATED_PROGRAM_ASSETS_H_\n";
   return ss.str();
-}
-
-// om2动态当前限制：以下生成头手工重写内部类型，而非稳定的模型 ABI；后续需重新设计参数描述边界。
-// DynDesc、ArgsInfosDesc、RtKernelLaunchArgsEx::ComputeNodeDesc 来自
-// runtime/v2/engine/aicore/launch_kernel/rt_kernel_launch_args_ex.h；DfxExeArg 来自
-// runtime/v2/engine/aicore/fe_rt2_common.h；BuildTensorAttr 来自 runtime/v2/kernel/tensor_attr.h。
-// 当前成员类型、顺序和布局必须与运行时一致，不能仅修改这里或原始定义中的一侧。
-std::string BuildRuntimeValueTypesHeader() {
-  return "#ifndef OM2_RUNTIME_VALUE_TYPES_H_\n"
-         "#define OM2_RUNTIME_VALUE_TYPES_H_\n"
-         R"(
-#include <cstddef>
-#include <cstdint>
-
-#include "exe_graph/runtime/runtime_tensor.h"
-#include "exe_graph/runtime/op_execute_context.h"
-#include "graph/types.h"
-
-namespace gert {
-struct DynDesc {
-  bool is_group_first{false};
-  uint32_t io_group_id{0U};
-  uint32_t io_index{0U};
-  uint32_t dyn_num{0U};
-  uint32_t group_size{0U};
-  uint32_t group_offset{0U};
-  uint32_t ptr_offset{0U};
-};
-
-class ArgsInfosDesc {
- public:
-  struct ArgsInfo {
-    enum class ArgsInfoType { INPUT = 0, OUTPUT = 1, TYPE_END };
-    enum class ArgsInfoFormat { DIRECT_ADDR = 0, FOLDED_DESC_ADDR = 1, FORMAT_END };
-    void Init(ArgsInfoType type, ArgsInfoFormat format, int32_t index, uint32_t size) {
-      arg_type = type;
-      arg_format = format;
-      start_index = index;
-      arg_size = size;
-    }
-    ArgsInfoType arg_type;
-    ArgsInfoFormat arg_format;
-    int32_t start_index;
-    uint32_t arg_size;
-    bool folded_first{false};
-    bool be_folded{false};
-    DynDesc dyn_desc;
-    size_t data_size{0U};
-  };
-
-  void Init(size_t input_num, size_t output_num, size_t valid_input_num, size_t valid_output_num) {
-    input_args_info_num_ = input_num;
-    output_args_info_num_ = output_num;
-    input_valid_num_ = valid_input_num;
-    output_valid_num_ = valid_output_num;
-    args_infos_size_ = (input_num + output_num) * sizeof(ArgsInfo);
-  }
-  void *MutableArgsInfoBase() {
-    return args_infos_;
-  }
-
- private:
-  size_t input_args_info_num_;
-  size_t output_args_info_num_;
-  size_t input_valid_num_;
-  size_t output_valid_num_;
-  size_t args_infos_size_;
-  uint8_t args_infos_[8];
-};
-
-struct RtKernelLaunchArgsEx {
-  struct ComputeNodeDesc {
-    size_t input_num;
-    size_t output_num;
-    size_t workspace_cap;
-    size_t max_tiling_data;
-    bool need_shape_buffer;
-    bool need_overflow;
-    size_t compiled_args_size;
-    uint8_t compiled_args[8];
-  };
-};
-
-struct DfxExeArg {
-  bool need_assert{false};
-  bool need_print{false};
-  int64_t buffer_size{0};
-};
-
-namespace kernel {
-struct BuildTensorAttr {
-  TensorPlacement placement;
-  ge::DataType data_type;
-  StorageFormat storage_format;
-};
-}  // namespace kernel
-}  // namespace gert
-
-)"
-         "#endif  // OM2_RUNTIME_VALUE_TYPES_H_\n";
 }
 
 // om2动态当前限制：为生成源码手工提供内部 register/kernel_registry.h 的精简定义，
@@ -5487,8 +5556,6 @@ ge::Status ProgramBodyCodegen::Generate(const ProgramInfo &program_info, const P
       AddGeneratedArtifact("om2_model_api.h", std::string(ge::GetOm2ModelApiHeader()), local_result.artifacts));
   GE_ASSERT_SUCCESS(AddGeneratedArtifact("om2_model_api_utils.h", std::string(ge::GetOm2ModelApiUtilsHeader()),
                                          local_result.artifacts));
-  GE_ASSERT_SUCCESS(
-      AddGeneratedArtifact("om2_runtime_value_types.h", BuildRuntimeValueTypesHeader(), local_result.artifacts));
   GE_ASSERT_SUCCESS(
       AddGeneratedArtifact("register/kernel_registry.h", BuildKernelRegistryHeader(), local_result.artifacts));
   const auto aicore_binary_chains = CollectBindingChains(program_model, ChainBindingKind::kGeKernelBinary);

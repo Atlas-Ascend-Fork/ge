@@ -66,6 +66,24 @@ inline void *GetRtSession(const GertModelLoadConfig &value) {
   return dynamic->rt_session;
 }
 
+inline const void *GetExecConstData(const GertModelLoadConfig &value) {
+  const auto *dynamic = GetDynamicConfig(value);
+  if (dynamic == nullptr ||
+      dynamic->struct_size < offsetof(GertModelDynamicLoadConfig, exec_const_data) + sizeof(dynamic->exec_const_data)) {
+    return nullptr;
+  }
+  return dynamic->exec_const_data;
+}
+
+inline uint64_t GetExecConstSize(const GertModelLoadConfig &value) {
+  const auto *dynamic = GetDynamicConfig(value);
+  if (dynamic == nullptr ||
+      dynamic->struct_size < offsetof(GertModelDynamicLoadConfig, exec_const_size) + sizeof(dynamic->exec_const_size)) {
+    return 0U;
+  }
+  return dynamic->exec_const_size;
+}
+
 inline void *GetExternalAllocator(const GertModelLoadConfig &value) {
   if (value.struct_size < offsetof(GertModelLoadConfig, external_allocator) + sizeof(value.external_allocator)) {
     return nullptr;

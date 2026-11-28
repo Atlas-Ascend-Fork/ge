@@ -444,14 +444,21 @@ TEST(Om2AbiStructCompatibility, SharedLibraryLayoutsAreFrozen) {
                                                            sizeof(GertModelSharedLibraries::libraries));
 }
 
-TEST(Om2AbiStructCompatibility, LoadConfigLayoutIsFrozen) {
-  EXPECT_STRUCT_LAYOUT(GertModelDynamicLoadConfig, 24U, 8U);
+TEST(Om2AbiStructCompatibility, DynamicLoadConfigLayoutIsFrozen) {
+  EXPECT_STRUCT_LAYOUT(GertModelDynamicLoadConfig, 40U, 8U);
   EXPECT_MEMBER_LAYOUT(GertModelDynamicLoadConfig, struct_size, uint64_t, 0U);
   EXPECT_MEMBER_LAYOUT(GertModelDynamicLoadConfig, shared_libraries, const GertModelSharedLibraries *, 8U);
   EXPECT_MEMBER_LAYOUT(GertModelDynamicLoadConfig, rt_session, void *, 16U);
+  EXPECT_MEMBER_LAYOUT(GertModelDynamicLoadConfig, exec_const_data, const void *, 24U);
+  EXPECT_MEMBER_LAYOUT(GertModelDynamicLoadConfig, exec_const_size, uint64_t, 32U);
   EXPECT_NO_IMPLICIT_PADDING(GertModelDynamicLoadConfig, sizeof(GertModelDynamicLoadConfig::struct_size) +
                                                              sizeof(GertModelDynamicLoadConfig::shared_libraries) +
-                                                             sizeof(GertModelDynamicLoadConfig::rt_session));
+                                                             sizeof(GertModelDynamicLoadConfig::rt_session) +
+                                                             sizeof(GertModelDynamicLoadConfig::exec_const_data) +
+                                                             sizeof(GertModelDynamicLoadConfig::exec_const_size));
+}
+
+TEST(Om2AbiStructCompatibility, LoadConfigLayoutIsFrozen) {
   EXPECT_STRUCT_LAYOUT(GertModelLoadConfig, 200U, 8U);
   EXPECT_MEMBER_LAYOUT(GertModelLoadConfig, struct_size, uint64_t, 0U);
   EXPECT_MEMBER_LAYOUT(GertModelLoadConfig, bin_files, const char **, 8U);
@@ -614,10 +621,11 @@ TEST(Om2ModelDataStructCompatibility, FileLayoutIsFrozen) {
 }
 
 TEST(Om2ModelDataStructCompatibility, RuntimeLayoutIsFrozen) {
-  EXPECT_STRUCT_LAYOUT(gert::GertModelDataRuntime, 96U, 8U);
+  EXPECT_STRUCT_LAYOUT(gert::GertModelDataRuntime, 160U, 8U);
   EXPECT_MEMBER_LAYOUT(gert::GertModelDataRuntime, struct_size, uint64_t, 0U);
   EXPECT_MEMBER_LAYOUT(gert::GertModelDataRuntime, so_artifact, gert::GertModelDataFile, 8U);
   EXPECT_MEMBER_LAYOUT(gert::GertModelDataRuntime, source_artifacts, std::vector<gert::GertModelDataFile>, 72U);
+  EXPECT_MEMBER_LAYOUT(gert::GertModelDataRuntime, exec_const_artifact, gert::GertModelDataFile, 96U);
 }
 
 TEST(Om2ModelDataStructCompatibility, ConstantsLayoutsAreFrozen) {

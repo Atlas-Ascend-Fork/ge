@@ -11,6 +11,9 @@
 #include <gtest/gtest.h>
 
 #include <vector>
+#include <atomic>
+#include <chrono>
+#include <future>
 #include <string>
 #include <map>
 #include "common/share_graph.h"
@@ -2387,7 +2390,7 @@ TEST_F(UtestGeApiV2, QuerySameVersionIr) {
   EXPECT_FALSE(::IsIrRepSupport(""));
 }
 
-TEST_F(UtestGeApiV2, RunGraphAsync_ReturnsUnsupportedInOm2Mode) {
+TEST_F(UtestGeApiV2, RunGraphAsync_Om2MissingGraphReturnsFailureWithoutCallback) {
   EnableOm2OnlineMode();
 
   std::map<AscendString, AscendString> options;
@@ -2400,8 +2403,43 @@ TEST_F(UtestGeApiV2, RunGraphAsync_ReturnsUnsupportedInOm2Mode) {
     (void)outputs;
     callback_called = true;
   };
-  EXPECT_NE(session.RunGraphAsync(1U, inputs, callback), SUCCESS);
+  EXPECT_EQ(session.RunGraphAsync(1U, inputs, callback), FAILED);
   EXPECT_FALSE(callback_called);
+  EXPECT_EQ(GEFinalizeV2(), SUCCESS);
+}
+
+TEST_F(UtestGeApiV2, RunGraphAsync_Om2RegisteredGraphSubmitsAndReportsCompileFailureByCallback) {
+  EnableOm2OnlineMode();
+  const std::map<AscendString, AscendString> options{
+      {"ge.modelFormat", AscendString(std::to_string(MODEL_FORMAT_OM2).c_str())}};
+  ASSERT_EQ(GEInitializeV2(options), SUCCESS);
+  std::atomic<size_t> callback_calls{0U};
+  std::promise<Status> callback_result;
+  auto result = callback_result.get_future();
+  {
+    GeSession session(options);
+    const auto compute_graph = MakeShared<ComputeGraph>("invalid_om2_async_graph");
+    ASSERT_NE(compute_graph, nullptr);
+    ASSERT_EQ(session.AddGraph(1U, GraphUtilsEx::CreateGraphFromComputeGraph(compute_graph), {}), SUCCESS);
+    const RunAsyncCallbackV2 callback = [&](Status status, std::vector<gert::Tensor> &outputs) {
+      EXPECT_TRUE(outputs.empty());
+      if (callback_calls.fetch_add(1U) == 0U) {
+        callback_result.set_value(status);
+      }
+    };
+    EXPECT_EQ(session.RunGraphAsync(1U, {}, callback), SUCCESS);
+    RunGraphMode mode = RunGraphMode::kRunGraphModeEnd;
+    ASSERT_EQ(session.impl_->GetRunGraphMode(1U, mode), SUCCESS);
+    EXPECT_EQ(mode, RunGraphMode::kRunGraphAsync);
+    const auto ready = result.wait_for(std::chrono::seconds(10));
+    EXPECT_EQ(ready, std::future_status::ready);
+    if (ready == std::future_status::ready) {
+      const auto status = result.get();
+      EXPECT_NE(status, SUCCESS);
+      EXPECT_NE(status, GE_GRAPH_UNSUPPORTED);
+    }
+  }
+  EXPECT_EQ(callback_calls.load(), 1U);
   EXPECT_EQ(GEFinalizeV2(), SUCCESS);
 }
 

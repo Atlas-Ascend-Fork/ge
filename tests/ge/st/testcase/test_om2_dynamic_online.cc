@@ -99,7 +99,7 @@ class Om2DynamicOnlineST : public om2_test::DynamicPackageTest {
     ASSERT_EQ(gert::DeserializeGertModelData(owned.get(), loaded.model_len, &restored), SUCCESS);
     ASSERT_FALSE(restored.models.empty());
     om2_test::GeneratedModelRunner runner;
-    ASSERT_TRUE(runner.Open(restored.models[0]->runtime->so_artifact)) << runner.Error();
+    ASSERT_TRUE(runner.Open(*restored.models[0]->runtime)) << runner.Error();
     GertModelLoadConfig load;
     ASSERT_EQ(runner.Load(load), ACL_SUCCESS);
     std::array<float, 2U> input_values{{3.0F, 4.0F}}, coefficients{{2.0F, -3.0F}}, result{};

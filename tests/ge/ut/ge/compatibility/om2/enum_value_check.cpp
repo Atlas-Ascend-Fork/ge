@@ -14,6 +14,7 @@
 #include "gtest/gtest.h"
 #include "om2/model_api/om2_model_api.h"
 #include "framework/om2/model_data/gert_model_data.h"
+#include "framework/om2/model_data/om2_package_contants.h"
 
 namespace {
 
@@ -84,6 +85,12 @@ TEST(Om2AbiEnumCompatibility, GertModelTaskLaunchTypeValuesAreFrozen) {
   EXPECT_EQ(RT_STARS_TASK_LAUNCH_WITH_FLAG, 1U);
   EXPECT_EQ(ACL_RT_LAUNCH_CUSTOM_KERNEL, 2U);
   EXPECT_EQ(ACL_RT_LAUNCH_HCCL, 3U);
+}
+
+TEST(Om2AbiEnumCompatibility, ExecConstFileTypeIsAppended) {
+  static_assert(static_cast<int>(gert::GertFileType::kManifest) == 10, "kManifest value changed");
+  static_assert(static_cast<int>(gert::GertFileType::kExecConst) == 11, "kExecConst value changed");
+  EXPECT_EQ(static_cast<int>(gert::GertFileType::kExecConst), 11);
 }
 
 }  // namespace

@@ -25,23 +25,32 @@ struct KernelCollectContext {
         input_chain_indices(input_indices),
         output_chain_indices(output_indices),
         input_chains(EmptyChains()),
-        output_chains(EmptyChains()) {}
+        output_chains(EmptyChains()),
+        restored_const_input_indices(EmptyIndices()) {}
   KernelCollectContext(const ge::FastNode &node_in, const std::vector<uint32_t> &input_indices,
                        const std::vector<uint32_t> &output_indices, const std::vector<gert::Chain> &inputs,
-                       const std::vector<gert::Chain> &outputs)
+                       const std::vector<gert::Chain> &outputs,
+                       const std::vector<uint32_t> &restored_indices = EmptyIndices())
       : node(node_in),
         input_chain_indices(input_indices),
         output_chain_indices(output_indices),
         input_chains(inputs),
-        output_chains(outputs) {}
+        output_chains(outputs),
+        restored_const_input_indices(restored_indices) {}
 
   const ge::FastNode &node;
   const std::vector<uint32_t> &input_chain_indices;
   const std::vector<uint32_t> &output_chain_indices;
   const std::vector<gert::Chain> &input_chains;
   const std::vector<gert::Chain> &output_chains;
+  const std::vector<uint32_t> &restored_const_input_indices;
 
  private:
+  static const std::vector<uint32_t> &EmptyIndices() {
+    static const std::vector<uint32_t> empty;
+    return empty;
+  }
+
   static const std::vector<gert::Chain> &EmptyChains() {
     static const std::vector<gert::Chain> empty;
     return empty;

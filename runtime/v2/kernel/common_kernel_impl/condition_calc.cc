@@ -15,6 +15,7 @@
 #include "framework/common/debug/ge_log.h"
 #include "transfer_shape_according_to_format.h"
 #include "graph/node.h"
+#include "exe_graph/runtime/extended_kernel_context.h"
 #include "exe_graph/runtime/gert_tensor_data.h"
 #include "exe_graph/runtime/gert_mem_allocator.h"
 #include "common/checker.h"
@@ -77,7 +78,11 @@ ge::graphStatus CreateTensorDataOutputs(const ge::FastNode *node, KernelContext 
   GE_CHECK_NOTNULL(chain);
   auto gtd = new (std::nothrow) GertTensorData();
   if (gtd == nullptr) {
-    GELOGE(ge::FAILED, "Failed create outputs for node %s", node->GetName().c_str());
+    const auto *kernel_name = ((node == nullptr) && (context != nullptr))
+                                  ? reinterpret_cast<const ExtendedKernelContext *>(context)->GetKernelName()
+                                  : nullptr;
+    const auto *fallback_name = ((kernel_name == nullptr) || (kernel_name[0] == '\0')) ? "unknown" : kernel_name;
+    GELOGE(ge::FAILED, "Failed create outputs for node %s", node == nullptr ? fallback_name : node->GetName().c_str());
     return ge::GRAPH_FAILED;
   }
   chain->SetWithDefaultDeleter(gtd);

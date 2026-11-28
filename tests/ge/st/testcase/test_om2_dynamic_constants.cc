@@ -9,13 +9,15 @@
  */
 
 #include <gtest/gtest.h>
+#include <string_view>
 #include <array>
+#include <cstring>
 #include "securec.h"
 #include <string>
 #include <vector>
 #include "acl/acl_rt.h"
 #include "common/om2/dynamic_codegen/info_collect/kernel_code_builder.h"
-#include "common/om2/dynamic_codegen/info_collect/kernel/common_collector_utils.h"
+#include "common/om2/dynamic_codegen/info_collect/common_collector_utils.h"
 #include "ge/eager_style_graph_builder/cpp/es_graph_builder.h"
 #include "engine/aicore/kernel/aclnn_op_execute_kernel.h"
 #include "engine/aicore/launch_kernel/ai_core_launch_kernel.h"
@@ -42,10 +44,12 @@ namespace gert {
 namespace {
 using Om2DynamicConstantsST = ge::om2_test::DynamicPackageTest;
 using ValueType = om2::Om2ValueType;
+using ObjectKind = om2::ConstObjectKind;
 struct ConstantData {
   const char *name;
   ValueType type;
   std::vector<uint8_t> bytes;
+  ObjectKind object_kind = ObjectKind::kNone;
 };
 
 template <typename T>
@@ -109,8 +113,8 @@ void AppendStructuredConstants(std::vector<ConstantData> &values) {
       {"deterministic", ValueType::kAclnnDeterministicConfigPtr, ObjectBytes(deterministic)},
       {"original_deterministic", ValueType::kAclnnOriginalDeterministicConfigPtr, ObjectBytes(original)},
       {"mix_core", ValueType::kGertMixCoreArgsPtr, ObjectBytes(mix)},
-      {"tensor_data", ValueType::kGertTensorDataObjectPtr, ObjectBytes(tensor_data)},
-      {"empty_tensor_data", ValueType::kGertTensorDataObjectPtr, ObjectBytes(empty_data)}};
+      {"tensor_data", ValueType::kGertTensorDataObjectPtr, ObjectBytes(tensor_data), ObjectKind::kTensorData},
+      {"empty_tensor_data", ValueType::kGertTensorDataObjectPtr, ObjectBytes(empty_data), ObjectKind::kTensorData}};
   values.insert(values.end(), structures.begin(), structures.end());
 }
 
@@ -135,8 +139,8 @@ std::vector<ConstantData> ConstantValues() {
       {"vector64", ValueType::kTypedContinuousVectorInt64Ptr, VectorBytes<int64_t>(-19, 5000000004LL)},
       {"vector_size", ValueType::kTypedContinuousVectorSizeTPtr, VectorBytes<size_t>(23U, 5000000005ULL)},
       {"tensor_attr", ValueType::kGertBuildTensorAttrPtr, ObjectBytes(attr)},
-      {"const_storage_shape_probe", ValueType::kGertStorageShapePtr, ObjectBytes(shape)},
-      {"tensor", ValueType::kGertTensorPtr, ObjectBytes(tensor)},
+      {"const_storage_shape_probe", ValueType::kGertStorageShapePtr, ObjectBytes(shape), ObjectKind::kStorageShape},
+      {"tensor", ValueType::kGertTensorPtr, ObjectBytes(tensor), ObjectKind::kTensor},
       {"null_pointer", ValueType::kVoidPtr, ObjectBytes(static_cast<void *>(nullptr))}};
   AppendStructuredConstants(values);
   return values;
@@ -244,9 +248,8 @@ ge::graphStatus Om2ReadRestoredConstants(KernelContext *context) {
   auto values = ReadScalarConstants(context);
   const auto objects = ReadObjectConstants(context);
   values.insert(values.end(), objects.begin(), objects.end());
-  // Byte-sized GetInputPointer<T> reads inline storage, but these chains hold payload pointers.
   const auto *text = context->GetInputValue<const uint8_t *>(13U);
-  const auto *bytes = context->GetInputValue<const uint8_t *>(14U);
+  const auto *bytes = context->GetInputPointer<uint8_t>(14U);
   values.insert(values.end(), text, text + 6U);
   values.insert(values.end(), bytes, bytes + 4U);
   const auto launch = ReadLaunchConstants(context);
@@ -272,8 +275,10 @@ class RestoredConstantsCollector final : public om2::KernelCodeBuilder {
     }
     std::vector<om2::KernelInputPortInfo> ports{{"output", ValueType::kGertTensorPtr},
                                                 {"seed", ValueType::kGertTensorPtr}};
+    info.const_object_inputs = {ObjectKind::kTensor, ObjectKind::kTensor};
     for (const auto &constant : ConstantValues()) {
       ports.push_back({constant.name, constant.type});
+      info.const_object_inputs.push_back(constant.object_kind);
     }
     return om2::SetInputPortInfos(context, ports, info);
   }
@@ -389,18 +394,38 @@ bool SetConstantGraphMetadata(ge::ExecuteGraph &graph, ge::FastNode *output, ge:
          ge::ExecuteGraphUtils::SetGraphOutputs(&graph, {{output, 0}}) == ge::GRAPH_SUCCESS;
 }
 
+bool MarkStringConstants(ge::FastNode *read, const std::vector<ConstantData> &constants) {
+  for (size_t i = 0U; i < constants.size(); ++i) {
+    if (constants[i].type == ValueType::kCStringPtr) {
+      const auto *edge = read->GetInDataEdgeByIndex(static_cast<int32_t>(i + 2U));
+      if (edge == nullptr || !ge::AttrUtils::SetBool(edge->src->GetOpDescBarePtr(), "is_string", true)) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+bool BuildEsConstants(ge::es::EsGraphBuilder &builder, const std::vector<ConstantData> &constants,
+                      std::vector<ge::GNode> &es_constants) {
+  for (const auto &constant : constants) {
+    auto temporary = constant.bytes;
+    auto holder = builder.CreateConstV2(temporary, {static_cast<int64_t>(temporary.size())}, ge::DT_UINT8);
+    if (holder.GetProducer() == nullptr) {
+      return false;
+    }
+    es_constants.push_back(*holder.GetProducer());
+    std::fill(temporary.begin(), temporary.end(), 0U);
+  }
+  return true;
+}
+
 std::shared_ptr<ge::ExecuteGraph> ConstantsGraph(const std::vector<ConstantData> &constants, bool use_es = false) {
   ge::es::EsGraphBuilder builder("restored_constants", static_cast<ge::GraphKind>(1));
   std::vector<ge::GNode> es_constants;
   if (use_es) {
-    for (const auto &constant : constants) {
-      auto temporary = constant.bytes;
-      auto holder = builder.CreateConstV2(temporary, {static_cast<int64_t>(temporary.size())}, ge::DT_UINT8);
-      if (holder.GetProducer() == nullptr) {
-        return nullptr;
-      }
-      es_constants.push_back(*holder.GetProducer());
-      std::fill(temporary.begin(), temporary.end(), 0U);
+    if (!BuildEsConstants(builder, constants, es_constants)) {
+      return nullptr;
     }
   }
   auto *es_graph = builder.GetCGraphBuilder()->GetGraph();
@@ -432,6 +457,9 @@ std::shared_ptr<ge::ExecuteGraph> ConstantsGraph(const std::vector<ConstantData>
   } else if (!AddConstants(*graph, read, constants)) {
     return nullptr;
   }
+  if (!MarkStringConstants(read, constants)) {
+    return nullptr;
+  }
   if (!ge::AttrUtils::SetInt(input->GetOpDescPtr(), attr::kIndex, 0) || graph->AddEdge(output, 0, read, 0) == nullptr ||
       graph->AddEdge(input, 0, read, 1) == nullptr ||
       !SetConstantGraphMetadata(*graph, output, input_desc, output_desc)) {
@@ -459,6 +487,39 @@ void CheckRestoredConstants(ge::om2_test::GeneratedModelRunner &runner, int64_t 
   }
 }
 
+void CheckStableConstantArchive(std::vector<ConstantData> &constants, const GertModelData &built) {
+  // Change an unused StorageShape dimension before the second build. Both the
+  // archived blob and the program body containing its hash must be stable.
+  constants[16U].bytes[sizeof(size_t) + 2U * sizeof(int64_t)] ^= 1U;
+  auto repeated_graph = ConstantsGraph(constants);
+  ASSERT_NE(repeated_graph, nullptr);
+  auto repeated_facade = ge::GraphUtilsEx::ExecuteGraph2Graph(repeated_graph);
+  ASSERT_NE(repeated_facade, nullptr);
+  GertModelData repeated;
+  ASSERT_EQ(ge::Om2PackageHelper().BuildGertModelDataFromGraph(*repeated_facade, repeated), ge::SUCCESS);
+  const auto &first = *built.models[0]->runtime;
+  const auto &second = *repeated.models[0]->runtime;
+  ASSERT_GT(first.exec_const_artifact.data_size, 0U);
+  ASSERT_EQ(first.exec_const_artifact.data_size, second.exec_const_artifact.data_size);
+  const auto *left_blob = first.exec_const_artifact.data.get();
+  const auto *right_blob = second.exec_const_artifact.data.get();
+  const auto mismatch = std::mismatch(left_blob, left_blob + first.exec_const_artifact.data_size, right_blob);
+  EXPECT_EQ(mismatch.first, left_blob + first.exec_const_artifact.data_size)
+      << "First blob difference at " << (mismatch.first - left_blob);
+  const auto find_program_body = [](const GertModelDataRuntime &runtime) {
+    return std::find_if(runtime.source_artifacts.cbegin(), runtime.source_artifacts.cend(), [](const auto &file) {
+      return file.file_name != nullptr &&
+             std::string_view(file.file_name.get()) == "restored_constants_program_body.cpp";
+    });
+  };
+  const auto left = find_program_body(first);
+  const auto right = find_program_body(second);
+  ASSERT_NE(left, first.source_artifacts.cend());
+  ASSERT_NE(right, second.source_artifacts.cend());
+  ASSERT_EQ(left->data_size, right->data_size);
+  EXPECT_EQ(std::memcmp(left->data.get(), right->data.get(), left->data_size), 0);
+}
+
 /**
  * 用例描述：多类型 Const 经真实收集、生成、归档与加载后，执行 Kernel 读取恢复对象的实际字段。
  * 预置条件：仅注册读取常量的 Host Kernel 和类型契约；27 个常量合并为一个模型、只构建一次 SO。
@@ -468,12 +529,16 @@ void CheckRestoredConstants(ge::om2_test::GeneratedModelRunner &runner, int64_t 
 void CompileAndCheckRestoredConstants(bool use_es) {
   ge::GetThreadLocalContext().SetGraphOption(
       {{"ge.buildConfig", "make -s CXXFLAGS='-std=c++17 -fPIC -O0 -D_GLIBCXX_USE_CXX11_ABI=0'"}});
-  auto graph = ConstantsGraph(ConstantValues(), use_es);
+  auto constants = ConstantValues();
+  auto graph = ConstantsGraph(constants, use_es);
   ASSERT_NE(graph, nullptr);
   auto facade = ge::GraphUtilsEx::ExecuteGraph2Graph(graph);
   ASSERT_NE(facade, nullptr);
   GertModelData built;
   ASSERT_EQ(ge::Om2PackageHelper().BuildGertModelDataFromGraph(*facade, built), ge::SUCCESS);
+  if (!use_es) {
+    ASSERT_NO_FATAL_FAILURE(CheckStableConstantArchive(constants, built));
+  }
   ge::ModelBufferData archive;
   ASSERT_EQ(SerializeGertModelData(built, archive, false), ge::SUCCESS);
   GertModelData restored;
@@ -482,7 +547,8 @@ void CompileAndCheckRestoredConstants(bool use_es) {
   ASSERT_EQ(restored.models.size(), 1U);
   ASSERT_NE(restored.models[0]->runtime, nullptr);
   ge::om2_test::GeneratedModelRunner runner;
-  ASSERT_TRUE(runner.Open(restored.models[0]->runtime->so_artifact)) << runner.Error();
+  ASSERT_GT(restored.models[0]->runtime->exec_const_artifact.data_size, 0U);
+  ASSERT_TRUE(runner.Open(*restored.models[0]->runtime)) << runner.Error();
   GertModelLoadConfig load;
   ASSERT_EQ(runner.Load(load), ACL_SUCCESS);
   CheckRestoredConstants(runner, 123);
@@ -626,72 +692,115 @@ TEST_F(Om2DynamicConstantsST, BuildRefTensorRestoresHostShapeListFromEsConstants
     ASSERT_EQ(model.models.size(), 1U);
     ASSERT_NE(model.models[0]->runtime, nullptr);
     ge::om2_test::GeneratedModelRunner runner;
-    ASSERT_TRUE(runner.Open(model.models[0]->runtime->so_artifact)) << runner.Error();
+    ASSERT_TRUE(runner.Open(*model.models[0]->runtime)) << runner.Error();
     std::array<int64_t, 3U> result{};
     ASSERT_NO_FATAL_FAILURE(RunHostConstantGraph(runner, result));
     CheckHostConstantResults(result, host_values, legacy_result, use_es);
   }
 }
 
-struct InvalidConstant {
-  size_t index;
-  std::vector<uint8_t> bytes;
-  const char *message;
-};
+ge::graphStatus Om2ReadPlainConstants(KernelContext *context) {
+  const auto scalar = context->GetInputValue<uint64_t>(1U);
+  const auto *text = context->GetInputValue<const char *>(2U);
+  const auto *same_text = context->GetInputValue<const char *>(3U);
+  auto *left = context->MutableInputPointer<std::array<uint8_t, 16U>>(4U);
+  const auto *right = context->GetInputPointer<std::array<uint8_t, 16U>>(5U);
+  const auto *raw = context->GetInputPointer<std::array<uint8_t, sizeof(Tensor)>>(6U);
+  auto *result = context->GetInputValue<Tensor *>(0U);
+  if (scalar != 0x78563412U || text == nullptr || text != same_text || std::strcmp(text, "shared") != 0 ||
+      left == nullptr || right == nullptr || left == right || *left != *right ||
+      reinterpret_cast<uintptr_t>(left) % 16U != 0U || reinterpret_cast<uintptr_t>(right) % 16U != 0U ||
+      raw == nullptr || raw->front() != 0xA5U || raw->back() != 0xA5U || result == nullptr ||
+      result->GetData<int32_t>() == nullptr) {
+    return ge::GRAPH_FAILED;
+  }
+  (*left)[0] = 0xBCU;
+  if ((*right)[0] != 0x4DU) {
+    return ge::GRAPH_FAILED;
+  }
+  (*left)[0] = (*right)[0];
+  result->GetData<int32_t>()[0] = 42;
+  return ge::GRAPH_SUCCESS;
+}
+REGISTER_KERNEL(Om2ReadPlainConstants).RunFunc(Om2ReadPlainConstants);
 
-void CheckRejectedConstant(const InvalidConstant &invalid) {
+void PreparePlainConstantsGraph(ge::ExecuteGraph &graph) {
+  const ge::GeTensorDesc desc(ge::GeShape({1}), ge::FORMAT_ND, ge::DT_INT32);
+  auto *result = om2_test::AddNode(graph, "result", "OutputData", {}, {desc});
+  auto *read = om2_test::AddNode(graph, "read", "Om2ReadPlainConstants", std::vector<ge::GeTensorDesc>(7U, desc), {});
+  ASSERT_NE(result, nullptr);
+  ASSERT_NE(read, nullptr);
+  ASSERT_NE(graph.AddEdge(result, 0, read, 0), nullptr);
+  const std::vector<std::vector<uint8_t>> values{
+      ObjectBytes(uint32_t{0x78563412U}), {'s', 'h', 'a', 'r', 'e', 'd', 0U},
+      {'s', 'h', 'a', 'r', 'e', 'd', 0U}, std::vector<uint8_t>(16U, 0x4DU),
+      std::vector<uint8_t>(16U, 0x4DU),   std::vector<uint8_t>(sizeof(Tensor), 0xA5U)};
+  for (size_t i = 0U; i < values.size(); ++i) {
+    const auto name = "plain_" + std::to_string(i);
+    auto *node = om2_test::AddNode(graph, name.c_str(), "Const", {}, {desc});
+    ASSERT_NE(node, nullptr);
+    ASSERT_TRUE(ge::AttrUtils::SetZeroCopyBytes(node->GetOpDescBarePtr(), kConstValue,
+                                                ge::Buffer::CopyFrom(values[i].data(), values[i].size())));
+    if (i == 1U || i == 2U) {
+      ASSERT_TRUE(ge::AttrUtils::SetBool(node->GetOpDescBarePtr(), "is_string", true));
+    }
+    ASSERT_NE(graph.AddEdge(node, 0, read, static_cast<int32_t>(i + 1U)), nullptr);
+  }
+  ASSERT_TRUE(ge::AttrUtils::SetListTensor(graph, attr::kModelInputs, {}));
+  ge::GeTensor output(desc);
+  output.MutableTensorDesc().SetName("result");
+  ASSERT_TRUE(ge::AttrUtils::SetListTensor(graph, attr::kModelOutputs, {output}));
+  ASSERT_EQ(ge::ExecuteGraphUtils::SetGraphOutputs(&graph, {{result, 0}}), ge::GRAPH_SUCCESS);
+}
+
+TEST_F(Om2DynamicConstantsST, NoBuilderHostKernelConsumesInlineSharedAndWritableConstants) {
+  // slow_test_limit = 3000, includes compilation of the generated model SO.
+  ge::GetThreadLocalContext().SetGraphOption(
+      {{"ge.buildConfig", "make -s CXXFLAGS='-std=c++17 -fPIC -O0 -D_GLIBCXX_USE_CXX11_ABI=0'"}});
+  GertRuntimeStub stub;
+  auto graph = std::make_shared<ge::ExecuteGraph>("om2_generic_host_constants");
+  ASSERT_NO_FATAL_FAILURE(PreparePlainConstantsGraph(*graph));
+  auto facade = ge::GraphUtilsEx::ExecuteGraph2Graph(graph);
+  ASSERT_NE(facade, nullptr);
+  EXPECT_EQ(om2::KernelCodeBuilderFactory::GetInstance().Create("Om2ReadPlainConstants"), nullptr);
+
+  GertModelData model;
+  ASSERT_EQ(ge::Om2PackageHelper().BuildGertModelDataFromGraph(*facade, model), ge::SUCCESS);
+  ASSERT_EQ(model.models.size(), 1U);
+  const auto &runtime = *model.models[0]->runtime;
+  ASSERT_GT(runtime.exec_const_artifact.data_size, 0U);
+  ge::om2_test::GeneratedModelRunner runner;
+  ASSERT_TRUE(runner.Open(runtime)) << runner.Error();
+  ASSERT_EQ(runner.Load(GertModelLoadConfig{}), ACL_SUCCESS);
+  int32_t value = -1;
+  Tensor tensor({{1}, {1}}, {ge::FORMAT_ND, ge::FORMAT_ND, {}}, kOnHost, ge::DT_INT32, &value);
+  tensor.SetSize(sizeof(value));
+  Tensor *outputs[] = {&tensor};
+  GertModelRunConfig run;
+  run.output_count = 1U;
+  run.output_data = outputs;
+  ASSERT_EQ(runner.Run(run), ACL_SUCCESS);
+  EXPECT_EQ(value, 42);
+  EXPECT_EQ(runner.Unload(), ACL_SUCCESS);
+}
+
+TEST_F(Om2DynamicConstantsST, RejectsInvalidStorageShapeWithoutPublishingModel) {
   auto constants = ConstantValues();
-  SCOPED_TRACE(constants[invalid.index].name);
-  constants[invalid.index].bytes = invalid.bytes;
+  auto &shape = constants[16U].bytes;
+  const size_t invalid_dims = Shape::kMaxDimNum + 1U;
+  ASSERT_EQ(memcpy_s(shape.data(), shape.size(), &invalid_dims, sizeof(invalid_dims)), EOK);
   auto graph = ConstantsGraph(constants);
   ASSERT_NE(graph, nullptr);
   auto facade = ge::GraphUtilsEx::ExecuteGraph2Graph(graph);
   ASSERT_NE(facade, nullptr);
-  GertRuntimeStub stub;
   GertModelData output;
   output.manifest = std::make_unique<GertModelDataManifest>();
   auto *original = output.manifest.get();
   output.manifest->model_num = 17U;
-  stub.GetSlogStub().Clear();
   EXPECT_NE(ge::Om2PackageHelper().BuildGertModelDataFromGraph(*facade, output), ge::SUCCESS);
-  EXPECT_NE(stub.GetSlogStub().FindLog(DLOG_ERROR, invalid.message), -1);
   EXPECT_EQ(output.manifest.get(), original);
   EXPECT_EQ(output.manifest->model_num, 17U);
   EXPECT_TRUE(output.models.empty());
-}
-
-/**
- * 用例描述：外部执行图的非法 Const 在收集阶段被拒绝，不发布半成品模型。
- * 预置条件：沿用真实打包流水线及合法多类型图，仅替换表中一个常量的原始 payload。
- * 测试步骤：依次注入标量截断、字符串未终止/内嵌零、向量布局错误及 shape 维数越界，调用打包入口。
- * 预期结果：每项得到对应语义错误日志，预置 manifest 保持不变且 models 为空；不进入 SO 构建。
- */
-TEST_F(Om2DynamicConstantsST, InvalidConstantTableRejectsPackagingWithoutPublishingModel) {
-  // A regression that reaches compilation must fail without compiling an unnecessary SO.
-  ge::GetThreadLocalContext().SetGraphOption({{"ge.buildConfig", "false"}});
-  auto invalid_vector = VectorBytes<int64_t>(1, 2);
-  const size_t invalid_size = 5U;
-  ASSERT_EQ(memcpy_s(invalid_vector.data() + sizeof(size_t), invalid_vector.size() - sizeof(size_t), &invalid_size,
-                     sizeof(invalid_size)),
-            EOK);
-  auto short_vector = VectorBytes<int64_t>(1, 2);
-  short_vector.pop_back();
-  auto invalid_shape = ObjectBytes(StorageShape{{2, 3}, {6}});
-  const size_t invalid_dims = Shape::kMaxDimNum + 1U;
-  ASSERT_EQ(memcpy_s(invalid_shape.data(), invalid_shape.size(), &invalid_dims, sizeof(invalid_dims)), EOK);
-  const kernel::MixCoreArgs invalid_mix{static_cast<kernel::MixType>(99), 24U, 16U, 8U};
-  const std::vector<InvalidConstant> cases{
-      {1U, {0U}, "OM2 Const node signed32 has 1 bytes"},
-      {11U, {'a', 'b'}, "OM2 string Const node text is not null terminated"},
-      {11U, {'a', 0U, 'b', 0U}, "OM2 string Const node text contains an embedded null"},
-      {13U, {1U}, "OM2 ContinuousVector Const node vector64 is truncated"},
-      {13U, invalid_vector, "OM2 ContinuousVector Const node vector64 has invalid size"},
-      {13U, short_vector, "OM2 ContinuousVector Const node vector64 size mismatch"},
-      {16U, invalid_shape, "OM2 StorageShape Const node const_storage_shape_probe has invalid dim count"},
-      {24U, ObjectBytes(invalid_mix), "OM2 MixCoreArgs Const node mix_core has invalid mix type"}};
-  for (const auto &invalid : cases) {
-    CheckRejectedConstant(invalid);
-  }
 }
 }  // namespace
 }  // namespace gert

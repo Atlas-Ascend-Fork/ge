@@ -202,6 +202,30 @@ ge::Status TaskScheduler::OnNodeExecuted(NodeIdentity node_id) {
   return OnLaunchSubmitted(node_id);
 }
 
+namespace {
+thread_local TaskScheduler::SubmissionWait current_submission_wait = nullptr;
+thread_local void *current_submission_context = nullptr;
+}  // namespace
+
+TaskScheduler::SubmissionWaitScope::SubmissionWaitScope(SubmissionWait wait, void *context)
+    : previous_wait_(current_submission_wait), previous_context_(current_submission_context) {
+  current_submission_wait = wait;
+  current_submission_context = context;
+}
+
+TaskScheduler::SubmissionWaitScope::~SubmissionWaitScope() {
+  current_submission_wait = previous_wait_;
+  current_submission_context = previous_context_;
+}
+
+ge::Status TaskScheduler::WaitForCurrentLaunchSubmissions() {
+  const auto *scheduler = GetCurrentScheduler();
+  if (scheduler != nullptr) {
+    return scheduler->WaitForLaunchSubmissions();
+  }
+  return current_submission_wait == nullptr ? ge::SUCCESS : current_submission_wait(current_submission_context);
+}
+
 ge::Status TaskScheduler::WaitForLaunchSubmissions() const {
   std::unique_lock<std::mutex> lock(relation_execution_state_.mutex);
   if (free_launch_relation_csr_.relation_num == 0U) {

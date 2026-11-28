@@ -11,6 +11,7 @@
 #include "execution_order_collector.h"
 
 #include <limits>
+#include <map>
 #include <queue>
 #include <unordered_map>
 #include <unordered_set>
@@ -41,8 +42,7 @@ class ReadyNodes {
     }
     int64_t priority = std::numeric_limits<int64_t>::max();
     (void)ge::AttrUtils::GetInt(node->GetOpDescBarePtr(), "priority", priority);
-    priority_nodes_.push_back({priority, node});
-    SiftUp(priority_nodes_.size() - 1U);
+    priority_nodes_[priority].push(node);
   }
 
   bool Empty() const {
@@ -55,58 +55,19 @@ class ReadyNodes {
       fifo_.pop();
       return node;
     }
-    auto *const node = priority_nodes_.front().node;
-    priority_nodes_.front() = priority_nodes_.back();
-    priority_nodes_.pop_back();
-    if (!priority_nodes_.empty()) {
-      SiftDown(0U);
+    auto first = priority_nodes_.begin();
+    auto *const node = first->second.front();
+    first->second.pop();
+    if (first->second.empty()) {
+      priority_nodes_.erase(first);
     }
     return node;
   }
 
  private:
-  struct PriorityNode {
-    int64_t priority;
-    const ge::FastNode *node;
-  };
-
-  static bool IsLess(const PriorityNode &lhs, const PriorityNode &rhs) {
-    return lhs.priority < rhs.priority;
-  }
-
-  void SiftUp(size_t index) {
-    while (index > 0U) {
-      const auto parent = (index - 1U) / 2U;
-      if (!IsLess(priority_nodes_[index], priority_nodes_[parent])) {
-        break;
-      }
-      std::swap(priority_nodes_[index], priority_nodes_[parent]);
-      index = parent;
-    }
-  }
-
-  void SiftDown(size_t index) {
-    while (true) {
-      const auto left = index * 2U + 1U;
-      if (left >= priority_nodes_.size()) {
-        break;
-      }
-      auto child = left;
-      const auto right = left + 1U;
-      if ((right < priority_nodes_.size()) && IsLess(priority_nodes_[right], priority_nodes_[left])) {
-        child = right;
-      }
-      if (!IsLess(priority_nodes_[child], priority_nodes_[index])) {
-        break;
-      }
-      std::swap(priority_nodes_[index], priority_nodes_[child]);
-      index = child;
-    }
-  }
-
   ExecutionOrderPolicy policy_;
   std::queue<const ge::FastNode *> fifo_;
-  std::vector<PriorityNode> priority_nodes_;
+  std::map<int64_t, std::queue<const ge::FastNode *>> priority_nodes_;
 };
 
 void VisitNode(const ge::FastNode *const node, std::unordered_map<const ge::FastNode *, size_t> &indegrees,
@@ -132,7 +93,7 @@ ge::graphStatus ExecutionOrderCollector::Collect(const ge::ExecuteGraph &execute
   std::unordered_set<const ge::FastNode *> order_nodes;
   for (auto *const node : direct_nodes) {
     GE_ASSERT_NOTNULL(node);
-    if ((policy == ExecutionOrderPolicy::kFifo) || IsRuntimeOrderNode(*node)) {
+    if ((policy != ExecutionOrderPolicy::kPriority) || IsRuntimeOrderNode(*node)) {
       order_nodes.insert(node);
     }
   }

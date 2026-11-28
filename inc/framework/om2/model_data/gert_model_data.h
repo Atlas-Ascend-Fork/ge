@@ -132,6 +132,7 @@ struct GertModelDataRuntime {
   uint64_t struct_size = sizeof(GertModelDataRuntime);
   GertModelDataFile so_artifact;                    // data/model_N/runtime/*.so
   std::vector<GertModelDataFile> source_artifacts;  // data/model_N/runtime/csrc/*
+  GertModelDataFile exec_const_artifact;            // data/exec_constants/exec_constant_N
 };
 
 // ==================== data/model_N/constants_config.json ====================

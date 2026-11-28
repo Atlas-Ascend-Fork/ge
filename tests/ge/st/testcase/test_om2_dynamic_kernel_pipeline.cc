@@ -293,7 +293,7 @@ class PipelinePackage {
         SUCCESS);
     ASSERT_EQ(restored_.models.size(), 1U);
     ASSERT_NE(restored_.models[0U]->runtime, nullptr);
-    ASSERT_TRUE(runner.Open(restored_.models[0U]->runtime->so_artifact)) << runner.Error();
+    ASSERT_TRUE(runner.Open(*restored_.models[0U]->runtime)) << runner.Error();
     FillBinaries();
     GertModelDynamicLoadConfig dynamic;
     dynamic.rt_session = &session;

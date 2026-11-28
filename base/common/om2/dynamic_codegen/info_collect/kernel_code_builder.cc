@@ -24,16 +24,8 @@ std::vector<uint32_t> KernelCodeBuilder::GetRestoreConstInputIndices() const {
   return {};
 }
 
-std::vector<uint32_t> KernelCodeBuilder::GetCustomRestoreConstInputIndices() const {
-  return {};
-}
-
-ge::graphStatus KernelCodeBuilder::RestoreConstInput(const KernelCollectContext &context, uint32_t input_index,
-                                                     CustomConstRestoreDescriptor &descriptor) const {
-  (void)context;
-  (void)input_index;
-  (void)descriptor;
-  return ge::GRAPH_PARAM_INVALID;
+bool KernelCodeBuilder::IsConstInputOptional(uint32_t) const {
+  return false;
 }
 
 ge::graphStatus KernelCodeBuilder::GenerateKernelCode(const std::string &function_symbol, std::string &code) const {
