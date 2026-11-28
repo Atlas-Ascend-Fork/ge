@@ -79,7 +79,8 @@ class PythonCustomOpAdapter final : public EagerExecuteOp,
                                     public CustomOpCapabilityProvider,
                                     public CustomOpInferMetaProvider,
                                     public FrameworkHostedOp,
-                                    public CustomOpArtifactProvider {
+                                    public CustomOpArtifactProvider,
+                                    public ResourceUsageReporter {
  public:
   explicit PythonCustomOpAdapter(PythonCustomOpAdapterDescriptor desc);
   ~PythonCustomOpAdapter() override;
@@ -90,6 +91,7 @@ class PythonCustomOpAdapter final : public EagerExecuteOp,
   graphStatus Execute(gert::EagerOpExecutionContext *ctx) override;
   graphStatus Execute(gert::HostCpuOpExecutionContext *ctx) override;
   graphStatus DeclareLaunchArgs(gert::AnnotatedArgsContext &ctx) override;
+  graphStatus DeclareResourceUsage(gert::ResourceUsageContext &ctx) override;
   graphStatus Compile(gert::OpCompileContext *ctx) override;
   graphStatus InferShape(gert::InferShapeContext *ctx) override;
   graphStatus InferDataType(gert::InferDataTypeContext *ctx) override;

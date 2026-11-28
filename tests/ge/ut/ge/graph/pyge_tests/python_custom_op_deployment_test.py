@@ -121,6 +121,7 @@ def test_capabilities_from_interfaces_mirrors_parse_interfaces():
     assert deployment.capabilities_from_interfaces(["compilable"]) == 1 << 1
     assert deployment.capabilities_from_interfaces(["annotated_args"]) == 1 << 5
     assert deployment.capabilities_from_interfaces(["portable"]) == 1 << 3
+    assert deployment.capabilities_from_interfaces(["resource_usage"]) == 1 << 8
     assert deployment.capabilities_from_interfaces([]) == 0
     combined = deployment.capabilities_from_interfaces(
         ["eager_execute", "annotated_args", "portable"]

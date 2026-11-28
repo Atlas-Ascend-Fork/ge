@@ -25,6 +25,7 @@ from ._native import (
     EagerOpExecutionContext,
     HostCpuOpExecutionContext,
     OpCompileContext,
+    ResourceUsageContext,
 )
 
 
@@ -133,3 +134,36 @@ def _compile_ctx_scope(ctx: OpCompileContext) -> Iterator[None]:
     finally:
         binding.active = False
         _CURRENT_COMPILE_CONTEXT.reset(token)
+
+
+@dataclass
+class _ResourceUsageContextBinding:
+    ctx: ResourceUsageContext
+    active: bool = True
+
+
+_CURRENT_RESOURCE_USAGE_CONTEXT: ContextVar[Optional[_ResourceUsageContextBinding]] = (
+    ContextVar("ge_custom_op_resource_usage_context", default=None)
+)
+
+
+def get_resource_usage_ctx() -> ResourceUsageContext:
+    """Return the borrowed context of the active declare_resource_usage callback."""
+
+    binding = _CURRENT_RESOURCE_USAGE_CONTEXT.get()
+    if binding is None or not binding.active:
+        raise RuntimeError(
+            "get_resource_usage_ctx() is only available inside declare_resource_usage"
+        )
+    return binding.ctx
+
+
+@contextmanager
+def _resource_usage_ctx_scope(ctx: ResourceUsageContext) -> Iterator[None]:
+    binding = _ResourceUsageContextBinding(ctx=ctx)
+    token = _CURRENT_RESOURCE_USAGE_CONTEXT.set(binding)
+    try:
+        yield
+    finally:
+        binding.active = False
+        _CURRENT_RESOURCE_USAGE_CONTEXT.reset(token)

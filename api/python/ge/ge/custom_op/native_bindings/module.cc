@@ -16,6 +16,7 @@ PYBIND11_MODULE(_ge_custom_op_native, m) {
   python_custom_op_native::BindHostCpuOpExecutionContext(m);
   python_custom_op_native::BindAnnotatedArgsContext(m);
   python_custom_op_native::BindOpCompileContext(m);
+  python_custom_op_native::BindResourceUsageContext(m);
   python_custom_op_native::BindInferMetaContext(m);
 }
 }  // namespace ge

@@ -1093,6 +1093,10 @@
       - [简介](python/ge/custom_op/OpCompileContext/overview.md)
       - [get\_option](python/ge/custom_op/OpCompileContext/get_option.md)
 
+    - [ResourceUsageContext](python/ge/custom_op/ResourceUsageContext/ResourceUsageContext.md)
+      - [简介](python/ge/custom_op/ResourceUsageContext/overview.md)
+      - [report\_attached\_stream](python/ge/custom_op/ResourceUsageContext/report_attached_stream.md)
+
     - [CompilePlatformInfo](python/ge/custom_op/CompilePlatformInfo/CompilePlatformInfo.md)
       - [简介](python/ge/custom_op/CompilePlatformInfo/overview.md)
       - [get\_platform\_resource](python/ge/custom_op/CompilePlatformInfo/get_platform_resource.md)
@@ -1292,6 +1296,7 @@
     - [get\_registered\_passes](python/ge/passes/get_registered_passes.md)
     - [get\_registered\_pass\_dicts](python/ge/passes/get_registered_pass_dicts.md)
     - [get\_registered\_pass\_by\_descriptor\_key](python/ge/passes/get_registered_pass_by_descriptor_key.md)
+    - [get\_resource\_usage\_ctx](python/ge/custom_op/get_resource_usage_ctx.md)
     - [infer_shape](python/ge/passes/infer_shape.md)
     - [NodeIo](python/ge/passes/NodeIo.md)
     - [pattern](python/ge/passes/pattern.md)
@@ -1302,6 +1307,7 @@
     - [register\_op\_impl](python/ge/custom_op/register_op_impl.md)
     - [compile](python/ge/custom_op/compile.md)
     - [declare\_launch\_args](python/ge/custom_op/declare_launch_args.md)
+    - [declare\_resource\_usage](python/ge/custom_op/declare_resource_usage.md)
     - [deserialize](python/ge/custom_op/deserialize.md)
     - [report\_fuse](python/ge/passes/report_fuse.md)
     - [report\_match](python/ge/passes/report_match.md)

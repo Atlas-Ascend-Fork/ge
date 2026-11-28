@@ -22,6 +22,7 @@ __all__ = [
     "HostCpuOpExecutionContext",
     "CompilePlatformInfo",
     "OpCompileContext",
+    "ResourceUsageContext",
     "WorkspaceAddr",
 ]
 
@@ -38,4 +39,5 @@ AnnotatedArgsContext = _native.AnnotatedArgsContext
 AnnotatedKernelArgs = _native.AnnotatedKernelArgs
 AnnotatedKernelLaunchInfo = _native.AnnotatedKernelLaunchInfo
 OpCompileContext = _native.OpCompileContext
+ResourceUsageContext = _native.ResourceUsageContext
 WorkspaceAddr = _native.WorkspaceAddr

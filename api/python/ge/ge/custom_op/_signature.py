@@ -156,7 +156,12 @@ def _validate_args_signature(
     *,
     method_name: str = "declare_launch_args",
 ) -> None:
-    if method_name not in ("execute", "compile", "declare_launch_args"):
+    if method_name not in (
+        "execute",
+        "compile",
+        "declare_launch_args",
+        "declare_resource_usage",
+    ):
         raise ValueError(f"unsupported schema callback: {method_name}")
     signature = inspect.signature(method)
     parameters = list(signature.parameters.values())

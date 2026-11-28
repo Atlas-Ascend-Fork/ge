@@ -23,6 +23,7 @@ __all__: List[str] = [
     "HostCpuOpExecutionContext",
     "CompilePlatformInfo",
     "OpCompileContext",
+    "ResourceUsageContext",
     "WorkspaceAddr",
 ]
 
@@ -259,5 +260,37 @@ class AnnotatedArgsContext:
         before ``args`` is consumed. Once the check passes, ``args`` is consumed whether or not
         the submit succeeds and must not be reused. Raises ``RuntimeError`` if the submit fails
         or if this context or ``args`` has expired.
+        """
+        ...
+
+
+class ResourceUsageContext:
+    """Borrowed resource-reporting context available only in ``declare_resource_usage``.
+
+    Obtained through ``ge.custom_op.get_resource_usage_ctx()``; users cannot construct
+    it. Inputs, outputs and attrs are delivered as ``declare_resource_usage`` parameters
+    by the bridge, so the context's tensor and attr query methods are bridge-internal and
+    are deliberately not part of the public surface. The object and every view derived
+    from it expire when the callback returns or raises.
+    """
+
+    def report_attached_stream(self, keys: Sequence[str]) -> None:
+        """Report the attached stream keys this node will request at runtime.
+
+        GE unions and de-duplicates the keys model-wide and stores only the resulting
+        count, so reporting the same key from several nodes is expected and free. The
+        keys should match those passed to
+        ``EagerOpExecutionContext.request_attached_stream`` in ``execute``; GE does not
+        verify the correspondence, so define the key once and reference it from both
+        callbacks.
+
+        When the runtime keys cannot be determined statically (dynamic shape), report
+        every possible key: the statistic is then an upper bound, which is the intended
+        conservative direction. The reported value is an observation only, never a quota
+        or a reservation.
+
+        Raises ``ValueError`` if any key is empty (an empty key also fails compilation),
+        and ``RuntimeError`` if the underlying report fails or this borrowed context has
+        expired. Any exception propagates as a compilation failure.
         """
         ...

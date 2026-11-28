@@ -12,6 +12,7 @@ set(_ge_custom_op_native_sources
         ${CMAKE_CURRENT_SOURCE_DIR}/native_bindings/module.cc
         ${CMAKE_CURRENT_SOURCE_DIR}/native_bindings/context_binding.cc
         ${CMAKE_CURRENT_SOURCE_DIR}/native_bindings/infer_meta_context_binding.cc
+        ${CMAKE_CURRENT_SOURCE_DIR}/native_bindings/resource_usage_context_binding.cc
 )
 
 set(_ge_custom_op_native_headers

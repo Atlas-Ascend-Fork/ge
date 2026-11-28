@@ -900,6 +900,28 @@ class PythonCustomOpPybindBridge {
     return GRAPH_FAILED;
   }
 
+  graphStatus DeclareResourceUsage(const PythonCustomOpBridgeHolder *holder, gert::ResourceUsageContext *ctx) {
+    if (PrepareOpImplCall(holder, ctx) != SUCCESS) {
+      return GRAPH_FAILED;
+    }
+    py::gil_scoped_acquire gil;
+    try {
+      if (!EnsureOpImplHolderCreated(holder)) {
+        return GRAPH_FAILED;
+      }
+      py::object result = bridge_module_.attr("call_declare_resource_usage")(
+          holder->instance_id, BuildPythonIrMeta(holder->ir_meta.get()), BuildPythonResourceUsageContext(ctx));
+      return TranslateStatusLike(result);
+    } catch (const py::error_already_set &err) {
+      GELOGE(GRAPH_FAILED, "DeclareResourceUsage python custom op failed, descriptor key[%s], instance id[%s]: %s",
+             holder->descriptor_key.c_str(), holder->instance_id.c_str(), err.what());
+    } catch (const std::exception &err) {
+      GELOGE(GRAPH_FAILED, "DeclareResourceUsage python custom op failed, descriptor key[%s], instance id[%s]: %s",
+             holder->descriptor_key.c_str(), holder->instance_id.c_str(), err.what());
+    }
+    return GRAPH_FAILED;
+  }
+
   graphStatus Compile(const PythonCustomOpBridgeHolder *holder, gert::OpCompileContext *ctx) {
     if (PrepareOpImplCall(holder, ctx) != SUCCESS) {
       return GRAPH_FAILED;
@@ -1276,6 +1298,11 @@ class PythonCustomOpPybindBridge {
     return native_module.attr("_borrow_annotated_args_context")(py::capsule(ctx, "gert::AnnotatedArgsContext"));
   }
 
+  static py::object BuildPythonResourceUsageContext(gert::ResourceUsageContext *ctx) {
+    py::module_ native_module = py::module_::import(kCustomOpNativeModuleName);
+    return native_module.attr("_borrow_resource_usage_context")(py::capsule(ctx, "gert::ResourceUsageContext"));
+  }
+
   static py::object BuildPythonInferMetaContext(gert::InferShapeContext *ctx) {
     py::module_ native_module = py::module_::import(kCustomOpNativeModuleName);
     return native_module.attr("_borrow_infer_meta_context")(py::capsule(ctx, "gert::InferShapeContext"));
@@ -1337,6 +1364,10 @@ class PythonCustomOpPybindBridge {
       }
       const std::string op_type_value(op_type->data == nullptr ? "" : op_type->data, op_type->size);
       return PythonCustomOpPybindBridge::GetInstance().InferMeta(op_type_value, ctx, result);
+    };
+    callbacks.declare_resource_usage = [](const void *holder, gert::ResourceUsageContext *ctx) -> graphStatus {
+      return PythonCustomOpPybindBridge::GetInstance().DeclareResourceUsage(
+          static_cast<const PythonCustomOpBridgeHolder *>(holder), ctx);
     };
     return callbacks;
   }

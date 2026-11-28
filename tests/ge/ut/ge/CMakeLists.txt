@@ -541,6 +541,7 @@ set(MULTI_PARTS_TEST_FILES
     "runtime/custom_op/python_custom_op_proto_unittest.cc"
     "runtime/custom_op/python_custom_op_infer_meta_unittest.cc"
     "runtime/custom_op/python_custom_op_restore_hook_unittest.cc"
+    "runtime/custom_op/python_custom_op_resource_usage_unittest.cc"
     "graph_ir/ge_custom_op_factory_unittest.cc"
     "graph_ir/op_proto_ledger_unittest.cc"
     "graph_ir/ge_custom_op_pull_registry_unittest.cc"
