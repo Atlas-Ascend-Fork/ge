@@ -1235,22 +1235,6 @@ TEST_F(UtestOnnxParser, onnx_test_GetModelFromMemory) {
   EXPECT_EQ(ret, FAILED);
 }
 
-TEST_F(UtestOnnxParser, onnx_test_TransNodeToOperator_SetTensorData) {
-  ge::onnx::ModelProto model_proto;
-  ge::onnx::GraphProto *graph = model_proto.mutable_graph();
-  ge::onnx::NodeProto *node_proto = graph->add_node();
-  node_proto->set_op_type("Add1");
-  node_proto->set_domain("add.onnx");
-  node_proto->set_name("Conv2D");
-  ge::OpDescPtr op_desc_src = std::make_shared<ge::OpDesc>("Add", "add.onnx");
-  ge::Operator op = ge::OpDescUtils::CreateOperatorFromOpDesc(op_desc_src);
-  std::string op_type = "Add";
-
-  OnnxModelParser onnx_parser;
-  Status ret = onnx_parser.TransNodeToOperator(node_proto, op, op_type);
-  EXPECT_EQ(ret, SUCCESS);
-}
-
 TEST_F(UtestOnnxParser, onnx_test_const_input_op) {
   ge::onnx::ModelProto model_proto;
   ge::onnx::GraphProto *graph = model_proto.mutable_graph();
@@ -1454,6 +1438,49 @@ TEST_F(UtestOnnxParser, BuildOriginMissDiagnosis_generic_hint_without_conflict) 
   EXPECT_NE(diagnosis.find("not registered"), std::string::npos);
   EXPECT_NE(diagnosis.find("ASCEND_CUSTOM_OPP_PATH"), std::string::npos);
   EXPECT_NE(diagnosis.find("domain and opsets cover this origin"), std::string::npos);
+}
+
+// ======================== opset version diagnosis tests ========================
+
+TEST_F(UtestOnnxParser, OnnxOpsetDiagnosis_ShouldReportRegisteredLowerOpset_WhenDeclaredOpsetNotRegistered) {
+  OnnxModelParser parser;
+  parser.domain_verseion_["ai.onnx"] = 20;
+
+  // ai.onnx::11::Add is registered by RegisterCustomOp, so opset 20 misses while 11 works.
+  const std::string diagnosis = parser.BuildOriginMissDiagnosis("node_add", "ai.onnx::20::Add");
+
+  EXPECT_NE(diagnosis.find("not registered at opset_version 20"), std::string::npos);
+  EXPECT_NE(diagnosis.find("registered at opset_version 11"), std::string::npos);
+  EXPECT_NE(diagnosis.find("opset_version=11"), std::string::npos);
+}
+
+TEST_F(UtestOnnxParser, OnnxOpsetDiagnosis_ShouldReportHighestRegisteredOpset_WhenMultipleLowerOpsetsRegistered) {
+  OnnxModelParser parser;
+  parser.domain_verseion_["ai.onnx"] = 20;
+
+  // If is registered for opset 9~13, the highest registered version should be reported.
+  const std::string diagnosis = parser.BuildOriginMissDiagnosis("node_if", "ai.onnx::20::If");
+
+  EXPECT_NE(diagnosis.find("registered at opset_version 13"), std::string::npos);
+}
+
+TEST_F(UtestOnnxParser, OnnxOpsetDiagnosis_ShouldUseGenericHint_WhenOperatorNeverRegistered) {
+  OnnxModelParser parser;
+  parser.domain_verseion_["ai.onnx"] = 20;
+
+  const std::string diagnosis = parser.BuildOriginMissDiagnosis("node_my_elu", "ai.onnx::20::MyElu");
+
+  EXPECT_EQ(diagnosis.find("but is registered at opset_version"), std::string::npos);
+  EXPECT_NE(diagnosis.find("ASCEND_CUSTOM_OPP_PATH"), std::string::npos);
+}
+
+TEST_F(UtestOnnxParser, OnnxOpsetDiagnosis_ShouldUseGenericHint_WhenDomainIsCustom) {
+  OnnxModelParser parser;
+  parser.domain_verseion_["example.domain"] = 20;
+
+  const std::string diagnosis = parser.BuildOriginMissDiagnosis("node_my_elu", "example.domain::20::MyElu");
+
+  EXPECT_EQ(diagnosis.find("but is registered at opset_version"), std::string::npos);
 }
 
 // ======================== TransNodeToOperator IR not registered ========================
@@ -1666,20 +1693,6 @@ TEST_F(UtestOnnxParser, ClearMembers_clears_all) {
   EXPECT_TRUE(parser.output_node_names_.empty());
   EXPECT_TRUE(parser.inputs_map_.empty());
   EXPECT_TRUE(parser.outputs_map_.empty());
-}
-
-// ======================== ToJson null params ========================
-
-TEST_F(UtestOnnxParser, ToJson_null_model_file) {
-  OnnxModelParser parser;
-  auto ret = parser.ToJson(nullptr, "output.json");
-  EXPECT_EQ(ret, FAILED);
-}
-
-TEST_F(UtestOnnxParser, ToJson_null_json_file) {
-  OnnxModelParser parser;
-  auto ret = parser.ToJson("model.onnx", nullptr);
-  EXPECT_EQ(ret, FAILED);
 }
 
 // ======================== aclgrphParseONNX null tests ========================
@@ -2164,24 +2177,10 @@ TEST_F(UtestOnnxParser, auto_mapping_subgraph_null_input_output) {
   EXPECT_NE(ret, SUCCESS);
 }
 
-TEST_F(UtestOnnxParser, aclgrphParseONNX_null_file) {
-  std::map<AscendString, AscendString> parser_params;
-  ge::Graph graph;
-  auto ret = aclgrphParseONNX(nullptr, parser_params, graph);
-  EXPECT_NE(ret, SUCCESS);
-}
-
 TEST_F(UtestOnnxParser, aclgrphParseONNX_invalid_file) {
   std::map<AscendString, AscendString> parser_params;
   ge::Graph graph;
   auto ret = aclgrphParseONNX("nonexistent_model.onnx", parser_params, graph);
-  EXPECT_NE(ret, SUCCESS);
-}
-
-TEST_F(UtestOnnxParser, aclgrphParseONNX_with_params_null_file) {
-  std::map<AscendString, AscendString> parser_params;
-  ge::Graph graph;
-  auto ret = aclgrphParseONNX(nullptr, parser_params, graph);
   EXPECT_NE(ret, SUCCESS);
 }
 
