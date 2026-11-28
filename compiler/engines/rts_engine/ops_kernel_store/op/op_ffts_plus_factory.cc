@@ -50,7 +50,7 @@ void OpFftsPlusFactory::RegisterCreator(const std::string &type, const OP_CREATO
 
   auto iter = opCreatorMap_.find(type);
   if (iter != opCreatorMap_.end()) {
-    RTS_LOGW("%s ffts plus creator already exist", type.c_str());
+    RTS_LOGW("%s ffts plus creator already exists", type.c_str());
     return;
   }
 

@@ -49,7 +49,7 @@ Status StreamMergeOp::Run(vector<TaskDef> &tasks) {
 
   RTS_LOGI("StreamMergeOp run, outSize:%" PRId64 ", copy size: %" PRId64, v_output_size_[0], maxInputSize);
   if (maxInputSize == 0) {
-    RTS_LOGI("empty tensor don't emerge taskdef.");
+    RTS_LOGI("Empty tensor does not generate taskdef.");
     return SUCCESS;
   }
 
