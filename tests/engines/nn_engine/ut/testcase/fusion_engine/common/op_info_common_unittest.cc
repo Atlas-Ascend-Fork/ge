@@ -85,3 +85,50 @@ class UTEST_op_info_common_unittest : public testing::Test {
     GraphUtils::AddEdge(relu_node->GetOutDataAnchor(0), out_node->GetInDataAnchor(0));
   }
 };
+
+TEST_F(UTEST_op_info_common_unittest, check_weight_type_sub_data_null_pre_anchor) {
+  ComputeGraphPtr sub_graph = std::make_shared<ComputeGraph>("sub_graph");
+  ASSERT_NE(sub_graph, nullptr);
+  OpDescPtr parent_op = std::make_shared<OpDesc>("parent", "PartitionedCall");
+  parent_op->AddInputDesc("x", GeTensorDesc(GeShape({1}), FORMAT_ND, DT_FLOAT));
+  parent_op->AddOutputDesc("y", GeTensorDesc(GeShape({1}), FORMAT_ND, DT_FLOAT));
+  NodePtr parent_node = sub_graph->AddNode(parent_op);
+  sub_graph->SetParentNode(parent_node);
+
+  OpDescPtr data_op = std::make_shared<OpDesc>("sub_data", "Data");
+  data_op->AddInputDesc("x", GeTensorDesc(GeShape({1}), FORMAT_ND, DT_FLOAT));
+  data_op->AddOutputDesc("y", GeTensorDesc(GeShape({1}), FORMAT_ND, DT_FLOAT));
+  (void)ge::AttrUtils::SetInt(data_op, ge::ATTR_NAME_PARENT_NODE_INDEX, static_cast<uint32_t>(0));
+  NodePtr data_node = sub_graph->AddNode(data_op);
+  ASSERT_NE(data_node, nullptr);
+
+  uint32_t recursion_count = 0;
+  EXPECT_FALSE(CheckWeightTypeQualifiedWithCount(data_node, "Const", recursion_count));
+}
+
+TEST_F(UTEST_op_info_common_unittest, check_weight_type_sub_data_qualified_parent) {
+  ComputeGraphPtr sub_graph = std::make_shared<ComputeGraph>("sub_graph");
+  ASSERT_NE(sub_graph, nullptr);
+  OpDescPtr parent_op = std::make_shared<OpDesc>("parent", "PartitionedCall");
+  parent_op->AddInputDesc("x", GeTensorDesc(GeShape({1}), FORMAT_ND, DT_FLOAT));
+  parent_op->AddOutputDesc("y", GeTensorDesc(GeShape({1}), FORMAT_ND, DT_FLOAT));
+  NodePtr parent_node = sub_graph->AddNode(parent_op);
+  sub_graph->SetParentNode(parent_node);
+
+  OpDescPtr const_op = std::make_shared<OpDesc>("parent_const", "Const");
+  const_op->AddInputDesc("x", GeTensorDesc(GeShape({1}), FORMAT_ND, DT_FLOAT));
+  const_op->AddOutputDesc("y", GeTensorDesc(GeShape({1}), FORMAT_ND, DT_FLOAT));
+  NodePtr const_node = sub_graph->AddNode(const_op);
+  ASSERT_NE(const_node, nullptr);
+  (void)ge::GraphUtils::AddEdge(const_node->GetOutDataAnchor(0), parent_node->GetInDataAnchor(0));
+
+  OpDescPtr data_op = std::make_shared<OpDesc>("sub_data", "Data");
+  data_op->AddInputDesc("x", GeTensorDesc(GeShape({1}), FORMAT_ND, DT_FLOAT));
+  data_op->AddOutputDesc("y", GeTensorDesc(GeShape({1}), FORMAT_ND, DT_FLOAT));
+  (void)ge::AttrUtils::SetInt(data_op, ge::ATTR_NAME_PARENT_NODE_INDEX, static_cast<uint32_t>(0));
+  NodePtr data_node = sub_graph->AddNode(data_op);
+  ASSERT_NE(data_node, nullptr);
+
+  uint32_t recursion_count = 0;
+  EXPECT_TRUE(CheckWeightTypeQualifiedWithCount(data_node, "Const", recursion_count));
+}

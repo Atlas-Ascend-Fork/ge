@@ -323,6 +323,7 @@ add_executable(ut_fe_shape_common
     ${CMAKE_CURRENT_LIST_DIR}/testcase/fusion_engine/common/format/range_axis_util_ut.cc
     ${CMAKE_CURRENT_LIST_DIR}/testcase/fusion_engine/common/fusion_statistic/buffer_fusion_info_collector_ut.cc
     ${CMAKE_CURRENT_LIST_DIR}/testcase/fusion_engine/common/ut_lxfusion_json_util.cc
+    ${CMAKE_CURRENT_LIST_DIR}/testcase/fusion_engine/common/op_info_common_unittest.cc
 )
 target_link_libraries(ut_fe_shape_common PRIVATE -Wl,--whole-archive fe_ut_common -Wl,--no-whole-archive)
 add_test(NAME ut_fe_shape_common COMMAND ut_fe_shape_common --gtest_output=xml:${CMAKE_INSTALL_PREFIX}/report/ut/ut_fe_shape_common.xml)
