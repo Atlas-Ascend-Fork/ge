@@ -47,7 +47,8 @@ Status StreamMergeOp::Run(vector<TaskDef> &tasks) {
     maxInputSize = std::max(maxInputSize, currentInputSize);
   }
 
-  RTS_LOGI("StreamMergeOp run, outSize:%" PRId64 ", copy size: %" PRId64, v_output_size_[0], maxInputSize);
+  RTS_LOGI("StreamMergeOp run, outSize:%" PRId64 " bytes, copy size: %" PRId64 " bytes", v_output_size_[0],
+           maxInputSize);
   if (maxInputSize == 0) {
     RTS_LOGI("Empty tensor does not generate taskdef.");
     return SUCCESS;
