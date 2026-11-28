@@ -25,7 +25,7 @@ namespace ge {
 namespace {
 bool ReduceInferDataType(loop::ReduceType reduce_type, const std::vector<DataType> &input_dtypes,
                          std::vector<DataType> &expect_output_dtypes) {
-  if (reduce_type == loop::ReduceType::SUM) {
+  if (reduce_type == loop::ReduceType::SUM || reduce_type == loop::ReduceType::LAYERNORM_SUM) {
     return ge::loop::InferAscirDataType<ascir_op::Sum>(input_dtypes, expect_output_dtypes);
   }
   if (reduce_type == loop::ReduceType::MAX) {

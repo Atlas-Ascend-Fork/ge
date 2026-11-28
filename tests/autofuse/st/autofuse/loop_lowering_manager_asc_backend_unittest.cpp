@@ -1804,6 +1804,12 @@ tmp3 = ascir.Store(Store_0, [tmp2])
 tmp3.attr = {axis = [0, 1], repeats = [1, s1], strides = [0, 1]}
 tmp4 = ascir.Output(Output_0, [tmp3])
 )");
+  const auto sum = asc_graph->Graph().FindNode("graph/Sum_0");
+  ASSERT_NE(sum, nullptr);
+  if (sum->attr.ir_attr != nullptr) {
+    bool native_layernorm_reduce = false;
+    EXPECT_NE(sum->attr.ir_attr->GetAttrValue("native_layernorm_reduce", native_layernorm_reduce), GRAPH_SUCCESS);
+  }
 }
 
 TEST_F(LoopLoweringToAscBackendUT, SimpleBroadcastTo) {
@@ -1867,17 +1873,33 @@ TEST_F(LoopLoweringToAscBackendUT, LayerNormV3LoweringToAscBackend) {
   auto asc_graph = asc_kernel.Realize<loop::AscOverrides>("graph");
   ASSERT_NE(asc_graph, nullptr);
   const auto readable = ReadableAscGraph(asc_graph->Graph());
-  EXPECT_NE(readable.find("ascir.Mean"), string::npos);
+  EXPECT_EQ(readable.find("ascir.Mean"), string::npos);
   EXPECT_NE(readable.find("ascir.Sum"), string::npos);
-  EXPECT_NE(readable.find("ascir.Rsqrt"), string::npos);
+  EXPECT_NE(readable.find("ascir.Ln"), string::npos);
+  EXPECT_NE(readable.find("ascir.Exp"), string::npos);
+  EXPECT_EQ(readable.find("ascir.Rsqrt"), string::npos);
   EXPECT_NE(readable.find("ascir.Broadcast"), string::npos);
+  size_t sum_count = 0U;
+  for (const auto &node : asc_graph->Graph().GetAllNodes()) {
+    if (node->GetType() != "Sum") {
+      continue;
+    }
+    ++sum_count;
+    ASSERT_NE(node->attr.ir_attr, nullptr);
+    const auto *ir_attr = dynamic_cast<const ascir_op::Sum::AscSumIrAttrDef *>(node->attr.ir_attr.get());
+    ASSERT_NE(ir_attr, nullptr);
+    bool native_layernorm_reduce = false;
+    EXPECT_EQ(ir_attr->GetNative_layernorm_reduce(native_layernorm_reduce), GRAPH_SUCCESS);
+    EXPECT_TRUE(native_layernorm_reduce);
+  }
+  EXPECT_EQ(sum_count, 4U);
 }
 
 /**
  * 用例描述：FP16 Add、LayerNormV3 与 Cast 融合后保留原物化边界。
  * 预置条件：使能 LayerNorm lowering，构造 Add->LayerNormV3->Cast 静态图，输入及 Add/LayerNorm 输出为 FP16。
  * 测试步骤：执行 lowering、AscBackend 转换、后端融合和精度提升，检查融合图及输出 dtype 属性。
- * 预期结果：融合图包含 Mean/Rsqrt，至少两处被消除的 FP16 物化边界保留原 dtype，消费者按既有规则处理。
+ * 预期结果：融合图包含带 native_layernorm_reduce 属性的 Sum 及 Ln/Exp，原 FP16 物化边界由显式 Cast 保留。
  */
 TEST_F(LoopLoweringToAscBackendUT, AddLayerNormCastPreservesMaterializedFp16Boundaries) {
   const auto origin = autofuse::AutoFuseConfig::LoweringConfig().experimental_lowering_reduce;
@@ -1936,7 +1958,8 @@ TEST_F(LoopLoweringToAscBackendUT, AddLayerNormCastPreservesMaterializedFp16Boun
     }
     const auto readable = ReadableAscGraph(*attr->GetAscGraph());
     found_norm =
-        found_norm || (readable.find("ascir.Mean") != string::npos && readable.find("ascir.Rsqrt") != string::npos);
+        found_norm || (readable.find("ascir.Sum") != string::npos && readable.find("ascir.Ln") != string::npos &&
+                       readable.find("ascir.Exp") != string::npos);
     for (const auto &asc_node : attr->GetAscGraph()->GetAllNodes()) {
       for (const auto &desc : asc_node->GetOpDesc()->GetAllOutputsDescPtr()) {
         int64_t materialized_dtype = 0;
@@ -1944,6 +1967,7 @@ TEST_F(LoopLoweringToAscBackendUT, AddLayerNormCastPreservesMaterializedFp16Boun
           continue;
         }
         ++materialized_count;
+        EXPECT_EQ(asc_node->GetType(), kCastType);
         EXPECT_EQ(materialized_dtype, DT_FLOAT16);
         EXPECT_EQ(desc->GetDataType(), DT_FLOAT16);
       }

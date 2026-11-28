@@ -177,7 +177,7 @@ using InferDtypeKernel = std::function<bool(const std::vector<DataType> &, std::
  */
 using LowerFunc = std::function<graphStatus(const ge::NodePtr &node)>;
 
-enum class ReduceType : int32_t { SUM, MEAN, MAX, MIN, PROD, ANY, ALL, END };
+enum class ReduceType : int32_t { SUM, MEAN, MAX, MIN, PROD, ANY, ALL, LAYERNORM_SUM, END };
 
 inline std::string ReduceTypeToString(ReduceType type) {
   switch (type) {
@@ -195,6 +195,8 @@ inline std::string ReduceTypeToString(ReduceType type) {
       return "Any";
     case ReduceType::ALL:
       return "All";
+    case ReduceType::LAYERNORM_SUM:
+      return "LayerNormSum";
     default:
       return "Invalid";
   }

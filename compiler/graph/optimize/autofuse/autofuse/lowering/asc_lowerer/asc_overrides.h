@@ -1281,8 +1281,19 @@ class AscOverrides final : public OpOverrides {
   }
 
   AscVar MakeReduceVar(const CseVar &src, ReduceType reduce_type) {
-    if (reduce_type == ReduceType::SUM) {
-      return MakeAscVar<ascir_op::Sum>(src);
+    if (reduce_type == ReduceType::SUM || reduce_type == ReduceType::LAYERNORM_SUM) {
+      auto sum = MakeAscVar<ascir_op::Sum>(src);
+      if (reduce_type == ReduceType::LAYERNORM_SUM) {
+        // Sum 由 libaihac_ir.so 桥接创建；旧库未注册属性或属性类型不匹配时，仅在 LayerNorm 分支补建。
+        auto &ir_attr = sum.Src()->attr.ir_attr;
+        auto *sum_ir_attr = dynamic_cast<ascir_op::Sum::AscSumIrAttrDef *>(ir_attr.get());
+        if (sum_ir_attr == nullptr) {
+          ir_attr = ComGraphMakeUnique<ascir_op::Sum::AscSumIrAttrDef>();
+          sum_ir_attr = static_cast<ascir_op::Sum::AscSumIrAttrDef *>(ir_attr.get());
+        }
+        sum_ir_attr->SetNative_layernorm_reduce(true);
+      }
+      return sum;
     }
     if (reduce_type == ReduceType::MAX) {
       return MakeAscVar<ascir_op::Max>(src);
