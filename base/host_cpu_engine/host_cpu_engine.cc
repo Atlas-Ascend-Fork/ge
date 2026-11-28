@@ -148,12 +148,20 @@ ge::Status HostCpuEngine::Initialize(const std::string &path_base) {
     (void)LoadLib(constant_folding_name);
   }
 
+  // Preserve static legacy registrations before loading the ordinary AICPU router.
+  void *ops_host_cpu_handle = nullptr;
   if (GetEngineRealPath(ops_host_cpu_name) == SUCCESS) {
-    (void)LoadLib(ops_host_cpu_name, true);
+    ops_host_cpu_handle = DlopenLib(ops_host_cpu_name);
+    if (ops_host_cpu_handle != nullptr) {
+      lib_handles_.emplace_back(ops_host_cpu_handle);
+    }
   }
 
-  // Load the opbase ordinary constant-folding router after the fused HostCPU library is initialized.
-  (void)LoadOpConstantFoldingLib(kOpConstantFoldingName, lib_dir);
+  // Old ops initializers require the removed toolkit bridge; use them only as a fallback.
+  const auto folding_ret = LoadOpConstantFoldingLib(kOpConstantFoldingName, lib_dir);
+  if ((folding_ret != SUCCESS) && (ops_host_cpu_handle != nullptr)) {
+    (void)InvokeLibInitialize(ops_host_cpu_handle, ops_host_cpu_name);
+  }
 
   initialized_ = true;
   return SUCCESS;

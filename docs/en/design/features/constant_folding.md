@@ -441,6 +441,8 @@ Load path is `libconstant_folding_ops.so`, provided by OPP (Operator Package), c
 
 SO path resolution priority: first resolve the `constant-folding-ops` entry (HostCpuEngine side has additional `ops-host-cpu` entry for `libops_host_cpu.so`) in `${ASCEND_OPP_PATH}/conf/ops_deliverables.json` through `OpsDeliverablesParser` (`graph_metadef/base/common/plugin/ops_deliverables_parser.cc`, compiled into graph_base), `{ASCEND_OPP_PATH}` placeholder in path templates is replaced by the variable map supplied by callers; when configuration is missing, entry is undefined, or resolved path is invalid, fall back to hardcoded paths under OPP directory.
 
+`HostCpuEngine` opens `libops_host_cpu.so` before the opbase ordinary constant-folding router to preserve legacy static registration order. Its `Initialize` entry is deferred: GE invokes it only if loading or initializing `libopconstant_folding.so` fails. A successful opbase initialization therefore avoids old ops initializers looking for the removed `libaicpu_const_folding.so`, while retaining static registrations and the ops library handle.
+
 `HostCpuEngine` responsible for:
 
 - Loading `libconstant_folding_ops.so` dynamic library
