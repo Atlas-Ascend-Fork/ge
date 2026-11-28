@@ -160,13 +160,13 @@ Status RecomputeRewriting::CopyAndFindNodes(const ComputeGraphPtr &graph, std::v
 
 bool RecomputeRewriting::AnyInNodeIsRecompute(const NodePtr &node) const {
   for (const auto &in_anchor : node->GetAllInAnchors()) {
-    GE_CHECK_NOTNULL(in_anchor);
+    GE_ASSERT_NOTNULL(in_anchor);
     for (const auto peer_out_anchor : in_anchor->GetPeerAnchorsPtr()) {
       if (peer_out_anchor == nullptr) {
         continue;
       }
       const auto in_node = peer_out_anchor->GetOwnerNodeBarePtr();
-      GE_CHECK_NOTNULL(in_node);
+      GE_ASSERT_NOTNULL(in_node);
       bool has_in_node_recompute = false;
       (void)AttrUtils::GetBool(in_node->GetOpDesc(), kAttrNameRecompute, has_in_node_recompute);
       if (has_in_node_recompute) {

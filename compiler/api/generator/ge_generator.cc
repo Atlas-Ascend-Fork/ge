@@ -855,7 +855,7 @@ Status ResetOpShape(OpDescPtr &op_desc) {
 
 bool IsAllAicpuNodes(const ComputeGraphPtr &graph) {
   for (const auto &node : graph->GetDirectNode()) {
-    GE_CHECK_NOTNULL(node->GetOpDesc());
+    GE_ASSERT_NOTNULL(node->GetOpDesc());
     // pass input and output node
     if (OpTypeUtils::IsDataNode(node->GetType()) || (node->GetType() == CONSTANT) || (node->GetType() == CONSTANTOP) ||
         (node->GetType() == NETOUTPUT)) {
@@ -867,7 +867,7 @@ bool IsAllAicpuNodes(const ComputeGraphPtr &graph) {
     string engine_name = op_desc->GetOpEngineName();
     if (engine_name.empty()) {
       GELOGE(GRAPH_FAILED, "Get engine failed of node[%s].", node->GetName().c_str());
-      return GRAPH_FAILED;
+      return false;
     }
     if ((engine_name != kEngineNameOfAiCpu) && (engine_name != kEngineNameOfAiCpuTf)) {
       GELOGD("node name %s, node type %s, engine name of current node is %s, it is not belong to aicpu",
