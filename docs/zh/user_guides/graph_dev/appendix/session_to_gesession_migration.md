@@ -97,13 +97,13 @@
     ```c++
     class Tensor {
     private:
-     StorageShape storage_shape_;        // Shape信息
+      StorageShape storage_shape_;        // Shape信息
       StorageFormat storage_format_;      // Format信息
       TensorVersion version_;             // 版本
-     uint8_t reserved_[3];               // 预留字段
-     ge::DataType data_type_;            // 数据类型
-     TensorData tensor_data_;            // 数据指针和placement
-     uint8_t reserved_field_[40];        // 预留字段
+      uint8_t reserved_[3];               // 预留字段
+      ge::DataType data_type_;            // 数据类型
+      TensorData tensor_data_;            // 数据指针和placement
+      uint8_t reserved_field_[40];        // 预留字段
     };
     ```
 

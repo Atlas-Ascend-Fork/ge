@@ -100,7 +100,7 @@ python3  AddCustom.py
 
 ### 开发入TensorFlow图的交付件
 
-TensorFlow本身支持自定义算子，因此需要提供一个TensorFlow自定义算子的入图交付件，让TensorFlow认识这个自定义算子，以TensorFlow1.15版本为例，创建原型注册文件_custom\_add\_custom.cc_，内容如下：
+TensorFlow本身支持自定义算子，因此需要提供一个TensorFlow自定义算子的入图交付件，让TensorFlow认识这个自定义算子，以TensorFlow1.15版本为例，创建原型注册文件`_custom_add_custom.cc`，内容如下：
 
 ```c++
 #include "tensorflow/core/framework/op.h"
