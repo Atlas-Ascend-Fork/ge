@@ -130,8 +130,8 @@ Status NanoDavinciModel::Init() {
   auto nano_model_memory_size = runtime_param_.mem_size - runtime_param_.zero_copy_size;
   model_task_def->set_memory_size(nano_model_memory_size);
   (void)AttrUtils::SetInt(ge_model_, ATTR_MODEL_MEMORY_SIZE, nano_model_memory_size);
-  GELOGI("success init nano davinci model, nano_model_memory_size:%" PRIu64 " bytes, total_mem_size:%" PRIu64
-         " bytes, zero_copy_size:%" PRId64 " bytes.",
+  GELOGI("success init nano davinci model, nano_model_memory_size:%" PRIu64 ", total_mem_size:%" PRIu64
+         ", zero_copy_size:%" PRId64 ".",
          nano_model_memory_size, runtime_param_.mem_size, runtime_param_.zero_copy_size);
   return SUCCESS;
 }
@@ -152,7 +152,7 @@ Status NanoDavinciModel::InitTaskId() {
   for (int32_t i = 0; i < task_num; ++i) {
     const auto &task_def = model_task_def->task(i);
     const auto task_type = static_cast<ModelTaskType>(task_def.type());
-    GELOGD("get task type[%u]", static_cast<uint32_t>(task_type));
+    GELOGI("get task type[%u]", static_cast<uint32_t>(task_type));
     const auto iter = task_map.find(task_type);
     if (iter == task_map.end()) {
       GELOGD("Skip task type:%d", task_def.type());
@@ -242,7 +242,7 @@ Status NanoDavinciModel::NanoSetWeightData(OpDescPtr &op_desc) const {
   // Get const op weight data
   auto weight_data = weight->MutableData();
   // copy const op weight data to buffer
-  GELOGI("Move to buffer, name: %s size: %zu bytes", op_desc->GetName().c_str(), weight_data.size());
+  GELOGI("Move to buffer, name: %s size: %zu", op_desc->GetName().c_str(), weight_data.size());
   GE_ASSERT_SUCCESS(PreModelPartitionUtils::GetInstance().SaveNanoModelPartitionData(
       static_cast<uint8_t>(ModelPartitionType::WEIGHTS_DATA), PtrToPtr<const uint8_t, const void>(weight_data.data()),
       static_cast<uint32_t>(weight_data.size())));

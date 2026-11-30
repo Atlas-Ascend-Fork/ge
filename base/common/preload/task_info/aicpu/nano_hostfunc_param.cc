@@ -227,11 +227,8 @@ Status NanoHostfuncParam::GenInputDesc() {
   std::vector<uint64_t> args_offset_values;
   const auto input_data_addr_offset =
       PreModelUtils::GetInputDataAddrOffset(pre_task_input_.rts_param, op_desc_, args_param, args_offset_values);
-  GE_ASSERT_TRUE(
-      ((inputs_size == args_param.size()) && (inputs_size == args_offset_values.size())),
-      "Input size check failed, op:%s(%s), inputs_size:%zu, args_param_size:%zu, args_offset_values_size:%zu",
-      op_desc_->GetName().c_str(), op_desc_->GetType().c_str(), inputs_size, args_param.size(),
-      args_offset_values.size());
+  GE_ASSERT_TRUE(((inputs_size == args_param.size()) && (inputs_size == args_offset_values.size())),
+                 "Input size check fail, op:%s", op_desc_->GetName().c_str());
   for (size_t i = 0U; i < inputs_size; ++i) {
     const GeTensorDescPtr tensor_desc = op_desc_->MutableInputDesc(static_cast<uint32_t>(i));
     if (tensor_desc == nullptr) {
@@ -255,11 +252,8 @@ Status NanoHostfuncParam::GenOutputDesc() {
   std::vector<uint64_t> args_offset_values;
   const auto input_data_addr_offset =
       PreModelUtils::GetOutputDataAddrOffset(pre_task_input_.rts_param, op_desc_, args_param, args_offset_values);
-  GE_ASSERT_TRUE(
-      ((outputs_size == args_param.size()) && (outputs_size == args_offset_values.size())),
-      "Output size check failed, op:%s(%s), outputs_size:%zu, args_param_size:%zu, args_offset_values_size:%zu",
-      op_desc_->GetName().c_str(), op_desc_->GetType().c_str(), outputs_size, args_param.size(),
-      args_offset_values.size());
+  GE_ASSERT_TRUE(((outputs_size == args_param.size()) && (outputs_size == args_offset_values.size())),
+                 "Output size check fail, op:%s", op_desc_->GetName().c_str());
   for (size_t i = 0U; i < outputs_size; ++i) {
     const GeTensorDescPtr tensor_desc = op_desc_->MutableOutputDesc(static_cast<uint32_t>(i));
     if (tensor_desc == nullptr) {
@@ -395,7 +389,7 @@ Status NanoHostfuncParam::SaveTensorDescTlv(const bool is_input) {
     }
     GE_ASSERT_TRUE((UpdateBuffer(PtrToPtr<const uint32_t, const void>(&(tensor_desc.shape_range_num)),
                                  sizeof(uint32_t)) == SUCCESS),
-                   "UpdateBuffer tensor shape_range_num failed");
+                   "UpdateBuffer tensor shape_range_len failed");
     for (const int64_t &shape_range : tensor_desc.shape_range) {
       GE_ASSERT_TRUE((UpdateBuffer(PtrToPtr<const int64_t, const void>(&shape_range), sizeof(int64_t)) == SUCCESS),
                      "UpdateBuffer tensor shape_range[%lld] failed", shape_range);
@@ -566,7 +560,7 @@ Status NanoHostfuncParam::SaveAttrTlv() {
   AttrDescTlv1 attr_desc_tlv1;
   attr_desc_tlv1.num = static_cast<uint32_t>(param_desc_.all_attrs.size());
   GE_ASSERT_TRUE((UpdateBuffer(static_cast<void *>(&attr_desc_tlv1), sizeof(TensorDescTlv1)) == SUCCESS),
-                 "UpdateBuffer AttrDescTlv1 failed");
+                 "UpdateBuffer TensorDescTlv1 failed");
 
   uint32_t attrs_num = 0;
   for (const auto &attr : param_desc_.all_attrs) {
@@ -606,7 +600,7 @@ Status NanoHostfuncParam::GenParamBufTlvData() {
   GE_ASSERT_TRUE((SaveExtInfoTlv() == SUCCESS), "SaveExtInfoTlv failed");
   GE_ASSERT_TRUE((SaveTensorDescTlv(true) == SUCCESS), "SaveTensorDescTlv input tensor failed");
   GE_ASSERT_TRUE((SaveTensorDescTlv(false) == SUCCESS), "SaveTensorDescTlv output tensor failed");
-  GE_ASSERT_TRUE((SaveAttrTlv() == SUCCESS), "SaveAttrTlv failed");
+  GE_ASSERT_TRUE((SaveAttrTlv() == SUCCESS), "SaveExtInfoTlv failed");
   *tlv_len_ptr = static_cast<uint64_t>(data_pos - des_size_);
   return SUCCESS;
 }

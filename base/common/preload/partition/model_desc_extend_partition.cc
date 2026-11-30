@@ -85,7 +85,7 @@ Status ModelDescExtendPartition::SaveModelGlobalDataInfoTlv() {
   global_data_ptr->num = static_cast<uint32_t>(global_data_size_vec.size());
   tlv_head_ptr->len = data_pos - des_size_;
 
-  GELOGD("save model desc extend partition global data info tlv end, total size:%" PRIu64 ", size num:%zu", total_size,
+  GELOGD("save model desc extend partition global data info tlv end, total size:%lu, size num:%u", total_size,
          global_data_size_vec.size());
   return SUCCESS;
 }

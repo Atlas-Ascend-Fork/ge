@@ -315,7 +315,7 @@ Status NanoDbgData::AddDbgWorkspace(const OpDescPtr &op_desc, NanoDbgOpDesc &dbg
   }
   const auto v_workspace_size = op_desc->GetWorkspaceBytes();
   for (size_t i = 0U; has_memory_log && (i < v_workspace_size.size()); ++i) {
-    GELOGD("workspace_info[%zu] size:%zu bytes", i, v_workspace_size[i]);
+    GELOGI("workspace_info[%zu] size:%zu", i, v_workspace_size[i]);
     NanoDbgWorkspaceDesc dbg_workspace = {};
     dbg_workspace.size = static_cast<uint64_t>(v_workspace_size[i]);
     dbg_workspace.type = toolkit::aicpu::dump::Workspace::LOG;
@@ -366,7 +366,7 @@ void NanoDbgData::InitNodes() {
 }
 
 void NanoDbgData::GenMemType(const int64_t id, const ge::NodePtr &node) {
-  GELOGI("GenMemType for node[%s], id[%" PRId64 "]", node->GetName().c_str(), id);
+  GELOGI("GenMemType for node[%s], id[%d]", node->GetName().c_str(), id);
   size_t size = node->GetAllInDataAnchorsSize();
   const auto &op_desc = node->GetOpDesc();
   for (size_t i = 0UL; i < size; i++) {
@@ -374,8 +374,8 @@ void NanoDbgData::GenMemType(const int64_t id, const ge::NodePtr &node) {
     const auto input_desc_ptr = op_desc->GetInputDescPtr(static_cast<uint32_t>(i));
     if ((in_anchor != nullptr) && (input_desc_ptr != nullptr)) {
       if (in_anchor->GetPeerOutAnchor() == nullptr) {
-        GELOGD("GenMemType for node[%s], id[%" PRId64 "], size[%zu] input index[%zu] suspended",
-               node->GetName().c_str(), id, size, i);
+        GELOGD("GenMemType for node[%s], id[%d], size[%zu] input index[%zu] suspended", node->GetName().c_str(), id,
+               size, i);
         input_mem_types_[id].push_back(-1);
         continue;
       }

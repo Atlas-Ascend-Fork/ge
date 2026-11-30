@@ -52,7 +52,7 @@ Status PreModelHelper::SaveToOmRootModel(const GeRootModelPtr &ge_root_model, co
 
   const string file_exeom = file_without_suffix + kExeOmPreffix;
   GE_CHK_STATUS_RET(SaveToExeOmModel(model_root, file_exeom, model), "[Call][SaveToExeOmModel] failed.");
-  GELOGD("Save om root model successfully, output_file:%s.", output_file.c_str());
+  GELOGD("success save om root model, output_file:%s.", output_file.c_str());
   return SUCCESS;
 }
 
@@ -74,7 +74,7 @@ Status PreModelHelper::SaveToExeOmModel(const GeModelPtr &ge_model, const std::s
   }
 
   const std::unique_ptr<PreDavinciModel> pre_davinci_model = ge::MakeUnique<PreDavinciModel>();
-  GE_ASSERT_NOTNULL(pre_davinci_model, "Failed to create PreDavinciModel.");
+  GE_ASSERT_NOTNULL(pre_davinci_model, "New PreDavinciModel fail");
   pre_davinci_model->Assign(ge_model);
   auto ret = pre_davinci_model->Init();
   if (ret != SUCCESS) {
@@ -91,7 +91,7 @@ Status PreModelHelper::SaveToExeOmModel(const GeModelPtr &ge_model, const std::s
   }
 
   std::shared_ptr<OmFileSaveHelper> om_file_save_helper = ge::MakeShared<OmFileSaveHelper>();
-  GE_ASSERT_NOTNULL(om_file_save_helper, "Failed to create OmFileSaveHelper.");
+  GE_ASSERT_NOTNULL(om_file_save_helper, "New OmFileSaveHelper fail");
 
   GE_ASSERT_SUCCESS(SaveAllModelPartiton(om_file_save_helper, ge_model), "[Save][AllModelPartition]Failed, model %s",
                     ge_model->GetName().c_str());
@@ -141,14 +141,14 @@ Status PreModelHelper::SaveAllModelPartiton(std::shared_ptr<OmFileSaveHelper> &o
 Status PreModelHelper::SaveModelDesc(std::shared_ptr<OmFileSaveHelper> &om_file_save_helper, const GeModelPtr &ge_model,
                                      const size_t model_index) {
   const std::unique_ptr<ModelDescPartition> model_desc = ge::MakeUnique<ModelDescPartition>();
-  GE_ASSERT_NOTNULL(model_desc, "Failed to create ModelDescPartition.");
+  GE_ASSERT_NOTNULL(model_desc, "New ModelDescPartition fail");
 
   GE_ASSERT_SUCCESS(model_desc->Init(ge_model), "ModelDescPartition Init Failed, model %s, model index %zu",
                     ge_model->GetName().c_str(), model_index);
 
   std::shared_ptr<uint8_t> buff = model_desc->Data();
   SetModelDescInfo(buff);
-  GELOGD("PRE_MODEL_DESC size is %zu bytes", model_desc->DataSize());
+  GELOGD("PRE_MODEL_DESC size is %zu", model_desc->DataSize());
   if (model_desc->DataSize() > 0UL) {
     GE_CHK_STATUS_RET(
         SaveModelPartition(om_file_save_helper, ModelPartitionType::PRE_MODEL_DESC, model_desc->Data().get(),
@@ -161,14 +161,14 @@ Status PreModelHelper::SaveModelDesc(std::shared_ptr<OmFileSaveHelper> &om_file_
 Status PreModelHelper::SaveTaskDesc(std::shared_ptr<OmFileSaveHelper> &om_file_save_helper, const GeModelPtr &ge_model,
                                     const size_t model_index) {
   const std::unique_ptr<ModelTaskDescPartition> task_desc = ge::MakeUnique<ModelTaskDescPartition>();
-  GE_ASSERT_NOTNULL(task_desc, "Failed to create ModelTaskDescPartition.");
+  GE_ASSERT_NOTNULL(task_desc, "New ModelTaskDescPartition fail");
 
   GE_ASSERT_SUCCESS(task_desc->Init(ge_model), "ModelTaskDescPartition Init Failed, model %s, model index %zu",
                     ge_model->GetName().c_str(), model_index);
 
   std::shared_ptr<uint8_t> buff = task_desc->Data();
   SetTaskDescInfo(buff);
-  GELOGD("PRE_MODEL_SQE size is %zu bytes", task_desc->DataSize());
+  GELOGD("PRE_MODEL_SQE size is %zu", task_desc->DataSize());
   if (task_desc->DataSize() > 0UL) {
     GE_CHK_STATUS_RET(SaveModelPartition(om_file_save_helper, ModelPartitionType::PRE_MODEL_SQE, buff.get(),
                                          static_cast<uint64_t>(task_desc->DataSize()), model_index),
@@ -180,7 +180,7 @@ Status PreModelHelper::SaveTaskDesc(std::shared_ptr<OmFileSaveHelper> &om_file_s
 Status PreModelHelper::SaveKernelArgs(std::shared_ptr<OmFileSaveHelper> &om_file_save_helper,
                                       const GeModelPtr &ge_model, const size_t model_index) {
   const std::unique_ptr<ModelKernelArgsPartition> model_kernel_args = ge::MakeUnique<ModelKernelArgsPartition>();
-  GE_ASSERT_NOTNULL(model_kernel_args, "Failed to create ModelKernelArgsPartition.");
+  GE_ASSERT_NOTNULL(model_kernel_args, "New ModelKernelArgsPartition fail");
 
   GE_ASSERT_SUCCESS(model_kernel_args->Init(ge_model),
                     "ModelKernelArgsPartition Init Failed, model %s, model index %zu", ge_model->GetName().c_str(),
@@ -188,7 +188,7 @@ Status PreModelHelper::SaveKernelArgs(std::shared_ptr<OmFileSaveHelper> &om_file
 
   std::shared_ptr<uint8_t> buff = model_kernel_args->Data();
   SetKernelArgsInfo(buff);
-  GELOGD("PRE_KERNEL_ARGS size is %zu bytes", model_kernel_args->DataSize());
+  GELOGD("PRE_KERNEL_ARGS size is %zu", model_kernel_args->DataSize());
   if (model_kernel_args->DataSize() > 0UL) {
     GE_CHK_STATUS_RET(SaveModelPartition(om_file_save_helper, ModelPartitionType::PRE_KERNEL_ARGS, buff.get(),
                                          static_cast<uint64_t>(model_kernel_args->DataSize()), model_index),
@@ -200,14 +200,14 @@ Status PreModelHelper::SaveKernelArgs(std::shared_ptr<OmFileSaveHelper> &om_file
 Status PreModelHelper::SaveKernelBin(std::shared_ptr<OmFileSaveHelper> &om_file_save_helper, const GeModelPtr &ge_model,
                                      const size_t model_index) {
   const std::unique_ptr<ModelKernelBinPartition> kernel_bin = ge::MakeUnique<ModelKernelBinPartition>();
-  GE_ASSERT_NOTNULL(kernel_bin, "Failed to create KernelBinPartition.");
+  GE_ASSERT_NOTNULL(kernel_bin, "New KernelBinPartition fail");
 
   GE_ASSERT_SUCCESS(kernel_bin->Init(ge_model), "ModelKernelBinPartition Init Failed, model %s, model index %zu",
                     ge_model->GetName().c_str(), model_index);
 
   std::shared_ptr<uint8_t> buff = kernel_bin->Data();
   SetKernelBinInfo(buff);
-  GELOGD("KERNEL_BIN_INFO size is %zu bytes", kernel_bin->DataSize());
+  GELOGD("KERNEL_BIN_INFO size is %zu", kernel_bin->DataSize());
   if (kernel_bin->DataSize() > 0UL) {
     GE_CHK_STATUS_RET(SaveModelPartition(om_file_save_helper, ModelPartitionType::TBE_KERNELS, buff.get(),
                                          static_cast<uint64_t>(kernel_bin->DataSize()), model_index),
@@ -219,7 +219,7 @@ Status PreModelHelper::SaveKernelBin(std::shared_ptr<OmFileSaveHelper> &om_file_
 Status PreModelHelper::SaveModelCustAICPU(std::shared_ptr<OmFileSaveHelper> &om_file_save_helper,
                                           const GeModelPtr &ge_model, const size_t model_index) const {
   const CustAICPUKernelStore cust_aicpu_kernel_store = ge_model->GetCustAICPUKernelStore();
-  GELOGD("cust aicpu kernels size is %zu bytes", cust_aicpu_kernel_store.PreDataSize());
+  GELOGD("cust aicpu kernels size is %zu", cust_aicpu_kernel_store.PreDataSize());
   if (cust_aicpu_kernel_store.PreDataSize() > 0UL) {
     GE_CHK_STATUS_RET(SaveModelPartition(om_file_save_helper, ModelPartitionType::CUST_AICPU_KERNELS,
                                          ge_model->GetCustAICPUKernelStore().PreData(),
@@ -231,7 +231,7 @@ Status PreModelHelper::SaveModelCustAICPU(std::shared_ptr<OmFileSaveHelper> &om_
 
 Status PreModelHelper::SavePreModelHeader(std::shared_ptr<OmFileSaveHelper> &om_file_save_helper,
                                           const GeModelPtr &ge_model) const {
-  GE_ASSERT_SUCCESS(SaveModelHeader(om_file_save_helper, ge_model, 1U, is_so_store_), "Failed to save model header.");
+  GE_ASSERT_SUCCESS(SaveModelHeader(om_file_save_helper, ge_model, 1U, is_so_store_), "save model header fail");
 
   ModelFileHeader &model_header = om_file_save_helper->GetModelFileHeader();
   model_header.modeltype = static_cast<uint8_t>(MODEL_TYPE_LITE_MODEL);

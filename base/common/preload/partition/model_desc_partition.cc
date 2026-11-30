@@ -20,7 +20,7 @@ Status ModelDescPartition::GenModelDescInfo(const GeModelPtr &ge_model, ModelDes
   for (uint32_t task_index = 0U; task_index < task_num; task_index++) {
     const auto &task_def = model_task_def->task(static_cast<int32_t>(task_index));
     if (static_cast<ModelTaskType>(task_def.type()) != ModelTaskType::MODEL_TASK_KERNEL) {
-      GELOGW("task has no kernel, skip it, task type is %u.", static_cast<uint32_t>(task_def.type()));
+      GELOGW("task has no kernel, skip it.task type is %u", static_cast<uint32_t>(task_def.type()));
       continue;
     }
     model_desc_info.task_num++;
