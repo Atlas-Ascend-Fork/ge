@@ -993,6 +993,8 @@ UDF 的最终执行位置由编译期属性链路决定，核心逻辑在 `DataF
 - **未指定部署设备**：heavy_load=false 时，若可运行类型含 Ascend 则选 Ascend（device），否则选第一个（host）；heavy_load=true 时报错（重载必须指定设备）
 - **已指定部署设备**：heavy_load=true 选非 Ascend（host）；heavy_load=false 选 Ascend（device）
 
+使用 `create_func_ws.py` 生成 Python UDF 工作空间时，函数名和类名会直接写入生成的 Python 源码。两者须为合法标识符，并避开 `class`、`return` 等 Python 关键字。
+
 **为什么 Python UDF 只能 host？** 双重保证：CMake 模板（`pydflow/python/dataflow/tools/tpl/tpl_cmake.py`）在 `RESOURCE_TYPE == "Ascend"` 时直接 `FATAL_ERROR`，且 `FuncWsCreator`（`tools/func_ws_creator.py`）默认写 `heavy_load: True`。`@df.npu_model` 是该规则的例外——其生成的 UDF 带 `_npu_sched_model=1` 属性，部署时以 npu_sched 模式启动（AICPU 调度模型代理数据进出，数据本体不离开 device），见 [4.5.2 节](#452-dfnpu_model-pytorch-零拷贝下沉装饰器)。
 
 **为什么 C++ UDF 默认 device？** C++ UDF 的 `heavy_load` 默认 false（`compile_config_json.h`），且当编译产出同时含 Ascend 和 host 类型时，`SelectResourceType` 选 Ascend。用户可在 FunctionPp 的编译配置 JSON 中将 `heavy_load` 设为 true 强制 host。
