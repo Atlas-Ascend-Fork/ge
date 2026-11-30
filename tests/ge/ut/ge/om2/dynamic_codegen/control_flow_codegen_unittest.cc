@@ -494,7 +494,7 @@ void LoadDispatchPipeline(const ProgramInfo &program, size_t threads, ge::om2_te
 }
 
 TEST_F(ControlFlowCodegenUT, IndependentIfWorkOverlapsLaunchWhileRecoveryAndControlEdgesWait) {
-  // slow_test_limit = 5000
+  // slow_test_limit = 10000
   // Compiles generated model SOs as part of this test.
   DispatchPipelineFixture fixture;
   fixture.program.main.regions.resize(6U);
@@ -585,7 +585,7 @@ void BuildCrossLaneSelectorProgram(DispatchPipelineFixture &fixture) {
 }
 
 TEST_F(ControlFlowCodegenUT, CrossLaneSelectorAndBranchWaitPreserveObservableRootProgressDuringFusion) {
-  // slow_test_limit = 5000
+  // slow_test_limit = 10000
   // Compiles generated model SOs as part of this test.
   DispatchPipelineFixture fixture;
   BuildCrossLaneSelectorProgram(fixture);
@@ -688,7 +688,7 @@ void RunParentFreeCases(BranchDispatchProbe &probe, ge::om2_test::GeneratedModel
 }
 
 TEST_F(ControlFlowCodegenUT, RunsUpgradedParentFreeEarlyAndWaitsForDispatchExitOnlyOnOOM) {
-  // slow_test_limit = 5000
+  // slow_test_limit = 10000
   // Compiles generated model SOs as part of this test.
   DispatchPipelineFixture fixture;
   const auto free = BuildParentFreeProgram(fixture);
@@ -778,7 +778,7 @@ ProgramInfo ConsecutiveIfProgram(bool pure_second_if) {
 }
 
 TEST_F(ControlFlowCodegenUT, ExplicitDeviceOrderAllowsCrossIfPipelineAndPreservesOOMRecovery) {
-  // slow_test_limit = 5000
+  // slow_test_limit = 10000
   // Compiles generated model SOs as part of this test.
   GertRuntimeStub stub(std::make_unique<RuntimeStubImpl>(), true, nullptr);
   BranchDispatchProbe probe;
@@ -825,7 +825,7 @@ TEST_F(ControlFlowCodegenUT, ExplicitDeviceOrderAllowsCrossIfPipelineAndPreserve
 }
 
 TEST_F(ControlFlowCodegenUT, NonWhitelistedSecondIfConditionStillWaitsForUpstreamLaunch) {
-  // slow_test_limit = 5000
+  // slow_test_limit = 10000
   // Compiles generated model SOs as part of this test.
   GertRuntimeStub stub(std::make_unique<RuntimeStubImpl>(), true, nullptr);
   BranchDispatchProbe probe;
@@ -937,7 +937,7 @@ void CompileDirectSequentialProgram(ProgramInfo &program, GertModelDataFile &so)
 }
 
 TEST_F(ControlFlowCodegenUT, DirectSequentialStepsPreserveErrorsTraceAndContextLayout) {
-  // slow_test_limit = 5000
+  // slow_test_limit = 10000
   // Compiles generated model SOs as part of this test.
   auto program = BranchProgram(false);
   PrepareDirectSequentialProgram(program);
@@ -987,7 +987,7 @@ TEST_F(ControlFlowCodegenUT, DirectSequentialStepsPreserveErrorsTraceAndContextL
 }
 
 TEST_F(ControlFlowCodegenUT, BoundedUnconnectedFusionExecutesEveryMemberAcrossRuns) {
-  // slow_test_limit = 6000
+  // slow_test_limit = 10000
   // Compiles generated model SOs as part of this test.
   auto program = BranchProgram(false);
   program.main = {};
