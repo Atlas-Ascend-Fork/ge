@@ -1,5 +1,13 @@
 # GE Memory Constraints Document
 
+## General Memory Reuse Review
+
+Applies to compile-time memory planning and runtime reuse, including buffers, workspaces, memory pools, in-place sharing, and reuse involving zero-copy. Even when the reuse implementation is unchanged, follow the call chain if a caller or graph transformation changes sizes, access ranges, lifetimes, aliases, or execution order.
+
+- **Layout:** For reuse capacity, follow General Rule 5 in the [Coding Red Lines](../../contributions/coding_red_lines.md). In GE, also check offsets, alignment, contiguity, and device and memory type requirements where applicable.
+- **Validity and ordering:** Establish that memory stays valid from the first access to the last. For different uses sharing a region, establish that accesses do not conflict, for example through non-overlapping compile-time lifetimes or runtime stream ordering and cross-stream events. A reference count or pool return alone does not prove that asynchronous accesses have completed. For in-place sharing, also check alias consumers and operator read/write constraints.
+- **Evidence and regression tests:** Identify the code or upstream contract establishing these conditions and how unsafe reuse is avoided if they do not hold. Test the boundary affected by the change, for example a dynamic size exceeding old capacity, no reuse when static lifetimes overlap, or no reuse while an earlier cross-stream access is still outstanding. The same test scenario need not apply to every path.
+
 # Static Memory Reuse
 
 **Code Location:** `compiler/graph/build/memory/`
