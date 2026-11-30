@@ -135,7 +135,7 @@ Status Op::InitInput() {
     }
     if (inputIndex >= input_offsets.size()) {
       RTS_REPORT_CALL_ERROR(
-          "InputIndex must be less than input offsets size,"
+          "InputIndex must be less than input offsets size, "
           "input index=%u, input_offsets size=%zu.",
           inputIndex, input_offsets.size());
       return FAILED;
@@ -249,7 +249,7 @@ Status Op::InitOutput() {
   for (size_t outputIndex = 0; outputIndex < output_num_; ++outputIndex) {
     ConstGeTensorDescPtr tensorDescPtr = op_desc_->GetOutputDescPtr(static_cast<uint32_t>(outputIndex));
     if (tensorDescPtr == nullptr) {
-      RTS_REPORT_CALL_ERROR("Get output desctription handle failed, name:%s, outputIndex:%zu.", name_.c_str(),
+      RTS_REPORT_CALL_ERROR("Get output description handle failed, name:%s, outputIndex:%zu.", name_.c_str(),
                             outputIndex);
       return FAILED;
     }
@@ -311,7 +311,7 @@ Status Op::CheckOffsetAndSize(uint64_t offset, uint64_t space_size, uint64_t tot
   if (offset + space_size > total_size) {
     RTS_REPORT_CALL_ERROR("Check offset and size failed, %s offset add space_size %" PRIu64 " + %" PRIu64
                           " should "
-                          "not bigger than total memory size %" PRIu64,
+                          "not be bigger than total memory size %" PRIu64,
                           name_.c_str(), offset, space_size, total_size);
     return FAILED;
   }
@@ -351,7 +351,7 @@ Status Op::UpdateOutDescFromInDesc(const void *inputAddr, const void *outputAddr
   if (inputIter != inputDescAddrs_.end()) {
     auto outputIter = outputDescAddrs_.find(reinterpret_cast<uintptr_t>(outputAddr));
     if (outputIter == outputDescAddrs_.end()) {
-      RTS_REPORT_CALL_ERROR("Run opName[%s] opType[%s] failed, input has desc, but output don't has desc.",
+      RTS_REPORT_CALL_ERROR("Run opName[%s] opType[%s] failed, input has desc, but output doesn't have desc.",
                             name_.c_str(), type_.c_str());
       return FAILED;
     }
@@ -369,7 +369,7 @@ Status Op::UpdateOutDescFromInDesc(const void *inputAddr, const void *outputAddr
     RTS_LOGI("Memcpy desc outAddr:%" PRIu64 ", inAddr:%" PRIu64, outputIter->second, inputIter->second);
     return SUCCESS;
   }
-  RTS_LOGI("Not need updata desc.");
+  RTS_LOGI("No need to update desc.");
   return SUCCESS;
 }
 }  // namespace runtime
