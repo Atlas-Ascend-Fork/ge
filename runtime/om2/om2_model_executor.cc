@@ -187,6 +187,14 @@ uint64_t ResolveSessionId(const Om2ModelLoadArg &load_arg) {
   return GetNextSessionId();
 }
 
+// dump config 必须在模型加载前解析：CreateDumpManager / SetModelDumpInfo 依赖 dump 侧全局配置已就绪。
+// 每个模型加载入口（单模型、Bundle 子模型）都须调用，否则该模型的数据 dump 与溢出检测均不生效。
+void ParseDumpConfigBeforeLoad() {
+  if (Om2DfxApi::Instance().ParseDumpConfig() != ge::SUCCESS) {
+    GELOGW("ModelDumpManager::ParseDumpConfig failed, dump may not work.");
+  }
+}
+
 ge::Status RtMallocBuffer(size_t size, void *&ptr) {
   ptr = nullptr;
   if (size == 0U) {
@@ -1801,10 +1809,7 @@ std::unique_ptr<Om2ModelExecutor> LoadOm2ExecutorFromData(ge::ModelData &model_d
     return executor;
   }
   const uint64_t session_id = ResolveSessionId(load_arg);
-  // NOTE: dump config must be parsed before model loading
-  if (gert::Om2DfxApi::Instance().ParseDumpConfig() != ge::SUCCESS) {
-    GELOGW("ModelDumpManager::ParseDumpConfig failed, dump may not work.");
-  }
+  ParseDumpConfigBeforeLoad();
   error_code = executor->Load(model_data, load_arg, session_id);
   GE_ASSERT_SUCCESS(error_code);
   return executor;
@@ -1852,6 +1857,7 @@ std::unique_ptr<Om2ModelExecutor> LoadOm2ExecutorFromBundleData(const void *mode
     return executor;
   }
   const uint64_t session_id = ResolveSessionId(load_arg);
+  ParseDumpConfigBeforeLoad();
   error_code = executor->Load(sub_model_data, load_arg, session_id);
   if (error_code != ge::SUCCESS) {
     GELOGE(error_code, "[OM2][Bundle] load sub model executor failed, index[%zu], ret[%u].", model_index, error_code);
