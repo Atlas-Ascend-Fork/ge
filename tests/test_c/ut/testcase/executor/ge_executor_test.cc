@@ -278,6 +278,23 @@ TEST_F(UtestGEExecutorTest, GeExecutorCaseLoadModelFromData) {
   GeFinalize();
 }
 
+TEST_F(UtestGEExecutorTest, GeExecutorCaseLoadModelFromDataWithoutPreModelDesc) {
+  ExeModelBuilder modelBuilder;
+  std::vector<uint64_t> dims1 = {1, 2, 3};
+  std::vector<uint64_t> dims2 = {};
+  std::vector<std::pair<uint64_t, uint64_t>> shapeRange = {{1, 2}, {2, 5}};
+  modelBuilder.AddInputDesc("op1", 10, FORMAT_CHWN, DT_FLOAT, dims1, dims2, shapeRange).Build();
+
+  GeInitialize();
+  ModelData modelData;
+  (void)memset_s(&modelData, sizeof(ModelData), 0, sizeof(ModelData));
+  modelData.modelData = modelBuilder.ModelData();
+  modelData.modelLen = modelBuilder.ModelLen();
+  uint32_t modelId = 0;
+  EXPECT_EQ(GeLoadModelFromData(&modelId, &modelData), ACL_ERROR_GE_EXEC_LOAD_MODEL_PARTITION_FAILED);
+  GeFinalize();
+}
+
 void StubExtendPartitionNormal(std::vector<uint8_t> &model) {
   static uint8_t stub[] = {
       // uint8_t[] data
