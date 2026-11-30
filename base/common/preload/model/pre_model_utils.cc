@@ -133,7 +133,7 @@ std::vector<std::pair<uint64_t, uint32_t>> PreModelUtils::GetInputDataAddrOffset
     }
     const NodeMemInfo node_mem_info{mem_type, op_desc, i, "input", tensor_size, input_offset};
     if (RefreshAddressByMemType(model_param, node_mem_info, arg_param) != SUCCESS) {
-      GELOGE(FAILED, "failed refresh addr.");
+      GELOGE(FAILED, "Refresh address by memory type failed, mem_type:%" PRIu64 ".", node_mem_info.mem_type_);
       return {};
     }
     RefreshData(arg_param, args_param, args_offset_values, v_input_data_addr);
@@ -188,7 +188,7 @@ std::vector<std::pair<uint64_t, uint32_t>> PreModelUtils::GetOutputDataAddrOffse
     }
     const NodeMemInfo node_mem_info{mem_type, op_desc, i, "output", tensor_size, v_output_offset[i]};
     if (RefreshAddressByMemType(model_param, node_mem_info, arg_param) != SUCCESS) {
-      GELOGE(FAILED, "failed refresh addr.");
+      GELOGE(FAILED, "Refresh address by memory type failed, mem_type:%" PRIu64 ".", node_mem_info.mem_type_);
       return {};
     }
     RefreshData(arg_param, args_param, args_offset_values, v_output_data_addr);
@@ -252,7 +252,7 @@ std::vector<std::pair<uint64_t, uint32_t>> PreModelUtils::GetWorkspaceDataAddrOf
         GetWorkspaceMemTypeByPriority(is_p2p_memory, is_l1_memory, is_ub_memory, session_scope_memory);
     const NodeMemInfo node_mem_info{mem_type, op_desc, i, kWorkSpace, v_workspace_bytes[i], v_workspace_offset[i]};
     if (RefreshAddressByMemType(model_param, node_mem_info, arg_param) != SUCCESS) {
-      GELOGE(FAILED, "failed refresh addr.");
+      GELOGE(FAILED, "Refresh address by memory type failed, mem_type:%" PRIu64 ".", node_mem_info.mem_type_);
       return {};
     }
     RefreshData(arg_param, args_param, args_offset_values, v_workspace_data_addr);
