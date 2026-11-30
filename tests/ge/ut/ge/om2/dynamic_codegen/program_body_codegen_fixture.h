@@ -25,6 +25,7 @@
 #include <set>
 
 #include "common/helper/om2/om2_utils.h"
+#include "common/om2/dynamic_codegen/info_collect/exec_const_packer.h"
 #include "common/om2/dynamic_codegen/info_collect/kernel_code_builder.h"
 #include "common/om2/dynamic_codegen/program_body_codegen.h"
 #include "base/registry/op_impl_space_registry_v2.h"
@@ -235,6 +236,68 @@ inline ProgramInfo LifecycleProgram() {
     blocks[phase]->regions[0].steps.push_back(step);
   }
   return program;
+}
+
+class ExecConstProbe final : public KernelCodeBuilder {
+ public:
+  ge::graphStatus Collect(const KernelCollectContext &, KernelProgramInfo &) override {
+    return ge::GRAPH_PARAM_INVALID;
+  }
+
+  ge::graphStatus GenerateKernelCode(const std::string &symbol, std::string &code) const override {
+    code = "  aclError " + symbol + R"(() {
+    const uint64_t inline_expected[] = {0U, 0xABU, 0x12345678U, 0xFEDCBA9876543210ULL};
+    for (size_t i = 0U; i < 4U; ++i) {
+      if (reinterpret_cast<uintptr_t>(chains_[i + 2U].GetValue<void *>()) != inline_expected[i]) {
+        return kFailed;
+      }
+    }
+
+    const auto *text = chains_[6U].GetValue<const char *>();
+    const auto *empty = chains_[8U].GetValue<const char *>();
+    auto *first = chains_[9U].GetValue<char *>();
+    const auto *second = chains_[10U].GetValue<const char *>();
+    if ((text == nullptr) || (empty == nullptr) || (first == nullptr) || (second == nullptr) ||
+        (text != chains_[7U].GetValue<const char *>()) || (std::strcmp(text, "abc") != 0) ||
+        (*empty != '\0') || (first == second) ||
+        (reinterpret_cast<uintptr_t>(text) % 16U != 0U) || (reinterpret_cast<uintptr_t>(empty) % 16U != 0U) ||
+        (reinterpret_cast<uintptr_t>(first) % 16U != 0U) || (reinterpret_cast<uintptr_t>(second) % 16U != 0U) ||
+        (std::memcmp(first, "abcdefghijklmnop", 16U) != 0)) {
+      return kFailed;
+    }
+    first[0] = 'X';
+    return std::memcmp(second, "abcdefghijklmnop", 16U) == 0 ? kOk : kFailed;
+  }
+)";
+    return ge::GRAPH_SUCCESS;
+  }
+};
+
+inline void BuildExecConstProgram(ProgramInfo &program) {
+  program = LifecycleProgram();
+  program.init = {};
+  program.deinit = {};
+  program.chains.resize(11U);
+  for (uint32_t i = 2U; i < program.chains.size(); ++i) {
+    program.chains[i].index = i;
+    program.chains[i].symbol = i + 1U;
+    program.chains[i].source_kind = ChainSourceKind::kConstant;
+  }
+  program.main.kernels[0].code_builder = std::make_shared<ExecConstProbe>();
+  ExecConstPacker packer;
+  const uint8_t byte = 0xABU;
+  const uint32_t word = 0x12345678U;
+  const uint64_t long_word = 0xFEDCBA9876543210ULL;
+  ASSERT_EQ(packer.Add(2U, nullptr, 0U, false), ge::GRAPH_SUCCESS);
+  ASSERT_EQ(packer.Add(3U, &byte, sizeof(byte), false), ge::GRAPH_SUCCESS);
+  ASSERT_EQ(packer.Add(4U, &word, sizeof(word), false), ge::GRAPH_SUCCESS);
+  ASSERT_EQ(packer.Add(5U, &long_word, sizeof(long_word), false), ge::GRAPH_SUCCESS);
+  ASSERT_EQ(packer.Add(6U, "abc", 4U, true), ge::GRAPH_SUCCESS);
+  ASSERT_EQ(packer.Add(7U, "abc", 4U, true), ge::GRAPH_SUCCESS);
+  ASSERT_EQ(packer.Add(8U, nullptr, 0U, true), ge::GRAPH_SUCCESS);
+  ASSERT_EQ(packer.Add(9U, "abcdefghijklmnop", 16U, false), ge::GRAPH_SUCCESS);
+  ASSERT_EQ(packer.Add(10U, "abcdefghijklmnop", 16U, false), ge::GRAPH_SUCCESS);
+  ASSERT_EQ(packer.Finalize(program), ge::GRAPH_SUCCESS);
 }
 
 }  // namespace program_body_fixture

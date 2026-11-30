@@ -39,7 +39,9 @@ ProgramStep DumpIfStep() {
 
 TEST(ProgramInfoDumperCoverage, EmptyProgramIncludesAllSectionsAndResourceSizes) {
   const auto text = ProgramInfoDumper::Dump(ProgramInfo{});
-  EXPECT_EQ(text.find("{\"chains\":[],\"const_chains\":[],\"custom_const_chains\":[],\"init\":"), 0U);
+  EXPECT_EQ(text.find("{\"chains\":[],\"exec_const\":{\"entry_count\":0,\"blob_size\":0,\"arena_size\":0},"
+                      "\"custom_const_chains\":[],\"init\":"),
+            0U);
   EXPECT_NE(text.find("\"kernels\":[],\"regions\":[],\"kernel_dependencies\":[]"), std::string::npos);
   EXPECT_NE(text.find("\"main\":"), std::string::npos);
   EXPECT_NE(text.find("\"deinit\":"), std::string::npos);
@@ -53,9 +55,7 @@ TEST(ProgramInfoDumperCoverage, EscapesNamesAndPreservesPortAndChainMetadata) {
   program.chains = {
       {0U, 9U, ChainSourceKind::kConstant, ChainBindingPhase::kNone, ChainBindingKind::kNone, -1},
       {1U, 10U, ChainSourceKind::kRuntimeBinding, ChainBindingPhase::kLoad, ChainBindingKind::kRtSession, 2}};
-  Om2ConstValue value;
-  value.type = Om2ValueType::kInt32T;
-  program.const_chains = {{0U, "constant\\name", value}, {1U, "second", value}};
+  program.custom_const_chains = {{0U, "constant\\name", "restore", true, {0U}}};
   KernelProgramInfo kernel;
   kernel.execution_node_name = "node\"name";
   kernel.kernel_type = "type\\name";
@@ -110,6 +110,9 @@ TEST(ProgramInfoDumperCoverage, ReportsCustomPayloadMetadataWithoutDumpingPayloa
   ProgramInfo program;
   program.custom_const_chains = {{0U, "string", "restore\"string", true, {'s', 'e', 'c', 'r', 'e', 't', 0U}},
                                  {1U, "bytes", "restore\\bytes", false, {1U, 2U}}};
+  program.exec_const_entries.resize(2U);
+  program.exec_const_blob.resize(23U);
+  program.exec_const_arena_size = 32U;
   program.resources.buffer.resize(3U);
   program.resources.compute_node_infos.resize(4U);
   program.resources.kernel_extend_infos.resize(5U);
@@ -119,6 +122,7 @@ TEST(ProgramInfoDumperCoverage, ReportsCustomPayloadMetadataWithoutDumpingPayloa
             std::string::npos);
   EXPECT_NE(text.find("\"initializer\":\"restore\\\\bytes\",\"payload_is_string\":false,\"payload_size\":2"),
             std::string::npos);
+  EXPECT_NE(text.find("\"exec_const\":{\"entry_count\":2,\"blob_size\":23,\"arena_size\":32}"), std::string::npos);
   EXPECT_EQ(text.find("secret"), std::string::npos);
   EXPECT_NE(text.find("\"buffer_size\":3,\"compute_node_info_size\":4,\"kernel_extend_info_size\":5,"
                       "\"model_desc_size\":6"),

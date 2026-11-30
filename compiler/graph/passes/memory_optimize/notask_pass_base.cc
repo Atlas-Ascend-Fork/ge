@@ -388,7 +388,7 @@ bool NotaskPassBase::InputCheck(const ge::NodePtr &node) {
   std::set<int64_t> mem_types;
   for (size_t i = 0U; i < node->GetAllInDataAnchors().size(); i++) {
     const auto in_anchor = node->GetAllInDataAnchors().at(i);
-    GE_CHECK_NOTNULL(in_anchor);
+    GE_ASSERT_NOTNULL(in_anchor);
     const auto pre_out_anchor = in_anchor->GetPeerOutAnchor();
     if (pre_out_anchor == nullptr) {
       continue;

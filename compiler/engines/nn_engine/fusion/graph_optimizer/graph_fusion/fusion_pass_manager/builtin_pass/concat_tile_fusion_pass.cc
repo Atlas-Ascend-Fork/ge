@@ -198,7 +198,7 @@ bool ConcatTileFusionPass::GetFusionNodes(
   }
   ge::NodePtr peer_out_node = peer_out_anchor->GetOwnerNode();
   FE_CHECK(peer_out_node == nullptr, FE_LOGW("Concat node input[%d]'s peer node is null.", in_data_anchor->GetIdx()),
-           return FAILED);
+           return false);
   std::string op_type = peer_out_node->GetOpDesc()->GetType();
   FE_LOGD("Selected OpType is [%s, %s].", peer_out_node->GetOpDesc()->GetNamePtr(), op_type.c_str());
   if (ConcatOp.count(op_type) > 0) {

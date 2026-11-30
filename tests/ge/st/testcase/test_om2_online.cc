@@ -16,6 +16,7 @@
 #include <future>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "common/env_path.h"
@@ -645,58 +646,56 @@ TEST_F(Om2OnlineModelExecutorTest, ExecuteGraphWithStream_Om2Mode_Success) {
   EXPECT_EQ(model_executor.Finalize(), SUCCESS);
 }
 
-TEST_F(Om2OnlineModelExecutorTest, RunThread_Om2ModeReportsUnsupportedThroughCallback) {
-  GraphOptionsGuard guard;
-  EnableOm2OnlineMode();
-
-  ModelExecutor model_executor;
-  EXPECT_EQ(model_executor.Initialize({}, 0), SUCCESS);
-  model_executor.StartRunThread();
-
-  GraphId graph_id = 5009;
-  error_message::ErrorManagerContext error_context;
-  GEThreadLocalContext context = GetThreadLocalContext();
-
-  std::promise<Status> status_promise;
-  auto status_future = status_promise.get_future();
-  const auto callback = [&status_promise](Status status, std::vector<gert::Tensor> &outputs) {
-    status_promise.set_value(status);
-  };
-
+void PrepareOm2AsyncGraph(ModelExecutor &executor, const std::string &so_path, GraphId graph_id,
+                          GraphNodePtr &graph_node) {
   auto compute_graph = std::make_shared<ComputeGraph>("test_graph");
   compute_graph->SetGraphUnknownFlag(true);
-  GeRootModelPtr ge_root_model = std::make_shared<GeRootModel>();
-  EXPECT_EQ(ge_root_model->Initialize(compute_graph), SUCCESS);
+  auto root = std::make_shared<GeRootModel>();
+  ASSERT_EQ(root->Initialize(compute_graph), SUCCESS);
+  auto model = std::make_shared<GeModel>();
+  model->SetGraph(compute_graph);
+  root->SetSubgraphInstanceNameToModel(compute_graph->GetName(), model);
+  graph_node = std::make_shared<GraphNode>(graph_id);
+  graph_node->SetGeRootModel(root);
+  root->SetOm2ModelData(std::make_shared<gert::GertModelData>(MakeOm2ModelDataWithFakeSo(so_path)));
+  ASSERT_EQ(executor.LoadGraph(root, graph_node), SUCCESS);
+}
 
-  GeModelPtr ge_model = std::make_shared<GeModel>();
-  ge_model->SetGraph(compute_graph);
-  ge_root_model->SetSubgraphInstanceNameToModel(compute_graph->GetName(), ge_model);
-
-  GraphNodePtr graph_node = std::make_shared<ge::GraphNode>(graph_id);
-  graph_node->SetGeRootModel(ge_root_model);
-  auto model_data = std::make_shared<gert::GertModelData>(MakeOm2ModelDataWithFakeSo(fake_so_path_));
-  ge_root_model->SetOm2ModelData(model_data);
-  ASSERT_EQ(model_executor.LoadGraph(ge_root_model, graph_node), SUCCESS);
-  graph_node->Lock();
-
-  std::vector<gert::Tensor> input_tensors(1);
+TEST_F(Om2OnlineModelExecutorTest, RunThread_Om2ModeReportsSuccessAndOutputThroughCallback) {
+  GraphOptionsGuard guard;
+  EnableOm2OnlineMode();
+  std::promise<std::pair<Status, size_t>> callback_promise;
+  auto callback_future = callback_promise.get_future();
+  ModelExecutor model_executor;
+  ASSERT_EQ(model_executor.Initialize({}, 0), SUCCESS);
+  const GraphId graph_id = 5009;
+  GraphNodePtr graph_node;
+  ASSERT_NO_FATAL_FAILURE(PrepareOm2AsyncGraph(model_executor, fake_so_path_, graph_id, graph_node));
 
   auto run_args = std::make_shared<RunArgs>();
-  ASSERT_TRUE(run_args != nullptr);
   run_args->graph_node = graph_node;
   run_args->graph_id = graph_id;
   run_args->session_id = 0;
-  run_args->error_context = error_context;
-  run_args->input_tensor = std::move(input_tensors);
-  run_args->context = context;
-  run_args->callback = callback;
-  EXPECT_EQ(model_executor.PushRunArgs(run_args), SUCCESS);
-
-  auto status = status_future.wait_for(std::chrono::seconds(5));
-  ASSERT_EQ(status, std::future_status::ready);
-  EXPECT_EQ(status_future.get(), GE_GRAPH_UNSUPPORTED);
-
+  run_args->error_context = error_message::ErrorManagerContext{};
+  run_args->input_tensor = std::vector<gert::Tensor>(1U);
+  run_args->context = GetThreadLocalContext();
+  run_args->callback = [&callback_promise](Status status, std::vector<gert::Tensor> &outputs) {
+    callback_promise.set_value({status, outputs.size()});
+  };
+  graph_node->Lock();
+  model_executor.StartRunThread();
+  const auto push_status = model_executor.PushRunArgs(run_args);
+  if (push_status != SUCCESS) {
+    graph_node->Unlock();
+  }
+  const auto wait_status =
+      push_status == SUCCESS ? callback_future.wait_for(std::chrono::seconds(5)) : std::future_status::timeout;
   EXPECT_EQ(model_executor.Finalize(), SUCCESS);
+  ASSERT_EQ(push_status, SUCCESS);
+  ASSERT_EQ(wait_status, std::future_status::ready);
+  const auto result = callback_future.get();
+  EXPECT_EQ(result.first, SUCCESS);
+  EXPECT_EQ(result.second, 1U);
 }
 
 TEST_F(Om2OnlineModelExecutorTest, LoadGraph_ExternalConstAndFeatureMemory) {

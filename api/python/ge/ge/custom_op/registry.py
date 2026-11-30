@@ -27,6 +27,9 @@ INTERFACE_HOST_CPU_EXECUTE = "host_cpu_execute"
 INTERFACE_COMPILABLE = "compilable"
 INTERFACE_ANNOTATED_ARGS = "annotated_args"
 INTERFACE_PORTABLE = "portable"
+# 与 C++ 侧 runtime/custom_op/python_custom_op_bridge_descriptors.cc 的 kInterfaceResourceUsage
+# 字符串一一对应，两侧必须同步修改。
+INTERFACE_RESOURCE_USAGE = "resource_usage"
 
 
 class OpBackend(Enum):
@@ -43,6 +46,13 @@ _EXECUTE_INTERFACE_BY_BACKEND = {
 _METHOD_INTERFACES = (
     (INTERFACE_COMPILABLE, "compile"),
     (INTERFACE_ANNOTATED_ARGS, "declare_launch_args"),
+    (INTERFACE_RESOURCE_USAGE, "declare_resource_usage"),
+)
+# 严格发现的接口：类上显式声明了同名属性但不是可调用对象时，在注册期即报错。
+# declare_launch_args 保留 legacy 宽松发现；compile 与 declare_resource_usage 均为 schema-bound
+# 回调，静默忽略会让资源申报漏计且无任何提示，故必须严格。
+_STRICT_DISCOVERY_INTERFACES = frozenset(
+    {INTERFACE_COMPILABLE, INTERFACE_RESOURCE_USAGE}
 )
 _KERNEL_COLLECTOR_ATTR = "__ge_pending_custom_op_kernels__"
 _OP_IMPL_DESCRIPTOR_ATTR = "__ge_op_impl_descriptor__"
@@ -258,11 +268,11 @@ def _collect_interfaces(
             interfaces.append(interface_name)
     for interface_name, method_name in _METHOD_INTERFACES:
         method = getattr(cls, method_name, None)
-        # Declare_launch_args keeps legacy discovery behavior.  Compile is
-        # schema-bound and must reject an explicitly declared non-callable
-        # callback at registration time.
+        # Declare_launch_args keeps legacy discovery behavior.  Compile and
+        # declare_resource_usage are schema-bound and must reject an explicitly
+        # declared non-callable callback at registration time.
         if (
-            interface_name == INTERFACE_COMPILABLE
+            interface_name in _STRICT_DISCOVERY_INTERFACES
             and hasattr(cls, method_name)
             and not callable(method)
         ):
@@ -272,6 +282,27 @@ def _collect_interfaces(
     if validate_portable_methods(cls, op_type):
         interfaces.append(INTERFACE_PORTABLE)
     return interfaces
+
+
+def _check_resource_usage_capability(cls: Type[Any], interfaces: List[str]) -> None:
+    # 资源申报只对 Eager 算子有意义：C++ 侧 ModelBuilder::CollectEagerCustomOpStreamNum
+    # 经 GetResourceUsageReporter 把 ArgsRefreshStrategy::kAnnotatedArgs 的声明式算子过滤掉，
+    # 因为声明式的辅流已按唯一 key 数精确计入 stream_num，再申报就是双计。C++ 对这种写法
+    # 是静默跳过、算子照跑，而 PythonCustomOpAdapterCallbacks::IsValid 判它非法并会让整批
+    # Python 算子注册中止（首个失败即 return FAILED）。故在注册前按类名单点报错：既保留
+    # 严格性（不静默虚计），又把影响面限制在写错的这一个类。
+    if (
+        INTERFACE_RESOURCE_USAGE not in interfaces
+        or INTERFACE_EAGER_EXECUTE in interfaces
+    ):
+        return
+    class_name = f"{cls.__module__}.{cls.__qualname__}"
+    raise TypeError(
+        f"register_op_impl class '{class_name}' implements declare_resource_usage "
+        f"without an Eager execute method: resource declaration only applies to "
+        f"Eager ops, because a declarative op's attached streams are already "
+        f"counted by unique key"
+    )
 
 
 def _get_interfaces(
@@ -287,6 +318,7 @@ def _get_interfaces(
             f"register_op_impl class '{class_name}' must implement at least one "
             f"supported method: {supported_methods}"
         )
+    _check_resource_usage_capability(cls, interfaces)
     return interfaces
 
 

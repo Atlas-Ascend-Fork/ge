@@ -15,6 +15,8 @@
 
 namespace gert {
 namespace om2 {
+constexpr const char *kOm2RestoredLaunchFreeEdges = "_om2_restored_launch_free_edges";
+
 ge::graphStatus RestoreLaunchFreeDependencies(ge::ExecuteGraph &root_graph);
 }  // namespace om2
 }  // namespace gert

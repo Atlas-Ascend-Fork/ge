@@ -56,5 +56,5 @@ ge::Status ret = session->AddGraph(0, graph, graph_options);
 文件名生成规则：
 
 - 索引文件命名为：ge.graph\_key + “.idx”。
-- 模型缓存文件命名为: ge.graph\_key + 时间戳 + “.om”。
-- 变量格式文件命名为: ge.graph\_key + 时间戳 + “.rdcpkt”。
+- 模型缓存文件命名为：ge.graph\_key + 时间戳 + “.om”。
+- 变量格式文件命名为：ge.graph\_key + 时间戳 + “.rdcpkt”。

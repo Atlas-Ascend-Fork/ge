@@ -264,9 +264,14 @@ bool Dim1TransposeToSqueezePass::ShouldIgnoreOp(const NodePtr &node) const {
   // 存在transpose输出全-1的场景，该场景下替换为squeeze/unsqueeze会导致shape不符合预期
   // 这些场景不作处理
   const auto op_desc = node->GetOpDesc();
-  GE_CHECK_NOTNULL(op_desc);
+  // 异常节点无法分析时跳过处理，返回true表示忽略该算子
+  if (op_desc == nullptr) {
+    return true;
+  }
   auto output_tensor_desc = op_desc->GetOutputDescPtr(kTransposeOutputY);
-  GE_CHECK_NOTNULL(output_tensor_desc);
+  if (output_tensor_desc == nullptr) {
+    return true;
+  }
   GELOGD("Node %s[%s] has output origin format %s and output format %s", node->GetNamePtr(), node->GetTypePtr(),
          ge::TypeUtils::FormatToSerialString(output_tensor_desc->GetOriginFormat()).c_str(),
          ge::TypeUtils::FormatToSerialString(output_tensor_desc->GetFormat()).c_str());

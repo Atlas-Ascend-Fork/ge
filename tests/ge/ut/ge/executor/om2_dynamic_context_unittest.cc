@@ -15,6 +15,7 @@
 #include <memory>
 #include "exe_graph/runtime/tensor.h"
 #include "om2_dynamic_loader.h"
+#include "common/om2/om2_model_api_utils.h"
 #include "common/om2/om2_online_prepare_data.h"
 #include "framework/common/gert_model_data_utils.h"
 #include "framework/om2/model_api/om2_model_api.h"
@@ -246,5 +247,33 @@ TEST_F(Om2DynamicContextUT, BorrowedSessionTakesPrecedenceOverOnlinePreparation)
   EXPECT_EQ(borrowed.GetSessionId(), 123U);
   EXPECT_NE(borrowed.GetStreamAllocator(), nullptr);
 }
+TEST_F(Om2DynamicContextUT, PrepareLoadBorrowsOfflineExecConstAndAcceptsOldRuntimeSize) {
+  data_.online_prepare_data.reset();
+  auto &runtime = *data_.models[0]->runtime;
+  auto &artifact = runtime.exec_const_artifact;
+  artifact.data = GertMakeFileData("abc", 3U);
+  artifact.data_size = 3U;
+  for (const uint64_t size : {static_cast<uint64_t>(sizeof(runtime)), uint64_t{96U}}) {
+    runtime.struct_size = size;
+    Context context;
+    ASSERT_EQ(Create(context), SUCCESS);
+    GertModelLoadConfig config;
+    ASSERT_EQ(Om2DynamicApi::Instance().PrepareLoad(context.get(), config), SUCCESS);
+    ASSERT_NE(config.dynamic_config, nullptr);
+    EXPECT_EQ(om2::GetRtSession(config), nullptr);
+    const bool has_artifact = size == sizeof(runtime);
+    EXPECT_EQ(om2::GetExecConstData(config), has_artifact ? artifact.data.get() : nullptr);
+    EXPECT_EQ(om2::GetExecConstSize(config), has_artifact ? 3U : 0U);
+  }
+}
+
+TEST_F(Om2DynamicContextUT, RejectsExecConstSizeWithoutData) {
+  data_.online_prepare_data.reset();
+  data_.models[0]->runtime->exec_const_artifact.data_size = 3U;
+  Context context;
+  EXPECT_NE(Create(context), SUCCESS);
+  EXPECT_EQ(context, nullptr);
+}
+
 }  // namespace
 }  // namespace gert

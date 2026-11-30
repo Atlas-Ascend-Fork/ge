@@ -18,7 +18,26 @@
 #include "all_ops_cpp.h"
 #include "esb_graph.h"
 #include "lowering/asc_lowerer/loop_api.h"
+#include "ascendc_ir/ascendc_ir_core/asc_graph_ge_bridge.h"
+
+namespace af {
+static bool g_inject_wrong_sum_ir_attr = false;
+static bool g_wrong_sum_ir_attr_injected = false;
+
+static AscNodePtr AscGraphAddAscirNodeByTypeForTest(AscGraph &asc_graph, const char *op_type, const char *name,
+                                                    size_t dynamic_input_num, size_t dynamic_output_num) {
+  auto node = AscGraphAddAscirNodeByType(asc_graph, op_type, name, dynamic_input_num, dynamic_output_num);
+  if (g_inject_wrong_sum_ir_attr && node != nullptr && std::string(op_type) == ascir_op::Sum::Type) {
+    node->attr.ir_attr = std::make_unique<ascir_op::Scalar::AscScalarIrAttrDef>();
+    g_wrong_sum_ir_attr_injected = true;
+  }
+  return node;
+}
+}  // namespace af
+
+#define AscGraphAddAscirNodeByType AscGraphAddAscirNodeByTypeForTest
 #include "lowering/asc_lowerer/asc_overrides.h"
+#undef AscGraphAddAscirNodeByType
 #include "lowering/lowerings.h"
 #include "lowering/op_lowering_impl/lowering_impl.h"
 #include "fusion/autofuse_attrs.h"
@@ -370,6 +389,30 @@ TEST_F(LoopLoweringToAscBackendUT, SimpleCseScalar) {
   EXPECT_NE(scalar0, scalar2);  // different value
   auto scalar3 = g->Scalar("2", ge::DT_INT32);
   EXPECT_NE(scalar0, scalar3);  // different data type
+}
+
+TEST_F(LoopLoweringToAscBackendUT, LayerNormSumReplacesMismatchedIrAttr) {
+  af::g_inject_wrong_sum_ir_attr = true;
+  af::g_wrong_sum_ir_attr_injected = false;
+  GE_MAKE_GUARD(attr_guard, []() {
+    af::g_inject_wrong_sum_ir_attr = false;
+    af::g_wrong_sum_ir_attr_injected = false;
+  });
+
+  loop::AscOverrides overrides("graph");
+  overrides.SetLoopAxis(loop::LoopAxis::FromDims({Symbol(2)}));
+  const auto input = overrides.Scalar("1", DT_FLOAT);
+  const auto output = overrides.ReduceThenBroadcast(input, loop::ReduceType::LAYERNORM_SUM, 0);
+  ASSERT_TRUE(output.IsValid());
+  ASSERT_TRUE(af::g_wrong_sum_ir_attr_injected);
+
+  const auto sum = overrides.Graph().FindNode("graph/Sum_0");
+  ASSERT_NE(sum, nullptr);
+  const auto ir_attr = dynamic_cast<ascir_op::Sum::AscSumIrAttrDef *>(sum->attr.ir_attr.get());
+  ASSERT_NE(ir_attr, nullptr);
+  bool native_layernorm_reduce = false;
+  EXPECT_EQ(ir_attr->GetNative_layernorm_reduce(native_layernorm_reduce), GRAPH_SUCCESS);
+  EXPECT_TRUE(native_layernorm_reduce);
 }
 
 template <typename T>

@@ -26,6 +26,7 @@ class EagerOpExecutionContext;
 class HostCpuOpExecutionContext;
 class OpCompileContext;
 class InferShapeContext;
+class ResourceUsageContext;
 class StorageShape;
 }  // namespace gert
 
@@ -170,6 +171,7 @@ using PythonCustomOpImplDeclareLaunchArgsFn = graphStatus (*)(const void *holder
 using PythonCustomOpImplCompileFn = graphStatus (*)(const void *holder, gert::OpCompileContext *ctx);
 using PythonCustomOpImplSerializeFn = graphStatus (*)(const void *holder, std::vector<uint8_t> *output);
 using PythonCustomOpImplDeserializeFn = graphStatus (*)(const void *holder, const uint8_t *data, size_t size);
+using PythonCustomOpImplDeclareResourceUsageFn = graphStatus (*)(const void *holder, gert::ResourceUsageContext *ctx);
 // 接口扩展约定：新增字段一律尾部追加，不得插入既有字段之间（参考 graph_metadef.md §3）。
 struct PythonCustomOpAdapterCallbacks {
   PythonCustomOpImplHolderCreateFn create_impl_holder{nullptr};
@@ -181,13 +183,15 @@ struct PythonCustomOpAdapterCallbacks {
   PythonCustomOpInferMetaFn infer_meta{nullptr};
   PythonCustomOpImplSerializeFn serialize{nullptr};
   PythonCustomOpImplDeserializeFn deserialize{nullptr};
+  PythonCustomOpImplDeclareResourceUsageFn declare_resource_usage{nullptr};
 
   bool IsValid(CustomOpCapabilityMask capabilities) const {
     const auto supported_capabilities = static_cast<CustomOpCapabilityMask>(CustomOpCapability::kEagerExecute) |
                                         static_cast<CustomOpCapabilityMask>(CustomOpCapability::kHostCpuExecute) |
                                         static_cast<CustomOpCapabilityMask>(CustomOpCapability::kCompilable) |
                                         static_cast<CustomOpCapabilityMask>(CustomOpCapability::kAnnotatedArgs) |
-                                        static_cast<CustomOpCapabilityMask>(CustomOpCapability::kPortable);
+                                        static_cast<CustomOpCapabilityMask>(CustomOpCapability::kPortable) |
+                                        static_cast<CustomOpCapabilityMask>(CustomOpCapability::kResourceReporting);
     if ((capabilities == 0U) || ((capabilities & (~supported_capabilities)) != 0U)) {
       return false;
     }
@@ -208,6 +212,13 @@ struct PythonCustomOpAdapterCallbacks {
     }
     if (HasCustomOpCapability(capabilities, CustomOpCapability::kPortable) &&
         ((serialize == nullptr) || (deserialize == nullptr))) {
+      return false;
+    }
+    // 资源申报统计的是 Eager 运行期辅流：只申报不实现的算子，其统计值永远不会兑现为真实建流，
+    // 属误用。在注册期即拒绝，而不是留到运行期静默漏计。
+    if (HasCustomOpCapability(capabilities, CustomOpCapability::kResourceReporting) &&
+        ((declare_resource_usage == nullptr) ||
+         (!HasCustomOpCapability(capabilities, CustomOpCapability::kEagerExecute)))) {
       return false;
     }
     return true;

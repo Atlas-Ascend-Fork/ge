@@ -284,12 +284,27 @@ void ModelExecutor::RunThread() {
 
     auto ge_root_model = args->graph_node->GetGeRootModel();
     if (ge_root_model == nullptr) {
+      args->graph_node->SetRunFlag(false);
       ReturnError(args->callback, PARAM_INVALID, "ge_root_model is invalid, thread exit.");
       continue;
     }
-    if (IsOm2OnlineMode()) {
+    const auto graph = args->graph_node->GetGraph();
+    if (IsOm2OnlineMode(graph != nullptr && GraphUtilsEx::IsExecuteGraph(*graph))) {
+      const auto device_id = static_cast<int32_t>(GetContext().DeviceId());
+      if (aclrtSetDevice(device_id) != ACL_SUCCESS) {
+        args->graph_node->SetRunFlag(false);
+        ReturnError(args->callback, FAILED, "OM2 RunGraphAsync set device failed, thread exit.");
+        continue;
+      }
+      GE_MAKE_GUARD(reset_device, [device_id]() { (void)aclrtResetDevice(device_id); });
+      // Run synchronously on GE_Run; callers receive outputs through the queued callback.
+      std::vector<gert::Tensor> om2_outputs;
+      const auto om2_ret = RunOm2GraphAsync(args, om2_outputs);
+      // Also covers load/output preparation and early RunOm2Graph validation failures.
       args->graph_node->SetRunFlag(false);
-      ReturnError(args->callback, GE_GRAPH_UNSUPPORTED, "RunGraphAsync is unsupported in OM2 online mode, thread exit");
+      if (args->callback != nullptr) {
+        args->callback(om2_ret, om2_outputs);
+      }
       continue;
     }
     Status ret = SUCCESS;
@@ -1255,6 +1270,18 @@ Status ModelExecutor::RunOm2Graph(const GraphNodePtr &graph_node, uint32_t graph
 
   graph_node->SetRunFlag(false);
   return ret;
+}
+
+Status ModelExecutor::RunOm2GraphAsync(const std::shared_ptr<RunArgs> &args, std::vector<gert::Tensor> &outputs) {
+  const auto &graph_node = args->graph_node;
+  const auto &ge_root_model = graph_node->GetGeRootModel();
+  GE_CHECK_NOTNULL(ge_root_model);
+  graph_node->UpdateLoadFlag();
+  if (!graph_node->GetLoadFlag()) {
+    GE_CHK_STATUS_RET(LoadOm2Graph(ge_root_model, graph_node, nullptr, nullptr), "[OM2] LoadGraphAsync failed.");
+  }
+  GE_CHK_STATUS_RET(PrepareOm2Outputs(graph_node, outputs), "[OM2] Prepare outputs failed.");
+  return RunOm2Graph(graph_node, args->graph_id, nullptr, args->input_tensor, outputs, nullptr);
 }
 
 Status ModelExecutor::UnloadOm2Graph(const GeRootModelPtr &ge_root_model, uint32_t graph_id) {

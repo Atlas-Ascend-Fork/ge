@@ -78,6 +78,7 @@ set(OM2_COMMON_SRCS
         "common/helper/visual_json_converter.cc"
 )
 
+# Recurse into info_collect/kernel so builder registration objects enter the shared generator directly.
 file(GLOB_RECURSE OM2_GENERATOR_SRCS CONFIGURE_DEPENDS
         "common/om2/codegen/*.cc"
         "common/om2/dynamic_codegen/*.cc"

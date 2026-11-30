@@ -28,6 +28,7 @@ namespace gert {
   DO(OM2_MODEL_DIR_FORMAT, "data/model_%s/");                                  \
   DO(OM2_MODEL_META_PATH_FORMAT, "data/model_%s/model_meta.json");             \
   DO(OM2_RUNTIME_DIR_FORMAT, "data/model_%s/runtime/");                        \
+  DO(OM2_EXEC_CONST_PATH_FORMAT, "data/exec_constants/exec_constant_%s");      \
   DO(OM2_RUNTIME_CSRC_DIR_FORMAT, "data/model_%s/runtime/csrc/");              \
   DO(OM2_DEBUG_DIR_FORMAT, "data/model_%s/debug/");                            \
   DO(OM2_OP_ATTR_PATH_FORMAT, "data/model_%s/op_attr.json");                   \
@@ -59,7 +60,8 @@ enum class GertFileType {
   kModelMeta,        // data/model_%s/model_meta.json
   kOpAttr,           // data/model_%s/op_attr.json
   kVisualJson,       // data/model_%s/debug/ge_visual_*.json
-  kManifest          // manifest.json
+  kManifest,         // manifest.json
+  kExecConst         // data/exec_constants/exec_constant_N
 };
 
 // OM2 归档文件压缩白名单：文件默认不压缩（Stored），仅名单内文件类型启用 DEFLATE 压缩；

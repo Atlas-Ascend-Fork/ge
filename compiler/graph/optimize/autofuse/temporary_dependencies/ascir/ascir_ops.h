@@ -2674,9 +2674,28 @@ namespace ascir_op {
 struct Sum : public Operator {
   static constexpr const char *Type = "Sum";
   af::AscNodeAttr &attr;
+  struct AscSumIrAttrDef : public af::AscIrAttrDefBase {
+    ~AscSumIrAttrDef() override = default;
+    graphStatus GetNative_layernorm_reduce(bool &native_layernorm_reduce) const {
+      auto attr_value = attr_store_.GetAnyValue("native_layernorm_reduce");
+      GE_WARN_ASSERT(attr_value != nullptr);
+      return attr_value->GetValue(native_layernorm_reduce);
+    }
+    graphStatus SetNative_layernorm_reduce(bool native_layernorm_reduce) {
+      auto attr_value = attr_store_.GetOrCreateAnyValue("native_layernorm_reduce");
+      GE_ASSERT_NOTNULL(attr_value);
+      return attr_value->SetValue(native_layernorm_reduce);
+    }
+  };
+  AscSumIrAttrDef &ir_attr;
   af::AscOpInput<0> x;
   af::AscOpOutput y;
-  inline Sum(const char *name) : af::Operator(name, Type), attr(*af::AscNodeAttr::Create(*this)), x(this), y(this, 0) {
+  inline Sum(const char *name)
+      : af::Operator(name, Type),
+        attr(*af::AscNodeAttr::Create<AscSumIrAttrDef>(*this)),
+        ir_attr(dynamic_cast<AscSumIrAttrDef &>(*(attr.ir_attr))),
+        x(this),
+        y(this, 0) {
     this->InputRegister("x");
     this->OutputRegister("y");
     y.TryInitTensorAttr();
@@ -2732,7 +2751,12 @@ struct Sum : public Operator {
 
   inline Sum &operator=(const Sum &) = delete;
   inline Sum(Sum &&) = delete;
-  inline Sum(const Sum &other) : af::Operator(other), attr(other.attr), x(this), y(this, 0) {
+  inline Sum(const Sum &other)
+      : af::Operator(other),
+        attr(other.attr),
+        ir_attr(dynamic_cast<AscSumIrAttrDef &>(*(attr.ir_attr))),
+        x(this),
+        y(this, 0) {
     y.TryInitTensorAttr();
   }
 };

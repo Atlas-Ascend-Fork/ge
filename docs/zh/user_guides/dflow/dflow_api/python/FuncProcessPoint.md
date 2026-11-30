@@ -45,7 +45,7 @@ UDF的编译配置文件示例如下：
 | output_num | 必选 | 值为数字，表示UDF的输出个数。即FuncProcessPoint的输出个数。 |
 | func_list | 必选 | 值为list，list的元素为单个function的描述，当前只支持一个function。 |
 | func_list.func_name | 必选 | 值为字符串，函数名称，要和UDF里定义的function名称一致。多function场景下，func_name不允许重复。 |
-| func_list.inputs_index | 可选 | 值为list，list元素为数字，表示该function取FuncProcessPoint的哪些输入，单function情况下当前无效;多function情况下该字段必选。且多个处理函数input index不共享，不能重复。 |
+| func_list.inputs_index | 可选 | 值为list，list元素为数字，表示该function取FuncProcessPoint的哪些输入，单function情况下当前无效；多function情况下该字段必选。且多个处理函数input index不共享，不能重复。 |
 | func_list.outputs_index | 可选 | 值为list，list元素为数字，表示该function对应FuncProcessPoint的哪些输出，单function情况下当前无效。多function情况下output index可共享。 |
 | cmakelist_path | 可选 | 值为字符串，源码编译的CMakeLists文件相对于workspace的路径，如果未指定，则取workspace下面的默认CMakeLists文件。 |
 | compiler | 可选 | 值为字符串，异构环境下编译源码的交叉编译工具路径配置文件，如果未指定，则取资源类型默认的编译工具。|

@@ -151,6 +151,7 @@ class ModelExecutor : public Executor {
   ge::Status RunOm2Graph(const GraphNodePtr &graph_node, uint32_t graph_id, const aclrtStream stream,
                          const std::vector<gert::Tensor> &inputs, std::vector<gert::Tensor> &outputs,
                          gert::Allocators *external_allocators = nullptr) const;
+  ge::Status RunOm2GraphAsync(const std::shared_ptr<RunArgs> &args, std::vector<gert::Tensor> &outputs);
   ge::Status UnloadOm2Graph(const GeRootModelPtr &ge_root_model, uint32_t graph_id);
   ge::Status GetOm2ModelTensorDesc(const GraphNodePtr &graph_node, const std::vector<gert::GertTensorDesc> *&input_desc,
                                    const std::vector<gert::GertTensorDesc> *&output_desc) const;

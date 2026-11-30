@@ -316,6 +316,21 @@ graphStatus PythonCustomOpAdapter::DeclareLaunchArgs(gert::AnnotatedArgsContext 
   return holder_->GetCallbacks().declare_launch_args(holder_->GetHolder(), &ctx);
 }
 
+graphStatus PythonCustomOpAdapter::DeclareResourceUsage(gert::ResourceUsageContext &ctx) {
+  if (!HasCapability(CustomOpCapability::kResourceReporting)) {
+    return ReportUnsupported(CustomOpCapability::kResourceReporting, "DeclareResourceUsage");
+  }
+  if ((holder_ == nullptr) || (!holder_->IsValid()) || (holder_->GetHolder() == nullptr) ||
+      (holder_->GetCallbacks().declare_resource_usage == nullptr)) {
+    GELOGE(GRAPH_FAILED, "Python custom op adapter is invalid, descriptor key[%s], op type[%s].",
+           impl_descriptor_key_.c_str(), op_type_.c_str());
+    return GRAPH_FAILED;
+  }
+  // callbacks POD 统一用指针保持与其余回调同型；ResourceUsageContext 为零成员 standard-layout
+  // 视图类（头文件 static_assert 保证），取址与框架侧 PtrToPtr 视图转换结果一致，无切片风险。
+  return holder_->GetCallbacks().declare_resource_usage(holder_->GetHolder(), &ctx);
+}
+
 graphStatus PythonCustomOpAdapter::Compile(gert::OpCompileContext *ctx) {
   if (!HasCapability(CustomOpCapability::kCompilable)) {
     return ReportUnsupported(CustomOpCapability::kCompilable, "Compile");

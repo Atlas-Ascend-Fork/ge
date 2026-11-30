@@ -9,6 +9,7 @@
  */
 
 #include "execution_plan_collector.h"
+#include "special_kernel_rules.h"
 
 #include <algorithm>
 #include <cstring>
@@ -34,33 +35,16 @@
 #include "graph/utils/attr_utils.h"
 #include "graph/utils/fast_node_utils.h"
 #include "graph/op_kernel_bin.h"
-#include "kernel/common_collector_utils.h"
+#include "common_collector_utils.h"
 #include "kernel_code_builder.h"
 #include "register/kernel_registry.h"
+
+#include "common/om2/dynamic_codegen/execute_graph_dependencies.h"
+#include "core/executor/multi_thread_topological/execution_data/free_launch_relation.h"
 
 namespace gert {
 namespace om2 {
 namespace {
-bool HasModelValueContract(Om2ValueType type) {
-  switch (type) {
-    case Om2ValueType::kGertTensorPtr:
-    case Om2ValueType::kGertTensorDataPtr:
-    case Om2ValueType::kGertTensorDataObjectPtr:
-    case Om2ValueType::kGertShapePtr:
-    case Om2ValueType::kGertStorageShapePtr:
-    case Om2ValueType::kInt32T:
-    case Om2ValueType::kInt64T:
-    case Om2ValueType::kUInt32T:
-    case Om2ValueType::kUInt64T:
-    case Om2ValueType::kSizeT:
-    case Om2ValueType::kBool:
-      return true;
-    default:
-      // Opaque handles and untyped ports do not establish ownership of a feed.
-      return false;
-  }
-}
-
 struct KernelBinDataView {
   uint32_t magic;
   uint32_t version;
@@ -122,7 +106,7 @@ UINT32 CreateCustomKernelOutputs(const ge::FastNode *node, KernelContext *contex
   return static_cast<UINT32>(outputs_creator(context));
 }
 
-ge::graphStatus RegisterCustomKernel(const ge::FastNode &node) {
+ge::graphStatus RegisterCustomKernel(const ge::FastNode &node, bool &is_custom_kernel) {
   auto *const op_desc = node.GetOpDescBarePtr();
   if (op_desc == nullptr) {
     return ge::GRAPH_SUCCESS;
@@ -188,6 +172,7 @@ ge::graphStatus RegisterCustomKernel(const ge::FastNode &node) {
   }
   GE_ASSERT_NOTNULL(KernelRegistry::GetInstance().FindKernelFuncs(kernel_name),
                     "KernelRegistry does not accept custom kernel %s", kernel_name.c_str());
+  is_custom_kernel = true;
   return ge::GRAPH_SUCCESS;
 }
 
@@ -242,6 +227,173 @@ ge::graphStatus CollectDefaultKernel(const KernelCollectContext &context, Kernel
   return SetOutputPortInfos(context, output_ports, kernel_info);
 }
 
+ge::graphStatus MaterializeConstInput(const ge::FastNode &node, const ChainNormalizer &chain_normalizer,
+                                      const std::vector<uint32_t> &input_chain_indices, const uint32_t input_index,
+                                      gert::Chain &input_chain, bool *const optional_restored = nullptr) {
+  GE_ASSERT_TRUE(input_index < node.GetDataInNum());
+  const ge::FastEdge *producer_edge = nullptr;
+  for (const auto *const edge : node.GetAllInDataEdgesRef()) {
+    if ((edge != nullptr) && (edge->dst_input == static_cast<int32_t>(input_index))) {
+      GE_ASSERT_TRUE(producer_edge == nullptr, "OM2 kernel %s input %u has multiple producers", node.GetNamePtr(),
+                     input_index);
+      producer_edge = edge;
+    }
+  }
+  GE_ASSERT_NOTNULL(producer_edge, "OM2 kernel %s input %u has no producer", node.GetNamePtr(), input_index);
+  const ge::FastNode *producer = producer_edge->src;
+  GE_ASSERT_NOTNULL(producer);
+  int32_t producer_output = producer_edge->src_output;
+  if (!IsConstType(producer->GetTypePtr())) {
+    producer = chain_normalizer.FindConstProducer(input_chain_indices[input_index]);
+    producer_output = 0;
+  }
+  if (optional_restored != nullptr) {
+    *optional_restored = (producer != nullptr);
+    if (producer == nullptr) {
+      return ge::GRAPH_SUCCESS;
+    }
+  }
+  GE_ASSERT_NOTNULL(producer, "OM2 kernel %s input %u has no Const producer", node.GetNamePtr(), input_index);
+  GE_ASSERT_TRUE(IsConstType(producer->GetTypePtr()), "OM2 kernel %s input %u must be driven by Const",
+                 node.GetNamePtr(), input_index);
+  GE_ASSERT_TRUE((producer_output == 0) && (producer->GetDataOutNum() == 1U),
+                 "OM2 Const producer %s has invalid output index %d", producer->GetNamePtr(), producer_output);
+  return MaterializeConstOutput(*producer, input_chain);
+}
+
+ge::graphStatus PrepareBuilderConstInputs(const ge::FastNode &node, const ChainNormalizer &chain_normalizer,
+                                          const KernelCodeBuilder &builder,
+                                          const std::vector<uint32_t> &input_chain_indices,
+                                          std::vector<gert::Chain> &input_chains,
+                                          std::vector<uint32_t> &ordinary_restore_indices) {
+  ordinary_restore_indices = builder.GetRestoreConstInputIndices();
+  auto restore_input_indices = ordinary_restore_indices;
+  std::sort(restore_input_indices.begin(), restore_input_indices.end());
+  for (const auto input_index : restore_input_indices) {
+    GE_ASSERT_TRUE(input_index < node.GetDataInNum(), "OM2 kernel %s const input index %u is out of range",
+                   node.GetNamePtr(), input_index);
+    const bool optional = builder.IsConstInputOptional(input_index);
+    bool restored = true;
+    GE_ASSERT_GRAPH_SUCCESS(MaterializeConstInput(node, chain_normalizer, input_chain_indices, input_index,
+                                                  input_chains[input_index], optional ? &restored : nullptr),
+                            "Failed to materialize OM2 kernel %s const input %u", node.GetNamePtr(), input_index);
+    if (!restored) {
+      ordinary_restore_indices.erase(
+          std::remove(ordinary_restore_indices.begin(), ordinary_restore_indices.end(), input_index),
+          ordinary_restore_indices.end());
+    }
+  }
+  return ge::GRAPH_SUCCESS;
+}
+
+ge::graphStatus CollectKernelSkeleton(const KernelCollectContext &context,
+                                      const std::shared_ptr<KernelCodeBuilder> &builder,
+                                      KernelProgramInfo &kernel_info) {
+  if (builder != nullptr) {
+    GE_ASSERT_GRAPH_SUCCESS(builder->Collect(context, kernel_info), "Failed to collect OM2 kernel %s type %s",
+                            context.node.GetNamePtr(), context.node.GetTypePtr());
+    GE_ASSERT_TRUE(!kernel_info.require_compute_node_info || kernel_info.compute_node_index != kInvalidProgramIndex,
+                   "OM2 kernel %s type %s requires CNI: missing gert.source_op on external graphs or internal binding",
+                   context.node.GetNamePtr(), context.node.GetTypePtr());
+  } else {
+    GE_ASSERT_GRAPH_SUCCESS(CollectDefaultKernel(context, kernel_info),
+                            "Failed to collect default OM2 kernel %s type %s", context.node.GetNamePtr(),
+                            context.node.GetTypePtr());
+  }
+  kernel_info.code_builder = builder;
+  return ge::GRAPH_SUCCESS;
+}
+
+ge::graphStatus CollectBinaryResourceKeys(const ge::FastNode &node, const ChainNormalizer &chain_normalizer,
+                                          const std::vector<uint32_t> &input_chain_indices,
+                                          std::vector<gert::Chain> &input_chains, KernelProgramInfo &kernel_info) {
+  for (size_t input_index = 0U; input_index < kernel_info.inputs.size(); ++input_index) {
+    const auto &port = kernel_info.inputs[input_index];
+    const auto binding = ResolveConstResourceBinding(kernel_info, input_index);
+    if ((binding != ChainBindingKind::kBinary) && (binding != ChainBindingKind::kGeKernelBinary)) {
+      continue;
+    }
+    GE_ASSERT_TRUE(input_index < input_chain_indices.size() && input_chain_indices[input_index] == port.chain_index,
+                   "OM2 kernel %s binary input has unknown chain %u", node.GetNamePtr(), port.chain_index);
+    GE_ASSERT_GRAPH_SUCCESS(MaterializeConstInput(node, chain_normalizer, input_chain_indices,
+                                                  static_cast<uint32_t>(input_index), input_chains[input_index]),
+                            "Failed to materialize OM2 kernel binary input %zu", input_index);
+    const auto binary_type = binding == ChainBindingKind::kGeKernelBinary ? Om2ValueType::kGeKernelBinPtr
+                                                                          : Om2ValueType::kGertKernelBinDataPtr;
+    const auto resource_key = GetBinaryResourceKey(input_chains[input_index], binary_type);
+    GE_ASSERT_TRUE(!resource_key.empty(), "OM2 kernel %s binary input %zu has no binary payload", node.GetNamePtr(),
+                   input_index);
+    kernel_info.binary_resource_keys[port.chain_index] = resource_key;
+  }
+  return ge::GRAPH_SUCCESS;
+}
+
+ge::graphStatus CollectFeedBindings(const KernelCollectContext &context, const ChainNormalizer &chain_normalizer,
+                                    const bool has_builder, KernelProgramInfo &kernel_info) {
+  const auto &node = context.node;
+  const auto &input_chain_indices = context.input_chain_indices;
+  for (uint32_t port = 0U; port < input_chain_indices.size(); ++port) {
+    if (!chain_normalizer.IsUnresolvedFeed(input_chain_indices[port])) {
+      continue;
+    }
+    const auto *binding = FindSpecialFeedBinding(node.GetTypePtr(), port);
+    if (binding == nullptr) {
+      continue;
+    }
+    const auto existing =
+        std::find_if(kernel_info.chain_updates.cbegin(), kernel_info.chain_updates.cend(), [port](const auto &update) {
+          return update.source_kind == ChainSourceKind::kInputBindingRequest && update.input_port == port;
+        });
+    if (existing == kernel_info.chain_updates.cend()) {
+      RequestInputBinding(context, port, binding->kind, binding->phase, kernel_info);
+    } else {
+      GE_ASSERT_TRUE(existing->binding_kind == binding->kind && existing->binding_phase == binding->phase,
+                     "OM2 kernel %s input %u disagrees with its feed binding rule", node.GetNamePtr(), port);
+    }
+  }
+  for (const auto &update : kernel_info.chain_updates) {
+    if (update.source_kind != ChainSourceKind::kInputBindingRequest) {
+      continue;
+    }
+    GE_ASSERT_TRUE(update.input_port >= 0 && static_cast<uint64_t>(update.input_port) < input_chain_indices.size() &&
+                       input_chain_indices[update.input_port] == update.chain_index,
+                   "Invalid binding port on OM2 kernel %s", node.GetNamePtr());
+  }
+  if (kernel_info.impl_type != KernelImplType::kEmptyImpl) {
+    for (uint32_t port = 0U; port < kernel_info.inputs.size() && port < input_chain_indices.size(); ++port) {
+      const auto &input = kernel_info.inputs[port];
+      if (input.chain_index != input_chain_indices[port] || !chain_normalizer.IsUnresolvedFeed(input.chain_index)) {
+        continue;
+      }
+      const auto has_request = std::any_of(
+          kernel_info.chain_updates.cbegin(), kernel_info.chain_updates.cend(), [port](const ChainUpdate &update) {
+            return update.source_kind == ChainSourceKind::kInputBindingRequest && update.input_port == port;
+          });
+      // Legacy extension builders use void* ports to forward another port's resource.
+      // With no resource declaration elsewhere, ResolveExternalFeeds still treats the feed as model input.
+      const bool extension_forwarding = has_builder && input.value_type == Om2ValueType::kVoidPtr;
+      if (!has_request && !extension_forwarding) {
+        RequestInputBinding(context, port, ChainBindingKind::kNone, ChainBindingPhase::kNone, kernel_info);
+      }
+    }
+  }
+  return ge::GRAPH_SUCCESS;
+}
+
+ge::graphStatus RecordCompileTimeFoldedConsts(const std::vector<uint32_t> &ordinary_restore_indices,
+                                              const std::vector<uint32_t> &input_chain_indices,
+                                              KernelProgramInfo &kernel_info) {
+  if (kernel_info.impl_type != KernelImplType::kCodegenImpl) {
+    return ge::GRAPH_SUCCESS;
+  }
+  kernel_info.compile_time_const_chain_indices.reserve(ordinary_restore_indices.size());
+  for (const auto input_index : ordinary_restore_indices) {
+    GE_ASSERT_TRUE(input_index < input_chain_indices.size());
+    kernel_info.compile_time_const_chain_indices.push_back(input_chain_indices[input_index]);
+  }
+  return ge::GRAPH_SUCCESS;
+}
+
 bool IsExecutableKernel(const ge::FastNode &node) {
   const auto *const type = node.GetTypePtr();
   return !(IsFeedType(type) || IsConstFeedType(type) || IsOutputType(type) || IsTypeOutputData(type) ||
@@ -257,6 +409,22 @@ bool IsControlSkeletonNode(const char *const type) {
 
 bool IsConditionalNode(const char *const type) {
   return IsIfOrCaseType(type);
+}
+
+void CollectRestoredLaunchFreeEdges(const ge::ExecuteGraph &graph,
+                                    const std::unordered_map<const ge::FastNode *, uint32_t> &indices,
+                                    ProgramBlock &program) {
+  const auto edges = graph.GetExtAttr<FreeLaunchRelations>(kOm2RestoredLaunchFreeEdges);
+  if (edges == nullptr) {
+    return;
+  }
+  for (const auto &edge : *edges) {
+    const auto launch = indices.find(edge.second);
+    const auto free = indices.find(edge.first);
+    if (launch != indices.end() && free != indices.end()) {
+      program.restored_launch_free_edges.push_back({launch->second, free->second});
+    }
+  }
 }
 
 void CollectChainDependencies(ProgramBlock &program_block) {
@@ -373,6 +541,21 @@ bool IsGuardedByPivot(const ge::FastNode &node) {
   return true;
 }
 
+bool HasInnerDataControlEdges(const ge::ExecuteGraph &graph) {
+  for (const auto *const node : graph.GetDirectNode()) {
+    const auto *const type = node->GetTypePtr();
+    if ((!IsExecutableKernel(*node) && !IsConditionalNode(type)) || IsControlSkeletonNode(type)) {
+      continue;
+    }
+    for (const auto *const edge : node->GetAllInControlEdgesRef()) {
+      if (edge != nullptr && edge->src != nullptr && IsInnerDataType(edge->src->GetTypePtr())) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 bool HasControlEdge(const ge::FastNode &src, const ge::FastNode &dst) {
   for (const auto *const edge : dst.GetAllInControlEdgesRef()) {
     if ((edge != nullptr) && (edge->src == &src)) {
@@ -445,7 +628,7 @@ ge::graphStatus ExecutionPlanCollector::CollectSequential(ge::ExecuteGraph &exec
   // ReadInNodesByPriority. Align with it so critical-path kernels run first in both modes;
   // nodes without a "priority" attr keep the default (max) and stay in FIFO relative order.
   GE_ASSERT_GRAPH_SUCCESS(ExecutionOrderCollector().Collect(execute_graph, virtual_dependencies,
-                                                            ExecutionOrderPolicy::kPriority, ordered_nodes));
+                                                            ExecutionOrderPolicy::kPriorityAllNodes, ordered_nodes));
   for (const auto *const node : ordered_nodes) {
     const auto *const type = node->GetTypePtr();
     if (IsIfOrCaseType(type) || IsWhileType(type) || IsSubgraphCall(type) || IsControlSkeletonNode(type)) {
@@ -485,20 +668,21 @@ ge::graphStatus ExecutionPlanCollector::CollectSequential(ge::ExecuteGraph &exec
   for (const auto &dependency : dependencies) {
     program_block.kernel_dependencies.push_back({dependency.first, dependency.second});
   }
+  CollectRestoredLaunchFreeEdges(execute_graph, nodes_to_kernel_indices, program_block);
   return ge::GRAPH_SUCCESS;
 }
 
 ge::graphStatus ExecutionPlanCollector::CollectKernel(const ge::FastNode &node, const ChainNormalizer &chain_normalizer,
                                                       ProgramBlock &program_block, uint32_t &kernel_index) const {
-  GE_ASSERT_GRAPH_SUCCESS(RegisterCustomKernel(node));
-  // om2动态当前限制：Compare CustomOp partitioning/lowering with experiments and define collector support
-  // for direct ExecuteCustomOp/ExecuteHostCustomOp paths. Missing collectors here do not imply
-  // that CustomOps executed through DavinciModel static subgraphs are unsupported.
+  bool is_custom_kernel = false;
+  GE_ASSERT_GRAPH_SUCCESS(RegisterCustomKernel(node, is_custom_kernel));
   auto builder = KernelCodeBuilderFactory::GetInstance().Create(node.GetTypePtr());
+
   std::vector<uint32_t> input_chain_indices;
   std::vector<uint32_t> output_chain_indices;
   GE_ASSERT_GRAPH_SUCCESS(chain_normalizer.GetInputChainIndices(node, input_chain_indices));
   GE_ASSERT_GRAPH_SUCCESS(chain_normalizer.GetOutputChainIndices(node, output_chain_indices));
+
   std::vector<gert::Chain> input_chains(node.GetDataInNum());
   std::vector<gert::Chain> output_chains(node.GetDataOutNum());
   const ge::ScopeGuard chain_guard([&input_chains, &output_chains]() {
@@ -509,160 +693,31 @@ ge::graphStatus ExecutionPlanCollector::CollectKernel(const ge::FastNode &node, 
       chain.Set(nullptr, nullptr);
     }
   });
-  const auto materialize_input = [&node, &input_chains, &chain_normalizer,
-                                  &input_chain_indices](const uint32_t input_index) -> ge::graphStatus {
-    GE_ASSERT_TRUE(input_index < node.GetDataInNum());
-    const ge::FastEdge *producer_edge = nullptr;
-    for (const auto *const edge : node.GetAllInDataEdgesRef()) {
-      if ((edge != nullptr) && (edge->dst_input == static_cast<int32_t>(input_index))) {
-        GE_ASSERT_TRUE(producer_edge == nullptr, "OM2 kernel %s input %u has multiple producers", node.GetNamePtr(),
-                       input_index);
-        producer_edge = edge;
-      }
-    }
-    GE_ASSERT_NOTNULL(producer_edge, "OM2 kernel %s input %u has no producer", node.GetNamePtr(), input_index);
-    const ge::FastNode *producer = producer_edge->src;
-    int32_t producer_output = producer_edge->src_output;
-    if (!IsConstType(producer->GetTypePtr())) {
-      producer = chain_normalizer.FindConstProducer(input_chain_indices[input_index]);
-      producer_output = 0;
-    }
-    GE_ASSERT_NOTNULL(producer, "OM2 kernel %s input %u has no Const producer", node.GetNamePtr(), input_index);
-    GE_ASSERT_TRUE(IsConstType(producer->GetTypePtr()), "OM2 kernel %s input %u must be driven by Const",
-                   node.GetNamePtr(), input_index);
-    GE_ASSERT_TRUE((producer_output == 0) && (producer->GetDataOutNum() == 1U),
-                   "OM2 Const producer %s has invalid output index %d", producer->GetNamePtr(), producer_output);
-    return MaterializeConstOutput(*producer, input_chains[input_index]);
-  };
-  const auto ordinary_restore_input_indices =
-      builder == nullptr ? std::vector<uint32_t>{} : builder->GetRestoreConstInputIndices();
-  const auto custom_restore_input_indices =
-      builder == nullptr ? std::vector<uint32_t>{} : builder->GetCustomRestoreConstInputIndices();
-  std::vector<uint32_t> restore_input_indices = ordinary_restore_input_indices;
-  for (const auto custom_input_index : custom_restore_input_indices) {
-    GE_ASSERT_TRUE((custom_input_index != kKernelLastInputIndex) || (node.GetDataInNum() > 0U),
-                   "OM2 kernel %s has no input for last-index custom restorer", node.GetNamePtr());
-    const auto resolved_index =
-        custom_input_index == kKernelLastInputIndex ? node.GetDataInNum() - 1U : custom_input_index;
-    if (std::find(restore_input_indices.cbegin(), restore_input_indices.cend(), resolved_index) ==
-        restore_input_indices.cend()) {
-      restore_input_indices.push_back(resolved_index);
-    }
-  }
-  std::sort(restore_input_indices.begin(), restore_input_indices.end());
-  for (const auto input_index : restore_input_indices) {
-    GE_ASSERT_TRUE(input_index < node.GetDataInNum(), "OM2 kernel %s const input index %u is out of range",
-                   node.GetNamePtr(), input_index);
-    GE_ASSERT_GRAPH_SUCCESS(materialize_input(input_index), "Failed to materialize OM2 kernel %s const input %u",
-                            node.GetNamePtr(), input_index);
-  }
-  KernelProgramInfo kernel_info;
-  const KernelCollectContext context{node, input_chain_indices, output_chain_indices, input_chains, output_chains};
+
+  // 1. Only special/extension builders pre-materialize Const inputs read at collect time.
+  std::vector<uint32_t> ordinary_restore_indices;
   if (builder != nullptr) {
-    GE_ASSERT_GRAPH_SUCCESS(builder->Collect(context, kernel_info), "Failed to collect OM2 kernel %s type %s",
-                            node.GetNamePtr(), node.GetTypePtr());
-    GE_ASSERT_TRUE(!kernel_info.require_compute_node_info || kernel_info.compute_node_index != kInvalidProgramIndex,
-                   "OM2 kernel %s type %s requires CNI: missing gert.source_op on external graphs or internal binding",
-                   node.GetNamePtr(), node.GetTypePtr());
-  } else {
-    GE_ASSERT_GRAPH_SUCCESS(CollectDefaultKernel(context, kernel_info),
-                            "Failed to collect default OM2 kernel %s type %s", node.GetNamePtr(), node.GetTypePtr());
+    GE_ASSERT_GRAPH_SUCCESS(PrepareBuilderConstInputs(node, chain_normalizer, *builder, input_chain_indices,
+                                                      input_chains, ordinary_restore_indices));
   }
-  for (size_t input_index = 0U; input_index < kernel_info.inputs.size(); ++input_index) {
-    auto &port = kernel_info.inputs[input_index];
-    if ((port.value_type != Om2ValueType::kGertKernelBinDataPtr) &&
-        (port.value_type != Om2ValueType::kGeKernelBinPtr)) {
-      continue;
-    }
-    const auto chain_iter = std::find(input_chain_indices.cbegin(), input_chain_indices.cend(), port.chain_index);
-    GE_ASSERT_TRUE(chain_iter != input_chain_indices.cend(), "OM2 kernel %s binary input has unknown chain %u",
-                   node.GetNamePtr(), port.chain_index);
-    const auto resolved_input_index = static_cast<uint32_t>(std::distance(input_chain_indices.cbegin(), chain_iter));
-    GE_ASSERT_GRAPH_SUCCESS(materialize_input(resolved_input_index), "Failed to materialize OM2 kernel binary input %u",
-                            resolved_input_index);
-    const auto resource_key = GetBinaryResourceKey(input_chains[resolved_input_index], port.value_type);
-    GE_ASSERT_TRUE(!resource_key.empty(), "OM2 kernel %s binary input %zu has no binary payload", node.GetNamePtr(),
-                   resolved_input_index);
-    kernel_info.binary_resource_keys[port.chain_index] = resource_key;
-  }
-  for (const auto custom_input_index : custom_restore_input_indices) {
-    GE_ASSERT_TRUE((custom_input_index != kKernelLastInputIndex) || !input_chain_indices.empty(),
-                   "OM2 kernel %s has no input for last-index custom restorer", node.GetNamePtr());
-    const auto resolved_index =
-        custom_input_index == kKernelLastInputIndex ? input_chain_indices.size() - 1U : custom_input_index;
-    GE_ASSERT_TRUE(resolved_index < input_chain_indices.size(),
-                   "OM2 kernel %s custom const input index %u is out of range", node.GetNamePtr(), resolved_index);
-    CustomConstRestoreDescriptor descriptor;
-    GE_ASSERT_GRAPH_SUCCESS(builder->RestoreConstInput(context, resolved_index, descriptor),
-                            "Failed to restore custom OM2 kernel %s const input %u", node.GetNamePtr(), resolved_index);
-    descriptor.chain_index = input_chain_indices[resolved_index];
-    const ge::FastEdge *producer_edge = nullptr;
-    for (const auto *const edge : node.GetAllInDataEdgesRef()) {
-      if ((edge != nullptr) && (edge->dst_input == static_cast<int32_t>(resolved_index))) {
-        producer_edge = edge;
-        break;
-      }
-    }
-    GE_ASSERT_NOTNULL(producer_edge);
-    const auto *const const_producer = chain_normalizer.FindConstProducer(input_chain_indices[resolved_index]);
-    descriptor.producer_name =
-        const_producer == nullptr ? producer_edge->src->GetNamePtr() : const_producer->GetNamePtr();
-    GE_ASSERT_TRUE(!descriptor.initializer.empty(), "OM2 kernel %s custom const input %u has no initializer",
-                   node.GetNamePtr(), resolved_index);
-    GE_ASSERT_TRUE(!descriptor.payload.empty(), "OM2 kernel %s custom const input %u has no payload", node.GetNamePtr(),
-                   resolved_index);
-    kernel_info.custom_const_restore_descriptors.emplace_back(std::move(descriptor));
-  }
+
+  // 2. Collect KernelProgramInfo skeleton via special handler or default KernelRegistry path.
+  KernelProgramInfo kernel_info;
+  const KernelCollectContext context{node,         input_chain_indices, output_chain_indices,
+                                     input_chains, output_chains,       ordinary_restore_indices};
+  GE_ASSERT_GRAPH_SUCCESS(CollectKernelSkeleton(context, builder, kernel_info));
+  kernel_info.is_custom_kernel = is_custom_kernel;
+
+  // 3. Classify special Const ports and extract binary resource keys.
+  ClassifyBuiltinConstInputs(node, chain_normalizer, input_chain_indices, kernel_info);
+  GE_ASSERT_GRAPH_SUCCESS(
+      CollectBinaryResourceKeys(node, chain_normalizer, input_chain_indices, input_chains, kernel_info));
+
+  // 4. Finalize implementation kind, external Feed bindings, and compile-time folded Consts.
   kernel_info.impl_type = builder == nullptr ? KernelImplType::kRunFuncImpl : builder->GetImplType();
-  // The existing custom collector exposes this port's allocator type but comes
-  // from a separate library and does not emit an input binding request.
-  if (kernel_info.kernel_type == "FxGetExternalAllocators" && input_chain_indices.size() == 1U &&
-      kernel_info.inputs.size() == 1U && kernel_info.inputs[0].value_type == Om2ValueType::kGertAllocatorsPtr &&
-      kernel_info.inputs[0].chain_index == input_chain_indices[0] &&
-      chain_normalizer.IsUnresolvedFeed(input_chain_indices[0])) {
-    RequestInputBinding(context, 0U, ChainBindingKind::kExternalAllocator, ChainBindingPhase::kLoad, kernel_info);
-  }
-  for (const auto &update : kernel_info.chain_updates) {
-    if (update.source_kind != ChainSourceKind::kInputBindingRequest) {
-      continue;
-    }
-    GE_ASSERT_TRUE(update.input_port >= 0 && static_cast<uint64_t>(update.input_port) < input_chain_indices.size() &&
-                       input_chain_indices[update.input_port] == update.chain_index,
-                   "Invalid binding port on OM2 kernel %s", node.GetNamePtr());
-  }
-  if (kernel_info.impl_type != KernelImplType::kEmptyImpl) {
-    for (uint32_t port = 0U; port < kernel_info.inputs.size() && port < input_chain_indices.size(); ++port) {
-      const auto &input = kernel_info.inputs[port];
-      if (input.chain_index != input_chain_indices[port] || !chain_normalizer.IsUnresolvedFeed(input.chain_index) ||
-          !HasModelValueContract(input.value_type)) {
-        continue;
-      }
-      const auto has_request = std::any_of(
-          kernel_info.chain_updates.cbegin(), kernel_info.chain_updates.cend(), [port](const ChainUpdate &update) {
-            return update.source_kind == ChainSourceKind::kInputBindingRequest && update.input_port == port;
-          });
-      if (!has_request) {
-        RequestInputBinding(context, port, ChainBindingKind::kNone, ChainBindingPhase::kNone, kernel_info);
-      }
-    }
-  }
-  kernel_info.code_builder = builder;
-  if (kernel_info.impl_type == KernelImplType::kCodegenImpl) {
-    kernel_info.compile_time_const_chain_indices.reserve(ordinary_restore_input_indices.size());
-    for (const auto input_index : ordinary_restore_input_indices) {
-      GE_ASSERT_TRUE(input_index < input_chain_indices.size());
-      const bool has_custom_restorer =
-          std::any_of(custom_restore_input_indices.cbegin(), custom_restore_input_indices.cend(),
-                      [input_index, input_count = input_chain_indices.size()](const auto custom_index) {
-                        return (custom_index == input_index) ||
-                               ((custom_index == kKernelLastInputIndex) && (input_count - 1U == input_index));
-                      });
-      if (has_custom_restorer) {
-        continue;
-      }
-      kernel_info.compile_time_const_chain_indices.push_back(input_chain_indices[input_index]);
-    }
-  }
+  GE_ASSERT_GRAPH_SUCCESS(CollectFeedBindings(context, chain_normalizer, builder != nullptr, kernel_info));
+  GE_ASSERT_GRAPH_SUCCESS(RecordCompileTimeFoldedConsts(ordinary_restore_indices, input_chain_indices, kernel_info));
+
   kernel_index = static_cast<uint32_t>(program_block.kernels.size());
   program_block.kernels.emplace_back(std::move(kernel_info));
   return ge::GRAPH_SUCCESS;
@@ -697,10 +752,13 @@ ge::graphStatus ExecutionPlanCollector::CollectRegion(ge::ExecuteGraph &execute_
   GE_ASSERT_GRAPH_SUCCESS(ExecutionOrderCollector().Collect(
       execute_graph, virtual_dependencies, GetExecutionOrderPolicy(program_block.plan_type), ordered_nodes));
   std::unordered_map<const ge::FastNode *, uint32_t> nodes_to_kernel_indices;
+  std::unordered_map<const ge::FastNode *, uint32_t> nodes_to_step_indices;
   for (auto *const node : ordered_nodes) {
+    const auto step_index = static_cast<uint32_t>(program_block.regions[region_index].steps.size());
     const auto *const type = node->GetTypePtr();
     if (IsConditionalNode(type)) {
       GE_ASSERT_GRAPH_SUCCESS(AppendIf(*node, chain_normalizer, if_analyses.at(node), region_index, program_block));
+      nodes_to_step_indices.emplace(node, step_index);
       continue;
     }
     if (IsWhileType(type)) {
@@ -716,6 +774,7 @@ ge::graphStatus ExecutionPlanCollector::CollectRegion(ge::ExecuteGraph &execute_
       uint32_t kernel_index = kInvalidProgramIndex;
       GE_ASSERT_GRAPH_SUCCESS(AppendKernel(*node, chain_normalizer, region_index, program_block, &kernel_index));
       if (kernel_index != kInvalidProgramIndex) {
+        nodes_to_step_indices.emplace(node, step_index);
         // Region-local control edges must reach kernel_dependencies: data edges are covered by
         // CollectChainDependencies, but control edges (order-only constraints from lowering, e.g.
         // guarded frees) would otherwise be lost once kernels run concurrently on lanes.
@@ -734,6 +793,24 @@ ge::graphStatus ExecutionPlanCollector::CollectRegion(ge::ExecuteGraph &execute_
       }
     }
   }
+  std::set<std::pair<uint32_t, uint32_t>> step_edges;
+  for (const auto &entry : nodes_to_step_indices) {
+    for (const auto *const edge : entry.first->GetAllInControlEdgesRef()) {
+      if (edge == nullptr) {
+        continue;
+      }
+      const auto predecessor = nodes_to_step_indices.find(edge->src);
+      if (predecessor != nodes_to_step_indices.end() && predecessor->second != entry.second) {
+        step_edges.emplace(predecessor->second, entry.second);
+      }
+    }
+  }
+  auto &step_dependencies = program_block.regions[region_index].step_control_dependencies;
+  step_dependencies.reserve(step_edges.size());
+  for (const auto &edge : step_edges) {
+    step_dependencies.push_back({edge.first, edge.second});
+  }
+  CollectRestoredLaunchFreeEdges(execute_graph, nodes_to_kernel_indices, program_block);
   return ge::GRAPH_SUCCESS;
 }
 
@@ -872,6 +949,7 @@ ge::graphStatus ExecutionPlanCollector::AppendIf(const ge::FastNode &node, const
   step.if_info.selector_chain_index =
       condition_input_chain_indices.empty() ? input_chain_indices[0U] : condition_input_chain_indices[0U];
   step.if_info.selector_value_type = Om2ValueType::kUInt32T;
+  step.if_info.has_inner_data_control_edges = HasInnerDataControlEdges(*analysis.condition_graph);
   step.if_info.merge_info.join_node_name = analysis.join_node_name;
   step.if_info.merge_info.branch_exit_node_names = analysis.branch_exit_node_names;
   step.if_info.parent_predecessor_node_names = analysis.parent_predecessor_node_names;
@@ -883,6 +961,8 @@ ge::graphStatus ExecutionPlanCollector::AppendIf(const ge::FastNode &node, const
     const auto branch_index = analysis.selector_to_subgraph[selector];
     auto *const branch_graph = ge::FastNodeUtils::GetSubgraphFromNode(&node, branch_index);
     GE_ASSERT_NOTNULL(branch_graph, "OM2 If node %s has no subgraph for selector %zu", node.GetNamePtr(), selector);
+    step.if_info.has_inner_data_control_edges =
+        step.if_info.has_inner_data_control_edges || HasInnerDataControlEdges(*branch_graph);
     const auto branch_region_index = static_cast<uint32_t>(program_block.regions.size());
     program_block.regions.push_back({branch_region_index, branch_graph->GetName(), {}});
     GE_ASSERT_GRAPH_SUCCESS(CollectRegion(*branch_graph, chain_normalizer, branch_region_index, program_block));

@@ -476,4 +476,31 @@ TEST_F(UtestGraphPassesTransposeTransdataPass, check_in_out_data_anchor_valid_nu
   Status ret = pass.CheckInOutDataAnchorValid(nullptr, 1U, 1U);
   EXPECT_EQ(ret, PARAM_INVALID);
 }
+
+TEST_F(UtestGraphPassesTransposeTransdataPass, fusion_if_need_invalid_param) {
+  auto compute_graph = BuildGraphTransposeD();
+  compute_graph->SetSessionID(0);
+  auto transpose = compute_graph->FindNode("transpose1");
+  auto transdata2 = compute_graph->FindNode("transdata2");
+  ASSERT_NE(transpose, nullptr);
+  ASSERT_NE(transdata2, nullptr);
+  TransposeTransDataPass pass;
+  // op_desc 为空，不满足融合条件
+  EXPECT_EQ(pass.FusionIfNeed(nullptr, transdata2), false);
+  // node 的 op_desc 为空，不满足融合条件
+  OpDescPtr null_op_desc = nullptr;
+  NodePtr null_desc_node = shared_ptr<Node>(new (std::nothrow) Node(null_op_desc, compute_graph));
+  EXPECT_EQ(pass.FusionIfNeed(transpose->GetOpDesc(), null_desc_node), false);
+  // transdata 节点无输入 desc，不满足融合条件
+  auto empty_op_desc = make_shared<OpDesc>("empty_transdata", "TransData");
+  NodePtr empty_input_node = shared_ptr<Node>(new (std::nothrow) Node(empty_op_desc, compute_graph));
+  EXPECT_EQ(pass.FusionIfNeed(transpose->GetOpDesc(), empty_input_node), false);
+  // transpose 无输入/输出 desc，不满足融合条件
+  auto no_io_op_desc = make_shared<OpDesc>("no_io_transpose", "Transpose");
+  EXPECT_EQ(pass.FusionIfNeed(no_io_op_desc, transdata2), false);
+  // transpose 无输出 desc，不满足融合条件
+  auto input_only_op_desc = make_shared<OpDesc>("input_only_transpose", "Transpose");
+  (void)input_only_op_desc->AddInputDesc(GeTensorDesc());
+  EXPECT_EQ(pass.FusionIfNeed(input_only_op_desc, transdata2), false);
+}
 }  // namespace ge

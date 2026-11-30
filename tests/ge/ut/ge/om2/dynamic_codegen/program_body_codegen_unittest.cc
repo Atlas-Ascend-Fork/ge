@@ -75,6 +75,56 @@ class BorrowedStreamObserver final : public ge::AclRuntimeStub {
 
 using ProgramBodyCodegenUT = ge::om2_test::DynamicPackageTest;
 
+TEST_F(ProgramBodyCodegenUT, ExecConstGeneratedSoRestoresArenaAndRejectsInvalidBlobs) {
+  ProgramInfo program;
+  ASSERT_NO_FATAL_FAILURE(program_body_fixture::BuildExecConstProgram(program));
+
+  ProgramBodyCodegenOption option;
+  option.model_name = "exec_const_probe";
+  option.interface_file_name = "exec_const_probe.h";
+  option.source_file_name = "exec_const_probe.cpp";
+  option.makefile_file_name = "Makefile";
+  ProgramBodyCodegenResult generated;
+  ASSERT_EQ(ProgramBodyCodegen().Generate(program, option, generated), ge::SUCCESS);
+  GertModelDataFile so;
+  ASSERT_EQ(LoadGeneratedSoFixture(generated.artifacts, option.model_name, so), ge::SUCCESS);
+
+  auto blob = program.exec_const_blob;
+  GertModelDynamicLoadConfig dynamic;
+  GertModelLoadConfig load;
+  load.dynamic_config = &dynamic;
+  uintptr_t session = 0U;
+  dynamic.rt_session = &session;
+  const auto expect_load_failure = [&]() {
+    ge::om2_test::GeneratedModelRunner runner;
+    ASSERT_TRUE(runner.Open(so)) << runner.Error();
+    EXPECT_NE(runner.Load(load), ACL_SUCCESS);
+  };
+
+  ASSERT_NO_FATAL_FAILURE(expect_load_failure());
+  dynamic.exec_const_size = blob.size();
+  ASSERT_NO_FATAL_FAILURE(expect_load_failure());
+  dynamic.exec_const_data = blob.data();
+  dynamic.struct_size = 24U;
+  ASSERT_NO_FATAL_FAILURE(expect_load_failure());
+  dynamic.struct_size = sizeof(dynamic);
+  --dynamic.exec_const_size;
+  ASSERT_NO_FATAL_FAILURE(expect_load_failure());
+  ++dynamic.exec_const_size;
+  blob[0] ^= 1U;
+  ASSERT_NO_FATAL_FAILURE(expect_load_failure());
+  blob[0] ^= 1U;
+
+  ge::om2_test::GeneratedModelRunner runner;
+  ASSERT_TRUE(runner.Open(so)) << runner.Error();
+  ASSERT_EQ(runner.Load(load), ACL_SUCCESS);
+  // The restored chains must own their values independently of the load buffer.
+  ASSERT_EQ(memset_s(blob.data(), blob.size(), 0, blob.size()), EOK);
+  GertModelRunConfig run;
+  ASSERT_EQ(runner.Run(run), ACL_SUCCESS);
+  EXPECT_EQ(runner.Unload(), ACL_SUCCESS);
+}
+
 // P-01/02/03: compile every real generated artifact, resolve the C ABI eagerly,
 // and exercise one loaded model across four runs and one unload.
 TEST_F(ProgramBodyCodegenUT, GeneratedSoPreservesLifecycleAndRebindsEachRunAllocator) {
@@ -87,9 +137,9 @@ TEST_F(ProgramBodyCodegenUT, GeneratedSoPreservesLifecycleAndRebindsEachRunAlloc
   option.makefile_file_name = "Makefile";
   ProgramBodyCodegenResult generated;
   ASSERT_EQ(ProgramBodyCodegen().Generate(LifecycleProgram(), option, generated), ge::SUCCESS);
-  const std::set<std::string> expected_files{
-      "lifecycle_probe.h",     "lifecycle_probe.cpp",       "generated_program_assets.h", "om2_model_api.h",
-      "om2_model_api_utils.h", "om2_runtime_value_types.h", "register/kernel_registry.h", "Makefile"};
+  const std::set<std::string> expected_files{"lifecycle_probe.h", "lifecycle_probe.cpp",   "generated_program_assets.h",
+                                             "om2_model_api.h",   "om2_model_api_utils.h", "register/kernel_registry.h",
+                                             "Makefile"};
   std::set<std::string> actual_files;
   for (const auto &artifact : generated.artifacts) {
     ASSERT_NE(artifact.file_name, nullptr);
@@ -114,6 +164,7 @@ TEST_F(ProgramBodyCodegenUT, GeneratedSoPreservesLifecycleAndRebindsEachRunAlloc
   GertModelDynamicLoadConfig dynamic_config;
   GertModelLoadConfig load;
   load.dynamic_config = &dynamic_config;
+  dynamic_config.struct_size = 24U;  // Legacy dynamic config with no exec const fields.
   dynamic_config.rt_session = events.data();
   load.external_allocator = &load_allocator;
   ASSERT_EQ(runner.Load(load), ACL_SUCCESS);

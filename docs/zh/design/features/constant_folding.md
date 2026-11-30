@@ -433,6 +433,8 @@ ConstantFoldingPass / DimensionComputePass
 
 SO 路径解析优先级：先通过 `OpsDeliverablesParser`（`graph_metadef/base/common/plugin/ops_deliverables_parser.cc`，编入 graph_base）解析 `${ASCEND_OPP_PATH}/conf/ops_deliverables.json` 中的 `constant-folding-ops` 条目（`HostCpuEngine` 侧另有 `ops-host-cpu` 条目对应 `libops_host_cpu.so`），路径模板中的 `{ASCEND_OPP_PATH}` 占位符由调用方传入的变量表替换；配置缺失、条目未定义或解析出的路径无效时，回退到 OPP 目录下的硬编码路径。
 
+`HostCpuEngine` 先打开 `libops_host_cpu.so`，再加载 opbase ordinary 常量折叠路由，以保留 legacy 静态注册顺序。旧库的 `Initialize` 延迟到 `libopconstant_folding.so` 加载或初始化失败时才调用。opbase 初始化成功时不调用旧入口，避免旧 ops 包查找已移除的 `libaicpu_const_folding.so`；静态注册和 ops 库 handle 仍然保留。
+
 `HostCpuEngine` 负责：
 - 加载 `libconstant_folding_ops.so` 动态库
 - 通过 `OpKernelRegistry` 创建算子实例

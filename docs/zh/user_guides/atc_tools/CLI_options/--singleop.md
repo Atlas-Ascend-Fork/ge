@@ -179,7 +179,7 @@ IPV350：不支持
 ## 参数取值
 
 **参数值：**
-单算子描述文件（JSON格式）格式以及参数配置请参见[单算子模型转换](../sinlgeop_model_convert/sinlgeop_model_convert.md)。
+单算子描述文件（JSON格式）格式以及参数配置请参见[单算子模型转换](../singleop_model_convert/singleop_model_convert.md)。
 
 **参数值约束：**
 该参数指定的单算子都是基于Ascend IR定义的，关于单算子的详细定义请参见《[算子库](https://hiascend.com/document/redirect/CannCommunityOplist)》中的“Ascend IR算子规格说明”章节。

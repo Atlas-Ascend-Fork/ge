@@ -30,6 +30,7 @@
 #include "graph/operator_factory.h"
 #include "graph/operator_factory_impl.h"
 #include "runtime/custom_op/python_custom_op_adapter.h"
+#include "runtime/custom_op/python_custom_op_bridge_c_api.h"
 #include "runtime/custom_op/python_custom_op_bridge_loader.h"
 
 #ifndef PYTHON_CUSTOM_OP_LOADER_UT_FAKE_BRIDGE_PATH
@@ -168,27 +169,7 @@ class ScopedArtifactTree {
     if (!WriteFile(ArtifactRoot() + "/" + kFakeNativeArtifactName, "fake native artifact")) {
       return false;
     }
-    const std::string manifest =
-        "{\n"
-        "  \"python_tag\": \"" +
-        python_tag +
-        "\",\n"
-        "  \"platform\": \"" +
-        python_artifact::CurrentPlatformTag() +
-        "\",\n"
-        "  \"bridge_abi\": " +
-        std::to_string(kPythonCustomOpBridgeAbiVersion) +
-        ",\n"
-        "  \"artifacts\": {\n"
-        "    \"bridge\": \"" +
-        kFakeBridgeArtifactName +
-        "\",\n"
-        "    \"native\": \"" +
-        kFakeNativeArtifactName +
-        "\"\n"
-        "  }\n"
-        "}\n";
-    return WriteFile(ArtifactRoot() + "/manifest.json", manifest);
+    return WriteFile(ArtifactRoot() + "/manifest.json", MakeManifestJson(python_tag));
   }
 
   ~ScopedArtifactTree() {
@@ -229,6 +210,29 @@ class ScopedArtifactTree {
     output << content;
     output.close();
     return output.good();
+  }
+
+  // 单独成函数：manifest 字面量拼接占 20 余行，留在 Prepare() 内会超出 codestyle 的 nbnc<=50 限制
+  static std::string MakeManifestJson(const std::string &python_tag) {
+    return "{\n"
+           "  \"python_tag\": \"" +
+           python_tag +
+           "\",\n"
+           "  \"platform\": \"" +
+           python_artifact::CurrentPlatformTag() +
+           "\",\n"
+           "  \"bridge_abi\": " +
+           std::to_string(ge::custom_op::kPythonCustomOpBridgeAbiVersion) +
+           ",\n"
+           "  \"artifacts\": {\n"
+           "    \"bridge\": \"" +
+           kFakeBridgeArtifactName +
+           "\",\n"
+           "    \"native\": \"" +
+           kFakeNativeArtifactName +
+           "\"\n"
+           "  }\n"
+           "}\n";
   }
 
   std::string root_;

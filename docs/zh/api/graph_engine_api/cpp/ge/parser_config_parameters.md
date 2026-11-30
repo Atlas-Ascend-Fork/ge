@@ -76,7 +76,7 @@
     {ge::AscendString(ge::ir_option::OUT_NODES), ge::AscendString("add_input:0")},
     ```
 
-- **格式2**："topname1;topname2"。\(仅支持**CAFFE**\)
+- **格式2**："topname1;topname2"。（仅支持**CAFFE**）
 
     某层输出节点的topname，指定的输出节点必须放在双引号中，节点中间使用英文分号分隔。topname必须是模型编译前的caffe网络模型中的layer的某个top名称；若几个layer有相同的topname，最后一个layer为准。
 

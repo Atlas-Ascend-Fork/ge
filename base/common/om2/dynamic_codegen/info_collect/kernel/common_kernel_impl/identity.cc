@@ -10,101 +10,107 @@
 
 #include "common/om2/dynamic_codegen/info_collect/kernel_code_builder.h"
 
+#include <sstream>
+
 #include "common/checker.h"
-#include "common/om2/dynamic_codegen/info_collect/kernel/common_collector_utils.h"
+#include "common/om2/dynamic_codegen/info_collect/common_collector_utils.h"
 
 namespace gert {
 namespace om2 {
 namespace {
-class IdentityAddrKernelCodeBuilder final : public KernelCodeBuilder {
- public:
-  ge::graphStatus Collect(const KernelCollectContext &context, KernelProgramInfo &info) override {
-    if (context.input_chain_indices.size() != context.output_chain_indices.size()) {
-      return ge::GRAPH_PARAM_INVALID;
-    }
-    GE_ASSERT_GRAPH_SUCCESS(InitKernelProgramInfo(context, OutputCreatePolicy::kOutputsCreator, false, info));
-    std::vector<KernelInputPortInfo> inputs;
-    inputs.reserve(context.input_chain_indices.size());
-    for (size_t i = 0U; i < context.input_chain_indices.size(); ++i) {
-      inputs.push_back({"address_" + std::to_string(i), Om2ValueType::kGertTensorDataPtr});
-    }
-    GE_ASSERT_GRAPH_SUCCESS(SetInputPortInfos(context, inputs, info));
-    return SetOutputPortNames(context, MakeIndexedPortNames("address_", context.output_chain_indices.size()), info);
-  }
-};
-REGISTER_KERNEL_CODE_BUILDER("IdentityAddr", IdentityAddrKernelCodeBuilder);
+enum class IdentityKind { kShape, kPoint };
 
-// Runtime contract (runtime/v2/kernel/common_kernel_impl/identity.cc): n StorageShape inputs are copied
-// to n StorageShape outputs. The outputs creator reads the input descs through compute_node_info
-// (branch/loop NetOutput nodes have no output descs of their own), so require_compute_node_info is true.
-class IdentityShapeKernelCodeBuilder final : public KernelCodeBuilder {
+class IdentityKernelCodeBuilder : public KernelCodeBuilder {
  public:
-  ge::graphStatus Collect(const KernelCollectContext &context, KernelProgramInfo &info) override {
-    if (context.input_chain_indices.size() != context.output_chain_indices.size()) {
-      return ge::GRAPH_PARAM_INVALID;
-    }
-    GE_ASSERT_GRAPH_SUCCESS(InitKernelProgramInfo(context, OutputCreatePolicy::kOutputsCreator, true, info));
-    std::vector<KernelInputPortInfo> inputs;
-    inputs.reserve(context.input_chain_indices.size());
-    for (size_t i = 0U; i < context.input_chain_indices.size(); ++i) {
-      inputs.push_back({"shape_" + std::to_string(i), Om2ValueType::kGertStorageShapePtr});
-    }
-    GE_ASSERT_GRAPH_SUCCESS(SetInputPortInfos(context, inputs, info));
-    return SetOutputPortNames(context, MakeIndexedPortNames("shape_", context.output_chain_indices.size()), info);
-  }
-};
-REGISTER_KERNEL_CODE_BUILDER("IdentityShape", IdentityShapeKernelCodeBuilder);
+  explicit IdentityKernelCodeBuilder(IdentityKind kind) : kind_(kind) {}
 
-// Runtime contract: the first half of the ports pass StorageShape and the second half pass
-// GertTensorData (bg::IdentityShapeAndAddr feeds shapes then addrs, outputs are twice the port pair
-// count). The outputs creator reads the input descs for the shape half, so compute_node_info is
-// required.
-class IdentityShapeAndAddrKernelCodeBuilder final : public KernelCodeBuilder {
- public:
   ge::graphStatus Collect(const KernelCollectContext &context, KernelProgramInfo &info) override {
-    if (context.input_chain_indices.size() != context.output_chain_indices.size()) {
-      return ge::GRAPH_PARAM_INVALID;
-    }
-    GE_ASSERT_GRAPH_SUCCESS(InitKernelProgramInfo(context, OutputCreatePolicy::kOutputsCreator, true, info));
-    const size_t num_shapes = context.output_chain_indices.size() >> 1U;
-    std::vector<KernelInputPortInfo> inputs;
-    inputs.reserve(context.input_chain_indices.size());
-    for (size_t i = 0U; i < num_shapes; ++i) {
-      inputs.push_back({"shape_" + std::to_string(i), Om2ValueType::kGertStorageShapePtr});
-    }
-    for (size_t i = num_shapes; i < context.input_chain_indices.size(); ++i) {
-      inputs.push_back({"address_" + std::to_string(i - num_shapes), Om2ValueType::kGertTensorDataPtr});
-    }
-    GE_ASSERT_GRAPH_SUCCESS(SetInputPortInfos(context, inputs, info));
-    std::vector<std::string> output_names = MakeIndexedPortNames("shape_", num_shapes);
-    for (const auto &name : MakeIndexedPortNames("address_", context.output_chain_indices.size() - num_shapes)) {
-      output_names.push_back(name);
-    }
-    return SetOutputPortNames(context, output_names, info);
-  }
-};
-REGISTER_KERNEL_CODE_BUILDER("IdentityShapeAndAddr", IdentityShapeAndAddrKernelCodeBuilder);
+    const size_t count = context.input_chain_indices.size();
+    GE_ASSERT_TRUE(context.output_chain_indices.size() == count);
 
-// Runtime contract: generic pointer passthrough inserted by AddPointFromForConflicts to resolve
-// NetOutput chain conflicts on If/While subgraph outputs; n void inputs are copied to n graph-bound
-// output slots without an outputs creator.
-class PointFromInputsKernelCodeBuilder final : public KernelCodeBuilder {
- public:
-  ge::graphStatus Collect(const KernelCollectContext &context, KernelProgramInfo &info) override {
-    if (context.input_chain_indices.size() != context.output_chain_indices.size()) {
-      return ge::GRAPH_PARAM_INVALID;
-    }
-    GE_ASSERT_GRAPH_SUCCESS(InitKernelProgramInfo(context, OutputCreatePolicy::kGraphBound, false, info));
+    const bool is_point = kind_ == IdentityKind::kPoint;
+    const auto policy = is_point ? OutputCreatePolicy::kGraphBound : OutputCreatePolicy::kCodegenImpl;
+    GE_ASSERT_GRAPH_SUCCESS(InitKernelProgramInfo(context, policy, false, info));
+    input_indices_ = context.input_chain_indices;
+    output_indices_ = context.output_chain_indices;
+    shape_count_ = kind_ == IdentityKind::kShape ? count : 0U;
+
     std::vector<KernelInputPortInfo> inputs;
-    inputs.reserve(context.input_chain_indices.size());
-    for (size_t i = 0U; i < context.input_chain_indices.size(); ++i) {
-      inputs.push_back({"value_" + std::to_string(i), Om2ValueType::kVoidPtr});
+    std::vector<KernelInputPortInfo> outputs;
+    inputs.reserve(count);
+    outputs.reserve(count);
+    for (size_t i = 0U; i < count; ++i) {
+      const auto type = is_point ? Om2ValueType::kVoidPtr : Om2ValueType::kGertStorageShapePtr;
+      inputs.push_back({"input_" + std::to_string(i), type});
+      outputs.push_back({"output_" + std::to_string(i), type});
     }
     GE_ASSERT_GRAPH_SUCCESS(SetInputPortInfos(context, inputs, info));
-    return SetOutputPortNames(context, MakeIndexedPortNames("value_", context.output_chain_indices.size()), info);
+    return SetOutputPortInfos(context, outputs, info);
   }
+
+  KernelImplType GetImplType() const override {
+    return KernelImplType::kCodegenImpl;
+  }
+
+  ge::graphStatus GenerateKernelCode(const std::string &function_symbol, std::string &code) const override {
+    std::ostringstream out;
+    out << "  aclError " << function_symbol << "() {\n";
+    if (kind_ == IdentityKind::kPoint) {
+      out << "    PointLightweightFromInputs(";
+      EmitChainPairs(out, 0U, output_indices_.size());
+      out << ");\n";
+    } else {
+      out << "    if (CopyLightweightIdentity(";
+      EmitChainPairs(out, 0U, shape_count_);
+      out << ") != kOk) { return kFailed; }\n";
+    }
+    out << "    return kOk;\n"
+        << "  }\n";
+    code = out.str();
+    return ge::GRAPH_SUCCESS;
+  }
+
+  ge::graphStatus GenerateOutputsCreatorCode(std::string &code) const override {
+    std::ostringstream out;
+    out << "InitLightweightIdentityOutputs(";
+    EmitOutputChains(out, 0U, shape_count_);
+    out << ")";
+    code = out.str();
+    return ge::GRAPH_SUCCESS;
+  }
+
+ private:
+  void EmitChainPairs(std::ostringstream &out, size_t begin, size_t end) const {
+    out << "{";
+    for (size_t i = begin; i < end; ++i) {
+      out << (i == begin ? "" : ", ") << "{&chains_[" << input_indices_[i] << "U], &chains_[" << output_indices_[i]
+          << "U]}";
+    }
+    out << "}";
+  }
+
+  void EmitOutputChains(std::ostringstream &out, size_t begin, size_t end) const {
+    out << "{";
+    for (size_t i = begin; i < end; ++i) {
+      out << (i == begin ? "" : ", ") << "&chains_[" << output_indices_[i] << "U]";
+    }
+    out << "}";
+  }
+
+  IdentityKind kind_;
+  size_t shape_count_ = 0U;
+  std::vector<uint32_t> input_indices_;
+  std::vector<uint32_t> output_indices_;
 };
-REGISTER_KERNEL_CODE_BUILDER("PointFromInputs", PointFromInputsKernelCodeBuilder);
+
+template <IdentityKind Kind>
+class TypedIdentityKernelCodeBuilder final : public IdentityKernelCodeBuilder {
+ public:
+  TypedIdentityKernelCodeBuilder() : IdentityKernelCodeBuilder(Kind) {}
+};
+
+REGISTER_KERNEL_CODE_BUILDER("IdentityShape", TypedIdentityKernelCodeBuilder<IdentityKind::kShape>);
+REGISTER_KERNEL_CODE_BUILDER("PointFromInputs", TypedIdentityKernelCodeBuilder<IdentityKind::kPoint>);
 }  // namespace
 }  // namespace om2
 }  // namespace gert

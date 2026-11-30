@@ -32,12 +32,14 @@ from .context import (
     _compile_ctx_scope,
     _declare_launch_args_ctx_scope,
     _execute_ctx_scope,
+    _resource_usage_ctx_scope,
 )
 from .registry import (
     INTERFACE_ANNOTATED_ARGS,
     INTERFACE_COMPILABLE,
     INTERFACE_EAGER_EXECUTE,
     INTERFACE_HOST_CPU_EXECUTE,
+    INTERFACE_RESOURCE_USAGE,
     KernelBinding,
     OpBackend,
     get_registered_op_impl_by_descriptor_key,
@@ -214,6 +216,16 @@ def validate_op_impl_descriptor(
         _validate_args_signature(
             method, ir_meta, descriptor, method_name="declare_launch_args"
         )
+
+    if INTERFACE_RESOURCE_USAGE in descriptor.interfaces:
+        if ir_meta is None:
+            raise RuntimeError(
+                "canonical IR not found for schema-bound declare_resource_usage"
+            )
+        method = _get_callback_for_signature(descriptor.cls, "declare_resource_usage")
+        _validate_args_signature(
+            method, ir_meta, descriptor, method_name="declare_resource_usage"
+        )
     return True
 
 
@@ -357,6 +369,37 @@ def call_declare_launch_args(instance_id: str, ir_meta: Optional[dict], ctx) -> 
             result = method(*args, **kwargs)
         if result is not None:
             raise TypeError("declare_launch_args must return None")
+    finally:
+        ctx._invalidate()
+
+
+def call_declare_resource_usage(instance_id: str, ir_meta: Optional[dict], ctx) -> None:
+    """Invoke a schema-bound Python declare_resource_usage callback.
+
+    与 call_declare_launch_args 逐层同型：输入/输出为位置参数、属性为 keyword-only，
+    返回值必须为 None。回调内通过 get_resource_usage_ctx() 上报辅流 key；异常与错误码由
+    框架侧粘滞复核（ResourceUsageCollector::HasError）兼底，即使本处返回值被吞也会使编译失败。
+    实现必须可重入、无跳节点副作用：同一算子实例被逐节点串行回调，且该实例按 op_type 全局共享。
+    """
+
+    try:
+        holder = _get_holder(instance_id)
+        method = getattr(holder.instance, "declare_resource_usage", None)
+        if not callable(method):
+            raise TypeError(
+                f"python op impl does not implement declare_resource_usage: {instance_id}"
+            )
+        if ir_meta is None:
+            raise RuntimeError(
+                "canonical IR not found for schema-bound declare_resource_usage"
+            )
+        args = _build_schema_inputs(ctx, ir_meta["inputs"])
+        args.extend(_build_schema_outputs(ctx, ir_meta["outputs"]))
+        kwargs = _build_schema_attrs(ctx, ir_meta["attrs"])
+        with _resource_usage_ctx_scope(ctx):
+            result = method(*args, **kwargs)
+        if result is not None:
+            raise TypeError("declare_resource_usage must return None")
     finally:
         ctx._invalidate()
 

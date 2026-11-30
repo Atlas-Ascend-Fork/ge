@@ -6,10 +6,10 @@
 
 | 场景 | 说明 | 接口组合 | 适用框架 |
 | --- | --- | --- | --- |
-| 场景1：动态图在线执行 | kernel已编译好，直接入图执行 | EagerExecuteOp+ShapeInferOp（可选） | 所有框架 |
-| 场景2：在线编译+在线执行 | 图编译期RTC编译kernel再执行 | EagerExecuteOp+CompilableOp+ShapeInferOp(可选) | 所有框架 |
-| 场景3：离线OM模型下沉 | 编译产物序列化进OM，加载恢复 | EagerExecuteOp+CompilableOp+ShapeInferOp+PortableOp | 所有框架 |
-| 场景4：数据依赖shape | 输出shape依赖运行期数据 | EagerExecuteOp+ShapeInferOp | 所有框架 |
+| 场景1：动态图在线执行 | kernel已编译好，直接入图执行 | EagerExecuteOp + ShapeInferOp（可选） | 所有框架 |
+| 场景2：在线编译+在线执行 | 图编译期RTC编译kernel再执行 | EagerExecuteOp + CompilableOp+ShapeInferOp（可选） | 所有框架 |
+| 场景3：离线OM模型下沉 | 编译产物序列化进OM，加载恢复 | EagerExecuteOp + CompilableOp+ShapeInferOp+PortableOp | 所有框架 |
+| 场景4：数据依赖shape | 输出shape依赖运行期数据 | EagerExecuteOp + ShapeInferOp | 所有框架 |
 
 执行场景详细介绍请参见[执行场景介绍](concept_and_design.md#执行场景介绍)。执行场景与回调接口对应关系如下，回调接口详细介绍请参见[回调接口详解](callback_interface.md)，此处仅列举触发时机。
 
@@ -52,8 +52,8 @@
 | --- | --- | --- | --- |
 | 场景1：动态图在线执行 | 必须完成 | 可跳过 | Execute |
 | 场景2：在线编译+执行 | 必须完成 | Compile | Execute |
-| 场景3：离线OM下沉 | 必须完成 | Compile+Serialize | Deserialize+Execute |
-| 场景4：数据依赖shape | 必须完成 | InferShape（上界） | Execute+shape回写 |
+| 场景3：离线OM下沉 | 必须完成 | Compile+Serialize | Deserialize + Execute |
+| 场景4：数据依赖shape | 必须完成 | InferShape（上界） | Execute + shape回写 |
 
 ## 4. 交付件速查
 

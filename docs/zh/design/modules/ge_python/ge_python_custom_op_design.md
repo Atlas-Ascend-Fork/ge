@@ -95,6 +95,7 @@ V1 功能包括：
 - `compile` 按 canonical IR 组装输入、输出和属性，通过 `get_compile_ctx()` 查询编译option，通过 `get_compile_platform_info()` 查询平台资源、核数和SoC信息；该回调只用于图编译，模型加载和执行阶段不调用。
 - `declare_launch_args` 可通过 `AnnotatedArgsContext.request_attached_stream(key)` 申请**逻辑辅流 ID**，并用 `add_launch(info, args, predecessors)` 的可选 `predecessors` 声明前驱依赖。该方法**恒返回有效 token**：省略 / `None` / `[]` 三者等价，native 绑定一律调 C++ 三参重载，故每个 launch 都可被后续 launch 依赖——`predecessors` 只表达输入语义「我的前驱是谁」，不兼带决定输出语义「我能否被依赖」。`stream_id` 校验由"必须等于主流 ID"放宽为"主流 ID 或本 context 申请到的辅流 ID"，且校验仍在消费 `args` 之前。
 - `execute` 可通过 `EagerOpExecutionContext.request_attached_stream(key, flags=0)` 按 key 申请框架托管的**物理辅流**（返回 `Optional[int]` 裸句柄，`None` 为可降级分支），主辅流同步由算子用 `acl.rt` event 完成；V1 与 RT2 共用同一 C++ 通路，Python 绑定零分支。
+- `declare_resource_usage` 按 canonical IR 组装输入、输出和属性，通过 `get_resource_usage_ctx().report_attached_stream(keys)` 在**编译期**申报运行期将请求的辅流 key，框架按模型求并集去重后写入 `eager_custom_op_stream_num`。该回调采用与 `compile` 相同的**严格发现**语义；且必须与 device `execute` 共存——由 `registry._get_interfaces` 在**注册前**校验，缺失时抛 `TypeError` 并指明类名。这么早校验是因为 C++ 侧 `PythonCustomOpAdapterCallbacks::IsValid` 对同一组合也判非法，但它处于逐算子注册循环中、首个失败即整批中止，会让**一个**算子的手误拖垮该 bridge 内全部 Python 算子注册；前移到 Python 侧可把影响面限制在写错的那个类。（C++ `model_builder.cc` 的 `GetResourceUsageReporter` 对声明式算子是静默跳过以防双计，Python 侧选择提前报错而非静默忽略，避免「申报值永不兑现」的虚计。）
 - `ASCEND_CUSTOM_OPP_PATH` 同时承载现有 C++ custom op OPP 路径和 Python custom op 文件/包路径。
 - GE 初始化和 `GraphManager::PreRun()` 会在需要时幂等加载 Python custom op，使 `OpsKernelInfo` 刷新前能看到对应 op type。
 
@@ -117,6 +118,7 @@ V1 功能包括：
 - 辅流句柄**不得跨回调缓存**：`CustomOpFactory::CreateOrGetCustomOp` 按 `(op_type, backend, priority, engine)` 缓存算子实例，同一 Python 实现类实例服务全部同类型节点、全部模型与执行器；而辅流容器是 per-`DavinciModel`（V1）/ per-`ModelV2Executor`（RT2）的，缓存会拿到别的执行实例的物理流甚至悬垂句柄。
 - pyACL Event 由算子管理。模型重放时，录制的任务仍会引用 Event。只有在引用 Event 的任务全部完成且模型无需再重放时，才能销毁 Event。同一算子实现服务多个模型执行实例时，应为各执行实例分别管理 Event。宿主侧回调串行执行无法保证设备任务互不重叠。
 - 新增绑定**不释放 GIL**：与 `api/python/ge/` 既有绑定一致（该目录全量 grep `gil_scoped_release|call_guard` 零命中，P-5）。C++ 侧辅流容器无锁，其安全性依赖 V1 下沉期串行与 RT2 唯一 memory worker 串行；释放 GIL 会允许用户在 `execute` 内起 Python 线程并发申请，破坏该前提。声明式侧的 `declare_launch_args` 在编译期逐节点串行调用，同样不引入新的并发前提。
+- bridge C ABI **仍为 v2**（版本号是商发版本之间的兼容标志，v2 尚未商发，故同一未商发世代内的 callbacks 字段演进不递增计数）：`PythonCustomOpAdapterCallbacks` **末尾**追加 `declare_resource_usage` 函数指针（禁止插入/重排）。bridge / native / adapter 按同批构建、整体替换、重启生效管理；跨商发版本变更字段布局时，`kPythonCustomOpBridgeAbiVersion`、`_artifact_utils.BRIDGE_ABI_VERSION`、`api/python/ge/CMakeLists.txt` 的 `GE_PYTHON_CUSTOM_OP_BRIDGE_ABI_VERSION` 三处必须同步。
 
 
 ### 2.5 假设和依赖关系
@@ -536,6 +538,9 @@ Python 对外 API 见 `docs/zh/api/graph_engine_api/python/ge/custom_op/`。当�
 | `EagerOpExecutionContext` | 执行上下文 borrowed view；`request_attached_stream(key, flags=0)` 申请框架托管物理辅流 |
 | `HostCpuOpExecutionContext` | Host CPU 执行上下文 borrowed view |
 | `get_execute_ctx` | 获取当前 schema-bound 回调的执行上下文 |
+| `declare_resource_usage` | 用户实现的 schema-bound 资源申报回调（编译期逐节点调用） |
+| `get_resource_usage_ctx` | 获取当前 `declare_resource_usage` 回调的资源申报上下文 |
+| `ResourceUsageContext` | 资源申报上下文 borrowed view；`report_attached_stream(keys)` 上报辅流 key 列表 |
 | `register_op` | 声明并收集 Python 自定义算子原型 |
 | `register_op_impl` | 注册实现类并反射其能力方法，包括 `execute`、`compile`、`declare_launch_args` 和成对的 `serialize`/`deserialize` |
 | `get_registered_op_impls` | 获取 descriptor 对象列表 |
@@ -622,6 +627,15 @@ native binding 保存 `gert::HostCpuOpExecutionContext *` 和共享 validity 标
 native binding 保存 `gert::AnnotatedArgsContext *` 和独立 validity 标记。`declare_launch_args` 返回或抛异常后，`_invalidate()` 使 context、workspace 地址、kernel 参数 builder 及其派生 borrowed tensor 失效，并清空该 context 记录的逻辑辅流 ID。
 
 该 view 额外持有 `std::vector<uint32_t> attached_stream_ids_`，记录本 context 通过 `request_attached_stream` 申请到的逻辑辅流 ID，作为 `add_launch` 的 `stream_id` 白名单。白名单是**必要非充分**条件：C++ 侧 `AddLaunchWithDependencies` 只校验 `stream_id != UINT32_MAX`，registry 归属的真正裁决在 `FinalizeDeclarativeAttachedStreams` 的 `registry->Contains()`；Python 白名单只为在消费 `args` 之前给出精确定位。单节点辅流数通常为个位数，故用线性查找而非 `std::set`。
+
+
+#### BorrowedResourceUsageContext
+
+独立源文件 `native_bindings/resource_usage_context_binding.cc`（与 `infer_meta_context_binding.cc` 同款组织方式），保存 `gert::ResourceUsageContext *` 和独立 validity 标记。公开面只有 `report_attached_stream(keys)`；7 个 tensor 访问器与 `_get_attrs` 一律为 `_get_*` 内部接口，供 `_bridge` 的 `_build_schema_inputs/outputs/attrs` 组装实参复用（这三个函数与 context 无关，只依赖 `_get_*` 命名约定，故无需新增组装逻辑）。
+
+附加输入槽安全性：`ResourceUsageContext::GetInputTensor(index)` 以 `GetAdditionalInputStartIndex()` 为上界，collector 槽（`ResourceUsageInput::kCollector = 0`，位于计算输入之后）不会被 tensor 访问器读到。capsule 名 `"gert::ResourceUsageContext"` 做类型标签，防止跨 context 类型混淆。
+
+Python 侧**不做任何去重或缓存**：union 去重、粘滞错误复核、模型属性写入、根/子模型聚合与 summary 合并全部在 C++ 侧完成。native 绑定先将空 key 交给 C++ 收集器记录错误，再抛出 `ValueError`；即使 Python 回调捕获异常，编译器也会通过 `HasError()` 拒绝本次编译。
 
 ### 6.2 关键技术与算法
 
@@ -817,6 +831,8 @@ PythonCustomOpAdapter::Deserialize(vector)
 - 新 OM 携带 `_custom_task_args_mode`、AnnotatedArgs `args_format` 和 Python 实现源码快照；新运行时以显式模式为第一事实来源。只有没有该属性的旧 OM 才先查询 registry，再按非空 `args_format` 兼容兜底。
 - Python custom op 依赖运行环境中匹配版本的 `ge_py`、bridge/native SO 和 Python ABI。
 - callback POD 增加 Host CPU 函数指针后 bridge ABI 升级到 v2；本特性新增的 Portable `serialize`/`deserialize` 函数指针与函数表末尾四个模型级 scope 恢复指针（Python 源码打包进 OM 的加载侧恢复）并入 **v2 而不递增版本号**——现存 v2 bridge SO 仅在开发/测试环境与加载侧头文件同批构建；不同 ABI 版本的 artifact 不混用，加载侧精确匹配。
+- callback POD 末尾追加 `declare_resource_usage`，bridge ABI **仍为 v2**（v2 尚未商发，同一未商发世代内的字段演进不递增计数）；artifact 仍按同批构建、整体替换、重启生效管理，run 包内全部 Python tag 的 custom-op native wheel 必须同批重建。未实现 `declare_resource_usage` 的既有 Python 算子**无需修改**：`CustomOpCast<ResourceUsageReporter>` 返回空指针 → 跳过 → 不写模型属性 → OM 产物字节级零变化。
+- 老 run 包遇到 `"resource_usage"` 接口时 `ParseInterfaces` **严格失败**并打印 `Unsupported python custom op interface[resource_usage]`，不静默跳过，避免统计漏计被误认为"该算子无需辅流"。
 - `add_launch` 返回类型由 `None` 变为 `int`：**恒返回有效 token**，省略 / `None` / `[]` 三者等价。属**放宽型**变化——仓库内 3 处 example 调用（`python_compilable_add_custom.py:242`、online `annotated_add_custom.py:183`、offline `:169`）全部以语句形式忽略返回值，故既有算子不受影响；`stream_id` 校验同为放宽型，不影响任何原本成功的调用。C++ 两参重载保留不动（metadef 对外接口，受 P-1 零改动约束），仅 Python 绑定不再调用它。
 - `ASCEND_CUSTOM_OPP_PATH` 已是既有环境变量，新增 Python 文件/包识别不会影响没有 Python 入口的 C++ OPP 路径。
 - 没有 `serialize`/`deserialize` 的 Python 类行为不变；同时存在合法配对方法的普通类新增 `portable` capability，属于预期新增行为。只存在单边同名方法的类由过去可能被忽略变为注册失败，以避免不可恢复状态。

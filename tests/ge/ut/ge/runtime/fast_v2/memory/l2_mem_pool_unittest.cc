@@ -238,6 +238,40 @@ TEST_F(L2MemPoolUT, Synchronize_UnrelatedPendingLaunchDoesNotBlock) {
   ge::AclRuntimeStub::Reset();
 }
 
+TEST_F(L2MemPoolUT, MallocWaitsForOm2SubmissionBeforeSynchronizingAndRetrying) {
+  MockL1Allocator l1;
+  ge::MemBlock backing(l1, reinterpret_cast<void *>(0x1000), 1024U * 1024U * 1024U);
+  uint32_t waits = 0U;
+  auto runtime = std::make_shared<MockStreamSync>();
+  ge::AclRuntimeStub::SetInstance(runtime);
+  {
+    const testing::InSequence sequence;
+    EXPECT_CALL(l1, Malloc(testing::_)).WillOnce(testing::Return(nullptr));
+    EXPECT_CALL(*runtime, aclrtSynchronizeStreamWithTimeout).WillOnce(testing::Invoke([&](aclrtStream, int32_t) {
+      EXPECT_EQ(waits, 1U);
+      return ACL_SUCCESS;
+    }));
+    EXPECT_CALL(l1, Malloc(testing::_)).WillOnce(testing::Return(&backing));
+    EXPECT_CALL(l1, Free(&backing));
+  }
+
+  const TaskScheduler::SubmissionWaitScope scope(
+      [](void *opaque) -> uint32_t {
+        ++*static_cast<uint32_t *>(opaque);
+        return ge::SUCCESS;
+      },
+      &waits);
+  L2MemPool l2(&l1, reinterpret_cast<aclrtStream>(0x20240626));
+  auto *block = l2.Malloc(1024U);
+  EXPECT_NE(block, nullptr);
+  EXPECT_EQ(waits, 1U);
+  if (block != nullptr) {
+    block->Free();
+  }
+  EXPECT_EQ(l2.Finalize(), ge::SUCCESS);
+  ge::AclRuntimeStub::Reset();
+}
+
 TEST_F(L2MemPoolUT, MallocFastPathDoesNotWaitForExactRelation) {
   GertRuntimeStub runtime_stub;
   L2MemPool l2_mem_pool{&l1_allocator_, reinterpret_cast<rtStream_t>(0x20240625)};

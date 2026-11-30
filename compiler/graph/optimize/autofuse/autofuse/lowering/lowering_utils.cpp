@@ -159,7 +159,7 @@ bool LoweringUtils::IsNodeCoreNumDif(const NodePtr &node) {
     if ((anchor != nullptr) && (anchor->GetPeerOutAnchor() != nullptr)) {
       OutDataAnchorPtr peer_out_anchor = anchor->GetPeerOutAnchor();
       NodePtr input_node = peer_out_anchor->GetOwnerNode();
-      GE_CHECK_NOTNULL(input_node);
+      GE_ASSERT_NOTNULL(input_node);
       if (OpTypeUtils::IsConstNode(input_node->GetType()) || OpTypeUtils::IsDataNode(input_node->GetType())) {
         continue;
       }

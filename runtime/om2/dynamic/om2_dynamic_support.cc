@@ -180,7 +180,14 @@ static ge::Status DynamicCreate(const Om2DynamicCreateInput *input, Om2DynamicCr
     context->load_config.shared_libraries =
         GetGertModelSoBins(*input->model_data) == nullptr ? nullptr : &context->libraries;
     context->load_config.rt_session = context->rt_session;
-    GE_ASSERT_SUCCESS(PrepareHostConstants(*input->model_data, *context));
+    GE_ASSERT_SUCCESS(PrepareHostConstants(data, *context));
+    const auto &runtime = data.models[0]->runtime;
+    const auto *artifact = runtime == nullptr ? nullptr : GetGertModelExecConstArtifact(*runtime);
+    if ((artifact != nullptr) && (artifact->data_size > 0U)) {
+      GE_ASSERT_NOTNULL(artifact->data, "Missing OM2 exec const data");
+      context->load_config.exec_const_data = artifact->data.get();
+      context->load_config.exec_const_size = artifact->data_size;
+    }
     if (context->rt_session != nullptr) {
       context->rt_session->GetExternalVar(output->external_var_addr, output->external_var_size);
     }

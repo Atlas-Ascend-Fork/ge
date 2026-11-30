@@ -24,7 +24,7 @@ set_inputs_align_attrs(self, align_max_cache_num: int, align_timeout: int, dropo
 | 参数名称 | 数据类型 | 取值说明 |
 | --- | --- | --- |
 | align_max_cache_num | int | 数据对齐最大缓存数量，默认为0，表示不开启数据对齐功能，取值>0表示开启，最大值为1024。<br>每个缓存表示一组输入。 |
-| align_timeout | int | 每组数据对齐等待超时时间，单位ms。<br>-1表示永不超时，配置需要大于0并不超过600*1000ms(10分钟)。 |
+| align_timeout | int | 每组数据对齐等待超时时间，单位ms。<br>-1表示永不超时，配置需要大于0并不超过600*1000ms（10分钟）。 |
 | dropout_when_not_align | bool | 超时或超过缓存最大数之后没有对齐的数据是否要丢弃。<br><br>  - True：是<br>  - False：否<br><br>默认为False。 |
 
 ## 返回值说明

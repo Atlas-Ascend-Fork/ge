@@ -760,7 +760,7 @@ TEST_F(AdaptionMatmulPrecisionTest, UncontrolledEpilogueCastStillUsesOrdinaryEli
   EXPECT_EQ(InputProducer(promoted_input, 0), mm);
 }
 
-TEST_F(AdaptionImprovePrecisionTest, MaterializedFp16OutputSkipsPromotionAndCastsConsumerOnce) {
+TEST_F(AdaptionImprovePrecisionTest, MaterializedFp16OutputPromotesProducerAndPreservesBoundary) {
   ge::AscGraph add_graph("materialized_fp16_output");
   const auto graph = CreatAddAscGraph(add_graph);
   const auto add = graph->FindNode("add_4");
@@ -774,13 +774,88 @@ TEST_F(AdaptionImprovePrecisionTest, MaterializedFp16OutputSkipsPromotionAndCast
 
   ASSERT_EQ(PrecisionImprover::ImprovePrecisionToFp32(WrapPrecisionGraph(graph, false)), SUCCESS);
 
-  EXPECT_EQ(OutputDtype(add), DT_FLOAT16);
+  EXPECT_EQ(OutputDtype(add), DT_FLOAT);
   EXPECT_EQ(OutputDtype(consumer), DT_FLOAT);
   const auto input_cast = InputProducer(consumer, 0);
   ASSERT_NE(input_cast, nullptr);
   EXPECT_EQ(input_cast->GetType(), kCastType);
   EXPECT_EQ(OutputDtype(input_cast), DT_FLOAT);
-  EXPECT_EQ(InputProducer(input_cast, 0), add);
+  const auto materialized_cast = InputProducer(input_cast, 0);
+  ASSERT_NE(materialized_cast, nullptr);
+  EXPECT_EQ(materialized_cast->GetType(), kCastType);
+  EXPECT_EQ(OutputDtype(materialized_cast), DT_FLOAT16);
+  EXPECT_EQ(InputProducer(materialized_cast, 0), add);
+  int64_t materialized_dtype = 0;
+  ASSERT_TRUE(AttrUtils::GetInt(*materialized_cast->GetOpDesc()->GetOutputDescPtr(0), kMaterializedDtypeAttr,
+                                materialized_dtype));
+  EXPECT_EQ(materialized_dtype, DT_FLOAT16);
+  EXPECT_EQ(add->GetOutDataAnchor(0)->GetPeerInDataAnchors().size(), 1U);
+}
+
+TEST_F(AdaptionImprovePrecisionTest, MaterializedFp16BoundaryIsSharedByMultipleConsumers) {
+  ge::AscGraph add_graph("materialized_fp16_multi_consumer");
+  const auto graph = CreatAddAscGraph(add_graph);
+  const auto add = graph->FindNode("add_4");
+  const auto store = graph->FindNode("x_out_5");
+  ASSERT_NE(add, nullptr);
+  ASSERT_NE(store, nullptr);
+  const auto consumer1 = AddPrecisionVectorNode(graph, "Abs", "consumer1", add);
+  const auto consumer2 = AddPrecisionVectorNode(graph, "Exp", "consumer2", add);
+  ASSERT_TRUE(AttrUtils::SetInt(*add->GetOpDesc()->MutableOutputDesc(0), kMaterializedDtypeAttr, DT_FLOAT16));
+  ASSERT_EQ(GraphUtils::RemoveEdge(add->GetOutDataAnchor(0), store->GetInDataAnchor(0)), GRAPH_SUCCESS);
+  ASSERT_EQ(GraphUtils::AddEdge(consumer1->GetOutDataAnchor(0), store->GetInDataAnchor(0)), GRAPH_SUCCESS);
+
+  ASSERT_EQ(PrecisionImprover::ImprovePrecisionToFp32(WrapPrecisionGraph(graph, false)), SUCCESS);
+
+  const auto input_cast1 = InputProducer(consumer1, 0);
+  const auto input_cast2 = InputProducer(consumer2, 0);
+  ASSERT_NE(input_cast1, nullptr);
+  ASSERT_NE(input_cast2, nullptr);
+  EXPECT_EQ(OutputDtype(input_cast1), DT_FLOAT);
+  EXPECT_EQ(OutputDtype(input_cast2), DT_FLOAT);
+  const auto boundary_cast = InputProducer(input_cast1, 0);
+  ASSERT_NE(boundary_cast, nullptr);
+  EXPECT_EQ(InputProducer(input_cast2, 0), boundary_cast);
+  EXPECT_EQ(boundary_cast->GetType(), kCastType);
+  EXPECT_EQ(OutputDtype(boundary_cast), DT_FLOAT16);
+  EXPECT_EQ(InputProducer(boundary_cast, 0), add);
+  EXPECT_EQ(OutputDtype(add), DT_FLOAT);
+  EXPECT_EQ(add->GetOutDataAnchor(0)->GetPeerInDataAnchors().size(), 1U);
+  EXPECT_EQ(boundary_cast->GetOutDataAnchor(0)->GetPeerInDataAnchors().size(), 2U);
+}
+
+TEST_F(AdaptionImprovePrecisionTest, MaterializedBf16BoundaryPreservesOriginalDtype) {
+  ge::AscGraph add_graph("materialized_bf16_output");
+  const auto graph = CreatAddAscGraph(add_graph);
+  for (const auto &node : graph->GetAllNodes()) {
+    for (const auto &desc : node->GetOpDesc()->GetAllOutputsDescPtr()) {
+      desc->SetDataType(DT_BF16);
+    }
+    for (size_t i = 0U; i < node->GetOpDesc()->GetInputsSize(); ++i) {
+      node->GetOpDesc()->MutableInputDesc(i)->SetDataType(DT_BF16);
+    }
+  }
+  const auto add = graph->FindNode("add_4");
+  const auto store = graph->FindNode("x_out_5");
+  ASSERT_NE(add, nullptr);
+  ASSERT_NE(store, nullptr);
+  const auto consumer = AddPrecisionVectorNode(graph, "Abs", "consumer", add);
+  ASSERT_TRUE(AttrUtils::SetInt(*add->GetOpDesc()->MutableOutputDesc(0), kMaterializedDtypeAttr, DT_BF16));
+  ASSERT_EQ(GraphUtils::RemoveEdge(add->GetOutDataAnchor(0), store->GetInDataAnchor(0)), GRAPH_SUCCESS);
+  ASSERT_EQ(GraphUtils::AddEdge(consumer->GetOutDataAnchor(0), store->GetInDataAnchor(0)), GRAPH_SUCCESS);
+
+  ASSERT_EQ(PrecisionImprover::ImprovePrecisionToFp32(WrapPrecisionGraph(graph, false)), SUCCESS);
+
+  const auto input_cast = InputProducer(consumer, 0);
+  ASSERT_NE(input_cast, nullptr);
+  const auto boundary_cast = InputProducer(input_cast, 0);
+  ASSERT_NE(boundary_cast, nullptr);
+  EXPECT_EQ(OutputDtype(add), DT_FLOAT);
+  EXPECT_EQ(OutputDtype(boundary_cast), DT_BF16);
+  EXPECT_EQ(OutputDtype(input_cast), DT_FLOAT);
+  EXPECT_EQ(OutputDtype(consumer), DT_FLOAT);
+  EXPECT_EQ(OutputDtype(store), DT_BF16);
+  EXPECT_EQ(InputProducer(boundary_cast, 0), add);
 }
 
 TEST_F(AdaptionImprovePrecisionTest, MaterializedBoundaryCastIsNotEliminated) {
@@ -792,6 +867,7 @@ TEST_F(AdaptionImprovePrecisionTest, MaterializedBoundaryCastIsNotEliminated) {
   ASSERT_NE(store, nullptr);
   const auto cast = AddPrecisionVectorNode(graph, "Cast", "boundary_cast", add);
   cast->GetOpDesc()->MutableOutputDesc(0)->SetDataType(DT_FLOAT16);
+  ASSERT_TRUE(AttrUtils::SetInt(*add->GetOpDesc()->MutableOutputDesc(0), kMaterializedDtypeAttr, DT_FLOAT16));
   ASSERT_TRUE(AttrUtils::SetInt(*cast->GetOpDesc()->MutableOutputDesc(0), kMaterializedDtypeAttr, DT_FLOAT16));
   ASSERT_EQ(GraphUtils::RemoveEdge(add->GetOutDataAnchor(0), store->GetInDataAnchor(0)), GRAPH_SUCCESS);
   ASSERT_EQ(GraphUtils::AddEdge(cast->GetOutDataAnchor(0), store->GetInDataAnchor(0)), GRAPH_SUCCESS);
@@ -799,6 +875,7 @@ TEST_F(AdaptionImprovePrecisionTest, MaterializedBoundaryCastIsNotEliminated) {
   ASSERT_EQ(PrecisionImprover::ImprovePrecisionToFp32(WrapPrecisionGraph(graph, false)), SUCCESS);
 
   EXPECT_EQ(graph->FindNode("boundary_cast"), cast);
+  EXPECT_EQ(OutputDtype(add), DT_FLOAT);
   EXPECT_EQ(OutputDtype(cast), DT_FLOAT16);
   EXPECT_EQ(InputProducer(store, 0), cast);
   EXPECT_EQ(InputProducer(cast, 0), add);

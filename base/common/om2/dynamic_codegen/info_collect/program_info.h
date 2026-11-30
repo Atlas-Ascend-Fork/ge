@@ -96,6 +96,8 @@ struct CustomConstRestoreDescriptor {
   std::vector<uint8_t> payload;
 };
 
+enum class ConstObjectKind : uint8_t { kNone, kTensor, kTensorData, kShape, kStorageShape, kLaunchIo, kProcessPointer };
+
 struct KernelProgramInfo {
   std::string execution_node_name;
   std::string kernel_type;
@@ -113,10 +115,10 @@ struct KernelProgramInfo {
   int64_t priority = std::numeric_limits<int64_t>::max();
   std::vector<ChainUpdate> chain_updates;
   std::shared_ptr<KernelCodeBuilder> code_builder;
-  // Const inputs whose process-local value is reconstructed by a custom
-  // ProgramBody initializer instead of Om2ConstValue parsing.
-  std::vector<CustomConstRestoreDescriptor> custom_const_restore_descriptors;
   std::unordered_map<uint32_t, std::string> binary_resource_keys;
+  // Built-in Const port classifications, independent of extension builder port metadata.
+  std::vector<ConstObjectKind> const_object_inputs;
+  bool is_custom_kernel = false;
 };
 
 struct ChainInfo {
@@ -126,12 +128,6 @@ struct ChainInfo {
   ChainBindingPhase binding_phase = ChainBindingPhase::kNone;
   ChainBindingKind binding_kind = ChainBindingKind::kNone;
   int64_t source_index = kInvalidChainSourceIndex;
-};
-
-struct ConstChainInfo {
-  uint32_t chain_index = kInvalidProgramIndex;
-  std::string producer_name;
-  Om2ConstValue value;
 };
 
 enum class ProgramStepKind : uint8_t { kKernel, kIf, kWhile };
@@ -163,6 +159,7 @@ struct IfProgramInfo {
   IfMergeInfo merge_info;
   std::vector<std::string> parent_predecessor_node_names;
   std::vector<std::string> parent_continuation_node_names;
+  bool has_inner_data_control_edges = false;
 };
 
 struct WhileProgramInfo {
@@ -179,10 +176,16 @@ struct ProgramStep {
   WhileProgramInfo while_info;
 };
 
+struct RegionStepDependency {
+  uint32_t predecessor_step = kInvalidProgramIndex;
+  uint32_t successor_step = kInvalidProgramIndex;
+};
+
 struct ProgramRegion {
   uint32_t index = kInvalidProgramIndex;
   std::string graph_name;
   std::vector<ProgramStep> steps;
+  std::vector<RegionStepDependency> step_control_dependencies = {};
 };
 
 struct KernelDependency {
@@ -195,6 +198,8 @@ struct ProgramBlock {
   std::vector<KernelProgramInfo> kernels;
   std::vector<ProgramRegion> regions;
   std::vector<KernelDependency> kernel_dependencies;
+  // Reinserted Launch -> Free control edges, used for ordering and serial execution.
+  std::vector<KernelDependency> restored_launch_free_edges;
   uint32_t root_region_index = kInvalidProgramIndex;
 };
 
@@ -205,15 +210,42 @@ struct ModelResourceInfo {
   std::vector<uint8_t> model_desc;
 };
 
+struct ExecConstEntry {
+  uint32_t chain_index = kInvalidProgramIndex;
+  uint64_t blob_offset = 0U;   // 16-byte aligned offset into the exec const payload.
+  uint64_t arena_offset = 0U;  // 16-byte aligned offset into the arena, unused for inline values.
+  uint64_t size = 0U;
+  bool is_string = false;
+  bool is_inline = false;
+};
+
+struct SerialFusedGroupPlan {
+  uint32_t region_index = kInvalidProgramIndex;
+  size_t step_begin = 0U;  // Inclusive, always a kCodegenImpl step.
+  size_t step_end = 0U;    // Exclusive, the preceding step is always kCodegenImpl.
+  std::vector<uint32_t> localized_chains;
+
+  bool operator==(const SerialFusedGroupPlan &other) const {
+    return (region_index == other.region_index) && (step_begin == other.step_begin) && (step_end == other.step_end) &&
+           (localized_chains == other.localized_chains);
+  }
+};
+
 struct ProgramInfo {
+  size_t func_handle_cache_slot_count = 0U;
+  std::vector<SerialFusedGroupPlan> serial_fused_groups;
+  bool has_serial_fused_groups = false;
   ProgramBlock init;
   ProgramBlock main;
   ProgramBlock deinit;
   std::vector<ChainInfo> chains;
-  std::vector<ConstChainInfo> const_chains;
   std::vector<CustomConstRestoreDescriptor> custom_const_chains;
   std::unordered_map<uint32_t, std::string> binary_resource_keys;
   ModelResourceInfo resources;
+  std::vector<ExecConstEntry> exec_const_entries;
+  std::vector<uint8_t> exec_const_blob;
+  uint64_t exec_const_hash = 0U;
+  uint64_t exec_const_arena_size = 0U;
 };
 }  // namespace om2
 }  // namespace gert

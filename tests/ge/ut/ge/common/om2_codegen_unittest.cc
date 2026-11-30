@@ -3227,118 +3227,6 @@ TEST_F(Om2CodegenUt, TaskCodeBuilderUtil_IsCollectiveCommType_Categories) {
     EXPECT_FALSE(TaskCodeBuilderUtil::IsCollectiveCommType(op_type)) << op_type;
   }
 }
-TEST_F(Om2CodegenUt, FxCreateNotifiesPreservesOutputChains) {
-  using namespace gert::om2;
-  ExecuteGraph graph("fx_notifies");
-  auto *node = graph.AddNode(std::make_shared<OpDesc>("notifies", "CreateNotifies"));
-  ASSERT_NE(node, nullptr);
-  auto builder = KernelCodeBuilderFactory::GetInstance().Create("CreateNotifies");
-  ASSERT_NE(builder, nullptr);
-  const std::vector<uint32_t> inputs{3U, 5U};
-  const std::vector<uint32_t> outputs{7U, 11U};
-  KernelProgramInfo info;
-  ASSERT_EQ(builder->Collect(KernelCollectContext(*node, inputs, outputs), info), GRAPH_SUCCESS);
-  ASSERT_EQ(info.inputs.size(), 2U);
-  EXPECT_EQ(info.inputs[0].value_type, Om2ValueType::kTypedContinuousVectorRtNotifyTPtr);
-  ASSERT_EQ(info.outputs.size(), 2U);
-  EXPECT_EQ(info.outputs[1].chain_index, 11U);
-  EXPECT_EQ(info.outputs[1].value_type, Om2ValueType::kRtNotifyTPtr);
-  EXPECT_EQ(builder->GetImplType(), KernelImplType::kCodegenImpl);
-  std::string code;
-  ASSERT_EQ(builder->GenerateKernelCode("BindFxNotifies", code), GRAPH_SUCCESS);
-  EXPECT_NE(code.find("chains_[7U].Set(static_cast<void *>(notifies->GetData()[0])"), std::string::npos);
-  EXPECT_NE(code.find("chains_[11U].Set(static_cast<void *>(notifies->GetData()[1])"), std::string::npos);
-}
-
-TEST_F(Om2CodegenUt, FxCustomOpCollectorsPreserveTensorAndTailContracts) {
-  using namespace gert::om2;
-  for (const bool with_shapes : {false, true}) {
-    const char *type = with_shapes ? "ExecuteCustomOpWithInferShape" : "ExecuteCustomOp";
-    SCOPED_TRACE(type);
-    ExecuteGraph graph("fx_custom_op");
-    auto *node = graph.AddNode(std::make_shared<OpDesc>("custom_op", type));
-    ASSERT_NE(node, nullptr);
-    ASSERT_TRUE(AttrUtils::SetInt(node->GetOpDescBarePtr(), gert::kComputeNodeIndex, 0));
-    auto builder = KernelCodeBuilderFactory::GetInstance().Create(type);
-    ASSERT_NE(builder, nullptr);
-    std::vector<uint32_t> inputs{0U, 1U, 2U, 3U, 4U, 5U, 6U, 7U, 8U};
-    if (with_shapes) {
-      inputs.push_back(9U);
-    }
-    const std::vector<uint32_t> outputs{10U, 11U, 12U, 13U};
-    KernelProgramInfo info;
-    ASSERT_EQ(builder->Collect(KernelCollectContext(*node, inputs, outputs), info), GRAPH_SUCCESS);
-    ASSERT_EQ(info.inputs.size(), inputs.size());
-    EXPECT_EQ(info.inputs[0].value_type, Om2ValueType::kGertTensorPtr);
-    EXPECT_EQ(info.inputs[1].value_type, Om2ValueType::kGertTensorPtr);
-    EXPECT_EQ(info.inputs[2].value_type, Om2ValueType::kGertAllocatorPtr);
-    EXPECT_EQ(info.inputs[3].value_type, Om2ValueType::kRtStreamTPtr);
-    EXPECT_EQ(info.inputs[4].value_type, Om2ValueType::kVoidPtr);
-    EXPECT_EQ(info.inputs[5].semantic_name, "attached_stream_provider");
-    EXPECT_EQ(info.inputs[5].value_type, Om2ValueType::kVoidPtr);
-    EXPECT_EQ(info.inputs[6].semantic_name, "root_graph_id");
-    EXPECT_EQ(info.inputs[6].value_type, Om2ValueType::kUInt32T);
-    EXPECT_EQ(info.inputs[7].semantic_name, "node_id");
-    EXPECT_EQ(info.inputs[7].value_type, Om2ValueType::kInt64T);
-    EXPECT_EQ(info.inputs[8].semantic_name, "vector_core_num");
-    EXPECT_EQ(info.inputs[8].value_type, Om2ValueType::kInt64T);
-    if (with_shapes) {
-      EXPECT_EQ(info.inputs[9].semantic_name, "template_tensor_0");
-      EXPECT_EQ(info.inputs[9].value_type, Om2ValueType::kGertTensorPtr);
-    }
-    ASSERT_EQ(info.outputs.size(), 4U);
-    EXPECT_EQ(info.outputs[0].semantic_name, "output_tensor_0");
-    EXPECT_EQ(info.outputs[1].semantic_name, "workspace");
-    EXPECT_EQ(info.outputs[2].semantic_name, "args_handler");
-    EXPECT_EQ(info.outputs[3].semantic_name, "context_info");
-    EXPECT_EQ(info.output_policy, OutputCreatePolicy::kOutputsCreator);
-    const std::vector<uint32_t> missing_workspace_outputs{6U};
-    KernelProgramInfo invalid_info;
-    EXPECT_EQ(builder->Collect(KernelCollectContext(*node, inputs, missing_workspace_outputs), invalid_info),
-              GRAPH_PARAM_INVALID);
-  }
-}
-
-TEST_F(Om2CodegenUt, FxCreateOpFromBufferUsesPortableBytes) {
-  using namespace gert::om2;
-  ExecuteGraph graph("fx_op_buffer");
-  auto *node = graph.AddNode(std::make_shared<OpDesc>("op_buffer", "CreateOpFromBuffer"));
-  ASSERT_NE(node, nullptr);
-  ASSERT_TRUE(AttrUtils::SetInt(node->GetOpDescBarePtr(), gert::kComputeNodeIndex, 0));
-  auto builder = KernelCodeBuilderFactory::GetInstance().Create("CreateOpFromBuffer");
-  ASSERT_NE(builder, nullptr);
-  const std::vector<uint32_t> inputs{0U, 1U};
-  const std::vector<uint32_t> outputs{2U};
-  KernelProgramInfo info;
-  ASSERT_EQ(builder->Collect(KernelCollectContext(*node, inputs, outputs), info), GRAPH_SUCCESS);
-  ASSERT_EQ(info.inputs.size(), 2U);
-  EXPECT_EQ(info.inputs[0].value_type, Om2ValueType::kBytePtr);
-  EXPECT_EQ(info.inputs[1].value_type, Om2ValueType::kSizeT);
-  EXPECT_EQ(builder->GetRestoreConstInputIndices(), (std::vector<uint32_t>{0U, 1U}));
-}
-
-TEST_F(Om2CodegenUt, FxAttachedStreamProviderUsesOutputsCreatorWithoutComputeInfo) {
-  using namespace gert::om2;
-  ExecuteGraph graph("fx_attached_streams");
-  auto *node = graph.AddNode(std::make_shared<OpDesc>("provider", "CreateAttachedStreamProvider"));
-  ASSERT_NE(node, nullptr);
-  auto builder = KernelCodeBuilderFactory::GetInstance().Create("CreateAttachedStreamProvider");
-  ASSERT_NE(builder, nullptr);
-  const std::vector<uint32_t> inputs;
-  const std::vector<uint32_t> outputs{2U};
-  KernelProgramInfo info;
-  ASSERT_EQ(builder->Collect(KernelCollectContext(*node, inputs, outputs), info), GRAPH_SUCCESS);
-  EXPECT_TRUE(info.inputs.empty());
-  EXPECT_FALSE(info.require_compute_node_info);
-  EXPECT_EQ(info.output_policy, OutputCreatePolicy::kOutputsCreator);
-  ASSERT_EQ(info.outputs.size(), 1U);
-  EXPECT_EQ(info.outputs[0].chain_index, 2U);
-  EXPECT_EQ(info.outputs[0].value_type, Om2ValueType::kVoidPtr);
-  KernelProgramInfo invalid_info;
-  const std::vector<uint32_t> missing_outputs;
-  EXPECT_EQ(builder->Collect(KernelCollectContext(*node, inputs, missing_outputs), invalid_info), GRAPH_PARAM_INVALID);
-}
-
 TEST_F(Om2CodegenUt, FxDataPlaceholderInputDoesNotAllocateAnExtraChain) {
   using namespace gert::om2;
   ExecuteGraph graph("es_data");
@@ -3368,6 +3256,11 @@ TEST_F(Om2CodegenUt, FxOpDefVoidPointerConsumerRetainsSerializedBytes) {
   auto *node = graph.AddNode(desc);
   ASSERT_NE(node, nullptr);
   ASSERT_EQ(node->GetExtendInfo()->SetOutputSymbol(0U, 42U), GRAPH_SUCCESS);
+  auto user_desc = std::make_shared<OpDesc>("consume_op_def", "Probe");
+  ASSERT_EQ(user_desc->AddInputDesc("x", GeTensorDesc()), GRAPH_SUCCESS);
+  auto *user = graph.AddNode(user_desc);
+  ASSERT_NE(user, nullptr);
+  ASSERT_NE(graph.AddEdge(node, 0, user, 0), nullptr);
   ChainNormalizer normalizer;
   ProgramInfo info;
   ASSERT_EQ(normalizer.AllocateGraphChains({node}, info.chains), GRAPH_SUCCESS);
@@ -3377,8 +3270,12 @@ TEST_F(Om2CodegenUt, FxOpDefVoidPointerConsumerRetainsSerializedBytes) {
   consumer.inputs.push_back({0U, "op_buffer", Om2ValueType::kVoidPtr});
   info.main.kernels.push_back(std::move(consumer));
   ASSERT_EQ(ConstValueCollector().Collect(graph, normalizer, info), GRAPH_SUCCESS);
-  ASSERT_EQ(info.const_chains.size(), 1U);
-  EXPECT_EQ(info.const_chains[0].value.type, Om2ValueType::kBytePtr);
-  EXPECT_EQ(info.const_chains[0].value.raw_bytes, bytes);
+  EXPECT_TRUE(info.custom_const_chains.empty());
+  ASSERT_EQ(info.exec_const_entries.size(), 1U);
+  const auto &entry = info.exec_const_entries.front();
+  EXPECT_EQ(entry.chain_index, 0U);
+  EXPECT_FALSE(entry.is_inline);
+  ASSERT_EQ(entry.size, bytes.size());
+  EXPECT_TRUE(std::equal(bytes.cbegin(), bytes.cend(), info.exec_const_blob.cbegin() + entry.blob_offset));
 }
 }  // namespace ge

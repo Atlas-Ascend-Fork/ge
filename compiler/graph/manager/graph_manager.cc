@@ -4016,11 +4016,6 @@ Status GraphManager::RunGraphAsync(const GraphId &graph_id, std::vector<gert::Te
     return status;
   }
   GetThreadLocalContext().SetGraphOption(graph_node->GetOptions());
-  if (IsOm2OnlineMode()) {
-    GELOGE(GE_GRAPH_UNSUPPORTED,
-           "[OM2][Check] RunGraphAsync queue path is unsupported in OM2 online mode, graph_id:%u.", graph_id);
-    return GE_GRAPH_UNSUPPORTED;
-  }
   std::shared_ptr<RunArgs> args;
   GE_MAKE_SHARED(args = std::make_shared<RunArgs>(), return FAILED);
   GE_ASSERT_NOTNULL(args);

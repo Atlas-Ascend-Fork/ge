@@ -27,10 +27,11 @@
 #include "graph/attr_value.h"
 #include "graph/tensor.h"
 #include "session/ge_session_impl.h"
-#include "common/om2/dynamic_codegen/info_collect/kernel/common_collector_utils.h"
+#include "common/om2/dynamic_codegen/info_collect/common_collector_utils.h"
 #include "common/om2/dynamic_codegen/info_collect/kernel_code_builder.h"
 #include "common/om2/dynamic_codegen/prepare/gert_graph_attrs.h"
 #include "common/om2/dynamic_codegen/prepare/gert_metadata_preparer.h"
+#include "exe_graph/lowering/exe_graph_attrs.h"
 #include "exe_graph/runtime/continuous_vector.h"
 #include "framework/common/helper/om2_package_helper.h"
 #include "common/helper/om2/om2_utils.h"
@@ -58,6 +59,70 @@ class Om2DynamicResourcesST : public om2_test::DynamicPackageTest {
          {"ge.buildConfig", "make -s CXXFLAGS='-std=c++17 -fPIC -O0 -D_GLIBCXX_USE_CXX11_ABI=0'"}});
   }
 };
+
+graphStatus ObserveTwoNotifies(gert::KernelContext *context) {
+  const auto first = context->GetInputValue<aclrtNotify>(0U);
+  const auto second = context->GetInputValue<aclrtNotify>(1U);
+  auto *output = context->GetInputValue<gert::Tensor *>(2U);
+  if (first == nullptr || second == nullptr || first == second || output == nullptr) {
+    return GRAPH_FAILED;
+  }
+  output->GetData<int32_t>()[0] = 2;
+  return GRAPH_SUCCESS;
+}
+REGISTER_KERNEL(Om2ObserveTwoNotifies).RunFunc(ObserveTwoNotifies);
+
+TEST_F(Om2DynamicResourcesST, CreateNotifiesUsesNativeRunFuncWithRunBoundFeed) {
+  // slow_test_limit = 3000, includes compilation of the generated model SO.
+  gert::GertRuntimeStub stub;
+  auto graph = std::make_shared<ExecuteGraph>("default_create_notifies");
+  const GeTensorDesc port(GeShape({1}), FORMAT_ND, DT_INT32);
+  auto *feed = gert::om2_test::AddNode(*graph, "notifies", "Data", {}, {port});
+  auto *count = gert::om2_test::AddNode(*graph, "count", "Const", {}, {port});
+  auto *create = gert::om2_test::AddNode(*graph, "create", "CreateNotifies", {port, port}, {port, port});
+  auto *observe = gert::om2_test::AddNode(*graph, "observe", "Om2ObserveTwoNotifies", {port, port, port}, {});
+  auto *result = gert::om2_test::AddNode(*graph, "result", "OutputData", {}, {port});
+  ASSERT_NE(feed, nullptr);
+  ASSERT_NE(count, nullptr);
+  ASSERT_NE(create, nullptr);
+  ASSERT_NE(observe, nullptr);
+  ASSERT_NE(result, nullptr);
+  const int64_t notify_count = 2;
+  ASSERT_TRUE(AttrUtils::SetInt(feed->GetOpDescBarePtr(), gert::attr::kIndex, 0));
+  ASSERT_TRUE(AttrUtils::SetZeroCopyBytes(
+      count->GetOpDescBarePtr(), gert::kConstValue,
+      Buffer::CopyFrom(reinterpret_cast<const uint8_t *>(&notify_count), sizeof(notify_count))));
+  ASSERT_NE(graph->AddEdge(feed, 0, create, 0), nullptr);
+  ASSERT_NE(graph->AddEdge(count, 0, create, 1), nullptr);
+  ASSERT_NE(graph->AddEdge(create, 0, observe, 0), nullptr);
+  ASSERT_NE(graph->AddEdge(create, 1, observe, 1), nullptr);
+  ASSERT_NE(graph->AddEdge(result, 0, observe, 2), nullptr);
+  ASSERT_TRUE(AttrUtils::SetInt(*graph, gert::attr::kModelNotifyCount, notify_count));
+  ASSERT_TRUE(AttrUtils::SetListTensor(*graph, gert::attr::kModelInputs, {}));
+  GeTensor output(port);
+  output.MutableTensorDesc().SetName("result");
+  ASSERT_TRUE(AttrUtils::SetListTensor(*graph, gert::attr::kModelOutputs, {output}));
+  ASSERT_EQ(ExecuteGraphUtils::SetGraphOutputs(graph.get(), {{result, 0}}), GRAPH_SUCCESS);
+  auto facade = GraphUtilsEx::ExecuteGraph2Graph(graph);
+  ASSERT_NE(facade, nullptr);
+  EXPECT_EQ(gert::om2::KernelCodeBuilderFactory::GetInstance().Create("CreateNotifies"), nullptr);
+  gert::GertModelData model;
+  ASSERT_EQ(Om2PackageHelper().BuildGertModelDataFromGraph(*facade, model), SUCCESS);
+  ASSERT_EQ(model.models.size(), 1U);
+  om2_test::GeneratedModelRunner runner;
+  ASSERT_TRUE(runner.Open(*model.models[0]->runtime)) << runner.Error();
+  ASSERT_EQ(runner.Load(GertModelLoadConfig{}), ACL_SUCCESS);
+  int32_t value = -1;
+  gert::Tensor tensor({{1}, {1}}, {FORMAT_ND, FORMAT_ND, {}}, gert::kOnHost, DT_INT32, &value);
+  tensor.SetSize(sizeof(value));
+  gert::Tensor *outputs[] = {&tensor};
+  GertModelRunConfig run;
+  run.output_count = 1U;
+  run.output_data = outputs;
+  ASSERT_EQ(runner.Run(run), ACL_SUCCESS);
+  EXPECT_EQ(value, 2);
+  EXPECT_EQ(runner.Unload(), ACL_SUCCESS);
+}
 
 void BuildKnownRoot(GeRootModelPtr &root) {
   auto graph = gert::ShareGraph::BuildWithKnownSubgraph();
@@ -171,7 +236,7 @@ TEST_F(Om2DynamicResourcesST, OnlineKnownSubgraphPreservesInputAndWeightAcrossRu
     }
   } cleanup{session};
   om2_test::GeneratedModelRunner runner;
-  ASSERT_TRUE(runner.Open(generated.models[0]->runtime->so_artifact)) << runner.Error();
+  ASSERT_TRUE(runner.Open(*generated.models[0]->runtime)) << runner.Error();
   GertModelDynamicLoadConfig dynamic;
   dynamic.rt_session = &session;
   GertModelLoadConfig load;
@@ -576,7 +641,7 @@ TEST_F(Om2DynamicResourcesST, EsResourceBindingsAndEventLifecycleWithAclStub) {
     ASSERT_NO_FATAL_FAILURE(CheckEsResourceInputs(generated));
     gert::RtSession session;
     om2_test::GeneratedModelRunner runner;
-    ASSERT_TRUE(runner.Open(generated.models[0]->runtime->so_artifact)) << runner.Error();
+    ASSERT_TRUE(runner.Open(*generated.models[0]->runtime)) << runner.Error();
     GertModelDynamicLoadConfig dynamic;
     dynamic.rt_session = &session;
     GertModelLoadConfig load;
@@ -704,7 +769,7 @@ TEST_P(Om2PublicModelDescST, PublicTensorNamesAndAttachedStreamsSurviveCompileAn
   ASSERT_EQ(gert::DeserializeGertModelData(bytes.get(), loaded.model_len, &restored), SUCCESS);
   ASSERT_NO_FATAL_FAILURE(CheckPublicIoNames(restored));
   om2_test::GeneratedModelRunner runner;
-  ASSERT_TRUE(runner.Open(restored.models[0]->runtime->so_artifact)) << runner.Error();
+  ASSERT_TRUE(runner.Open(*restored.models[0]->runtime)) << runner.Error();
   gert::RtSession rt_session;
   GertModelDynamicLoadConfig dynamic;
   dynamic.rt_session = &rt_session;

@@ -179,7 +179,7 @@ make my_app
 
 **表 2**  产物命名规则
 
-|产物类型|命名规则|示例 (以ES_LINKABLE_AND_ALL_TARGET=es_math为例)|
+|产物类型|命名规则|示例（以ES_LINKABLE_AND_ALL_TARGET=es_math为例）|
 |--|--|--|
 |动态库|lib<ES_LINKABLE_AND_ALL_TARGET>.so|libes_math.so|
 |动态库：对外库|<ES_LINKABLE_AND_ALL_TARGET>|es_math建议使用es_ 前缀（如es_math、es_nn）。使用小写字母和下划线。避免使用特殊字符和C++关键字。|

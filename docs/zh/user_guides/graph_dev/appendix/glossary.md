@@ -11,7 +11,7 @@
 |Host|指与设备端Device相连接的X86服务器、ARM服务器，会利用Device提供的NN（Neural-Network ）计算能力，完成业务。|
 |Global Memory/GM|设备端的主内存，AI Core的外部存储，用于存储大规模数据，但需要优化访问模式以提升性能。|
 |Kernel|核函数，是Device设备上执行的并行函数。|
-|MTE|Memory Transfer Engine，AI Core的数据传递引擎|
+|MTE|Memory Transfer Engine，AI Core的数据传递引擎。|
 |OP|算子（Operator，简称OP），是深度学习算法中执行特定数学运算或操作的基础单元，例如激活函数（如ReLU）、卷积（Conv）、池化（Pooling）以及归一化（如Softmax）。通过组合这些算子，可以构建神经网络模型。|
 |Tiling|Tiling指数据的切分和分块。计算数据量较大时，需要将数据进行多核切分、每个核也需要分块多次计算。|
 |TilingData|TilingData指数据切分和分块的相关参数（如每次搬运的块大小、循环次数）。鉴于设备端Scalar计算能力限制，一般Tiling参数在Host侧计算完成，然后传输到设备侧供Kernel函数使用。|

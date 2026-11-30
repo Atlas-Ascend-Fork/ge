@@ -61,11 +61,7 @@ ge::Status L2MemPool::Synchronize() const {
 }
 
 ge::Status L2MemPool::WaitForLaunchSubmissions() const {
-  auto scheduler = TaskScheduler::GetCurrentScheduler();
-  if (scheduler == nullptr) {
-    return ge::SUCCESS;
-  }
-  return scheduler->WaitForLaunchSubmissions();
+  return TaskScheduler::WaitForCurrentLaunchSubmissions();
 }
 
 ge::Status L2MemPool::Finalize(bool no_log) {

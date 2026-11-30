@@ -17,10 +17,10 @@
     - [配置文件模板](AIPP/config_file_template.md)
     - [典型场景样例参考](AIPP/typical_scenario_examples.md)
 
-  - [单算子模型转换](sinlgeop_model_convert/sinlgeop_model_convert.md)
-    - [什么是单算子描述文件](sinlgeop_model_convert/singleop_desc_intro.md)
-    - [配置文件样例](sinlgeop_model_convert/config_file_example.md)
-    - [如何将算子描述文件转成离线模型](sinlgeop_model_convert/convert_singleop_desc_to_om.md)
+  - [单算子模型转换](singleop_model_convert/singleop_model_convert.md)
+    - [什么是单算子描述文件](singleop_model_convert/singleop_desc_intro.md)
+    - [配置文件样例](singleop_model_convert/config_file_example.md)
+    - [如何将算子描述文件转成离线模型](singleop_model_convert/convert_singleop_desc_to_om.md)
 
 - [参数说明<a name="sub_menu"></a>](CLI_options/README.md)
 

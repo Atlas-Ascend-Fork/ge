@@ -1529,10 +1529,13 @@ TEST_F(LoopNodeLoweringUT, LoweringLayerNormStaticYOnly) {
   ASSERT_FALSE(y_kernel.IsExternKernel());
   EXPECT_TRUE(y_kernel.IsReduction());
   const auto readable = y_kernel.Readable();
-  EXPECT_NE(readable.find("ops.Mean"), string::npos);
+  EXPECT_EQ(readable.find("ops.Mean"), string::npos);
   EXPECT_NE(readable.find("dims=[1, 2]"), string::npos);
-  EXPECT_NE(readable.find("ops.Sum"), string::npos);
-  EXPECT_NE(readable.find("ops.Rsqrt"), string::npos);
+  EXPECT_NE(readable.find("ops.LayerNormSum"), string::npos);
+  EXPECT_NE(readable.find("0.08333333581686019897"), string::npos);
+  EXPECT_NE(readable.find("ops.Ln"), string::npos);
+  EXPECT_NE(readable.find("ops.Exp"), string::npos);
+  EXPECT_EQ(readable.find("ops.Rsqrt"), string::npos);
   EXPECT_NE(readable.find("ops.Load(\"gamma:0\")"), string::npos);
   EXPECT_NE(readable.find("ops.Load(\"beta:0\")"), string::npos);
 
@@ -1569,9 +1572,11 @@ TEST_F(LoopNodeLoweringUT, LoweringLayerNormV3StaticYOnly) {
   ASSERT_FALSE(y_kernel.IsExternKernel());
   EXPECT_TRUE(y_kernel.IsReduction());
   const auto readable = y_kernel.Readable();
-  EXPECT_NE(readable.find("ops.Mean"), string::npos);
-  EXPECT_NE(readable.find("ops.Sum"), string::npos);
-  EXPECT_NE(readable.find("ops.Rsqrt"), string::npos);
+  EXPECT_EQ(readable.find("ops.Mean"), string::npos);
+  EXPECT_NE(readable.find("ops.LayerNormSum"), string::npos);
+  EXPECT_NE(readable.find("ops.Ln"), string::npos);
+  EXPECT_NE(readable.find("ops.Exp"), string::npos);
+  EXPECT_EQ(readable.find("ops.Rsqrt"), string::npos);
   EXPECT_NE(readable.find("ops.Load(\"gamma:0\")"), string::npos);
   EXPECT_NE(readable.find("ops.Load(\"beta:0\")"), string::npos);
 

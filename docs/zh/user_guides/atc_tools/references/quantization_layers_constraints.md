@@ -2,7 +2,7 @@
 
 本章节给出不同框架可量化的层以及相关约束。
 
-总体说明:
+总体说明：
 
 - 若网络模型输入数据类型或权重数据类型为Float16或混合精度类型（Float32/Float16共存），会关闭如下算子的量化功能：
  AvgPool、Pooling、AvgPoolV2、MaxPool、MaxPoolV3、Add、Eltwise、BatchMatMulV2（两路输入都为变量tensor）。

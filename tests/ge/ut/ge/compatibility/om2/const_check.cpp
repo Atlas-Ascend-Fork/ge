@@ -39,6 +39,7 @@ TEST(Om2ModelDataConstCompatibility, PackagePathConstantsAreFrozen) {
   EXPECT_CONST_STR_FROZEN(OM2_MODEL_DIR_FORMAT, "data/model_%s/");
   EXPECT_CONST_STR_FROZEN(OM2_MODEL_META_PATH_FORMAT, "data/model_%s/model_meta.json");
   EXPECT_CONST_STR_FROZEN(OM2_RUNTIME_DIR_FORMAT, "data/model_%s/runtime/");
+  EXPECT_CONST_STR_FROZEN(OM2_EXEC_CONST_PATH_FORMAT, "data/exec_constants/exec_constant_%s");
   EXPECT_CONST_STR_FROZEN(OM2_RUNTIME_CSRC_DIR_FORMAT, "data/model_%s/runtime/csrc/");
   EXPECT_CONST_STR_FROZEN(OM2_DEBUG_DIR_FORMAT, "data/model_%s/debug/");
   EXPECT_CONST_STR_FROZEN(OM2_OP_ATTR_PATH_FORMAT, "data/model_%s/op_attr.json");
@@ -90,6 +91,9 @@ TEST(Om2ModelDataConstCompatibility, ArchiveCompressionWhitelistIsFrozen) {
   static_assert(!gert::IsGertFileCompressed(gert::GertFileType::kCustomKernels),
                 "kCustomKernels should not be in compression whitelist");
   EXPECT_FALSE(gert::IsGertFileCompressed(gert::GertFileType::kCustomKernels));
+  static_assert(!gert::IsGertFileCompressed(gert::GertFileType::kExecConst),
+                "kExecConst should not be in compression whitelist");
+  EXPECT_FALSE(gert::IsGertFileCompressed(gert::GertFileType::kExecConst));
   static_assert(!gert::IsGertFileCompressed(gert::GertFileType::kModelMeta),
                 "kModelMeta should not be in compression whitelist");
   EXPECT_FALSE(gert::IsGertFileCompressed(gert::GertFileType::kModelMeta));

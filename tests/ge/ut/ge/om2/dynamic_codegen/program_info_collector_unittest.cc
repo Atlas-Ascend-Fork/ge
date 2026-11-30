@@ -18,10 +18,12 @@
 #include <vector>
 
 #include "common/om2/dynamic_codegen/info_collect/program_info_collector.h"
+#include "common/om2/om2_kernel_binary_utils.h"
 #include "exe_graph/lowering/exe_graph_attrs.h"
 #include "framework/runtime/model_v2_executor.h"
 #include "graph/fast_graph/gert_graph_attributes.h"
 #include "graph/utils/attr_utils.h"
+#include "kernel/common_kernel_impl/sink_node_bin.h"
 #include "stage/stage_splitter.h"
 
 namespace gert {
@@ -157,8 +159,10 @@ TEST_F(ProgramInfoCollectorUT, CollectsThreeStagesIoResourcesAndDependencyOrder)
   const auto &join = info.main.kernels[join_index];
   ASSERT_EQ(left.inputs.size(), 1U);
   ASSERT_EQ(left.outputs.size(), 1U);
-  EXPECT_EQ(left.inputs[0].value_type, Om2ValueType::kGertTensorDataPtr);
+  EXPECT_EQ(left.inputs[0].semantic_name, "input_0");
   EXPECT_EQ(left.output_policy, OutputCreatePolicy::kOutputsCreator);
+  EXPECT_EQ(left.impl_type, KernelImplType::kRunFuncImpl);
+  EXPECT_EQ(left.code_builder, nullptr);
   EXPECT_EQ(info.chains.at(left.inputs[0].chain_index).source_kind, ChainSourceKind::kModelInput);
   EXPECT_EQ(info.chains.at(left.inputs[0].chain_index).source_index, 0);
   ASSERT_EQ(right.inputs.size(), 1U);
@@ -179,7 +183,6 @@ TEST_F(ProgramInfoCollectorUT, CollectsThreeStagesIoResourcesAndDependencyOrder)
   EXPECT_EQ(info.resources.compute_node_infos, (std::vector<uint8_t>{3U, 0U, 4U}));
   EXPECT_EQ(info.resources.kernel_extend_infos, (std::vector<uint8_t>{5U, 0U, 6U}));
   EXPECT_EQ(info.resources.model_desc, (std::vector<uint8_t>{7U, 0U, 8U}));
-  EXPECT_TRUE(info.const_chains.empty());
 }
 
 // C-02: compare endpoint equivalence, never the allocator's incidental numeric chain IDs.
@@ -260,10 +263,15 @@ TEST_F(ProgramInfoCollectorUT, RejectsMalformedFeedIndex) {
   EXPECT_NE(ProgramInfoCollector().Collect(graph_, info), ge::GRAPH_SUCCESS);
 }
 
-TEST_F(ProgramInfoCollectorUT, RejectsMissingRequiredComputeNodeIndex) {
-  left_->GetOpDescBarePtr()->SetType("IdentityShape");
+TEST_F(ProgramInfoCollectorUT, DefaultCollectorPropagatesPriorityAndComputeNodeIndex) {
+  ASSERT_TRUE(ge::AttrUtils::SetInt(left_->GetOpDescBarePtr(), kComputeNodeIndex, 7));
+  ASSERT_TRUE(ge::AttrUtils::SetInt(left_->GetOpDescBarePtr(), "priority", 19));
   ProgramInfo info;
-  EXPECT_NE(ProgramInfoCollector().Collect(graph_, info), ge::GRAPH_SUCCESS);
+  ASSERT_EQ(ProgramInfoCollector().Collect(graph_, info), ge::GRAPH_SUCCESS);
+  const auto index = FindKernelIndex(info.main, "left");
+  ASSERT_LT(index, info.main.kernels.size());
+  EXPECT_EQ(info.main.kernels[index].compute_node_index, 7U);
+  EXPECT_EQ(info.main.kernels[index].priority, 19);
 }
 
 TEST_F(ProgramInfoCollectorUT, RejectsInvalidComputeNodeIndex) {
@@ -272,10 +280,97 @@ TEST_F(ProgramInfoCollectorUT, RejectsInvalidComputeNodeIndex) {
   EXPECT_NE(ProgramInfoCollector().Collect(graph_, info), ge::GRAPH_SUCCESS);
 }
 
-TEST_F(ProgramInfoCollectorUT, RejectsKernelPortCountMismatch) {
-  left_->GetOpDescBarePtr()->SetType("NoOp");
+TEST(ProgramInfoCollectorMetadataUT, DefaultConsumerConflictsWithSpecialExternalFeedBinding) {
+  ge::ExecuteGraph graph("conflicting_feed");
+  auto *feed = AddNode(graph, "feed", "Data", 0U, 1U);
+  auto *resource = AddNode(graph, "registry", "GetSpaceRegistry", 1U, 1U);
+  auto *ordinary = AddNode(graph, "ordinary", "UnknownConsumeFeed", 1U, 0U);
+  ASSERT_NE(feed, nullptr);
+  ASSERT_NE(resource, nullptr);
+  ASSERT_NE(ordinary, nullptr);
+  ASSERT_TRUE(ge::AttrUtils::SetInt(feed->GetOpDescBarePtr(), kFeedIndex, 0));
+  ASSERT_NE(graph.AddEdge(feed, 0, resource, 0), nullptr);
+  ASSERT_NE(graph.AddEdge(feed, 0, ordinary, 0), nullptr);
+  ge::StagePlan plan;
+  ASSERT_EQ(ge::StageAnalyzer(graph).Analyze(plan), ge::GRAPH_SUCCESS);
+  ASSERT_EQ(ge::StageSplitter(graph, true).Split(plan, {}), ge::GRAPH_SUCCESS);
+  ASSERT_EQ(graph.TopologicalSorting(), ge::GRAPH_SUCCESS);
+  ASSERT_NO_FATAL_FAILURE(SetResources(graph));
   ProgramInfo info;
-  EXPECT_NE(ProgramInfoCollector().Collect(graph_, info), ge::GRAPH_SUCCESS);
+  EXPECT_NE(ProgramInfoCollector().Collect(graph, info, true), ge::GRAPH_SUCCESS);
+}
+
+using Kind = ChainBindingKind;
+struct ResourceCase {
+  const char *kernel_type;
+  uint32_t input_count;
+  Kind kind;
+  std::vector<uint32_t> resource_ports;
+};
+
+void CheckResourceCase(const ResourceCase &entry) {
+  const uint64_t scalar = 37U;
+  const kernel::BinData binary{0U, 0U, nullptr, 8U, 0x0123456789abcdefULL};
+  const auto binary_key = GetKernelBinaryKey(&binary.placeholder, sizeof(binary.placeholder));
+  SCOPED_TRACE(entry.kernel_type);
+  const auto is_resource = [&entry](uint32_t port) {
+    return std::find(entry.resource_ports.cbegin(), entry.resource_ports.cend(), port) != entry.resource_ports.cend();
+  };
+  ge::ExecuteGraph graph("resource_ports");
+  auto *consumer = AddNode(graph, "consumer", entry.kernel_type, entry.input_count, 1U);
+  ASSERT_NE(consumer, nullptr);
+  for (uint32_t port = 0U; port < entry.input_count; ++port) {
+    const auto name = "const_" + std::to_string(port);
+    auto *constant = AddNode(graph, name.c_str(), "Const", 0U, 1U);
+    ASSERT_NE(constant, nullptr);
+    const bool is_binary = is_resource(port) && (entry.kind == Kind::kBinary);
+    const auto *bytes =
+        is_binary ? reinterpret_cast<const uint8_t *>(&binary) : reinterpret_cast<const uint8_t *>(&scalar);
+    const auto size = is_binary ? sizeof(binary) : sizeof(scalar);
+    ASSERT_TRUE(
+        ge::AttrUtils::SetZeroCopyBytes(constant->GetOpDescBarePtr(), kConstValue, ge::Buffer::CopyFrom(bytes, size)));
+    ASSERT_NE(graph.AddEdge(constant, 0U, consumer, port), nullptr);
+  }
+  ASSERT_NO_FATAL_FAILURE(SplitGraph(graph, {}));
+  ProgramInfo info;
+  ASSERT_EQ(ProgramInfoCollector().Collect(graph, info), ge::GRAPH_SUCCESS);
+  ASSERT_EQ(info.init.kernels.size() + info.main.kernels.size(), 1U);
+  const auto &kernels = info.init.kernels.empty() ? info.main.kernels : info.init.kernels;
+  const auto &inputs = kernels.front().inputs;
+  ASSERT_EQ(inputs.size(), entry.input_count);
+  for (uint32_t port = 0U; port < inputs.size(); ++port) {
+    SCOPED_TRACE(port);
+    const auto index = inputs[port].chain_index;
+    ASSERT_LT(index, info.chains.size());
+    const bool resource = is_resource(port);
+    EXPECT_EQ(info.chains[index].binding_kind, resource ? entry.kind : Kind::kNone);
+    EXPECT_EQ(info.chains[index].binding_phase, resource ? ChainBindingPhase::kLoad : ChainBindingPhase::kNone);
+    EXPECT_EQ(std::any_of(info.exec_const_entries.cbegin(), info.exec_const_entries.cend(),
+                          [index](const ExecConstEntry &value) { return value.chain_index == index; }),
+              !resource);
+    if (resource && entry.kind == Kind::kBinary) {
+      const auto key = info.binary_resource_keys.find(index);
+      ASSERT_NE(key, info.binary_resource_keys.end());
+      EXPECT_EQ(key->second, binary_key);
+    }
+  }
+}
+
+TEST(ProgramInfoCollectorMetadataUT, CustomRegistryAndSinkBinaryPortsStayOutOfExecConst) {
+  const ResourceCase cases[] = {
+      {"FindCustomOp", 2U, Kind::kCustomOpRegistry, {1U}},
+      {"FindHostCpuCustomOp", 2U, Kind::kCustomOpRegistry, {1U}},
+      {"FindHostCpuFusedCustomOp", 2U, Kind::kCustomOpRegistry, {1U}},
+      {"FindCustomShapeInferOp", 2U, Kind::kCustomOpRegistry, {1U}},
+      {"SinkFFTSAICoreNodeBin", 1U, Kind::kBinary, {0U}},
+      {"SinkMixDyNodeBin", 2U, Kind::kBinary, {0U}},
+      {"SinkFFTSStaManualNodeBin", 4U, Kind::kBinary, {3U}},
+      {"SinkFFTSStaAutoNodeBin", 9U, Kind::kBinary, {4U, 8U}},
+      {"SinkMixStaticNodeBin", 12U, Kind::kBinary, {6U, 11U}},
+  };
+  for (const auto &entry : cases) {
+    ASSERT_NO_FATAL_FAILURE(CheckResourceCase(entry));
+  }
 }
 
 // C-03: fixed-ABI kernels do not require a source graph or ComputeNodeIndex.

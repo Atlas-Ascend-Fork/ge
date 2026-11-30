@@ -379,6 +379,52 @@ TEST_F(CacheMemoryAllocatorTest, Synchronize_UnrelatedPendingLaunchDoesNotBlock)
   ge::AclRuntimeStub::Reset();
 }
 
+TEST_F(CacheMemoryAllocatorTest, MallocWaitsForOm2SubmissionBeforeSynchronizingAndRetrying) {
+  struct SubmissionState {
+    uint32_t waits = 0U;
+    bool synchronized = false;
+  } state;
+  class RuntimeForAllocationRecovery : public MockStreamSyncForCma {
+   public:
+    explicit RuntimeForAllocationRecovery(const SubmissionState &state) : state_(state) {}
+    aclError aclrtMalloc(void **dev_ptr, size_t size, aclrtMemMallocPolicy policy) override {
+      if (!state_.synchronized) {
+        *dev_ptr = nullptr;
+        return ACL_ERROR_RT_MEMORY_ALLOCATION;
+      }
+      return ge::AclRuntimeStub::aclrtMalloc(dev_ptr, size, policy);
+    }
+
+   private:
+    const SubmissionState &state_;
+  };
+
+  auto runtime = std::make_shared<RuntimeForAllocationRecovery>(state);
+  ge::AclRuntimeStub::SetInstance(runtime);
+  EXPECT_CALL(*runtime, aclrtSynchronizeStreamWithTimeout).WillOnce(testing::Invoke([&](aclrtStream, int32_t) {
+    EXPECT_EQ(state.waits, 1U);
+    state.synchronized = true;
+    return ACL_SUCCESS;
+  }));
+  const TaskScheduler::SubmissionWaitScope scope(
+      [](void *opaque) -> uint32_t {
+        ++static_cast<SubmissionState *>(opaque)->waits;
+        return ge::SUCCESS;
+      },
+      &state);
+  CachingMemAllocator allocator(0U, RT_MEMORY_HBM);
+  allocator.SetStream(reinterpret_cast<aclrtStream>(0x20240711));
+  auto *block = allocator.Malloc(1024U);
+  EXPECT_NE(block, nullptr);
+  EXPECT_EQ(state.waits, 1U);
+  EXPECT_TRUE(state.synchronized);
+  if (block != nullptr) {
+    block->Free();
+  }
+  EXPECT_EQ(allocator.Finalize(), ge::SUCCESS);
+  ge::AclRuntimeStub::Reset();
+}
+
 TEST_F(CacheMemoryAllocatorTest, MallocFastPathDoesNotWaitForExactRelation) {
   auto runtime_stub = std::make_shared<MockStreamSyncForCma>();
   ge::AclRuntimeStub::SetInstance(runtime_stub);

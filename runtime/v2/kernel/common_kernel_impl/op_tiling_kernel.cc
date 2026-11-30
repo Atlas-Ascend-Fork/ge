@@ -13,6 +13,7 @@
 #include "graph/node.h"
 #include "register/kernel_registry.h"
 #include "exe_graph/runtime/continuous_vector.h"
+#include "exe_graph/runtime/extended_kernel_context.h"
 #include "common/checker.h"
 #include "tiling.h"
 #include "exe_graph/runtime/gert_tensor_data.h"
@@ -21,13 +22,22 @@
 
 namespace gert {
 namespace kernel {
+namespace {
+const char *GetContextKernelName(const KernelContext *context) {
+  const auto *kernel_name =
+      context == nullptr ? nullptr : reinterpret_cast<const ExtendedKernelContext *>(context)->GetKernelName();
+  return ((kernel_name == nullptr) || (kernel_name[0] == '\0')) ? "unknown" : kernel_name;
+}
+}  // namespace
+
 ge::graphStatus CreateTensorDataOutputs(const ge::FastNode *node, KernelContext *context) {
   for (uint32_t i = 0U; i < kOpTilingOutputSize; ++i) {
     auto av = context->GetOutput(i);
     GE_ASSERT_NOTNULL(av);
     auto tensor_data = new (std::nothrow) GertTensorData(0U, kOnHost, -1, nullptr);
     if (tensor_data == nullptr) {
-      GELOGE(ge::FAILED, "Failed to create addr outputs at index:%u for node %s", i, node->GetName().c_str());
+      GELOGE(ge::FAILED, "Failed to create addr outputs at index:%u for node %s", i,
+             node == nullptr ? GetContextKernelName(context) : node->GetName().c_str());
       return ge::GRAPH_FAILED;
     }
     av->SetWithDefaultDeleter(tensor_data);
@@ -41,7 +51,8 @@ ge::graphStatus CreateOpTilingShapeOutputs(const ge::FastNode *node, KernelConte
     GE_ASSERT_NOTNULL(av);
     auto storage_shape = new (std::nothrow) StorageShape();
     if (storage_shape == nullptr) {
-      GELOGE(ge::FAILED, "Failed to create shape outputs at index:%u for node %s", i, node->GetName().c_str());
+      GELOGE(ge::FAILED, "Failed to create shape outputs at index:%u for node %s", i,
+             node == nullptr ? GetContextKernelName(context) : node->GetName().c_str());
       return ge::GRAPH_FAILED;
     }
     if (kTilingOutputIndexToInputIndex[i] != TilingContext::kOutputTilingData) {

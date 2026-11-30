@@ -24,7 +24,7 @@ FlowGraph &SetInputsAlignAttrs(uint32_t align_max_cache_num, int32_t align_timeo
 | 参数名 | 输入/输出 | 描述 |
 | --- | --- | --- |
 | align_max_cache_num | 输入 | 数据对齐最大缓存数量，默认为0，表示不开启数据对齐功能，取值>0表示开启，最大值为1024。<br>每个缓存表示一组输入。 |
-| align_timeout | 输入 | 每组数据对齐等待超时时间，单位ms。<br>-1表示永不超时，配置需要大于0并不超过600 * 1000ms(10分钟)。 |
+| align_timeout | 输入 | 每组数据对齐等待超时时间，单位ms。<br>-1表示永不超时，配置需要大于0并不超过600 * 1000ms（10分钟）。 |
 | dropout_when_not_align | 输入 | 超时或超过缓存最大数之后没有对齐的数据是否要丢弃。<br><br>  - true：是<br>  - false：否<br><br>默认为false。 |
 
 ## 返回值说明

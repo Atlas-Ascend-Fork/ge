@@ -24,7 +24,7 @@
 
     Ascend IR定义的单算子描述文件（JSON格式）通过ATC工具进行单算子编译后，转成适配AI处理器的单算子离线模型，然后上传到板端环境，通过**单算子模型加载接口加载单算子模型文件**用于验证单算子功能，详细流程请参见《[GE图引擎API](https://gitcode.com/cann/ge/blob/master/docs/zh/api/graph_engine_api/README.md)》中的[单算子模型执行](../../../api/graph_engine_api/c/acl/single_operator_model_execute.md)章节。
 
-    关于单算子描述文件的详细配置说明请参见[单算子模型转换](../sinlgeop_model_convert/sinlgeop_model_convert.md)章节。
+    关于单算子描述文件的详细配置说明请参见[单算子模型转换](../singleop_model_convert/singleop_model_convert.md)章节。
 
 ### 关键概念
 
@@ -126,7 +126,7 @@ ATC工具运行前需要准备环境和模型，本节给出ATC工具的运行�
 ![](../figures/runtime_flow.png "运行流程")
 
 1. 使用ATC工具之前，请先在开发环境安装CANN软件包，获取相关路径下的ATC工具，然后设置环境变量，详细说明请参见[准备环境](environment_setup.md)。
-2. 准备要进行转换的模型或单算子描述文件，并上传到开发环境。单算子描述文件相关配置请参见[单算子模型转换](../sinlgeop_model_convert/sinlgeop_model_convert.md)。
+2. 准备要进行转换的模型或单算子描述文件，并上传到开发环境。单算子描述文件相关配置请参见[单算子模型转换](../singleop_model_convert/singleop_model_convert.md)。
 3. 使用ATC工具进行模型转换，模型转换过程中使用的参数请参见[参数说明](../CLI_options/README.md)。
 
 ### 模型转换交互流程

@@ -9,6 +9,11 @@
  */
 
 #include <gtest/gtest.h>
+
+#include <set>
+#include "common/om2/dynamic_codegen/info_collect/execution_order_collector.h"
+#include "core/executor/sequential/execution_data/sequential_execution_data_builder.h"
+#include "core/builder/equivalent_data_edges.h"
 #include "common/ge_inner_attrs.h"
 #include "common/om2/dynamic_codegen/info_collect/execution_plan_collector.h"
 #include "common/om2/dynamic_codegen/info_collect/kernel_code_builder.h"
@@ -24,6 +29,8 @@
 #include "graph/utils/attr_utils.h"
 #include "graph/utils/execute_graph_utils.h"
 #include "graph/utils/fast_node_utils.h"
+#include "graph/utils/graph_utils.h"
+#include "graph/utils/op_desc_utils.h"
 #include "graph/utils/op_desc_utils_ex.h"
 #include "graph/op_kernel_bin.h"
 #include "graph/fast_graph/gert_graph_attributes.h"
@@ -68,6 +75,40 @@ void MakeIfGraph(ge::ComputeGraphPtr &graph) {
   ASSERT_EQ(graph->TopologicalSorting(), ge::GRAPH_SUCCESS);
 }
 
+void AppendSecondIf(const ge::ComputeGraphPtr &graph) {
+  const auto first = graph->FindNode("if");
+  auto desc = ge::OpDescUtils::CloneOpDesc(first->GetOpDesc());
+  ASSERT_NE(desc, nullptr);
+  desc->SetName("second_if");
+  const auto input_desc = first->GetOpDesc()->GetOutputDesc(0U);
+  ASSERT_EQ(desc->UpdateInputDesc(1U, input_desc), ge::GRAPH_SUCCESS);
+  const auto second = graph->AddNode(desc);
+  ASSERT_NE(second, nullptr);
+  for (uint32_t i = 0U; i < 2U; ++i) {
+    const auto &name = first->GetOpDesc()->GetSubgraphInstanceName(i);
+    std::vector<ge::NodePtr> inputs;
+    std::vector<ge::NodePtr> outputs;
+    auto branch = ge::GraphUtils::CloneGraph(graph->GetSubgraph(name), "", inputs, outputs);
+    ASSERT_NE(branch, nullptr);
+    branch->SetName(name + "_second");
+    branch->SetParentGraph(graph);
+    branch->SetParentNode(second);
+    ASSERT_NO_FATAL_FAILURE(SetNodeDescs(branch->FindNode("data"), input_desc, input_desc));
+    auto shape = branch->FindNode("shape")->GetOpDesc();
+    ASSERT_EQ(shape->UpdateInputDesc(0U, input_desc), ge::GRAPH_SUCCESS);
+    ASSERT_EQ(desc->SetSubgraphInstanceName(i, branch->GetName()), ge::GRAPH_SUCCESS);
+    ASSERT_EQ(graph->AddSubgraph(branch), ge::GRAPH_SUCCESS);
+  }
+  ASSERT_EQ(ge::GraphUtils::AddEdge(graph->FindNode("pred")->GetOutDataAnchor(0), second->GetInDataAnchor(0)),
+            ge::GRAPH_SUCCESS);
+  ASSERT_EQ(ge::GraphUtils::AddEdge(first->GetOutDataAnchor(0), second->GetInDataAnchor(1)), ge::GRAPH_SUCCESS);
+  const auto output = graph->FindNode("NetOutput");
+  ASSERT_EQ(ge::GraphUtils::RemoveEdge(first->GetOutDataAnchor(0), output->GetInDataAnchor(0)), ge::GRAPH_SUCCESS);
+  ASSERT_EQ(ge::GraphUtils::AddEdge(second->GetOutDataAnchor(0), output->GetInDataAnchor(0)), ge::GRAPH_SUCCESS);
+  output->GetOpDesc()->SetSrcName({"second_if"});
+  ASSERT_EQ(graph->TopologicalSorting(), ge::GRAPH_SUCCESS);
+}
+
 struct LoweredIf {
   ge::GeRootModelPtr model;
   ge::ExecuteGraphPtr graph;
@@ -75,9 +116,12 @@ struct LoweredIf {
   ChainNormalizer normalizer;
   std::vector<ChainInfo> chains;
 
-  void Build() {
+  void Build(bool chained = false) {
     ge::ComputeGraphPtr compute;
     ASSERT_NO_FATAL_FAILURE(MakeIfGraph(compute));
+    if (chained) {
+      ASSERT_NO_FATAL_FAILURE(AppendSecondIf(compute));
+    }
     model = GeModelBuilder(compute).BuildGeRootModel();
     ASSERT_NE(model, nullptr);
     ModelConverter::Args args;
@@ -138,6 +182,120 @@ TEST(ExecutionPlanCoverageUT, CollectsLoweredIfRegionsForBothTopologicalPolicies
   ASSERT_EQ(ProgramInfoCollector().Collect(*lowered.graph, collected), ge::GRAPH_SUCCESS);
   EXPECT_FALSE(collected.chains.empty());
   EXPECT_FALSE(collected.resources.model_desc.empty());
+}
+
+void CheckExplicitIfControlEdges(LoweredIf &lowered, ge::FastNode *first, ge::FastNode *second) {
+  const auto add_control = [&](ge::FastNode *src, ge::FastNode *dst) {
+    return lowered.main->AddEdge(src, ge::kControlEdgeIndex, dst, ge::kControlEdgeIndex);
+  };
+  for (bool add_if_control : {false, true}) {
+    SCOPED_TRACE(add_if_control);
+    if (add_if_control) {
+      ASSERT_NE(add_control(first, second), nullptr);
+    }
+    ProgramBlock block;
+    ASSERT_EQ(ExecutionPlanCollector().Collect(*lowered.main, lowered.normalizer,
+                                               ProgramPlanType::kStructuredTopological, block),
+              ge::GRAPH_SUCCESS);
+    const auto &region = block.regions[block.root_region_index];
+    const auto step_name = [&](uint32_t index) -> std::string {
+      const auto &step = region.steps.at(index);
+      return step.kind == ProgramStepKind::kIf ? step.if_info.execution_node_name
+                                               : block.kernels[step.kernel_index].execution_node_name;
+    };
+    std::set<std::pair<std::string, std::string>> if_edges;
+    for (const auto &edge : region.step_control_dependencies) {
+      ASSERT_LT(edge.predecessor_step, region.steps.size());
+      ASSERT_LT(edge.successor_step, region.steps.size());
+      if (region.steps[edge.predecessor_step].kind == ProgramStepKind::kIf ||
+          region.steps[edge.successor_step].kind == ProgramStepKind::kIf) {
+        EXPECT_TRUE(if_edges.emplace(step_name(edge.predecessor_step), step_name(edge.successor_step)).second);
+      }
+    }
+    std::set<std::pair<std::string, std::string>> expected = {{"before_if", first->GetNamePtr()},
+                                                              {second->GetNamePtr(), "after_if"}};
+    if (add_if_control) {
+      expected.emplace(first->GetNamePtr(), second->GetNamePtr());
+    }
+    EXPECT_EQ(if_edges, expected);
+  }
+}
+
+TEST(ExecutionPlanCoverageUT, CollectsOnlyExplicitControlEdgesAcrossIfSteps) {
+  GertRuntimeStub stub;
+  LoweredIf lowered;
+  ASSERT_NO_FATAL_FAILURE(lowered.Build(true));
+  std::vector<ge::FastNode *> if_nodes;
+  for (auto *node : lowered.main->GetDirectNode()) {
+    if (node->GetType() == "If") {
+      if_nodes.push_back(node);
+    }
+  }
+  ASSERT_EQ(if_nodes.size(), 2U);
+  auto *first = if_nodes[0U];
+  auto *second = if_nodes[1U];
+  ASSERT_NE(second->GetInDataEdgeByIndex(1), nullptr);
+  ASSERT_EQ(second->GetInDataEdgeByIndex(1)->src, first);
+  // Lowering supplies its own ordering and release edges. Keep the data path
+  // and replace the If control edges so this fixture owns its exact edge set.
+  std::set<const ge::FastEdge *> lowered_controls;
+  for (auto *if_node : if_nodes) {
+    const auto &incoming = if_node->GetAllInControlEdgesRef();
+    const auto &outgoing = if_node->GetAllOutControlEdgesRef();
+    lowered_controls.insert(incoming.cbegin(), incoming.cend());
+    lowered_controls.insert(outgoing.cbegin(), outgoing.cend());
+  }
+  for (const auto *edge : lowered_controls) {
+    if (edge != nullptr) {
+      ASSERT_EQ(lowered.main->RemoveEdge(edge), ge::GRAPH_SUCCESS);
+    }
+  }
+  auto *before = lowered.main->AddNode(std::make_shared<ge::OpDesc>("before_if", "NoOp"));
+  auto *after = lowered.main->AddNode(std::make_shared<ge::OpDesc>("after_if", "NoOp"));
+  ASSERT_NE(before, nullptr);
+  ASSERT_NE(after, nullptr);
+  const auto add_control = [&](ge::FastNode *src, ge::FastNode *dst) {
+    return lowered.main->AddEdge(src, ge::kControlEdgeIndex, dst, ge::kControlEdgeIndex);
+  };
+  ASSERT_NE(add_control(before, first), nullptr);
+  ASSERT_NE(add_control(before, first), nullptr);
+  ASSERT_NE(add_control(second, after), nullptr);
+
+  ASSERT_NO_FATAL_FAILURE(CheckExplicitIfControlEdges(lowered, first, second));
+}
+
+TEST(ExecutionPlanCoverageUT, MarksInnerDataControlEdgesInConditionAndBranchRegions) {
+  for (uint32_t subgraph_index : {0U, 1U}) {
+    SCOPED_TRACE(subgraph_index);
+    GertRuntimeStub stub;
+    LoweredIf lowered;
+    ASSERT_NO_FATAL_FAILURE(lowered.Build());
+    auto *if_node = ge::ExecuteGraphUtils::FindFirstNodeMatchType(lowered.main, "If");
+    ASSERT_NE(if_node, nullptr);
+    auto *subgraph = ge::FastNodeUtils::GetSubgraphFromNode(if_node, subgraph_index);
+    ASSERT_NE(subgraph, nullptr);
+    auto *inner_data = ge::ExecuteGraphUtils::FindFirstNodeMatchType(subgraph, "InnerData");
+    ASSERT_NE(inner_data, nullptr);
+    for (bool add_control : {false, true}) {
+      if (add_control) {
+        auto *consumer = subgraph->AddNode(std::make_shared<ge::OpDesc>("inner_data_guarded_kernel", "NoOp"));
+        ASSERT_NE(consumer, nullptr);
+        ASSERT_NE(subgraph->AddEdge(inner_data, ge::kControlEdgeIndex, consumer, ge::kControlEdgeIndex), nullptr);
+      }
+      ProgramBlock block;
+      ASSERT_EQ(ExecutionPlanCollector().Collect(*lowered.main, lowered.normalizer,
+                                                 ProgramPlanType::kStructuredTopological, block),
+                ge::GRAPH_SUCCESS);
+      size_t conditionals = 0U;
+      for (const auto &step : block.regions[block.root_region_index].steps) {
+        if (step.kind == ProgramStepKind::kIf) {
+          ++conditionals;
+          EXPECT_EQ(step.if_info.has_inner_data_control_edges, add_control);
+        }
+      }
+      EXPECT_EQ(conditionals, 1U);
+    }
+  }
 }
 
 TEST(ExecutionPlanCoverageUT, RejectsBrokenControlSkeletonAndUnsupportedPolicies) {
@@ -203,38 +361,19 @@ TEST_F(ExecutionPlanPackageUT, PackagesLoweredIfAndRetainsOnlinePreparationGraph
 class MaterializedRestoreBuilder final : public KernelCodeBuilder {
  public:
   std::vector<uint32_t> GetRestoreConstInputIndices() const override {
-    return {0U, 1U};
-  }
-  std::vector<uint32_t> GetCustomRestoreConstInputIndices() const override {
-    return {kKernelLastInputIndex};
+    return {0U};
   }
   KernelImplType GetImplType() const override {
     return KernelImplType::kCodegenImpl;
   }
   ge::graphStatus Collect(const KernelCollectContext &context, KernelProgramInfo &info) override {
-    if ((context.input_chains[0U].GetValue<uint64_t>() != 17U) ||
-        (context.input_chains[1U].GetValue<uint64_t>() != 29U)) {
+    if (context.input_chains[0U].GetValue<uint64_t>() != 17U) {
       return ge::GRAPH_FAILED;
     }
     info.execution_node_name = context.node.GetNamePtr();
     info.kernel_type = context.node.GetTypePtr();
     info.inputs = {{context.input_chain_indices[0U], "ordinary", Om2ValueType::kUInt64T},
-                   {context.input_chain_indices[1U], "custom", Om2ValueType::kUInt64T}};
-    return ge::GRAPH_SUCCESS;
-  }
-  ge::graphStatus RestoreConstInput(const KernelCollectContext &context, uint32_t index,
-                                    CustomConstRestoreDescriptor &descriptor) const override {
-    if (index != 1U) {
-      return ge::GRAPH_PARAM_INVALID;
-    }
-    int64_t invalid = 0;
-    (void)ge::AttrUtils::GetInt(context.node.GetOpDescBarePtr(), "invalid_descriptor", invalid);
-    const auto value = std::to_string(context.input_chains[index].GetValue<uint64_t>());
-    descriptor.initializer = invalid == 1 ? "" : "restored_scalar";
-    if (invalid != 2) {
-      descriptor.payload.assign(value.begin(), value.end());
-      descriptor.payload.push_back(0U);
-    }
+                   {context.input_chain_indices[1U], "runtime", Om2ValueType::kUInt64T}};
     return ge::GRAPH_SUCCESS;
   }
 };
@@ -247,12 +386,11 @@ struct MaterializedRestoreGraph {
   ChainNormalizer normalizer;
   std::vector<ChainInfo> chains;
 
-  void Build(int64_t invalid_descriptor) {
+  void Build() {
     auto desc = std::make_shared<ge::OpDesc>("restore_consumer", "Om2MaterializedRestoreUT");
     ASSERT_EQ(desc->AddInputDesc(ge::GeTensorDesc()), ge::GRAPH_SUCCESS);
     ASSERT_EQ(desc->AddInputDesc(ge::GeTensorDesc()), ge::GRAPH_SUCCESS);
     ASSERT_TRUE(ge::AttrUtils::SetStr(desc, attr::kStage, attr::kStageMain));
-    ASSERT_TRUE(ge::AttrUtils::SetInt(desc, "invalid_descriptor", invalid_descriptor));
     consumer = graph.AddNode(desc);
     ASSERT_NE(consumer, nullptr);
     ASSERT_NO_FATAL_FAILURE(AddConstant(0U, 17U));
@@ -279,10 +417,10 @@ struct MaterializedRestoreGraph {
   }
 };
 
-TEST(ExecutionPlanCoverageUT, MaterializesBothRestoreKindsAndKeepsCustomConstantAtRuntime) {
+TEST(ExecutionPlanCoverageUT, MaterializesAndFoldsOnlyDeclaredConstInput) {
   GertRuntimeStub stub;
   MaterializedRestoreGraph graph;
-  ASSERT_NO_FATAL_FAILURE(graph.Build(0));
+  ASSERT_NO_FATAL_FAILURE(graph.Build());
   for (const auto policy : {ProgramPlanType::kSequential, ProgramPlanType::kStructuredTopological}) {
     ProgramBlock block;
     ASSERT_EQ(ExecutionPlanCollector().Collect(*graph.main, graph.normalizer, policy, block), ge::GRAPH_SUCCESS);
@@ -293,36 +431,12 @@ TEST(ExecutionPlanCoverageUT, MaterializesBothRestoreKindsAndKeepsCustomConstant
     ASSERT_NE(kernel.code_builder, nullptr);
     ASSERT_EQ(kernel.inputs.size(), 2U);
     EXPECT_EQ(kernel.compile_time_const_chain_indices, (std::vector<uint32_t>{kernel.inputs[0U].chain_index}));
-    ASSERT_EQ(kernel.custom_const_restore_descriptors.size(), 1U);
-    const auto &descriptor = kernel.custom_const_restore_descriptors[0U];
-    EXPECT_EQ(descriptor.chain_index, kernel.inputs[1U].chain_index);
-    EXPECT_EQ(descriptor.producer_name, "scalar_1");
-    EXPECT_EQ(descriptor.initializer, "restored_scalar");
-    EXPECT_EQ(descriptor.payload, (std::vector<uint8_t>{'2', '9', 0U}));
     ASSERT_EQ(block.regions.size(), 1U);
     ASSERT_EQ(block.regions[0U].steps.size(), 1U);
     EXPECT_EQ(block.regions[0U].steps[0U].kernel_index, 0U);
   }
 }
 
-TEST(ExecutionPlanCoverageUT, RejectsCustomDescriptorsBeforePublishingKernelOrStep) {
-  const std::vector<std::pair<int64_t, const char *>> cases{{1, "has no initializer"}, {2, "has no payload"}};
-  for (const auto &entry : cases) {
-    SCOPED_TRACE(entry.second);
-    GertRuntimeStub stub;
-    MaterializedRestoreGraph graph;
-    ASSERT_NO_FATAL_FAILURE(graph.Build(entry.first));
-    stub.GetSlogStub().Clear();
-    ProgramBlock block;
-    EXPECT_NE(
-        ExecutionPlanCollector().Collect(*graph.main, graph.normalizer, ProgramPlanType::kStructuredTopological, block),
-        ge::GRAPH_SUCCESS);
-    EXPECT_NE(stub.GetSlogStub().FindLog(DLOG_ERROR, entry.second), -1);
-    EXPECT_TRUE(block.kernels.empty());
-    ASSERT_EQ(block.regions.size(), 1U);
-    EXPECT_TRUE(block.regions[0U].steps.empty());
-  }
-}
 class ResourceBindingBuilder final : public KernelCodeBuilder {
  public:
   ge::graphStatus Collect(const KernelCollectContext &context, KernelProgramInfo &info) override {
@@ -373,7 +487,7 @@ TEST(ExecutionPlanCoverageUT, ProgramCollectionBindsRegistryAndBinaryConstantsAt
   for (const auto &entry : cases) {
     GertRuntimeStub stub;
     MaterializedRestoreGraph fixture;
-    ASSERT_NO_FATAL_FAILURE(fixture.Build(0));
+    ASSERT_NO_FATAL_FAILURE(fixture.Build());
     ASSERT_NO_FATAL_FAILURE(SetBindingGraphResources(fixture, entry.type, &binary));
     ProgramInfo info;
     ASSERT_EQ(ProgramInfoCollector().Collect(fixture.graph, info), ge::GRAPH_SUCCESS);
@@ -390,8 +504,82 @@ TEST(ExecutionPlanCoverageUT, ProgramCollectionBindsRegistryAndBinaryConstantsAt
                   GetKernelBinaryKey(binary->GetBinData(), binary->GetBinDataSize()));
       }
     }
-    EXPECT_TRUE(info.const_chains.empty());
+    EXPECT_TRUE(info.exec_const_entries.empty());
+    EXPECT_TRUE(info.exec_const_blob.empty());
     EXPECT_EQ(info.resources.buffer, (std::vector<uint8_t>{1U, 2U}));
+  }
+}
+
+void CheckRt2PriorityOrder(const std::shared_ptr<ge::ExecuteGraph> &graph, ge::FastNode *feed, ge::FastNode *constant,
+                           const ProgramBlock &om2) {
+  // Invoke the actual RT2 ready-queue reader without executing the graph or its kernels.
+  SymbolsToValue symbols;
+  GraphExecutorBuilder graph_builder({nullptr, nullptr}, graph, &symbols);
+  SequentialExecutionDataBuilder rt2_builder(graph_builder);
+  GraphNode graph_nodes;
+  TopologicalResourceGuard guard;
+  AsyncAnyValue feed_value{};
+  rt2_builder.graph_async_value_.nodes_to_output_values[feed] = {&feed_value};
+  ASSERT_EQ(rt2_builder.ReadInNodesByPriority(graph_nodes, &guard), ge::GRAPH_SUCCESS);
+  std::vector<std::string> rt2_names;
+  for (const auto &entry : rt2_builder.GetOrderedGraphToExeNodes()) {
+    if (entry.first != constant) {
+      rt2_names.emplace_back(entry.first->GetNamePtr());
+    }
+  }
+  std::vector<std::string> om2_names;
+  for (const auto &step : om2.regions[om2.root_region_index].steps) {
+    om2_names.push_back(om2.kernels[step.kernel_index].execution_node_name);
+  }
+  EXPECT_EQ(rt2_names, (std::vector<std::string>{"C", "D", "A", "B"}));
+  EXPECT_EQ(om2_names, rt2_names);
+}
+
+TEST(ExecutionOrderPriorityUT, StableFifoWithFeedsMatchesRt2SequentialPriority) {
+  auto graph = std::make_shared<ge::ExecuteGraph>("priority_fifo");
+  const auto add_node = [&](const char *name, const char *type, size_t inputs, size_t outputs) {
+    auto desc = std::make_shared<ge::OpDesc>(name, type);
+    for (size_t i = 0U; i < inputs; ++i) {
+      (void)desc->AddInputDesc(ge::GeTensorDesc());
+    }
+    for (size_t i = 0U; i < outputs; ++i) {
+      (void)desc->AddOutputDesc(ge::GeTensorDesc());
+    }
+    return graph->AddNode(desc);
+  };
+  auto *feed = add_node("feed", "Data", 0U, 1U);
+  auto *constant = add_node("constant", "Const", 0U, 1U);
+  auto *a = add_node("A", "NoOp", 1U, 0U);
+  auto *b = add_node("B", "NoOp", 1U, 0U);
+  auto *c = add_node("C", "NoOp", 0U, 0U);
+  auto *d = add_node("D", "NoOp", 0U, 0U);
+  ASSERT_TRUE(ge::AttrUtils::SetInt(feed->GetOpDescBarePtr(), "index", 0));
+  ASSERT_NE(graph->AddEdge(feed, 0, a, 0), nullptr);
+  ASSERT_NE(graph->AddEdge(constant, 0, b, 0), nullptr);
+
+  for (const bool explicit_priority : {false, true}) {
+    if (explicit_priority) {
+      for (auto *node : graph->GetDirectNode()) {
+        ASSERT_TRUE(ge::AttrUtils::SetInt(node->GetOpDescBarePtr(), "priority", -7));
+      }
+    }
+    std::vector<const ge::FastNode *> order;
+    ASSERT_EQ(ExecutionOrderCollector().Collect(*graph, {}, ExecutionOrderPolicy::kPriorityAllNodes, order),
+              ge::GRAPH_SUCCESS);
+    EXPECT_EQ(order, (std::vector<const ge::FastNode *>{feed, constant, c, d, a, b}));
+    ASSERT_EQ(ExecutionOrderCollector().Collect(*graph, {}, ExecutionOrderPolicy::kPriority, order), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(order, (std::vector<const ge::FastNode *>{a, b, c, d}));
+
+    ChainNormalizer normalizer;
+    std::vector<ChainInfo> chains;
+    EquivalentDataEdges equivalents;
+    ASSERT_EQ(equivalents.UpdateEquivalentEdges(graph.get()), ge::GRAPH_SUCCESS);
+    ASSERT_EQ(normalizer.AllocateGraphChains(graph->GetAllNodes(), chains), ge::GRAPH_SUCCESS);
+    ProgramBlock om2;
+    ASSERT_EQ(ExecutionPlanCollector().Collect(*graph, normalizer, ProgramPlanType::kSequential, om2),
+              ge::GRAPH_SUCCESS);
+
+    ASSERT_NO_FATAL_FAILURE(CheckRt2PriorityOrder(graph, feed, constant, om2));
   }
 }
 

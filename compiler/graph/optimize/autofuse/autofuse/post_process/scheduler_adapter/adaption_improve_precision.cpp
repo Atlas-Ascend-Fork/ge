@@ -458,17 +458,78 @@ Status CheckNodeDtype(const NodePtr &node) {
   return SUCCESS;
 }
 
+Status CreateMaterializedCast(AscGraph &asc_graph, const NodePtr &node, const OutDataAnchorPtr &source,
+                              const AscTensorAttr *source_attr, DataType materialized_dtype, NodePtr &cast) {
+  GE_ASSERT_SUCCESS(asc_adapt::UpdateTopoId(asc_graph, node, 1));
+  cast = CreateCastNode(asc_graph, node);
+  GE_ASSERT_NOTNULL(cast);
+  const auto cast_desc = cast->GetOpDesc()->MutableOutputDesc(0);
+  GE_ASSERT_NOTNULL(cast_desc);
+  cast_desc->SetDataType(materialized_dtype);
+  auto cast_attr = cast_desc->GetOrCreateAttrsGroup<AscTensorAttr>();
+  GE_ASSERT_NOTNULL(cast_attr);
+  GE_ASSERT_NOTNULL(source_attr);
+  cast_attr->axis = source_attr->axis;
+  cast_attr->repeats = source_attr->repeats;
+  cast_attr->strides = source_attr->strides;
+  GE_ASSERT_TRUE(AttrUtils::SetInt(*cast_desc, kMaterializedDtypeAttr, materialized_dtype));
+  GE_ASSERT_SUCCESS(UpdateCastNodeInfo(cast, node));
+  GE_ASSERT_GRAPH_SUCCESS(GraphUtils::AddEdge(source, cast->GetInDataAnchor(0)));
+  return SUCCESS;
+}
+
+Status MaterializeOutputDtype(AscGraph &asc_graph, const NodePtr &node, size_t output_index) {
+  const auto output_desc = node->GetOpDesc()->MutableOutputDesc(output_index);
+  GE_ASSERT_NOTNULL(output_desc);
+  const auto materialized_dtype = GetMaterializedDtype(output_desc);
+  if (!IsLowPrecisionDataType(materialized_dtype)) {
+    return SUCCESS;
+  }
+  GE_ASSERT_TRUE(output_desc->GetDataType() == materialized_dtype || output_desc->GetDataType() == DT_FLOAT,
+                 "Materialized dtype conflicts with producer output dtype.");
+  const auto source = node->GetOutDataAnchor(static_cast<int32_t>(output_index));
+  GE_ASSERT_NOTNULL(source);
+  const auto source_attr = output_desc->GetAttrsGroup<AscTensorAttr>();
+  const auto consumers = source->GetPeerInDataAnchors();
+  NodePtr cast;
+  for (const auto &consumer : consumers) {
+    GE_ASSERT_NOTNULL(consumer);
+    const auto consumer_node = consumer->GetOwnerNode();
+    GE_ASSERT_NOTNULL(consumer_node);
+    if (consumer_node->GetType() == kCastType) {
+      const auto cast_desc = consumer_node->GetOpDesc()->MutableOutputDesc(0);
+      GE_ASSERT_NOTNULL(cast_desc);
+      if (cast_desc->GetDataType() == materialized_dtype) {
+        GE_ASSERT_TRUE(AttrUtils::SetInt(*cast_desc, kMaterializedDtypeAttr, materialized_dtype));
+        continue;
+      }
+    }
+    if (cast == nullptr) {
+      GE_ASSERT_SUCCESS(CreateMaterializedCast(asc_graph, node, source, source_attr, materialized_dtype, cast));
+    }
+    GE_ASSERT_GRAPH_SUCCESS(GraphUtils::ReplaceEdgeSrc(source, consumer, cast->GetOutDataAnchor(0)));
+  }
+  (void)output_desc->DelAttr(kMaterializedDtypeAttr);
+  return SUCCESS;
+}
+
+Status MaterializeDtypeBoundaries(AscGraph &asc_graph, const std::vector<NodePtr> &nodes) {
+  for (const auto &node : nodes) {
+    const auto op_desc = node->GetOpDesc();
+    GE_ASSERT_NOTNULL(op_desc);
+    for (auto output_index = 0U; output_index < op_desc->GetAllOutputsDescSize(); ++output_index) {
+      GE_ASSERT_SUCCESS(MaterializeOutputDtype(asc_graph, node, output_index));
+    }
+  }
+  return SUCCESS;
+}
+
 Status PromoteOutputDtypeToFp32(const NodePtr &node) {
   const auto op_desc = node->GetOpDesc();
   GE_ASSERT_NOTNULL(op_desc);
   for (auto output_index = 0U; output_index < op_desc->GetAllOutputsDescSize(); ++output_index) {
     const auto output_desc = op_desc->MutableOutputDesc(output_index);
     GE_ASSERT_NOTNULL(output_desc);
-    const auto materialized_dtype = GetMaterializedDtype(output_desc);
-    // 被融合消除的物化边界仍要求该输出保持原dtype，不参与精度提升。
-    if (IsLowPrecisionDataType(materialized_dtype)) {
-      continue;
-    }
     if (IsLowPrecisionDataType(output_desc->GetDataType())) {
       output_desc->SetDataType(DT_FLOAT);
     }
@@ -637,6 +698,8 @@ Status ImprovePrecision(AscGraph &asc_graph, [[maybe_unused]] const NodePtr &asc
     GE_ASSERT_SUCCESS(asc_adapt::FromDtypeToOtherDtype(node, DT_BF16, DT_FLOAT));
     GE_ASSERT_SUCCESS(asc_adapt::FromDtypeToOtherDtype(node, DT_FLOAT16, DT_FLOAT));
   }
+  // 先物化原低精度边界，再提升计算节点输出，避免生产者和消费者的处理顺序影响边界语义。
+  GE_ASSERT_SUCCESS(MaterializeDtypeBoundaries(asc_graph, type_to_nodes["Other"]));
   for (const auto &node : type_to_nodes["Other"]) {
     bool is_need_insert_cast = false;
     std::vector<int32_t> input_idxs;

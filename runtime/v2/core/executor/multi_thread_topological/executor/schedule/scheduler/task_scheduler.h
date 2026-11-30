@@ -89,6 +89,20 @@ class TaskScheduler {
     return total_completed_count_ < total_submitted_count_;
   }
 
+  using SubmissionWait = uint32_t (*)(void *);
+  class SubmissionWaitScope {
+   public:
+    SubmissionWaitScope(SubmissionWait wait, void *context);
+    ~SubmissionWaitScope();
+    SubmissionWaitScope(const SubmissionWaitScope &) = delete;
+    SubmissionWaitScope &operator=(const SubmissionWaitScope &) = delete;
+
+   private:
+    SubmissionWait previous_wait_;
+    void *previous_context_;
+  };
+  static ge::Status WaitForCurrentLaunchSubmissions();
+
   static TaskScheduler *GetCurrentScheduler() {
     return current_scheduler_;
   }

@@ -476,6 +476,8 @@ struct GertModelDynamicLoadConfig {
   uint64_t struct_size = sizeof(GertModelDynamicLoadConfig);
   const GertModelSharedLibraries *shared_libraries = nullptr;  // 输入，借用的共享库列表。
   void *rt_session = nullptr;                                  // 输入，借用的会话实例。
+  const void *exec_const_data = nullptr;                       // 输入，借用的执行图常量数据。
+  uint64_t exec_const_size = 0U;                               // 执行图常量数据的字节数。
 };
 
 /**

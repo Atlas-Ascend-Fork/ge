@@ -32,6 +32,9 @@ constexpr const char *kInterfaceEagerExecute = "eager_execute";
 constexpr const char *kInterfaceHostCpuExecute = "host_cpu_execute";
 constexpr const char *kInterfaceCompilable = "compilable";
 constexpr const char *kInterfacePortable = "portable";
+// 接口名字符串与 Python 侧 api/python/ge/ge/custom_op/registry.py 的 INTERFACE_* 常量一一对应，
+// 两侧必须同步修改；未知接口名一律注册失败，不静默跳过（避免资源统计漏计被误认为"无需辅流"）。
+constexpr const char *kInterfaceResourceUsage = "resource_usage";
 
 PythonCustomOpStringView MakeStringView(const std::string &value) {
   return PythonCustomOpStringView{value.data(), value.size()};
@@ -82,6 +85,8 @@ Status ParseInterfaces(const py::object &interfaces_obj, CustomOpCapabilityMask 
       AddCustomOpCapability(capabilities, CustomOpCapability::kCompilable);
     } else if (interface_name == kInterfacePortable) {
       AddCustomOpCapability(capabilities, CustomOpCapability::kPortable);
+    } else if (interface_name == kInterfaceResourceUsage) {
+      AddCustomOpCapability(capabilities, CustomOpCapability::kResourceReporting);
     } else {
       GELOGE(FAILED, "Unsupported python custom op interface[%s].", interface_name.c_str());
       return FAILED;

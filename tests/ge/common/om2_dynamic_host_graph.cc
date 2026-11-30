@@ -11,7 +11,7 @@
 #include "om2_dynamic_host_graph.h"
 #include "common/memory/tensor_trans_utils.h"
 #include "common/om2/dynamic_codegen/info_collect/kernel_code_builder.h"
-#include "common/om2/dynamic_codegen/info_collect/kernel/common_collector_utils.h"
+#include "common/om2/dynamic_codegen/info_collect/common_collector_utils.h"
 #include "exe_graph/lowering/exe_graph_attrs.h"
 #include "exe_graph/runtime/kernel_context.h"
 #include "exe_graph/runtime/extended_kernel_context.h"
@@ -115,6 +115,7 @@ class AffineCollector final : public om2::KernelCodeBuilder {
     if (status != ge::GRAPH_SUCCESS) {
       return status;
     }
+    info.const_object_inputs = {om2::ConstObjectKind::kNone, om2::ConstObjectKind::kTensor};
     status = om2::SetInputPortInfos(context,
                                     {{"input", om2::Om2ValueType::kGertTensorPtr},
                                      {"parameters", om2::Om2ValueType::kGertTensorPtr},

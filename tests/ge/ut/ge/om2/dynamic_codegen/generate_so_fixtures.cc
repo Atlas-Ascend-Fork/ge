@@ -65,6 +65,9 @@ void GenerateLiterals(const std::filesystem::path &root) {
 void GenerateFixtures(const std::filesystem::path &root) {
   using namespace gert::om2;
   ASSERT_NO_FATAL_FAILURE(CompileModel(root, "lifecycle_probe", program_body_fixture::LifecycleProgram()));
+  ProgramInfo exec_const_program;
+  ASSERT_NO_FATAL_FAILURE(program_body_fixture::BuildExecConstProgram(exec_const_program));
+  ASSERT_NO_FATAL_FAILURE(CompileModel(root, "exec_const_probe", exec_const_program));
   auto failed_init = program_body_fixture::LifecycleProgram();
   failed_init.init.kernels[0].code_builder = std::make_shared<program_body_fixture::PartialInitFailureProbe>();
   ASSERT_NO_FATAL_FAILURE(CompileModel(root, "partial_init_failure", failed_init));

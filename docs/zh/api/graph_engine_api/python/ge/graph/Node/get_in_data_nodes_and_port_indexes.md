@@ -22,7 +22,7 @@ get_in_data_nodes_and_port_indexes(in_index: int) -> Tuple[Node, int]
 
 ## 返回值说明
 
-\(Tuple\[Node, int\]\) \(输入节点, 端口索引\)。
+\(Tuple\[Node, int\]\)：输入节点，端口索引。
 
 ## 约束说明
 

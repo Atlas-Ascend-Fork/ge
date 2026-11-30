@@ -18,6 +18,7 @@
 #include "ge_graph_dsl/graph_dsl.h"
 #include "ge_graph_dsl/assert/graph_assert.h"
 #include "ge_running_env/fake_graph_optimizer.h"
+#include "ge_running_env/fake_op.h"
 #include "ge_running_env/ge_running_env_faker.h"
 #include "graph/utils/graph_utils.h"
 #include "graph/utils/graph_utils_ex.h"
@@ -187,6 +188,49 @@ bool AddParentIndexForNetoutput(ComputeGraphPtr &root_graph, NetoutputParentInde
   return true;
 }
 
+/*
+ * data1(NHWC) -> transpose1(TransposeD, in NHWC, out NCHW) -> transdata2(in NCHW, out NC1HWC0) -> net_output
+ * TransposeTransDataPass: transpose1与transdata2融合, transpose1被删除,
+ * transdata2更名为transpose1transdata2, 其输入desc改为transpose1的输入(NHWC)
+ */
+Graph BuildTransposeTransdataGraph() {
+  auto data1 =
+      OP_CFG(DATA).InCnt(1).OutCnt(1).TensorDesc(FORMAT_NHWC, ge::DT_FLOAT, {1, 224, 224, 3}).Attr(ATTR_NAME_INDEX, 0);
+  auto transpose1 = OP_CFG(TRANSPOSED).InCnt(1).OutCnt(1).TensorDesc(FORMAT_NCHW, DT_FLOAT, {1, 3, 224, 224});
+  auto transdata2 = OP_CFG(TRANSDATA).InCnt(1).OutCnt(1).TensorDesc(FORMAT_NC1HWC0, DT_FLOAT, {1, 1, 224, 224, 16});
+
+  DEF_GRAPH(g1) {
+    CHAIN(NODE("data1", data1)
+              ->EDGE(0, 0)
+              ->NODE("transpose1", transpose1)
+              ->EDGE(0, 0)
+              ->NODE("transdata2", transdata2)
+              ->NODE("net_output", NETOUTPUT));
+  };
+  auto compute_graph = ToComputeGraph(g1);
+  auto transpose_node = compute_graph->FindNode("transpose1");
+  transpose_node->GetOpDesc()->UpdateInputDesc(0, GeTensorDesc(GeShape({1, 224, 224, 3}), FORMAT_NHWC, DT_FLOAT));
+  transpose_node->GetOpDesc()->UpdateOutputDesc(0, GeTensorDesc(GeShape({1, 3, 224, 224}), FORMAT_NCHW, DT_FLOAT));
+  auto transdata_node = compute_graph->FindNode("transdata2");
+  transdata_node->GetOpDesc()->UpdateInputDesc(0, GeTensorDesc(GeShape({1, 3, 224, 224}), FORMAT_NCHW, DT_FLOAT));
+  transdata_node->GetOpDesc()->UpdateOutputDesc(0,
+                                                GeTensorDesc(GeShape({1, 1, 224, 224, 16}), FORMAT_NC1HWC0, DT_FLOAT));
+  return GraphUtilsEx::CreateGraphFromComputeGraph(compute_graph);
+}
+
+void InstallTransposeTransdataEnv(GeRunningEnvFaker &ge_env) {
+  auto ffo = MakeShared<FakeFormatsOptimizer>();
+  ffo->OpFormatByName("data1", {.output_formats = {{FORMAT_NHWC, GeShape(std::vector<int64_t>({1, 224, 224, 3}))}}});
+  ffo->OpFormatByName("transpose1",
+                      {.input_formats = {{FORMAT_NHWC, GeShape(std::vector<int64_t>({1, 224, 224, 3}))}},
+                       .output_formats = {{FORMAT_NCHW, GeShape(std::vector<int64_t>({1, 3, 224, 224}))}}});
+  ffo->OpFormatByName("transdata2",
+                      {.input_formats = {{FORMAT_NCHW, GeShape(std::vector<int64_t>({1, 3, 224, 224}))}},
+                       .output_formats = {{FORMAT_NC1HWC0, GeShape(std::vector<int64_t>({1, 1, 224, 224, 16}))}}});
+  ge_env.InstallDefault();
+  ge_env.Install(FakeEngine("TestForTranspose").GraphOptimizer("TestForTranspose", ffo));
+  ge_env.Install(FakeOp(TRANSPOSED).InfoStoreAndBuilder("AiCoreLib"));
+}
 }  // namespace
 
 class TransopFusionOptimizeTest : public testing::Test {
@@ -944,6 +988,31 @@ TEST_F(TransopFusionOptimizeTest, test_transdata_transdata_fusion_5hd_nhwc) {
 
     auto in_node = NodeUtils::GetInDataNodeByIndex(*conv2_end, 0);
     EXPECT_EQ(in_node->GetType(), TRANSDATA);
+  };
+
+  ge_env.Reset();
+  ge_env.InstallDefault();
+}
+
+TEST_F(TransopFusionOptimizeTest, test_transpose_transdata_fusion) {
+  auto test_graph = BuildTransposeTransdataGraph();
+  GeRunningEnvFaker ge_env;
+  InstallTransposeTransdataEnv(ge_env);
+
+  DUMP_GRAPH_WHEN("OptimizeStage1_2");
+  map<AscendString, AscendString> options;
+  Session session(options);
+  session.AddGraph(98, test_graph, options);
+  std::vector<InputTensorInfo> inputs;
+  ASSERT_EQ(session.BuildGraph(98, inputs), SUCCESS);
+
+  CHECK_GRAPH(OptimizeStage1_2) {
+    EXPECT_EQ(graph->FindNode("transpose1"), nullptr);
+    auto fused_node = graph->FindNode("transpose1transdata2");
+    ASSERT_NE(fused_node, nullptr);
+    EXPECT_EQ(fused_node->GetOpDesc()->MutableInputDesc(0)->GetFormat(), FORMAT_NHWC);
+    EXPECT_EQ(fused_node->GetOpDesc()->MutableInputDesc(0)->GetShape().GetDims(),
+              std::vector<int64_t>({1, 224, 224, 3}));
   };
 
   ge_env.Reset();

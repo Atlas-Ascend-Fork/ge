@@ -28,6 +28,7 @@ struct WorkerProgressRequirement {
 enum class ExecutionUnitKind : uint8_t {
   kKernel,
   kStructuredIsland,
+  kBranchDispatch,
 };
 
 struct PlannedExecutionUnit {
@@ -35,6 +36,10 @@ struct PlannedExecutionUnit {
   uint32_t kernel_index = kInvalidProgramIndex;
   uint32_t root_step_index = kInvalidProgramIndex;
   std::vector<WorkerProgressRequirement> waits;
+  uint32_t required_launch_progress = 0U;
+  bool publishes_launch_progress = false;
+  uint32_t progress = 0U;
+  uint32_t dispatch_index = kInvalidProgramIndex;
 };
 
 struct StaticWorkerPlan {
@@ -42,8 +47,34 @@ struct StaticWorkerPlan {
   std::vector<PlannedExecutionUnit> units;
 };
 
+struct PlannedBranchSubPlan {
+  uint32_t selector_value = kInvalidProgramIndex;
+  uint32_t region_index = kInvalidProgramIndex;
+  std::vector<StaticWorkerPlan> workers;
+};
+
+struct PlannedBranchDispatch {
+  uint32_t root_step_index = kInvalidProgramIndex;
+  uint32_t condition_region_index = kInvalidProgramIndex;
+  uint32_t selector_chain_index = kInvalidProgramIndex;
+  size_t selector_worker_index = 0U;
+  uint32_t enter_progress = 0U;
+  std::vector<uint32_t> exit_progress;
+  std::vector<PlannedBranchSubPlan> branches;
+};
+
 struct MultiThreadProgramPlan {
   std::vector<StaticWorkerPlan> workers;
+  size_t launch_worker_index = 0U;
+  size_t removed_launch_free_edges = 0U;
+  std::vector<PlannedBranchDispatch> branch_dispatches;
+  std::vector<uint32_t> upgraded_hold_addr_free_kernels;
+  size_t deferred_branch_free_edges = 0U;
+  size_t relaxed_device_order_branch_edges = 0U;
+
+  bool RequiresSubmissionWait() const {
+    return removed_launch_free_edges != 0U || deferred_branch_free_edges != 0U;
+  }
 };
 
 bool BuildMultiThreadProgramPlan(const ProgramBlock &program, const std::vector<ExecTaskType> &kernel_types,

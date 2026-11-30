@@ -194,6 +194,7 @@ const std::map<std::string, std::string> kOnnxOpMap = {{ge::kOpTypeInput, ge::pa
 const char kOriginTypeSeparator[] = "::";
 const size_t kOriginTypeSeparatorLen = 2U;
 const int64_t kDimValue = 1;
+const char kOnnxDefaultDomain[] = "ai.onnx";
 
 bool SplitOriginType(const std::string &ori_type, std::string &domain, std::string &version, std::string &op_type) {
   const size_t first_sep = ori_type.find(kOriginTypeSeparator);
@@ -550,7 +551,7 @@ void OnnxModelParser::BuildDomainVersionMap(const ge::onnx::ModelProto &onnx_mod
     if (is_default_domain) {
       default_domain_version_ = it.version();
     }
-    const std::string domain = is_default_domain ? "ai.onnx" : it.domain();
+    const std::string domain = is_default_domain ? kOnnxDefaultDomain : it.domain();
     const auto exist_it = domain_verseion_.find(domain);
     if ((exist_it != domain_verseion_.end()) && (exist_it->second != it.version())) {
       domain_version_conflicts_[domain].insert(exist_it->second);
@@ -573,14 +574,27 @@ std::string OnnxModelParser::BuildOriginMissDiagnosis(const std::string &node_na
   if (!SplitOriginType(ori_type, domain, version, op_type)) {
     return prefix + ". Fix: register a parser or plugin for this operator type.";
   }
+  const auto effective_it = domain_verseion_.find(domain);
+  const int64_t effective_version = (effective_it == domain_verseion_.end()) ? -1 : effective_it->second;
   const auto conflict_it = domain_version_conflicts_.find(domain);
   if (conflict_it == domain_version_conflicts_.end()) {
+    if (domain == kOnnxDefaultDomain) {
+      std::string om_type;
+      // ai.onnx域下声明版本未注册该算子时，向下探测最多10个版本，尝试找出该算子实际注册的最高版本用于报错提示。
+      const int64_t lowest_version = std::max<int64_t>(1, effective_version - 10);
+      for (int64_t version = effective_version - 1; version >= lowest_version; --version) {
+        if (domi::OpRegistry::Instance()->GetOmTypeByOriOpType(
+                domain + kOriginTypeSeparator + std::to_string(version) + kOriginTypeSeparator + op_type, om_type)) {
+          return prefix + ": the operator is not registered at opset_version " + std::to_string(effective_version) +
+                 ", but is registered at opset_version " + std::to_string(version) +
+                 ". Fix: export the model with opset_version=" + std::to_string(version) + ".";
+        }
+      }
+    }
     return prefix +
            ". Fix: make the plugin's domain and opsets cover this origin (plugin path: "
            "ASCEND_CUSTOM_OPP_PATH).";
   }
-  const auto effective_it = domain_verseion_.find(domain);
-  const int64_t effective_version = (effective_it == domain_verseion_.end()) ? -1 : effective_it->second;
   const bool attributed = (default_domain_version_ > 0) && (conflict_it->second.count(default_domain_version_) > 0U) &&
                           (effective_version != -1) && (effective_version != default_domain_version_);
   const std::string reason =
