@@ -505,6 +505,26 @@ ge::Status DeserializeCodegen(const gert::ZipArchiveReader &archive, const std::
   return ACL_ERROR_GE_PARAM_INVALID;
 }
 
+ge::Status DeserializeExecConst(const gert::ZipArchiveReader &archive, const std::string &exec_const_path,
+                                gert::GertModelDataModel &unit) {
+  auto &artifact = unit.runtime->exec_const_artifact;
+  for (const auto &entry : archive.ListFilesByRelativePrefix(exec_const_path)) {
+    const auto pos = entry.find('/');
+    const auto relative = (pos == std::string::npos) ? entry : entry.substr(pos + 1U);
+    if (relative != exec_const_path) {
+      continue;
+    }
+    GE_ASSERT_TRUE(artifact.data == nullptr, "[OM2] Duplicate archive entry %s", exec_const_path.c_str());
+    artifact.file_name = gert::GertMakeStr(ExtractParentDirAndFileName(entry).second);
+    size_t size = 0U;
+    artifact.data = archive.ExtractToMem(entry, size);
+    GE_ASSERT_NOTNULL(artifact.data, "[OM2] Failed to extract entry %s", entry.c_str());
+    GE_ASSERT_TRUE(size > 0U, "[OM2] Empty archive entry %s", entry.c_str());
+    artifact.data_size = static_cast<uint64_t>(size);
+  }
+  return ge::SUCCESS;
+}
+
 ge::Status DeserializeConstantsConfig(const gert::ZipArchiveReader &archive, const std::string &relative_path,
                                       gert::GertModelDataModel &unit) {
   const auto full_path = archive.FindEntry(relative_path);
@@ -850,6 +870,8 @@ ge::Status DeserializeGertModelDataFromArchive(gert::ZipArchiveReader &archive, 
       DeserializeModelMeta(archive, gert::FormatOm2Path(gert::OM2_MODEL_META_PATH_FORMAT, idx.c_str()), unit));
   GE_CHK_STATUS_RET_NOLOG(
       DeserializeCodegen(archive, gert::FormatOm2Path(gert::OM2_RUNTIME_DIR_FORMAT, idx.c_str()), unit));
+  GE_CHK_STATUS_RET_NOLOG(
+      DeserializeExecConst(archive, gert::FormatOm2Path(gert::OM2_EXEC_CONST_PATH_FORMAT, idx.c_str()), unit));
   GE_CHK_STATUS_RET_NOLOG(DeserializeConstantsConfig(
       archive, gert::FormatOm2Path(gert::OM2_CONSTANTS_CONFIG_PATH_FORMAT, idx.c_str()), unit));
   if (HasHostInternalConstants(*unit.constants_config)) {

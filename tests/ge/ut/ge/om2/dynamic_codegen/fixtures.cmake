@@ -24,7 +24,7 @@ add_dependencies(om2_generate_test_fixtures ge autofuse_stub)
 
 set(om2_fixture_outputs "${om2_fixture_dir}/literals.cpp" "${om2_fixture_dir}/hccl.txt"
     "${om2_fixture_dir}/aicpu.txt")
-foreach(model lifecycle_probe partial_init_failure registry_indirect registry_not_required
+foreach(model lifecycle_probe exec_const_probe partial_init_failure registry_indirect registry_not_required
         branch_probe nested_branch_probe shared_library_probe)
     list(APPEND om2_fixture_outputs "${om2_fixture_dir}/${model}/${model}.so")
 endforeach()

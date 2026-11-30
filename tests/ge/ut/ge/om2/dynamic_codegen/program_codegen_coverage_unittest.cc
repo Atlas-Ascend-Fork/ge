@@ -8,7 +8,8 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 #include "program_body_codegen_fixture.h"
-#include "securec.h"
+#include "common/om2/dynamic_codegen/info_collect/exec_const_packer.h"
+#include "common/om2/dynamic_codegen/pass/program_optimizer.h"
 
 namespace gert {
 namespace om2 {
@@ -43,126 +44,6 @@ ProgramInfo ConstantProgram() {
   return program;
 }
 
-void CheckConstant(const Om2ConstValue &value, const std::string &expected) {
-  auto program = ConstantProgram();
-  program.const_chains.push_back({0U, "constant", value});
-  ProgramBodyCodegenResult result;
-  ASSERT_EQ(ProgramBodyCodegen().Generate(program, CoverageOptions(), result), ge::SUCCESS);
-  EXPECT_NE(GeneratedText(result).find(expected), std::string::npos) << expected;
-}
-
-TEST(ProgramCodegenCoverage, EmitsScalarConstantsWithTheirTypedValues) {
-  const std::vector<std::pair<Om2ValueType, std::string>> cases = {
-      {Om2ValueType::kBool, "&InitInlineConst<bool>, (const bool[]){true}"},
-      {Om2ValueType::kInt32T, "&InitInlineConst<int32_t>, (const int32_t[]){-19}"},
-      {Om2ValueType::kInt64T, "&InitInlineConst<int64_t>, (const int64_t[]){-19}"},
-      {Om2ValueType::kUInt32T, "&InitInlineConst<uint32_t>, (const uint32_t[]){23U}"},
-      {Om2ValueType::kUInt64T, "&InitInlineConst<uint64_t>, (const uint64_t[]){23U}"},
-      {Om2ValueType::kSizeT, "&InitInlineConst<size_t>, (const size_t[]){23U}"},
-      {Om2ValueType::kGeDataType, "&InitInlineConst<uint32_t>, (const uint32_t[]){23U}"},
-      {Om2ValueType::kGertTensorPlacement, "&InitInlineConst<uint32_t>, (const uint32_t[]){23U}"},
-      {Om2ValueType::kGertCoreTypeIndexPtr, "&InitInlineConst<uint32_t>, (const uint32_t[]){23U}"},
-      {Om2ValueType::kGeOppImplVersion, "&InitInlineConst<uint32_t>, (const uint32_t[]){23U}"}};
-  for (const auto &item : cases) {
-    SCOPED_TRACE(static_cast<int>(item.first));
-    Om2ConstValue value;
-    value.type = item.first;
-    value.signed_value = -19;
-    value.unsigned_value = 23U;
-    CheckConstant(value, item.second);
-  }
-}
-
-TEST(ProgramCodegenCoverage, EmitsStructuredConstantInitializers) {
-  const std::vector<std::pair<Om2ValueType, std::string>> cases = {
-      {Om2ValueType::kRtTaskCfgInfoTPtr, "&InitTaskConfigConst, nullptr"},
-      {Om2ValueType::kAclrtLaunchKernelCfgPtr, "&InitLaunchKernelConfigConst, (const size_t[]){0U}"},
-      {Om2ValueType::kAclrtLaunchKernelAttrPtr, "&InitLaunchKernelAttrsConst,"},
-      {Om2ValueType::kGertDfxExeArgPtr, "&InitDfxExeArgConst,"},
-      {Om2ValueType::kGertBuildTensorAttrPtr, "&InitBuildTensorAttrConst,"},
-      {Om2ValueType::kRtKernelLaunchArgsExComputeNodeDescPtr, "&InitComputeNodeDescConst,"},
-      {Om2ValueType::kGertArgsInfosDescPtr, "&InitArgsInfosDescConst,"},
-      {Om2ValueType::kGertContinuousVectorVectorInt32Ptr, "&InitContinuousVectorVectorInt32Const,"},
-      {Om2ValueType::kTypedContinuousVectorInt64Ptr, "&InitContinuousVectorConst<int64_t>,"},
-      {Om2ValueType::kTypedContinuousVectorSizeTPtr, "&InitContinuousVectorConst<size_t>,"},
-      {Om2ValueType::kTypedContinuousVectorArgsIndexToIoIndexPtr,
-       "&InitContinuousVectorConst<GeneratedArgsIndexToIoIndex>,"},
-      {Om2ValueType::kGertOpExecuteOptionsPtr, "&InitOpExecuteOptionsConst,"},
-      {Om2ValueType::kGertMixCoreArgsPtr, "&InitMixCoreArgsConst,"},
-      {Om2ValueType::kAclnnDeterministicConfigPtr, "&InitOwnedConst<gert::kernel::AclnnDeterministicConfig>,"},
-      {Om2ValueType::kAclnnOriginalDeterministicConfigPtr,
-       "&InitOwnedConst<gert::kernel::AclnnOriginalDeterministicConfig>,"},
-      {Om2ValueType::kContinuousVectorFileConstantNameAndMemPtr,
-       "&InitContinuousVectorConst<GeneratedFileConstantNameAndMem>,"}};
-  for (const auto &item : cases) {
-    SCOPED_TRACE(static_cast<int>(item.first));
-    Om2ConstValue value;
-    value.type = item.first;
-    CheckConstant(value, item.second);
-  }
-}
-
-TEST(ProgramCodegenCoverage, EmitsNonemptyVectorAndMemoryDescriptors) {
-  Om2ConstValue value;
-  value.type = Om2ValueType::kTypedContinuousVectorInt64Ptr;
-  value.continuous_vector_int64 = {-3, 7};
-  CheckConstant(value, "(const int64_t[]){-3, 7}");
-  value.type = Om2ValueType::kTypedContinuousVectorSizeTPtr;
-  value.continuous_vector_size_t = {2U, 9U};
-  CheckConstant(value, "(const size_t[]){2, 9}");
-  value.type = Om2ValueType::kGertContinuousVectorVectorInt32Ptr;
-  value.continuous_vector_vector_int32 = {{}, {5, -8}};
-  CheckConstant(value, "(const int32_t[]){5, -8}");
-  value.type = Om2ValueType::kMemoryBaseTypeOffsetPtr;
-  value.memory_base_type_offsets = {{1U, -9, 16U}, {2U, 32, 64U}};
-  CheckConstant(value, "{1U, -9LL, 16ULL}, {2U, 32LL, 64ULL}");
-  value.type = Om2ValueType::kContinuousVectorFileConstantNameAndMemPtr;
-  value.file_constant_name_and_mems = {{"weight", 0U, 16U}, {"other", 0U, 8U}};
-  CheckConstant(value, "{\"weight\", (const void *)(uintptr_t)0ULL, 16U}");
-  value.type = Om2ValueType::kTypedContinuousVectorArgsIndexToIoIndexPtr;
-  value.continuous_vector_args_index_to_io_index = {{1, 2U, 3U}, {4, 5U, 6U}};
-  CheckConstant(value, "{1, 2U, 3U}, {4, 5U, 6U}");
-}
-
-TEST(ProgramCodegenCoverage, EmitsBytePayloadsAndNestedArgumentMetadata) {
-  Om2ConstValue value;
-  value.type = Om2ValueType::kBytePtr;
-  CheckConstant(value, "&InitRawBytesConst, (const uint8_t[]){0U}");
-  value.raw_bytes = {3U, 255U};
-  CheckConstant(value, "&InitRawBytesConst, (const uint8_t[]){3U, 255U}");
-  value.type = Om2ValueType::kGertOpExecuteOptionsPtr;
-  value.op_execute_options = {9U, 2U};
-  CheckConstant(value, "(const uint8_t[]){9U, 2U}");
-  value.type = Om2ValueType::kRtKernelLaunchArgsExComputeNodeDescPtr;
-  value.compute_node_desc.compiled_args = {6U, 7U};
-  CheckConstant(value, "(const uint8_t[]){6U, 7U}");
-  value.type = Om2ValueType::kGertArgsInfosDescPtr;
-  value.args_infos_desc.args_infos.resize(2U);
-  value.args_infos_desc.args_infos[0].dyn_desc = {true, 1U, 2U, 3U, 4U, 5U, 6U};
-  CheckConstant(value, "{true, 1U, 2U, 3U, 4U, 5U, 6U}");
-  value.type = Om2ValueType::kAclrtLaunchKernelAttrPtr;
-  value.launch_kernel_attrs = {{1, 7U}, {2, 8U}};
-  CheckConstant(value, "&InitLaunchKernelAttrsConst,");
-}
-
-TEST(ProgramCodegenCoverage, RejectsNonportableValuesButAcceptsNullPointer) {
-  for (const auto type :
-       {Om2ValueType::kVoidPtr, Om2ValueType::kGertAllocatorPtr, Om2ValueType::kMemoryBaseTypeOffsetPtr}) {
-    auto program = ConstantProgram();
-    Om2ConstValue value;
-    value.type = type;
-    program.const_chains.push_back({0U, "invalid_constant", value});
-    ProgramBodyCodegenResult result;
-    result.artifacts.resize(1U);
-    EXPECT_NE(ProgramBodyCodegen().Generate(program, CoverageOptions(), result), ge::SUCCESS);
-    EXPECT_TRUE(result.artifacts.empty());
-  }
-  Om2ConstValue value;
-  value.type = Om2ValueType::kVoidPtr;
-  value.is_null_pointer = true;
-  CheckConstant(value, "&InitNullConst, nullptr");
-}
-
 CustomConstRestoreDescriptor StringRestore(const std::string &initializer, const std::string &payload) {
   CustomConstRestoreDescriptor descriptor;
   descriptor.chain_index = 0U;
@@ -194,7 +75,6 @@ TEST(ProgramCodegenCoverage, EmitsCustomRestoreFunctionAndParsedTensorData) {
 
 TEST(ProgramCodegenCoverage, RejectsMalformedCustomRestorePayloadsWithoutArtifacts) {
   std::vector<CustomConstRestoreDescriptor> cases = {StringRestore("", "value"),
-                                                     StringRestore("storage_shape", "short"),
                                                      StringRestore("gert_tensor", "short"),
                                                      StringRestore("gert_tensor_data", "not,a,tensor"),
                                                      StringRestore("gert_tensor_data", "0,0,-1,0"),
@@ -216,49 +96,6 @@ TEST(ProgramCodegenCoverage, RejectsMalformedCustomRestorePayloadsWithoutArtifac
   }
 }
 
-TEST(ProgramCodegenCoverage, EmitsTensorShapesAndRejectsOversizedRank) {
-  Om2ConstValue value;
-  value.type = Om2ValueType::kGertTensorPtr;
-  value.tensor.origin_shape = {2, 3};
-  value.tensor.storage_shape = {6};
-  value.tensor.placement = -1;
-  value.tensor.has_weight_index = true;
-  value.tensor.weight_index = 3U;
-  value.tensor.data_offset = 8U;
-  value.tensor.data_size = 24U;
-  CheckConstant(value, "2U, 1U, {2LL, 3LL, 0LL");
-  auto program = ConstantProgram();
-  value.tensor.origin_shape.resize(gert::Shape::kMaxDimNum + 1U);
-  program.const_chains.push_back({0U, "oversized_tensor", value});
-  ProgramBodyCodegenResult result;
-  EXPECT_NE(ProgramBodyCodegen().Generate(program, CoverageOptions(), result), ge::SUCCESS);
-  EXPECT_TRUE(result.artifacts.empty());
-}
-
-TEST(ProgramCodegenCoverage, RestoresBinaryStorageShapeAndValidatesDimensionCount) {
-  auto descriptor = StringRestore("storage_shape", "");
-  descriptor.payload_is_string = false;
-  descriptor.payload.assign(2U * sizeof(uint32_t) + 2U * gert::Shape::kMaxDimNum * sizeof(int64_t), 0U);
-  uint32_t rank = 1U;
-  int64_t dim = 37;
-  ASSERT_EQ(memcpy_s(descriptor.payload.data(), descriptor.payload.size(), &rank, sizeof(rank)), EOK);
-  ASSERT_EQ(
-      memcpy_s(descriptor.payload.data() + sizeof(rank), descriptor.payload.size() - sizeof(rank), &dim, sizeof(dim)),
-      EOK);
-  auto program = ConstantProgram();
-  program.custom_const_chains = {descriptor};
-  ProgramBodyCodegenResult result;
-  ASSERT_EQ(ProgramBodyCodegen().Generate(program, CoverageOptions(), result), ge::SUCCESS);
-  EXPECT_NE(GeneratedText(result).find("&InitStorageShapeConst, (const StorageShapeConstDef[]){{1U, 0U, {37"),
-            std::string::npos);
-  rank = gert::Shape::kMaxDimNum + 1U;
-  ASSERT_EQ(memcpy_s(program.custom_const_chains[0].payload.data(), program.custom_const_chains[0].payload.size(),
-                     &rank, sizeof(rank)),
-            EOK);
-  EXPECT_NE(ProgramBodyCodegen().Generate(program, CoverageOptions(), result), ge::SUCCESS);
-  EXPECT_TRUE(result.artifacts.empty());
-}
-
 TEST(ProgramCodegenCoverage, EmitsBinaryCustomPayloadAndEscapedString) {
   auto program = ConstantProgram();
   auto descriptor = StringRestore("CustomBytes", "");
@@ -268,10 +105,28 @@ TEST(ProgramCodegenCoverage, EmitsBinaryCustomPayloadAndEscapedString) {
   ProgramBodyCodegenResult result;
   ASSERT_EQ(ProgramBodyCodegen().Generate(program, CoverageOptions(), result), ge::SUCCESS);
   EXPECT_NE(GeneratedText(result).find("&CustomBytes, (const uint8_t[]){2U, 4U, 255U}"), std::string::npos);
-  Om2ConstValue value;
-  value.type = Om2ValueType::kCStringPtr;
-  value.string_value = "quote\" slash\\ line\n";
-  CheckConstant(value, "quote\\\" slash\\\\ line\\n");
+  program.custom_const_chains = {StringRestore("CustomRestore", "quote\" slash\\ line\n")};
+  ASSERT_EQ(ProgramBodyCodegen().Generate(program, CoverageOptions(), result), ge::SUCCESS);
+  EXPECT_NE(GeneratedText(result).find("quote\\\" slash\\\\ line\\n"), std::string::npos);
+}
+
+TEST(ProgramCodegenCoverage, EmitsExecConstTableAlongsideCustomRestore) {
+  auto program = ConstantProgram();
+  program.chains.push_back({1U, 2U, ChainSourceKind::kConstant});
+  program.custom_const_chains = {StringRestore("null_pointer", "0")};
+  ExecConstPacker packer;
+  const uint32_t scalar = 123456789U;
+  ASSERT_EQ(packer.Add(1U, &scalar, sizeof(scalar), false), ge::GRAPH_SUCCESS);
+  ASSERT_EQ(packer.Finalize(program), ge::GRAPH_SUCCESS);
+  ProgramBodyCodegenResult result;
+  ASSERT_EQ(ProgramBodyCodegen().Generate(program, CoverageOptions(), result), ge::SUCCESS);
+  const auto text = GeneratedText(result);
+  EXPECT_NE(text.find("&InitNullPointerConst, "), std::string::npos);
+  EXPECT_NE(text.find("kExecConstEntries{{\n  {1U, 0ULL, 0ULL, 4ULL, false, true}"), std::string::npos);
+  EXPECT_NE(text.find("kExecConstTotalSize = " + std::to_string(program.exec_const_blob.size()) + "ULL"),
+            std::string::npos);
+  EXPECT_NE(text.find("kExecConstHash = " + std::to_string(program.exec_const_hash) + "ULL"), std::string::npos);
+  EXPECT_EQ(text.find("123456789"), std::string::npos);
 }
 
 class FusionCoverageBuilder final : public KernelCodeBuilder {
@@ -324,18 +179,98 @@ ProgramInfo FusionProgram(const std::string &producer_return = "kOk") {
 
 TEST(ProgramCodegenCoverage, FusesProducerConsumerWithLocalIntermediateAndFallthrough) {
   ProgramBodyCodegenResult result;
-  ASSERT_EQ(ProgramBodyCodegen().Generate(FusionProgram(), CoverageOptions(), result), ge::SUCCESS);
+  auto program = FusionProgram();
+  ASSERT_EQ(ProgramOptimizer(ProgramOptimizeOption{}).Run(program), ge::SUCCESS);
+  ASSERT_EQ(ProgramBodyCodegen().Generate(program, CoverageOptions(), result), ge::SUCCESS);
   const auto text = GeneratedText(result);
   EXPECT_NE(text.find("gert::Chain fused_chain_0{};"), std::string::npos);
   EXPECT_NE(text.find("*fused_chain_0.GetPointer<int32_t>() = 29;"), std::string::npos);
   EXPECT_NE(text.find("if (*fused_chain_0.GetPointer<int32_t>() != 29) { return kFailed; }"), std::string::npos);
   EXPECT_NE(text.find("break;"), std::string::npos);
-  EXPECT_NE(text.find("return RunKernelImplF0();"), std::string::npos);
+  EXPECT_NE(text.find("{1073741824U, &DirectThunkF0}"), std::string::npos);
+  EXPECT_NE(text.find("return self->DirectImplStatus(self->RunKernelImplF0());"), std::string::npos);
+  EXPECT_EQ(text.find("return RunKernelImplF0();"), std::string::npos);
+}
+
+TEST(ProgramCodegenCoverage, FusesUnconnectedGeneratedWorkInGroupsOfAtMostSixteen) {
+  auto program = FusionProgram();
+  auto kernel = program.main.kernels.front();
+  kernel.inputs.clear();
+  kernel.outputs.clear();
+  kernel.code_builder = std::make_shared<FusionCoverageBuilder>("    return kOk;\n");
+  program.main.kernels.clear();
+  program.main.regions[0].steps.clear();
+  program.main.kernel_dependencies.clear();
+  for (uint32_t i = 0U; i < 35U; ++i) {
+    kernel.execution_node_name = "independent_" + std::to_string(i);
+    program.main.kernels.push_back(kernel);
+    ProgramStep step;
+    step.kernel_index = i;
+    program.main.regions[0].steps.push_back(step);
+  }
+  ProgramBodyCodegenResult result;
+  ASSERT_EQ(ProgramOptimizer(ProgramOptimizeOption{}).Run(program), ge::SUCCESS);
+  ASSERT_EQ(ProgramBodyCodegen().Generate(program, CoverageOptions(), result), ge::SUCCESS);
+  const auto text = GeneratedText(result);
+  for (const auto *name : {"main_fused_r0_s0", "main_fused_r0_s16", "main_fused_r0_s32"}) {
+    EXPECT_NE(text.find(std::string("aclError ") + name + "()"), std::string::npos);
+  }
+  EXPECT_EQ(text.find("aclError RunKernelImplM"), std::string::npos);
+  EXPECT_NE(text.find("std::array<DirectImplDef, 3U>"), std::string::npos);
+}
+
+TEST(ProgramCodegenCoverage, RegisteredKernelsSeparateButEmptyKernelsBridgeSerialFusedGroups) {
+  auto program = FusionProgram();
+  auto middle = program.main.kernels.front();
+  middle.execution_node_name = "registered_middle";
+  middle.kernel_type = "NoOp";
+  middle.impl_type = KernelImplType::kRunFuncImpl;
+  middle.code_builder.reset();
+  middle.inputs.clear();
+  middle.outputs.clear();
+  program.main.kernels.push_back(middle);
+  auto &steps = program.main.regions[0].steps;
+  ProgramStep registered;
+  registered.kernel_index = 2U;
+  steps.insert(steps.begin() + 1U, registered);
+  for (const auto kind : {KernelImplType::kRunFuncImpl, KernelImplType::kEmptyImpl}) {
+    program.main.kernels[2].impl_type = kind;
+    ProgramBodyCodegenResult result;
+    ASSERT_EQ(ProgramOptimizer(ProgramOptimizeOption{}).Run(program), ge::SUCCESS);
+    ASSERT_EQ(ProgramBodyCodegen().Generate(program, CoverageOptions(), result), ge::SUCCESS);
+    const bool fused = GeneratedText(result).find("aclError main_fused_") != std::string::npos;
+    EXPECT_EQ(fused, kind == KernelImplType::kEmptyImpl);
+  }
+}
+
+TEST(ProgramCodegenCoverage, LocalizesNonadjacentMembersButPreservesCreatorHeldOutput) {
+  auto program = FusionProgram();
+  auto middle = program.main.kernels.front();
+  middle.execution_node_name = "unconnected_middle";
+  middle.inputs.clear();
+  middle.outputs.clear();
+  middle.code_builder = std::make_shared<FusionCoverageBuilder>("    return kOk;\n");
+  program.main.kernels.push_back(middle);
+  ProgramStep step;
+  step.kernel_index = 2U;
+  program.main.regions[0].steps.insert(program.main.regions[0].steps.begin() + 1U, step);
+  ProgramBodyCodegenResult result;
+  ASSERT_EQ(ProgramOptimizer(ProgramOptimizeOption{}).Run(program), ge::SUCCESS);
+  ASSERT_EQ(ProgramBodyCodegen().Generate(program, CoverageOptions(), result), ge::SUCCESS);
+  EXPECT_NE(GeneratedText(result).find("gert::Chain fused_chain_0{};"), std::string::npos);
+  program.main.kernels[0].output_policy = OutputCreatePolicy::kCodegenImpl;
+  ASSERT_EQ(ProgramOptimizer(ProgramOptimizeOption{}).Run(program), ge::SUCCESS);
+  ASSERT_EQ(ProgramBodyCodegen().Generate(program, CoverageOptions(), result), ge::SUCCESS);
+  EXPECT_EQ(GeneratedText(result).find("gert::Chain fused_chain_0{};"), std::string::npos);
+  EXPECT_NE(GeneratedText(result).find("CreateCoverageOutput()"), std::string::npos);
+  EXPECT_NE(GeneratedText(result).find("aclError main_fused_r0_s0()"), std::string::npos);
 }
 
 TEST(ProgramCodegenCoverage, PreservesUnfusedCodeWhenReturnCannotBeRewritten) {
   ProgramBodyCodegenResult result;
-  ASSERT_EQ(ProgramBodyCodegen().Generate(FusionProgram("ACL_SUCCESS"), CoverageOptions(), result), ge::SUCCESS);
+  auto program = FusionProgram("ACL_SUCCESS");
+  ASSERT_EQ(ProgramOptimizer(ProgramOptimizeOption{}).Run(program), ge::SUCCESS);
+  ASSERT_EQ(ProgramBodyCodegen().Generate(program, CoverageOptions(), result), ge::SUCCESS);
   const auto text = GeneratedText(result);
   EXPECT_EQ(text.find("gert::Chain fused_chain_0{};"), std::string::npos);
   EXPECT_NE(text.find("*chains_[0U].GetPointer<int32_t>() = 29;"), std::string::npos);
@@ -346,6 +281,7 @@ TEST(ProgramCodegenCoverage, KeepsSharedIntermediateGlobal) {
   auto program = FusionProgram();
   program.main.kernels[1].inputs.push_back(program.main.kernels[1].inputs.front());
   ProgramBodyCodegenResult result;
+  ASSERT_EQ(ProgramOptimizer(ProgramOptimizeOption{}).Run(program), ge::SUCCESS);
   ASSERT_EQ(ProgramBodyCodegen().Generate(program, CoverageOptions(), result), ge::SUCCESS);
   const auto text = GeneratedText(result);
   EXPECT_EQ(text.find("gert::Chain fused_chain_0{};"), std::string::npos);
@@ -365,6 +301,75 @@ TEST(ProgramCodegenCoverage, EmitsMultithreadPlanForDependentOwnKernels) {
   EXPECT_NE(text.find("FusionConsumer"), std::string::npos);
   EXPECT_NE(text.find("static constexpr size_t kWmtWorkerCount = "), std::string::npos);
   EXPECT_NE(text.find("MtRow{MtOp::kRunKernelImpl,"), std::string::npos);
+}
+
+TEST(ProgramCodegenCoverage, KeepsAnObservedFusionTailPublishedAndItsOutputGlobal) {
+  auto program = FusionProgram();
+  program.main.plan_type = ProgramPlanType::kStructuredTopological;
+  program.chains.push_back({1U, 2U, ChainSourceKind::kKernelOutput});
+  auto &second = program.main.kernels[1U];
+  second.outputs = {{1U, "fused_tail_output", Om2ValueType::kInt32T}};
+  second.code_builder = std::make_shared<FusionCoverageBuilder>(
+      "    *chains_[1U].GetPointer<int32_t>() = chains_[0U].GetValue<int32_t>();\n    return kOk;\n");
+  auto next = second;
+  next.execution_node_name = "root_after_fusion";
+  next.inputs = second.outputs;
+  next.outputs.clear();
+  next.code_builder = std::make_shared<FusionCoverageBuilder>(
+      "    if (chains_[1U].GetValue<int32_t>() != 29) { return kFailed; }\n    return kOk;\n");
+  auto observer = next;
+  observer.execution_node_name = "cross_lane_observer";
+  observer.kernel_type = "AllocMemHbm";
+  observer.inputs.clear();
+  observer.code_builder = std::make_shared<FusionCoverageBuilder>("    return kOk;\n");
+  program.main.kernels.push_back(std::move(next));
+  program.main.kernels.push_back(std::move(observer));
+  for (const uint32_t kernel_index : {2U, 3U}) {
+    ProgramStep step;
+    step.kernel_index = kernel_index;
+    program.main.regions[0U].steps.push_back(step);
+  }
+  program.main.kernel_dependencies.insert(program.main.kernel_dependencies.end(), {{1U, 2U}, {1U, 3U}});
+
+  auto option = CoverageOptions();
+  option.thread_num = 3U;
+  ProgramBodyCodegenResult result;
+  ASSERT_EQ(ProgramBodyCodegen().Generate(program, option, result), ge::SUCCESS);
+  const auto text = GeneratedText(result);
+  EXPECT_NE(text.find("gert::Chain fused_chain_0{}"), std::string::npos);
+  EXPECT_EQ(text.find("fused_chain_1"), std::string::npos);
+  EXPECT_NE(text.find("MtRow{MtOp::kRunKernelImpl, 1073741824U, 0U, 2U}"), std::string::npos);
+  EXPECT_NE(text.find("MtRow{MtOp::kRunKernelImpl, 2U, 0U, 0U}"), std::string::npos);
+  EXPECT_NE(text.find("MtRow{MtOp::kWait, 2U, 2U, 3U}"), std::string::npos);
+}
+
+TEST(ProgramCodegenCoverage, EmitsSubmissionWaitOnlyForTheMultithreadPlan) {
+  auto program = FusionProgram();
+  program.main.kernels[0].kernel_type = "LaunchH2DCopy";
+  program.main.kernels[0].outputs.clear();
+  program.main.kernels[0].impl_type = KernelImplType::kRunFuncImpl;
+  program.main.kernels[1].kernel_type = "FreeMemHbmHoldAddr";
+  program.main.kernels[1].inputs.clear();
+  program.main.kernels[1].impl_type = KernelImplType::kRunFuncImpl;
+  program.main.restored_launch_free_edges = {{0U, 1U}};
+  auto option = CoverageOptions();
+  for (const size_t threads : {1U, 3U}) {
+    SCOPED_TRACE(threads);
+    option.thread_num = threads;
+    ProgramBodyCodegenResult result;
+    ASSERT_EQ(ProgramBodyCodegen().Generate(program, option, result), ge::SUCCESS);
+    const auto text = GeneratedText(result);
+    const auto use_wait = text.find(
+        "GeOm2RunStaticWorkerPoolWithSubmissionWait(\n"
+        "            worker_pool_, run_stream_, &RunMainWorkerEntry, "
+        "&WaitForMainLaunchSubmissions, this)");
+    EXPECT_EQ(use_wait != std::string::npos, threads == 3U);
+    if (threads == 3U) {
+      EXPECT_NE(text.find("MtRow{MtOp::kRunKernel, 0U, 0U, 1U}"), std::string::npos);
+      EXPECT_NE(text.find("MtRow{MtOp::kRunKernel, 1U, 1U, 0U}"), std::string::npos);
+      EXPECT_EQ(text.find("MtRow{MtOp::kWait,"), std::string::npos);
+    }
+  }
 }
 
 TEST(ProgramCodegenCoverage, EmitsBinaryBindingsAndOrdersRuntimeSlotsBySourceIndex) {
@@ -417,8 +422,23 @@ TEST(ProgramCodegenCoverage, PreservesCrossWorkerDependencyWaitsWithoutLocalizin
   ASSERT_EQ(ProgramBodyCodegen().Generate(program, option, result), ge::SUCCESS);
   const auto text = GeneratedText(result);
   EXPECT_NE(text.find("MtRow{MtOp::kWait,"), std::string::npos);
-  EXPECT_NE(text.find("MtRow{MtOp::kRunKernelImpl, 0U,"), std::string::npos);
-  EXPECT_NE(text.find("MtRow{MtOp::kRunKernelImpl, 1U,"), std::string::npos);
+  EXPECT_NE(text.find("MtRow{MtOp::kRunKernelImpl, 0U, 0U, 1U}"), std::string::npos);
+  EXPECT_NE(text.find("MtRow{MtOp::kRunKernelImpl, 1U, 0U, 0U}"), std::string::npos);
+  EXPECT_NE(text.find("struct alignas(64) AlignedWorkerProgress"), std::string::npos);
+  EXPECT_NE(text.find("struct alignas(64) AlignedWorkerError"), std::string::npos);
+  EXPECT_NE(text.find("std::array<AlignedWorkerProgress, 4U> worker_progress_"), std::string::npos);
+  EXPECT_NE(text.find("AlignedWorkerError worker_error_"), std::string::npos);
+  EXPECT_NE(text.find("if (step->c != 0U)"), std::string::npos);
+  EXPECT_NE(text.find("worker_progress_[worker_lane].value.store(step->c, std::memory_order_release)"),
+            std::string::npos);
+  EXPECT_NE(text.find("if (spin <= 256U)"), std::string::npos);
+  EXPECT_NE(text.find("asm volatile(\"yield\" ::: \"memory\");"), std::string::npos);
+  EXPECT_NE(text.find("__builtin_ia32_pause();"), std::string::npos);
+  EXPECT_NE(text.find("std::this_thread::yield();"), std::string::npos);
+  EXPECT_NE(text.find("const aclError wait_error = worker_error_.value.load(std::memory_order_relaxed)"),
+            std::string::npos);
+  EXPECT_NE(text.find("const aclError prior_error = worker_error_.value.load(std::memory_order_relaxed)"),
+            std::string::npos);
   EXPECT_EQ(text.find("gert::Chain fused_chain_0{};"), std::string::npos);
 }
 
@@ -427,6 +447,7 @@ TEST(ProgramCodegenCoverage, EmitsOutputCreationAndRejectsMissingCodeBuilder) {
   program.main.kernels[0].output_policy = OutputCreatePolicy::kCodegenImpl;
   program.main.kernels[1].output_policy = OutputCreatePolicy::kOutputsCreator;
   ProgramBodyCodegenResult result;
+  ASSERT_EQ(ProgramOptimizer(ProgramOptimizeOption{}).Run(program), ge::SUCCESS);
   ASSERT_EQ(ProgramBodyCodegen().Generate(program, CoverageOptions(), result), ge::SUCCESS);
   const auto text = GeneratedText(result);
   EXPECT_NE(text.find("OM2_ASSERT_SUCCESS(CreateCoverageOutput());"), std::string::npos);
@@ -441,9 +462,10 @@ ProgramInfo IslandProgram() {
   auto program = FusionProgram();
   program.main.plan_type = ProgramPlanType::kStructuredTopological;
   program.chains.push_back({1U, 2U, ChainSourceKind::kConstant});
-  Om2ConstValue selector;
-  selector.type = Om2ValueType::kUInt32T;
-  program.const_chains.push_back({1U, "selector", selector});
+  const uint32_t selector = 0U;
+  ExecConstPacker packer;
+  EXPECT_EQ(packer.Add(1U, &selector, sizeof(selector), false), ge::GRAPH_SUCCESS);
+  EXPECT_EQ(packer.Finalize(program), ge::GRAPH_SUCCESS);
   ProgramStep step;
   step.kind = ProgramStepKind::kIf;
   step.if_info.selector_chain_index = 1U;
@@ -462,7 +484,9 @@ TEST(ProgramCodegenCoverage, GeneratesFusedIfIslandForSerialAndMultithreadExecut
     auto option = CoverageOptions();
     option.thread_num = threads;
     ProgramBodyCodegenResult result;
-    ASSERT_EQ(ProgramBodyCodegen().Generate(IslandProgram(), option, result), ge::SUCCESS);
+    auto program = IslandProgram();
+    ASSERT_EQ(ProgramOptimizer(ProgramOptimizeOption{threads}).Run(program), ge::SUCCESS);
+    ASSERT_EQ(ProgramBodyCodegen().Generate(program, option, result), ge::SUCCESS);
     const auto text = GeneratedText(result);
     EXPECT_NE(text.find("switch (chains_[1U].GetValue<uint32_t>())"), std::string::npos);
     EXPECT_NE(text.find("gert::Chain fused_chain_0{};"), std::string::npos);

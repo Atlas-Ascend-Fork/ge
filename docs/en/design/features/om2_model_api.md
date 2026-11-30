@@ -110,6 +110,8 @@ at least throughout `GertModelLoad`; ownership is not transferred to the model S
 | struct_size | uint64_t | Byte range provided for this structure; initialize to `sizeof(GertModelDynamicLoadConfig)` |
 | shared_libraries | const GertModelSharedLibraries * | Borrowed shared library list. A null pointer means not provided; a non-null pointer with a zero count means an explicitly empty list |
 | rt_session | void * | Borrowed session instance, currently pointing to `gert::RtSession`. It must remain valid until model unloading completes; the model SO does not release it. It may be null for models without session bindings; loading fails if a model requires session bindings but none is supplied |
+| exec_const_data | const void * | Borrowed execution graph constant byte buffer; defaults to null |
+| exec_const_size | uint64_t | Buffer size in bytes; defaults to 0 |
 
 `rt_session` is an in-process object pointer, not serializable data or a guarantee of cross-version stability
 for the internal C++ object layout. The dynamic plugin can construct and own a session or borrow one supplied by the caller.
@@ -123,9 +125,9 @@ for the internal C++ object layout. The dynamic plugin can construct and own a s
 | GertModelSharedLibrary Field | Type | Description |
 |------|------|------|
 | struct_size | uint64_t | Byte range provided for this structure; initialize to `sizeof(GertModelSharedLibrary)` |
-| so_name | const char * | Original SO name, not the archive filename after resolving name collisions; UTF-8 and terminated by ` ` |
+| so_name | const char * | Original SO name, not the archive filename after resolving name collisions; UTF-8 and terminated by `\0` |
 | so_bin_type | GertModelSharedLibraryType | Shared library purpose; defaults to `GERT_MODEL_SHARED_LIBRARY_UNSPECIFIED` |
-| vendor_name | const char * | UTF-8 and terminated by ` `; may be null to indicate an unspecified source |
+| vendor_name | const char * | UTF-8 and terminated by `\0`; may be null to indicate an unspecified source |
 | data | const void * | Borrowed SO binary content; the model SO must not release it |
 | data_size | uint64_t | Binary size in bytes, excluding any additional terminator |
 
@@ -1056,6 +1058,7 @@ Referenced by `GertModelDataModel::runtime`.
 | `struct_size` | `uint64_t` | Structure size in bytes |
 | `so_artifact` | `GertModelDataFile` | Model shared library; file content structure is in Section 1.12 |
 | `source_artifacts` | `std::vector<GertModelDataFile>` | Source and build files under `runtime/csrc/`; same element structure as Section 1.12 |
+| `exec_const_artifact` | `GertModelDataFile` | Optional execution graph constant payload, corresponding to `OM2_EXEC_CONST_PATH_FORMAT` |
 
 #### 1.12 GertModelDataFile
 
@@ -1136,6 +1139,7 @@ The recursive description of the root structure ends here. `GertBuffer` is a com
 |------|---------|------|
 | `GERT_MODEL_DATA_API` | Export visibility macro | Uses `__declspec(dllexport)` on Windows and default visibility in other environments |
 | `GERT_EXECUTOR_VERSION` | `const char *`, `"1.0"` | Baseline for manifest version validation |
+| `OM2_EXEC_CONST_PATH_FORMAT` | `const char *`, `"data/exec_constants/exec_constant_%s"` | Archive path template for the execution graph constant payload |
 | `kOm2InvalidAippDataIndex` | `uint64_t`, `0xFFFFFFFF` | No associated AIPP input index |
 
 #### 1.20 GertModelDataSoBins and GertModelDataSoBin
@@ -1234,6 +1238,7 @@ All 23 string constants below have type `inline constexpr const char *` and are 
 | `kOpAttr` | 8 | `data/model_%s/op_attr.json` | Yes, whitelisted, DEFLATE |
 | `kVisualJson` | 9 | `data/model_%s/debug/ge_visual_*.json` | Yes, whitelisted, DEFLATE |
 | `kManifest` | 10 | `manifest.json` | No, Stored |
+| `kExecConst` | 11 | `data/exec_constants/exec_constant_%s` | No, Stored |
 
 > `kVariablesConfig` (value 5, `data/model_%s/variables_config.json`) used to sit right after
 > `kVarWeight` and has been removed together with the offload of variable preparation into the

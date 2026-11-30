@@ -109,6 +109,8 @@ int32_t GertModelLoad(const GertModelLoadConfig *config, GertModelHandle *model_
 | struct_size | uint64_t | 本次提供的结构体字节范围，初始化为 `sizeof(GertModelDynamicLoadConfig)` |
 | shared_libraries | const GertModelSharedLibraries * | 借用的共享库列表，空指针表示未提供；非空且数量为 0 表示显式空列表 |
 | rt_session | void * | 借用的会话实例，当前实际指向 `gert::RtSession`；需保持有效至模型卸载完成，模型 SO 不负责释放。没有会话绑定的模型可为空；有会话绑定但未提供时加载失败 |
+| exec_const_data | const void * | 借用的执行图常量字节缓冲区，缺省为空指针 |
+| exec_const_size | uint64_t | 缓冲区的字节数，缺省为 0 |
 
 `rt_session` 是进程内对象指针，不是可落盘数据，也不构成内部 C++ 对象布局跨版本稳定的承诺。
 动态插件可以构造并持有会话，也可以借用调用方提供的会话。
@@ -1056,6 +1058,7 @@ Notify 数量由生成 SO 内部的资源描述维护，ProgramBody 据此创建
 | `struct_size` | `uint64_t` | 结构体字节数 |
 | `so_artifact` | `GertModelDataFile` | 模型动态库，文件内容结构见第 1.12 节 |
 | `source_artifacts` | `std::vector<GertModelDataFile>` | `runtime/csrc/` 下源码与构建文件，元素结构同第 1.12 节 |
+| `exec_const_artifact` | `GertModelDataFile` | 可选的执行图常量载荷，对应 `OM2_EXEC_CONST_PATH_FORMAT` |
 
 #### 1.12 GertModelDataFile
 
@@ -1136,6 +1139,7 @@ Notify 数量由生成 SO 内部的资源描述维护，ProgramBody 据此创建
 |------|---------|------|
 | `GERT_MODEL_DATA_API` | 导出可见性宏 | Windows 使用 `__declspec(dllexport)`，其他环境使用 default visibility |
 | `GERT_EXECUTOR_VERSION` | `const char *`，`"1.0"` | manifest 版本校验基准 |
+| `OM2_EXEC_CONST_PATH_FORMAT` | `const char *`，`"data/exec_constants/exec_constant_%s"` | 执行图常量载荷的归档路径模板 |
 | `kOm2InvalidAippDataIndex` | `uint64_t`，`0xFFFFFFFF` | 无关联 AIPP 输入下标 |
 
 #### 1.20 GertModelDataSoBins 与 GertModelDataSoBin
@@ -1233,6 +1237,7 @@ SO 文件与描述 JSON 使用 Stored 方式归档，对应路径常量为 `OM2_
 | `kOpAttr` | 8 | `data/model_%s/op_attr.json` | 是，白名单内，DEFLATE |
 | `kVisualJson` | 9 | `data/model_%s/debug/ge_visual_*.json` | 是，白名单内，DEFLATE |
 | `kManifest` | 10 | `manifest.json` | 否，Stored |
+| `kExecConst` | 11 | `data/exec_constants/exec_constant_%s` | 否，Stored |
 
 > 原先位于 `kVarWeight` 之后的 `kVariablesConfig`（值 5，对应 `data/model_%s/variables_config.json`）
 > 已随变量准备下沉到模型 SO 而删除，其后各枚举项的数值**整体前移 1**（`kKernels` 6→5 …

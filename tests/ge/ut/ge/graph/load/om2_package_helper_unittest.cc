@@ -808,7 +808,7 @@ TEST_F(Om2PackageHelperUt, ConvertOm2Model_Ok_GenOm2WithAicoreNode) {
   JsonFile compat_json;
   ASSERT_TRUE(manifest_json.Get("compatibility", compat_json));
   ASSERT_TRUE(compat_json.Get("compiler_version", compiler_version));
-  EXPECT_EQ(compiler_version, "1.0");
+  EXPECT_EQ(compiler_version, gert::GERT_EXECUTOR_VERSION);
 
   size_t model_meta_size = 0;
   const auto model_meta_buf = archive.ExtractToMem("fake_test/data/model_0/model_meta.json", model_meta_size);
@@ -1502,13 +1502,36 @@ TEST_F(Om2PackageHelperUt, BuildDebugInfo_DumpOriginOpNames) {
   EXPECT_TRUE(found);
 }
 
-TEST_F(Om2PackageHelperUt, BuildManifestCommonFields_EmptyResources) {
-  Om2PackageHelper om2_packager;
+void CheckExternalWeightPathInArchive(const ModelBufferData &model_buffer) {
+  gert::ZipArchiveReader archive(model_buffer.data.get(), model_buffer.length);
+  ASSERT_TRUE(archive.IsGood());
+
+  const auto file_names = archive.ListFiles();
+  std::string constants_entry;
+  for (const auto &name : file_names) {
+    if (name.find("constants_config.json") != std::string::npos) {
+      constants_entry = name;
+      break;
+    }
+  }
+  ASSERT_FALSE(constants_entry.empty()) << "constants_config.json not found in archive";
+
+  size_t buf_size = 0U;
+  const auto buf = archive.ExtractToMem(constants_entry, buf_size);
+  ASSERT_NE(buf, nullptr);
+  ASSERT_GT(buf_size, 0U);
+
+  const std::string constants_json(reinterpret_cast<const char *>(buf.get()), buf_size);
+  EXPECT_NE(constants_json.find("file_path"), std::string::npos);
+  EXPECT_NE(constants_json.find("/data/weights/external_weight.bin"), std::string::npos);
+}
+
+TEST_F(Om2PackageHelperUt, BuildManifest_EmptyResources) {
   gert::GertModelData model_data;
   gert::InitGertModelData(model_data);
   model_data.manifest = std::make_unique<gert::GertModelDataManifest>();
   model_data.models.emplace_back(std::make_unique<gert::GertModelDataModel>());
-  ASSERT_EQ(om2_packager.BuildManifestCommonFields(model_data), SUCCESS);
+  ASSERT_EQ(Om2PackageHelper::BuildManifest(model_data, nullptr), SUCCESS);
 
   EXPECT_EQ(model_data.manifest->model_num, 1U);
   EXPECT_EQ(std::string(gert::GertGetStr(model_data.manifest->compatibility.compiler_version)),
@@ -1546,28 +1569,7 @@ TEST_F(Om2PackageHelperUt, BuildManifestCommonFields_EmptyResources) {
   ASSERT_EQ(gert::SerializeGertModelData(model_data, model_buffer, false, writer_path), SUCCESS);
   ASSERT_NE(model_buffer.data, nullptr);
   ASSERT_GT(model_buffer.length, 0U);
-
-  gert::ZipArchiveReader archive(model_buffer.data.get(), model_buffer.length);
-  ASSERT_TRUE(archive.IsGood());
-
-  const auto file_names = archive.ListFiles();
-  std::string constants_entry;
-  for (const auto &name : file_names) {
-    if (name.find("constants_config.json") != std::string::npos) {
-      constants_entry = name;
-      break;
-    }
-  }
-  ASSERT_FALSE(constants_entry.empty()) << "constants_config.json not found in archive";
-
-  size_t buf_size = 0U;
-  const auto buf = archive.ExtractToMem(constants_entry, buf_size);
-  ASSERT_NE(buf, nullptr);
-  ASSERT_GT(buf_size, 0U);
-
-  const std::string constants_json(reinterpret_cast<const char *>(buf.get()), buf_size);
-  EXPECT_NE(constants_json.find("file_path"), std::string::npos);
-  EXPECT_NE(constants_json.find("/data/weights/external_weight.bin"), std::string::npos);
+  ASSERT_NO_FATAL_FAILURE(CheckExternalWeightPathInArchive(model_buffer));
 }
 
 TEST_F(Om2PackageHelperUt, Om2CodegenAndCompile_Success) {

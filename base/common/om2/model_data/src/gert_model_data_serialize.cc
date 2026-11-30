@@ -15,6 +15,7 @@
 #include <unordered_set>
 
 #include "common/ge_common/ge_types.h"
+#include "common/ge_common/string_util.h"
 #include "common/checker.h"
 #include "framework/common/json_file.h"
 #include "framework/om2/model_data/om2_package_contants.h"
@@ -54,6 +55,24 @@ ge::Status SerializeCodegenArtifacts(const gert::GertModelDataModel &unit,
     GE_ASSERT_TRUE(zip_writer->WriteBytes(so_entry, so_artifact.data.get(), so_artifact.data_size,
                                           IsGertFileCompressed(GertFileType::kSo)),
                    "Failed to write so artifact [%s]", gert::GertGetStr(so_artifact.file_name));
+  }
+  return ge::SUCCESS;
+}
+
+ge::Status SerializeExecConstArtifact(const gert::GertModelDataModel &unit,
+                                      const std::shared_ptr<ZipArchiveWriter> &zip_writer, const size_t model_index) {
+  if (unit.runtime == nullptr) {
+    return ge::SUCCESS;
+  }
+  const auto *artifact = GetGertModelExecConstArtifact(*unit.runtime);
+  if ((artifact != nullptr) && (artifact->data_size > 0U)) {
+    GE_ASSERT_NOTNULL(artifact->data, "Missing OM2 exec const data");
+    const std::string name = GertGetStr(artifact->file_name);
+    const auto entry = FormatOm2Path(OM2_EXEC_CONST_PATH_FORMAT, std::to_string(model_index).c_str());
+    GE_ASSERT_TRUE(name.empty() || (name == ge::StringUtils::GetFileName(entry)),
+                   "Invalid OM2 exec const artifact name [%s]", name.c_str());
+    GE_ASSERT_TRUE(zip_writer->WriteBytes(entry, artifact->data.get(), artifact->data_size,
+                                          IsGertFileCompressed(GertFileType::kExecConst)));
   }
   return ge::SUCCESS;
 }
@@ -536,6 +555,7 @@ ge::Status SerializeGertModelData(const GertModelData &model_data, ge::ModelBuff
   for (size_t model_index = 0UL; model_index < model_data.models.size(); ++model_index) {
     const auto &unit = *model_data.models[model_index];
     GE_ASSERT_SUCCESS(SerializeCodegenArtifacts(unit, zip_writer, model_index));
+    GE_ASSERT_SUCCESS(SerializeExecConstArtifact(unit, zip_writer, model_index));
     if ((unit.constants_config != nullptr) && HasHostInternalConstants(*unit.constants_config)) {
       GE_ASSERT_SUCCESS(SerializeHostInternalWeights(model_data, unit, zip_writer));
     } else if ((model_index < model_data.constants->constants_data.size()) &&

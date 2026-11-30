@@ -17,7 +17,7 @@
 #include <vector>
 
 #include "common/om2/dynamic_codegen/info_collect/kernel_code_builder.h"
-#include "common/om2/dynamic_codegen/info_collect/kernel/common_collector_utils.h"
+#include "common/om2/dynamic_codegen/info_collect/common_collector_utils.h"
 #include "core/executor/multi_thread_topological/executor/schedule/producer/producers/kernel_tags/critical_section_config.h"
 #include "exe_graph/lowering/exe_graph_attrs.h"
 #include "exe_graph/runtime/kernel_context.h"
@@ -210,7 +210,7 @@ void RunRestoredModel(const GertModelData &restored, const bool load_bound_param
     EXPECT_EQ(restored.models[0]->constants_config->internal_weight_size, 0U);
   }
   ge::om2_test::GeneratedModelRunner runner;
-  ASSERT_TRUE(runner.Open(restored.models[0]->runtime->so_artifact)) << runner.Error();
+  ASSERT_TRUE(runner.Open(*restored.models[0]->runtime)) << runner.Error();
   GertModelLoadConfig load;
   load.constants = load_bound_parameters ? constants : nullptr;
   ASSERT_EQ(runner.Load(load), ACL_SUCCESS);

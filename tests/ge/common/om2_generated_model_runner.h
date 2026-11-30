@@ -42,6 +42,15 @@ class GeneratedModelRunner {
     }
   }
 
+  // The runtime artifact remains owned by the caller through Load.
+  bool Open(const gert::GertModelDataRuntime &runtime) {
+    if (!Open(runtime.so_artifact)) {
+      return false;
+    }
+    exec_const_ = &runtime.exec_const_artifact;
+    return true;
+  }
+
   bool Open(const gert::GertModelDataFile &artifact) {
     if (library_ != nullptr || !path_.empty() || artifact.data == nullptr || artifact.data_size == 0U) {
       error_ = "missing generated SO or runner already opened";
@@ -92,7 +101,19 @@ class GeneratedModelRunner {
       return ACL_ERROR_FAILURE;
     }
     GertModelLoadOutput output;
-    return load_(&config, &model_, &output);
+    if (exec_const_ == nullptr || exec_const_->data_size == 0U) {
+      return load_(&config, &model_, &output);
+    }
+    GertModelLoadConfig bound = config;
+    GertModelDynamicLoadConfig dynamic;
+    if (config.dynamic_config != nullptr) {
+      dynamic.shared_libraries = config.dynamic_config->shared_libraries;
+      dynamic.rt_session = config.dynamic_config->rt_session;
+    }
+    dynamic.exec_const_data = exec_const_->data.get();
+    dynamic.exec_const_size = exec_const_->data_size;
+    bound.dynamic_config = &dynamic;
+    return load_(&bound, &model_, &output);
   }
 
   int32_t Run(const GertModelRunConfig &config) {
@@ -138,6 +159,7 @@ class GeneratedModelRunner {
   std::string path_;
   std::string error_;
   void *library_ = nullptr;
+  const gert::GertModelDataFile *exec_const_ = nullptr;
   GertModelHandle model_ = nullptr;
   decltype(&GertModelLoad) load_ = nullptr;
   decltype(&GertModelRun) run_ = nullptr;

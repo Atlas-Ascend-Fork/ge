@@ -34,6 +34,7 @@
 #include "common/om2/dynamic_codegen/prepare/gert_metadata_preparer.h"
 #include "common/om2/dynamic_codegen/prepare/gert_resources.h"
 #include "common/om2/dynamic_codegen/program_body_codegen.h"
+#include "common/om2/dynamic_codegen/pass/program_optimizer.h"
 #include "common/op_so_store/op_so_store_utils.h"
 #include "exe_graph/lowering/exe_graph_attrs.h"
 #include "framework/common/gert_model_data_serialize.h"
@@ -68,6 +69,14 @@ Status CopyResource(const std::string &name, const std::vector<uint8_t> &bytes, 
   file.data = gert::GertMakeFileData(bytes.data(), bytes.size());
   GE_ASSERT_TRUE(bytes.empty() || file.data != nullptr);
   return SUCCESS;
+}
+
+Status PackageExecConstArtifact(const gert::om2::ProgramInfo &program_info, gert::GertModelDataRuntime &runtime) {
+  if (program_info.exec_const_blob.empty()) {
+    return SUCCESS;
+  }
+  const auto artifact_name = StringUtils::GetFileName(gert::FormatOm2Path(gert::OM2_EXEC_CONST_PATH_FORMAT, "0"));
+  return CopyResource(artifact_name, program_info.exec_const_blob, runtime.exec_const_artifact);
 }
 
 Status BuildGraphIo(const std::vector<gert::ModelIoEntry> &entries, std::vector<gert::GertTensorDesc> &descs,
@@ -227,23 +236,35 @@ Status PrepareGraphModelData(const std::string &model_name, const GraphPostProce
   return BuildGraphBinaries(prepared.binaries, model_data);
 }
 
+Status ResolveDynamicThreadNum(size_t &thread_num) {
+  constexpr int32_t kMinMultiThreadCount = 2;
+  thread_num = 1U;
+  const char *const thread_num_env = std::getenv("MAX_RUNTIME_CORE_NUMBER");
+  if (thread_num_env != nullptr) {
+    int32_t parsed_thread_num = 0;
+    GE_ASSERT_SUCCESS(ConvertToInt32(std::string(thread_num_env), parsed_thread_num),
+                      "Invalid MAX_RUNTIME_CORE_NUMBER value: %s", thread_num_env);
+    if (parsed_thread_num >= kMinMultiThreadCount) {
+      thread_num = static_cast<size_t>(parsed_thread_num);
+    }
+  }
+  return SUCCESS;
+}
+
+Status OptimizeDynamicProgram(gert::om2::ProgramInfo &program_info, size_t thread_num) {
+  gert::om2::ProgramOptimizeOption optimize_option;
+  optimize_option.thread_num = thread_num;
+  return gert::om2::ProgramOptimizer(optimize_option).Run(program_info);
+}
+
 Status GenerateDynamicProgramBody(const gert::om2::ProgramInfo &program_info, const std::string &model_name,
-                                  gert::om2::ProgramBodyCodegenResult &result) {
+                                  size_t thread_num, gert::om2::ProgramBodyCodegenResult &result) {
   gert::om2::ProgramBodyCodegenOption option;
   option.model_name = model_name;
   option.interface_file_name = model_name + "_interface.h";
   option.source_file_name = model_name + "_program_body.cpp";
   option.makefile_file_name = "Makefile";
-  constexpr int32_t kMinMultiThreadCount = 2;
-  const char *const thread_num_env = std::getenv("MAX_RUNTIME_CORE_NUMBER");
-  if (thread_num_env != nullptr) {
-    int32_t thread_num = 0;
-    GE_ASSERT_SUCCESS(ConvertToInt32(std::string(thread_num_env), thread_num),
-                      "Invalid MAX_RUNTIME_CORE_NUMBER value: %s", thread_num_env);
-    if (thread_num >= kMinMultiThreadCount) {
-      option.thread_num = static_cast<size_t>(thread_num);
-    }
-  }
+  option.thread_num = thread_num;
   return gert::om2::ProgramBodyCodegen().Generate(program_info, option, result);
 }
 
@@ -325,18 +346,10 @@ Status Om2PackageHelper::BuildDynamicOutputDescs(const GeModelPtr &ge_model, con
   return SUCCESS;
 }
 
-Status Om2PackageHelper::BuildManifestCommonFields(gert::GertModelData &model_data) {
-  auto &manifest = *model_data.manifest;
-  manifest.compatibility.compiler_version = gert::GertMakeStr(gert::GERT_EXECUTOR_VERSION);
-  manifest.model_num = static_cast<uint64_t>(model_data.models.size());
-  manifest.atc_command = gert::GertMakeStr(domi::GetContext().atc_cmdline);
-  return SUCCESS;
-}
-
 Status Om2PackageHelper::BuildDynamicManifest(gert::GertModelData &model_data, const std::vector<GeModelPtr> &models) {
-  GE_ASSERT_SUCCESS(BuildManifestCommonFields(model_data));
+  GE_ASSERT_SUCCESS(BuildManifest(model_data, nullptr));
   auto &manifest = *model_data.manifest;
-  uint32_t max_version = 0U;
+  uint32_t max_version = gert::ParseVersion(gert::GertGetStr(manifest.compatibility.required_executor_version));
   for (const auto &model : models) {
     if (model == nullptr) {
       continue;
@@ -682,18 +695,24 @@ Status Om2PackageHelper::CompileAndPackageOm2(const std::shared_ptr<ExecuteGraph
                                               uint32_t graph_id, gert::GertModelData &model_data,
                                               bool defer_data_bindings) {
   GE_ASSERT_NOTNULL(graph);
+  size_t thread_num = 1U;
+  GE_ASSERT_SUCCESS(ResolveDynamicThreadNum(thread_num));
+
   // 1. 从最终执行图收集代码生成所需的信息。
   gert::om2::ProgramInfo program_info;
   GE_ASSERT_SUCCESS(gert::om2::ProgramInfoCollector().Collect(*graph, program_info, defer_data_bindings));
 
-  // 2. 生成模型源码。
+  // 2. 优化执行计划。
+  GE_ASSERT_SUCCESS(OptimizeDynamicProgram(program_info, thread_num));
+
+  // 3. 生成模型源码。
   gert::om2::ProgramBodyCodegenResult result;
-  GE_ASSERT_SUCCESS(GenerateDynamicProgramBody(program_info, model_name, result));
+  GE_ASSERT_SUCCESS(GenerateDynamicProgramBody(program_info, model_name, thread_num, result));
 
-  // 3. 编译源码，保留准备阶段填入的资源和模型元信息。
-  GE_ASSERT_SUCCESS(
-      CompileDynamicProgramBody(model_name, graph_id, std::move(result.artifacts), *model_data.models[0]->runtime));
-
+  // 4. 编译源码并打包执行图常量。
+  auto &runtime = *model_data.models[0]->runtime;
+  GE_ASSERT_SUCCESS(CompileDynamicProgramBody(model_name, graph_id, std::move(result.artifacts), runtime));
+  GE_ASSERT_SUCCESS(PackageExecConstArtifact(program_info, runtime));
   return SUCCESS;
 }
 
@@ -720,7 +739,7 @@ Status Om2PackageHelper::BuildGertModelDataFromGraph(const Graph &graph, gert::G
 
   // 3. 共用 OM2 编译打包流程，仅成功时发布结果。
   GE_ASSERT_SUCCESS(CompileAndPackageOm2(execute_graph, name, 0U, built, /*defer_data_bindings=*/true));
-  GE_ASSERT_SUCCESS(BuildManifestCommonFields(built));
+  GE_ASSERT_SUCCESS(BuildManifest(built, nullptr));
   built.online_prepare_data = std::make_shared<gert::Om2OnlinePrepareData>();
   model_data = std::move(built);
   return SUCCESS;

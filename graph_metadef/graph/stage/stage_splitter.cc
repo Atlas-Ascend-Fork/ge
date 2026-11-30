@@ -366,14 +366,20 @@ graphStatus StageSplitter::AddStageControlOrder() {
 }
 
 graphStatus StageSplitter::MoveNodesIntoStages(const StagePlan &plan) {
+  // 按原图顺序搬移节点和恢复边，避免节点内存地址影响阶段内顺序及后续 chain 编号。
+  auto nodes = work_graph_.GetDirectNode();
+  const auto &stages = plan.GetAllStages();
+  nodes.erase(
+      std::remove_if(nodes.begin(), nodes.end(), [&stages](const auto *node) { return stages.count(node) == 0U; }),
+      nodes.end());
   // 先记录同阶段边再整体断边：MoveNodeToGraph 会按邻居重连，跨图端点不能交给它处理。
-  for (const auto &item : plan.GetAllStages()) {
-    const auto *node = item.first;
+  for (const auto *node : nodes) {
+    const auto stage = plan.GetStage(*node);
     for (const auto *edge : node->GetAllInDataEdgesRef()) {
       if ((edge == nullptr) || (edge->src == nullptr)) {
         continue;
       }
-      if (plan.GetStage(*edge->src) == item.second.stage) {
+      if (plan.GetStage(*edge->src) == stage) {
         same_stage_data_edges_.emplace_back(CrossEdge{edge->src, edge->src_output, node, edge->dst_input});
       }
     }
@@ -381,7 +387,7 @@ graphStatus StageSplitter::MoveNodesIntoStages(const StagePlan &plan) {
       if ((edge == nullptr) || (edge->src == nullptr)) {
         continue;
       }
-      if (plan.GetStage(*edge->src) == item.second.stage) {
+      if (plan.GetStage(*edge->src) == stage) {
         same_stage_control_edges_.emplace_back(edge->src, node);
       }
     }
@@ -394,10 +400,9 @@ graphStatus StageSplitter::MoveNodesIntoStages(const StagePlan &plan) {
     }
   }
 
-  for (const auto &item : plan.GetAllStages()) {
-    auto *node = const_cast<FastNode *>(item.first);
+  for (auto *node : nodes) {
     GE_ASSERT_TRUE(node_map_.count(node) == 0U, "Node %s was moved twice", NodeName(*node).c_str());
-    GE_ASSERT_GRAPH_SUCCESS(MoveNodeKeepingSubgraphs(node, stage_graphs_.at(item.second.stage).get()),
+    GE_ASSERT_GRAPH_SUCCESS(MoveNodeKeepingSubgraphs(node, stage_graphs_.at(plan.GetStage(*node)).get()),
                             "Failed to move node %s", NodeName(*node).c_str());
     node_map_[node] = node;
   }

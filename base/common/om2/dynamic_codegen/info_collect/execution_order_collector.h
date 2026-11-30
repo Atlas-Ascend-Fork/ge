@@ -18,7 +18,7 @@
 
 namespace gert {
 namespace om2 {
-enum class ExecutionOrderPolicy : uint8_t { kFifo, kPriority };
+enum class ExecutionOrderPolicy : uint8_t { kFifo, kPriority, kPriorityAllNodes };
 
 struct VirtualDependency {
   const ge::FastNode *src = nullptr;

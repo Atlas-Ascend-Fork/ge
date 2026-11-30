@@ -13,7 +13,7 @@
 #include <limits>
 #include "exe_graph/lowering/exe_graph_attrs.h"
 #include "common/om2/dynamic_codegen/info_collect/kernel_code_builder.h"
-#include "common/om2/dynamic_codegen/info_collect/kernel/common_collector_utils.h"
+#include "common/om2/dynamic_codegen/info_collect/common_collector_utils.h"
 #include "framework/common/gert_model_data_utils.h"
 #include "exe_graph/runtime/runtime_tensor.h"
 #include "stub/gert_runtime_stub.h"

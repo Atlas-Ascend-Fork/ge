@@ -9,6 +9,8 @@
  */
 
 #include <gtest/gtest.h>
+#include "mockcpp/mockcpp.hpp"
+#include "framework/runtime/om2_model_executor.h"
 #include "graph/fast_graph/execute_graph.h"
 #include "graph/utils/graph_utils_ex.h"
 #include <atomic>
@@ -19,6 +21,7 @@
 #include <fstream>
 
 #include "macro_utils/dt_public_scope.h"
+#include "depends/ascendcl/src/ascendcl_stub.h"
 #include "graph/load/graph_loader.h"
 #include "graph/execute/model_executor.h"
 #include "graph/manager/graph_manager.h"
@@ -2203,58 +2206,295 @@ TEST_F(UtestModelExecutorOm2Test, PaRemapped_ReturnsUnsupported) {
   EXPECT_EQ(model_executor.Finalize(), SUCCESS);
 }
 
-TEST_F(UtestModelExecutorOm2Test, RunThread_Om2Mode_ReturnsUnsupportedWithCallback) {
+namespace {
+class QueuedOm2Runtime final : public AclRuntimeStub {
+ public:
+  aclError aclrtSetDevice(int32_t) override {
+    if (std::this_thread::get_id() == owner_thread_) {
+      return ACL_SUCCESS;
+    }
+    ++set_calls;
+    return fail_set ? ACL_ERROR_FAILURE : ACL_SUCCESS;
+  }
+  aclError aclrtResetDevice(int32_t) override {
+    reset_callback_counts.push_back(callback_calls.load());
+    return ACL_SUCCESS;
+  }
+  void ResetTracking() {
+    set_calls = 0U;
+    callback_calls = 0U;
+    reset_callback_counts.clear();
+  }
+  std::atomic<size_t> set_calls{0U};
+  std::atomic<size_t> callback_calls{0U};
+  bool fail_set = false;
+  std::vector<size_t> reset_callback_counts;
+
+ private:
+  const std::thread::id owner_thread_{std::this_thread::get_id()};
+};
+
+struct QueuedOm2RuntimeGuard {
+  QueuedOm2RuntimeGuard() : saved(AclRuntimeStub::instance_), runtime(std::make_shared<QueuedOm2Runtime>()) {
+    AclRuntimeStub::SetInstance(runtime);
+  }
+  ~QueuedOm2RuntimeGuard() {
+    AclRuntimeStub::SetInstance(saved);
+  }
+  std::shared_ptr<AclRuntimeStub> saved;
+  std::shared_ptr<QueuedOm2Runtime> runtime;
+};
+
+GraphNodePtr MakeQueuedOm2Node(GraphId id, const std::string &so_path) {
+  auto graph = MakeShared<ComputeGraph>("queued_om2");
+  graph->SetGraphUnknownFlag(true);
+  auto root = MakeShared<GeRootModel>();
+  if (root->Initialize(graph) != SUCCESS) {
+    return nullptr;
+  }
+  auto model = MakeShared<GeModel>();
+  model->SetGraph(graph);
+  root->SetSubgraphInstanceNameToModel(graph->GetName(), model);
+  root->SetOm2ModelData(std::make_shared<gert::GertModelData>(MakeOm2ModelDataWithFakeSo(so_path)));
+  auto node = MakeShared<GraphNode>(id);
+  node->SetGeRootModel(root);
+  node->SetLoadCount(1U);
+  return node;
+}
+
+std::shared_ptr<RunArgs> QueuedOm2Args(const GraphNodePtr &node, const RunAsyncCallbackV2 &callback) {
+  auto args = std::make_shared<RunArgs>();
+  args->graph_id = node->GetGraphId();
+  args->graph_node = node;
+  args->context = GetThreadLocalContext();
+  args->session_id = 0U;
+  args->input_tensor.resize(1U);
+  args->callback = callback;
+  node->Lock();
+  node->SetRunFlag(true);
+  return args;
+}
+
+struct QueuedOm2MockGuard {
+  ~QueuedOm2MockGuard() {
+    GlobalMockObject::verify();
+    GlobalMockObject::reset();
+  }
+};
+
+Status QueuedDynamicOutput(gert::Om2ModelExecutor *, void *stream, const std::vector<gert::Tensor> &,
+                           std::vector<gert::Tensor> &outputs, gert::Allocators *allocators) {
+  EXPECT_EQ(stream, nullptr);
+  EXPECT_EQ(allocators, nullptr);
+  if (outputs.size() != 1U) {
+    return FAILED;
+  }
+  static float data[6U] = {1, 2, 3, 4, 5, 6};
+  outputs[0U].MutableOriginShape() = gert::Shape{2, 3};
+  outputs[0U].MutableStorageShape() = gert::Shape{2, 3};
+  outputs[0U].SetData(gert::TensorData(data, nullptr, sizeof(data), gert::kOnHost));
+  return SUCCESS;
+}
+}  // namespace
+
+TEST_F(UtestModelExecutorOm2Test, RunThread_Om2Mode_AutoLoadsAndReusesLoadedModel) {
   EnableOm2OnlineMode();
+  QueuedOm2RuntimeGuard runtime_guard;
+  auto &runtime = *runtime_guard.runtime;
+  ModelExecutor executor;
+  ASSERT_EQ(executor.Initialize({}, 0U), SUCCESS);
+  runtime.ResetTracking();
+  auto node = MakeQueuedOm2Node(4001U, fake_so_path_);
+  ASSERT_NE(node, nullptr);
+  EXPECT_FALSE(node->GetLoadFlag());
+  executor.StartRunThread();
+  uint32_t loaded_id = INVALID_MODEL_ID;
+  for (size_t run = 0U; run < 2U; ++run) {
+    std::promise<Status> completion;
+    auto finished = completion.get_future();
+    const auto callback = [&](Status status, std::vector<gert::Tensor> &outputs) {
+      EXPECT_FALSE(node->GetRunFlag());
+      EXPECT_EQ(outputs.size(), 1U);
+      EXPECT_EQ(runtime.reset_callback_counts.size(), run);
+      ++runtime.callback_calls;
+      completion.set_value(status);
+    };
+    ASSERT_EQ(executor.PushRunArgs(QueuedOm2Args(node, callback)), SUCCESS);
+    const auto wait_status = finished.wait_for(std::chrono::seconds(5));
+    if (wait_status != std::future_status::ready) {
+      EXPECT_EQ(executor.Finalize(), SUCCESS);
+    }
+    ASSERT_EQ(wait_status, std::future_status::ready);
+    EXPECT_EQ(finished.get(), SUCCESS);
+    EXPECT_TRUE(node->GetLoadFlag());
+    const auto current_id = node->GetGeRootModel()->GetModelId();
+    if (run == 0U) {
+      loaded_id = current_id;
+      EXPECT_NE(loaded_id, INVALID_MODEL_ID);
+    } else {
+      EXPECT_EQ(current_id, loaded_id);
+    }
+  }
+  EXPECT_EQ(executor.Finalize(), SUCCESS);
+  // LoadOm2Graph also selects the device once during the initial load.
+  EXPECT_EQ(runtime.set_calls.load(), 3U);
+  EXPECT_EQ(runtime.reset_callback_counts, (std::vector<size_t>{1U, 2U}));
+}
 
-  ModelExecutor model_executor;
-  EXPECT_EQ(model_executor.Initialize({}, 0), SUCCESS);
-  model_executor.StartRunThread();
-
-  GraphId graph_id = 4001;
-  uint64_t session_id = 0;
-  error_message::ErrorManagerContext error_context;
-  GEThreadLocalContext context = GetThreadLocalContext();
-
-  std::promise<Status> status_promise;
-  auto status_future = status_promise.get_future();
-  const auto callback = [&status_promise](Status status, std::vector<gert::Tensor> &outputs) {
-    status_promise.set_value(status);
+TEST_F(UtestModelExecutorOm2Test, RunThread_Om2Mode_DynamicOutputsReachCallback) {
+  EnableOm2OnlineMode();
+  QueuedOm2RuntimeGuard runtime_guard;
+  auto &runtime = *runtime_guard.runtime;
+  QueuedOm2MockGuard mocks;
+  MOCKER_CPP(&gert::Om2ModelExecutor::IsDynamicModel).stubs().will(returnValue(true));
+  MOCKER_CPP(&gert::Om2ModelExecutor::RunDynamicOnline).stubs().will(invoke(QueuedDynamicOutput));
+  ModelExecutor executor;
+  ASSERT_EQ(executor.Initialize({}, 0U), SUCCESS);
+  runtime.ResetTracking();
+  auto node = MakeQueuedOm2Node(4002U, fake_so_path_);
+  ASSERT_NE(node, nullptr);
+  std::promise<Status> completion;
+  auto finished = completion.get_future();
+  const auto callback = [&](Status status, std::vector<gert::Tensor> &outputs) {
+    EXPECT_FALSE(node->GetRunFlag());
+    EXPECT_TRUE(runtime.reset_callback_counts.empty());
+    if (status == SUCCESS && outputs.size() == 1U) {
+      EXPECT_EQ(outputs[0U].GetOriginShape(), (gert::Shape{2, 3}));
+      EXPECT_EQ(outputs[0U].GetStorageShape(), (gert::Shape{2, 3}));
+      EXPECT_EQ(outputs[0U].GetSize(), 6U * sizeof(float));
+      EXPECT_NE(outputs[0U].GetAddr(), nullptr);
+      if (outputs[0U].GetAddr() != nullptr) {
+        EXPECT_EQ(static_cast<const float *>(outputs[0U].GetAddr())[5U], 6.0F);
+      }
+    } else {
+      ADD_FAILURE() << "Dynamic outputs were not returned";
+    }
+    ++runtime.callback_calls;
+    completion.set_value(status);
   };
+  ASSERT_EQ(executor.PushRunArgs(QueuedOm2Args(node, callback)), SUCCESS);
+  executor.StartRunThread();
+  const auto wait_status = finished.wait_for(std::chrono::seconds(5));
+  if (wait_status != std::future_status::ready) {
+    EXPECT_EQ(executor.Finalize(), SUCCESS);
+  }
+  ASSERT_EQ(wait_status, std::future_status::ready);
+  EXPECT_EQ(finished.get(), SUCCESS);
+  EXPECT_EQ(executor.Finalize(), SUCCESS);
+  EXPECT_EQ(runtime.reset_callback_counts, (std::vector<size_t>{1U}));
+}
 
-  auto compute_graph = MakeShared<ComputeGraph>("test_graph");
-  compute_graph->SetGraphUnknownFlag(true);
-  GeRootModelPtr ge_root_model = MakeShared<GeRootModel>();
-  EXPECT_EQ(ge_root_model->Initialize(compute_graph), SUCCESS);
+TEST_F(UtestModelExecutorOm2Test, RunThread_Om2Mode_FailuresClearRunFlagAndNotifyBeforeReset) {
+  EnableOm2OnlineMode();
+  for (size_t failure = 0U; failure < 4U; ++failure) {
+    SCOPED_TRACE(failure);
+    QueuedOm2RuntimeGuard runtime_guard;
+    auto &runtime = *runtime_guard.runtime;
+    QueuedOm2MockGuard mocks;
+    ModelExecutor executor;
+    ASSERT_EQ(executor.Initialize({}, 0U), SUCCESS);
+    runtime.ResetTracking();
+    auto node = MakeQueuedOm2Node(4010U + failure, fake_so_path_);
+    ASSERT_NE(node, nullptr);
+    if (failure == 0U) {
+      runtime.fail_set = true;
+    } else if (failure == 1U) {
+      node->GetGeRootModel()->SetOm2ModelData(nullptr);
+    } else if (failure == 2U) {
+      MOCKER_CPP(&ModelExecutor::RunOm2Graph).stubs().will(returnValue(FAILED));
+    } else {
+      MOCKER_CPP(&ModelExecutor::LoadOm2Graph).stubs().will(returnValue(GE_GRAPH_GRAPH_NOT_EXIST));
+    }
+    std::promise<Status> completion;
+    auto finished = completion.get_future();
+    const auto callback = [&](Status status, std::vector<gert::Tensor> &) {
+      EXPECT_FALSE(node->GetRunFlag());
+      EXPECT_TRUE(runtime.reset_callback_counts.empty());
+      ++runtime.callback_calls;
+      completion.set_value(status);
+    };
+    ASSERT_EQ(executor.PushRunArgs(QueuedOm2Args(node, callback)), SUCCESS);
+    executor.StartRunThread();
+    const auto wait_status = finished.wait_for(std::chrono::seconds(5));
+    if (wait_status != std::future_status::ready) {
+      EXPECT_EQ(executor.Finalize(), SUCCESS);
+    }
+    ASSERT_EQ(wait_status, std::future_status::ready);
+    const auto status = finished.get();
+    EXPECT_NE(status, SUCCESS);
+    if (failure == 3U) {
+      EXPECT_EQ(status, GE_GRAPH_GRAPH_NOT_EXIST);
+    }
+    EXPECT_EQ(executor.Finalize(), SUCCESS);
+    EXPECT_FALSE(node->GetRunFlag());
+    EXPECT_EQ(runtime.set_calls.load(), (failure == 0U || failure == 3U) ? 1U : 2U);
+    EXPECT_EQ(runtime.reset_callback_counts, failure == 0U ? std::vector<size_t>{} : std::vector<size_t>{1U});
+  }
+}
 
-  GeModelPtr ge_model = MakeShared<GeModel>();
-  ge_model->SetGraph(compute_graph);
-  ge_root_model->SetSubgraphInstanceNameToModel(compute_graph->GetName(), ge_model);
+TEST_F(UtestModelExecutorOm2Test, RunThread_Om2Mode_EmptyCallbackStillCompletesAndResetsDevice) {
+  EnableOm2OnlineMode();
+  QueuedOm2RuntimeGuard runtime_guard;
+  auto &runtime = *runtime_guard.runtime;
+  ModelExecutor executor;
+  ASSERT_EQ(executor.Initialize({}, 0U), SUCCESS);
+  runtime.ResetTracking();
+  auto node = MakeQueuedOm2Node(4020U, fake_so_path_);
+  ASSERT_NE(node, nullptr);
+  ASSERT_EQ(executor.PushRunArgs(QueuedOm2Args(node, {})), SUCCESS);
+  executor.StartRunThread();
+  // Reacquiring the graph lock waits for the first request without a timed sleep.
+  std::promise<Status> completion;
+  auto finished = completion.get_future();
+  const auto callback = [&](Status status, std::vector<gert::Tensor> &) {
+    ++runtime.callback_calls;
+    completion.set_value(status);
+  };
+  ASSERT_EQ(executor.PushRunArgs(QueuedOm2Args(node, callback)), SUCCESS);
+  const auto wait_status = finished.wait_for(std::chrono::seconds(5));
+  if (wait_status != std::future_status::ready) {
+    EXPECT_EQ(executor.Finalize(), SUCCESS);
+  }
+  ASSERT_EQ(wait_status, std::future_status::ready);
+  EXPECT_EQ(finished.get(), SUCCESS);
+  EXPECT_EQ(executor.Finalize(), SUCCESS);
+  EXPECT_FALSE(node->GetRunFlag());
+  EXPECT_EQ(runtime.reset_callback_counts, (std::vector<size_t>{0U, 1U}));
+}
 
-  GraphNodePtr graph_node = MakeShared<ge::GraphNode>(graph_id);
-  graph_node->SetGeRootModel(ge_root_model);
-  auto model_data = std::make_shared<gert::GertModelData>(MakeOm2ModelDataWithFakeSo(fake_so_path_));
-  ge_root_model->SetOm2ModelData(model_data);
-  ASSERT_EQ(model_executor.LoadGraph(ge_root_model, graph_node), SUCCESS);
-  graph_node->Lock();
-
-  std::vector<gert::Tensor> input_tensors(1);
-
-  auto run_args = std::make_shared<RunArgs>();
-  ASSERT_TRUE(run_args != nullptr);
-  run_args->graph_node = graph_node;
-  run_args->graph_id = graph_id;
-  run_args->session_id = session_id;
-  run_args->error_context = error_context;
-  run_args->input_tensor = std::move(input_tensors);
-  run_args->context = context;
-  run_args->callback = callback;
-  EXPECT_EQ(model_executor.PushRunArgs(run_args), SUCCESS);
-
-  auto status = status_future.wait_for(std::chrono::seconds(5));
-  ASSERT_EQ(status, std::future_status::ready);
-  EXPECT_EQ(status_future.get(), GE_GRAPH_UNSUPPORTED);
-
-  EXPECT_EQ(model_executor.Finalize(), SUCCESS);
+TEST_F(UtestModelExecutorOm2Test, RunThread_ExternalExecuteGraphAutoLoadsWithoutModelFormat) {
+  GetThreadLocalContext().SetGraphOption({});
+  QueuedOm2RuntimeGuard runtime_guard;
+  auto &runtime = *runtime_guard.runtime;
+  ModelExecutor executor;
+  ASSERT_EQ(executor.Initialize({}, 0U), SUCCESS);
+  runtime.ResetTracking();
+  auto root = MakeShared<GeRootModel>();
+  auto node = MakeShared<GraphNode>(4030U);
+  node->SetGraph(GraphUtilsEx::ExecuteGraph2Graph(std::make_shared<ExecuteGraph>("queued_execute")));
+  node->SetGeRootModel(root);
+  node->SetLoadCount(1U);
+  root->SetOm2ModelData(std::make_shared<gert::GertModelData>(MakeOm2ModelDataWithFakeSo(fake_so_path_)));
+  std::promise<Status> completion;
+  auto finished = completion.get_future();
+  const auto callback = [&](Status status, std::vector<gert::Tensor> &outputs) {
+    EXPECT_FALSE(node->GetRunFlag());
+    EXPECT_EQ(outputs.size(), 1U);
+    EXPECT_TRUE(runtime.reset_callback_counts.empty());
+    ++runtime.callback_calls;
+    completion.set_value(status);
+  };
+  ASSERT_EQ(executor.PushRunArgs(QueuedOm2Args(node, callback)), SUCCESS);
+  executor.StartRunThread();
+  const auto wait_status = finished.wait_for(std::chrono::seconds(5));
+  if (wait_status != std::future_status::ready) {
+    EXPECT_EQ(executor.Finalize(), SUCCESS);
+  }
+  ASSERT_EQ(wait_status, std::future_status::ready);
+  EXPECT_EQ(finished.get(), SUCCESS);
+  EXPECT_EQ(executor.Finalize(), SUCCESS);
+  EXPECT_TRUE(node->GetLoadFlag());
+  EXPECT_EQ(runtime.reset_callback_counts, (std::vector<size_t>{1U}));
 }
 
 TEST_F(UtestModelExecutorOm2Test, ExecuteGraphWithStream_Om2Mode_Success) {

@@ -13,6 +13,7 @@
 
 #include "framework/om2/model_data/gert_model_data.h"
 #include "framework/common/gert_model_data_deserialize.h"
+#include "framework/common/gert_model_data_repack.h"
 #include "framework/common/gert_model_data_serialize.h"
 #include "framework/common/gert_model_data_utils.h"
 #include "framework/common/json_file.h"
@@ -294,6 +295,77 @@ GertModelData MakeHostInternalWeightData() {
     data.constants->constants_data.emplace_back(std::move(file));
   }
   return data;
+}
+
+TEST(Om2ExecConstArchiveUt, RejectsExecConstSizeWithoutData) {
+  auto data = MakeHostInternalWeightData();
+  data.models[0]->runtime->exec_const_artifact.data_size = 3U;
+  ge::ModelBufferData output;
+  EXPECT_NE(SerializeGertModelData(data, output, false, "missing_exec_const_data"), ge::SUCCESS);
+}
+
+void CheckExecConstArchive(const uint8_t *bytes, uint64_t size, const std::string &entry, const std::string &payload,
+                           bool expected) {
+  ZipArchiveReader archive(bytes, size);
+  ASSERT_TRUE(archive.IsGood());
+  EXPECT_EQ(archive.HasEntryByRelativePath(entry), expected);
+  GertModelData restored;
+  InitGertModelData(restored);
+  ASSERT_EQ(DeserializeGertModelData(bytes, size, &restored), ge::SUCCESS);
+  ASSERT_EQ(restored.models.size(), 1U);
+  const auto &result = restored.models[0]->runtime->exec_const_artifact;
+  if (expected) {
+    ASSERT_NE(result.data, nullptr);
+    EXPECT_FALSE(result.data.get_deleter().owns_memory);
+    EXPECT_STREQ(GertGetStr(result.file_name), "exec_constant_0");
+    EXPECT_EQ(std::string(reinterpret_cast<const char *>(result.data.get()), result.data_size), payload);
+  } else {
+    EXPECT_EQ(result.data, nullptr);
+    EXPECT_EQ(result.data_size, 0U);
+  }
+}
+
+TEST(Om2ExecConstArchiveUt, RoundTripsPresentAbsentAndLegacyRuntimeThroughRepack) {
+  const auto entry = FormatOm2Path(OM2_EXEC_CONST_PATH_FORMAT, "0");
+  const std::string payload("a\0b", 3U);
+  for (const auto mode : {0U, 1U, 2U, 3U}) {
+    SCOPED_TRACE(mode);
+    auto data = MakeHostInternalWeightData();
+    auto &unit = *data.models[0];
+    auto external = std::make_unique<GertModelDataConstMeta>();
+    external->type = GertMakeStr("EXTERNAL");
+    external->op_name = GertMakeStr("external_weight");
+    external->file_name = GertMakeStr("weight.bin");
+    external->file_path = GertMakeStr("/original/weight.bin");
+    external->size = 3U;
+    unit.constants_config->consts.emplace_back(std::move(external));
+
+    auto &artifact = unit.runtime->exec_const_artifact;
+    if (mode != 0U) {
+      artifact.data = GertMakeFileData(payload.data(), payload.size());
+      artifact.data_size = payload.size();
+    }
+    if (mode == 2U) {
+      artifact.file_name = GertMakeStr("exec_constant_0");
+    }
+    if (mode == 3U) {
+      unit.runtime->struct_size = 96U;
+    }
+
+    ge::ModelBufferData output;
+    ASSERT_EQ(SerializeGertModelData(data, output, false, "exec_const_roundtrip"), ge::SUCCESS);
+    GertBuffer repacked;
+    std::map<std::string, std::string> relocated_weights;
+    ASSERT_EQ(
+        RepackOm2ModelData("./exec_const_roundtrip.om2", output.data.get(), output.length, repacked, relocated_weights),
+        ge::SUCCESS);
+    ASSERT_EQ(relocated_weights.count("/original/weight.bin"), 1U);
+    ASSERT_NE(repacked.data, nullptr);
+
+    const bool expected = mode == 1U || mode == 2U;
+    ASSERT_NO_FATAL_FAILURE(CheckExecConstArchive(output.data.get(), output.length, entry, payload, expected));
+    ASSERT_NO_FATAL_FAILURE(CheckExecConstArchive(repacked.data.get(), repacked.length, entry, payload, expected));
+  }
 }
 
 TEST(Om2HostInternalWeightUt, RoundTripsMultipleFilesAndSparseIndices) {

@@ -5773,11 +5773,66 @@ TEST_F(UtestGraphManagerTest, GetCompiledModel_SerializesOm2ModelDataInOm2Mode) 
   EXPECT_GT(model_buffer.length, 0U);
 }
 
-TEST_F(UtestGraphManagerTest, RunGraphAsync_Om2ComputeGraphReturnsUnsupported) {
+void CheckOm2AsyncQueuedArgs(const std::shared_ptr<RunArgs> &queued, const GraphNodePtr &graph_node, GraphId graph_id,
+                             uint64_t session_id, const error_message::ErrorManagerContext &error_context,
+                             const std::map<std::string, std::string> &graph_options,
+                             const std::vector<uint32_t> &payload) {
+  EXPECT_EQ(queued->graph_node, graph_node);
+  EXPECT_EQ(queued->graph_id, graph_id);
+  EXPECT_EQ(queued->session_id, session_id);
+  EXPECT_EQ(queued->error_context.work_stream_id, error_context.work_stream_id);
+  EXPECT_EQ(queued->context.GetAllGraphOptions(), graph_options);
+  EXPECT_EQ(queued->context.GetAllSessionOptions(), GetThreadLocalContext().GetAllSessionOptions());
+  EXPECT_EQ(queued->context.GetAllGlobalOptions(), GetThreadLocalContext().GetAllGlobalOptions());
+  GetThreadLocalContext().SetGraphOption({{"ge.test.async_snapshot", "changed_after_submit"}});
+  EXPECT_EQ(queued->context.GetAllGraphOptions(), graph_options);
+  ASSERT_EQ(queued->input_tensor.size(), 1U);
+  EXPECT_EQ(queued->input_tensor[0U].GetAddr(), payload.data());
+  EXPECT_EQ(queued->input_tensor[0U].GetSize(), payload.size() * sizeof(uint32_t));
+  EXPECT_EQ(queued->input_tensor[0U].GetDataType(), DT_UINT32);
+  EXPECT_EQ(queued->input_tensor[0U].GetOriginShape(), (gert::Shape{2}));
+  EXPECT_EQ(queued->input_tensor[0U].GetStorageShape(), (gert::Shape{2}));
+}
+
+struct Om2AsyncCallbackProbe {
+  size_t calls = 0U;
+  Status status = SUCCESS;
+  const std::vector<gert::Tensor> *outputs = nullptr;
+
+  void Check(const std::shared_ptr<RunArgs> &queued) {
+    ASSERT_TRUE(static_cast<bool>(queued->callback));
+    std::vector<gert::Tensor> result(1U);
+    queued->callback(PARAM_INVALID, result);
+    EXPECT_EQ(calls, 1U);
+    EXPECT_EQ(status, PARAM_INVALID);
+    EXPECT_EQ(outputs, &result);
+  }
+};
+
+std::vector<gert::Tensor> MakeOm2AsyncInputs(std::vector<uint32_t> &payload) {
+  std::vector<gert::Tensor> inputs(1U);
+  inputs[0U].MutableOriginShape() = gert::Shape{2};
+  inputs[0U].MutableStorageShape() = gert::Shape{2};
+  inputs[0U].SetDataType(DT_UINT32);
+  inputs[0U].SetData(gert::TensorData(payload.data(), nullptr, payload.size() * sizeof(uint32_t), gert::kOnHost));
+  return inputs;
+}
+
+TEST_F(UtestGraphManagerTest, RunGraphAsync_Om2ComputeGraphEnqueuesInputsContextAndCallback) {
   GraphOptionsGuard guard;
   EnableOm2OnlineMode();
+  struct ErrorContextGuard {
+    error_message::ErrorManagerContext saved = error_message::GetErrMgrContext();
+    ~ErrorContextGuard() {
+      error_message::SetErrMgrContext(saved);
+    }
+  } error_guard;
+  error_message::ErrorManagerContext error_context{};
+  error_context.work_stream_id = 1234U;
+  error_message::SetErrMgrContext(error_context);
 
-  GraphId graph_id = 1;
+  const GraphId graph_id = 1U;
+  const uint64_t session_id = 17U;
   GraphManager graph_manager;
   StubExecutor executor;
   graph_manager.executor_ = &executor;
@@ -5785,18 +5840,47 @@ TEST_F(UtestGraphManagerTest, RunGraphAsync_Om2ComputeGraphReturnsUnsupported) {
   GeModelPtr ge_model;
   CreateSummaryCompiledModel(graph_node, ge_model);
   graph_node->SetGraph(MakeShared<Graph>("compute_graph"));
-  graph_node->SetOptions({{"ge.modelFormat", std::to_string(MODEL_FORMAT_OM2)}});
+  const std::map<std::string, std::string> graph_options{{"ge.modelFormat", std::to_string(MODEL_FORMAT_OM2)},
+                                                         {"ge.test.async_snapshot", "submitted"}};
+  graph_node->SetOptions(graph_options);
   graph_manager.AddGraphNode(graph_id, graph_node);
   graph_node->SetBuildFlag(true);
   graph_node->SetCompiledFlag(true);
 
-  bool callback_called = false;
-  const RunAsyncCallbackV2 callback = [&callback_called](Status, std::vector<gert::Tensor> &) {
-    callback_called = true;
+  Om2AsyncCallbackProbe probe;
+  const RunAsyncCallbackV2 callback = [&](Status status, std::vector<gert::Tensor> &outputs) {
+    ++probe.calls;
+    probe.status = status;
+    probe.outputs = &outputs;
   };
-  std::vector<gert::Tensor> inputs;
-  ASSERT_EQ(graph_manager.RunGraphAsync(graph_id, std::move(inputs), 0U, callback), GE_GRAPH_UNSUPPORTED);
-  EXPECT_FALSE(callback_called);
+  std::vector<uint32_t> payload{11U, 23U};
+  auto inputs = MakeOm2AsyncInputs(payload);
+  ASSERT_EQ(graph_manager.RunGraphAsync(graph_id, std::move(inputs), session_id, callback), SUCCESS);
+  EXPECT_EQ(probe.calls, 0U);
+  ASSERT_EQ(graph_manager.prerun_args_v2_q_.Size(), 1U);
+  std::shared_ptr<RunArgs> queued;
+  ASSERT_TRUE(graph_manager.prerun_args_v2_q_.Pop(queued));
+  ASSERT_NE(queued, nullptr);
+  ASSERT_NO_FATAL_FAILURE(
+      CheckOm2AsyncQueuedArgs(queued, graph_node, graph_id, session_id, error_context, graph_options, payload));
+  ASSERT_NO_FATAL_FAILURE(probe.Check(queued));
+  EXPECT_EQ(graph_manager.prerun_args_v2_q_.Size(), 0U);
+}
+
+TEST_F(UtestGraphManagerTest, RunGraphAsync_Om2MissingGraphReportsLookupFailureToCallback) {
+  GraphOptionsGuard guard;
+  EnableOm2OnlineMode();
+  GraphManager graph_manager;
+  size_t callback_calls = 0U;
+  Status callback_status = SUCCESS;
+  const RunAsyncCallbackV2 callback = [&](Status status, std::vector<gert::Tensor> &outputs) {
+    ++callback_calls;
+    callback_status = status;
+    EXPECT_TRUE(outputs.empty());
+  };
+  EXPECT_EQ(graph_manager.RunGraphAsync(999U, {}, 17U, callback), GE_GRAPH_GRAPH_NOT_EXIST);
+  EXPECT_EQ(callback_calls, 1U);
+  EXPECT_EQ(callback_status, GE_GRAPH_GRAPH_NOT_EXIST);
   EXPECT_EQ(graph_manager.prerun_args_v2_q_.Size(), 0U);
 }
 

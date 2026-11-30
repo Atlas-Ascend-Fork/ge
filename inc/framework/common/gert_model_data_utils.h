@@ -43,6 +43,19 @@ inline bool HasHostInternalConstants(const GertModelDataConstantsConfig &config)
   return false;
 }
 
+inline const GertModelDataFile *GetGertModelExecConstArtifact(const GertModelDataRuntime &runtime) {
+  // GertModelDataRuntime is non-standard-layout. Its field offsets are covered by the OM2 ABI layout tests.
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Winvalid-offsetof"
+  constexpr auto kExecConstArtifactEnd =
+      offsetof(GertModelDataRuntime, exec_const_artifact) + sizeof(runtime.exec_const_artifact);
+#pragma GCC diagnostic pop
+  if (runtime.struct_size < kExecConstArtifactEnd) {
+    return nullptr;
+  }
+  return &runtime.exec_const_artifact;
+}
+
 inline const GertModelDataSoBins *GetGertModelSoBins(const GertModelData &model_data) {
   if (model_data.struct_size < offsetof(GertModelData, so_bins) + sizeof(model_data.so_bins)) {
     return nullptr;

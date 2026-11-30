@@ -12,7 +12,6 @@
 #define AIR_CXX_BASE_COMMON_OM2_DYNAMIC_CODEGEN_INFO_COLLECT_KERNEL_CODE_BUILDER_H_
 
 #include <functional>
-#include <limits>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -25,8 +24,6 @@
 
 namespace gert {
 namespace om2 {
-constexpr uint32_t kKernelLastInputIndex = std::numeric_limits<uint32_t>::max();
-
 class KernelCodeBuilder {
  public:
   virtual ~KernelCodeBuilder() = default;
@@ -34,9 +31,7 @@ class KernelCodeBuilder {
   virtual ge::graphStatus Collect(const KernelCollectContext &context, KernelProgramInfo &info) = 0;
   virtual KernelImplType GetImplType() const;
   virtual std::vector<uint32_t> GetRestoreConstInputIndices() const;
-  virtual std::vector<uint32_t> GetCustomRestoreConstInputIndices() const;
-  virtual ge::graphStatus RestoreConstInput(const KernelCollectContext &context, uint32_t input_index,
-                                            CustomConstRestoreDescriptor &descriptor) const;
+  virtual bool IsConstInputOptional(uint32_t input_index) const;
   virtual ge::graphStatus GenerateKernelCode(const std::string &function_symbol, std::string &code) const;
   virtual ge::graphStatus GenerateOutputsCreatorCode(std::string &code) const;
 };

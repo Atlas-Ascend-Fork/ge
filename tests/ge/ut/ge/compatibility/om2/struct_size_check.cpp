@@ -145,6 +145,35 @@ TEST(Om2DynamicLoadAbiCompatibility, InnerSizesGuardEachFieldIndependently) {
   EXPECT_EQ(gert::om2::GetRtSession(config), &session_storage);
 }
 
+TEST(Om2DynamicLoadAbiCompatibility, ExecConstFieldsRespectOldAndPartialSizes) {
+  GertModelLoadConfig config;
+  EXPECT_EQ(gert::om2::GetExecConstData(config), nullptr);
+  EXPECT_EQ(gert::om2::GetExecConstSize(config), 0U);
+  GertModelDynamicLoadConfig dynamic;
+  config.dynamic_config = &dynamic;
+  EXPECT_EQ(gert::om2::GetExecConstData(config), nullptr);
+  EXPECT_EQ(gert::om2::GetExecConstSize(config), 0U);
+
+  const char bytes[] = "const";
+  dynamic.exec_const_data = bytes;
+  dynamic.exec_const_size = sizeof(bytes);
+  for (const uint64_t size : {24U, 31U, 32U, 39U, 40U}) {
+    dynamic.struct_size = size;
+    EXPECT_EQ(gert::om2::GetExecConstData(config), size >= 32U ? bytes : nullptr);
+    EXPECT_EQ(gert::om2::GetExecConstSize(config), size >= 40U ? sizeof(bytes) : 0U);
+  }
+}
+
+TEST(Om2ModelDataRuntimeAbiCompatibility, ExecConstArtifactRespectsOldAndPartialSizes) {
+  gert::GertModelDataRuntime runtime;
+  for (const uint64_t size : {96U, 159U}) {
+    runtime.struct_size = size;
+    EXPECT_EQ(gert::GetGertModelExecConstArtifact(runtime), nullptr);
+  }
+  runtime.struct_size = 160U;
+  EXPECT_EQ(gert::GetGertModelExecConstArtifact(runtime), &runtime.exec_const_artifact);
+}
+
 TEST(Om2SharedLibraryAbiCompatibility, OptionalListDefaultsAndExplicitEmptyList) {
   GertModelLoadConfig config;
   GertModelDynamicLoadConfig dynamic;
