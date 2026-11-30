@@ -489,7 +489,7 @@ static Status ProcFifoInfo(const ModelData *modelData, uint8_t *tlvValue, uint32
   geFifoInfo->totalSize = tlvFifoInfo->total_size;
   geFifoInfo->fifoNum = tlvFifoInfo->num;
   uint64_t memTlvSize = sizeof(uint64_t);
-  GELOGI("fifoNum[%u] totalSize[%lu] offset[%lu].", tlvFifoInfo->num, tlvFifoInfo->total_size, offset);
+  GELOGI("fifoNum[%u] totalSize[%lu bytes] offset[%lu bytes].", tlvFifoInfo->num, tlvFifoInfo->total_size, offset);
   if ((geFifoInfo->fifoNum > 0) && (CheckLenValid(len, offset, geFifoInfo->fifoNum * memTlvSize))) {
     geFifoInfo->fifoAllAddr = (uint64_t *)mmMalloc(geFifoInfo->fifoNum * sizeof(uint64_t));
     if (geFifoInfo->fifoAllAddr == NULL) {
@@ -509,7 +509,7 @@ static Status ProcFifoInfo(const ModelData *modelData, uint8_t *tlvValue, uint32
     mdlDesc->part.fifoPtr = geFifoInfo->fifoBaseAddr;
     geFifoInfo->fifoAllAddr[0] = (uintptr_t)geFifoInfo->fifoBaseAddr;
     for (uint32_t i = 1; i < geFifoInfo->fifoNum; i++) {
-      GELOGI("index[%u], mem_size[%lu].", i, tlvFifoInfo->mem_size[i - 1]);
+      GELOGD("index[%u], mem_size[%lu bytes].", i, tlvFifoInfo->mem_size[i - 1]);
       geFifoInfo->fifoAllAddr[i] = geFifoInfo->fifoAllAddr[i - 1] + tlvFifoInfo->mem_size[i - 1];
       offset += memTlvSize;
     }
