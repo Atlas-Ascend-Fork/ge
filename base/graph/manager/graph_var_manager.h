@@ -133,7 +133,7 @@ class VarResource {
   Status SetTransRoad(const std::string &var_name, const VarTransRoad &trans_road) {
     const std::string &batch_var_name = GetBatchVarKeyName(var_name);
     if (var_to_trans_road_.find(batch_var_name) != var_to_trans_road_.end()) {
-      GELOGW("Var name: %s has already set.", batch_var_name.c_str());
+      GELOGW("Var name: %s has already been set.", batch_var_name.c_str());
       return GRAPH_SUCCESS;
     }
     var_to_trans_road_[batch_var_name] = trans_road;

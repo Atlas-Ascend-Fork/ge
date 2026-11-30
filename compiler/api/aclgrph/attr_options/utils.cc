@@ -60,7 +60,7 @@ bool IsContainOpType(const std::string &cfg_line, std::string &op_type) {
     }
     return false;
   }
-  GELOGW("[Check][Param] %s not contain optype", cfg_line.c_str());
+  GELOGW("[Check][Param] %s does not contain optype", cfg_line.c_str());
   return false;
 }
 }  // namespace ge

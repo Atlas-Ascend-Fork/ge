@@ -345,7 +345,7 @@ Status GELib::Finalize() {
   GELOGI("GELib finalization start");
   // Finalization is not allowed before initialization
   if (!init_flag_) {
-    GELOGW("GELib not initialize");
+    GELOGW("GELib is not initialized");
     return SUCCESS;
   }
 

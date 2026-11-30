@@ -75,11 +75,11 @@ Status ModelParserBase::LoadFromFile(const char_t *const model_path, const int32
   if (data == nullptr) {
     GELOGE(ACL_ERROR_GE_MEMORY_ALLOCATION,
            "[Load][ModelFromFile]Failed, "
-           "bad memory allocation occur(need %" PRIu64 "), file %s",
+           "bad memory allocation occurred(need %" PRIu64 "), file %s",
            len, model_path);
     REPORT_INNER_ERR_MSG("E19999",
                          "Load model from file %s failed, "
-                         "bad memory allocation occur(need %" PRIu64 ")",
+                         "bad memory allocation occurred(need %" PRIu64 ")",
                          model_path, len);
     return ACL_ERROR_GE_MEMORY_ALLOCATION;
   }
@@ -205,7 +205,7 @@ static Status GetModelInOutDesc(const uint8_t *const data, const size_t size, co
         *PtrToPtr<void, const ModelTensorDescBaseInfo>(ValueToPtr(PtrToValue(data) + static_cast<uint64_t>(offset)));
     GELOGD(
         "current index is %u, size is %zu, format is %d, dt id %d, name len is %u,"
-        "dims len is %u, dimsV2 is %u, shape_range is %u.",
+        " dims len is %u, dimsV2 is %u, shape_range is %u.",
         index, tensor_base_info.size, tensor_base_info.format, tensor_base_info.dt, tensor_base_info.name_len,
         tensor_base_info.dims_len, tensor_base_info.dimsV2_len, tensor_base_info.shape_range_len);
     offset += sizeof(ModelTensorDescBaseInfo);

@@ -4019,4 +4019,50 @@ TEST_F(AtcCommonSTest, pb_model_input_hint_value_valid) {
   ReInitGe();
 }
 
+TEST_F(AtcCommonSTest, RejectsOutNodesWithEmptyIndex) {
+  const auto output_path = PathJoin(test_work_dir.c_str(), "out_nodes_empty_index");
+  const auto output_arg = "--output=" + output_path;
+  // "add_test_1:" makes stoi throw std::invalid_argument.
+  char *argv[] = {"atc",
+                  "--model=st_run_data/origin_model/add.pb",
+                  const_cast<char *>(output_arg.c_str()),
+                  "--framework=3",
+                  "--soc_version=Ascend310",
+                  "--input_format=NCHW",
+                  "--input_shape=Placeholder_1:1,256,256,3",
+                  "--out_nodes=add_test_1:"};
+  EXPECT_EQ(main_impl(sizeof(argv) / sizeof(argv[0]), argv), -1);
+  EXPECT_FALSE(IsFile((output_path + ".om").c_str()));
+  ReInitGe();
+}
+
+TEST_F(AtcCommonSTest, RejectsOutNodesWithOutOfRangeIndex) {
+  const auto output_path = PathJoin(test_work_dir.c_str(), "out_nodes_out_of_range_index");
+  const auto output_arg = "--output=" + output_path;
+  // "2147483648" exceeds int32 and makes stoi throw std::out_of_range.
+  char *argv[] = {"atc",
+                  "--model=st_run_data/origin_model/add.pb",
+                  const_cast<char *>(output_arg.c_str()),
+                  "--framework=3",
+                  "--soc_version=Ascend310",
+                  "--input_format=NCHW",
+                  "--input_shape=Placeholder_1:1,256,256,3",
+                  "--out_nodes=add_test_1:2147483648"};
+  EXPECT_EQ(main_impl(sizeof(argv) / sizeof(argv[0]), argv), -1);
+  EXPECT_FALSE(IsFile((output_path + ".om").c_str()));
+  ReInitGe();
+}
+
+TEST_F(AtcCommonSTest, RejectsOptypelistWithoutImplmodeInSingleOpMode) {
+  const auto output_path = PathJoin(test_work_dir.c_str(), "optypelist_without_implmode");
+  const auto output_arg = "--output=" + output_path;
+  // optypelist_for_implmode requires an explicit op_select_implmode; the empty default is rejected by
+  // CheckSingleOpOptions before any single op is compiled.
+  char *argv[] = {"atc", "--singleop=st_run_data/json/single_op/add_op.json", const_cast<char *>(output_arg.c_str()),
+                  "--soc_version=Ascend310", "--optypelist_for_implmode=Add"};
+  EXPECT_EQ(main_impl(sizeof(argv) / sizeof(argv[0]), argv), -1);
+  EXPECT_FALSE(IsFile((output_path + ".om").c_str()));
+  ReInitGe();
+}
+
 }  // namespace ge

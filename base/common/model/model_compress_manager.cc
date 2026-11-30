@@ -220,11 +220,11 @@ Status ModelCompressManager::CpyModelAttrs2Dst(const GeModelPtr &src_ge_model, c
   const std::lock_guard<std::mutex> lock(mutex_);
   GE_ASSERT_SUCCESS(GetEnumAttrsFromModel(src_ge_model));
   if (om_compress_version_ == kNoNeedCompress) {
-    GELOGI("no need to cpy model attrs.");
+    GELOGI("no need to copy model attrs.");
     return SUCCESS;
   }
   GE_ASSERT_SUCCESS(AddEnumAttrsToModel(dst_ge_model));
-  GELOGI("success cpy model attrs to dst.");
+  GELOGI("success copy model attrs to dst.");
   return SUCCESS;
 }
 

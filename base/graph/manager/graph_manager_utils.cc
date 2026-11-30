@@ -79,7 +79,7 @@ void GraphNode::Unlock() {
 void GraphNode::IncreaseLoadCount() {
   const std::unique_lock<std::mutex> lock(load_count_mu_);
   if (load_record_ == max_load_record_) {
-    GELOGW("Reach the maximum of load_count:%u", kMaxLoadNum);
+    GELOGW("Load record %u reached the maximum %u", load_record_, max_load_record_);
     return;
   }
   ++load_count_;
@@ -137,7 +137,7 @@ Status GraphNode::ParseFrozenInputIndex() {
                       frozen_input.c_str());
     int32_t frozen_input_index = -1;
     GE_ASSERT_SUCCESS(ConvertToInt32(frozen_info_vec[kIndexOfFrozenDataIndex], frozen_input_index));
-    GE_ASSERT_TRUE((frozen_input_index >= 0), "Frozen_input_index must be non-negative: %u", frozen_input_index);
+    GE_ASSERT_TRUE((frozen_input_index >= 0), "Frozen_input_index must be non-negative: %d", frozen_input_index);
     (void)frozen_input_indexes_.insert(static_cast<uint32_t>(frozen_input_index));
     if (frozen_info_vec.size() == 1UL) {
       GELOGD("Parse frozen input index[%d] success.", frozen_input_index);
@@ -241,8 +241,8 @@ uint32_t GraphModelListener::GetResultCode() {
   }
 
   if (!is_finished_) {
-    REPORT_INNER_ERR_MSG("E19999", "Model not run finish");
-    GELOGE(INTERNAL_ERROR, "[Check][Param] model not run finish.");
+    REPORT_INNER_ERR_MSG("E19999", "Model has not finished running");
+    GELOGE(INTERNAL_ERROR, "[Check][Param] model has not finished running.");
     return INTERNAL_ERROR;
   }
   return result_code_;

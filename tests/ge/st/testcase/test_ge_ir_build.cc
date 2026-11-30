@@ -2240,4 +2240,25 @@ TEST_F(GeIrBuildTest, GenerateOfflineModelDualBodyWithHostInputs) {
   }
 }
 
+TEST_F(GeIrBuildTest, InputShapeRangeValidationKeepsExistingTensorDescriptors) {
+  DEF_GRAPH(graph_definition) {
+    CHAIN(NODE("data", OP_CFG(DATA).TensorDesc(FORMAT_ND, DT_FLOAT, {2}))->NODE("output", NETOUTPUT));
+  };
+  auto graph = ToComputeGraph(graph_definition);
+  ASSERT_NE(graph, nullptr);
+  auto data = graph->FindNode("data");
+  ASSERT_NE(data, nullptr);
+  auto op_desc = data->GetOpDesc();
+  ASSERT_NE(op_desc, nullptr);
+  ASSERT_TRUE(AttrUtils::SetInt(op_desc, ATTR_NAME_INDEX, 1));
+  const auto input_shape = op_desc->GetInputDesc(0).GetShape().GetDims();
+  const auto output_shape = op_desc->GetOutputDesc(0).GetShape().GetDims();
+
+  EXPECT_EQ(UpdateDynamicInputShapeRange(graph, "data:[1~3)"), PARAM_INVALID);
+  const std::vector<std::vector<std::pair<int64_t, int64_t>>> ranges{{{1, 3}}};
+  EXPECT_EQ(UpdateDataOpShapeRange(op_desc, ranges), FAILED);
+  EXPECT_EQ(op_desc->GetInputDesc(0).GetShape().GetDims(), input_shape);
+  EXPECT_EQ(op_desc->GetOutputDesc(0).GetShape().GetDims(), output_shape);
+}
+
 }  // namespace ge

@@ -84,7 +84,7 @@ void UpdateFftsPlusTaskAddr(domi::TaskDef &task_def, const std::map<int64_t, int
         mutable_mix_aic_aiv_ctx->set_task_addr(k, static_cast<uint64_t>(it->second));
         GELOGD("update task_addr[%d], [%ld] to [%ld]", k, orig_task_addr, it->second);
       } else {
-        GELOGW("update task_addr[%d] [%ld] does not match", k, orig_task_addr);
+        GELOGW("update task_addr[%d] [%ld] does not match, no logical address mapping found", k, orig_task_addr);
       }
     }
   }
@@ -268,7 +268,10 @@ Status ModelHelper::SaveModelPartition(std::shared_ptr<OmFileSaveHelper> &om_fil
                                        const ModelPartitionType type, const uint8_t *const data, const size_t size,
                                        const size_t model_index) const {
   if ((size < 1U) || ((size > UINT32_MAX) && (kSupportBeyond4GTypes.count(type) == 0UL))) {
-    GELOGE(PARAM_INVALID, "[Add][ModelPartition]Failed, partition size %zu invalid", size);
+    const uint64_t max_valid_size = (kSupportBeyond4GTypes.count(type) > 0UL) ? std::numeric_limits<uint64_t>::max()
+                                                                              : static_cast<uint64_t>(UINT32_MAX);
+    GELOGE(PARAM_INVALID, "[Add][ModelPartition]Failed, partition size %zu invalid, valid range is [1, %" PRIu64 "]",
+           size, max_valid_size);
     if (size > UINT32_MAX) {
       std::string item = "item";
       static std::map<ModelPartitionType, string> item_type_map = {
@@ -293,9 +296,9 @@ Status ModelHelper::SaveModelPartition(std::shared_ptr<OmFileSaveHelper> &om_fil
           std::vector<const char *>({std::to_string(size).c_str(), item.c_str(), std::to_string(UINT32_MAX).c_str()}));
     }
     REPORT_INNER_ERR_MSG("E19999",
-                         "Add model partition failed, partition size %zu "
-                         "invalid.",
-                         size);
+                         "Add model partition failed, partition size %zu invalid, "
+                         "valid range is [1, %" PRIu64 "].",
+                         size, max_valid_size);
     return PARAM_INVALID;
   }
   if (data == nullptr) {
@@ -307,9 +310,11 @@ Status ModelHelper::SaveModelPartition(std::shared_ptr<OmFileSaveHelper> &om_fil
   partition_model.data = data;
   partition_model.size = static_cast<uint64_t>(size);
   partition_model.type = type;
-  if (om_file_save_helper->AddPartition(partition_model, model_index) != SUCCESS) {
-    GELOGE(PARAM_INVALID, "[Add][ModelPartition]Failed, partition size %zu", size);
-    REPORT_INNER_ERR_MSG("E19999", "Add model partition failed, partition size %zu", size);
+  const Status add_partition_ret = om_file_save_helper->AddPartition(partition_model, model_index);
+  if (add_partition_ret != SUCCESS) {
+    GELOGE(add_partition_ret, "[Add][ModelPartition]Failed, partition size %zu, model_index %zu", size, model_index);
+    REPORT_INNER_ERR_MSG("E19999", "Add model partition failed, ret %u, partition size %zu, model_index %zu",
+                         add_partition_ret, size, model_index);
     return PARAM_INVALID;
   }
   GELOGI("[Add][ModelPartition]Success, partition type[%d] size[%zu]", static_cast<int32_t>(type), size);
@@ -401,14 +406,15 @@ Status ModelHelper::SaveModelDef(std::shared_ptr<OmFileSaveHelper> &om_file_save
   GE_ASSERT_SUCCESS(model_tmp->SaveWithoutSeparate(model_buffer));
   GELOGD("MODEL_DEF size is %zu", model_buffer.GetSize());
   if (model_buffer.GetSize() > 0U) {
-    if (SaveModelPartition(om_file_save_helper, ModelPartitionType::MODEL_DEF, model_buffer.GetData(),
-                           model_buffer.GetSize(), model_index) != SUCCESS) {
-      GELOGE(PARAM_INVALID, "[Add][ModelPartition]Failed, model %s, model_def size %zu, model_index %zu",
+    const Status save_ret = SaveModelPartition(om_file_save_helper, ModelPartitionType::MODEL_DEF,
+                                               model_buffer.GetData(), model_buffer.GetSize(), model_index);
+    if (save_ret != SUCCESS) {
+      GELOGE(save_ret, "[Add][ModelPartition]Failed, model %s, model_def size %zu, model_index %zu",
              ge_model->GetName().c_str(), model_buffer.GetSize(), model_index);
       REPORT_INNER_ERR_MSG("E19999",
-                           "Add model graph partition failed, model %s, model_def %zu, "
+                           "Add model graph partition failed, ret %u, model %s, model_def %zu, "
                            "model_index %zu",
-                           ge_model->GetName().c_str(), model_buffer.GetSize(), model_index);
+                           save_ret, ge_model->GetName().c_str(), model_buffer.GetSize(), model_index);
       return PARAM_INVALID;
     }
   }
@@ -490,10 +496,12 @@ Status ModelHelper::SaveModelTaskDef(std::shared_ptr<OmFileSaveHelper> &om_file_
   }
   const size_t partition_task_size = model_task_def->ByteSizeLong();
   GE_IF_BOOL_EXEC((partition_task_size == 0U) || (static_cast<int32_t>(partition_task_size) > INT_MAX),
-                  GELOGE(FAILED, "[Check][ModelDefSize]Invalid, size %zu, model %s", partition_task_size,
-                         ge_model->GetName().c_str());
-                  REPORT_INNER_ERR_MSG("E19999", "Model def size %zu check invalid, model %s", partition_task_size,
-                                       ge_model->GetName().c_str());
+                  GELOGE(FAILED, "[Check][ModelDefSize]Invalid, size %zu, valid range is (0, %d], model %s",
+                         partition_task_size, INT_MAX, ge_model->GetName().c_str());
+                  REPORT_INNER_ERR_MSG("E19999",
+                                       "Model def size %zu check invalid, "
+                                       "valid range is (0, 2147483647], model %s",
+                                       partition_task_size, ge_model->GetName().c_str());
                   return FAILED);
 
   task_buffer = ge::Buffer(partition_task_size);
@@ -513,16 +521,17 @@ Status ModelHelper::SaveModelTaskDef(std::shared_ptr<OmFileSaveHelper> &om_file_
   GELOGD("TASK_INFO op_size:%d, stream_num:%u", model_task_def->op().size(), model_task_def->stream_num());
   GELOGD("TASK_INFO size is %zu", partition_task_size);
 
-  if (SaveModelPartition(om_file_save_helper, ModelPartitionType::TASK_INFO, task_buffer.GetData(), partition_task_size,
-                         model_index) != SUCCESS) {
-    GELOGE(PARAM_INVALID,
+  const Status save_task_ret = SaveModelPartition(om_file_save_helper, ModelPartitionType::TASK_INFO,
+                                                  task_buffer.GetData(), partition_task_size, model_index);
+  if (save_task_ret != SUCCESS) {
+    GELOGE(save_task_ret,
            "[Add][ModelTaskDefPartition]Failed, model def size %zu, "
            "model_index %zu, model %s",
            partition_task_size, model_index, ge_model->GetName().c_str());
     REPORT_INNER_ERR_MSG("E19999",
-                         "Add model task def partition failed, model def size %zu "
+                         "Add model task def partition failed, ret %u, model def size %zu "
                          "model_index %zu, model %s",
-                         partition_task_size, model_index, ge_model->GetName().c_str());
+                         save_task_ret, partition_task_size, model_index, ge_model->GetName().c_str());
     return PARAM_INVALID;
   }
   return SUCCESS;
@@ -1249,7 +1258,7 @@ Status ModelHelper::SaveOriginalGraphToOmModel(const ge::Graph &graph, const std
   partition_model.data = model_buffer.GetData();
   partition_model.size = static_cast<uint32_t>(model_buffer.GetSize());
   partition_model.type = ModelPartitionType::MODEL_DEF;
-  GELOGI("Original Model type[%u],size[%" PRIu64 "]", partition_model.type, partition_model.size);
+  GELOGI("Original Model type[%u],size[%" PRIu64 "] bytes", partition_model.type, partition_model.size);
   if ((partition_model.data != nullptr) && (partition_model.size > 0U)) {
     (void)om_file_save_helper->AddPartition(partition_model);
     // Condition of AddPartition is established, no need to check value
@@ -1327,7 +1336,7 @@ Status ModelHelper::SaveBundleModelBufferToMem(const std::vector<ModelBufferData
   // save bundle models.
   output_buffer.data.reset(buff_data.release(), std::default_delete<uint8_t[]>());
   output_buffer.length = total_size;
-  GELOGI("Gathering bundle model successfully, total size: %zu, var_size is %lu", total_size, var_size);
+  GELOGI("Gathering bundle model successfully, total size: %zu bytes, var_size is %lu bytes", total_size, var_size);
   return SUCCESS;
 }
 
@@ -1449,12 +1458,12 @@ Status ModelHelper::CheckOsCpuInfoAndOppVersion() const {
     if ((host_env_os.compare(cur_host_env_os) != 0) || (host_env_cpu.compare(cur_host_env_cpu) != 0)) {
       REPORT_INNER_ERR_MSG("E19999",
                            "The os/cpu type of the model does not match the current system,"
-                           "Model is[%s][%s], system is[%s][%s], please use the matching platform",
+                           " Model is[%s][%s], system is[%s][%s], please use the matching platform",
                            host_env_os.c_str(), host_env_cpu.c_str(), cur_host_env_os.c_str(),
                            cur_host_env_cpu.c_str());
       GELOGE(FAILED,
              "The os/cpu type of the model does not match the current system,"
-             "Model is[%s][%s], system is[%s][%s]",
+             " Model is[%s][%s], system is[%s][%s]",
              host_env_os.c_str(), host_env_cpu.c_str(), cur_host_env_os.c_str(), cur_host_env_cpu.c_str());
       return FAILED;
     }
@@ -1463,7 +1472,7 @@ Status ModelHelper::CheckOsCpuInfoAndOppVersion() const {
     const auto &so_in_om_info = root_model_->GetSoInOmInfo();
     GE_ASSERT_TRUE(PluginManager::IsVendorVersionValid(so_in_om_info.opp_version, so_in_om_info.compiler_version),
                    "Invalid opp version [%s] or compiler_version [%s],"
-                   "Please check if it is within the required range",
+                   " Please check if it is within the required range",
                    so_in_om_info.opp_version.c_str(), so_in_om_info.compiler_version.c_str());
     GELOGD("Check opp_version[%s], compiler_version[%s] success.", so_in_om_info.opp_version.c_str(),
            so_in_om_info.compiler_version.c_str());
@@ -1478,11 +1487,11 @@ Status ModelHelper::CheckOsCpuInfoAndOppVersion() const {
     if ((GetOppVersion(cur_version) == SUCCESS) && (version.compare(cur_version) != 0)) {
       REPORT_INNER_ERR_MSG("E19999",
                            "The opp version of the model does not match the current opp run package,"
-                           "Model is[%s], opp run package is[%s], try to convert the om again!",
+                           " Model is[%s], opp run package is[%s], try to convert the om again!",
                            version.c_str(), cur_version.c_str());
       GELOGE(FAILED,
              "The opp version of the model does not match the current opp run package,"
-             "Model is[%s], opp run package is[%s]",
+             " Model is[%s], opp run package is[%s]",
              version.c_str(), cur_version.c_str());
       return FAILED;
     }
@@ -1687,14 +1696,14 @@ Status ModelHelper::LoadModelData(const OmFileLoadHelper &om_load_helper, const 
   ModelPartition partition_model_def;
   // no need to check value, DATA->NetOutput
   (void)om_load_helper.GetModelPartition(ModelPartitionType::MODEL_DEF, partition_model_def, mode_index);
-  GELOGD("Model_def partition addr:%p,size:%" PRIu64 "", partition_model_def.data, partition_model_def.size);
+  GELOGD("Model_def partition addr:%p,size:%" PRIu64 " bytes", partition_model_def.data, partition_model_def.size);
 
   ge::Model model;
   if (ge::Model::LoadWithMultiThread(partition_model_def.data, static_cast<size_t>(partition_model_def.size), model) !=
       SUCCESS) {
-    GELOGE(INTERNAL_ERROR, "[Load][Model]Failed, model_def partition addr:%p, size:%" PRIu64 "",
+    GELOGE(INTERNAL_ERROR, "[Load][Model]Failed, model_def partition addr:%p, size:%" PRIu64 " bytes",
            partition_model_def.data, partition_model_def.size);
-    REPORT_INNER_ERR_MSG("E19999", "Load model failed, model_def partition addr:%p, size:%" PRIu64 "",
+    REPORT_INNER_ERR_MSG("E19999", "Load model failed, model_def partition addr:%p, size:%" PRIu64 " bytes",
                          partition_model_def.data, partition_model_def.size);
     return INTERNAL_ERROR;
   }
@@ -1711,19 +1720,19 @@ Status ModelHelper::LoadWeights(const OmFileLoadHelper &om_load_helper, const Ge
                                 const size_t mode_index) const {
   ModelPartition partition;
   if (om_load_helper.GetModelPartition(ModelPartitionType::WEIGHTS_DATA, partition, mode_index) != SUCCESS) {
-    GELOGE(FAILED, "[Get][ModelPartition]Failed, GetWeight size:%" PRIu64 "", partition.size);
-    REPORT_INNER_ERR_MSG("E19999", "[Get][ModelPartition]Failed, GetWeight size:%" PRIu64 "", partition.size);
+    GELOGE(FAILED, "[Get][ModelPartition]Failed, GetWeight size:%" PRIu64 " bytes", partition.size);
+    REPORT_INNER_ERR_MSG("E19999", "[Get][ModelPartition]Failed, GetWeight size:%" PRIu64 " bytes", partition.size);
     return FAILED;
   }
   if (is_shared_weight_) {
-    GELOGD("current weight is shared, size:%" PRIu64 "", partition.size);
+    GELOGD("current weight is shared, size:%" PRIu64 " bytes", partition.size);
     DataBuffer weight_buf(const_cast<uint8_t *>(partition.data), static_cast<size_t>(partition.size));
     cur_model->SetWeightDataBuf(weight_buf);
   } else {
     const ge::Buffer weight = ge::Buffer::CopyFrom(partition.data, static_cast<size_t>(partition.size));
     cur_model->SetWeight(weight);
   }
-  GELOGD("GetWeight size:%" PRIu64 "", partition.size);
+  GELOGD("GetWeight size:%" PRIu64 " bytes", partition.size);
   return SUCCESS;
 }
 
@@ -1732,11 +1741,11 @@ Status ModelHelper::LoadTask(const OmFileLoadHelper &om_load_helper, const GeMod
   ModelPartition task_partition;
   if (om_load_helper.GetModelPartition(ModelPartitionType::TASK_INFO, task_partition, mode_index) != SUCCESS) {
     GELOGE(FAILED, "Get task model partition failed.");
-    GELOGE(FAILED, "[Get][ModelTaskPartition]Failed, task_partition size %" PRIu64 ", mode_index %zu",
+    GELOGE(FAILED, "[Get][ModelTaskPartition]Failed, task_partition size %" PRIu64 " bytes, mode_index %zu",
            task_partition.size, mode_index);
     REPORT_INNER_ERR_MSG("E19999",
                          "Get model task partition failed, "
-                         "task_partition size %" PRIu64 ", mode_index %zu",
+                         "task_partition size %" PRIu64 " bytes, mode_index %zu",
                          task_partition.size, mode_index);
     return FAILED;
   }
@@ -1744,8 +1753,9 @@ Status ModelHelper::LoadTask(const OmFileLoadHelper &om_load_helper, const GeMod
   GE_CHECK_NOTNULL(task);
   if (task_partition.size != 0U) {
     if (!ReadProtoFromArray(task_partition.data, static_cast<int32_t>(task_partition.size), task.get())) {
-      GELOGE(INTERNAL_ERROR, "[Read][ProtoFromArray]Failed, task_partition size %" PRIu64 "", task_partition.size);
-      REPORT_INNER_ERR_MSG("E19999", "Read proto from array failed, task_partition size %" PRIu64 "",
+      GELOGE(INTERNAL_ERROR, "[Read][ProtoFromArray]Failed, task_partition size %" PRIu64 " bytes",
+             task_partition.size);
+      REPORT_INNER_ERR_MSG("E19999", "Read proto from array failed, task_partition size %" PRIu64 " bytes",
                            task_partition.size);
       return INTERNAL_ERROR;
     }
@@ -1760,7 +1770,7 @@ Status ModelHelper::LoadTBEKernelStore(const OmFileLoadHelper &om_load_helper, c
   // Load tbe kernels
   ModelPartition partition_kernel_def;
   if (om_load_helper.GetModelPartition(ModelPartitionType::TBE_KERNELS, partition_kernel_def, mode_index) == SUCCESS) {
-    GELOGD("Kernels partition size:%" PRIu64 "", partition_kernel_def.size);
+    GELOGD("Kernels partition size:%" PRIu64 " bytes", partition_kernel_def.size);
     if (cur_model->LoadTBEKernelStore(partition_kernel_def.data, static_cast<size_t>(partition_kernel_def.size))) {
       GELOGD("Load tbe kernels success");
     } else {
@@ -1776,7 +1786,7 @@ Status ModelHelper::LoadCustAICPUKernelStore(const OmFileLoadHelper &om_load_hel
   ModelPartition partition_kernel_def;
   if (om_load_helper.GetModelPartition(ModelPartitionType::CUST_AICPU_KERNELS, partition_kernel_def, mode_index) ==
       SUCCESS) {
-    GELOGD("Kernels partition size:%" PRIu64 "", partition_kernel_def.size);
+    GELOGD("Kernels partition size:%" PRIu64 " bytes", partition_kernel_def.size);
     if (cur_model->LoadAICPUKernelStore(partition_kernel_def.data, partition_kernel_def.size)) {
       GELOGD("Load cust aicpu kernels success");
     } else {
@@ -1789,7 +1799,7 @@ Status ModelHelper::LoadCustAICPUKernelStore(const OmFileLoadHelper &om_load_hel
 Status ModelHelper::LoadTilingData(const OmFileLoadHelper &om_load_helper, const GeRootModelPtr &ge_root_model) const {
   ModelPartition partition_kernel_def;
   (void)om_load_helper.GetModelPartition(ModelPartitionType::TILING_DATA, partition_kernel_def, 0U);
-  GELOGI("Tiling data partition size:%" PRIu64 "", partition_kernel_def.size);
+  GELOGI("Tiling data partition size:%" PRIu64 " bytes", partition_kernel_def.size);
   if (partition_kernel_def.size > 0UL) {
     GE_ASSERT_NOTNULL(ge_root_model->GetRootGraph());
     const HostResourceCenterPtr &host_resource_center = ge_root_model->GetHostResourceCenterPtr();
@@ -1840,7 +1850,7 @@ GeRootModelPtr ModelHelper::GetGeRootModel() {
 Status ModelHelper::GetBaseNameFromFileName(const std::string &file_name, std::string &base_name) const {
   GELOGD("Get base_name from file, file_name:%s", file_name.c_str());
   if (file_name.empty()) {
-    GELOGW("File path may not valid, check params --output");
+    GELOGW("File path may not be valid, check params --output");
     return FAILED;
   }
   size_t start_position = 0U;
@@ -2098,8 +2108,8 @@ Status ModelHelper::SetPlatformInfos(const std::string &soc_version, const fe::P
   res["memory_size"] = std::to_string(platform_info.soc_info.memory_size);
 
   GELOGD(
-      "Begin to update platform infos, aicore_cnt: %d, vector_core_cnt: %d, cube_core_cnt: %s, l2_size: %d, "
-      "memory_size: %d",
+      "Begin to update platform infos, aicore_cnt: %d, vector_core_cnt: %d, cube_core_cnt: %s, l2_size: %u bytes, "
+      "memory_size: %zu bytes",
       platform_info.soc_info.ai_core_cnt, platform_info.soc_info.vector_core_cnt, res["cube_core_cnt"].c_str(),
       platform_info.soc_info.l2_size, platform_info.soc_info.memory_size);
 
@@ -2349,7 +2359,7 @@ Status ModelHelper::RecordOffsetsRefreshInfo(const ComputeGraphPtr &graph,
              var_node->GetName().c_str(), offset);
     }
   }
-  GELOGI("Success to record offsets refresh info of graph:%s", graph->GetName().c_str());
+  GELOGI("Succeeded in recording offsets refresh info of graph:%s", graph->GetName().c_str());
   return SUCCESS;
 }
 

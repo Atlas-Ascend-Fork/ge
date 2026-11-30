@@ -33,6 +33,7 @@
 #include "ge_running_env/ge_running_env_faker.h"
 #include "graph/utils/tensor_adapter.h"
 #include "graph/utils/graph_utils.h"
+#include "graph/utils/tensor_utils.h"
 #include "utils/synchronizer.h"
 #include "graph/ge_global_options.h"
 #include "graph/passes/variable_optimize/assign_remove_pass.h"
@@ -794,4 +795,84 @@ TEST_F(VariableAccSt, test_cast_fusion_with_data_copy_ok) {
       DT_FLOAT, DT_HIFLOAT8,
       [](void *addr, size_t idx) { *reinterpret_cast<float *>(addr) = static_cast<float>(HiF8::FromRawBits(idx)); },
       [](const void *addr, size_t idx) { return *static_cast<const hif8_t *>(addr) == HiF8::FromRawBits(idx); });
+}
+
+TEST_F(VariableAccSt, VariableMetadataRequiresInitialization) {
+  constexpr uint64_t kSessionId = 17;
+  constexpr uint32_t kGraphId = 3;
+  const std::string var_name = "tracked_var";
+  VarManager var_manager(kSessionId);
+  uint32_t graph_id = 0;
+  VarTransRoad trans_road;
+
+  EXPECT_EQ(var_manager.SetTransRoad(var_name, trans_road), INTERNAL_ERROR);
+  EXPECT_EQ(var_manager.GetTransRoad(var_name), nullptr);
+  EXPECT_EQ(var_manager.SetChangedGraphId(var_name, kGraphId), INTERNAL_ERROR);
+  EXPECT_EQ(var_manager.GetChangedGraphId(var_name, graph_id), INTERNAL_ERROR);
+  EXPECT_TRUE(var_manager.GetChangedVarNames(kGraphId).empty());
+  var_manager.RemoveChangedGraphId(var_name);
+  EXPECT_EQ(var_manager.SetAllocatedGraphId(var_name, kGraphId), INTERNAL_ERROR);
+  EXPECT_EQ(var_manager.GetAllocatedGraphId(var_name, graph_id), INTERNAL_ERROR);
+
+  ASSERT_EQ(var_manager.Init(0, kSessionId, 0, 0), SUCCESS);
+  EXPECT_EQ(var_manager.GetTransRoad(var_name), nullptr);
+  EXPECT_EQ(var_manager.GetChangedGraphId(var_name, graph_id), FAILED);
+  EXPECT_EQ(var_manager.GetAllocatedGraphId(var_name, graph_id), FAILED);
+  ASSERT_EQ(var_manager.SetTransRoad(var_name, trans_road), SUCCESS);
+  EXPECT_NE(var_manager.GetTransRoad(var_name), nullptr);
+  ASSERT_EQ(var_manager.SetChangedGraphId(var_name, kGraphId), SUCCESS);
+  EXPECT_EQ(var_manager.GetChangedGraphId(var_name, graph_id), SUCCESS);
+  EXPECT_EQ(graph_id, kGraphId);
+  EXPECT_EQ(var_manager.GetChangedVarNames(kGraphId).count(var_name), 1U);
+  var_manager.RemoveChangedGraphId(var_name);
+  EXPECT_TRUE(var_manager.GetChangedVarNames(kGraphId).empty());
+  ASSERT_EQ(var_manager.SetAllocatedGraphId(var_name, kGraphId), SUCCESS);
+  EXPECT_EQ(var_manager.GetAllocatedGraphId(var_name, graph_id), SUCCESS);
+  EXPECT_EQ(graph_id, kGraphId);
+}
+
+TEST_F(VariableAccSt, VariableAllocationFailsWithoutMemoryManager) {
+  constexpr uint64_t kSessionId = 18;
+  auto var_manager = VarManager::Instance(kSessionId);
+  ASSERT_NE(var_manager, nullptr);
+  ASSERT_EQ(var_manager->Init(0, kSessionId, 0, 0), SUCCESS);
+
+  const std::string var_name = "rdma_var";
+  GeTensorDesc desc(GeShape({4}), FORMAT_ND, DT_FLOAT);
+  TensorUtils::SetSize(desc, 4 * sizeof(float));
+  const auto op_desc = std::make_shared<OpDesc>(var_name, VARIABLE);
+  EXPECT_EQ(var_manager->AssignVarMem(var_name, op_desc, desc, RT_MEMORY_RDMA_HBM), INTERNAL_ERROR);
+  EXPECT_EQ(var_manager->GetVarMemSize(RT_MEMORY_RDMA_HBM), 0);
+  EXPECT_EQ(var_manager->GetHostPoolMemory(RT_MEMORY_HBM, 16), nullptr);
+}
+
+TEST_F(VariableAccSt, RenewingAbsentVariableDoesNotCreateMetadataOrAddress) {
+  constexpr uint64_t kSessionId = 19;
+  const std::string var_name = "absent_var";
+  VarManager var_manager(kSessionId);
+  ASSERT_EQ(var_manager.Init(0, kSessionId, 0, 0), SUCCESS);
+  GeTensorDesc desc(GeShape({4}), FORMAT_ND, DT_FLOAT);
+  const auto op_desc = std::make_shared<OpDesc>(var_name, VARIABLE);
+
+  EXPECT_EQ(var_manager.RenewCurVarDesc(var_name, desc), SUCCESS);
+  EXPECT_EQ(var_manager.RenewCurVarDesc(var_name, op_desc), SUCCESS);
+  EXPECT_FALSE(var_manager.IsVarExist(var_name));
+  uint8_t *address = nullptr;
+  rtMemType_t memory_type = RT_MEMORY_HBM;
+  EXPECT_EQ(var_manager.GetVarAddr(var_name, desc, address, memory_type), INTERNAL_ERROR);
+  EXPECT_EQ(address, nullptr);
+}
+
+TEST_F(VariableAccSt, ResolveExternalVariableMemoryWithinRegisteredBuffer) {
+  constexpr uint64_t kSessionId = 20;
+  constexpr size_t kOffset = 4;
+  uint8_t memory[16] = {};
+  VarManager var_manager(kSessionId);
+  ASSERT_EQ(var_manager.Init(0, kSessionId, 0, 0), SUCCESS);
+  var_manager.SetMemManager(&MemManager::Instance());
+  var_manager.SetExternalVar(memory, sizeof(memory));
+  var_manager.SetVarMemLogicBase(1024);
+
+  const auto *logic_address = reinterpret_cast<const uint8_t *>(var_manager.GetVarMemLogicBase() + kOffset);
+  EXPECT_EQ(var_manager.GetVarMemoryAddr(logic_address, RT_MEMORY_HBM), memory + kOffset);
 }

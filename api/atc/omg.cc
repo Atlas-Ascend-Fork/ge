@@ -13,6 +13,7 @@
 #include "base/err_msg.h"
 
 #include <iostream>
+#include <limits>
 #include <memory>
 
 #include "framework/common/debug/log.h"
@@ -114,7 +115,7 @@ static domi::Status CheckUserInputShape(const ComputeGraphPtr &graph) {
     if (!OpTypeUtils::IsDataNode(node->GetType())) {
       REPORT_PREDEFINED_ERR_MSG("E10017", std::vector<const char *>({"parameter", "opname"}),
                                 std::vector<const char *>({"input_shape", node_name.c_str()}));
-      GELOGE(PARAM_INVALID, "[Check][Param]Input parameter[--input_shape]'s opname[%s] is not a input opname",
+      GELOGE(PARAM_INVALID, "[Check][Param]Input parameter[--input_shape]'s opname[%s] is not an input opname",
              node_name.c_str());
       return PARAM_INVALID;
     }
@@ -174,7 +175,7 @@ static domi::Status CheckInputFp16Nodes(const ComputeGraphPtr &graph, const std:
       if (!CheckInputTrueOrFalse(s, "is_input_adjust_hw_layout")) {
         GELOGE(PARAM_INVALID,
                "[Check][Param]Invalid Param, is_input_adjust_hw_layout only support true/false:"
-               "but is [%s]",
+               " but is [%s]",
                is_input_adjust_hw_layout.c_str());
         return PARAM_INVALID;
       }
@@ -199,7 +200,7 @@ static domi::Status CheckInputFp16Nodes(const ComputeGraphPtr &graph, const std:
     if (!OpTypeUtils::IsDataNode(op_desc->GetType())) {
       REPORT_PREDEFINED_ERR_MSG("E10017", std::vector<const char *>({"parameter", "opname"}),
                                 std::vector<const char *>({"input_fp16_nodes", input_fp16_nodes_vec[i].c_str()}));
-      GELOGE(PARAM_INVALID, "[Check][Param]Input parameter[--input_fp16_nodes]'s opname[%s] is not a input opname",
+      GELOGE(PARAM_INVALID, "[Check][Param]Input parameter[--input_fp16_nodes]'s opname[%s] is not an input opname",
              input_fp16_nodes_vec[i].c_str());
       return PARAM_INVALID;
     }
@@ -492,7 +493,7 @@ domi::Status SetOutputNodeInfo(ge::Graph &graph, const std::string &output_type)
     std::map<std::string, std::vector<std::string>>::const_iterator it =
         output_node_dt_map.find(user_out_nodes[i].first);
     if (it != output_node_dt_map.cend()) {
-      GELOGI("The output node [%s] need to be set output_type", user_out_nodes[i].first.c_str());
+      GELOGI("The output node [%s] needs to be set output_type", user_out_nodes[i].first.c_str());
       (void)ge::AttrUtils::SetListStr(op_desc, "_user_defined_output_data_type", it->second);
     }
     output_nodes_info.push_back(std::make_pair(out_node, user_out_nodes[i].second));
@@ -696,12 +697,16 @@ domi::Status ParseOutNodes(const std::string &out_nodes) {
       }
     }
   } catch (std::invalid_argument &) {
-    GELOGE(PARAM_INVALID, "[Parse][Param]Invalid out_nodes: %s ", out_nodes.c_str());
+    GELOGE(PARAM_INVALID,
+           "[Parse][Param]Invalid out_nodes: %s, the correct format is \"node_name1:0;node_name1:1;"
+           "node_name2:0\".",
+           out_nodes.c_str());
     REPORT_PREDEFINED_ERR_MSG("E10014", std::vector<const char *>({"parameter", "value"}),
                               std::vector<const char *>({"--out_nodes", out_nodes.c_str()}));
     return PARAM_INVALID;
   } catch (std::out_of_range &) {
-    GELOGE(PARAM_INVALID, "[Parse][Param]Invalid out_nodes: %s ", out_nodes.c_str());
+    GELOGE(PARAM_INVALID, "[Parse][Param]Invalid out_nodes: %s, node index out of range, expected [0, %d].",
+           out_nodes.c_str(), std::numeric_limits<int32_t>::max());
     REPORT_PREDEFINED_ERR_MSG("E10013", std::vector<const char *>({"parameter", "value"}),
                               std::vector<const char *>({"--out_nodes", out_nodes.c_str()}));
     return PARAM_INVALID;

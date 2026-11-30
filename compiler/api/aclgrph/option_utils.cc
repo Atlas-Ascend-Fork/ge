@@ -71,7 +71,8 @@ const char *const kCompressWeightError =
     "Parameters --op_select_implmode and --optypelist_for_implmode must be set at the same time.";
 const char *const kSelectImplmodeError =
     "The value must be high_performance, high_precision, "
-    "high_precision_for_all, high_performance_for_all.";
+    "high_precision_for_all, high_performance_for_all, "
+    "enable_float_32_execution, enable_hi_float_32_execution.";
 const char *const kDynamicBatchSizeError = "It can only contain digits and \",\".";
 const char *const kDynamicImageSizeError = "It can only contain digits, \",\", \" \" and \";\".";
 const char *const kKeepDtypeError = "File defined by keep_dtype is not found.";
@@ -160,8 +161,9 @@ Status ConstructValueListFromStr(const std::string &value_str, std::vector<int64
       continue;
     }
     int64_t val = -1;
-    GE_ASSERT_SUCCESS(ConvertToInt64(ge::StringUtils::Trim(str), val), "Value: %s is invalid in option",
-                      value_str.c_str());
+    GE_ASSERT_SUCCESS(ConvertToInt64(ge::StringUtils::Trim(str), val),
+                      "Value: %s is invalid in option %s, expected format: [v0,v1,...]", value_str.c_str(),
+                      kHintInputValue);
     GE_ASSERT_TRUE(val >= 0L, "Value in %s should not be less than 0, but get: %lld.", kHintInputValue, val);
     values.push_back(val);
   }
@@ -252,7 +254,7 @@ static bool ParseShapeRangePair(const std::string &shape_range, const std::vecto
           std::vector<const char *>({shape_range.c_str(), kInputShapeRangeInvalid, kInputShapeRangeSample3}));
       GELOGE(PARAM_INVALID,
              "[Parse][InputParameter] [--input_shape_range]'s shape range[%s] failed,"
-             "reason: %s, correct sample is %s.",
+             " reason: %s, correct sample is %s.",
              shape_range.c_str(), kInputShapeRangeInvalid, kInputShapeRangeSample3);
       return false;
     }
@@ -300,7 +302,10 @@ Status CheckInputFormat(const std::string &input_format) {
   if (!ge::TypeUtilsInner::IsFormatValid(input_format.c_str())) {
     REPORT_PREDEFINED_ERR_MSG("E10001", std::vector<const char *>({"parameter", "value", "reason"}),
                               std::vector<const char *>({"--input_format", input_format.c_str(), kInValidValueRange}));
-    GELOGE(ge::PARAM_INVALID, "[Check][InputFormat] --input_format[%s] is invalid!", input_format.c_str());
+    GELOGE(ge::PARAM_INVALID,
+           "[Check][InputFormat] --input_format[%s] is invalid, valid formats are such as NCHW, NHWC, ND, NCDHW, "
+           "NDHWC, etc.",
+           input_format.c_str());
     return ge::PARAM_INVALID;
   }
   return ge::SUCCESS;
@@ -314,7 +319,9 @@ bool CheckDynamicBatchSizeInputShapeValid(std::map<std::string, std::vector<int6
     if (shape.empty()) {
       REPORT_PREDEFINED_ERR_MSG("E10012", std::vector<const char *>({}), std::vector<const char *>({}));
       GELOGE(ge::PARAM_INVALID,
-             "[Check][DynamicBatchSizeInputShape] shape size cannot be less than 1 when set --dynamic_batch_size.");
+             "[Check][DynamicBatchSizeInputShape] shape size(%zu) cannot be less than 1 when set "
+             "--dynamic_batch_size.",
+             shape.size());
       return false;
     }
 
@@ -438,12 +445,15 @@ bool CheckDynamicDimsInputShapeValid(const std::map<std::string, std::vector<int
                                                          "At least one dim should be -1 when dynamic_dims is set."}));
     GELOGE(ge::PARAM_INVALID,
            "[Check][DynamicDimsInputShape]--input_shape invalid,"
-           "at least one dim should be -1 when set dynamic_dims.");
+           " at least one dim should be -1 when set dynamic_dims.");
     return false;
   }
 
   if (!CheckAndParseDynamicDims(dynamic_dim, dynamic_dims)) {
-    GELOGE(ge::PARAM_INVALID, "[CheckAndParse][DynamicDims]failed, %s invalid.", dynamic_dims.c_str());
+    GELOGE(ge::PARAM_INVALID,
+           "[CheckAndParse][DynamicDims]failed, %s invalid, expected format like '1,2;3,4', "
+           "each gear setting needs to be consistent with the number of -1 in the input shape.",
+           dynamic_dims.c_str());
     return false;
   }
 
@@ -469,7 +479,7 @@ bool CheckAndParseDynamicDims(int32_t dynamic_dim_num, std::string &dynamic_dims
                                      "Each setting needs to be consistent with the number of -1 in the input shape."}));
       GELOGE(ge::PARAM_INVALID,
              "[CheckAndParse][DynamicDims] --dynamic_dims:%s invalid. "
-             "reason: Each gear setting needs to be consistent with the number of -1 in the inputshape.",
+             "reason: Each gear setting needs to be consistent with the number of -1 in the input shape.",
              dynamic_dims.c_str());
       return false;
     }
@@ -737,11 +747,11 @@ Status CheckAndTransferInputShapeToRange(std::string &input_shape, std::string &
   if (!input_shape_range.empty()) {
     SCREEN_LOG(
         "WARNING: Option input_shape_range is deprecated and will be removed in future version,"
-        "please use input_shape instead");
+        " please use input_shape instead");
     if (!input_shape.empty()) {
       SCREEN_LOG(
           "WARNING: Option input_shape cannot use with option input_shape_range,"
-          "it will be override by input_shape_range");
+          " it will be overridden by input_shape_range");
       input_shape.clear();
     }
     return SUCCESS;
@@ -1215,7 +1225,7 @@ std::string GetAutofuseFlagValue(const std::string &option) {
       std::vector<std::string> key_and_values = ge::StringUtils::Split(std::string(opt), '=');
       constexpr const size_t options_key_and_value_num = 2UL;
       GE_ASSERT_TRUE(key_and_values.size() == options_key_and_value_num,
-                     "Options in env AUTOFUSE_FLAGS is invalid, which is %s", opt.c_str());
+                     "Options in env AUTOFUSE_FLAGS are invalid, which is %s, expected format: key=value", opt.c_str());
       if (key_and_values.front() == option) {
         GELOGI("Find option: %s in env AUTOFUSE_FLAGS, value: %s.", key_and_values.front().c_str(),
                key_and_values.back().c_str());
@@ -1602,7 +1612,10 @@ Status UpdateDataOpShapeRange(const OpDescPtr &op,
         "Data op index[" + std::to_string(index) + "] is less than 0 or exceeds the shape range entered by the user";
     REPORT_PREDEFINED_ERR_MSG("E13025", std::vector<const char *>({"reason"}),
                               std::vector<const char *>({reason.c_str()}));
-    GELOGE(PARAM_INVALID, "user_input size = %zu, graph data op index = %ld.", index_shape_range_map.size(), index);
+    GELOGE(PARAM_INVALID,
+           "[Check][DataOpIndex] Data op index[%ld] is less than 0 or exceeds the shape range entered by the user, "
+           "user_input size = %zu.",
+           index, index_shape_range_map.size());
     return FAILED;
   }
 
@@ -1656,7 +1669,7 @@ static Status CheckInputShapeRangeNode(
     if (!OpTypeUtils::IsDataNode(node->GetType())) {
       REPORT_PREDEFINED_ERR_MSG("E10017", std::vector<const char *>({"parameter", "opname"}),
                                 std::vector<const char *>({"input_shape", node_name.c_str()}));
-      GELOGE(PARAM_INVALID, "[Check][InputNode]Input parameter[--input_shape]'s opname[%s] is not a input opname",
+      GELOGE(PARAM_INVALID, "[Check][InputNode]Input parameter[--input_shape]'s opname[%s] is not an input opname",
              node_name.c_str());
       return PARAM_INVALID;
     }
@@ -1672,7 +1685,8 @@ Status UpdateDynamicInputShapeRange(const ge::ComputeGraphPtr &compute_graph, co
 
   std::map<std::string, std::vector<std::pair<int64_t, int64_t>>> shape_range_map;
   if (ParseInputShapeRange(input_shape_range, shape_range_map) != SUCCESS) {
-    GELOGE(PARAM_INVALID, "[Parse][InputShapeRange] input_shape_range:%s invalid.", input_shape_range.c_str());
+    GELOGE(PARAM_INVALID, "[Parse][InputShapeRange] input_shape_range:%s invalid, expected format is like %s.",
+           input_shape_range.c_str(), kInputShapeRangeSample1);
     return PARAM_INVALID;
   }
 

@@ -79,9 +79,10 @@ Status FileSaver::OpenFile(int32_t &fd, const std::string &file_path, const bool
   if ((fd == EN_INVALID_PARAM) || (fd == EN_ERROR)) {
     // -1: Failed to open file; - 2: Illegal parameter
     std::array<char_t, kMaxErrStrLen + 1U> err_buf = {};
-    const auto err_msg = mmGetErrorFormatMessage(mmGetErrorCode(), &err_buf[0], kMaxErrStrLen);
-    std::string reason = "[Errno " + std::to_string(mmGetErrorCode()) + "] " + err_msg + ".";
-    GELOGE(FAILED, "[Open][File]Failed. errno:%d, errmsg:%s", fd, err_msg);
+    const int32_t err_code = mmGetErrorCode();
+    const auto err_msg = mmGetErrorFormatMessage(err_code, &err_buf[0], kMaxErrStrLen);
+    std::string reason = "[Errno " + std::to_string(err_code) + "] " + err_msg + ".";
+    GELOGE(FAILED, "[Open][File]Failed. errno:%d, errmsg:%s", err_code, err_msg);
     (void)REPORT_PREDEFINED_ERR_MSG("E10001", std::vector<const char *>({"value", "parameter", "reason"}),
                                     std::vector<const char *>({file_path.c_str(), "file path", reason.c_str()}));
     return FAILED;
@@ -412,9 +413,9 @@ Status FileSaver::SaveWithFileHeader(const std::string &file_path, const ModelFi
       // Write model partition table
       auto &cur_table = *model_partition_tables[index];
       const uint64_t table_size = SizeOfModelPartitionTable(cur_table);
-      GELOGI("table_size[%u]", table_size);
+      GELOGI("table_size[%" PRIu64 "] bytes", table_size);
       for (const auto &part : cur_table.partition) {
-        GELOGI("partition type:%u, offset:%u, size:%u", part.type, part.mem_offset, part.mem_size);
+        GELOGI("partition type:%u, offset:%u bytes, size:%u bytes", part.type, part.mem_offset, part.mem_size);
       }
 
       if (WriteData(static_cast<const void *>(&cur_table), table_size, fd) != SUCCESS ||
@@ -426,7 +427,7 @@ Status FileSaver::SaveWithFileHeader(const std::string &file_path, const ModelFi
       // Write partition data
       auto &cur_partition_datas = all_partition_datas[index];
       for (const auto &partition_data : cur_partition_datas) {
-        GELOGI("part_size[%zu]", partition_data.size);
+        GELOGD("part_size[%" PRIu64 "] bytes", partition_data.size);
         if (WriteData(static_cast<const void *>(partition_data.data), partition_data.size, fd) != SUCCESS ||
             (is_partition_align && (SaveWithAlignFill(partition_data.size, align_bytes, fd) != SUCCESS))) {
           ret = FAILED;
@@ -464,7 +465,7 @@ Status FileSaver::SaveToFile(const std::string &file_path, const void *const dat
   // Open file
   int32_t fd = 0;
   if (OpenFile(fd, file_path, append) != SUCCESS) {
-    GELOGE(FAILED, "OpenFile FAILED");
+    GELOGE(FAILED, "OpenFile FAILED, file_path:%s.", file_path.c_str());
     return FAILED;
   }
 

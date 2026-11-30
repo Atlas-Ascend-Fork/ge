@@ -266,7 +266,7 @@ class H2CC(object):
         :return:
         """
         logging.info(
-            "start generate cc_file[%s] from h_file[%s]",
+            "start to generate cc_file[%s] from h_file[%s]",
             self.output_file,
             self.input_file,
         )
@@ -534,7 +534,8 @@ class H2CC(object):
         line = re.sub(r"\s*=\s+0", "", line)
         line = re.sub(r"\s*=\s+.*,", ",", line)
         line = re.sub(r"\s*=\s+.*\)", ")", line)
-        logging.info("x[%s]\nline[%s]", x, line)
+        logging.info("x[%s]", x)
+        logging.info("line[%s]", line)
         # if the function is long, void ABC::foo()
         # breaks into two lines void ABC::\n foo()
         temp_line = pattern_func_name.sub(

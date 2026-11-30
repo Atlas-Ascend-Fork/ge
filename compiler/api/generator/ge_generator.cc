@@ -327,7 +327,7 @@ static void CreateInputAttrsFromTensorDesc(const std::vector<GeTensorDesc> &inpu
 
 static void CreateOutputAttrs(const std::vector<GeTensor> &outputs, GeAttrValue::LIST_NAMED_ATTRS &output_attrs) {
   if (outputs.empty()) {
-    GELOGI("Output tensor is empty, not create output attr.");
+    GELOGI("Output tensor is empty, do not create output attr.");
     return;
   }
   // Outputs do not generalize and return default results with the same number as output tensors.
@@ -352,7 +352,7 @@ static Status GetInputTensorDesc(const std::vector<GeTensor> &inputs,
                                  std::vector<GeTensorDesc> &tensors_desc) {
   if (!inputs.empty() && inputs_name_type.size() != inputs.size()) {
     GELOGE(INTERNAL_ERROR,
-           "The size of input tensor is not same with input node, "
+           "The size of input tensor is not the same as input node, "
            "input tensor size:%zu, input nodes size:%zu.",
            inputs.size(), inputs_name_type.size());
     return INTERNAL_ERROR;
@@ -870,7 +870,7 @@ bool IsAllAicpuNodes(const ComputeGraphPtr &graph) {
       return false;
     }
     if ((engine_name != kEngineNameOfAiCpu) && (engine_name != kEngineNameOfAiCpuTf)) {
-      GELOGD("node name %s, node type %s, engine name of current node is %s, it is not belong to aicpu",
+      GELOGD("node name %s, node type %s, engine name of current node is %s, it does not belong to aicpu",
              node->GetName().c_str(), node->GetType().c_str(), engine_name.c_str());
       return false;
     }
@@ -1312,7 +1312,7 @@ Status GeGenerator::ResetTensorDesc(const size_t index, const GeShape &data_shap
                                     std::vector<GeTensor> &vector_dynamic,
                                     std::vector<std::pair<int64_t, int64_t>> &dynamic_shape_range) {
   if (index >= vector_dynamic.size()) {
-    GELOGE(PARAM_INVALID, "vector num does not match.");
+    GELOGE(PARAM_INVALID, "vector num does not match, index:%zu, vector size:%zu.", index, vector_dynamic.size());
     return PARAM_INVALID;
   }
   GeTensorDesc &desc = vector_dynamic[index].MutableTensorDesc();
@@ -1538,7 +1538,7 @@ Status GeGenerator::CheckEngineTypeSupport(const NodePtr &node, OpEngineType eng
                               std::vector<const char *>({op_desc->GetName().c_str(), op_desc->GetType().c_str()}));
     GELOGE(FAILED,
            "[Check][Param] Cannot find any supported ops kernel info store by kernel_name %s,"
-           "op type is %s, op name is %s",
+           " op type is %s, op name is %s",
            kernel_name.c_str(), op_desc->GetType().c_str(), op_desc->GetName().c_str());
   }
   return FAILED;

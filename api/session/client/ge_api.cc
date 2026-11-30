@@ -218,19 +218,19 @@ Status GEInitialize(const std::map<std::string, std::string> &options) {
 Status GEInitialize(const std::map<AscendString, AscendString> &options) {
   auto ret = GEInitializeV2(options);
   if (ret != SUCCESS) {
-    GELOGE(ret, "[Init][GEInitializeV2] initial failed.");
+    GELOGE(ret, "[Init][GEInitializeV2] initialize failed.");
     REPORT_INNER_ERR_MSG("E19999", "GEInitializeV2 initialize failed.");
     return ret;
   }
   if (ExecutionRuntimeUtils::IsHeterogeneous()) {
     ret = DFlowInitializeInner(options);
     if (ret != SUCCESS) {
-      GELOGE(ret, "[Init][DFlowInitializeInner] initial failed.");
+      GELOGE(ret, "[Init][DFlowInitializeInner] initialize failed.");
       REPORT_INNER_ERR_MSG("E19999", "DFlowInitializeInner initialize failed.");
       return ret;
     }
   }
-  GELOGI("sessionManager initial.");
+  GELOGI("sessionManager initializing.");
   GE_TIMESTAMP_START(SessionManagerInitialize);
   if (g_session_manager == nullptr) {
     g_session_manager = MakeShared<ge::SessionManager>();
@@ -618,7 +618,7 @@ Status Session::RunGraphWithStreamAsync(uint32_t graph_id, void *stream, const s
   // Check if dflow session is enabled (not supported for RunGraphWithStreamAsync)
   const auto dflow_session = inner_session->GetDFlowSession();
   GE_CHK_BOOL_RET_STATUS(dflow_session == nullptr, UNSUPPORTED,
-                         "Dflow session does not support current function, pls check.");
+                         "Dflow session does not support current function, please check.");
   const Status ret = inner_session->RunGraphWithStreamAsync(graph_id, stream, inputs, outputs);
   GE_CHK_BOOL_RET_STATUS(ret == SUCCESS, FAILED,
                          "Run graph with stream async failed, error code:%u, session_id:%" PRIu64
@@ -648,7 +648,7 @@ Status Session::ExecuteGraphWithStreamAsync(uint32_t graph_id, void *stream, con
   // Check if dflow session is enabled (not supported for ExecuteGraphWithStreamAsync)
   const auto dflow_session = inner_session->GetDFlowSession();
   GE_CHK_BOOL_RET_STATUS(dflow_session == nullptr, UNSUPPORTED,
-                         "Dflow session does not support current function, pls check.");
+                         "Dflow session does not support current function, please check.");
 
   const auto ret = inner_session->ExecuteGraphWithStreamAsync(graph_id, stream, inputs, outputs);
   GE_CHK_BOOL_RET_STATUS(ret == SUCCESS, FAILED,
@@ -678,7 +678,7 @@ Status Session::RegisterCallBackFunc(const std::string &key, const pCallBackFunc
   // Check if dflow session is enabled (not supported for RegisterCallBackFunc)
   const auto dflow_session = inner_session->GetDFlowSession();
   GE_CHK_BOOL_RET_STATUS(dflow_session == nullptr, UNSUPPORTED,
-                         "Dflow session does not support current function, pls check.");
+                         "Dflow session does not support current function, please check.");
 
   return inner_session->RegisterCallBackFunc(key, callback);
 }
@@ -706,7 +706,7 @@ Status Session::RegisterCallBackFunc(const char *key, const session::pCallBackFu
   // Check if dflow session is enabled (not supported for RegisterCallBackFunc)
   const auto dflow_session = inner_session->GetDFlowSession();
   GE_CHK_BOOL_RET_STATUS(dflow_session == nullptr, UNSUPPORTED,
-                         "Dflow session does not support current function, pls check.");
+                         "Dflow session does not support current function, please check.");
 
   return inner_session->RegisterCallBackFunc(str_key, callback);
 }
@@ -763,7 +763,7 @@ Status Session::BuildGraph(uint32_t graph_id, const std::vector<InputTensorInfo>
 
 Status Session::LoadGraph(const uint32_t graph_id, const std::map<AscendString, AscendString> &options,
                           void *stream) const {
-  GELOGD("Loading graph to session, graph_id: %u, session_id: %u, stream:%p .", graph_id, sessionId_, stream);
+  GELOGD("Loading graph to session, graph_id: %u, session_id: %" PRIu64 ", stream:%p .", graph_id, sessionId_, stream);
   if (!IsGEInitialize()) {
     GELOGE(GE_CLI_GE_NOT_INITIALIZED, "[Construct][Session]Failed because GEInitialize was not called before.");
     REPORT_PREDEFINED_ERR_MSG(
@@ -983,7 +983,8 @@ bool Session::IsGraphNeedRebuild(uint32_t graph_id) {
     return false;
   }
   auto inner_session = g_session_manager->GetSession(sessionId_);
-  GE_CHK_BOOL_RET_STATUS(inner_session != nullptr, FAILED, "Add graph failed, session_id:%" PRIu64 ".", sessionId_);
+  GE_CHK_BOOL_RET_STATUS(inner_session != nullptr, FAILED,
+                         "IsGraphNeedRebuild failed, get session failed, session_id:%" PRIu64 ".", sessionId_);
   return inner_session->IsGraphNeedRebuild(graph_id);
 }
 
@@ -1229,11 +1230,11 @@ Status Session::SetGraphConstMemoryBase(uint32_t graph_id, const void *const mem
   if (EnableSliceSchedule()) {
     GELOGE(UNSUPPORTED,
            "[Construct][Session]SetGraphConstMemoryBase does not support slice schedule currently, "
-           "session_id:%" PRIu64 ", graph_id:%u, memory:%p, size:%zu",
+           "session_id:%" PRIu64 ", graph_id:%u, memory:%p, size:%zu bytes",
            sessionId_, graph_id, memory, size);
     REPORT_INNER_ERR_MSG("E19999",
                          "SetGraphConstMemoryBase does not support slice schedule currently, session_id:%" PRIu64
-                         ", graph_id:%u, memory:%p, size:%zu",
+                         ", graph_id:%u, memory:%p, size:%zu bytes",
                          sessionId_, graph_id, memory, size);
     return UNSUPPORTED;
   }
@@ -1255,8 +1256,9 @@ Status Session::SetGraphConstMemoryBase(uint32_t graph_id, const void *const mem
                          "[Set][Memory]Failed, graph needs to be compiled first, graph_id=%u", graph_id);
 
   const auto ret = inner_session->SetGraphConstMemoryBase(graph_id, memory, size);
-  GE_ASSERT_SUCCESS(ret, "[Set][Memory]Failed, error code:%u, session_id:%" PRIu64 ", graph_id:%u, memory:%p, size:%zu",
-                    ret, sessionId_, graph_id, memory, size);
+  GE_ASSERT_SUCCESS(
+      ret, "[Set][Memory]Failed, error code:%u, session_id:%" PRIu64 ", graph_id:%u, memory:%p, size:%zu bytes", ret,
+      sessionId_, graph_id, memory, size);
   return SUCCESS;
 }
 
@@ -1273,7 +1275,7 @@ Status Session::UpdateGraphFeatureMemoryBase(uint32_t graph_id, const void *cons
   if (EnableSliceSchedule()) {
     GELOGE(UNSUPPORTED,
            "[Construct][Session]UpdateGraphFeatureMemoryBase does not support slice schedule currently, "
-           "session_id:%" PRIu64 ", graph_id:%u, memory:%p, size:%zu",
+           "session_id:%" PRIu64 ", graph_id:%u, memory:%p, size:%zu bytes",
            sessionId_, graph_id, memory, size);
     REPORT_INNER_ERR_MSG("E19999",
                          "UpdateGraphFeatureMemoryBase does not support slice schedule currently, session_id:%" PRIu64
@@ -1288,7 +1290,7 @@ Status Session::UpdateGraphFeatureMemoryBase(uint32_t graph_id, const void *cons
   // Check if dflow session is enabled (not supported for UpdateGraphFeatureMemoryBase)
   const auto dflow_session = inner_session->GetDFlowSession();
   GE_CHK_BOOL_RET_STATUS(dflow_session == nullptr, UNSUPPORTED,
-                         "Dflow session does not support current function, pls check.");
+                         "Dflow session does not support current function, please check.");
 
   const auto check_ret = CheckCompiledFlag(inner_session, graph_id, true);
   if (check_ret != SUCCESS) {
@@ -1338,7 +1340,7 @@ Status Session::SetGraphFixedFeatureMemoryBaseWithType(uint32_t graph_id, Memory
   // Check if dflow session is enabled (not supported for SetGraphFixedFeatureMemoryBaseWithType)
   const auto dflow_session = inner_session->GetDFlowSession();
   GE_CHK_BOOL_RET_STATUS(dflow_session == nullptr, UNSUPPORTED,
-                         "Dflow session does not support current function, pls check.");
+                         "Dflow session does not support current function, please check.");
 
   const auto check_ret = CheckCompiledFlag(inner_session, graph_id, true);
   if (check_ret != SUCCESS) {
@@ -1385,7 +1387,7 @@ Status Session::UpdateGraphRefreshableFeatureMemoryBase(uint32_t graph_id, const
   // Check if dflow session is enabled (not supported for UpdateGraphRefreshableFeatureMemoryBase)
   const auto dflow_session = inner_session->GetDFlowSession();
   GE_CHK_BOOL_RET_STATUS(dflow_session == nullptr, UNSUPPORTED,
-                         "Dflow session does not support current function, pls check.");
+                         "Dflow session does not support current function, please check.");
 
   const auto check_ret = CheckCompiledFlag(inner_session, graph_id, true);
   if (check_ret != SUCCESS) {
@@ -1471,7 +1473,7 @@ Status Session::PaRemapped(const uint64_t va, const uint64_t new_pa, const uint6
   // Check if dflow session is enabled (not supported for PaRemapped)
   const auto dflow_session = inner_session->GetDFlowSession();
   GE_CHK_BOOL_RET_STATUS(dflow_session == nullptr, UNSUPPORTED,
-                         "Dflow session does not support current function, pls check.");
+                         "Dflow session does not support current function, please check.");
 
   return inner_session->PaRemapped(va, new_pa, len);
 }

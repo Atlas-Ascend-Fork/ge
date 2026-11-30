@@ -86,7 +86,7 @@ bool GetRegisteredIrDefFromLoadedGraph(const char *op_type,
                                        std::vector<std::pair<ge::AscendString, ge::AscendString>> &attrs) {
   void *handle = dlopen(kGraphLibraryName, RTLD_NOW | RTLD_NOLOAD);
   if (handle == nullptr) {
-    GELOGE(FAILED, "Graph library is not loaded when querying IR for custom op[%s].", op_type);
+    GELOGE(FAILED, "Graph library[%s] is not loaded when querying IR for custom op[%s].", kGraphLibraryName, op_type);
     return false;
   }
   (void)dlerror();
