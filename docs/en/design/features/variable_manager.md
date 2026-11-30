@@ -368,14 +368,18 @@ Source file location: `runtime/v2/kernel/common_kernel_impl/variable.cc`
 
 V2 design core concept: Operators should only work by IR semantics, shouldn't perceive Session/Device etc context information. Variable context parsing should complete during model load phase, runtime operators only get needed address and Shape through variable ID.
 
+**FileConstant Branch Criterion**: `FileConstantKernel` uses "whether the variable corresponding to the node exists in the variable manager" (`RtVarManager::HasVar`) as the online/offline branch criterion, rather than "whether the session has a variable manager attached":
+
+- Online Hybrid / OM2 scenario: `GraphVarVisitor` has assembled FileConstant during load phase (`AssembleFileConstants`), `HasVar` hits, kernel directly shares memory in the variable manager.
+- Offline RT2 scenario: `ModelRtVarManager` only collects VARIABLE/CONSTANTOP nodes. Even if VARIABLE nodes exist in the graph causing the session to attach a variable manager, the `HasVar` query for FileConstant misses, and the kernel falls back to the offline branch—allocating device memory itself and loading from the weight file.
+
 ```mermaid
 flowchart TD
-    subgraph "Model Load"
-        RS["RtSession"] --> |"Set VarManager"| L["Loader"]
-    end
+    RS["RtSession"] --> L["Loader"]
     subgraph "Execution Graph"
         SV["SplitVariable Kernel"] --> |"var_id"| RVM["RtVarManager"]
         RVM --> |"shape + memory"| OUT["Output Tensor"]
+        FC["FileConstant Kernel"] --> |"HasVar(var_id)?"| RVM
     end
     L --> RS
 ```

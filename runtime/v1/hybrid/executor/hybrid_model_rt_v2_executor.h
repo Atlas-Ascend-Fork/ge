@@ -72,6 +72,7 @@ class GraphVarVisitor : public gert::RtVarManager {
               uint32_t graph_id);
   Status GetVarShapeAndMemory(const std::string &id, gert::StorageShape &shape,
                               gert::TensorData &memory) const override;
+  bool HasVar(const std::string &id) const override;
 
   Status AssembleVariables(const std::vector<ge::NodePtr> &variables);
   Status AssembleHostVariables(const std::vector<ge::NodePtr> &variables);

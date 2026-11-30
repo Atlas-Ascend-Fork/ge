@@ -37,6 +37,10 @@ class UtestRt2VarManager : public RtVarManager {
     shape_and_memory.second.ShareFrom(memory);
   }
 
+  bool HasVar(const std::string &id) const override {
+    return named_variables_.find(id) != named_variables_.end();
+  }
+
  private:
   std::map<std::string, std::pair<gert::StorageShape, gert::TensorData>> named_variables_;
 };
