@@ -35,5 +35,7 @@ constexpr char_t const *kAttrAutofuseSkipLoweringForHostExec = "_autofuse_skip_l
 // autofuse 融合/lowering 过程中的临时标记，生命周期与本次自动融合一致，结束时统一回收。
 constexpr char_t const *kAttrAutofuseDisableScope = "_disable_autofuse_scope";
 constexpr char_t const *kAttrAutofuseDisableLifting = "_disable_lifting";
+// autofuse 输出符号 Shape 相同时复用 InferShape 节点的内部属性。
+constexpr char_t const *kSymbolInferShapeCacheKey = "_symbol_infer_shape_cache_key";
 }  // namespace ge
 #endif  // AIR_CXX_BASE_COMMON_GE_INNER_ATTRS_H_

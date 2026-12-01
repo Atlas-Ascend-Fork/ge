@@ -22,6 +22,7 @@
 #include "faker/space_registry_faker.h"
 #include "graph/utils/tensor_adapter.h"
 #include "common/env_path.h"
+#include "common/ge_inner_attrs.h"
 #include "common/topo_checker.h"
 #include "ge_graph_dsl/graph_dsl.h"
 #include "ge_common/ge_common_api_types.h"
@@ -137,7 +138,7 @@ TEST_F(SymbolicInfoPostProcessorUT, run_test) {
   ASSERT_EQ(SymbolicInfoPostProcessor::Run(graph), SUCCESS);
 
   std::string infer_key;
-  (void)AttrUtils::GetStr(op_desc, "_symbol_infer_shape_merge_key", infer_key);
+  (void)AttrUtils::GetStr(op_desc, kSymbolInferShapeCacheKey, infer_key);
   ASSERT_EQ(infer_key, "[s0_s1_s2_s3][s0_s1_s2_s3]");
 
   size_t all_sym_num;

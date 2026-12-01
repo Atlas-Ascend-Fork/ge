@@ -11,6 +11,7 @@
 #include <gtest/gtest.h>
 #include "faker/fake_value.h"
 #include "faker/space_registry_faker.h"
+#include "common/ge_inner_attrs.h"
 #include "common/share_graph.h"
 #include "faker/global_data_faker.h"
 #include "faker/model_data_faker.h"
@@ -68,8 +69,8 @@ ge::ComputeGraphPtr BuildAutofuseGraph() {
   (void)ge::AttrUtils::SetStr(fused_graph_node->GetOpDesc(), "bin_file_path", autofuse_stub_so);
   (void)ge::AttrUtils::SetStr(fused_graph_node1->GetOpDesc(), "bin_file_path", autofuse_stub_so);
 
-  (void)ge::AttrUtils::SetStr(fused_graph_node->GetOpDesc(), "_symbol_infer_shape_cache_key", "xxxxx");
-  (void)ge::AttrUtils::SetStr(fused_graph_node1->GetOpDesc(), "_symbol_infer_shape_cache_key", "xxxxx");
+  (void)ge::AttrUtils::SetStr(fused_graph_node->GetOpDesc(), ge::kSymbolInferShapeCacheKey, "xxxxx");
+  (void)ge::AttrUtils::SetStr(fused_graph_node1->GetOpDesc(), ge::kSymbolInferShapeCacheKey, "xxxxx");
 
   return graph;
 }

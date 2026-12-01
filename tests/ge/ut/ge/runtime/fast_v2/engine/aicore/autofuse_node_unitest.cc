@@ -10,6 +10,7 @@
 
 #include "engine/aicore/converter/autofuse_node_converter.h"
 #include "engine/aicore/launch_kernel/rt_kernel_launch_args_ex.h"
+#include "common/ge_inner_attrs.h"
 #include "engine/node_converter_utils.h"
 #include <gtest/gtest.h>
 #include "ge_graph_dsl/graph_dsl.h"
@@ -66,8 +67,8 @@ ge::ComputeGraphPtr BuildAutofuseGraph() {
   (void)ge::AttrUtils::SetStr(fused_graph_node->GetOpDesc(), "bin_file_path", autofuse_stub_so);
   (void)ge::AttrUtils::SetStr(fused_graph_node1->GetOpDesc(), "bin_file_path", autofuse_stub_so);
 
-  (void)ge::AttrUtils::SetStr(fused_graph_node->GetOpDesc(), "_symbol_infer_shape_cache_key", "xxxxx");
-  (void)ge::AttrUtils::SetStr(fused_graph_node1->GetOpDesc(), "_symbol_infer_shape_cache_key", "xxxxx");
+  (void)ge::AttrUtils::SetStr(fused_graph_node->GetOpDesc(), ge::kSymbolInferShapeCacheKey, "xxxxx");
+  (void)ge::AttrUtils::SetStr(fused_graph_node1->GetOpDesc(), ge::kSymbolInferShapeCacheKey, "xxxxx");
 
   return graph;
 }

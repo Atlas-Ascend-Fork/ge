@@ -9,6 +9,7 @@
  */
 
 #include "engine/aicore/converter/autofuse_node_converter.h"
+#include "common/ge_inner_attrs.h"
 #include "engine/node_converter_utils.h"
 #include <gtest/gtest.h>
 #include "engine/gelocal/inputs_converter.h"
@@ -16,6 +17,7 @@
 #include "graph/ge_local_context.h"
 #include "graph/utils/graph_utils.h"
 #include "graph/utils/graph_utils_ex.h"
+#include "graph_builder/bg_infer_shape.h"
 #include "graph_builder/value_holder_generator.h"
 #include "common/share_graph.h"
 #include "faker/global_data_faker.h"
@@ -44,10 +46,60 @@ ge::ComputeGraphPtr BuildAutofuseGraph() {
   (void)ge::AttrUtils::SetStr(fused_graph_node->GetOpDesc(), "bin_file_path", autofuse_stub_so);
   (void)ge::AttrUtils::SetStr(fused_graph_node1->GetOpDesc(), "bin_file_path", autofuse_stub_so);
 
-  (void)ge::AttrUtils::SetStr(fused_graph_node->GetOpDesc(), "_symbol_infer_shape_cache_key", "xxxxx");
-  (void)ge::AttrUtils::SetStr(fused_graph_node1->GetOpDesc(), "_symbol_infer_shape_cache_key", "xxxxx");
+  (void)ge::AttrUtils::SetStr(fused_graph_node->GetOpDesc(), ge::kSymbolInferShapeCacheKey, "xxxxx");
+  (void)ge::AttrUtils::SetStr(fused_graph_node1->GetOpDesc(), ge::kSymbolInferShapeCacheKey, "xxxxx");
 
   return graph;
+}
+
+class SymbolInferShapeMergeUT : public bg::BgTestAutoCreate3StageFrame {};
+TEST_F(SymbolInferShapeMergeUT, MergeKeyIsolatedByGraphStorageDescAndSo) {
+  auto root_graph = ge::MakeShared<ge::ComputeGraph>("root");
+  auto graph0 = ge::MakeShared<ge::ComputeGraph>("graph0");
+  auto graph1 = ge::MakeShared<ge::ComputeGraph>("graph1");
+  ASSERT_NE(root_graph, nullptr);
+  ASSERT_NE(graph0, nullptr);
+  ASSERT_NE(graph1, nullptr);
+  auto parent_node = root_graph->AddNode(ge::MakeShared<ge::OpDesc>("parent", "If"));
+  ASSERT_NE(parent_node, nullptr);
+  graph0->SetParentGraph(root_graph);
+  graph1->SetParentGraph(root_graph);
+  graph0->SetParentNode(parent_node);
+  graph1->SetParentNode(parent_node);
+  ASSERT_EQ(root_graph->AddSubgraph(graph0), ge::GRAPH_SUCCESS);
+  ASSERT_EQ(root_graph->AddSubgraph(graph1), ge::GRAPH_SUCCESS);
+  ASSERT_TRUE(ge::AttrUtils::SetInt(root_graph, "_all_symbol_num", 8));
+
+  const std::string so_path = GetAutofuseSoPath();
+  auto add_node = [&so_path](const ge::ComputeGraphPtr &graph, const std::string &name, ge::Format format) {
+    auto op_desc = ge::MakeShared<ge::OpDesc>(name, "AscBackend");
+    (void)op_desc->AddOutputDesc(ge::GeTensorDesc(ge::GeShape({-1}), format, ge::DT_FLOAT));
+    (void)ge::AttrUtils::SetStr(op_desc, "bin_file_path", so_path);
+    (void)ge::AttrUtils::SetStr(op_desc, ge::kSymbolInferShapeCacheKey, "same_shape");
+    return graph->AddNode(op_desc);
+  };
+  auto node0 = add_node(graph0, "node0", ge::FORMAT_NCHW);
+  auto node1 = add_node(graph0, "node1", ge::FORMAT_NCHW);
+  auto other_graph_node = add_node(graph1, "other_graph_node", ge::FORMAT_NCHW);
+  auto other_format_node = add_node(graph0, "other_format_node", ge::FORMAT_ND);
+  auto other_so_node = add_node(graph0, "other_so_node", ge::FORMAT_NCHW);
+  ASSERT_TRUE(ge::AttrUtils::SetStr(other_so_node->GetOpDesc(), "bin_file_path", so_path + ".other"));
+
+  LoweringGlobalData global_data;
+  auto shapes0 = bg::InferStorageShape(node0, {}, global_data);
+  auto shapes1 = bg::InferStorageShape(node1, {}, global_data);
+  auto other_graph_shapes = bg::InferStorageShape(other_graph_node, {}, global_data);
+  auto other_format_shapes = bg::InferStorageShape(other_format_node, {}, global_data);
+  auto other_so_shapes = bg::InferStorageShape(other_so_node, {}, global_data);
+  ASSERT_EQ(shapes0.size(), 1U);
+  ASSERT_EQ(shapes1.size(), 1U);
+  ASSERT_EQ(other_graph_shapes.size(), 1U);
+  ASSERT_EQ(other_format_shapes.size(), 1U);
+  ASSERT_EQ(other_so_shapes.size(), 1U);
+  EXPECT_EQ(shapes0[0]->GetFastNode(), shapes1[0]->GetFastNode());
+  EXPECT_NE(shapes0[0]->GetFastNode(), other_graph_shapes[0]->GetFastNode());
+  EXPECT_NE(shapes0[0]->GetFastNode(), other_format_shapes[0]->GetFastNode());
+  EXPECT_NE(shapes0[0]->GetFastNode(), other_so_shapes[0]->GetFastNode());
 }
 
 class Om2SymbolMetadataUT : public bg::BgTestAutoCreate3StageFrame,
@@ -57,8 +109,8 @@ TEST_P(Om2SymbolMetadataUT, SymbolMarkersPreserveNodeAndMergeContracts) {
   const bool for_om2 = std::get<0>(GetParam());
   const bool merge = std::get<1>(GetParam());
   if (!merge) {
-    ASSERT_TRUE(AttrUtils::SetStr(graph->FindNode("fused_graph")->GetOpDesc(), "_symbol_infer_shape_cache_key", ""));
-    ASSERT_TRUE(AttrUtils::SetStr(graph->FindNode("fused_graph1")->GetOpDesc(), "_symbol_infer_shape_cache_key", ""));
+    ASSERT_TRUE(AttrUtils::SetStr(graph->FindNode("fused_graph")->GetOpDesc(), ge::kSymbolInferShapeCacheKey, ""));
+    ASSERT_TRUE(AttrUtils::SetStr(graph->FindNode("fused_graph1")->GetOpDesc(), ge::kSymbolInferShapeCacheKey, ""));
   }
   auto root_model = GeModelBuilder(graph).BuildGeRootModel();
   auto global_data = GlobalDataFaker(root_model).FakeWithHandleAiCore("AscBackend", false).Build();
