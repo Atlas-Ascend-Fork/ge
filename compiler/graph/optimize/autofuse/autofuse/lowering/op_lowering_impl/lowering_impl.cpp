@@ -904,13 +904,17 @@ graphStatus LowerLogSoftmax(const NodePtr &node) {
   LOWERING_WARN_RECORD_REASON(AttrUtils::GetListInt(desc, "axes", axes) && !axes.empty(), node,
                               "LogSoftmaxV2 axes are missing or empty");
   std::set<int64_t> seen_axes;
-  for (auto &axis : axes) {
+  std::vector<int64_t> reduce_axes;
+  for (auto axis : axes) {
     if (axis < 0) {
       axis += static_cast<int64_t>(input_shape.size());
     }
     LOWERING_WARN_RECORD_REASON(axis >= 0 && static_cast<size_t>(axis) < input_shape.size(), node,
                                 "LogSoftmaxV2 axis %ld is out of range", axis);
     LOWERING_WARN_RECORD_REASON(seen_axes.insert(axis).second, node, "LogSoftmaxV2 axis %ld is duplicated", axis);
+    if (SymbolicUtils::StaticCheckEq(input_shape[static_cast<size_t>(axis)], Symbol(1)) != TriBool::kTrue) {
+      reduce_axes.emplace_back(axis);
+    }
   }
 
   auto x = loop::Load(input);
@@ -919,12 +923,12 @@ graphStatus LowerLogSoftmax(const NodePtr &node) {
     x = loop::Cast(x, DT_FLOAT);
   }
   auto max = x;
-  for (const auto axis : axes) {
+  for (const auto axis : reduce_axes) {
     max = loop::ReduceThenBroadcast(loop::ReduceType::MAX, max, axis);
   }
   auto shifted = loop::Sub(x, max);
   auto sum = loop::Exp(shifted);
-  for (const auto axis : axes) {
+  for (const auto axis : reduce_axes) {
     sum = loop::ReduceThenBroadcast(loop::ReduceType::SUM, sum, axis);
   }
   auto y = loop::Sub(shifted, loop::Ln(sum));

@@ -121,6 +121,7 @@ void RegisterTransposeAndReduceOps() {
                                   kIrOutputRequired, {});
   RegisterOpCreatorV2("Softmax", {"x"}, ge::kIrInputRequired, {"y"}, kIrOutputRequired, {});
   RegisterOpCreatorV2("SoftmaxV2", {"x"}, ge::kIrInputRequired, {"y"}, kIrOutputRequired, {});
+  RegisterOpCreatorV2("LogSoftmaxV2", {"logits"}, ge::kIrInputRequired, {"logsoftmax"}, kIrOutputRequired, {"axes"});
   RegisterOpCreatorV2("LayerNorm", {"x", "gamma", "beta"}, ge::kIrInputRequired, {"y", "mean", "variance"},
                       kIrOutputRequired, {});
   RegisterOpCreatorV2("LayerNormV3", {"x", "gamma", "beta"}, ge::kIrInputRequired, {"y", "mean", "rstd"},
