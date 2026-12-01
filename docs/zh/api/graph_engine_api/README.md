@@ -994,8 +994,9 @@
     - [bundle\_build\_model](python/ge/offline_compile/bundle_build_model.md)
     - [bundle\_save\_model](python/ge/offline_compile/bundle_save_model.md)
 
-  - [onnx\_plugin接口](python/ge/onnx_plugin/onnx_plugin.md)
+  - [onnx\_plugin接口](python/ge/onnx_plugin/onnx_plugin_interface.md)
     - [简介](python/ge/onnx_plugin/overview.md)
+    - [onnx\_plugin](python/ge/onnx_plugin/onnx_plugin.md)
     - [OnnxNode](python/ge/onnx_plugin/OnnxNode/OnnxNode.md)
       - [简介](python/ge/onnx_plugin/OnnxNode/overview.md)
       - [name](python/ge/onnx_plugin/OnnxNode/name.md)
