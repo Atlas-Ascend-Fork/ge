@@ -633,9 +633,9 @@ bool Impl::IsAttrIndexSetByUser(const ComputeGraphPtr &compute_graph, size_t &da
                                 std::vector<int64_t> &attr_index) const {
   bool all_zero_flag = true;
   for (ge::NodePtr &input_node : compute_graph->GetDirectNode()) {
-    GE_CHECK_NOTNULL(input_node);
+    GE_ASSERT_NOTNULL(input_node);
     ge::OpDescPtr op = input_node->GetOpDesc();
-    GE_CHECK_NOTNULL(op);
+    GE_ASSERT_NOTNULL(op);
     if (OpTypeUtils::IsDataNode(op->GetType())) {
       data_num++;
       int64_t index = 0;

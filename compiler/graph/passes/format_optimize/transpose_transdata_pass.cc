@@ -183,17 +183,17 @@ Status TransposeTransDataPass::RemoveTranspose(const NodePtr &node) {
 
 bool TransposeTransDataPass::FusionIfNeed(const OpDescPtr &op_desc, const NodePtr &node) const {
   auto transdata_op_desc = node->GetOpDesc();
-  GE_CHECK_NOTNULL(op_desc);
-  GE_CHECK_NOTNULL(transdata_op_desc);
+  GE_ASSERT_NOTNULL(op_desc);
+  GE_ASSERT_NOTNULL(transdata_op_desc);
   auto out_input_desc = transdata_op_desc->MutableInputDesc(0);
-  GE_CHECK_NOTNULL(out_input_desc);
+  GE_ASSERT_NOTNULL(out_input_desc);
   auto out_input_format = out_input_desc->GetFormat();
   auto out_input_shape = out_input_desc->GetShape();
 
   auto input_desc = op_desc->MutableInputDesc(0);
   auto out_desc = op_desc->MutableOutputDesc(0);
-  GE_CHECK_NOTNULL(input_desc);
-  GE_CHECK_NOTNULL(out_desc);
+  GE_ASSERT_NOTNULL(input_desc);
+  GE_ASSERT_NOTNULL(out_desc);
   auto src_format = input_desc->GetFormat();
   auto dst_format = out_desc->GetFormat();
   auto &dst_shape = out_desc->MutableShape();

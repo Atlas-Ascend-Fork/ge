@@ -3449,7 +3449,7 @@ Status BackendUtils::GetTransposeInfos(
 }
 
 bool BackendUtils::IfNormLikeReduce(const NodePtr &node) {
-  GE_CHECK_NOTNULL(node);
+  GE_ASSERT_NOTNULL(node);
   return false;
 }
 }  // namespace ge

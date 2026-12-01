@@ -15,6 +15,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
+#include "common/checker.h"
 #include "common/ge_common/ge_types.h"
 #include "common/op/transop_util.h"
 #include "framework/common/debug/log.h"
@@ -297,7 +298,7 @@ Status PruneAfterEngineAssigned(const ComputeGraphPtr &graph) {
 }
 
 bool IsTargetRefNode(const NodePtr &node) {
-  GE_CHECK_NOTNULL(node);
+  GE_ASSERT_NOTNULL(node);
   bool is_ref = false;
   (void)AttrUtils::GetBool(node->GetOpDesc(), ATTR_NAME_REFERENCE, is_ref);
 
