@@ -9,6 +9,7 @@
  */
 
 #include <cstring>
+#include <limits>
 #include <base/err_msg.h>
 #include "framework/common/helper/model_helper.h"
 #include "common/helper/model_save_utils.h"
@@ -494,15 +495,15 @@ Status ModelHelper::SaveModelTaskDef(std::shared_ptr<OmFileSaveHelper> &om_file_
                          ge_model->GetName().c_str());
     return ACL_ERROR_GE_MEMORY_ALLOCATION;
   }
+  constexpr size_t kMaxTaskDefSize = static_cast<size_t>(std::numeric_limits<int32_t>::max());
   const size_t partition_task_size = model_task_def->ByteSizeLong();
-  GE_IF_BOOL_EXEC((partition_task_size == 0U) || (static_cast<int32_t>(partition_task_size) > INT_MAX),
-                  GELOGE(FAILED, "[Check][ModelDefSize]Invalid, size %zu, valid range is (0, %d], model %s",
-                         partition_task_size, INT_MAX, ge_model->GetName().c_str());
-                  REPORT_INNER_ERR_MSG("E19999",
-                                       "Model def size %zu check invalid, "
-                                       "valid range is (0, 2147483647], model %s",
-                                       partition_task_size, ge_model->GetName().c_str());
-                  return FAILED);
+  if ((partition_task_size == 0U) || (partition_task_size > kMaxTaskDefSize)) {
+    GELOGE(FAILED, "[Check][ModelDefSize]Invalid, task size %zu bytes, expected [1, %zu] bytes, model %s",
+           partition_task_size, kMaxTaskDefSize, ge_model->GetName().c_str());
+    REPORT_INNER_ERR_MSG("E19999", "Model task def size %zu bytes is invalid, expected [1, %zu] bytes, model %s",
+                         partition_task_size, kMaxTaskDefSize, ge_model->GetName().c_str());
+    return FAILED;
+  }
 
   task_buffer = ge::Buffer(partition_task_size);
   if (task_buffer.GetSize() == 0U) {
