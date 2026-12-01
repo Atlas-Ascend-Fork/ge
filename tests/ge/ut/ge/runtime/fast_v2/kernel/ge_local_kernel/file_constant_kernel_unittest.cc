@@ -255,6 +255,29 @@ TEST_F(FileConstantKernelUt, FileConstantKernel_WeightLoadSuccessWithVarManager)
   TestFileConstantKernel(attr_file_path, location, 1, expected_exc_status, kernel_fake_inputs);
 }
 
+// 用例描述: 离线RT2场景, 图中存在VARIABLE导致session挂上了var manager, 但var manager中无FileConstant条目,
+// FileConstantKernel必须回退到离线分支(自行申请内存+读权重文件)并加载成功.
+TEST_F(FileConstantKernelUt, FileConstantKernel_VarManagerWithoutFileConstantFallbackOffline) {
+  UtestRt2VarManager var_mgr;
+  string other_var_id("variable_node_0");
+  StorageShape ss{{5, 5}, {5, 5}};
+  std::unique_ptr<int32_t[]> magic_addr(new int32_t[25U]);
+  TensorData tensor_data(magic_addr.get());
+  tensor_data.SetPlacement(TensorPlacement::kOnDeviceHbm);
+  tensor_data.SetSize(25U * sizeof(int32_t));
+  var_mgr.SetVarShapeAndMemory(other_var_id, ss, tensor_data);
+  RtSession rt_session;
+  rt_session.SetVarManager(&var_mgr);
+  string var_id("file_constant_node_0");
+  std::string file_constant_weight_dir;
+  std::string file_name = "test_copy_one_weight.bin";
+  KernelFakeInputs kernel_fake_inputs(&rt_session, var_id, file_constant_weight_dir, file_name);
+  std::string location;
+  std::string attr_file_path = file_name;
+  const ge::graphStatus expected_exc_status = ge::GRAPH_SUCCESS;
+  TestFileConstantKernel(attr_file_path, location, 1, expected_exc_status, kernel_fake_inputs);
+}
+
 // 用例描述: 离线场景下, 权重目录和权重文件名(location)拼接成功，权重加载成功
 TEST_F(FileConstantKernelUt, FileConstantKernel_TestOfflineLocationOk) {
   RtSession rt_session;

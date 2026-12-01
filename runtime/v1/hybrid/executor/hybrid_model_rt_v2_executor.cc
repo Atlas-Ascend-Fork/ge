@@ -648,6 +648,10 @@ Status GraphVarVisitor::GetVarShapeAndMemory(const std::string &id, gert::Storag
   return SUCCESS;
 }
 
+bool GraphVarVisitor::HasVar(const std::string &id) const {
+  return named_variables_.find(id) != named_variables_.end();
+}
+
 HybridModelRtV2Executor::HybridModelRtV2Executor(HybridModel *const model, uint32_t device_id, const aclrtStream stream)
     : HybridModelExecutor(model, device_id, stream), num_inputs_(0U), num_outputs_(0U) {}
 

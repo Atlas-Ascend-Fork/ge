@@ -368,14 +368,18 @@ V2 运行时（`runtime/v2/`）采用更简洁的设计。变量通过 `SplitVar
 
 V2 设计的核心理念是：算子只应按 IR 语义工作，不应该感知 Session/Device 等上下文信息。变量的上下文解析应在模型加载阶段完成，运行时算子只通过变量 ID 获取所需的地址和 Shape。
 
+**FileConstant 分支判据**：`FileConstantKernel` 以"变量管理器中是否存在该节点对应的变量"（`RtVarManager::HasVar`）作为在线/离线分支判据，而非"session 是否挂载了变量管理器"：
+
+- 在线 Hybrid / OM2 场景：`GraphVarVisitor` 在加载阶段已装配 FileConstant（`AssembleFileConstants`），`HasVar` 命中，kernel 直接共享变量管理器中的内存。
+- 离线 RT2 场景：`ModelRtVarManager` 只收集 VARIABLE/CONSTANTOP 节点。即使图中存在 VARIABLE 导致 session 挂载了变量管理器，FileConstant 的 `HasVar` 查询不命中，kernel 回退到离线分支——自行分配设备内存并从权重文件加载。
+
 ```mermaid
 flowchart TD
-    subgraph "模型加载"
-        RS["RtSession"] --> |"设置 VarManager"| L["加载器"]
-    end
+    RS["RtSession"] --> L["加载器"]
     subgraph "执行图"
         SV["SplitVariable Kernel"] --> |"var_id"| RVM["RtVarManager"]
         RVM --> |"shape + memory"| OUT["输出 Tensor"]
+        FC["FileConstant Kernel"] --> |"HasVar(var_id)?"| RVM
     end
     L --> RS
 ```

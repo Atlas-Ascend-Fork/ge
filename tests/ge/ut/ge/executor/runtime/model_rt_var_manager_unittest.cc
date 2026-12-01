@@ -68,6 +68,8 @@ TEST(UtestRtVarManager, restore_varibles) {
   gert::TensorData rt_tensor_data;
   EXPECT_EQ(rt_var_manager->GetVarShapeAndMemory("var0", rt_shape, rt_tensor_data), SUCCESS);
   EXPECT_NE(rt_var_manager->GetVarShapeAndMemory("constant", rt_shape, rt_tensor_data), SUCCESS);
+  EXPECT_TRUE(rt_var_manager->HasVar("var0"));
+  EXPECT_FALSE(rt_var_manager->HasVar("file_constant_node"));
   rt_var_manager->name_to_var_info_.clear();
   VarManager::Instance(default_session_id)->Destroy();
 }
