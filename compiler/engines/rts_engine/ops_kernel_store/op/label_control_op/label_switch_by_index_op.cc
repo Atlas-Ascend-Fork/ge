@@ -102,7 +102,7 @@ Status LabelSwitchByIndexOp::GenerateCtxDef(const Node &node) {
   } else if (data_type_ == DT_INT64) {
     caseSwitchCtx->set_ar_size(3);  // int64:arsize=3
   } else {
-    RTS_REPORT_CALL_ERROR("current data type %u, is not supported.", data_type_);
+    RTS_REPORT_CALL_ERROR("Unsupported data type %u, only DT_INT32 and DT_INT64 are supported.", data_type_);
     return FAILED;
   }
   caseSwitchCtx->set_snoop(0);

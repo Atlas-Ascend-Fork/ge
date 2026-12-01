@@ -26,7 +26,7 @@ Status SendOp::Init() {
 
   Status ret = Op::Init();
   if (ret != SUCCESS) {
-    RTS_LOGE("Op::Init failed.");
+    RTS_LOGE("Op::Init failed, node: %s, retCode: %#x.", name_.c_str(), ret);
     return ret;
   }
 

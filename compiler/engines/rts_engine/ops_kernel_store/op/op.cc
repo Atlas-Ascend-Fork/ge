@@ -176,9 +176,9 @@ Status Op::InitInput() {
       uintptr_t memAddr = 0;
       Status ret = CalcAddr((uintptr_t)memBase, memSize, input_offset, tensorSize, memAddr);
       if (ret != SUCCESS) {
-        RTS_LOGW(
+        RTS_LOGE(
             "Calc input(name:%s, inputIndex:%u) Failed, "
-            "offset=%" PRId64 ", size=%" PRId64 ", total size=%" PRIu64 ", retcode=%#x!",
+            "offset=%" PRId64 " bytes, size=%" PRId64 " bytes, total size=%" PRIu64 " bytes, retcode=%#x!",
             name_.c_str(), inputIndex, input_offset, tensorSize, memSize, ret);
         return ret;
       }
@@ -222,14 +222,14 @@ Status Op::CalcAddr(uintptr_t mem_base, uint64_t mem_size, int64_t offset, int64
     auto offsetU64 = static_cast<uint64_t>(offset);
     Status ret = CheckOffsetAndSize(offsetU64, data_size, mem_size);
     if (ret != SUCCESS) {
-      RTS_LOGW(
+      RTS_LOGE(
           "Check (name:%s) offset and size failed, "
-          "offset=%" PRId64 ", size=%" PRId64 ", total size=%" PRIu64,
+          "offset=%" PRId64 " bytes, size=%" PRId64 " bytes, total size=%" PRIu64 " bytes",
           name_.c_str(), offset, data_size, mem_size);
       return ret;
     }
     if (CheckUint64Overflow(mem_base, offsetU64)) {
-      RTS_LOGI("Calc (name:%s) addr overflow, mem base=%" PRIu64 ", offset=%" PRId64, name_.c_str(), mem_base, offset);
+      RTS_LOGE("Calc (name:%s) addr overflow, mem base=%" PRIu64 ", offset=%" PRId64, name_.c_str(), mem_base, offset);
       return FAILED;
     }
   }
@@ -276,9 +276,9 @@ Status Op::InitOutput() {
       uintptr_t memAddr = 0;
       Status ret = CalcAddr((uintptr_t)memBase, memSize, outputOffset, tensorSize, memAddr);
       if (ret != SUCCESS) {
-        RTS_LOGW(
+        RTS_LOGE(
             "Calc output(name:%s, outputIndex:%zu) Failed, "
-            "offset=%" PRId64 ", size=%" PRId64 ", total size=%" PRIu64,
+            "offset=%" PRId64 " bytes, size=%" PRId64 " bytes, total size=%" PRIu64 " bytes",
             name_.c_str(), outputIndex, outputOffset, tensorSize, run_context_.dataMemSize);
         return ret;
       }
@@ -297,21 +297,22 @@ Status Op::InitOutput() {
 }
 
 Status Op::CheckOffsetAndSize(uint64_t offset, uint64_t space_size, uint64_t total_size) {
-  RTS_LOGI("check offset start, Offset=%" PRIu64 ", space_size=%" PRIu64 ", total_size=%" PRIu64, offset, space_size,
-           total_size);
+  RTS_LOGI("check offset start, Offset=%" PRIu64 " bytes, space_size=%" PRIu64 " bytes, total_size=%" PRIu64 " bytes",
+           offset, space_size, total_size);
 
   if (CheckUint64Overflow(offset, space_size)) {
     RTS_REPORT_CALL_ERROR(
         "Check offset and size failed, %s offset add space_size overflow,"
-        " offset=%" PRId64 ", space_size=%" PRIu64,
+        " offset=%" PRId64 " bytes, space_size=%" PRIu64 " bytes",
         name_.c_str(), offset, space_size);
     return FAILED;
   }
 
   if (offset + space_size > total_size) {
-    RTS_REPORT_CALL_ERROR("Check offset and size failed, %s offset add space_size %" PRIu64 " + %" PRIu64
+    RTS_REPORT_CALL_ERROR("Check offset and size failed, %s offset add space_size %" PRIu64 " bytes + %" PRIu64
+                          " bytes"
                           " should "
-                          "not be bigger than total memory size %" PRIu64,
+                          "not be bigger than total memory size %" PRIu64 " bytes",
                           name_.c_str(), offset, space_size, total_size);
     return FAILED;
   }
