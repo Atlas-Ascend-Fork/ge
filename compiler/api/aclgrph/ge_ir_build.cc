@@ -164,13 +164,13 @@ graphStatus ParseOfflineMode(const std::map<std::string, std::string> &options, 
   }
   GE_ASSERT_SUCCESS(CheckOptionValidValues(options, kOfflineModeOption, kSupportedOfflineMode));
   if (ge::ConvertToInt32(iter->second, offline_mode) != SUCCESS) {
-    GELOGE(GRAPH_PARAM_INVALID, "[Check][Param]Option[%s] value[%s] is invalid.", kOfflineModeOption.c_str(),
-           iter->second.c_str());
+    GELOGE(GRAPH_PARAM_INVALID, "[Check][Param]Option[%s] value[%s] is invalid, expect an integer.",
+           kOfflineModeOption.c_str(), iter->second.c_str());
     return GRAPH_PARAM_INVALID;
   }
   if ((offline_mode != kOfflineModeOm) && (offline_mode != kOfflineModeOm2) && (offline_mode != kOfflineModeMobile)) {
-    GELOGE(GRAPH_PARAM_INVALID, "[Check][Param]Option[%s] value[%s] is not supported.", kOfflineModeOption.c_str(),
-           iter->second.c_str());
+    GELOGE(GRAPH_PARAM_INVALID, "[Check][Param]Option[%s] value[%s] is not supported, supported values: 0/7/40.",
+           kOfflineModeOption.c_str(), iter->second.c_str());
     return GRAPH_PARAM_INVALID;
   }
   return GRAPH_SUCCESS;
@@ -409,7 +409,7 @@ static graphStatus LoadOpsProto(const std::map<std::string, std::string> &option
   std::string opsproto_path;
   Status ret = PluginManager::GetOpsProtoPath(opsproto_path);
   if (ret != SUCCESS) {
-    GELOGW("Unsuccessful to get ops proto path!");
+    GELOGW("Failed to get ops proto path!");
   }
   GELOGI("Get opsproto path is %s", opsproto_path.empty() ? "empty" : opsproto_path.c_str());
   OpsProtoManager *manager = OpsProtoManager::Instance();
@@ -517,7 +517,7 @@ void aclgrphBuildFinalize() {
   if (ge::GELib::GetInstance() != nullptr && ge::GELib::GetInstance()->InitFlag()) {
     (void)ge::GELib::GetInstance()->Finalize();
   } else {
-    GELOGW("[Notice] gelib has not been initialized!do nothing!");
+    GELOGW("[Notice] gelib has not been initialized! do nothing!");
   }
   (void)GePythonRuntimeManager::Instance().ShutdownProcess();
 }
@@ -795,7 +795,9 @@ graphStatus Impl::CheckBuildModeAndBuildStep() {
       REPORT_PREDEFINED_ERR_MSG("E10001", std::vector<const char_t *>({"parameter", "value", "reason"}),
                                 std::vector<const char_t *>({BUILD_MODE, it->second.c_str(),
                                                              "The current value is not within the valid range."}));
-      GELOGE(GRAPH_PARAM_INVALID, "[Check][BuildMode]:%s is unsupported. Please check!", it->second.c_str());
+      GELOGE(GRAPH_PARAM_INVALID,
+             "[Check][BuildMode]:%s is unsupported, valid values are normal/tuning/baseline/opat_result.",
+             it->second.c_str());
       return GRAPH_PARAM_INVALID;
     }
     build_mode = it->second;
@@ -1264,7 +1266,7 @@ graphStatus Impl::GenerateVariableInferGraph(const ComputeGraphPtr &origin_graph
   for (const auto &cur_name : const_names) {
     auto it = const_nodes_map.find(cur_name);
     GE_ASSERT_TRUE((it != const_nodes_map.end()), "cannot find const node by name %s", cur_name.c_str());
-    GELOGI("find const node %s need to be change to var", cur_name.c_str());
+    GELOGI("find const node %s need to be changed to var", cur_name.c_str());
     const_nodes.emplace_back(it->second);
   }
   for (auto &const_node : const_nodes) {
@@ -1576,14 +1578,15 @@ static graphStatus BuildOm2BundleModel(const std::vector<ge::GraphWithOptions> &
   const auto &var_manager = VarManager::Instance(session_id);
   GE_CHECK_NOTNULL(var_manager);
   const auto global_shared_var_size = static_cast<uint64_t>(var_manager->GetVarMemSize(RT_MEMORY_HBM));
-  GELOGI("[OM2][Bundle] Query var size from VarManager, session_id:%" PRIu64 ", global_shared_var_size:%" PRIu64 ".",
+  GELOGI("[OM2][Bundle] Query var size from VarManager, session_id:%" PRIu64 ", global_shared_var_size:%" PRIu64
+         " bytes.",
          session_id, global_shared_var_size);
   gert::GertModelData bundle_data;
   GE_ASSERT_SUCCESS(ge::Om2PackageHelper::AssembleBundleModelData(sub_models, global_shared_var_size, bundle_data));
   ModelBufferData built_bundle;
   GE_ASSERT_SUCCESS(gert::SerializeGertModelData(bundle_data, built_bundle, false, "om2_bundle"));
-  GELOGI("[OM2][Bundle] Build bundle model success, model_num:%zu, buffer_size:%" PRIu64 ".", bundle_data.models.size(),
-         built_bundle.length);
+  GELOGI("[OM2][Bundle] Build bundle model success, model_num:%zu, buffer_size:%" PRIu64 " bytes.",
+         bundle_data.models.size(), built_bundle.length);
   model = std::move(built_bundle);
   return GRAPH_SUCCESS;
 }
@@ -1626,7 +1629,7 @@ graphStatus aclgrphBundleBuildModel(const std::vector<ge::GraphWithOptions> &gra
                                     ModelBufferData &model) {
   GELOGD("Enter aclgrphBundleBuildModel process!");
   if (graph_with_options.size() <= 1U) {
-    GELOGE(GRAPH_PARAM_INVALID, "graph_with_options size should be larger than 1");
+    GELOGE(GRAPH_PARAM_INVALID, "graph_with_options size:%zu should be larger than 1", graph_with_options.size());
     return GRAPH_PARAM_INVALID;
   }
   GELOGI("aclgrphBundleBuildModel graph_num:%zu.", graph_with_options.size());
@@ -1766,7 +1769,8 @@ graphStatus aclgrphBundleSaveModelImpl(const std::string &output_file, const Mod
   std::map<std::string, std::pair<int64_t, GeTensorDesc>> var_name_to_verify_info;
   std::string output_file_name = output_file + ".om";
   GE_ASSERT_TRUE(model.length >= (sizeof(ModelFileHeader) + sizeof(ModelPartitionTable)),
-                 "Bundle model len is invalid.");
+                 "Bundle model len is invalid, model length is %lu, minimum required is %zu", model.length,
+                 sizeof(ModelFileHeader) + sizeof(ModelPartitionTable));
   auto *partition_table = PtrToPtr<uint8_t, ModelPartitionTable>(model.data.get() + sizeof(ModelFileHeader));
   const size_t partition_num = partition_table->num;
   const size_t header_size =

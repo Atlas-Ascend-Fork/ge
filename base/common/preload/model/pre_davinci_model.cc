@@ -165,7 +165,7 @@ Status PreDavinciModel::DoPartitionProcess() {
 void PreDavinciModel::InitKernelOffset() {
   const TBEKernelStore tbe_kernel_store = ge_model_->GetTBEKernelStore();
   names_to_bin_offset_ = tbe_kernel_store.GetKernelOffset();
-  GELOGI("names_to_bin_offset_ size:%u", names_to_bin_offset_.size());
+  GELOGI("names_to_bin_offset_ count:%zu", names_to_bin_offset_.size());
 }
 // get Op
 OpDescPtr PreDavinciModel::GetOpByIndex(const uint32_t op_index) const {

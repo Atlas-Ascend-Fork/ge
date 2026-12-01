@@ -154,8 +154,8 @@ Status GetP2pFixedFeatureMemorySize(const GeRootModel *ge_root_model, size_t &p2
     if (p2p_size > p2p_max_size) {
       p2p_max_size = p2p_size;
     }
-    GELOGI("[IMAS]model_name:%s p2p fixed_feature_memory size:%zu, p2p max size:%zu.", ge_model_temp->GetName().c_str(),
-           p2p_size, p2p_max_size);
+    GELOGI("[IMAS]model_name:%s p2p fixed_feature_memory size:%zu bytes, p2p max size:%zu bytes.",
+           ge_model_temp->GetName().c_str(), p2p_size, p2p_max_size);
   }
   p2p_mem_size = p2p_max_size;
   return SUCCESS;
@@ -549,7 +549,7 @@ Status GeRootModel::CheckAndSetOpMasterDevice() {
     const auto &tasks = ge_model->GetModelTaskDefPtr()->task();
     for (int32_t i = 0; i < tasks.size(); ++i) {
       const domi::TaskDef &task_def = tasks[i];
-      GELOGI("Task id = %d, task type = %u", i, task_def.type());
+      GELOGD("Task id = %d, task type = %u", i, task_def.type());
       if (static_cast<ModelTaskType>(task_def.type()) != ModelTaskType::MODEL_TASK_PREPROCESS_KERNEL) {
         continue;
       }
@@ -688,7 +688,7 @@ bool GeRootModel::IsNeedMallocFixedFeatureMemByType(const rtMemType_t rt_mem_typ
     return true;
   }
   GELOGI(
-      "fixed_feature_memory info: addr:%p, size:%zu, ge_alloc:%d, user_alloc:%d, memory type: %s, return false,"
+      "fixed_feature_memory info: addr:%p, size:%zu bytes, ge_alloc:%d, user_alloc:%d, memory type: %s, return false,"
       "model_name: %s, model_id: %u",
       fixed_mem_iter->second.addr, fixed_mem_iter->second.size, fixed_mem_iter->second.ge_alloc,
       fixed_mem_iter->second.user_alloc, MemTypeUtils::ToString(rt_mem_type).c_str(), GetModelName().c_str(),
@@ -718,8 +718,8 @@ Status GeRootModel::GetSummaryFeatureMemory(std::vector<FeatureMemoryPtr> &all_f
     if (fixed_mem_size > hbm_fixed_feature_mem) {
       hbm_fixed_feature_mem = fixed_mem_size;
     }
-    GELOGI("[IMAS]model_name:%s hbm fixed_feature_memory size:%zu, hbm max size:%zu.", ge_model_temp->GetName().c_str(),
-           fixed_mem_size, hbm_fixed_feature_mem);
+    GELOGI("[IMAS]model_name:%s hbm fixed_feature_memory size:%zu bytes, hbm max size:%zu bytes.",
+           ge_model_temp->GetName().c_str(), fixed_mem_size, hbm_fixed_feature_mem);
     sub_mem_infos.clear();
   }
   if (hbm_fixed_feature_mem > 0U) {

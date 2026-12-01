@@ -33,6 +33,7 @@ class ModelRtVarManager : public RtVarManager {
   ge::Status RestoreDeviceVariables(const std::vector<ge::NodePtr> &variables, const uint32_t graph_id,
                                     const uint32_t device_id, const bool need_collect = true);
   ge::Status GetVarShapeAndMemory(const std::string &id, StorageShape &shape, TensorData &memory) const override;
+  bool HasVar(const std::string &id) const override;
   void Destroy() {
     name_to_var_info_.clear();
   };

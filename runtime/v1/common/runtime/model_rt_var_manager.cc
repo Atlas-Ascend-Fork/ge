@@ -111,6 +111,10 @@ ge::Status ModelRtVarManager::GetVarShapeAndMemory(const std::string &id, Storag
   return ge::SUCCESS;
 }
 
+bool ModelRtVarManager::HasVar(const std::string &id) const {
+  return name_to_var_info_.find(id) != name_to_var_info_.end();
+}
+
 RtVarManagerPool &RtVarManagerPool::Instance() {
   static RtVarManagerPool var_manager_pool;
   return var_manager_pool;

@@ -19,6 +19,10 @@ class RtVarManager {
   RtVarManager() = default;
   virtual ~RtVarManager() = default;
   virtual ge::Status GetVarShapeAndMemory(const std::string &id, StorageShape &shape, TensorData &memory) const = 0;
+  virtual bool HasVar(const std::string &id) const {
+    (void)id;
+    return true;
+  }
 };
 }  // namespace gert
 #endif  // AIR_RUNTIME_VAR_MANAGER_H

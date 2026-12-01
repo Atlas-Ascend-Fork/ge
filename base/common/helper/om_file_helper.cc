@@ -35,7 +35,9 @@ static bool IsPartitionTableNumValid(const uint32_t partition_num, const uint32_
       (partition_num != (PARTITION_SIZE - 1U + increase_partition_num)) &&
       (partition_num != (PARTITION_SIZE - kOptionalNum + increase_partition_num)) &&
       (partition_num != (1U + increase_partition_num))) {
-    GELOGW("Invalid partition_table->num:%u", partition_num);
+    GELOGW("Invalid partition_table->num:%u, valid values are [%u, %u, %u, %u]", partition_num,
+           1U + increase_partition_num, PARTITION_SIZE - kOptionalNum + increase_partition_num,
+           PARTITION_SIZE - 1U + increase_partition_num, PARTITION_SIZE + increase_partition_num);
     return false;
   }
   return true;
@@ -180,7 +182,8 @@ Status OmFileLoadHelper::LoadModelPartitionTable(const uint8_t *const model_data
     TinyModelPartitionTable *const tiny_partition_table =
         PtrToPtr<void, TinyModelPartitionTable>(ValueToPtr(PtrToValue(model_data) + mem_offset));
     if (!CheckPartitionTableNum(tiny_partition_table->num)) {
-      GELOGE(ACL_ERROR_GE_PARAM_INVALID, "Invalid tiny_partition_table->num:%u", tiny_partition_table->num);
+      GELOGE(ACL_ERROR_GE_PARAM_INVALID, "Invalid tiny_partition_table->num:%u, range[1, %u]",
+             tiny_partition_table->num, PARTITION_SIZE + kMaxIncreasePartitionNum);
       return ACL_ERROR_GE_PARAM_INVALID;
     }
     partition_table_size = SizeOfTinyModelPartitionTable(*tiny_partition_table);
@@ -199,7 +202,8 @@ Status OmFileLoadHelper::LoadModelPartitionTable(const uint8_t *const model_data
     // Davinici model partition include graph-info  weight-info  task-info  tbe-kernel :
     // Original model partition include graph-info
     if (!CheckPartitionTableNum(partition_table->num)) {
-      GELOGE(ACL_ERROR_GE_PARAM_INVALID, "Invalid partition_table->num:%u", partition_table->num);
+      GELOGE(ACL_ERROR_GE_PARAM_INVALID, "Invalid partition_table->num:%u, range[1, %u]", partition_table->num,
+             PARTITION_SIZE + kMaxIncreasePartitionNum);
       return ACL_ERROR_GE_PARAM_INVALID;
     }
   }
@@ -214,7 +218,7 @@ Status OmFileLoadHelper::LoadModelPartitionTable(const uint8_t *const model_data
   }
 
   if (model_index != model_contexts_.size()) {
-    GELOGE(FAILED, "cur index is %zu make model_contexts_ overflow", model_index);
+    GELOGE(FAILED, "cur index is %zu, which makes model_contexts_ overflow", model_index);
     return FAILED;
   }
   model_contexts_.push_back(OmFileContext{});
@@ -345,7 +349,7 @@ Status OmFileSaveHelper::AddOwnedPartition(const ModelPartitionType type, std::v
     return PARAM_INVALID;
   }
   if (cur_index > model_contexts_.size()) {
-    GELOGE(FAILED, "cur index is %zu make model_contexts_ overflow", cur_index);
+    GELOGE(FAILED, "cur index is %zu, which makes model_contexts_ overflow", cur_index);
     return FAILED;
   }
   if (cur_index == model_contexts_.size()) {
@@ -364,7 +368,7 @@ Status OmFileSaveHelper::AddOwnedPartition(const ModelPartitionType type, std::v
 Status OmFileSaveHelper::AddPartition(const ModelPartition &partition, const size_t cur_index) {
   if (cur_index >= model_contexts_.size()) {
     if (cur_index != model_contexts_.size()) {
-      GELOGE(FAILED, "cur index is %zu make model_contexts_ overflow", cur_index);
+      GELOGE(FAILED, "cur index is %zu, which makes model_contexts_ overflow", cur_index);
       return FAILED;
     }
     OmFileContext tmp_ctx;
@@ -386,7 +390,7 @@ Status OmFileSaveHelper::AddPartition(const ModelPartition &partition, const siz
 Status OmFileSaveHelper::SaveModel(const char_t *const output_file, ModelBufferData &model, const bool save_to_file,
                                    const bool is_partition_align, const uint32_t align_bytes) {
   if (model_contexts_.empty()) {
-    GELOGE(FAILED, "mode contexts empty");
+    GELOGE(FAILED, "model contexts empty");
     return FAILED;
   }
 

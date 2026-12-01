@@ -801,7 +801,7 @@ class GFlagUtils {
       return false;
     }
     if ((!FLAGS_weight.empty()) && (!CheckInputPathValid(FLAGS_weight, "--weight"))) {
-      DOMI_LOGE("[Check][Param:weight]value:%s: is invalid, path cannot reach.", FLAGS_weight.c_str());
+      DOMI_LOGE("[Check][Param:weight]value:%s is invalid, path cannot be reached.", FLAGS_weight.c_str());
       return false;
     }
     if ((FLAGS_mode != static_cast<int32_t>(RunMode::GEN_OM_MODEL)) &&
@@ -1115,7 +1115,10 @@ class GFlagUtils {
     if (fileName.size() > static_cast<int32_t>(PATH_MAX)) {
       REPORT_PREDEFINED_ERR_MSG("E10021", std::vector<const char *>({"parameter", "size"}),
                                 std::vector<const char *>({"output", std::to_string(PATH_MAX).c_str()}));
-      GELOGE(FAILED, "[Check][Path]Input parameter[--output]'s path is too long, it must be less than %d", PATH_MAX);
+      GELOGE(FAILED,
+             "[Check][Path]Input parameter[--output]'s path is too long, length[%zu] must not exceed %d, "
+             "path:%s",
+             fileName.size(), PATH_MAX, fileName.c_str());
       return false;
     }
 
@@ -1131,7 +1134,7 @@ class GFlagUtils {
     if (slashPosition == static_cast<int32_t>(fileName.size() - 1)) {
       REPORT_PREDEFINED_ERR_MSG("E10022", std::vector<const char *>({"parameter", "filename"}),
                                 std::vector<const char *>({"output", fileName.c_str()}));
-      DOMI_LOGE("Input parameter[--output]'s path[%s] not include file name", fileName.c_str());
+      DOMI_LOGE("Input parameter[--output]'s path[%s] does not include a file name", fileName.c_str());
       return false;
     }
 
@@ -1144,7 +1147,8 @@ class GFlagUtils {
     for (const auto &opt : visible_opt_table) {
       (void)ge::flgs::RegisterParamString(opt.first, "false", opt.second.help_text);
       const auto iter = opt.second.show_infos.find(OoEntryPoint::kAtc);
-      GE_ASSERT_TRUE(iter != opt.second.show_infos.end(), "option [%s] not register help info", opt.first.c_str());
+      GE_ASSERT_TRUE(iter != opt.second.show_infos.end(), "option [%s] is not registered with help info",
+                     opt.first.c_str());
       oo_help_info[static_cast<size_t>(iter->second.category)]
           .append("  --")
           .append(opt.first)
@@ -1249,7 +1253,7 @@ void GetPluginSoFileList(const std::string &path, std::vector<std::string> &file
   std::vector<std::string> v_path = StringUtils::Split(path, ':');
   for (size_t i = 0; i < v_path.size(); ++i) {
     FindParserSo(v_path[i], fileList, caffe_parser_path);
-    GELOGI("CustomOpLib full name = %s", v_path[i].c_str());
+    GELOGD("CustomOpLib full name = %s", v_path[i].c_str());
   }
 }
 
@@ -1792,7 +1796,10 @@ Status CheckSingleOpOptions() {
   }
   // check optypelist_for_implmode and op_select_implmode
   if (CheckImplmodeParamValid(FLAGS_optypelist_for_implmode, FLAGS_op_select_implmode) != SUCCESS) {
-    GELOGE(FAILED, "[Check][ImplmodeParam] fail for input optypelist_for_implmode and op_select_implmode.");
+    GELOGE(FAILED,
+           "[Check][ImplmodeParam] fail for input optypelist_for_implmode and op_select_implmode, "
+           "optypelist_for_implmode:%s, op_select_implmode:%s.",
+           FLAGS_optypelist_for_implmode.c_str(), FLAGS_op_select_implmode.c_str());
     return FAILED;
   }
 
@@ -2124,7 +2131,7 @@ Status DisplayModelInfo() {
                             std::vector<const char *>({"om", "mode"}));
   GELOGE(FAILED,
          "[Check][Parameter][--mode] and [--om], if the value of [--mode] is %u,"
-         "it can be used only with the [--om] parameter!",
+         " it can be used only with the [--om] parameter!",
          static_cast<uint32_t>(RunMode::DISPLAY_OM_INFO));
   return FAILED;
 }

@@ -198,7 +198,7 @@ Status VarResource::GetReuseAddr(const OpDescPtr &op_desc, uint8_t **const dev_p
           (weight_size + kSessionMemAlignSize - 1U) / kSessionMemAlignSize * kSessionMemAlignSize;
       GELOGD("[IMAS]AssignVarMem Set session_%" PRIu64 " name[%s] output[%d] offset to [%" PRIu64 "] size[%" PRIu64
              "]"
-             "realsize[%" PRIu64 "], reuse address of node: %s.",
+             " realsize[%" PRIu64 "], reuse address of node: %s.",
              session_id_, op_desc->GetName().c_str(), 0, var_map.offset,
              real_size + (kSessionMemAlignSize * kSessionMemAlignUnit), real_size, var_map.op_desc->GetName().c_str());
       *dev_ptr = const_cast<uint8_t *>(var_map.address);
@@ -342,7 +342,7 @@ const std::map<std::string, GeTensorDesc> &VarResource::GetStagedVarDescs(const 
 ge::Status VarResource::RenewCurVarDesc(const std::string &var_name, const GeTensorDesc &tensor_desc) {
   const auto var_key_name = GetBatchVarKeyName(var_name);
   if (cur_var_tensor_desc_map_.count(var_key_name) == 0U) {
-    GELOGI("There is no this node[%s] key[%s] in var tensor_desc map. so no need renew!", var_name.c_str(),
+    GELOGI("Node[%s] with key[%s] does not exist in var tensor_desc map, no need to renew.", var_name.c_str(),
            var_key_name.c_str());
     return SUCCESS;
   }
@@ -359,7 +359,7 @@ ge::Status VarResource::RenewCurVarDesc(const std::string &var_name, const GeTen
   const auto iter = var_addr_mgr_map_.find(key);
   GE_CHK_BOOL_RET_STATUS(iter != var_addr_mgr_map_.end(), FAILED,
                          "[Check][Param] var_key:%s can't find in var_addr_mgr_map_,"
-                         "var_name:%s, session_id:%" PRIu64 "",
+                         " var_name:%s, session_id:%" PRIu64 "",
                          key.c_str(), var_name.c_str(), session_id_);
   auto val = iter->second;
   val.tensor_desc.SetOriginFormat(tensor_desc.GetOriginFormat());
@@ -373,7 +373,7 @@ ge::Status VarResource::RenewCurVarDesc(const std::string &var_name, const GeTen
 ge::Status VarResource::RenewCurVarDesc(const std::string &var_name, const ge::OpDescPtr &op_desc) {
   const auto var_key_name = GetBatchVarKeyName(var_name);
   if (cur_var_tensor_desc_map_.count(var_key_name) == 0U) {
-    GELOGI("There is no this node[%s] key[%s] in var tensor_desc map. so no need renew!", var_name.c_str(),
+    GELOGI("Node[%s] with key[%s] does not exist in var tensor_desc map, no need to renew.", var_name.c_str(),
            var_key_name.c_str());
     return SUCCESS;
   }
@@ -762,9 +762,8 @@ Status HbmMemResource::AssignVarMem(const std::string &var_name, const uint64_t 
   if ((op_desc != nullptr) && (op_desc->GetType() == CONSTPLACEHOLDER)) {
     const_place_holder_mem_size_ += var_mem_size_ - mem_offset;
   }
-  GELOGI("[IMAS]AssignVarMem Set session_%" PRIu64
-         " name[%s] output[%d] offset to [%zu] size["
-         "%" PRIu64 "] realsize[%" PRIu64 "].",
+  GELOGI("[IMAS]AssignVarMem Set session_%" PRIu64 " name[%s] output[%d] offset to [%zu] bytes size[%" PRIu64
+         "] bytes realsize[%" PRIu64 "] bytes.",
          session_id, var_name.c_str(), 0, mem_offset, (var_mem_size_ - mem_offset), real_size);
   return SUCCESS;
 }
@@ -777,21 +776,22 @@ Status RdmaMemResource::AssignVarMem(const std::string &var_name, const uint64_t
   if (buffer == nullptr) {
     REPORT_INNER_ERR_MSG("E19999", "malloc rdma memory fail, var_size:%" PRIu64 ", var_name:%s", size,
                          var_name.c_str());
-    GELOGE(MEMALLOC_FAILED, "[Malloc][RdmaMemory] for node %s failed, size = %" PRIu64 "", var_name.c_str(), size);
+    GELOGE(MEMALLOC_FAILED, "[Malloc][RdmaMemory] for node %s failed, size = %" PRIu64 " bytes", var_name.c_str(),
+           size);
     return MEMALLOC_FAILED;
   }
   mem_offset = static_cast<size_t>(PtrToValue(buffer));
   FMK_UINT64_ADDCHECK(var_mem_size_, size);
   var_mem_size_ += size;
-  GELOGI("[IMAS]AssignVarMem Set session_%" PRIu64 " name[%s] output[%d] addr to [%p] size[%" PRIu64 "].", session_id,
-         var_name.c_str(), 0, buffer, size);
+  GELOGI("[IMAS]AssignVarMem Set session_%" PRIu64 " name[%s] output[%d] addr to [%p] size[%" PRIu64 "] bytes.",
+         session_id, var_name.c_str(), 0, buffer, size);
   return SUCCESS;
 }
 
 Status HostMemResource::AssignVarMem(const std::string &var_name, const uint64_t size, const uint64_t session_id,
                                      size_t &mem_offset, const OpDescPtr &op_desc) {
   (void)op_desc;
-  GELOGD("Start to malloc host memory, size=%zu.", size);
+  GELOGD("Start to malloc host memory, size=%zu bytes.", size);
   GE_CHECK_NOTNULL(VarManager::Instance(session_id));
   uint8_t *const buffer = VarManager::Instance(session_id)->GetHostPoolMemory(RT_MEMORY_HBM, size);
   if (buffer == nullptr) {
@@ -805,7 +805,7 @@ Status HostMemResource::AssignVarMem(const std::string &var_name, const uint64_t
   mem_offset = static_cast<size_t>(PtrToValue(buffer));
   FMK_UINT64_ADDCHECK(var_mem_size_, size);
   var_mem_size_ += size;
-  GELOGI("AssignVarMem Set session_%" PRIu64 " name[%s] output[%zu] size[%lu]", session_id, var_name.c_str(),
+  GELOGI("AssignVarMem Set session_%" PRIu64 " name[%s] output[%zu] size[%lu] bytes", session_id, var_name.c_str(),
          mem_offset, size);
   return SUCCESS;
 }
@@ -846,7 +846,9 @@ Status VarManager::Init(const uint32_t version, const uint64_t session_id, const
   const std::lock_guard<std::recursive_mutex> lock(mutex_);
   GELOGI("VarManager::Init, session id = %" PRIu64 " device id = %u.", session_id, device_id);
   if (var_resource_ == nullptr) {
-    GE_ASSERT_TRUE(version <= static_cast<uint32_t>(SessionVersion::OTHER_VERSION), "Version [%u] is invalid", version);
+    GE_ASSERT_TRUE(version <= static_cast<uint32_t>(SessionVersion::OTHER_VERSION),
+                   "Version [%u] is invalid, should be <= %u.", version,
+                   static_cast<uint32_t>(SessionVersion::OTHER_VERSION));
     version_ = static_cast<SessionVersion>(version);
     device_id_ = device_id;
     session_id_ = session_id;
@@ -857,7 +859,7 @@ Status VarManager::Init(const uint32_t version, const uint64_t session_id, const
       return ge::INTERNAL_ERROR;
     }
   } else {
-    GELOGW("VarManager::has been inited, session id = %" PRIu64 " device id = %u.", session_id, device_id);
+    GELOGW("VarManager has been inited, session id = %" PRIu64 " device id = %u.", session_id, device_id);
   }
   return SUCCESS;
 }
@@ -896,7 +898,7 @@ ge::Status VarManager::GetVarAddr(const std::string &var_name, const ge::GeTenso
   }
   const auto ret = var_resource_->GetVarAddr(var_name, tensor_desc, &dev_ptr, memory_type);
   if (ret != SUCCESS) {
-    GELOGW("GetVarAddr fail.");
+    GELOGW("GetVarAddr for var %s failed, ret = %u.", var_name.c_str(), ret);
     return ge::INTERNAL_ERROR;
   }
   return SUCCESS;
@@ -1045,7 +1047,8 @@ Status VarManager::RestoreVarMem(const std::string &var_name, const OpDescPtr &o
   GE_ASSERT_SUCCESS(TensorUtils::GetSize(tensor_desc, tensor_desc_size),
                     "Get size from tensor fail, var_name:%s, memory_type:%d, session_id:%" PRIu64 "", var_name.c_str(),
                     memory_type, session_id_);
-  GE_ASSERT_TRUE(tensor_desc_size >= 0, "Var [%s]'s tensor_size [%ld] is invalid.", var_name.c_str(), tensor_desc_size);
+  GE_ASSERT_TRUE(tensor_desc_size >= 0, "Var [%s]'s tensor_size [%ld] is invalid, should be >= 0.", var_name.c_str(),
+                 tensor_desc_size);
 
   uint8_t *mem_offset{nullptr};
   ge::GeTensorDesc cur_tensor_desc;
@@ -1061,8 +1064,8 @@ Status VarManager::RestoreVarMem(const std::string &var_name, const OpDescPtr &o
       int64_t cur_tensor_desc_size{0};
       GE_ASSERT_SUCCESS(TensorUtils::GetSize(cur_tensor_desc, cur_tensor_desc_size));
       GE_ASSERT_TRUE(tensor_desc_size <= cur_tensor_desc_size,
-                     "The format of [%s] is changed, and the new tensor size [%ld] exceeds the size [%d] of the tensor "
-                     "in original "
+                     "The format of [%s] is changed, and the new tensor size [%ld] exceeds the size [%ld] of the "
+                     "tensor in original "
                      "format, the compute graph needs to be recompiled.",
                      var_name.c_str(), tensor_desc_size, cur_tensor_desc_size);
       GELOGI("var [%s] reuse addr (format, data type) (%s, %s) from (%s, %s)", var_name.c_str(),
@@ -1078,8 +1081,10 @@ Status VarManager::RestoreVarMem(const std::string &var_name, const OpDescPtr &o
     std::vector<int64_t> output_offset = op_desc->GetOutputOffset();
     GE_ASSERT(!output_offset.empty());
     const int64_t logic_offset = output_offset[0UL] - static_cast<int64_t>(var_mem_logic_base_);
-    GE_ASSERT_TRUE(logic_offset >= 0, "The output offset [%ld] of [%s] is invalid.", output_offset[0UL],
-                   var_name.c_str());
+    GE_ASSERT_TRUE(logic_offset >= 0,
+                   "The output offset [%ld] of [%s] is invalid, it should be >= logic base [%ld], "
+                   "but logic offset is [%ld].",
+                   output_offset[0UL], var_name.c_str(), static_cast<int64_t>(var_mem_logic_base_), logic_offset);
     const uint64_t total_size = static_cast<uint64_t>(logic_offset) + static_cast<uint64_t>(tensor_desc_size);
     GE_ASSERT_TRUE(total_size <= var_mem_max_size_,
                    "Variable offset overflow max_size:[%lu], offset:[%ld], tensor_size:[%ld].", var_mem_max_size_,
@@ -1156,7 +1161,7 @@ ge::Status VarManager::VarDescInfoToSerial(const uint64_t session_id, deployer::
 }
 
 ge::Status VarManager::VarManagerToSerial(const uint64_t session_id, deployer::VarManagerInfo &info) const {
-  GELOGD("[VarManager] Begin to serial var manager objection, the session id is %" PRIu64 ".", session_id);
+  GELOGD("[VarManager] Begin to serial var manager object, the session id is %" PRIu64 ".", session_id);
   const std::lock_guard<std::recursive_mutex> lock(mutex_);
   if (var_resource_ == nullptr) {
     GELOGE(INTERNAL_ERROR, "Var manager has not been inited.");
@@ -1191,12 +1196,12 @@ ge::Status VarManager::VarManagerToSerial(const uint64_t session_id, deployer::V
     source_info.set_var_mem_size(mem_resource.second->GetVarMemSize());
     (void)resource_map->insert({mem_resource.first, source_info});
   }
-  GELOGD("[VarManager] Success to serial var manager objection, the session id is %" PRIu64 ".", session_id);
+  GELOGD("[VarManager] Success to serial var manager object, the session id is %" PRIu64 ".", session_id);
   return SUCCESS;
 }
 
 ge::Status VarManager::VarManagerToDeserial(const uint64_t session_id, const deployer::VarManagerInfo &info) {
-  GELOGD("[VarManager] Begin to deserial var manager objection, the session id is %" PRIu64 ".", session_id);
+  GELOGD("[VarManager] Begin to deserial var manager object, the session id is %" PRIu64 ".", session_id);
   const std::lock_guard<std::recursive_mutex> lock(mutex_);
   if (var_resource_ == nullptr) {
     version_ = static_cast<SessionVersion>(info.version());
@@ -1224,7 +1229,7 @@ ge::Status VarManager::VarManagerToDeserial(const uint64_t session_id, const dep
     mem_resource->UpdateVarMemSize(static_cast<int64_t>(x.second.var_mem_size()));
   }
   GELOGD(
-      "[VarManager] Success to deserial var manager objection, the session id is "
+      "[VarManager] Success to deserial var manager object, the session id is "
       "%" PRIu64 ".",
       session_id);
   return SUCCESS;
@@ -1245,7 +1250,9 @@ ge::Status VarManager::SaveBroadCastInfo(const uint32_t graph_id, const VarBroad
   const std::lock_guard<std::recursive_mutex> lock(mutex_);
   GELOGI(
       "VarManager::SaveBroadCastInfo var_name = %s, broadcast name = %s, "
-      "idx = %d, input_offset = %ld, input_size = %" PRIu64 ", output_offset = %ld, output_size = %" PRIu64 "",
+      "idx = %d, input_offset = %ld bytes, input_size = %" PRIu64
+      " bytes, "
+      "output_offset = %ld bytes, output_size = %" PRIu64 " bytes",
       broad_cast_info.var_name.c_str(), broad_cast_info.broadcast_name.c_str(), broad_cast_info.idx,
       broad_cast_info.input_offset, broad_cast_info.input_size, broad_cast_info.output_offset,
       broad_cast_info.output_size);
@@ -1395,8 +1402,8 @@ uint8_t *VarManager::GetVarMemoryAddr(const std::string &graph_name, const uint8
     GE_ASSERT_TRUE(real_offset < external_var_size_, "real offset %lu should be smaller than external var size %lu",
                    real_offset, external_var_size_);
     uint8_t *ret_p = PtrToPtr<void, uint8_t>(ValueToPtr(PtrToValue(external_var_addr_) + real_offset));
-    GELOGI("external var scene, real_offset is %lu, logic offset %lu, base %lu, ret_p %p", real_offset,
-           PtrToValue(logic_addr), var_mem_logic_base_, ret_p);
+    GELOGI("external var scene, real_offset is %lu bytes, logic offset %lu bytes, base %lu bytes, ret_p %p",
+           real_offset, PtrToValue(logic_addr), var_mem_logic_base_, ret_p);
     return ret_p;
   }
 
@@ -1426,7 +1433,7 @@ uint8_t *VarManager::GetAutoMallocVarAddr(const std::string &graph_name, const u
   if (var_mgr == nullptr) {
     const auto ret = var_resource_->CheckLogicAddrValid(device_id, logic_addr, inner_offset_tmp, logic_addr_tmp);
     if (ret != SUCCESS) {
-      GELOGE(FAILED, "[Check][Param] Logic addr info is not assign.");
+      GELOGE(FAILED, "[Check][Param] Logic addr info is not assigned.");
       return nullptr;
     }
     var_mgr = var_resource_->GetVarMgrInfo(device_id, static_cast<int64_t>(logic_addr_tmp));
@@ -1471,7 +1478,7 @@ uint8_t *VarManager::GetAutoMallocVarAddr(const std::string &graph_name, const u
   }
   if (var_dev_addr == nullptr) {
     REPORT_INNER_ERR_MSG("E19999", "[Malloc] Malloc var caching mem failed. size:%" PRId64 "", variable_size);
-    GELOGE(FAILED, "[Malloc] Malloc var caching mem failed. size:%ld", variable_size);
+    GELOGE(FAILED, "[Malloc] Malloc var caching mem failed. size:%ld bytes", variable_size);
     return nullptr;
   }
 
@@ -1548,8 +1555,8 @@ ge::Status VarManager::FreeVarMemory() {
 uint8_t *VarManager::GetRdmaPoolMemory(const rtMemType_t memory_type, const size_t mem_size) {
   const std::lock_guard<std::recursive_mutex> lock(mutex_);
   if (mem_manager_ == nullptr) {
-    GELOGE(FAILED, "[Check][Param] MemManager has not been init.");
-    REPORT_INNER_ERR_MSG("E19999", "MemManager has not been init, session_id: %" PRIu64 "", session_id_);
+    GELOGE(FAILED, "[Check][Param] MemManager has not been initialized.");
+    REPORT_INNER_ERR_MSG("E19999", "MemManager has not been initialized, session_id: %" PRIu64 "", session_id_);
     return nullptr;
   }
 
@@ -1559,8 +1566,8 @@ uint8_t *VarManager::GetRdmaPoolMemory(const rtMemType_t memory_type, const size
 uint8_t *VarManager::GetHostPoolMemory(const rtMemType_t memory_type, const size_t mem_size) {
   const std::lock_guard<std::recursive_mutex> lock(mutex_);
   if (mem_manager_ == nullptr) {
-    GELOGE(FAILED, "[Check][Param] MemManager has not been init.");
-    REPORT_INNER_ERR_MSG("E19999", "MemManager has not been init, session_id: %" PRIu64 "", session_id_);
+    GELOGE(FAILED, "[Check][Param] MemManager has not been initialized.");
+    REPORT_INNER_ERR_MSG("E19999", "MemManager has not been initialized, session_id: %" PRIu64 "", session_id_);
     return nullptr;
   }
 
@@ -1570,7 +1577,7 @@ uint8_t *VarManager::GetHostPoolMemory(const rtMemType_t memory_type, const size
 ge::Status VarManager::SetTransRoad(const std::string &var_name, const VarTransRoad &trans_road) {
   const std::lock_guard<std::recursive_mutex> lock(mutex_);
   if (var_resource_ == nullptr) {
-    GELOGW("VarManager has not been init, in SetTransRoad.");
+    GELOGW("VarManager has not been initialized in SetTransRoad.");
     return ge::INTERNAL_ERROR;
   }
   return var_resource_->SetTransRoad(var_name, trans_road);
@@ -1579,7 +1586,7 @@ ge::Status VarManager::SetTransRoad(const std::string &var_name, const VarTransR
 VarTransRoad *VarManager::GetTransRoad(const std::string &var_name) {
   const std::lock_guard<std::recursive_mutex> lock(mutex_);
   if (var_resource_ == nullptr) {
-    GELOGW("VarManager has not been init, in GetTransRoad.");
+    GELOGW("VarManager has not been initialized in GetTransRoad.");
     return nullptr;
   }
   return var_resource_->GetTransRoad(var_name);
@@ -1588,7 +1595,7 @@ VarTransRoad *VarManager::GetTransRoad(const std::string &var_name) {
 Status VarManager::SetChangedGraphId(const std::string &var_name, const uint32_t graph_id) {
   const std::lock_guard<std::recursive_mutex> lock(mutex_);
   if (var_resource_ == nullptr) {
-    GELOGW("VarManager has not been init, in SetChangedGraphId.");
+    GELOGW("VarManager has not been initialized in SetChangedGraphId.");
     return INTERNAL_ERROR;
   }
   return var_resource_->SetChangedGraphId(var_name, graph_id);
@@ -1597,7 +1604,7 @@ Status VarManager::SetChangedGraphId(const std::string &var_name, const uint32_t
 Status VarManager::GetChangedGraphId(const std::string &var_name, uint32_t &graph_id) const {
   const std::lock_guard<std::recursive_mutex> lock(mutex_);
   if (var_resource_ == nullptr) {
-    GELOGW("VarManager has not been init, in GetChangedGraphId.");
+    GELOGW("VarManager has not been initialized in GetChangedGraphId.");
     return INTERNAL_ERROR;
   }
   return var_resource_->GetChangedGraphId(var_name, graph_id);
@@ -1606,7 +1613,7 @@ Status VarManager::GetChangedGraphId(const std::string &var_name, uint32_t &grap
 std::set<std::string> VarManager::GetChangedVarNames(const uint32_t graph_id) const {
   const std::lock_guard<std::recursive_mutex> lock(mutex_);
   if (var_resource_ == nullptr) {
-    GELOGW("VarManager has not been init, in GetChangedVarNames.");
+    GELOGW("VarManager has not been initialized in GetChangedVarNames.");
     return std::set<std::string>();
   }
   return var_resource_->GetChangedVarNames(graph_id);
@@ -1622,7 +1629,8 @@ void VarManager::UpdateMemoryConfig(const size_t graph_mem_max_size, const size_
 
 Status VarManager::SetAllMemoryMaxValue(const std::map<std::string, std::string> &options) {
   (void)options;
-  GEEVENT("The graph_mem_max_size is %zu and the var_mem_max_size is %zu", graph_mem_max_size_, var_mem_max_size_);
+  GEEVENT("The graph_mem_max_size is %zu bytes and the var_mem_max_size is %zu bytes", graph_mem_max_size_,
+          var_mem_max_size_);
 
   FMK_SIZET_ADDCHECK(graph_mem_max_size_, kGraphMemoryBuffer);
   // set var memory logic base as a fix value 768G
@@ -1638,8 +1646,8 @@ Status VarManager::SetAllMemoryMaxValue(const std::map<std::string, std::string>
                          "session_id:%" PRIu64 ", check invalid",
                          use_max_mem_size_, kMaxMemorySize, session_id_);
     GELOGE(ge::GE_GRAPH_OPTIONS_INVALID,
-           "[Check][Param] kUseMaxMemorySize:%zu cannot exceed "
-           "max memory size:%zu, session_id:%" PRIu64 ".",
+           "[Check][Param] kUseMaxMemorySize:%zu bytes cannot exceed "
+           "max memory size:%zu bytes, session_id:%" PRIu64 ".",
            use_max_mem_size_, kMaxMemorySize, session_id_);
     return ge::GE_GRAPH_OPTIONS_INVALID;
   }
@@ -1648,7 +1656,7 @@ Status VarManager::SetAllMemoryMaxValue(const std::map<std::string, std::string>
 }
 
 Status VarManager::SetMemoryMallocSize(const std::map<std::string, std::string> &options, const size_t total_mem_size) {
-  GEEVENT("Total memory size is %zu", total_mem_size);
+  GEEVENT("Total memory size is %zu bytes", total_mem_size);
   use_max_mem_size_ = static_cast<size_t>(
       floor(static_cast<float64_t>(total_mem_size) * (kGraphMemoryManagerMallocRatio + kVarMemoryManagerMallocRatio)));
   graph_mem_max_size_ =
@@ -1661,7 +1669,7 @@ Status VarManager::SetMemoryMallocSize(const std::map<std::string, std::string> 
 void VarManager::RemoveChangedGraphId(const std::string &var_name) {
   const std::lock_guard<std::recursive_mutex> lock(mutex_);
   if (var_resource_ == nullptr) {
-    GELOGW("VarManager has not been init, in RemoveChangedGraphId.");
+    GELOGW("VarManager has not been initialized in RemoveChangedGraphId.");
     return;
   }
   var_resource_->RemoveChangedGraphId(var_name);
@@ -1670,7 +1678,7 @@ void VarManager::RemoveChangedGraphId(const std::string &var_name) {
 Status VarManager::SetAllocatedGraphId(const std::string &var_name, const uint32_t graph_id) {
   const std::lock_guard<std::recursive_mutex> lock(mutex_);
   if (var_resource_ == nullptr) {
-    GELOGW("VarManager has not been init, in SetAllocatedGraphId.");
+    GELOGW("VarManager has not been initialized in SetAllocatedGraphId.");
     return INTERNAL_ERROR;
   }
   return var_resource_->SetAllocatedGraphId(var_name, graph_id);
@@ -1679,7 +1687,7 @@ Status VarManager::SetAllocatedGraphId(const std::string &var_name, const uint32
 Status VarManager::GetAllocatedGraphId(const std::string &var_name, uint32_t &graph_id) const {
   const std::lock_guard<std::recursive_mutex> lock(mutex_);
   if (var_resource_ == nullptr) {
-    GELOGW("VarManager has not been init, in GetAllocatedGraphId.");
+    GELOGW("VarManager has not been initialized in GetAllocatedGraphId.");
     return INTERNAL_ERROR;
   }
   return var_resource_->GetAllocatedGraphId(var_name, graph_id);

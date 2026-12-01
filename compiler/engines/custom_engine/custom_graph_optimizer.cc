@@ -260,7 +260,7 @@ ge::Status CompileCustomOpsInParallel(std::vector<CompileTask> &compile_tasks) {
   for (auto &f : vector_future) {
     const ge::Status ret = f.get();
     if (ret != ge::SUCCESS) {
-      GELOGE(ret, "[Compile][CustomOp] failed");
+      GELOGE(ret, "[Compile][CustomOp] parallel compile task failed, total op group num:%zu.", vector_future.size());
       return ret;
     }
   }

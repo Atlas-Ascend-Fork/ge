@@ -27,10 +27,11 @@ Resource leak usually refers to:
 
 Resource leak will cause system resource exhaustion, causing DoS. Such issues mostly occur in exception branches, various conditional branches. During coding, need extra attention.
 
-### 5. Must Check Size Before Memory Allocation, Must Verify Success After Allocation
+### 5. Check Size Before Allocation, Verify Allocation Success, and Ensure Sufficient Capacity Before Reuse
 
 1. Memory allocation size may come from external data, must check its legality, prevent excessive, illegal memory allocation. Cannot allocate 0-length memory.
 2. External allocator needs to verify returned struct pointer and struct internal data pointer both effective.
+3. Before reusing allocated memory, ensure that the entire byte range of the current access fits within the usable buffer region. A non-null pointer, nonzero capacity, or a successful previous use does not establish sufficient capacity for the current access. If no explicit upstream contract guarantees this, validate the range before access. If capacity is insufficient, reallocate, use another buffer that meets the requirement, or reject the operation.
 
 > **Supplementary Note**: External allocator refers to allocator users can register through interfaces in `ge_api_v2.cc`, no distinction when using, so verification logic needs to cover external allocator return results.
 

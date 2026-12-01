@@ -966,7 +966,8 @@ Status VisualJsonConverter::SerializeFromModelDef(const proto::ModelDef &model_d
   VisualJsonModel visual_model;
   GE_ASSERT_SUCCESS(ConvertModelDef(model_def, visual_model));
   GE_ASSERT_SUCCESS(Write(visual_model, json));
-  GELOGD("[VisualJson] SerializeFromModelDef done, model=%s, json_size=%zu", model_def.name().c_str(), json.size());
+  GELOGD("[VisualJson] SerializeFromModelDef done, model=%s, json_size=%zu bytes", model_def.name().c_str(),
+         json.size());
   return SUCCESS;
 }
 

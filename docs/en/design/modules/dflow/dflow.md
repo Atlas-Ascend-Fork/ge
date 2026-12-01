@@ -999,6 +999,8 @@ The final UDF execution location is determined by the compilation-time attribute
 - **Deployment device not specified**: When heavy_load=false, if runnable types include Ascend, select Ascend (device); otherwise select the first one (host). When heavy_load=true, report error (heavy-load must specify device)
 - **Deployment device specified**: When heavy_load=true, select non-Ascend (host); when heavy_load=false, select Ascend (device)
 
+When `create_func_ws.py` generates a Python UDF workspace, function and class names are written directly into the generated Python source. Both must be valid identifiers and must not be Python keywords such as `class` or `return`.
+
 **Why can Python UDF only run on host?** Double guarantee: the CMake template (`pydflow/python/dataflow/tools/tpl/tpl_cmake.py`) directly issues `FATAL_ERROR` when `RESOURCE_TYPE == "Ascend"`, and `FuncWsCreator` (`tools/func_ws_creator.py`) writes `heavy_load: True` by default. `@df.npu_model` is the exception to this rule -- the UDF it generates carries the `_npu_sched_model=1` attribute and starts in npu_sched mode at deployment (the AICPU scheduling model proxies data in and out, and the data itself never leaves the device), see [Section 4.5.2](#452-dfnpu_model-pytorch-zero-copy-sinking-decorator).
 
 **Why does C++ UDF default to device?** C++ UDF `heavy_load` defaults to false (`compile_config_json.h`), and when compilation output includes both Ascend and host types, `SelectResourceType` selects Ascend. Users can set `heavy_load` to true in the FunctionPp compilation configuration JSON to force host.

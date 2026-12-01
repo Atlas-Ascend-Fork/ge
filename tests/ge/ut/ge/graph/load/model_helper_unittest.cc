@@ -959,6 +959,23 @@ TEST_F(UtestModelHelper, LoadTaskByHelper) {
   EXPECT_EQ(model_helper.LoadTask(om_load_helper, model_helper.model_, 0U), SUCCESS);
 }
 
+TEST_F(UtestModelHelper, LoadTaskRejectsTruncatedPartition) {
+  ModelHelper model_helper;
+  OmFileLoadHelper om_load_helper;
+  // A length-delimited field declares two bytes but only one is present.
+  const uint8_t truncated_proto[] = {0x0AU, 0x02U, 0x41U};
+  om_load_helper.is_inited_ = true;
+  om_load_helper.model_contexts_.emplace_back();
+  om_load_helper.model_contexts_.back().partition_datas_.push_back(
+      {TASK_INFO, truncated_proto, sizeof(truncated_proto)});
+  auto ge_model = std::make_shared<GeModel>();
+  auto existing_task_def = std::make_shared<domi::ModelTaskDef>();
+  ge_model->SetModelTaskDef(existing_task_def);
+
+  EXPECT_EQ(model_helper.LoadTask(om_load_helper, ge_model, 0U), INTERNAL_ERROR);
+  EXPECT_EQ(ge_model->GetModelTaskDefPtr(), existing_task_def);
+}
+
 TEST_F(UtestModelHelper, SaveToOmRootModel) {
   ModelHelper model_helper;
   ge::ComputeGraphPtr graph = std::make_shared<ge::ComputeGraph>("graph");
@@ -3988,6 +4005,20 @@ TEST_F(UtestModelHelper, SaveModelTaskDef_WithEmptyTaskDef_ReturnsFailed) {
   ge_model->SetModelTaskDef(task_def);
   ge::Buffer task_buffer;
   EXPECT_EQ(model_helper.SaveModelTaskDef(om_file_save_helper, ge_model, task_buffer, 0U), FAILED);
+}
+
+TEST_F(UtestModelHelper, SaveModelTaskDefRejectsNoncontiguousModelIndex) {
+  ModelHelper model_helper;
+  auto om_file_save_helper = std::make_shared<OmFileSaveHelper>();
+  auto ge_model = std::make_shared<GeModel>();
+  auto task_def = std::make_shared<domi::ModelTaskDef>();
+  task_def->set_stream_num(1U);
+  ge_model->SetModelTaskDef(task_def);
+  ge::Buffer task_buffer;
+
+  EXPECT_EQ(model_helper.SaveModelTaskDef(om_file_save_helper, ge_model, task_buffer, 1U), PARAM_INVALID);
+  EXPECT_EQ(task_buffer.GetSize(), task_def->ByteSizeLong());
+  EXPECT_TRUE(om_file_save_helper->model_contexts_.empty());
 }
 
 TEST_F(UtestModelHelper, SaveModelWeights_WithWeightData_ReturnsSuccess) {

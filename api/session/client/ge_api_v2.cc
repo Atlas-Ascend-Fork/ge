@@ -987,7 +987,7 @@ Status GeSession::SetGraphConstMemoryBase(uint32_t graph_id, const void *const m
   if (EnableSliceSchedule()) {
     GELOGE(UNSUPPORTED,
            "[Construct][GeSession]SetGraphConstMemoryBase does not support slice schedule currently, session_id:%lu, "
-           "graph_id:%u, memory:%p, size:%zu",
+           "graph_id:%u, memory:%p, size:%zu bytes",
            GetSessionId(), graph_id, memory, size);
     REPORT_INNER_ERR_MSG("E19999",
                          "SetGraphConstMemoryBase does not support slice schedule currently, session_id:%lu, "
@@ -998,8 +998,8 @@ Status GeSession::SetGraphConstMemoryBase(uint32_t graph_id, const void *const m
 
   const auto ret = impl_->SetGraphConstMemoryBase(graph_id, memory, size);
   ReportIfGraphNotExist("SetGraphConstMemoryBase", graph_id, ret);
-  GE_ASSERT_SUCCESS(ret, "[Set][Memory]Failed, error code:%u, session_id:%lu, graph_id:%u, memory:%p, size:%zu", ret,
-                    GetSessionId(), graph_id, memory, size);
+  GE_ASSERT_SUCCESS(ret, "[Set][Memory]Failed, error code:%u, session_id:%lu, graph_id:%u, memory:%p, size:%zu bytes",
+                    ret, GetSessionId(), graph_id, memory, size);
   return SUCCESS;
 }
 

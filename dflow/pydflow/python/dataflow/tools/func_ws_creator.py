@@ -11,6 +11,7 @@
 # -----------------------------------------------------------------------------------------------------------
 
 import inspect
+import keyword
 import json
 import os
 import re
@@ -108,7 +109,7 @@ class FuncWsCreator:
                 raise ValueError(f"params {cfg} format invalid")
             # extract func name
             f_name = f_params[0].strip()
-            if not f_name.isidentifier():
+            if not f_name.isidentifier() or keyword.iskeyword(f_name):
                 raise ValueError(f"params {cfg} function name format invalid")
 
             self.func_names.append(f_name)
@@ -137,7 +138,7 @@ class FuncWsCreator:
                 # to avoid too many funcs, only use most 4 func names to gen bin/cpp/cfg names
                 if i < 4:
                     self.clz_name += f_name.title()
-        if not self.clz_name.isidentifier():
+        if not self.clz_name.isidentifier() or keyword.iskeyword(self.clz_name):
             raise ValueError(f"clz_name {self.clz_name} format invalid")
 
         clz_name_snake = FuncWsCreator._convert_camel_to_snake(self.clz_name)

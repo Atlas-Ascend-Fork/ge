@@ -219,11 +219,10 @@ ge::graphStatus FileConstantKernel(KernelContext *context) {
       context->GetInputValue<RtSession *>(static_cast<size_t>(FileConstantKernelInputIdx::kSessionIdx));
   GE_ASSERT_NOTNULL(rt_session);
   const auto var_mgr = rt_session->GetVarManager();
-  if (var_mgr != nullptr) {
+  const auto var_id = context->GetInputValue<ge::char_t *>(static_cast<size_t>(FileConstantKernelInputIdx::kVarIdIdx));
+  GE_ASSERT_NOTNULL(var_id);
+  if ((var_mgr != nullptr) && var_mgr->HasVar(var_id)) {
     GELOGD("Get fileconstant output addr from var manager.");
-    const auto var_id =
-        context->GetInputValue<ge::char_t *>(static_cast<size_t>(FileConstantKernelInputIdx::kVarIdIdx));
-    GE_ASSERT_NOTNULL(var_id);
     TensorData tmp_td;
     StorageShape shape;
     GE_ASSERT_SUCCESS(var_mgr->GetVarShapeAndMemory(var_id, shape, tmp_td),

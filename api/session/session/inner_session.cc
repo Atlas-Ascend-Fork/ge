@@ -55,7 +55,7 @@ void CopyGeOutputsMemToUserOutputs(const std::vector<GeTensor> &ge_outputs, std:
   outputs.reserve(ge_outputs.size());
   for (size_t i = 0UL; i < ge_outputs.size(); i++) {
     outputs.emplace_back(TensorAdapter::AsTensor(ge_outputs[i]));
-    GELOGI("Return outputs memory malloc by allocator success, mem:%p, size:%u", outputs[i].GetData(),
+    GELOGD("Return outputs memory malloc by allocator success, mem:%p, size:%zu bytes", outputs[i].GetData(),
            outputs[i].GetSize());
   }
 }
@@ -154,7 +154,7 @@ Status InnerSession::InitializeVarManager() {
 
 Status InnerSession::Initialize() {
   if (is_initialized_) {
-    GELOGW("[InnerSession:%" PRIu64 "] session already initialize.", session_id_);
+    GELOGW("[InnerSession:%" PRIu64 "] session already initialized.", session_id_);
     return SUCCESS;
   }
   user_graphs_manager_ = MakeShared<UserGraphsManager>(graph_manager_);
@@ -458,7 +458,7 @@ Status InnerSession::ExecuteGraphWithStreamAsync(uint32_t graph_id, const aclrtS
   if (logLevel_ <= DLOG_INFO) {
     GELOGI("Execute graph with stream begin, session id = %" PRIu64
            ", graph id = %u,"
-           "stream = %p, input size = %zu, output size = %zu",
+           " stream = %p, input size = %zu, output size = %zu",
            session_id_, graph_id, stream, inputs.size(), outputs.size());
   }
   GE_ASSERT_NOTNULL(user_graphs_manager_);
@@ -469,11 +469,11 @@ Status InnerSession::ExecuteGraphWithStreamAsync(uint32_t graph_id, const aclrtS
   if (res != SUCCESS) {
     GELOGE(res,
            "[Execute][GraphWithStreamAsync]failed,"
-           "session id = %" PRIu64 ", graph id = %u, stream = %p.",
+           " session id = %" PRIu64 ", graph id = %u, stream = %p.",
            session_id_, graph_id, stream);
     REPORT_INNER_ERR_MSG("E19999",
                          "GraphManager ExecuteGraphWithStreamAsync failed,"
-                         "session id = %" PRIu64 ", graph id = %u, stream = %p.",
+                         " session id = %" PRIu64 ", graph id = %u, stream = %p.",
                          session_id_, graph_id, stream);
     return res;
   }
@@ -491,7 +491,7 @@ Status InnerSession::RunGraphWithStreamAsync(uint32_t graph_id, aclrtStream stre
   if (logLevel_ <= DLOG_INFO) {
     GELOGI("Run graph with stream begin, session id = %" PRIu64
            ", graph id = %u,"
-           "stream = %p, input size = %zu, output size = %zu",
+           " stream = %p, input size = %zu, output size = %zu",
            session_id_, graph_id, stream, inputs.size(), outputs.size());
   }
   UpdateGlobalSessionContext();
@@ -511,11 +511,11 @@ Status InnerSession::RunGraphWithStreamAsync(uint32_t graph_id, aclrtStream stre
   if (res != SUCCESS) {
     GELOGE(res,
            "[Run][GraphWithStreamAsync]failed,"
-           "session id = %" PRIu64 ", graph id = %u, stream = %p.",
+           " session id = %" PRIu64 ", graph id = %u, stream = %p.",
            session_id_, graph_id, stream);
     REPORT_INNER_ERR_MSG("E19999",
                          "GraphManager RunGraphWithStreamAsync failed,"
-                         "session id = %" PRIu64 ", graph id = %u, stream = %p.",
+                         " session id = %" PRIu64 ", graph id = %u, stream = %p.",
                          session_id_, graph_id, stream);
     return res;
   }
@@ -562,7 +562,7 @@ Status InnerSession::RegisterCallBackFunc(
     for (const auto &item : params_list) {
       ge::Tensor tensor;
       if (ge::TensorTransUtils::GertTensor2Tensor(item.second, tensor) != SUCCESS) {
-        GELOGE(FAILED, "convert ge::Tensor to gert::Tensor failed");
+        GELOGE(FAILED, "convert gert::Tensor to ge::Tensor failed, param name:%s.", item.first.GetString());
         return FAILED;
       }
       para_map[item.first.GetString()] = std::move(tensor);
@@ -592,7 +592,7 @@ Status InnerSession::RegisterCallBackFunc(
     for (const auto &item : params_list) {
       ge::Tensor tensor;
       if (ge::TensorTransUtils::GertTensor2Tensor(item.second, tensor) != SUCCESS) {
-        GELOGE(FAILED, "convert ge::Tensor to gert::Tensor failed");
+        GELOGE(FAILED, "convert gert::Tensor to ge::Tensor failed, param name:%s.", item.first.GetString());
         return FAILED;
       }
       para_map[item.first] = std::move(tensor);
@@ -764,7 +764,7 @@ Status InnerSession::RemoveDumpProperties() {
                       GELOGE(PARAM_INVALID, "[UnInit][AdxDataDumpServer] failed, session_id:%" PRIu64 ".", session_id_);
                       REPORT_INNER_ERR_MSG("E19999",
                                            "RemoveDumpProperties failed because AdxDataDumpServerUnInit failed,"
-                                           "session_id:%" PRIu64 ".",
+                                           " session_id:%" PRIu64 ".",
                                            session_id_);
                       return PARAM_INVALID)
       GELOGI("UnInit adx data dump server success");
@@ -823,7 +823,7 @@ Status InnerSession::SetGraphConstMemoryBase(uint32_t graph_id, const void *cons
   const auto ret = user_graphs_manager_->SetGraphConstMemoryBase(graph_id, memory, size);
   GE_CHK_STATUS_RET(ret, "[Set][Memory]Failed, InnerSession:%" PRIu64 ", graph_id:%u, memory:%p, size:%zu.",
                     session_id_, graph_id, memory, size);
-  GELOGI("[InnerSession:%" PRIu64 "]Set graph const memory base success, graph_id:%u, memory:%p, size:%zu.",
+  GELOGI("[InnerSession:%" PRIu64 "]Set graph const memory base success, graph_id:%u, memory:%p, size:%zu bytes.",
          session_id_, graph_id, memory, size);
   return SUCCESS;
 }
@@ -834,7 +834,7 @@ Status InnerSession::UpdateGraphFeatureMemoryBase(uint32_t graph_id, const void 
   const auto ret = user_graphs_manager_->UpdateGraphFeatureMemoryBase(graph_id, memory, size);
   GE_CHK_STATUS_RET(ret, "[Update][Memory]Failed, InnerSession:%" PRIu64 ", graph_id:%u, memory:%p, size:%zu.",
                     session_id_, graph_id, memory, size);
-  GELOGI("[InnerSession:%" PRIu64 "]Update graph feature memory base success, graph_id:%u, memory:%p, size:%zu.",
+  GELOGI("[InnerSession:%" PRIu64 "]Update graph feature memory base success, graph_id:%u, memory:%p, size:%zu bytes.",
          session_id_, graph_id, memory, size);
   return SUCCESS;
 }

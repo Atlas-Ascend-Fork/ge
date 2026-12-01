@@ -34,6 +34,7 @@
 #include "ge_running_env/path_utils.h"
 #include "graph/utils/graph_utils_ex.h"
 #include "framework/common/helper/model_helper.h"
+#include "framework/common/helper/om_file_helper.h"
 #include "common/helper/visual_json_converter.h"
 #include "framework/common/helper/nano_model_save_helper.h"
 #include "framework/common/helper/pre_model_helper.h"
@@ -49,6 +50,7 @@
 #include "nlohmann/json.hpp"
 #include "graph/model.h"
 #include "proto/ge_ir.pb.h"
+#include "ge/ge_error_codes.h"
 
 namespace ge {
 using namespace gert;
@@ -883,6 +885,112 @@ TEST_F(ModelHelperTest, LoadOkWithValidSubgraphReference) {
   ASSERT_NE(model.GetGraph(), nullptr);
   EXPECT_EQ(model.GetGraph()->GetName(), "root_graph");
   EXPECT_EQ(model.GetGraph()->GetAllSubgraphs().size(), 1U);
+}
+
+static void SavePartitionedTestModel(OmFileSaveHelper &saver, ModelBufferData &model) {
+  proto::ModelDef model_def;
+  model_def.set_name("partitioned_model");
+  model_def.add_graph()->set_name("main_graph");
+  const auto model_data = model_def.SerializeAsString();
+  domi::ModelTaskDef task_def;
+  task_def.set_stream_num(1U);
+  const auto task_data = task_def.SerializeAsString();
+  saver.GetModelFileHeader().modeltype = MODEL_TYPE_STANDARD_MODEL;
+  ASSERT_EQ(saver.AddOwnedPartition(MODEL_DEF, std::vector<uint8_t>(model_data.begin(), model_data.end())), SUCCESS);
+  ASSERT_EQ(saver.AddOwnedPartition(WEIGHTS_DATA, {0U}), SUCCESS);
+  ASSERT_EQ(saver.AddOwnedPartition(TASK_INFO, std::vector<uint8_t>(task_data.begin(), task_data.end())), SUCCESS);
+  ASSERT_EQ(saver.SaveModel(nullptr, model, false), SUCCESS);
+}
+
+TEST_F(ModelHelperTest, LoadRejectsCorruptModelAndTaskPartitions) {
+  OmFileSaveHelper saver;
+  ModelBufferData model{};
+  ASSERT_NO_FATAL_FAILURE(SavePartitionedTestModel(saver, model));
+  ModelData valid{model.data.get(), model.length};
+  ModelHelper valid_loader;
+  ASSERT_EQ(valid_loader.LoadModel(valid), SUCCESS);
+
+  OmFileLoadHelper partition_reader;
+  ASSERT_EQ(partition_reader.Init(valid), SUCCESS);
+  struct InvalidPartition {
+    ModelPartitionType type;
+    Status expected_status;
+  };
+  const InvalidPartition cases[] = {
+      {MODEL_DEF, ACL_ERROR_GE_EXEC_LOAD_MODEL_PARTITION_FAILED},
+      {TASK_INFO, ACL_ERROR_GE_EXEC_LOAD_TASK_PARTITION_FAILED},
+  };
+  for (const auto &test_case : cases) {
+    SCOPED_TRACE(test_case.type);
+    ModelPartition partition{};
+    ASSERT_EQ(partition_reader.GetModelPartition(test_case.type, partition), SUCCESS);
+    ASSERT_NE(partition.data, nullptr);
+    ASSERT_GT(partition.size, 0U);
+    std::vector<uint8_t> invalid(model.data.get(), model.data.get() + model.length);
+    const auto partition_offset = partition.data - model.data.get();
+    // Keep the OM framing intact and replace only the selected protobuf partition.
+    std::fill_n(invalid.data() + partition_offset, partition.size, 0xFFU);
+    ModelHelper loader;
+    EXPECT_EQ(loader.LoadModel(ModelData{invalid.data(), invalid.size()}), test_case.expected_status);
+  }
+}
+
+TEST_F(ModelHelperTest, RejectsInvalidPartitionCountsAndDuplicateReadInitialization) {
+  OmFileSaveHelper saver;
+  ModelBufferData model{};
+  ASSERT_NO_FATAL_FAILURE(SavePartitionedTestModel(saver, model));
+  ModelData valid{model.data.get(), model.length};
+  OmFileLoadHelper loader;
+  ASSERT_EQ(loader.Init(valid), SUCCESS);
+  EXPECT_EQ(loader.Init(valid), FAILED);
+
+  // An empty table is invalid for both the compact and the standard OM layout.
+  std::vector<uint8_t> invalid_table(sizeof(ModelPartitionTable) + sizeof(ModelPartitionMemInfo), 0U);
+  OmFileLoadHelper compact_loader;
+  EXPECT_EQ(compact_loader.Init(invalid_table.data(), static_cast<uint32_t>(invalid_table.size())),
+            ACL_ERROR_GE_PARAM_INVALID);
+  ModelFileHeader header;
+  header.modeltype = MODEL_TYPE_STANDARD_MODEL;
+  header.model_length = invalid_table.size();
+  OmFileLoadHelper standard_loader;
+  EXPECT_EQ(standard_loader.Init(invalid_table.data(), header.model_length, &header), ACL_ERROR_GE_PARAM_INVALID);
+}
+
+TEST_F(ModelHelperTest, CanSaveAfterRejectingEmptyAndOutOfOrderPartitions) {
+  class ModelHelperForPartitionSave : public ModelHelper {
+   public:
+    using ModelHelper::SaveModelPartition;
+  };
+  ModelHelperForPartitionSave helper;
+  auto saver = std::make_shared<OmFileSaveHelper>();
+  ModelBufferData model{};
+  EXPECT_EQ(saver->SaveModel(nullptr, model, false), FAILED);
+  const uint8_t payload[] = {1U};
+  EXPECT_EQ(helper.SaveModelPartition(saver, MODEL_DEF, payload, 0U, 0U), PARAM_INVALID);
+  EXPECT_EQ(helper.SaveModelPartition(saver, WEIGHTS_DATA, payload, 0U, 0U), PARAM_INVALID);
+  EXPECT_EQ(helper.SaveModelPartition(saver, WEIGHTS_DATA, payload, sizeof(payload), 1U), PARAM_INVALID);
+  EXPECT_EQ(saver->AddOwnedPartition(WEIGHTS_DATA, {1U}, 1U), FAILED);
+  EXPECT_EQ(model.data, nullptr);
+
+  ASSERT_NO_FATAL_FAILURE(SavePartitionedTestModel(*saver, model));
+  ModelHelper loader;
+  EXPECT_EQ(loader.LoadModel(ModelData{model.data.get(), model.length}), SUCCESS);
+}
+
+TEST_F(ModelHelperTest, SaveModelDefRejectsNoncontiguousModelIndex) {
+  class ModelHelperForModelDef : public ModelHelper {
+   public:
+    using ModelHelper::SaveModelDef;
+  };
+  ModelHelperForModelDef helper;
+  auto saver = std::make_shared<OmFileSaveHelper>();
+  auto model = MakeShared<GeModel>();
+  ASSERT_NE(model, nullptr);
+  model->SetGraph(MakeShared<ComputeGraph>("noncontiguous_model_def"));
+  ge::Buffer model_buffer;
+
+  // model_index 1 skips context 0, so AddPartition rejects it before any partition is written.
+  EXPECT_EQ(helper.SaveModelDef(saver, model, model_buffer, 1U), PARAM_INVALID);
 }
 
 }  // namespace ge

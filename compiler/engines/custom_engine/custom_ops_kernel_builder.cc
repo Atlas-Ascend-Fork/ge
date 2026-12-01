@@ -130,13 +130,13 @@ Status GetInputLogicAddr(const OpDescPtr &op_desc, const RunContext &context, co
     GE_ASSERT_SUCCESS(TensorUtils::GetDataOffset(input_desc, weight_offset),
                       "Get weight offset failed for custom op %s(%s) input[%u].", op_desc->GetNamePtr(),
                       op_desc->GetTypePtr(), index);
-    GE_ASSERT_TRUE(weight_offset >= 0, "Tensor offset %ld is invalid.", weight_offset);
+    GE_ASSERT_TRUE(weight_offset >= 0, "Tensor offset %ld is invalid, must be non-negative.", weight_offset);
     address = GetLogicAddr(context.weightMemBase, weight_offset);
     return SUCCESS;
   }
   GE_ASSERT_NOTNULL(context.dataMemBase, "Custom op %s(%s) dataMemBase is null.", op_desc->GetNamePtr(),
                     op_desc->GetTypePtr());
-  GE_ASSERT_TRUE(input_offset >= 0, "Tensor offset %ld is invalid.", input_offset);
+  GE_ASSERT_TRUE(input_offset >= 0, "Tensor offset %ld is invalid, must be non-negative.", input_offset);
   address = GetLogicAddr(context.dataMemBase, input_offset);
   return SUCCESS;
 }
@@ -183,7 +183,7 @@ Status ConstructOutputTensors(const OpDescPtr &op_desc, const RunContext &contex
                  op_desc->GetTypePtr(), output_offsets.size(), op_desc->GetAllOutputsDescSize());
   for (uint32_t i = 0U; i < op_desc->GetAllOutputsDescSize(); ++i) {
     const int64_t offset = output_offsets[i];
-    GE_ASSERT_TRUE(offset >= 0, "Tensor offset %ld is invalid.", offset);
+    GE_ASSERT_TRUE(offset >= 0, "Tensor offset %ld is invalid, must be non-negative.", offset);
     std::unique_ptr<gert::Tensor> tensor_holder;
     GE_ASSERT_SUCCESS(
         BuildTensorHolder(op_desc->GetOutputDesc(i), GetLogicAddr(context.dataMemBase, offset), tensor_holder));
@@ -304,10 +304,13 @@ gert::GertMemBlock *WorkspaceAllocator::Malloc(size_t size) {
                  "Custom op %s(%s) dataMemSize %" PRIu64 " overflow int64.", op_desc_->GetNamePtr(),
                  op_desc_->GetTypePtr(), context_.dataMemSize);
   GE_ASSERT_TRUE(probe_offset_ <= std::numeric_limits<int64_t>::max() - static_cast<int64_t>(context_.dataMemSize),
-                 "Custom op %s(%s) probe workspace logic offset overflow.", op_desc_->GetNamePtr(),
-                 op_desc_->GetTypePtr());
+                 "Custom op %s(%s) probe workspace logic offset %" PRId64 " + dataMemSize %" PRIu64
+                 " overflow, max is INT64_MAX.",
+                 op_desc_->GetNamePtr(), op_desc_->GetTypePtr(), probe_offset_, context_.dataMemSize);
   GE_ASSERT_TRUE(aligned_size <= std::numeric_limits<int64_t>::max() - probe_offset_,
-                 "Custom op %s(%s) probe workspace offset overflow.", op_desc_->GetNamePtr(), op_desc_->GetTypePtr());
+                 "Custom op %s(%s) probe workspace offset %" PRId64 " + aligned size %" PRId64
+                 " overflow, max is INT64_MAX.",
+                 op_desc_->GetNamePtr(), op_desc_->GetTypePtr(), probe_offset_, aligned_size);
   void *addr = GetLogicAddr(context_.dataMemBase, static_cast<int64_t>(context_.dataMemSize) + probe_offset_);
   probe_offset_ += aligned_size;
   return CreateBlock(addr);
@@ -315,7 +318,8 @@ gert::GertMemBlock *WorkspaceAllocator::Malloc(size_t size) {
 
 Status ResolveTensorPlanAddr(const int32_t instance_index,
                              const std::vector<std::unique_ptr<gert::Tensor>> &tensor_holders, uint64_t &addr) {
-  GE_ASSERT_TRUE(instance_index >= 0, "Annotated args tensor instance index %d is invalid.", instance_index);
+  GE_ASSERT_TRUE(instance_index >= 0, "Annotated args tensor instance index %d is invalid, must be non-negative.",
+                 instance_index);
   const auto index = static_cast<size_t>(instance_index);
   GE_ASSERT_TRUE(index < tensor_holders.size(),
                  "Annotated args tensor instance index %zu exceeds tensor holder count %zu.", index,
@@ -328,7 +332,8 @@ Status ResolveTensorPlanAddr(const int32_t instance_index,
 
 Status ResolveWorkspacePlanAddr(const OpDescPtr &op_desc, const RunContext &context, const int32_t workspace_index,
                                 uint64_t &addr) {
-  GE_ASSERT_TRUE(workspace_index >= 0, "Annotated args workspace index %d is invalid.", workspace_index);
+  GE_ASSERT_TRUE(workspace_index >= 0, "Annotated args workspace index %d is invalid, must be non-negative.",
+                 workspace_index);
   std::vector<int64_t> append_ws;
   GE_ASSERT_TRUE(AttrUtils::GetListInt(op_desc, kAppendWs, append_ws),
                  "Custom op %s(%s) has no %s when materializing task plan.", op_desc->GetNamePtr(),
@@ -351,8 +356,8 @@ Status ResolveWorkspacePlanAddr(const OpDescPtr &op_desc, const RunContext &cont
                  "Custom op %s(%s) workspace[%zu] byte size mismatch, current %ld, planned %ld.", op_desc->GetNamePtr(),
                  op_desc->GetTypePtr(), index, workspace_bytes[append_bytes_start + index], append_ws[index]);
   const int64_t offset = workspace_offsets[append_start + index];
-  GE_ASSERT_TRUE(offset >= 0, "Custom op %s(%s) workspace offset %ld is invalid.", op_desc->GetNamePtr(),
-                 op_desc->GetTypePtr(), offset);
+  GE_ASSERT_TRUE(offset >= 0, "Custom op %s(%s) workspace offset %ld is invalid, must be non-negative.",
+                 op_desc->GetNamePtr(), op_desc->GetTypePtr(), offset);
   GE_ASSERT_NOTNULL(context.dataMemBase, "Custom op %s(%s) dataMemBase is null.", op_desc->GetNamePtr(),
                     op_desc->GetTypePtr());
   GE_ASSERT_TRUE(static_cast<uint64_t>(offset) <= context.dataMemSize,
@@ -432,12 +437,13 @@ Status MaterializeAnnotatedArgsTaskPlan(const OpDescPtr &op_desc, const RunConte
   GE_ASSERT_SUCCESS(ConstructOutputTensors(op_desc, context, output_tensor_holders));
   GE_ASSERT_TRUE((op_desc->GetStreamId() >= 0) &&
                      (op_desc->GetStreamId() <= static_cast<int64_t>(std::numeric_limits<uint32_t>::max())),
-                 "Custom op stream id %ld is invalid, op_name:%s, op_type:%s", op_desc->GetStreamId(),
-                 op_desc->GetNamePtr(), op_desc->GetTypePtr());
+                 "Custom op stream id %ld is invalid, valid range is [0, %u], op_name:%s, op_type:%s",
+                 op_desc->GetStreamId(), std::numeric_limits<uint32_t>::max(), op_desc->GetNamePtr(),
+                 op_desc->GetTypePtr());
   const auto stream_id = static_cast<uint32_t>(op_desc->GetStreamId());
   GE_ASSERT_TRUE(plan.launch_stream_ids.size() == plan.task_templates.size(),
-                 "Custom op %s(%s) launch stream count does not match task count.", op_desc->GetNamePtr(),
-                 op_desc->GetTypePtr());
+                 "Custom op %s(%s) launch stream count %zu does not match task count %zu.", op_desc->GetNamePtr(),
+                 op_desc->GetTypePtr(), plan.launch_stream_ids.size(), plan.task_templates.size());
   // 无依赖且无附着流的legacy计划在物化时刷新为节点当前主流，支持缓存计划跨流刷新复用
   const bool refresh_legacy_stream = plan.dependencies.empty() && plan.attached_stream_ids.empty();
   for (size_t task_index = 0U; task_index < plan.task_templates.size(); ++task_index) {
@@ -571,8 +577,9 @@ Status GetAnnotatedArgsOp(const OpDescPtr &op_desc, AnnotatedArgsOp *&annotated_
 Status GetCustomOpStreamId(const OpDescPtr &op_desc, uint32_t &stream_id) {
   GE_ASSERT_TRUE((op_desc->GetStreamId() >= 0) &&
                      (op_desc->GetStreamId() <= static_cast<int64_t>(std::numeric_limits<uint32_t>::max())),
-                 "Custom op stream id %ld is invalid, op_name:%s, op_type:%s", op_desc->GetStreamId(),
-                 op_desc->GetNamePtr(), op_desc->GetTypePtr());
+                 "Custom op stream id %ld is invalid, valid range is [0, %u], op_name:%s, op_type:%s",
+                 op_desc->GetStreamId(), std::numeric_limits<uint32_t>::max(), op_desc->GetNamePtr(),
+                 op_desc->GetTypePtr());
   stream_id = static_cast<uint32_t>(op_desc->GetStreamId());
   return SUCCESS;
 }
@@ -580,12 +587,14 @@ Status GetCustomOpStreamId(const OpDescPtr &op_desc, uint32_t &stream_id) {
 Status SetArgsOffset(const size_t slot_count, domi::KernelContext *const kernel_context) {
   GE_ASSERT_NOTNULL(kernel_context);
   GE_ASSERT_TRUE(slot_count <= ((static_cast<size_t>(std::numeric_limits<uint16_t>::max()) / kKernelArgSlotSize) + 1U),
-                 "Custom kernel args count %zu exceeds max args offset.", slot_count);
+                 "Custom kernel args count %zu exceeds max args count %zu.", slot_count,
+                 (static_cast<size_t>(std::numeric_limits<uint16_t>::max()) / kKernelArgSlotSize) + 1U);
   std::vector<uint16_t> args_offset;
   args_offset.reserve(slot_count);
   for (size_t i = 0U; i < slot_count; ++i) {
     const size_t offset = i * kKernelArgSlotSize;
-    GE_ASSERT_TRUE(offset <= std::numeric_limits<uint16_t>::max(), "Custom kernel args offset %zu overflow.", offset);
+    GE_ASSERT_TRUE(offset <= std::numeric_limits<uint16_t>::max(), "Custom kernel args offset %zu overflow, max is %u.",
+                   offset, std::numeric_limits<uint16_t>::max());
     args_offset.emplace_back(static_cast<uint16_t>(offset));
   }
   kernel_context->set_args_offset(args_offset.data(), args_offset.size() * sizeof(uint16_t));
@@ -699,7 +708,8 @@ Status FillKernelTask(const Node &node, const gert::AnnotatedArgsHandler::Launch
   const auto *kernel_bin_data = launch_task.GetKernelBinData();
   const auto kernel_bin_size = launch_task.GetKernelBinSize();
   GE_ASSERT_TRUE(slot_count <= (std::numeric_limits<size_t>::max() / kKernelArgSlotSize),
-                 "Custom op %s(%s) args count %zu overflow.", op_desc->GetNamePtr(), op_desc->GetTypePtr(), slot_count);
+                 "Custom op %s(%s) args count %zu overflow, max is %zu.", op_desc->GetNamePtr(), op_desc->GetTypePtr(),
+                 slot_count, std::numeric_limits<size_t>::max() / kKernelArgSlotSize);
   GE_ASSERT_TRUE((kernel_name != nullptr) && (kernel_name[0] != '\0'), "Custom op %s(%s) kernel name is empty.",
                  op_desc->GetNamePtr(), op_desc->GetTypePtr());
   GE_ASSERT_TRUE((kernel_bin_data != nullptr) && (kernel_bin_size > 0U), "Custom op %s(%s) kernel bin is empty.",
@@ -710,10 +720,12 @@ Status FillKernelTask(const Node &node, const gert::AnnotatedArgsHandler::Launch
                      (args_size == (slot_count * kKernelArgSlotSize)),
                  "Custom op %s(%s) args size %zu does not match arg desc size %zu.", op_desc->GetNamePtr(),
                  op_desc->GetTypePtr(), args_size, slot_count);
-  GE_ASSERT_TRUE(args_size <= std::numeric_limits<uint32_t>::max(), "Custom op %s(%s) args size %zu overflow.",
-                 op_desc->GetNamePtr(), op_desc->GetTypePtr(), args_size);
-  GE_ASSERT_TRUE(slot_count <= std::numeric_limits<uint32_t>::max(), "Custom op %s(%s) args count %zu overflow.",
-                 op_desc->GetNamePtr(), op_desc->GetTypePtr(), slot_count);
+  GE_ASSERT_TRUE(args_size <= std::numeric_limits<uint32_t>::max(),
+                 "Custom op %s(%s) args size %zu overflow, max is %u.", op_desc->GetNamePtr(), op_desc->GetTypePtr(),
+                 args_size, std::numeric_limits<uint32_t>::max());
+  GE_ASSERT_TRUE(slot_count <= std::numeric_limits<uint32_t>::max(),
+                 "Custom op %s(%s) args count %zu overflow, max is %u.", op_desc->GetNamePtr(), op_desc->GetTypePtr(),
+                 slot_count, std::numeric_limits<uint32_t>::max());
 
   task_def.set_stream_id(launch_task.GetStreamId());
   task_def.set_type(static_cast<uint32_t>(ModelTaskType::MODEL_TASK_CUSTOM_KERNEL));

@@ -281,7 +281,10 @@ Status ModelIntroduction::ConstructDynamicInfo() {
       modelIntroduction_.dynamicDims.vec_size = static_cast<uint32_t>(batch_info.size());
       break;
     default:
-      GELOGE(FAILED, "invalid dynamic type[%d]", dynamic_type);
+      GELOGE(FAILED,
+             "invalid dynamic type[%d], valid types are NOT_DYNAMIC_MODE, DYNAMIC_BATCH, "
+             "DYNAMIC_IMAGE, DYNAMIC_DIMS",
+             dynamic_type);
       return FAILED;
   }
   return SUCCESS;
