@@ -46,4 +46,26 @@ bool GetContextValue(ContextParam key, uint64_t &value) const
 
 ## 约束说明
 
-- 仅在[`Execute`](../../ge/EagerExecuteOp/Execute.md)回调内调用有效，参数取值反映本轮执行的上下文快照，算子不应缓存跨轮使用；数值类的0是合法取值（如graph id为0），应通过返回值区分"取值为0"与"未配置"，不能仅判断value是否为0。
+- 仅在[`Execute`](../../ge/EagerExecuteOp/Execute.md)回调内调用有效，参数取值反映本轮执行的上下文快照，算子不应缓存跨轮使用；数值类的0是合法取值（如graph id为0），应通过返回值区分“取值为0”与“未配置”，不能仅判断value是否为0。
+
+## 调用示例
+
+```c++
+ge::graphStatus Execute(gert::EagerOpExecutionContext *ctx) override {
+  // 查询vector core数量：必须通过返回值区分"取值为0"与"未配置"，不能仅判断value是否为0
+  uint64_t vector_core_num = 0U;
+  if (!ctx->GetContextValue(gert::ContextParam::kVectorCoreNum, vector_core_num)) {
+    // 返回false：参数未配置或当前上下文不可用，此时value未被写出
+    return ge::GRAPH_FAILED;
+  }
+  // 查询成功，vector_core_num为本轮执行的上下文快照，不应缓存跨轮使用
+
+  // 数值类参数的0是合法取值：graph id为0时返回true且value为0，不能用value==0判断失败
+  uint64_t graph_id = 0U;
+  if (!ctx->GetContextValue(gert::ContextParam::kGraphId, graph_id)) {
+    return ge::GRAPH_FAILED;
+  }
+  // ...
+  return ge::GRAPH_SUCCESS;
+}
+```
