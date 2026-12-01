@@ -9,6 +9,7 @@
  */
 
 #include "framework/common/helper/model_save_helper.h"
+#include "common/op_so_store/op_so_store_utils.h"
 #include "framework/common/zip_archive_reader.h"
 #include "framework/common/zip_archive_writer.h"
 #include "common/om2/codegen/om2_codegen.h"
@@ -33,6 +34,8 @@
 #include <filesystem>
 #include <fstream>
 #include "common/env_path.h"
+#include "common/path_utils.h"
+#include "faker/space_registry_faker.h"
 #include "mmpa/mmpa_api.h"
 #include "graph/ge_local_context.h"
 #include "graph/fast_graph/execute_graph.h"
@@ -3037,6 +3040,34 @@ TEST_F(Om2PackageHelperUt, BuildOm2ModelData_HostedCustomOpVariant_Built) {
   EXPECT_NE(SuiteModelData("custom_op_hosted"), nullptr);
   EXPECT_NE(SuiteModelData("custom_op"), nullptr);
   EXPECT_NE(SuiteModelData("custom_op_callback"), nullptr);
+}
+
+TEST_F(Om2PackageHelperUt, CollectSoBinariesReadsHostEnvFromRootModel) {
+  std::vector<std::string> paths;
+  gert::CreateBuiltInSplitAndUpgradedSo(paths);
+  const char *const cur_arch =
+#if defined(__aarch64__) || defined(__arm64__)
+      "aarch64";
+#else
+      "x86_64";
+#endif
+  auto root = CreateGeRootModelWithAicoreOp();
+  ASSERT_NE(root, nullptr);
+  const auto root_graph = root->GetRootGraph();
+  ASSERT_NE(root_graph, nullptr);
+  ASSERT_TRUE(AttrUtils::SetBool(root_graph, ATTR_NAME_DYNAMIC_SHAPE_PARTITIONED, true));
+  ASSERT_EQ(root->CheckAndSetNeedSoInOM(), SUCCESS);
+  ASSERT_TRUE(OpSoStoreUtils::IsSoBinType(root->GetSoInOmFlag(), SoBinType::kSpaceRegistry));
+  const auto model = root->GetSubgraphInstanceNameToModel().begin()->second;
+  ASSERT_NE(model, nullptr);
+  ASSERT_TRUE(AttrUtils::SetStr(model, ATTR_MODEL_HOST_ENV_OS, "linux"));
+  ASSERT_TRUE(AttrUtils::SetStr(model, ATTR_MODEL_HOST_ENV_CPU, cur_arch));
+  std::vector<OpSoBinPtr> so_bins;
+  EXPECT_EQ(Om2PackageHelper::CollectSoBinaries(root, model, so_bins), SUCCESS);
+  EXPECT_GE(so_bins.size(), 1U);
+  for (const auto &path : paths) {
+    ge::PathUtils::RemoveDirectories(path);
+  }
 }
 
 }  // namespace ge

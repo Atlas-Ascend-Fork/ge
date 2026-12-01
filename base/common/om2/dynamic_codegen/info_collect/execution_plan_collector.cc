@@ -55,13 +55,27 @@ struct KernelBinDataView {
 
 using CustomOutputsCreator = ge::graphStatus (*)(KernelContext *);
 
-struct LoadedCustomKernel {
-  void *so_handle;
-  KernelRegistry::KernelFunc run_func;
-  CustomOutputsCreator outputs_creator;
+// 自定义 kernel 的注册元数据（来自节点 attr）。后续扩展：值类配置（如 traceprint 开关）
+// 加字段即可；符号类能力需同时在 LoadedCustomKernel 增加解析后指针、在
+// PublishCustomKernelToRegistry 转发（KernelFuncs 已预留槽位）。
+// 注意：C++17 无 defaulted 比较，新增字段必须同步扩展 operator==，否则冲突检测静默漏检。
+struct CustomKernelMeta {
+  std::string kernel_name;
   std::string so_path;
   std::string run_func_symbol;
   std::string outputs_creator_symbol;
+
+  bool operator==(const CustomKernelMeta &other) const {
+    return (kernel_name == other.kernel_name) && (so_path == other.so_path) &&
+           (run_func_symbol == other.run_func_symbol) && (outputs_creator_symbol == other.outputs_creator_symbol);
+  }
+};
+
+struct LoadedCustomKernel {
+  CustomKernelMeta meta;  // 声明快照：重复注册的冲突检测依据
+  void *so_handle;        // dlopen 句柄；so 随进程存续，当前无卸载路径，预留 Finalize 扩展
+  KernelRegistry::KernelFunc run_func;
+  CustomOutputsCreator outputs_creator;
 };
 
 std::mutex &CustomKernelMutex() {
@@ -106,72 +120,95 @@ UINT32 CreateCustomKernelOutputs(const ge::FastNode *node, KernelContext *contex
   return static_cast<UINT32>(outputs_creator(context));
 }
 
-ge::graphStatus RegisterCustomKernel(const ge::FastNode &node, bool &is_custom_kernel) {
+ge::graphStatus ResolveCustomKernelMeta(const ge::FastNode &node, bool &is_custom_kernel, CustomKernelMeta &meta) {
   auto *const op_desc = node.GetOpDescBarePtr();
   if (op_desc == nullptr) {
     return ge::GRAPH_SUCCESS;
   }
-  std::string kernel_name;
-  if (!ge::AttrUtils::GetStr(op_desc, gert::attr::kCustomKernelName, kernel_name)) {
+  const std::string *const kernel_name_attr = ge::AttrUtils::GetStr(op_desc, gert::attr::kCustomKernelName);
+  if (kernel_name_attr == nullptr) {
     return ge::GRAPH_SUCCESS;
   }
-  std::string so_path;
-  std::string run_func_symbol;
-  std::string outputs_creator_symbol;
-  GE_ASSERT_TRUE(ge::AttrUtils::GetStr(op_desc, gert::attr::kCustomKernelSoPath, so_path),
-                 "Custom kernel %s is missing its shared library path", kernel_name.c_str());
-  GE_ASSERT_TRUE(ge::AttrUtils::GetStr(op_desc, gert::attr::kCustomRunFuncSymbol, run_func_symbol),
-                 "Custom kernel %s is missing its RunFunc symbol", kernel_name.c_str());
-  (void)ge::AttrUtils::GetStr(op_desc, gert::attr::kCustomOutputsCreatorSymbol, outputs_creator_symbol);
-  GE_ASSERT_TRUE(kernel_name == node.GetTypePtr(), "Custom kernel attr %s does not match node type %s",
-                 kernel_name.c_str(), node.GetTypePtr());
+  meta.kernel_name = *kernel_name_attr;
+  const std::string *const so_path_attr = ge::AttrUtils::GetStr(op_desc, gert::attr::kCustomKernelSoPath);
+  GE_ASSERT_TRUE(so_path_attr != nullptr, "Custom kernel %s is missing its shared library path",
+                 meta.kernel_name.c_str());
+  meta.so_path = *so_path_attr;
+  const std::string *const run_func_symbol_attr = ge::AttrUtils::GetStr(op_desc, gert::attr::kCustomRunFuncSymbol);
+  GE_ASSERT_TRUE(run_func_symbol_attr != nullptr, "Custom kernel %s is missing its RunFunc symbol",
+                 meta.kernel_name.c_str());
+  meta.run_func_symbol = *run_func_symbol_attr;
+  const std::string *const outputs_creator_symbol_attr =
+      ge::AttrUtils::GetStr(op_desc, gert::attr::kCustomOutputsCreatorSymbol);
+  meta.outputs_creator_symbol = (outputs_creator_symbol_attr != nullptr) ? *outputs_creator_symbol_attr : std::string();
+  GE_ASSERT_TRUE(meta.kernel_name == node.GetTypePtr(), "Custom kernel attr %s does not match node type %s",
+                 meta.kernel_name.c_str(), node.GetTypePtr());
+  is_custom_kernel = true;
+  return ge::GRAPH_SUCCESS;
+}
 
-  std::lock_guard<std::mutex> lock(CustomKernelMutex());
+ge::graphStatus FindOrLoadCustomKernel(const CustomKernelMeta &meta, const LoadedCustomKernel *&loaded) {
   auto &loaded_kernels = LoadedCustomKernels();
-  auto loaded = loaded_kernels.find(kernel_name);
-  if (loaded == loaded_kernels.end()) {
-    void *const so_handle = dlopen(so_path.c_str(), RTLD_NOW | RTLD_LOCAL);
-    GE_ASSERT_NOTNULL(so_handle, "Failed to load custom kernel library %s: %s", so_path.c_str(), dlerror());
-    auto *const run_symbol = dlsym(so_handle, run_func_symbol.c_str());
-    if (run_symbol == nullptr) {
-      GELOGE(ge::GRAPH_FAILED, "Failed to resolve custom RunFunc %s in %s: %s", run_func_symbol.c_str(),
-             so_path.c_str(), dlerror());
+  auto iter = loaded_kernels.find(meta.kernel_name);
+  if (iter != loaded_kernels.end()) {
+    if (!(iter->second.meta == meta)) {
+      GELOGE(ge::GRAPH_FAILED, "Conflicting custom registration metadata for kernel %s", meta.kernel_name.c_str());
+      return ge::GRAPH_FAILED;
+    }
+    loaded = &iter->second;
+    return ge::GRAPH_SUCCESS;
+  }
+  void *const so_handle = dlopen(meta.so_path.c_str(), RTLD_NOW | RTLD_LOCAL);
+  GE_ASSERT_NOTNULL(so_handle, "Failed to load custom kernel library %s: %s", meta.so_path.c_str(), dlerror());
+  auto *const run_symbol = dlsym(so_handle, meta.run_func_symbol.c_str());
+  if (run_symbol == nullptr) {
+    GELOGE(ge::GRAPH_FAILED, "Failed to resolve custom RunFunc %s in %s: %s", meta.run_func_symbol.c_str(),
+           meta.so_path.c_str(), dlerror());
+    (void)dlclose(so_handle);
+    return ge::GRAPH_FAILED;
+  }
+  CustomOutputsCreator outputs_creator = nullptr;
+  if (!meta.outputs_creator_symbol.empty()) {
+    auto *const outputs_symbol = dlsym(so_handle, meta.outputs_creator_symbol.c_str());
+    if (outputs_symbol == nullptr) {
+      GELOGE(ge::GRAPH_FAILED, "Failed to resolve custom OutputsCreator %s in %s: %s",
+             meta.outputs_creator_symbol.c_str(), meta.so_path.c_str(), dlerror());
       (void)dlclose(so_handle);
       return ge::GRAPH_FAILED;
     }
-    CustomOutputsCreator outputs_creator = nullptr;
-    if (!outputs_creator_symbol.empty()) {
-      auto *const outputs_symbol = dlsym(so_handle, outputs_creator_symbol.c_str());
-      if (outputs_symbol == nullptr) {
-        GELOGE(ge::GRAPH_FAILED, "Failed to resolve custom OutputsCreator %s in %s: %s", outputs_creator_symbol.c_str(),
-               so_path.c_str(), dlerror());
-        (void)dlclose(so_handle);
-        return ge::GRAPH_FAILED;
-      }
-      outputs_creator = reinterpret_cast<CustomOutputsCreator>(outputs_symbol);
-    }
-    loaded = loaded_kernels
-                 .emplace(kernel_name,
-                          LoadedCustomKernel{so_handle, reinterpret_cast<KernelRegistry::KernelFunc>(run_symbol),
-                                             outputs_creator, so_path, run_func_symbol, outputs_creator_symbol})
-                 .first;
-  } else if ((loaded->second.so_path != so_path) || (loaded->second.run_func_symbol != run_func_symbol) ||
-             (loaded->second.outputs_creator_symbol != outputs_creator_symbol)) {
-    GELOGE(ge::GRAPH_FAILED, "Conflicting custom registration metadata for kernel %s", kernel_name.c_str());
-    return ge::GRAPH_FAILED;
+    outputs_creator = reinterpret_cast<CustomOutputsCreator>(outputs_symbol);
   }
+  LoadedCustomKernel kernel{meta, so_handle, reinterpret_cast<KernelRegistry::KernelFunc>(run_symbol), outputs_creator};
+  loaded = &loaded_kernels.emplace(meta.kernel_name, std::move(kernel)).first->second;
+  return ge::GRAPH_SUCCESS;
+}
 
+ge::graphStatus PublishCustomKernelToRegistry(const std::string &kernel_name, const LoadedCustomKernel &loaded) {
   // FXRT 显式自定义 kernel 通过进程级注册表供 pbody 按名查找。同进程混跑原生 GE 时，
   // 若与内置 kernel 同名且实现不同，此处会覆盖原条目，影响 RT2 后续按名查找。
   const auto *const existing = KernelRegistry::GetInstance().FindKernelFuncs(kernel_name);
-  if ((existing == nullptr) || (existing->run_func != loaded->second.run_func)) {
+  if ((existing == nullptr) || (existing->run_func != loaded.run_func)) {
     KernelRegistry::KernelFuncs funcs{};
-    funcs.run_func = loaded->second.run_func;
-    funcs.outputs_creator = loaded->second.outputs_creator == nullptr ? nullptr : CreateCustomKernelOutputs;
+    funcs.run_func = loaded.run_func;
+    funcs.outputs_creator = loaded.outputs_creator == nullptr ? nullptr : CreateCustomKernelOutputs;
     KernelRegistry::GetInstance().RegisterKernel(kernel_name, {funcs, ""});
   }
   GE_ASSERT_NOTNULL(KernelRegistry::GetInstance().FindKernelFuncs(kernel_name),
                     "KernelRegistry does not accept custom kernel %s", kernel_name.c_str());
+  return ge::GRAPH_SUCCESS;
+}
+
+ge::graphStatus RegisterCustomKernel(const ge::FastNode &node, bool &is_custom_kernel) {
+  bool is_custom = false;
+  CustomKernelMeta meta;
+  GE_ASSERT_GRAPH_SUCCESS(ResolveCustomKernelMeta(node, is_custom, meta));
+  if (!is_custom) {
+    return ge::GRAPH_SUCCESS;
+  }
+  std::lock_guard<std::mutex> lock(CustomKernelMutex());
+  const LoadedCustomKernel *loaded = nullptr;
+  GE_ASSERT_GRAPH_SUCCESS(FindOrLoadCustomKernel(meta, loaded));
+  GE_ASSERT_GRAPH_SUCCESS(PublishCustomKernelToRegistry(meta.kernel_name, *loaded));
   is_custom_kernel = true;
   return ge::GRAPH_SUCCESS;
 }

@@ -98,12 +98,19 @@ graphStatus GraphUtilsEx::CopyGraph(const Graph &src_graph, Graph &dst_graph) {
   return CopyGraph(src_graph, graph_name, dst_graph);
 }
 
-graphStatus GraphUtilsEx::CopyGraph(const Graph &src_graph, const std::string &graph_name, Graph &dst_graph) {
+std::string GraphUtilsEx::ResolveGraphName(const Graph &src_graph, const std::string &graph_name) {
   std::string new_graph_name = graph_name;
-  AscendString ascend_name;
-  if (new_graph_name.empty() && (src_graph.GetName(ascend_name) == GRAPH_SUCCESS)) {
-    new_graph_name = std::string((ascend_name.GetString() != nullptr) ? ascend_name.GetString() : "");
+  if (new_graph_name.empty()) {
+    AscendString ascend_name;
+    if (src_graph.GetName(ascend_name) == GRAPH_SUCCESS) {
+      new_graph_name = std::string((ascend_name.GetString() != nullptr) ? ascend_name.GetString() : "");
+    }
   }
+  return new_graph_name;
+}
+
+graphStatus GraphUtilsEx::CopyGraph(const Graph &src_graph, const std::string &graph_name, Graph &dst_graph) {
+  const std::string new_graph_name = ResolveGraphName(src_graph, graph_name);
 
   ComputeGraphPtr new_compute_graph = MakeShared<ComputeGraph>(new_graph_name);
   GE_CHECK_NOTNULL(new_compute_graph);
