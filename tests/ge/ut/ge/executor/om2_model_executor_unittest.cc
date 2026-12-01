@@ -21,6 +21,8 @@
 #include <vector>
 
 #include "framework/runtime/dump/model_dump_manager.h"
+#include "framework/runtime/dump/dump_config.h"
+#include "framework/runtime/dump/dump_callback_manager.h"
 #include "framework/runtime/om2_model_executor.h"
 #include "framework/runtime/mem_allocator.h"
 #include "framework/runtime/rt_session.h"
@@ -5212,6 +5214,66 @@ TEST_F(Om2ModelExecutorUt, load_from_bundle_data_ok_both_indexes) {
     EXPECT_EQ(input_desc->size(), 2U) << "index=" << index;
     EXPECT_EQ(output_desc->size(), 1U) << "index=" << index;
   }
+}
+
+namespace {
+// data dump 配置：dump_list.model_name 与用例假模型不匹配，避免加载后真的落盘
+constexpr const char *kUtDataDumpConfig = R"({
+    "dump": {
+        "dump_path": "/tmp/om2_dump_config_ut",
+        "dump_mode": "all",
+        "dump_level": "op",
+        "dump_step": "1|3-5",
+        "dump_data": "tensor",
+        "dump_list": [
+            {
+                "model_name": "ut_dump_config_not_exist_model",
+                "layers": ["layer1"]
+            }
+        ]
+    }
+})";
+
+// 模拟 adump 已下发配置、模型加载前尚未解析的状态
+void StageDumpConfigBeforeLoad() {
+  const std::string config(kUtDataDumpConfig);
+  ASSERT_EQ(dump::DumpCallbackManager::EnableDumpCallback(0U, config.c_str(), static_cast<int32_t>(config.size())), 0);
+  dump::DumpConfig::Instance().Reset();
+  ASSERT_FALSE(dump::DumpConfig::Instance().IsDataDumpEnabled());
+}
+
+// dump 配置是进程级全局态，用例结束必须清理，避免污染同一测试二进制内的其他用例
+void ClearStagedDumpConfig() {
+  (void)dump::DumpCallbackManager::EnableDumpCallback(0U, "", 0);
+  dump::DumpConfig::Instance().Reset();
+}
+}  // namespace
+
+// Bundle 子模型加载入口须与单模型入口一致，在 Load 前解析 dump config，否则该模型 dump 与溢出检测均不生效
+TEST_F(Om2ModelExecutorUt, load_from_bundle_data_parses_dump_config) {
+  PrepareOm2File();
+  auto holder = MakeOm2BundleArchiveModelData(test_work_dir_, "bundle_dump_config", 2U, {}, nullptr);
+  StageDumpConfigBeforeLoad();
+  ge::graphStatus error_code = ge::FAILED;
+  const auto executor = gert::LoadOm2ExecutorFromBundleData(holder.model_data.model_data, holder.model_data.model_len,
+                                                            0U, MakeOm2LoadArg(), error_code);
+  const bool data_dump_enabled = dump::DumpConfig::Instance().IsDataDumpEnabled();
+  ClearStagedDumpConfig();
+  EXPECT_TRUE(data_dump_enabled);
+  ASSERT_NE(executor, nullptr);
+  EXPECT_EQ(error_code, ge::SUCCESS);
+}
+
+TEST_F(Om2ModelExecutorUt, load_from_data_parses_dump_config) {
+  auto holder = LoadValidModelData();
+  StageDumpConfigBeforeLoad();
+  ge::graphStatus error_code = ge::FAILED;
+  const auto executor = gert::LoadOm2ExecutorFromData(holder.model_data, MakeOm2LoadArg(), error_code);
+  const bool data_dump_enabled = dump::DumpConfig::Instance().IsDataDumpEnabled();
+  ClearStagedDumpConfig();
+  EXPECT_TRUE(data_dump_enabled);
+  ASSERT_NE(executor, nullptr);
+  EXPECT_EQ(error_code, ge::SUCCESS);
 }
 
 TEST_F(Om2ModelExecutorUt, load_from_bundle_data_invalid_inputs) {
