@@ -650,8 +650,6 @@ install_run() {
         bash "${curpath}/run_ge-compiler_install.sh" "install" "${ge_compiler_input_install_path}" "${ge_compiler_install_type}" \
             "${is_quiet}" "${pylocal}" "${input_setenv}" "${docker_root}" "${in_install_for_all}" "$pkg_version_dir"
         if [ $? -eq 0 ]; then
-            update_version_info_version
-            log "INFO" "ge-compiler package installed successfully! The new version takes effect immediately."
             log_operation "${operation}" "succeeded"
             chmod_end
             prompt_set_env "${install_path_param}"
@@ -691,8 +689,6 @@ upgrade_run() {
         bash "${curpath}/run_ge-compiler_upgrade.sh" "upgrade" "${ge_compiler_input_install_path}" "${ge_compiler_install_type}" \
             "${is_quiet}" "${pylocal}" "${input_setenv}" "${docker_root}" "${in_install_for_all}" "$pkg_version_dir"
         if [ $? -eq 0 ]; then
-            update_version_info_version
-            log "INFO" "ge-compiler package upgraded successfully! The new version takes effect immediately."
             log_operation "${operation}" "succeeded"
             chmod_end
             prompt_set_env "${install_path_param}"
