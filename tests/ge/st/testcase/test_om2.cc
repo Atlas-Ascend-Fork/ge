@@ -2440,31 +2440,59 @@ static GeRootModelPtr PrepareStaticAippOm2(const std::string &output_file) {
   for (const auto &node : graph->GetDirectNode()) {
     auto op_desc = node->GetOpDesc();
     if ((op_desc != nullptr) && (op_desc->GetType() == DATA)) {
+      // 属性类型需与 GE 编译侧 ConvertParamToAttr 一致（bool 以 BOOL 存储），ConvertAippParams 按强类型读取
       ge::NamedAttrs aipp_attr;
       aipp_attr.SetAttr("aipp_mode", ge::GeAttrValue::CreateFrom<int64_t>(domi::AippOpParams_AippMode_static_));
       aipp_attr.SetAttr("input_format", ge::GeAttrValue::CreateFrom<int64_t>(0));
       aipp_attr.SetAttr("src_image_size_w", ge::GeAttrValue::CreateFrom<int64_t>(640));
       aipp_attr.SetAttr("src_image_size_h", ge::GeAttrValue::CreateFrom<int64_t>(480));
-      aipp_attr.SetAttr("crop", ge::GeAttrValue::CreateFrom<int64_t>(0));
+      aipp_attr.SetAttr("crop", ge::GeAttrValue::CreateFrom<bool>(false));
       aipp_attr.SetAttr("load_start_pos_w", ge::GeAttrValue::CreateFrom<int64_t>(0));
       aipp_attr.SetAttr("load_start_pos_h", ge::GeAttrValue::CreateFrom<int64_t>(0));
       aipp_attr.SetAttr("crop_size_w", ge::GeAttrValue::CreateFrom<int64_t>(0));
       aipp_attr.SetAttr("crop_size_h", ge::GeAttrValue::CreateFrom<int64_t>(0));
-      aipp_attr.SetAttr("resize", ge::GeAttrValue::CreateFrom<int64_t>(0));
+      aipp_attr.SetAttr("resize", ge::GeAttrValue::CreateFrom<bool>(false));
       aipp_attr.SetAttr("resize_output_w", ge::GeAttrValue::CreateFrom<int64_t>(0));
       aipp_attr.SetAttr("resize_output_h", ge::GeAttrValue::CreateFrom<int64_t>(0));
-      aipp_attr.SetAttr("padding", ge::GeAttrValue::CreateFrom<int64_t>(0));
+      aipp_attr.SetAttr("padding", ge::GeAttrValue::CreateFrom<bool>(false));
       aipp_attr.SetAttr("left_padding_size", ge::GeAttrValue::CreateFrom<int64_t>(0));
       aipp_attr.SetAttr("right_padding_size", ge::GeAttrValue::CreateFrom<int64_t>(0));
       aipp_attr.SetAttr("top_padding_size", ge::GeAttrValue::CreateFrom<int64_t>(0));
       aipp_attr.SetAttr("bottom_padding_size", ge::GeAttrValue::CreateFrom<int64_t>(0));
-      aipp_attr.SetAttr("csc_switch", ge::GeAttrValue::CreateFrom<int64_t>(1));
-      aipp_attr.SetAttr("rbuv_swap_switch", ge::GeAttrValue::CreateFrom<int64_t>(0));
-      aipp_attr.SetAttr("ax_swap_switch", ge::GeAttrValue::CreateFrom<int64_t>(0));
-      aipp_attr.SetAttr("single_line_mode", ge::GeAttrValue::CreateFrom<int64_t>(0));
+      aipp_attr.SetAttr("csc_switch", ge::GeAttrValue::CreateFrom<bool>(true));
+      aipp_attr.SetAttr("rbuv_swap_switch", ge::GeAttrValue::CreateFrom<bool>(false));
+      aipp_attr.SetAttr("ax_swap_switch", ge::GeAttrValue::CreateFrom<bool>(false));
+      aipp_attr.SetAttr("single_line_mode", ge::GeAttrValue::CreateFrom<bool>(false));
       aipp_attr.SetAttr("related_input_rank", ge::GeAttrValue::CreateFrom<int64_t>(0));
       aipp_attr.SetAttr("max_src_image_size", ge::GeAttrValue::CreateFrom<int64_t>(8192));
-      aipp_attr.SetAttr("support_rotation", ge::GeAttrValue::CreateFrom<int64_t>(0));
+      aipp_attr.SetAttr("support_rotation", ge::GeAttrValue::CreateFrom<bool>(false));
+      aipp_attr.SetAttr("mean_chn_0", ge::GeAttrValue::CreateFrom<int64_t>(104));
+      aipp_attr.SetAttr("mean_chn_1", ge::GeAttrValue::CreateFrom<int64_t>(117));
+      aipp_attr.SetAttr("mean_chn_2", ge::GeAttrValue::CreateFrom<int64_t>(123));
+      aipp_attr.SetAttr("mean_chn_3", ge::GeAttrValue::CreateFrom<int64_t>(0));
+      aipp_attr.SetAttr("min_chn_0", ge::GeAttrValue::CreateFrom<float>(-0.5F));
+      aipp_attr.SetAttr("min_chn_1", ge::GeAttrValue::CreateFrom<float>(-0.5F));
+      aipp_attr.SetAttr("min_chn_2", ge::GeAttrValue::CreateFrom<float>(-0.5F));
+      aipp_attr.SetAttr("min_chn_3", ge::GeAttrValue::CreateFrom<float>(0.0F));
+      aipp_attr.SetAttr("var_reci_chn_0", ge::GeAttrValue::CreateFrom<float>(0.0032157F));
+      aipp_attr.SetAttr("var_reci_chn_1", ge::GeAttrValue::CreateFrom<float>(0.0032157F));
+      aipp_attr.SetAttr("var_reci_chn_2", ge::GeAttrValue::CreateFrom<float>(0.0032157F));
+      aipp_attr.SetAttr("var_reci_chn_3", ge::GeAttrValue::CreateFrom<float>(1.0F));
+      aipp_attr.SetAttr("matrix_r0c0", ge::GeAttrValue::CreateFrom<int64_t>(298));
+      aipp_attr.SetAttr("matrix_r0c1", ge::GeAttrValue::CreateFrom<int64_t>(0));
+      aipp_attr.SetAttr("matrix_r0c2", ge::GeAttrValue::CreateFrom<int64_t>(359));
+      aipp_attr.SetAttr("matrix_r1c0", ge::GeAttrValue::CreateFrom<int64_t>(298));
+      aipp_attr.SetAttr("matrix_r1c1", ge::GeAttrValue::CreateFrom<int64_t>(-88));
+      aipp_attr.SetAttr("matrix_r1c2", ge::GeAttrValue::CreateFrom<int64_t>(-183));
+      aipp_attr.SetAttr("matrix_r2c0", ge::GeAttrValue::CreateFrom<int64_t>(298));
+      aipp_attr.SetAttr("matrix_r2c1", ge::GeAttrValue::CreateFrom<int64_t>(454));
+      aipp_attr.SetAttr("matrix_r2c2", ge::GeAttrValue::CreateFrom<int64_t>(0));
+      aipp_attr.SetAttr("output_bias_0", ge::GeAttrValue::CreateFrom<int64_t>(16));
+      aipp_attr.SetAttr("output_bias_1", ge::GeAttrValue::CreateFrom<int64_t>(128));
+      aipp_attr.SetAttr("output_bias_2", ge::GeAttrValue::CreateFrom<int64_t>(128));
+      aipp_attr.SetAttr("input_bias_0", ge::GeAttrValue::CreateFrom<int64_t>(16));
+      aipp_attr.SetAttr("input_bias_1", ge::GeAttrValue::CreateFrom<int64_t>(128));
+      aipp_attr.SetAttr("input_bias_2", ge::GeAttrValue::CreateFrom<int64_t>(128));
       (void)ge::AttrUtils::SetNamedAttrs(op_desc, ge::ATTR_NAME_AIPP, aipp_attr);
       (void)ge::AttrUtils::SetStr(op_desc, ge::ATTR_DATA_RELATED_AIPP_MODE, "static_aipp");
       (void)ge::AttrUtils::SetInt(op_desc, ge::ATTR_NAME_INDEX, 0);
@@ -5137,9 +5165,15 @@ TEST_F(Om2St, ConvertOm2Model_WithStaticAipp_WritesAippMetaToJson) {
   ASSERT_GT(model_meta_size, 0U);
 
   const std::string model_meta_json(reinterpret_cast<const char *>(model_meta_buf.get()), model_meta_size);
-  // 验证 SaveToOmRootModel 全流程：含 AIPP 属性的模型保存不崩溃
-  EXPECT_FALSE(model_meta_json.empty());
-  SUCCEED();
+  ASSERT_FALSE(model_meta_json.empty());
+  const JsonFile::json model_meta = JsonFile::json::parse(model_meta_json);
+  ASSERT_TRUE(model_meta.contains("aipp"));
+  const auto &aipp_infos = model_meta["aipp"]["aipp_infos"];
+  ASSERT_EQ(aipp_infos.size(), 1U);
+  const auto &aipp = aipp_infos[0];
+  EXPECT_EQ(aipp["csc_switch"].get<int32_t>(), 1);
+  EXPECT_EQ(aipp["matrix_r0c0"].get<int32_t>(), 298);
+  EXPECT_FLOAT_EQ(aipp["var_reci_chn_0"].get<float>(), 0.0032157F);
 }
 
 TEST_F(Om2St, ConvertOm2Model_WithoutAipp_HasNoAippSection) {
