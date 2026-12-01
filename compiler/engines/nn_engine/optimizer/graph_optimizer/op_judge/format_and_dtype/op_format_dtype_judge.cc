@@ -203,12 +203,12 @@ uint32_t OpFormatDtypeJudge::GetMatchedIndex(const vector<uint32_t> &matched_ind
   if (matched_index_vec.empty()) {
     // no matching dtype or format for this op, so we pick the first column of
     // dtype and format
-    FE_LOGW("Op[name=%s,type=%s]: the dtype and format is different from the op store, set the matched index to be 0.",
+    FE_LOGW("Op[name=%s,type=%s]: the dtype and format are different from the op store, set the matched index to be 0.",
             op_name.c_str(), op_type.c_str());
     return cust_filter_matched_index_vec.empty() ? 0 : cust_filter_matched_index_vec[0];
   } else {
     FE_LOGD(
-        "Op[name=%s,type=%s]: the size of the matched_index_vec is %zu,"
+        "Op[name=%s,type=%s]: the size of the matched_index_vec is %zu, "
         "get the first matched index %u.",
         op_name.c_str(), op_type.c_str(), matched_index_vec.size(), matched_index_vec[0]);
     return matched_index_vec[0];
@@ -840,7 +840,7 @@ void OpFormatDtypeJudge::RecordNDNZFormatIndex(const InputOrOutputInfoPtr &tenso
   } else if (tensor_info->GetIndex() == 1) {
     filter_format_type.emplace(ge::FORMAT_FRACTAL_NZ);
   } else {
-    FE_LOGD("tensor %s for matmul op no need filter ndnz", tensor_info->GetUniqueName().c_str());
+    FE_LOGD("tensor %s for matmul op does not need to filter ndnz", tensor_info->GetUniqueName().c_str());
     filter_index = matched_index_vec;
     return;
   }
@@ -961,8 +961,10 @@ void OpFormatDtypeJudge::FilterDiffFormatIndex(const ge::NodePtr &node_ptr, cons
   vector<ge::Format> input_or_output_format;
   if (format_dtype_querier_ptr_->GetSupportFormats(op_kernel_info_ptr, tensor_info, node_ptr, input_or_output_format) !=
       SUCCESS) {
-    FE_LOGW("[FormatJudge][FilterDiffFormatIndex] node [%s:%s] Failed to get the support formats, deal next tensor.",
-            node_ptr->GetNamePtr(), node_ptr->GetTypePtr());
+    FE_LOGW(
+        "[FormatJudge][FilterDiffFormatIndex] node [%s:%s] Failed to get the supported formats, deal with the "
+        "next tensor.",
+        node_ptr->GetNamePtr(), node_ptr->GetTypePtr());
     return;
   }
   for (auto iter = matched_index_vec.begin(); iter != matched_index_vec.end();) {

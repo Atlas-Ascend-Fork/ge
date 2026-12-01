@@ -134,3 +134,59 @@ TEST_F(RefreshCubeC0FusionPassSTest, refresh_cube_c0_01) {
     }
   }
 }
+
+TEST_F(RefreshCubeC0FusionPassSTest, get_new_shape_for_pass_failed) {
+  ge::OpDescPtr op_desc_ptr = std::make_shared<ge::OpDesc>("node", "Add");
+  ge::GeShape old_shape({1, 2, 3});
+  ge::Format old_format = ge::FORMAT_NCHW;
+  ge::Format new_format = ge::FORMAT_NCHW;
+  int64_t op_imply_type = 0;
+  ge::DataType current_data_type = ge::DT_FLOAT;
+  int64_t group = 1;
+  ge::GeShape ret =
+      GetNewShapeForPass(op_desc_ptr, old_shape, old_format, new_format, op_imply_type, current_data_type, group);
+  EXPECT_EQ(ret.GetDimNum(), 3);
+}
+
+TEST_F(RefreshCubeC0FusionPassSTest, get_new_shape_for_pass_invalid_new_format) {
+  ge::OpDescPtr op_desc_ptr = std::make_shared<ge::OpDesc>("cube", "Pooling");
+  ge::GeShape old_shape({1, 8, 8, 8});
+  ge::GeShape ret =
+      GetNewShapeForPass(op_desc_ptr, old_shape, ge::FORMAT_NCHW, ge::FORMAT_NC1HWC0, 2, ge::DT_UNDEFINED, 1);
+  EXPECT_EQ(ret.GetDimNum(), 4);
+}
+
+TEST_F(RefreshCubeC0FusionPassSTest, update_new_shape_for_pass_calc_shape_range_failed) {
+  ComputeGraphPtr graph = std::make_shared<ComputeGraph>("test");
+  ge::OpDescPtr op_desc_ptr = std::make_shared<ge::OpDesc>("cube_unknown", "Pooling");
+  (void)ge::AttrUtils::SetBool(op_desc_ptr, "_unknown_shape", true);
+  ge::NodePtr node = graph->AddNode(op_desc_ptr);
+  ge::GeTensorDesc tensor_desc(ge::GeShape({1, 8, 8, 8}), ge::FORMAT_NCHW, ge::DT_FLOAT);
+  tensor_desc.SetOriginFormat(ge::FORMAT_NCHW);
+  tensor_desc.SetShapeRange({{1, 1}, {8, 8}, {8, 8}, {8, 8}});
+  OpKernelInfoPtr op_kernel_info_ptr = nullptr;
+  InputOrOutputInfoPtr input_or_output_info_ptr = std::make_shared<InputOrOutputInfo>("x");
+  uint32_t matched_index = 0;
+  uint32_t index = 0;
+  bool is_input = false;
+  UpdateInfo update_info = {
+      op_kernel_info_ptr, input_or_output_info_ptr, matched_index, node, index, tensor_desc, is_input};
+  EXPECT_EQ(fe::FAILED, UpdateNewShapeForPass(update_info, ge::FORMAT_RESERVED, ge::DT_FLOAT, 1, 2));
+}
+
+TEST_F(RefreshCubeC0FusionPassSTest, calc_new_shape_and_update_group_invalid) {
+  ComputeGraphPtr graph = std::make_shared<ComputeGraph>("test");
+  ge::OpDescPtr op_desc_ptr = std::make_shared<ge::OpDesc>("cube", "Pooling");
+  (void)ge::AttrUtils::SetInt(op_desc_ptr, "groups", 0);
+  ge::NodePtr node = graph->AddNode(op_desc_ptr);
+  ge::GeTensorDesc tensor_desc(ge::GeShape({1, 8, 8, 8}), ge::FORMAT_NCHW, ge::DT_FLOAT);
+  tensor_desc.SetOriginFormat(ge::FORMAT_NCHW);
+  OpKernelInfoPtr op_kernel_info_ptr = nullptr;
+  InputOrOutputInfoPtr input_or_output_info_ptr = std::make_shared<InputOrOutputInfo>("x");
+  uint32_t matched_index = 0;
+  uint32_t index = 0;
+  bool is_input = false;
+  UpdateInfo update_info = {
+      op_kernel_info_ptr, input_or_output_info_ptr, matched_index, node, index, tensor_desc, is_input};
+  EXPECT_EQ(fe::FAILED, CalcNewShapeAndUpdateForPass(update_info, ge::FORMAT_FRACTAL_Z, ge::DT_FLOAT));
+}

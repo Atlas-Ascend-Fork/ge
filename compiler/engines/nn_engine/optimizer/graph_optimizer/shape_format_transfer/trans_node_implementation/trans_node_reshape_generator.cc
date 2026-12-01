@@ -26,7 +26,8 @@ Status GetReshapeSizeAndFirstDim(ge::Format src_out_primary_format, const ge::Ge
   }
 
   if (src_out_shape.GetDimNum() != reshape_size) {
-    REPORT_FE_ERROR("[GraphOpt][Trans][Reshape] The shape size is not equal to 6 or 7, cannot reshape.");
+    REPORT_FE_ERROR("[GraphOpt][Trans][Reshape] The shape size [%zu] is not equal to %zu, cannot reshape.",
+                    src_out_shape.GetDimNum(), reshape_size);
     return FAILED;
   }
 
@@ -126,7 +127,8 @@ Status TransNodeReshapeGenerator::AddNecessaryPeerNodes(ge::ComputeGraph &fused_
   // The atomic id of trans nodes must be unique.(start from 0)
   op_name_temp << "trans_Const_" << GetTransAtomicId();
   if (new_node->GetOpDesc()->GetInputsSize() < kNewNodeInputSizeLimit) {
-    REPORT_FE_ERROR("[GraphOpt][Trans][Reshape] Reshape %s does not have two inputs.", new_node->GetName().c_str());
+    REPORT_FE_ERROR("[GraphOpt][Trans][Reshape] Reshape %s does not have two inputs, actual input size is %zu.",
+                    new_node->GetName().c_str(), new_node->GetOpDesc()->GetInputsSize());
     return FAILED;
   }
   auto second_input_of_reshape = new_node->GetOpDesc()->GetInputDesc(1);
@@ -196,7 +198,9 @@ Status TransNodeReshapeGenerator::AddOpAndNode(ge::ComputeGraph &fused_graph, co
       ge::GetFormatFromSub(trans_info_ptr_->src_out_primary_format, trans_info_ptr_->src_out_sub_format));
   if (op_desc_ptr->AddInputDesc(RESHAPE_INPUT_NAME, ge::GeTensorDesc(trans_info_ptr_->src_out_shape, input_format,
                                                                      trans_info_ptr_->src_out_data_type)) != SUCCESS) {
-    FE_LOGD("CreateReshapeOp: op [RESHAPE]: add input desc unsuccessful.");
+    FE_LOGD(
+        "[GraphOpt][Trans][Reshape] CreateReshapeOp: unable to add input desc [%s] for op [RESHAPE], node name is %s.",
+        RESHAPE_INPUT_NAME.c_str(), op_desc_ptr->GetName().c_str());
     return FAILED;
   }
   int64_t size_of_reshape = static_cast<int64_t>(shape.GetDimNum());
@@ -205,12 +209,16 @@ Status TransNodeReshapeGenerator::AddOpAndNode(ge::ComputeGraph &fused_graph, co
   auto output_format = static_cast<ge::Format>(ge::GetFormatFromSub(primary_format, sub_format));
   if (op_desc_ptr->AddInputDesc(RESHAPE_SHAPE_NAME, ge::GeTensorDesc(const_shape, output_format, ge::DT_INT32)) !=
       SUCCESS) {
-    FE_LOGD("CreateReshapeOp: op [RESHAPE]: add input desc unsuccessful.");
+    FE_LOGD(
+        "[GraphOpt][Trans][Reshape] CreateReshapeOp: unable to add input desc [%s] for op [RESHAPE], node name is %s.",
+        RESHAPE_SHAPE_NAME.c_str(), op_desc_ptr->GetName().c_str());
     return FAILED;
   }
 
   if (op_desc_ptr->AddOutputDesc(RESHAPE_OUTPUT_NAME, ge::GeTensorDesc(shape, output_format, dtype)) != SUCCESS) {
-    FE_LOGD("CreateReshapeOp: op [RESHAPE]: add output desc unsuccessful.");
+    FE_LOGD(
+        "[GraphOpt][Trans][Reshape] CreateReshapeOp: unable to add output desc [%s] for op [RESHAPE], node name is %s.",
+        RESHAPE_OUTPUT_NAME.c_str(), op_desc_ptr->GetName().c_str());
     return FAILED;
   }
 
@@ -239,7 +247,8 @@ Status TransNodeReshapeGenerator::AddOpAndNode(ge::ComputeGraph &fused_graph, co
   SetNewShapeRange(op_desc_ptr, trans_info_ptr_->src_out_range, trans_info_ptr_->dst_in_range);
   SetNodeParallelGroupId(op_desc_ptr, trans_info_ptr_->src_op_desc, trans_info_ptr_->dst_op_desc);
   if (AddEdgesAndFreshTransInfo(fused_graph, op_desc_ptr) != SUCCESS) {
-    FE_LOGD("Add edge unsuccessful!");
+    FE_LOGD("[GraphOpt][Trans][Reshape] AddEdgesAndFreshTransInfo unsuccessful for node [%s].",
+            op_desc_ptr->GetName().c_str());
     return FAILED;
   }
   return SUCCESS;

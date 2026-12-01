@@ -36,7 +36,7 @@ Status GetFromJson(const nlohmann::json &json_object, string &str) {
   string tmp_str = json_object.get<string>();
   str = StringUtils::Trim(tmp_str);
   if (str.empty()) {
-    REPORT_FE_ERROR("[GraphOpt][FusionRuleInit][GetFmJs] String get from json is null.");
+    REPORT_FE_ERROR("[GraphOpt][FusionRuleInit][GetFmJs] The string obtained from json is empty.");
     return ILLEGAL_JSON;
   }
 
@@ -47,7 +47,7 @@ bool AnalyseCheckMap(const std::map<string, bool> &check_map) {
   bool result = true;
   for (const auto &iter : check_map) {
     if (!iter.second) {
-      REPORT_FE_ERROR("[GraphOpt][FusionRuleInit][AnlyChkMap] Key:%s miss in the check_map", iter.first.c_str());
+      REPORT_FE_ERROR("[GraphOpt][FusionRuleInit][AnlyChkMap] Key:%s is missing in the check_map.", iter.first.c_str());
       result = false;
       break;
     }

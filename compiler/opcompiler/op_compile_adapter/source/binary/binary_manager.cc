@@ -151,7 +151,8 @@ void BinaryManager::GetCustomBinaryPath(const std::map<std::string, std::string>
   for (size_t i = 0; i < pathVec.size(); ++i) {
     size_t pos = pathVec[i].find('|');
     if (pos == std::string::npos) {
-      TE_WARNLOGF("Config path:%s format is wrong.", pathVec[i].c_str());
+      TE_WARNLOGF("Config path:%s format is wrong, expected format is <impl_type>|<kernel_path>[|<cfg_path>].",
+                  pathVec[i].c_str());
       continue;
     }
     std::string impl = pathVec[i].substr(0, pos);
@@ -189,7 +190,8 @@ void BinaryManager::GetBuiltinBinaryPath(const std::map<std::string, std::string
   }
   size_t pos = it->second.find('|');
   if (pos == std::string::npos) {
-    TE_WARNLOGF("Config format is wrong");
+    TE_WARNLOGF("Builtin binary config value [%s] format is wrong, expected format is <impl_type>|<kernel_path>.",
+                it->second.c_str());
     return;
   }
   int64_t implType;
@@ -576,7 +578,7 @@ bool BinaryManager::GetBinaryFileName(const OpBuildTaskPtr &opTask, std::string 
       return false;
     }
   }
-  TE_DBGLOG("Node[%s] get binary file(%s) success", binaryFileRealPath.c_str(), GetTaskNodeName(opTask).c_str());
+  TE_DBGLOG("Node[%s] get binary file(%s) success", GetTaskNodeName(opTask).c_str(), binaryFileRealPath.c_str());
   return true;
 }
 
@@ -639,14 +641,14 @@ bool BinaryManager::MatchStaticKey(const OpBuildTaskPtr &opTask, json &staticKey
   TE_DBGLOG("Get generalized ops JSON: %s", staticKeyJson.dump().c_str());
 
   if (!GenBuildOptions(opTask, staticKeyJson)) {
-    TE_DBGLOG("Node(%s) not generate build options", GetTaskNodeName(opTask).c_str());
+    TE_DBGLOG("Node(%s) does not generate build options", GetTaskNodeName(opTask).c_str());
     return false;
   }
 
   const std::string &staticKeyJsonStr = staticKeyJson.dump();
   std::string staticKey;
   if (!PythonApiCall::Instance().GenerateStrSha256HashValue(staticKeyJsonStr, staticKey)) {
-    TE_DBGLOG("Node(%s) do not generate static key hash by json(%s).", GetTaskNodeName(opTask).c_str(),
+    TE_DBGLOG("Node(%s) does not generate static key hash by json(%s).", GetTaskNodeName(opTask).c_str(),
               staticKeyJsonStr.c_str());
     return false;
   }
@@ -685,7 +687,8 @@ bool GetDeterministic(const json &opJson, DeterministicValue &deterministic) {
   } else if (deterministicString == "ignore") {
     deterministic = DETERMINISTIC_IGNORE;
   } else {
-    TE_WARNLOG("Deterministic string value '%s' is invalid.", deterministicString.c_str());
+    TE_WARNLOG("Deterministic string value '%s' is invalid, it should be one of [true, false, ignore].",
+               deterministicString.c_str());
     return false;
   }
 
@@ -1061,7 +1064,7 @@ bool BinaryManager::MatchInputsOutputs(const std::string &key, const json &dynam
   const auto opKeyIter = dynamicJson.find(key);
   const auto binKeyIter = binJson.find(key);
   if (opKeyIter == dynamicJson.end() && binKeyIter == binJson.end()) {
-    TE_DBGLOGF("Both json has no %s.", key.c_str());
+    TE_DBGLOGF("Both jsons have no %s.", key.c_str());
     return true;
   }
   if (opKeyIter == dynamicJson.end() || binKeyIter == binJson.end()) {
@@ -1348,7 +1351,7 @@ bool BinaryManager::MatchFusionOpsAttrs(const json &opParamsJson, const json &bi
   const auto opKeyIter = opParamsJson.find(GRAPH_OP_PARAMS);
   const auto binKeyIter = binJson.find(GRAPH_OP_PARAMS);
   if (opKeyIter == opParamsJson.end() && binKeyIter == binJson.end()) {
-    TE_DBGLOGF("Both json has no graph_op_params. Match did not succeed.");
+    TE_DBGLOGF("Both jsons have no graph_op_params. Match did not succeed.");
     return true;
   }
   if (opKeyIter == opParamsJson.end() || binKeyIter == binJson.end()) {
@@ -1587,12 +1590,12 @@ bool BinaryManager::MatchSimplifiedKey(const OpBuildTaskPtr &opTask, string &jso
     if (isSuperKernel) {
       iter = relocatableBinaryInfoPtrMap_.find(implType);
       if (iter == relocatableBinaryInfoPtrMap_.end()) {
-        TE_WARNLOG("Node[%s] binaryInfo is null, whose imply_type is %lu.", opNode->GetName().c_str(), implType);
+        TE_WARNLOG("Node[%s] binaryInfo is null, whose imply_type is %ld.", opNode->GetName().c_str(), implType);
         return false;
       }
     } else {
       if (iter == binaryInfoPtrMap_.end()) {
-        TE_WARNLOG("Node[%s] binaryInfo is null, whose imply_type is %lu.", opNode->GetName().c_str(), implType);
+        TE_WARNLOG("Node[%s] binaryInfo is null, whose imply_type is %ld.", opNode->GetName().c_str(), implType);
         return false;
       }
     }
@@ -1680,7 +1683,7 @@ bool BinaryManager::ReuseBinKernelBySimpleKey(const OpBuildTaskPtr &opTask) {
   auto opNode = opTask->opNodes[0];
   TbeOpInfoPtr pOpInfo;
   TE_FUSION_CHECK(!TbeOpInfoCache::Instance().GetTbeOpInfoByNode(opNode, pOpInfo), {
-    TE_DBGLOG("Get opinfo of node %s not successfully:", opNode->GetName().c_str());
+    TE_DBGLOG("Unable to get opinfo of node %s.", opNode->GetName().c_str());
     return false;
   });
   if (CheckDebugMode(*pOpInfo) && TeContextUtils::GetJitCompile() != JIT_MODE::JIT_USE_BINARY) {
@@ -1731,7 +1734,7 @@ bool BinaryManager::ReuseKernelBinaryCompileRes(const OpBuildTaskPtr &opTask) {
 
   GeneralizedResult generalizedResult;
   if (!ShapeGeneralization::GeneralizeOps(opTask, generalizedResult)) {
-    TE_INFOLOG("Generalize ops(%s) not success. Need to compile", GetTaskNodeName(opTask).c_str());
+    TE_INFOLOG("Generalize ops(%s) did not succeed. Need to compile", GetTaskNodeName(opTask).c_str());
     return false;
   }
 
@@ -1926,7 +1929,7 @@ bool BinaryManager::BackToSingleCheck(const OpBuildTaskPtr &opTask) {
       return false;
     }
   }
-  TE_INFOLOG("Node[%s] all nodes has binarykernel, Back to single op.", GetTaskNodeName(opTask).c_str());
+  TE_INFOLOG("Node[%s] all nodes have binarykernel, Back to single op.", GetTaskNodeName(opTask).c_str());
   return true;
 }
 

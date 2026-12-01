@@ -888,7 +888,7 @@ Status GraphFusion::FusionEachGraph(ge::ComputeGraph &graph) {
       continue;
     }
     string out_s = "GraphFusion::RunOnePassFusion pass_name: " + pass_or_rule.name;
-    FE_TIMECOST_END_LOGI(RunOnePassFusion, out_s.c_str());
+    FE_TIMECOST_END_LOGD(RunOnePassFusion, out_s.c_str());
     if (ret != SUCCESS) {
       return FAILED;
     }
@@ -926,7 +926,7 @@ Status GraphFusion::FusionEachPruningPass(ge::ComputeGraph &graph) {
             FusionPriorityManager::GetRealPriority(pass_or_rule.priority));
     Status ret = RunOnePassFusion(graph, pass_or_rule, ge_pass_map);
     string out_s = "GraphFusion::FusionEachPruningPass pass_name: " + pass_or_rule.name;
-    FE_TIMECOST_END_LOGI(RunOnePassFusion, out_s.c_str());
+    FE_TIMECOST_END_LOGD(RunOnePassFusion, out_s.c_str());
     if (ret != SUCCESS) {
       FE_LOGE("Pruning passes fusion run: %s for graph %s failed.", pass_or_rule.name.c_str(), graph.GetName().c_str());
       return FAILED;
@@ -1117,7 +1117,7 @@ void GraphFusion::ReportAfterCheckGraphCycle(const ge::ComputeGraph &graph,
                     graph.GetName().c_str(), pass_or_rule.name.c_str());
     FeGraphUtils::DumpGraphAndOnnx(graph, "RunOnePassFusion_Graph_Cyclic");
   } else {
-    FE_LOGW("Unknown fusion method:%s.", pass_or_rule.method.c_str());
+    FE_LOGW("Unknown fusion method:%s, expected RULE_METHOD or PASS_METHOD.", pass_or_rule.method.c_str());
   }
 }
 
@@ -1245,7 +1245,7 @@ Status GraphFusion::RunOnePassFusionByType(ge::ComputeGraph &graph, const Fusion
 Status GraphFusion::RunBuiltInFusionByType(ge::ComputeGraph &graph, GraphFusionPassType pass_type) {
   bool is_single_op_scene = false;
   (void)ge::AttrUtils::GetBool(graph, ge::ATTR_SINGLE_OP_SCENE, is_single_op_scene);
-  FE_LOGD("The attr is single op scene of graph[%s] is [%d].", graph.GetName().c_str(), is_single_op_scene);
+  FE_LOGD("The attr single op scene of graph[%s] is [%d].", graph.GetName().c_str(), is_single_op_scene);
   const std::vector<FusionPassOrRule> &sorted_graph_fusion_vec =
       fusion_priority_mgr_ptr_->GetSortedGraphFusionList(is_single_op_scene);
   if (sorted_graph_fusion_vec.empty()) {
@@ -1270,7 +1270,8 @@ Status GraphFusion::RunBuiltInFusionByType(ge::ComputeGraph &graph, GraphFusionP
       if (pass_type == SECOND_ROUND_BUILT_IN_GRAPH_PASS &&
           IsPassAttrTypeOn(pass_or_rule.pass_desc.attr, PassAttrType::NEED_TOPO_SORT) &&
           graph.TopologicalSorting() != ge::GRAPH_SUCCESS) {
-        REPORT_FE_ERROR("[GraphOptJdgInst][RunGraphFusion][RunBuiltInFusion] TopologicalSorting failed.");
+        REPORT_FE_ERROR("[GraphOptJdgInst][RunGraphFusion][RunBuiltInFusion] Graph[%s]: TopologicalSorting failed.",
+                        graph.GetName().c_str());
         return FAILED;
       }
       // start to run one single pass
@@ -1324,7 +1325,8 @@ uint32_t GraphFusion::JudgeQuantMode(const ge::ComputeGraph &graph) const {
     }
     vector<ge::GeTensorPtr> weights_dequant = ge::OpDescUtils::MutableWeights(weight_node);
     if (weights_dequant.size() != 1) {
-      REPORT_FE_ERROR("[GraphOpt][FusionQuantOp] weights_dequant is invalid, size %zu.", weights_dequant.size());
+      REPORT_FE_ERROR("[GraphOpt][FusionQuantOp] weights_dequant is invalid, size %zu, expected 1.",
+                      weights_dequant.size());
       return PARAM_INVALID;
     }
     ge::GeTensorPtr deq_scale_tensor = weights_dequant[0];
@@ -1334,7 +1336,8 @@ uint32_t GraphFusion::JudgeQuantMode(const ge::ComputeGraph &graph) const {
     // translate deq_scale_tensor to scale_deq[32:63], N[24:31], offset_w[16:23]
     const ge::GeShape &deq_scale_shape = deq_scale_tensor->GetTensorDesc().GetShape();
     if (deq_scale_shape.GetDimNum() != 1) {
-      REPORT_FE_ERROR("[GraphOpt][FusionQuantOp] deqScale shape error, shape is %zu.", deq_scale_shape.GetDimNum());
+      REPORT_FE_ERROR("[GraphOpt][FusionQuantOp] deqScale shape error, dim num is %zu, expected 1.",
+                      deq_scale_shape.GetDimNum());
       return PARAM_INVALID;
     }
     int64_t deq_co = deq_scale_shape.GetDim(0);
@@ -1363,7 +1366,7 @@ void GraphFusion::MapPassByType(std::map<GraphFusionPassType, std::vector<Fusion
                                 ge::ComputeGraph &graph) {
   bool is_single_op_scene = false;
   (void)ge::AttrUtils::GetBool(graph, ge::ATTR_SINGLE_OP_SCENE, is_single_op_scene);
-  FE_LOGD("The attr is single op scene of graph[%s] is [%d].", graph.GetName().c_str(), is_single_op_scene);
+  FE_LOGD("The attr single op scene of graph[%s] is [%d].", graph.GetName().c_str(), is_single_op_scene);
   const std::vector<FusionPassOrRule> &sorted_graph_fusion_vec =
       fusion_priority_mgr_ptr_->GetSortedGraphFusionList(is_single_op_scene);
   if (sorted_graph_fusion_vec.empty()) {

@@ -187,3 +187,93 @@ TEST_F(axis_name_util_utest, check_params_test) {
   Status status = AxisUtil::CheckParams(original_dim_vec, c0, nd_value, dim_default_size);
   EXPECT_EQ(status, fe::FAILED);
 }
+
+TEST_F(axis_name_util_utest, GetAxisValueByNCHW_param_invalid) {
+  vector<int64_t> original_dim_vec = {1, 1, 1};
+  int64_t c0 = 1;
+  vector<int64_t> axis_value(12);
+  vector<int64_t> nd_value;
+  Status ret = AxisUtil::GetAxisValueByNCHW(original_dim_vec, c0, axis_value, nd_value);
+  EXPECT_EQ(ret, fe::FAILED);
+}
+
+TEST_F(axis_name_util_utest, GetAxisValueByNHWC_param_invalid) {
+  vector<int64_t> original_dim_vec = {1, 1, 1};
+  int64_t c0 = 1;
+  vector<int64_t> axis_value(12);
+  vector<int64_t> nd_value;
+  Status ret = AxisUtil::GetAxisValueByNHWC(original_dim_vec, c0, axis_value, nd_value);
+  EXPECT_EQ(ret, fe::FAILED);
+}
+
+TEST_F(axis_name_util_utest, GetAxisValueByNC1HWC0_param_invalid) {
+  vector<int64_t> original_dim_vec = {1, 1, 1};
+  int64_t c0 = 1;
+  vector<int64_t> axis_value(12);
+  vector<int64_t> nd_value;
+  Status ret = AxisUtil::GetAxisValueByNC1HWC0(original_dim_vec, c0, axis_value, nd_value);
+  EXPECT_EQ(ret, fe::FAILED);
+}
+
+TEST_F(axis_name_util_utest, GetAxisValueByFz_param_invalid) {
+  vector<int64_t> original_dim_vec = {1, 1, 1};
+  int64_t c0 = 1;
+  vector<int64_t> axis_value(12);
+  vector<int64_t> nd_value;
+  Status ret = AxisUtil::GetAxisValueByFz(original_dim_vec, c0, axis_value, nd_value);
+  EXPECT_EQ(ret, fe::FAILED);
+}
+
+TEST_F(axis_name_util_utest, GetAxisValueByHWCN_param_invalid) {
+  vector<int64_t> original_dim_vec = {1, 1, 1};
+  int64_t c0 = 1;
+  vector<int64_t> axis_value(12);
+  vector<int64_t> nd_value;
+  Status ret = AxisUtil::GetAxisValueByHWCN(original_dim_vec, c0, axis_value, nd_value);
+  EXPECT_EQ(ret, fe::FAILED);
+}
+
+TEST_F(axis_name_util_utest, GetAxisValueByCHWN_param_invalid) {
+  vector<int64_t> original_dim_vec = {1, 1, 1};
+  int64_t c0 = 1;
+  vector<int64_t> axis_value(12);
+  vector<int64_t> nd_value;
+  Status ret = AxisUtil::GetAxisValueByCHWN(original_dim_vec, c0, axis_value, nd_value);
+  EXPECT_EQ(ret, fe::FAILED);
+}
+
+TEST_F(axis_name_util_utest, GetAxisValueByNDHWC_param_invalid) {
+  vector<int64_t> original_dim_vec = {1, 1, 1, 1};
+  int64_t c0 = 1;
+  vector<int64_t> axis_value(12);
+  vector<int64_t> nd_value;
+  Status ret = AxisUtil::GetAxisValueByNDHWC(original_dim_vec, c0, axis_value, nd_value);
+  EXPECT_EQ(ret, fe::FAILED);
+}
+
+TEST_F(axis_name_util_utest, GetAxisValueByNCDHW_param_invalid) {
+  vector<int64_t> original_dim_vec = {1, 1, 1, 1};
+  int64_t c0 = 1;
+  vector<int64_t> axis_value(12);
+  vector<int64_t> nd_value;
+  Status ret = AxisUtil::GetAxisValueByNCDHW(original_dim_vec, c0, axis_value, nd_value);
+  EXPECT_EQ(ret, fe::FAILED);
+}
+
+TEST_F(axis_name_util_utest, GetAxisValueByDHWCN_param_invalid) {
+  vector<int64_t> original_dim_vec = {1, 1, 1, 1};
+  int64_t c0 = 1;
+  vector<int64_t> axis_value(12);
+  vector<int64_t> nd_value;
+  Status ret = AxisUtil::GetAxisValueByDHWCN(original_dim_vec, c0, axis_value, nd_value);
+  EXPECT_EQ(ret, fe::FAILED);
+}
+
+TEST_F(axis_name_util_utest, GetAxisValueByDHWNC_param_invalid) {
+  vector<int64_t> original_dim_vec = {1, 1, 1, 1};
+  int64_t c0 = 1;
+  vector<int64_t> axis_value(12);
+  vector<int64_t> nd_value;
+  Status ret = AxisUtil::GetAxisValueByDHWNC(original_dim_vec, c0, axis_value, nd_value);
+  EXPECT_EQ(ret, fe::FAILED);
+}

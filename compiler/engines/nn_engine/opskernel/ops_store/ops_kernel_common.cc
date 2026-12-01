@@ -315,8 +315,8 @@ Status GetAllInputAndOutputKernelInfo(const OpKernelInfoPtr &op_kernel_info_ptr,
   }
 
   if (input_and_output_kernel.size() != INPUT_OUTPUT_INDEX_BOTTOM) {
-    FE_LOGW("Size of input kernel vector %zu is not correct for node %s.", input_and_output_kernel.size(),
-            current_node->GetName().c_str());
+    FE_LOGW("Size of input kernel vector %zu is not correct, expect %zu, for node %s.", input_and_output_kernel.size(),
+            static_cast<size_t>(INPUT_OUTPUT_INDEX_BOTTOM), current_node->GetName().c_str());
     return FAILED;
   }
 

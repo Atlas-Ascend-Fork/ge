@@ -194,7 +194,8 @@ bool HandleManager::LaunchDynamicLib() {
     std::map<std::string, std::string> pythonVersionMap = {{"currentVersion", line}, {"supportVersion", "Python 3.7"}};
     TeErrMessageReport(EM_PYTHON_VERSION_INVALID_ERROR, pythonVersionMap);
     TE_ERRLOG(
-        "The current Python version is [%d.%d.%d], but only Python 3 is supported and version should no less than 3.7.",
+        "The current Python version is [%d.%d.%d], but only Python 3 is supported and version should be no less than "
+        "3.7.",
         x, y, z);
     pclose(fp);
     return false;

@@ -63,8 +63,8 @@ bool CheckConsumerFusibleWithProducer(const ge::NodePtr &producer, const ge::Nod
   for (auto &consumer_temp : producer->GetOutAllNodes()) {
     if (consumer == consumer_temp) {
       if (loop_count >= all_consumers_fusible.size()) {
-        FE_LOGW("The consumer index %u >= the size of attr %s of %s.", loop_count, CONSUMER_FUSIBLE_LIST.c_str(),
-                consumer->GetName().c_str());
+        FE_LOGW("The consumer index %u >= the size %zu of attr %s of %s.", loop_count, all_consumers_fusible.size(),
+                CONSUMER_FUSIBLE_LIST.c_str(), consumer->GetName().c_str());
         return false;
       }
       return all_consumers_fusible[loop_count];
@@ -267,7 +267,7 @@ bool AutomaticBufferFusion::CheckPathExists(const ge::NodePtr &node1, int64_t co
 
   for (auto &node_iter : old_scope_id_iter->second.nodes) {
     if (connection_matrix_->IsConnected(node1, node_iter.second)) {
-      FE_LOGD("Node1 %s and node2 %s in scope id %ld is reachable.", node1->GetName().c_str(),
+      FE_LOGD("Node1 %s and node2 %s in scope id %ld are reachable.", node1->GetName().c_str(),
               node_iter.second->GetName().c_str(), consumer_scope_id);
       return true;
     }
@@ -568,7 +568,8 @@ Status AutomaticBufferFusion::SetAndRecordScopeId(const ge::NodePtr &node, int64
     }
 
     if (iter->second.nodes.size() > MAX_NODE_NUMBER_IN_ONE_SCOPE) {
-      FE_LOGW("Total element wise fusion op number is greater than %zu!", MAX_NODE_NUMBER_IN_ONE_SCOPE + 1);
+      FE_LOGW("Total element wise fusion op number %zu is greater than the limit %zu!", iter->second.nodes.size(),
+              MAX_NODE_NUMBER_IN_ONE_SCOPE);
       return FAILED;
     }
 

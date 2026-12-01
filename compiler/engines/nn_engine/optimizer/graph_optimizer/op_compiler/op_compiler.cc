@@ -363,8 +363,8 @@ Status OpCompiler::VerifyScopeIdAttr(const int64_t &scope_id, const bool &is_l1_
             scope_id);
       } else {
         FE_LOGE(
-            "The scopeId[%ld] of this node is used for UB fusion,"
-            "while the same scopeId of another node is used for L1 fusion."
+            "The scopeId[%ld] of this node is used for UB fusion, "
+            "while the same scopeId of another node is used for L1 fusion. "
             "The scope id for L1 and UB fusion must not be the same.",
             scope_id);
       }
@@ -401,8 +401,10 @@ Status OpCompiler::AddNormalTbeNodeIntoMap(ge::NodePtr node, ge::OpDescPtr op_de
    * 2. ms-tuning process, some nodes will be duplicated and their negative scope id is also duplicated. */
   if (has_scope_id && is_tbe && scope_id >= 0) {
     if (VerifyScopeIdAttr(scope_id, is_l1_fusion, fusion_scope_type_map) != SUCCESS) {
-      REPORT_FE_ERROR("[SubGraphOpt][Compile][CheckScopeId] The scope_id of node [%s, type: %s], is not valid.",
-                      node->GetName().c_str(), op_type.c_str());
+      REPORT_FE_ERROR(
+          "[SubGraphOpt][Compile][CheckScopeId] The scope_id [%ld] of node [%s, type: %s] is not valid, the "
+          "same scope id must not be used by both L1 and UB fusion.",
+          scope_id, node->GetName().c_str(), op_type.c_str());
       return FAILED;
     }
     if (AddNodeToFusionMap(*node, scope_id, fusion_node_map) != SUCCESS) {
@@ -900,13 +902,18 @@ Status OpCompiler::PreCompileThreadOp(ge::ComputeGraph &graph, bool &sgt_flag) {
     FE_CHECK(slice_info_ptr == nullptr,
              REPORT_FE_ERROR("[SubGraphOpt][Compile][PreCompThreadOp] slice_info_ptr is nullptr."), return FAILED);
     FE_CHECK((slice_info_ptr->input_tensor_slice.size() != slice_info_ptr->ori_input_tensor_shape.size()),
-             REPORT_FE_ERROR("[Compile][PreCompThreadOp] Slice input size does not match original size."),
+             REPORT_FE_ERROR("[Compile][PreCompThreadOp] Slice input size %zu does not match original size %zu.",
+                             slice_info_ptr->input_tensor_slice.size(), slice_info_ptr->ori_input_tensor_shape.size()),
              return FAILED);
-    FE_CHECK((slice_info_ptr->output_tensor_slice.size() != slice_info_ptr->ori_output_tensor_shape.size()),
-             REPORT_FE_ERROR("[Compile][PreCompThreadOp] Slice output size does not match original size."),
-             return FAILED);
+    FE_CHECK(
+        (slice_info_ptr->output_tensor_slice.size() != slice_info_ptr->ori_output_tensor_shape.size()),
+        REPORT_FE_ERROR("[Compile][PreCompThreadOp] Slice output size %zu does not match original size %zu.",
+                        slice_info_ptr->output_tensor_slice.size(), slice_info_ptr->ori_output_tensor_shape.size()),
+        return FAILED);
     FE_CHECK((slice_info_ptr->input_tensor_slice.size() != slice_info_ptr->output_tensor_slice.size()),
-             REPORT_FE_ERROR("[Compile][PreCompThreadOp] Slice input and output sizes are not equal."), return FAILED);
+             REPORT_FE_ERROR("[Compile][PreCompThreadOp] Slice input size %zu and output size %zu are not equal.",
+                             slice_info_ptr->input_tensor_slice.size(), slice_info_ptr->output_tensor_slice.size()),
+             return FAILED);
     auto slice_size = slice_info_ptr->input_tensor_slice.size();
     FE_LOGD("slice_size: %zu.", slice_size);
     for (size_t i = 0; i < slice_size; i++) {
@@ -916,10 +923,15 @@ Status OpCompiler::PreCompileThreadOp(ge::ComputeGraph &graph, bool &sgt_flag) {
       op_desc_ptr->SetName(op_name + "_thread_" + to_string(i));
       auto input_tensors = op_desc_ptr->GetAllInputsDescPtr();
       FE_CHECK((slice_info_ptr->input_tensor_slice[i].size() != input_tensors.size()),
-               REPORT_FE_ERROR("[SubGraphOpt][Compile][PreCompThreadOp] Slice input size is in error."), return FAILED);
+               REPORT_FE_ERROR("[SubGraphOpt][Compile][PreCompThreadOp] Slice[%zu] input size %zu does not match "
+                               "input tensor count %zu.",
+                               i, slice_info_ptr->input_tensor_slice[i].size(), input_tensors.size()),
+               return FAILED);
       FE_CHECK(
           (slice_info_ptr->ori_input_tensor_shape[i].size() != input_tensors.size()),
-          REPORT_FE_ERROR("[SubGraphOpt][Compile][PreCompThreadOp] Original input size for Slice op is incorrect."),
+          REPORT_FE_ERROR("[SubGraphOpt][Compile][PreCompThreadOp] Slice[%zu] original input size %zu does not match "
+                          "input tensor count %zu.",
+                          i, slice_info_ptr->ori_input_tensor_shape[i].size(), input_tensors.size()),
           return FAILED);
       for (size_t j = 0; j < input_tensors.size(); j++) {
         auto tensor = input_tensors.at(j);
@@ -942,9 +954,14 @@ Status OpCompiler::PreCompileThreadOp(ge::ComputeGraph &graph, bool &sgt_flag) {
       }
       auto output_tensors = op_desc_ptr->GetAllOutputsDescPtr();
       FE_CHECK((slice_info_ptr->output_tensor_slice[i].size() != output_tensors.size()),
-               REPORT_FE_ERROR("[SubGraphOpt][Compile][PreCompThreadOp] Slice output size error."), return FAILED);
+               REPORT_FE_ERROR("[SubGraphOpt][Compile][PreCompThreadOp] Slice[%zu] output size %zu does not match "
+                               "output tensor count %zu.",
+                               i, slice_info_ptr->output_tensor_slice[i].size(), output_tensors.size()),
+               return FAILED);
       FE_CHECK((slice_info_ptr->ori_output_tensor_shape[i].size() != output_tensors.size()),
-               REPORT_FE_ERROR("[SubGraphOpt][Compile][PreCompThreadOp] Original slice output size is erroneous."),
+               REPORT_FE_ERROR("[SubGraphOpt][Compile][PreCompThreadOp] Slice[%zu] original output size %zu does not "
+                               "match output tensor count %zu.",
+                               i, slice_info_ptr->ori_output_tensor_shape[i].size(), output_tensors.size()),
                return FAILED);
       for (size_t j = 0; j < output_tensors.size(); j++) {
         auto tensor = output_tensors.at(j);
@@ -1176,7 +1193,7 @@ Status OpCompiler::CompileOpOnly(CompileInfoParam &compile_info) const {
   // get scope id and json file path map
   Status ret = op_store_adapter->CompileOp(compile_info);
   if (ret != SUCCESS) {
-    REPORT_FE_ERROR("[SubGraphOpt][Compile][CompOpOnly] CompileOp failed.");
+    REPORT_FE_ERROR("[SubGraphOpt][Compile][CompOpOnly] CompileOp failed, ret[%d].", static_cast<int32_t>(ret));
     return ret;
   }
   return SUCCESS;
@@ -1469,7 +1486,7 @@ Status OpCompiler::InsertCompressOp(const ge::NodePtr &node) const {
 
   // 2. Check is there compress op before cube compress op
   if (HasInsertCompressOp(node)) {
-    FE_LOGD("Compress op has already been insert before node[%s, %s].", node->GetName().c_str(),
+    FE_LOGD("Compress op has already been inserted before node[%s, %s].", node->GetName().c_str(),
             node->GetType().c_str());
     return SUCCESS;
   }
@@ -1534,7 +1551,7 @@ Status OpCompiler::InsertCompressOp(const ge::NodePtr &node) const {
                     conv_desc->GetName().c_str(), conv_desc->GetType().c_str());
     return FAILED;
   }
-  FE_LOGI("The compress node[%s, %s] has been insert before node[%s, %s].", compress_opdesc->GetName().c_str(),
+  FE_LOGI("The compress node[%s, %s] has been inserted before node[%s, %s].", compress_opdesc->GetName().c_str(),
           compress_opdesc->GetType().c_str(), node->GetName().c_str(), node->GetType().c_str());
   ProcCompressOpMemType(node);
   return SUCCESS;
@@ -1581,7 +1598,7 @@ Status OpCompiler::UpdateCompressIndexShape(const ge::OpDescPtr &conv_desc,
   ge::GeShape index_shape(compress_index_desc_dims);
   index_tensor_desc_ptr->SetShape(index_shape);
   index_tensor_desc_ptr->SetOriginShape(index_shape);
-  FE_LOGI("The shape of compress index of node[%s, %s] has been update to [%s].", conv_desc->GetName().c_str(),
+  FE_LOGI("The shape of compress index of node[%s, %s] has been updated to [%s].", conv_desc->GetName().c_str(),
           conv_desc->GetType().c_str(), StringUtils::IntegerVecToString(index_shape.GetDims()).c_str());
   return SUCCESS;
 }

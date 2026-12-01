@@ -142,7 +142,7 @@ Status CreateOuterInputNode(map<string, FusionRuleNodePtr> &input_nodes_map, Fus
     string input_name = anchor->GetName();
     // make a dummy node for isolated input anchor
     if (input_nodes_map.find(input_name) != input_nodes_map.end()) {
-      REPORT_FE_ERROR("[GraphOpt][FusionRuleInit][CrtOutInNd] Input node:%s already define, redeclaration.",
+      REPORT_FE_ERROR("[GraphOpt][FusionRuleInit][CrtOutInNd] Input node:%s is already defined, redeclaration.",
                       input_name.c_str());
       return ILLEGAL_RULE;
     }
@@ -924,7 +924,7 @@ Status FusionRulePatternConstructor::TopoligicalSorting(const vector<FusionRuleN
     return ret;
   }
   if (pre_nodes.size() == 0) {
-    FE_LOGW("Nodes to be sorted is null.");
+    FE_LOGW("Nodes to be sorted are empty.");
     return SUCCESS;
   }
 

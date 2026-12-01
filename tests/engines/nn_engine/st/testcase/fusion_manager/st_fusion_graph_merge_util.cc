@@ -388,3 +388,31 @@ TEST_F(fusion_graph_merge_util_st, calc_strided_read_in_size) {
   EXPECT_TRUE(ge::AttrUtils::GetInt(fus_op->MutableInputDesc(0), "_special_input_size", special_input_size));
   EXPECT_EQ(special_input_size, 16384);
 }
+
+TEST_F(fusion_graph_merge_util_st, add_fusion_input_desc_invalid_para_type_index) {
+  auto graph_common = std::make_shared<GraphComm>("engineName");
+  graph_common->Initialize();
+  auto fusion_graph_merge_ptr = std::make_shared<FusionGraphMerge>(SCOPE_ID_ATTR, graph_common);
+  ge::ComputeGraphPtr graph = std::make_shared<ge::ComputeGraph>("test_graph");
+  ge::GeTensorDesc tensor_desc(ge::GeShape({2, 4}), ge::FORMAT_ND, ge::DT_FLOAT);
+  ge::OpDescPtr src_op = std::make_shared<ge::OpDesc>("src", "Data");
+  src_op->AddOutputDesc(tensor_desc);
+  ge::OpDescPtr dst_op = std::make_shared<ge::OpDesc>("dst", "Relu");
+  dst_op->AddInputDesc(tensor_desc);
+  dst_op->AddOutputDesc(tensor_desc);
+  (void)ge::AttrUtils::SetListInt(dst_op, "_input_para_type_list", std::vector<uint32_t>{});
+  ge::NodePtr src_node = graph->AddNode(src_op);
+  ge::NodePtr dst_node = graph->AddNode(dst_op);
+  ge::OutDataAnchorPtr src_out = src_node->GetOutDataAnchor(0);
+  ge::InDataAnchorPtr dst_in = dst_node->GetInDataAnchor(0);
+  (void)ge::GraphUtils::AddEdge(src_out, dst_in);
+  ge::OpDescPtr fus_op = std::make_shared<ge::OpDesc>("fus", "Conv2D");
+  fe::FusionDataFlow dataflow;
+  dataflow.edge.first = src_out;
+  dataflow.edge.second = dst_in;
+  dataflow.node_dataindex_pair.first = "dst:0";
+  dataflow.node_dataindex_pair.second = dst_in;
+  std::vector<fe::FusionDataFlow> input_edge_list = {dataflow};
+  Status ret = fusion_graph_merge_ptr->AddFusionNodeInputDesc(fus_op, input_edge_list);
+  EXPECT_EQ(ret, fe::FAILED);
+}

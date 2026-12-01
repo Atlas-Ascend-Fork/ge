@@ -338,13 +338,14 @@ Status GraphReplace::UpdateAttr(const FusionRuleNodeMapping &origin_sub_graph,
       ge::GeAttrValue attr_value;
       if (attr_value_ptr->IsFusionRuleAttr()) {
         FusionRuleAttr fusion_rule_attr = attr_value_ptr->GetRuleNodeAttrValue();
-        if (origin_sub_graph.find(attr_value_ptr->GetOwnerNode()) == origin_sub_graph.end()) {
-          REPORT_FE_ERROR("[GraphOpt][RunFusionRule][UpdAttr] The node[%s] does not in origin SubGraph",
-                          attr_value_ptr->GetOwnerNode()->GetNodeName().c_str());
+        auto owner_node = attr_value_ptr->GetOwnerNode();
+        if (origin_sub_graph.find(owner_node) == origin_sub_graph.end()) {
+          REPORT_FE_ERROR("[GraphOpt][RunFusionRule][UpdAttr] The node[%s] does not exist in origin SubGraph",
+                          owner_node == nullptr ? "null" : owner_node->GetNodeName().c_str());
           return GRAPH_REPLACE_UPDATE_ATTR_FAILED;
         }
 
-        ge::NodePtr node = origin_sub_graph.at(attr_value_ptr->GetOwnerNode());
+        ge::NodePtr node = origin_sub_graph.at(owner_node);
         string origin_node_attr_name = fusion_rule_attr.attr_name;
         ge::OpDescPtr op_desc = node->GetOpDesc();
 
@@ -566,7 +567,7 @@ Status GraphReplace::DeleteNodes(const FusionRuleNodeMapping &nodes, const set<F
 
   for (auto item = rule_nodes.cbegin(); item != rule_nodes.cend(); ++item) {
     if (nodes.find(*item) == nodes.end()) {
-      REPORT_FE_ERROR("[GraphOpt][RunFusionRule][DelNd] The node[%s] not in origin_sub_graph",
+      REPORT_FE_ERROR("[GraphOpt][RunFusionRule][DelNd] The node[%s] is not in origin_sub_graph",
                       (*item)->GetNodeName().c_str());
       return FAILED;
     }
@@ -895,8 +896,10 @@ bool GraphReplace::TopoSortFusionNode(const FusionRuleNodeMapping &fusion_nodes,
     for (ge::InDataAnchorPtr const &anchor : node->GetAllInDataAnchors()) {
       if (anchor != nullptr) {
         if (CheckInt32AddOverflow(input_size, anchor->GetPeerAnchors().size()) == FAILED) {
-          REPORT_FE_ERROR("[GraphOpt][RunFusionRule][TpsrFusNd] fusion node:%s peer anchor size is too much.",
-                          node->GetName().c_str());
+          REPORT_FE_ERROR(
+              "[GraphOpt][RunFusionRule][TpsrFusNd] fusion node:%s peer anchor size overflow int32, "
+              "accumulated size:%d, current anchor peer size:%zu.",
+              node->GetName().c_str(), input_size, anchor->GetPeerAnchors().size());
           return false;
         }
         input_size += anchor->GetPeerAnchors().size();
@@ -926,7 +929,8 @@ bool GraphReplace::TopoSortFusionNode(const FusionRuleNodeMapping &fusion_nodes,
     }
   }
   if (sort_nodes.size() != fusion_nodes.size()) {
-    REPORT_FE_ERROR("[GraphOpt][RunFusionRule][TpsrFusNd] sort nodes size not equal with fusion nodes");
+    REPORT_FE_ERROR("[GraphOpt][RunFusionRule][TpsrFusNd] sort nodes size(%zu) is not equal to fusion nodes size(%zu).",
+                    sort_nodes.size(), fusion_nodes.size());
     return false;
   }
   return true;
@@ -937,7 +941,7 @@ bool GraphReplace::LinkOuterInputsEdge(const FusionRuleNodeMapping &fusion_nodes
   for (auto const &item : fusion_nodes) {
     FusionRuleNodePtr rule_node = item.first;
     ge::NodePtr fusion_node = item.second;
-    FE_LOGD("linkouter fused rule node:%s, graph node:%s", rule_node->GetNodeName().c_str(),
+    FE_LOGD("link outer fused rule node:%s, graph node:%s", rule_node->GetNodeName().c_str(),
             fusion_node->GetName().c_str());
     if (ReplaceInputAnchors(rule_node, fusion_node, outer_inputs, fusion_nodes) == FAILED) {
       return false;

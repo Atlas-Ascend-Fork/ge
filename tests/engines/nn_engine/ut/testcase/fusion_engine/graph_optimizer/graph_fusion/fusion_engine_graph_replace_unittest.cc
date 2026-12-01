@@ -529,3 +529,79 @@ TEST_F(UTEST_fusion_engine_graph_replace_unittest, check_data_type_desc_and_dtyp
   (void)data1->GetOpDesc()->UpdateOutputDesc(0, in_desc);
   EXPECT_TRUE(graph_replace.CheckDataType(out0, in0));
 }
+
+TEST_F(UTEST_fusion_engine_graph_replace_unittest, delete_nodes_not_in_origin) {
+  shared_ptr<FEOpsKernelInfoStore> ops_kernel_info_store_ptr = std::make_shared<FEOpsKernelInfoStore>(fe::AI_CORE_NAME);
+  GraphReplace graph_replace(ops_kernel_info_store_ptr);
+  ComputeGraphPtr graph = std::make_shared<ComputeGraph>("test");
+  FusionRuleNodePtr rule_node = CreateFusionRuleNode("n1", {"Add"}, {0}, {0}, {});
+  FusionRuleNodeMapping nodes;
+  std::set<FusionRuleNodePtr> rule_nodes = {rule_node};
+  Status ret = graph_replace.DeleteNodes(nodes, rule_nodes, *graph);
+  EXPECT_EQ(ret, fe::FAILED);
+}
+
+TEST_F(UTEST_fusion_engine_graph_replace_unittest, update_attr_node_not_exist) {
+  shared_ptr<FEOpsKernelInfoStore> ops_kernel_info_store_ptr = std::make_shared<FEOpsKernelInfoStore>(fe::AI_CORE_NAME);
+  GraphReplace graph_replace(ops_kernel_info_store_ptr);
+  ComputeGraphPtr graph = std::make_shared<ComputeGraph>("test");
+  OpDescPtr op = std::make_shared<OpDesc>("node", "Add");
+  NodePtr node = graph->AddNode(op);
+  ge::GeAttrValue attr_value;
+  FusionRuleAttr rule_node_attr{"owner_node_name", "attr_name"};
+  FusionRuleAttrValuePtr attr = CreateAttribute(true, attr_value, rule_node_attr);
+  map<string, FusionRuleAttrValuePtr> attributes = {{"attr1", attr}};
+  FusionRuleNodePtr fusion_node = CreateFusionRuleNode("fusion_n", {"Add"}, {0}, {0}, attributes);
+  FusionRuleNodeMapping fusion_sub_graph = {{fusion_node, node}};
+  FusionRuleNodeMapping origin_sub_graph;
+  Status ret = graph_replace.UpdateAttr(origin_sub_graph, fusion_sub_graph);
+  EXPECT_NE(ret, fe::SUCCESS);
+}
+
+TEST_F(UTEST_fusion_engine_graph_replace_unittest, update_attr_owner_node_in_origin_sub_graph) {
+  shared_ptr<FEOpsKernelInfoStore> ops_kernel_info_store_ptr = std::make_shared<FEOpsKernelInfoStore>(fe::AI_CORE_NAME);
+  GraphReplace graph_replace(ops_kernel_info_store_ptr);
+  ComputeGraphPtr graph = std::make_shared<ComputeGraph>("test");
+  OpDescPtr op = std::make_shared<OpDesc>("node", "Add");
+  NodePtr node = graph->AddNode(op);
+  ge::GeAttrValue attr_value;
+  FusionRuleAttr rule_node_attr{"owner_node_name", "attr_name"};
+  FusionRuleAttrValuePtr attr = CreateAttribute(true, attr_value, rule_node_attr);
+  FusionRuleNodePtr owner_rule_node = CreateFusionRuleNode("origin_node", {"Add"}, {0}, {0}, {});
+  attr->SetOwnerNode(owner_rule_node);
+  map<string, FusionRuleAttrValuePtr> attributes = {{"attr1", attr}};
+  FusionRuleNodePtr fusion_node = CreateFusionRuleNode("fusion_n", {"Add"}, {0}, {0}, attributes);
+  FusionRuleNodeMapping fusion_sub_graph = {{fusion_node, node}};
+  FusionRuleNodeMapping origin_sub_graph = {{owner_rule_node, node}};
+  Status ret = graph_replace.UpdateAttr(origin_sub_graph, fusion_sub_graph);
+  EXPECT_NE(ret, fe::SUCCESS);
+}
+
+TEST_F(UTEST_fusion_engine_graph_replace_unittest, topo_sort_fusion_node_size_not_equal) {
+  shared_ptr<FEOpsKernelInfoStore> ops_kernel_info_store_ptr = std::make_shared<FEOpsKernelInfoStore>(fe::AI_CORE_NAME);
+  GraphReplace graph_replace(ops_kernel_info_store_ptr);
+  ComputeGraphPtr graph = std::make_shared<ComputeGraph>("test");
+  ge::GeTensorDesc tensor_desc(ge::GeShape({2, 4}), ge::FORMAT_ND, ge::DT_FLOAT);
+  OpDescPtr data_op = std::make_shared<OpDesc>("data", "Data");
+  data_op->AddOutputDesc(tensor_desc);
+  NodePtr data_node = graph->AddNode(data_op);
+  OpDescPtr add_op1 = std::make_shared<OpDesc>("add1", "Add");
+  add_op1->AddInputDesc(tensor_desc);
+  add_op1->AddOutputDesc(tensor_desc);
+  NodePtr add_node1 = graph->AddNode(add_op1);
+  OpDescPtr add_op2 = std::make_shared<OpDesc>("add2", "Add");
+  add_op2->AddInputDesc(tensor_desc);
+  add_op2->AddOutputDesc(tensor_desc);
+  NodePtr add_node2 = graph->AddNode(add_op2);
+  (void)ge::GraphUtils::AddEdge(data_node->GetOutDataAnchor(0), add_node1->GetInDataAnchor(0));
+  (void)ge::GraphUtils::AddEdge(data_node->GetOutDataAnchor(0), add_node2->GetInDataAnchor(0));
+  FusionRuleNodePtr rule_node1 = CreateFusionRuleNode("r1", {"Add"}, {0}, {0}, {});
+  FusionRuleNodePtr rule_node2 = CreateFusionRuleNode("r2", {"Add"}, {0}, {0}, {});
+  FusionRuleNodeMapping fusion_nodes;
+  fusion_nodes[rule_node1] = add_node1;
+  fusion_nodes[rule_node2] = add_node2;
+  vector<ge::NodePtr> sort_nodes;
+  bool ret = graph_replace.TopoSortFusionNode(fusion_nodes, sort_nodes);
+  EXPECT_FALSE(ret);
+  EXPECT_EQ(sort_nodes.size(), 0);
+}

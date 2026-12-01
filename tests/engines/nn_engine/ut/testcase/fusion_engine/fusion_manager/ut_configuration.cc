@@ -995,3 +995,20 @@ TEST_F(configuration_ut, init_compress_ratio_1) {
   EXPECT_EQ(compress_ratios.size(), 1);
   EXPECT_FLOAT_EQ(config.GetAICoreCompressRatio(), 0.8);
 }
+
+TEST_F(configuration_ut, check_op_store_info_priority_invalid) {
+  FEOpsStoreInfo op_store_info;
+  op_store_info.priority = -1;
+  Status ret = Configuration::Instance(AI_CORE_NAME).CheckOpStoreInfo(op_store_info);
+  EXPECT_NE(ret, fe::SUCCESS);
+}
+
+TEST_F(configuration_ut, is_enable_reuse_memory_invalid_context_value) {
+  std::map<std::string, std::string> options;
+  options.emplace(ge::OPTION_EXEC_DISABLE_REUSED_MEMORY, "invalid_value");
+  ge::GetThreadLocalContext().SetGraphOption(options);
+  Configuration &config = Configuration::Instance(fe::AI_CORE_NAME);
+  (void)config.IsEnableReuseMemory();
+  options[ge::OPTION_EXEC_DISABLE_REUSED_MEMORY] = "";
+  ge::GetThreadLocalContext().SetGraphOption(options);
+}

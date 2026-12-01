@@ -202,7 +202,7 @@ bool CheckTwoTransposePermAttrValid(const ge::NodePtr &src_node, const ge::NodeP
       return false;
     }
     if (static_cast<size_t>(merge_perm_vec[i]) != i) {
-      FE_LOGD("Merged perm vec is invalid for perm value[%d] is not same with its index[%zu].", merge_perm_vec[i], i);
+      FE_LOGD("Merged perm vec is invalid for perm value[%d] is not the same as its index[%zu].", merge_perm_vec[i], i);
       return false;
     }
   }
@@ -468,8 +468,7 @@ Status TransNodeMerging::MergeAllTransOps(ge::ComputeGraph &fused_graph,
         Status ret =
             MergeTransOpBetweenTwoNormalOp(fused_graph, src_node, in_anchor, origin_cast_list, check_list_flag);
         if (ret == FAILED) {
-          FE_LOGD("Merge not successfully. After merging, the graph [%s] is as follows:",
-                  fused_graph.GetName().c_str());
+          FE_LOGD("Merge unsuccessful. After merging, the graph [%s] is as follows:", fused_graph.GetName().c_str());
           if (IsDebugLogLevel) {
             for (auto &node_tmp : fused_graph.GetDirectNode()) {
               FE_LOGD("Node named [%s]", node_tmp->GetName().c_str());
@@ -480,7 +479,7 @@ Status TransNodeMerging::MergeAllTransOps(ge::ComputeGraph &fused_graph,
       }
     }
   }
-  FE_LOGD("Successfully merged transaction op for graph [%s].", fused_graph.GetName().c_str());
+  FE_LOGD("Successfully merged trans op for graph [%s].", fused_graph.GetName().c_str());
   return SUCCESS;
 }
 

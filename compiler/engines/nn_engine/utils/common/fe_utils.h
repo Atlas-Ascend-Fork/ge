@@ -99,6 +99,14 @@ static inline std::shared_ptr<T> FeComGraphMakeShared(Args &&...args) {
             (end_usec_##stage - start_usec_##stage));                                    \
   } while (false)
 
+// Print the log of time cost of stage to debug.
+#define FE_TIMECOST_END_LOGD(stage, stage_name)                                          \
+  do {                                                                                   \
+    int64_t end_usec_##stage = GetMicroSecondTime();                                     \
+    FE_LOGD("[FE_PERFORMANCE]The time cost of %s is [%ld] micro seconds.", (stage_name), \
+            (end_usec_##stage - start_usec_##stage));                                    \
+  } while (false)
+
 #define RUN_AND_DUMP_WITH_TIMESTAMP_NAME(var_name, prefix, name, func, ...) \
   do {                                                                      \
     FE_TIMECOST_START(var_name);                                            \

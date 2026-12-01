@@ -141,7 +141,7 @@ PyObject *PythonApiCall::GetGeneralizeConfig(const TbeOpInfo &tbeOpInfo, const s
   } else if (buildType == BINARY_BUILD_TYPE) {
     generalizeConfig["mode"] = "all_shape";
   } else {
-    TE_WARNLOG("Build type[%s] is invalid", buildType.c_str());
+    TE_WARNLOG("Build type[%s] is invalid, expect one of [fuzzily_build, binary_build].", buildType.c_str());
     return nullptr;
   }
 
@@ -244,7 +244,7 @@ bool PythonApiCall::GetOpUniqueKeys(const TbeOpInfo &tbeOpInfo, const std::strin
     return false;
   });
 
-  TE_INFOLOG("Op unique key of [%s, %s] size is [%d].", opName.c_str(), opType.c_str(), opUniqueKeyList.size());
+  TE_INFOLOG("Op unique key of [%s, %s] size is [%zu].", opName.c_str(), opType.c_str(), opUniqueKeyList.size());
   for (auto &opUniqueKey : opUniqueKeyList) {
     TE_DBGLOG("Node of op[%s, %s] with opUniqueKey [%s].", opName.c_str(), opType.c_str(), opUniqueKey.c_str());
   }
@@ -562,7 +562,7 @@ bool PythonApiCall::ParseDynamicShapeRangeCheckFromTbe(nlohmann::json &generaliz
     }
 
     if (unsupported_type.size() != unsupported_indexs.size()) {
-      TE_WARNLOG("unsupported_type size[%d] not equal unsupported_indexs size[%d].", unsupported_type.size(),
+      TE_WARNLOG("unsupported_type size[%zu] not equal unsupported_indexs size[%zu].", unsupported_type.size(),
                  unsupported_indexs.size());
       return false;
     }
@@ -802,12 +802,12 @@ bool PythonApiCall::SetL1SpaceSize(const int64_t l1SpaceValue) {
   const char *func = "set_L1_info";
   PyObjectPtr pyRes = PyWrapper::CallMethod(pyModuleCcePolicy_, func, "sl", "op_L1_space", l1SpaceValue);
   TE_FUSION_CHECK(pyRes == nullptr || HandleManager::Instance().TE_PyObject_IsTrue(pyRes.get()) == 0, {
-    REPORT_TE_INNER_ERROR("Failed to call function [%s]. l1_size: %ld", func, l1SpaceValue);
+    REPORT_TE_INNER_ERROR("Failed to call function [%s]. l1_size: %ld bytes.", func, l1SpaceValue);
     return false;
   });
 
   l1SpaceSize_ = l1SpaceValue;
-  TE_DBGLOG("Set op params L1 info successfully. l1_size: %ld", l1SpaceValue);
+  TE_DBGLOG("Set op params L1 info successfully. l1_size: %ld bytes.", l1SpaceValue);
   return true;
 }
 

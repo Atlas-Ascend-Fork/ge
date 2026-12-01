@@ -93,7 +93,7 @@ Status OpAxisUpdateDesc::SetAxisAttributeValue(ge::OpDesc &op_desc, ge::Format &
                                                  new_axis_index_vec);
   }
   if (res != SUCCESS) {
-    FE_LOGW("Failed to get new axis info for reduce op [%s]!", op_desc.GetName().c_str());
+    FE_LOGE("Failed to get new axis info for reduce op [%s]!", op_desc.GetName().c_str());
     return FAILED;
   }
 
@@ -205,7 +205,8 @@ ge::GeShape OpAxisUpdateDesc::GetFractalZNewShape(const ge::GeShape &origin_shap
 
   // 4. get the G*C1*D*H*W or G*C1*D*H*W
   if (new_fz_shape.GetDims().size() < 4) {
-    FE_LOGW("The new shape size for format %s is not 4.", ge::TypeUtils::FormatToSerialString(primary_format).c_str());
+    FE_LOGW("The dim size of new shape for format %s is %zu, expected at least 4.",
+            ge::TypeUtils::FormatToSerialString(primary_format).c_str(), new_fz_shape.GetDims().size());
     return origin_shape;
   }
   if (axis_dhw == 0) {

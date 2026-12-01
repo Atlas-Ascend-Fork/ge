@@ -148,7 +148,7 @@ Status OpDtypeSelectionStrategyAllowMixPrecisionBase::RunForOpInBlackList(Format
   auto dtype = basic_info.cur_tensor_desc->GetDataType();
   if (ret != SUCCESS) {
     REPORT_FE_ERROR(
-        "[GraphOpt][DtypeJdg][RunBlackListOp] Op %s is in blacklist but doesn't support it's original dtype %s",
+        "[GraphOpt][DtypeJdg][RunBlackListOp] Op %s is in blacklist but doesn't support its original dtype %s",
         node_name.c_str(), ge::TypeUtils::DataTypeToSerialString(dtype).c_str());
     if (dtype == ge::DT_FLOAT || dtype == data_type_) {
       REPORT_FE_ERROR("[GraphOpt][DtypeJdg][RunBlackListOp] Op %s should not be configured as blacklist op",
@@ -244,7 +244,10 @@ Status OpDtypeSelectionStrategyAllowMixPrecisionBase::RunForOpInGrayList(FormatD
   vector<ge::DataType> op_kernel_dtype_vec;
   if (format_dtype_querier_ptr_->GetSupportDataTypes(basic_info.op_kernel_info_ptr, basic_info.tensor_kernel_info_ptr,
                                                      basic_info.node, op_kernel_dtype_vec) != SUCCESS) {
-    REPORT_FE_ERROR("[GraphOpt][DtypeJdg][RunGrayListOp] Failed to get the support data_types, return FAILED.");
+    REPORT_FE_ERROR(
+        "[GraphOpt][DtypeJdg][RunGrayListOp] Op[name=%s,type=%s]: Failed to get the support data_types, "
+        "return FAILED.",
+        cur_op_desc_name.c_str(), cur_op_desc_type.c_str());
     return FAILED;
   }
   MatchForGray(cur_op_desc_type, cur_op_desc_name, op_kernel_dtype_vec, father_output_dtype, basic_info,

@@ -325,8 +325,10 @@ bool GraphMatcher::MatchOriginNodeInputs(FusionRuleNodePtr rule_node, NodePtr gr
   const vector<FusionRuleAnchorPtr> &rule_data_anchors = rule_node->GetInputDataAnchors();
   ge::Node::Vistor<ge::InDataAnchorPtr> graph_data_anchors = graph_node->GetAllInDataAnchors();
   if (rule_data_anchors.size() > graph_data_anchors.size()) {
-    FE_LOGW("The number of in anchors of rule node should less than the number in the graph, rule[%s], rule node[%s].",
-            rule_->GetRuleName().c_str(), rule_node->GetNodeName().c_str());
+    FE_LOGW(
+        "The number of in anchors of rule node should be less than the number in the graph, rule[%s], "
+        "rule node[%s].",
+        rule_->GetRuleName().c_str(), rule_node->GetNodeName().c_str());
     return false;
   }
 
@@ -958,7 +960,7 @@ bool GraphMatcher::VerifyMatchResult(const GraphMatchResult &match_result) const
       match_result.outer_outputs.size() != rule_outer_output_count_) {
     FE_LOGD(
         "Some nodes or anchors of rule %s are not matched, rule "
-        "outerInputs:%lu, matched outer_inputs:%lu,"
+        "outerInputs:%lu, matched outer_inputs:%lu, "
         "rule origin_nodes:%lu, matched origin_nodes:%lu, rule "
         "outerOutputs:%lu, matched outer_outputs:%lu.",
         rule_->GetRuleName().c_str(), rule_outer_input_count_, match_result.outer_inputs.size(),

@@ -46,7 +46,7 @@ Status RangeAxisUtil::CheckParamValue(const vector<std::pair<int64_t, int64_t>> 
     return FAILED;
   }
   if (c0 == 0) {
-    FE_LOGE("c0 is zero!");
+    FE_LOGE("c0 is zero, c0 must be greater than 0.");
     return FAILED;
   }
   return SUCCESS;
@@ -115,7 +115,8 @@ Status RangeAxisUtil::GetRangeAxisValueByNCHW(const vector<std::pair<int64_t, in
   std::pair<int64_t, int64_t> c0_range_a(c0, c0);
   range_value[AXIS_C0] = c0_range_a;
   if (CheckParamValue(original_range_vec, original_dim_vec, c0, range_value) != SUCCESS) {
-    FE_LOGW("Parameter is invalid!");
+    FE_LOGW("CheckParamValue failed, dim size %zu, range size %zu, c0 %u", original_dim_vec.size(),
+            original_range_vec.size(), c0);
     return FAILED;
   }
 
@@ -137,7 +138,8 @@ Status RangeAxisUtil::GetRangeAxisValueByNHWC(const vector<std::pair<int64_t, in
   std::pair<int64_t, int64_t> c0_range_c(c0, c0);
   range_value[AXIS_C0] = c0_range_c;
   if (CheckParamValue(original_range_vec, original_dim_vec, c0, range_value) != SUCCESS) {
-    FE_LOGW("Parameter is invalid!");
+    FE_LOGW("CheckParamValue failed, dim size %zu, range size %zu, c0 %u", original_dim_vec.size(),
+            original_range_vec.size(), c0);
     return FAILED;
   }
 
@@ -156,7 +158,8 @@ Status RangeAxisUtil::GetRangeAxisValueByNC1HWC0(const vector<std::pair<int64_t,
                                                  const vector<int64_t> &original_dim_vec, const uint32_t &c0,
                                                  vector<std::pair<int64_t, int64_t>> &range_value) {
   if (CheckParamValue(original_range_vec, original_dim_vec, c0, range_value) != SUCCESS) {
-    FE_LOGW("Parameter is invalid!");
+    FE_LOGW("CheckParamValue failed, dim size %zu, range size %zu, c0 %u", original_dim_vec.size(),
+            original_range_vec.size(), c0);
     return FAILED;
   }
   auto dim_size_a = original_dim_vec.size();
@@ -188,7 +191,8 @@ Status RangeAxisUtil::GetRangeAxisValueByFz(const vector<std::pair<int64_t, int6
                                             const vector<int64_t> &original_dim_vec, const uint32_t &c0,
                                             vector<std::pair<int64_t, int64_t>> &range_value) {
   if (CheckParamValue(original_range_vec, original_dim_vec, c0, range_value) != SUCCESS) {
-    FE_LOGW("Parameter is invalid!");
+    FE_LOGW("CheckParamValue failed, dim size %zu, range size %zu, c0 %u", original_dim_vec.size(),
+            original_range_vec.size(), c0);
     return FAILED;
   }
   range_value[AXIS_N] = original_range_vec[NCHW_DIM_N];
@@ -209,7 +213,8 @@ Status RangeAxisUtil::GetRangeAxisValueByHWCN(const vector<std::pair<int64_t, in
   std::pair<int64_t, int64_t> c0_range_f(c0, c0);
   range_value[AXIS_C0] = c0_range_f;
   if (CheckParamValue(original_range_vec, original_dim_vec, c0, range_value) != SUCCESS) {
-    FE_LOGW("Parameter is invalid!");
+    FE_LOGW("CheckParamValue failed, dim size %zu, range size %zu, c0 %u", original_dim_vec.size(),
+            original_range_vec.size(), c0);
     return FAILED;
   }
 
@@ -252,7 +257,8 @@ Status RangeAxisUtil::GetRangeAxisValueByNDHWC(const vector<std::pair<int64_t, i
   std::pair<int64_t, int64_t> c0_range_h(c0, c0);
   range_value[AXIS_C0] = c0_range_h;
   if (CheckParamValue(original_range_vec, original_dim_vec, c0, range_value, DIMENSION_NUM_FIVE) != SUCCESS) {
-    FE_LOGW("Parameter is invalid!");
+    FE_LOGW("CheckParamValue failed, dim size %zu, range size %zu, c0 %u", original_dim_vec.size(),
+            original_range_vec.size(), c0);
     return FAILED;
   }
 
@@ -296,7 +302,8 @@ Status RangeAxisUtil::GetRangeAxisValueByDHWCN(const vector<std::pair<int64_t, i
   std::pair<int64_t, int64_t> c0_range_j(c0, c0);
   range_value[AXIS_C0] = c0_range_j;
   if (CheckParamValue(original_range_vec, original_dim_vec, c0, range_value, DIMENSION_NUM_FIVE) != SUCCESS) {
-    FE_LOGW("Parameter is invalid!");
+    FE_LOGW("CheckParamValue failed, dim size %zu, range size %zu, c0 %u", original_dim_vec.size(),
+            original_range_vec.size(), c0);
     return FAILED;
   }
 
@@ -318,7 +325,8 @@ Status RangeAxisUtil::GetRangeAxisValueByDHWNC(const vector<std::pair<int64_t, i
   std::pair<int64_t, int64_t> c0_range_k(c0, c0);
   range_value[AXIS_C0] = c0_range_k;
   if (CheckParamValue(original_range_vec, original_dim_vec, c0, range_value, DIMENSION_NUM_FIVE) != SUCCESS) {
-    FE_LOGW("Parameter is invalid!");
+    FE_LOGW("CheckParamValue failed, dim size %zu, range size %zu, c0 %u", original_dim_vec.size(),
+            original_range_vec.size(), c0);
     return FAILED;
   }
 

@@ -292,7 +292,7 @@ bool SubOpsStore::CheckAccuracyDtypeSupported(ge::ConstGeTensorDescPtr c_tensor_
            REPORT_FE_ERROR("[ChkSpt][FEChk][ChkAccurDTypeSup] InputOrOutputInfoPtr is nullptr."), return false);
   ge::DataType desc_dtype = c_tensor_desc_ptr->GetDataType();
   if (support_data_types.size() < type_index + 1) {
-    FE_LOGW("supportDataTypes.size() less than type_index.");
+    FE_LOGW("Support data types size [%zu] is less than type index [%u].", support_data_types.size(), type_index);
     return false;
   }
 
@@ -335,7 +335,7 @@ bool SubOpsStore::CheckFormatSupported(const ge::NodePtr &node, ge::ConstGeTenso
       return true;
     }
   }
-  FE_LOGD("Formats in op info lib does not match with format in tensor.");
+  FE_LOGD("Formats in op info lib do not match with the format in tensor.");
   return false;
 }
 
@@ -347,7 +347,7 @@ bool SubOpsStore::CheckSubformatSupported(const ge::NodePtr &node, int64_t group
       REPORT_FE_ERROR("[ChkSpt][FEChk][ChkSubfmtSpt] InputOrOutputInfoPtr of %s is nullptr.", node->GetName().c_str()),
       return false);
   if (groups > UINT16_MAX) {
-    REPORT_FE_ERROR("[ChkSpt][FEChk][ChkSubfmtSpt] Node[%s]'s groups[%ld] exceeds the maximum supported value.",
+    REPORT_FE_ERROR("[ChkSpt][FEChk][ChkSubfmtSpt] Node[%s]'s groups[%ld] exceeds the maximum supported value [65535].",
                     node->GetName().c_str(), groups);
     return false;
   }
@@ -436,7 +436,7 @@ bool FindValueInVector(T &value, const GeAttrValue &op_desc_attr, const vector<G
   for (auto &info_op_attr_value : info_op_attr) {
     T info_value;
     if (info_op_attr_value.GetValue<T>(info_value) != ge::GRAPH_SUCCESS) {
-      FE_LOGD("Get value from OpDescAttr not successfully");
+      FE_LOGD("Unable to get value from OpDescAttr.");
       return false;
     }
     if (CompareValue(value, info_value)) {
@@ -572,8 +572,7 @@ bool SubOpsStore::CheckAttrSupport(const ge::NodePtr &node, const OpKernelInfo &
     if (!CheckAttrValue(op_desc_attr_value, attr_value_vector, attr_value_type)) {
       reason_oss << ("the matched value of attribute[" + key + "] is not found in op desc");
       reason = reason_oss.str();
-      FE_LOGD("Match attr value of attr name %s type [%u] from OpKernelInfo not successfully.", key.c_str(),
-              attr_value_type);
+      FE_LOGD("Unable to match attr value of attr name %s type [%u] from OpKernelInfo.", key.c_str(), attr_value_type);
       return false;
     }
   }
@@ -722,8 +721,10 @@ bool SubOpsStore::CheckFormatAndDtypeNormalMode(const ge::NodePtr &node, const s
   }
   int64_t groups = GROUPS_DEFAULT_VALUE;
   if (GetGroupAttributeWithVerify(op_desc_ptr, groups) != SUCCESS || groups > UINT32_MAX) {
-    REPORT_FE_ERROR("[ChkSpt][FEChk][ChkTensor] Node[%s, %s]: The groups[%ld] value is invalid.",
-                    op_desc.GetName().c_str(), op_desc.GetType().c_str(), groups);
+    REPORT_FE_ERROR(
+        "[ChkSpt][FEChk][ChkTensor] Node[%s, %s]: The groups[%ld] value is invalid, "
+        "it should be in range [1, 4294967295].",
+        op_desc.GetName().c_str(), op_desc.GetType().c_str(), groups);
     return false;
   }
   if (groups > GROUPS_DEFAULT_VALUE && !CheckSubformatSupported(node, groups, tensor_kernel, tensor_name, info)) {

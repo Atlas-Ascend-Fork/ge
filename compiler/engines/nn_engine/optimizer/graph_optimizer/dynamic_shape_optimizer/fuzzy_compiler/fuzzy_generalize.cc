@@ -425,7 +425,8 @@ Status FuzzyGeneralize::CorrectCAxisByOriginalFormat(const ge::Format &origin_fo
     FE_LOGD("[GraphOpt][Prepare][Generalize] After correct C axis, shape is %s, range is %s.",
             ShapeToString(shape.GetDims()).c_str(), RangeToString(range).c_str());
   } else {
-    FE_LOGW("[GraphOpt][Prepare][Generalize] The formatted size of node [%s] exceeds 4.", input_node->GetNamePtr());
+    FE_LOGW("[GraphOpt][Prepare][Generalize] The formatted size %zu of node [%s] exceeds max 4.", reshape_type.size(),
+            input_node->GetNamePtr());
     return FAILED;
   }
 
@@ -645,8 +646,8 @@ Status FuzzyGeneralize::UpdateDynamicShapeToOriginalGraph(const ge::ComputeGraph
   ret = UpdateDynamicShapeToNewInputNode(external_input_nodes_, original_input_nodes_);
   if (ret != SUCCESS) {
     FE_LOGW(
-        "[GraphOpt][Prepare][Generalize] Graph[%s] failed to update DynamicShape to original graph, generalization not "
-        "successfully.",
+        "[GraphOpt][Prepare][Generalize] Graph[%s] failed to update DynamicShape to original graph, "
+        "generalization was unsuccessful.",
         graph.GetName().c_str());
     return FAILED;
   }
@@ -940,7 +941,7 @@ Status FuzzyGeneralize::RangeDecent(const ge::NodePtr &external_node, uint32_t &
     }
     double step = decent_steps_[op_name][idx];
     range_high = static_cast<int64_t>(ceil(range[idx].second - step));
-    FE_LOGW("[GraphOpt][Prepare][RangeDecent] Get index %zu, step: %lf, %ld.", idx, step, range_high);
+    FE_LOGD("[GraphOpt][Prepare][RangeDecent] Get index %zu, step: %lf, %ld.", idx, step, range_high);
     if (range_high <= dim_num) {
       range_high = dim_num + 1;
     }

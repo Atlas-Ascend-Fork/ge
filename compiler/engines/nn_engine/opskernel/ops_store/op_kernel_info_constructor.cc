@@ -601,14 +601,17 @@ Status OpKernelInfoConstructor::InitializeInputAndOutput(OpPattern op_pattren, c
   }
   auto param_type_iter = kParamTypeMap.find(StringUtils::Trim(param_type_str));
   if (param_type_iter == kParamTypeMap.end()) {
-    REPORT_FE_ERROR("[InitOpInfoLib][InitOpKernel] invalid param_type.");
+    REPORT_FE_ERROR(
+        "[InitOpInfoLib][InitOpKernel] invalid param_type [%s], valid values are [dynamic, optional, required, "
+        "reserved].",
+        param_type_str.c_str());
     return OP_STORE_MAP_KEY_FIND_FAILED;
   }
   input_or_output_info->op_param_type_ = param_type_iter->second;
 
   // 4. init tuneformat_switch
   if (InitTuneFormatSwitch(map_info, input_or_output_info, op_type) != SUCCESS) {
-    FE_LOGE("op(type[%s]) fail to init tuneformat_switch.", op_type.c_str());
+    FE_LOGE("op(type[%s]) fails to init tuneformat_switch.", op_type.c_str());
     return FAILED;
   }
 
@@ -918,7 +921,8 @@ Status OpKernelInfoConstructor::InitDtypeAndFormat(const map<string, string> &ma
     try {
       subformat = std::stoll(one_sub_format_str);
       if (subformat > UINT16_MAX || subformat < SUPPORT_ALL_SUB_FORMAT) {
-        REPORT_FE_ERROR("[InitOpInfoLib][InitOpKernel] Subformat %s value is illegal!", one_sub_format_str.c_str());
+        REPORT_FE_ERROR("[InitOpInfoLib][InitOpKernel] Subformat %s value is illegal, valid range is [%u, %d].",
+                        one_sub_format_str.c_str(), SUPPORT_ALL_SUB_FORMAT, UINT16_MAX);
         return FAILED;
       }
     } catch (const std::exception &e) {
@@ -1012,7 +1016,7 @@ Status OpKernelInfoConstructor::GetAttrStrValue(const OpContent &op_content, con
                       op_content.op_type_.c_str(), attr_name.c_str(), key_name.c_str());
       return FAILED;
     } else {
-      FE_LOGD("Getting attribute %s for [%s:%s] was not successful.", op_content.op_type_.c_str(), attr_name.c_str(),
+      FE_LOGD("Getting attribute %s for [%s:%s] was not successful.", attr_name.c_str(), op_content.op_type_.c_str(),
               key_name.c_str());
       return NOT_CHANGED;
     }
@@ -1267,7 +1271,7 @@ Status OpKernelInfoConstructor::InitAttrValue(const OpContent &op_content, OpKer
   }
   string attr_str;
   if (GetStrFromOpContent(op_content, STR_ATTR, STR_LIST, attr_str) != SUCCESS) {
-    FE_LOGW("Operation %s get attr.list was not successful.", op_content.op_type_.c_str());
+    FE_LOGW("Getting attr.list of operation %s was not successful.", op_content.op_type_.c_str());
     return SUCCESS;
   }
   attr_vec = StringUtils::Split(attr_str, ',');
@@ -1333,7 +1337,7 @@ Status OpKernelInfoConstructor::GetStrFromOpContent(const OpContent &op_content,
   auto key1_pos = op_content.map_kernel_info_.find(key1);
   if (op_content.map_kernel_info_.end() == key1_pos) {
     if (key1 != STR_RESHAPE_TYPE && key2 != STR_DEFAULT_VALUE) {
-      FE_LOGD("Unable to find %s of op %s in OpContent.", op_content.op_type_.c_str(), key1.c_str());
+      FE_LOGD("Unable to find %s of op %s in OpContent.", key1.c_str(), op_content.op_type_.c_str());
     }
     return OP_STORE_MAP_KEY_FIND_FAILED;
   }
@@ -1453,7 +1457,8 @@ Status OpKernelInfoConstructor::InitTuneFormatSwitch(const map<string, string> &
   } else {
     auto tuneformat_switch_iter = kBoolToStringMap.find(StringUtils::Trim(tuneformat_switch_str));
     if (tuneformat_switch_iter == kBoolToStringMap.end()) {
-      FE_LOGE("[InitOpInfoLib][InitOpKernel] op(type:[%s]) invalid tuneformat_switch.", op_type.c_str());
+      FE_LOGE("[InitOpInfoLib][InitOpKernel] op(type:[%s]) invalid tuneformat_switch:[%s], expect true/false.",
+              op_type.c_str(), tuneformat_switch_str.c_str());
       return OP_STORE_MAP_KEY_FIND_FAILED;
     }
     input_or_output_info->op_tune_format_switch_ = tuneformat_switch_iter->second;

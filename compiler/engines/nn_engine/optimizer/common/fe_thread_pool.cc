@@ -36,10 +36,10 @@ ThreadPool::~ThreadPool() {
     if (thd.joinable()) {
       try {
         thd.join();
-      } catch (const std::system_error &) {
-        FE_LOGW("system_error");
+      } catch (const std::system_error &e) {
+        FE_LOGW("Join thread failed, system_error: %s.", e.what());
       } catch (...) {
-        FE_LOGW("exception");
+        FE_LOGW("Join thread failed, unknown exception caught.");
       }
     }
   }

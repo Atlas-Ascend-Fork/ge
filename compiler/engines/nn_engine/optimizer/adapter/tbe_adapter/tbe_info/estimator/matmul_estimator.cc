@@ -67,7 +67,9 @@ Status MatMulEstimator::EstimateTime(PlatFormInfos &platform_info, const ge::OpD
    * (batch, n, k), Nz shape (batch, k1, n1, n0, k0)
    * cycle = cube_k * cube_m * cube_n * batch
    * cube_k = k1, cube_m = m1, cube_n = n1. */
-  FE_CHECK((input0_dim_count < kMinMatMulDimCnt), FE_LOGE("Input 0 dim count invalid."), return FAILED);
+  FE_CHECK((input0_dim_count < kMinMatMulDimCnt),
+           FE_LOGE("Input 0 dim count %zu is invalid, it must be at least %zu.", input0_dim_count, kMinMatMulDimCnt),
+           return FAILED);
   size_t batch_dim_cnt = input0_dim_count - kMinMatMulDimCnt;
   size_t cube_k_index = transpose_x1 ? batch_dim_cnt + 1 : batch_dim_cnt;
   size_t cube_m_index = transpose_x1 ? batch_dim_cnt : batch_dim_cnt + 1;

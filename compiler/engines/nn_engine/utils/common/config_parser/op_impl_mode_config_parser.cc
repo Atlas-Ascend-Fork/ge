@@ -242,8 +242,8 @@ Status OpImplModeConfigParser::InitOpPrecisionMode(const std::string &op_precisi
     return SUCCESS;
   }
   FE_LOGD(
-      "[Init][OpSelectImplMode] Parameter op_select_impl_mode is set to [%s]."
-      "Note: A5 no longer provides built-in %s preset ini files."
+      "[Init][OpSelectImplMode] Parameter op_select_impl_mode is set to [%s]. "
+      "Note: A5 no longer provides built-in %s preset ini files. "
       "Consider migrating to --op_precision_mode instead.",
       op_select_impl_mode.c_str(), op_select_impl_mode.c_str());
   if (std::find(kOpSelectImplModeAllVec.begin(), kOpSelectImplModeAllVec.end(), op_select_impl_mode) !=
@@ -258,8 +258,10 @@ Status OpImplModeConfigParser::InitOpPrecisionMode(const std::string &op_precisi
     return InitOpPrecisionModeByImplMode(op_select_impl_mode, op_type_list_str);
   }
 
-  FE_LOGE("[GraphOpt][Init][InitOpPrecisionMode] Para:op_select_impl_mode[%s] is invalid.",
-          op_select_impl_mode.c_str());
+  FE_LOGE(
+      "[GraphOpt][Init][InitOpPrecisionMode] Para:op_select_impl_mode[%s] is invalid, valid values: "
+      "[high_precision, high_performance, high_precision_for_all, high_performance_for_all].",
+      op_select_impl_mode.c_str());
   ErrorMessageDetail err_msg(EM_INPUT_OPTION_INVALID, {op_select_impl_mode, ge::OP_SELECT_IMPL_MODE,
                                                        "The current value is not within the valid range"});
   ReportErrorMessage(err_msg);
@@ -380,7 +382,7 @@ Status OpImplModeConfigParser::InitOpPrecisionModeByImplMode(const std::string &
     if (status != SUCCESS) {
       REPORT_FE_ERROR(
           "[GraphOpt][Init][InitOpPrecisionMode] Failed to retrieve op_precision_mode string from file [%s].",
-          op_select_impl_mode.c_str());
+          real_file_path.c_str());
       return status;
     }
   }
@@ -443,7 +445,7 @@ Status OpImplModeConfigParser::InitAllowHF32LegacyFiles(const std::string &allow
   Status status = GetOpPrecisonModeStrFromConfigFile(real_file_path);
   if (status != SUCCESS) {
     REPORT_FE_ERROR("[GraphOpt][Init][InitAllowHF32] Failed to retrieve allow_hf32 string from [%s] file.",
-                    allow_hf32_mode.c_str());
+                    real_file_path.c_str());
     return status;
   }
   return SUCCESS;

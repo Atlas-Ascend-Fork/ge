@@ -3723,3 +3723,31 @@ TEST_F(UTEST_fusion_engine_op_judge_new_unittest, test_op_setter_aclnn_fallback)
   (void)ge::AttrUtils::GetStr(bm_node->GetOpDesc(), ge::ALLOW_HF32, allow_hf32_str);
   EXPECT_EQ(allow_hf32_str, "11");
 }
+
+TEST_F(UTEST_fusion_engine_op_judge_new_unittest, test_record_ndnz_format_index_bias_index_gt_one) {
+  InputOrOutputInfoPtr tensor_info = std::make_shared<fe::InputOrOutputInfo>("bias");
+  tensor_info->index_ = 2;
+  std::vector<uint32_t> matched_index_vec = {0, 1, 2};
+  std::vector<ge::Format> kernel_format_vec = {ge::FORMAT_FRACTAL_NZ, ge::FORMAT_FRACTAL_NZ, ge::FORMAT_ND};
+  std::vector<uint32_t> filter_index;
+  op_format_dtype_judge_ptr_->RecordNDNZFormatIndex(tensor_info, matched_index_vec, kernel_format_vec, filter_index);
+  EXPECT_EQ(filter_index, matched_index_vec);
+}
+
+TEST_F(UTEST_fusion_engine_op_judge_new_unittest, test_filter_diff_format_index_get_support_formats_failed) {
+  ComputeGraphPtr graph = std::make_shared<ComputeGraph>("test_filter_diff_format");
+  OpDescPtr op = std::make_shared<OpDesc>("custom", "CustomOp");
+  ge::GeTensorDesc tensor_desc;
+  op->AddInputDesc("x", tensor_desc);
+  NodePtr node = graph->AddNode(op);
+
+  OpKernelInfoPtr op_kernel_info_ptr = std::make_shared<OpKernelInfo>("CustomOp");
+  op_kernel_info_ptr->op_param_vec_[static_cast<size_t>(OP_KERNEL_PARAM::OpPattern)] =
+      static_cast<int64_t>(OP_PATTERN_OP_CUSTOMIZE);
+  InputOrOutputInfoPtr tensor_info = std::make_shared<fe::InputOrOutputInfo>("x");
+  tensor_info->unique_name_ = "x";
+  std::vector<uint32_t> matched_index_vec = {0, 1};
+  op_format_dtype_judge_ptr_->FilterDiffFormatIndex(node, op_kernel_info_ptr, tensor_info, ge::FORMAT_NCHW,
+                                                    matched_index_vec);
+  EXPECT_EQ(matched_index_vec.size(), 2u);
+}

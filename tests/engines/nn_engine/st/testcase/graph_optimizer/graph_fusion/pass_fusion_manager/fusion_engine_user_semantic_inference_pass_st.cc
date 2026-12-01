@@ -205,3 +205,14 @@ TEST_F(STEST_UserSemanticInferencePass, optimize_origin_graph_user_semantic_pypt
   Status ret = PassManager::Run(*graph, passes, ops_kernel_info_store_ptr);
   EXPECT_EQ(ret, fe::SUCCESS);
 }
+
+TEST_F(STEST_UserSemanticInferencePass, optimize_origin_graph_user_semantic_format_not_nz) {
+  ComputeGraphPtr graph = CreateGraphForUserSemanticInferUt();
+  NodePtr bitcast_node = graph->FindNode("bitcast");
+  ASSERT_NE(bitcast_node, nullptr);
+  bitcast_node->GetOpDesc()->MutableInputDesc(0)->SetFormat(ge::FORMAT_ND);
+  UserSemanticInferencePass pass;
+  vector<GraphPass *> passes = {&pass};
+  Status ret = PassManager::Run(*graph, passes, ops_kernel_info_store_ptr);
+  EXPECT_EQ(ret, fe::NOT_CHANGED);
+}

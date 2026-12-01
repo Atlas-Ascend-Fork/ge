@@ -256,8 +256,9 @@ Status ModelBinaryCompiler::GetOutputTensorSliceNodesInfo(
     }
     if (parent_node_index < 0) {
       REPORT_FE_ERROR(
-          "[SubGraphOpt][ModelBinary][LastNodesInfo] The parent_node_index of node [%s] input [%zu] is invalid.",
-          output_node->GetName().c_str(), i);
+          "[SubGraphOpt][ModelBinary][LastNodesInfo] The parent_node_index [%d] of node [%s] input [%zu] is "
+          "invalid, it should be a non-negative value.",
+          parent_node_index, output_node->GetName().c_str(), i);
       return FAILED;
     }
     FE_LOGD("Node[%s] input[%zu] parent_node_index is %d.", output_node->GetName().c_str(), i, parent_node_index);
@@ -324,8 +325,10 @@ Status ModelBinaryCompiler::GetSubGraphTensorSliceNodesInfo(
         return FAILED;
       }
       if (parent_node_index < 0) {
-        REPORT_FE_ERROR("[SubGraphOpt][ModelBinary][NodesInfo] The parent_node_index of node [%s] is invalid.",
-                        data_op_desc->GetName().c_str());
+        REPORT_FE_ERROR(
+            "[SubGraphOpt][ModelBinary][NodesInfo] The parent_node_index [%d] of node [%s] is invalid, "
+            "it should be a non-negative value.",
+            parent_node_index, data_op_desc->GetName().c_str());
         return FAILED;
       }
       FE_LOGD("Node[%s] parent_node_index is %d.", data_op_desc->GetName().c_str(), parent_node_index);
@@ -522,7 +525,7 @@ Status ModelBinaryCompiler::RecoverAttrsWithKernelPrefix(const ge::OpDescPtr &op
   (void)ge::AttrUtils::SetBytes(op_desc, kernel_prefix + ge::ATTR_NAME_TBE_KERNEL_BUFFER, tbe_kernel_buffer);
   size_t tbe_kernel_size = tbe_kernel_ptr->GetBinDataSize();
   (void)ge::AttrUtils::SetInt(op_desc, kernel_prefix + ATTR_NAME_TBE_KERNEL_SIZE, tbe_kernel_size);
-  FE_LOGD("node[%s]'s tbe kernel buffer size is %lu.", op_desc->GetName().c_str(), tbe_kernel_buffer.GetSize());
+  FE_LOGD("node[%s]'s tbe kernel buffer size is %lu bytes.", op_desc->GetName().c_str(), tbe_kernel_buffer.GetSize());
 
   return SUCCESS;
 }

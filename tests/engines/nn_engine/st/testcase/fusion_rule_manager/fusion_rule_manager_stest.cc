@@ -449,3 +449,93 @@ TEST_F(fusion_rule_manager_stest, check_current_node_loop_detection) {
   Status ret = FusionRulePatternConstructor::TopoligicalSorting(input_info, output_info, inner_nodes, true);
   EXPECT_EQ(ret, fe::ILLEGAL_RULE);
 }
+
+TEST_F(fusion_rule_manager_stest, parse_to_json_pattern_load_json_failed) {
+  FusionRuleJsonPattern pattern;
+  nlohmann::json json_object = 1;
+  Status ret = pattern.ParseToJsonPattern(json_object);
+  EXPECT_EQ(fe::ILLEGAL_JSON, ret);
+}
+
+TEST_F(fusion_rule_manager_stest, parse_to_json_pattern_outer_input_failed) {
+  FusionRuleJsonPattern pattern;
+  nlohmann::json origin_graph;
+  origin_graph["Nodes"] = nlohmann::json::array();
+  origin_graph["Edges"] = nlohmann::json::array();
+  nlohmann::json json_object;
+  json_object["RuleName"] = "rule";
+  json_object["OuterInputs"] = nlohmann::json::array({1});
+  json_object["OuterOutputs"] = nlohmann::json::array();
+  json_object["OriginGraph"] = origin_graph;
+  json_object["FusionGraph"] = origin_graph;
+  Status ret = pattern.ParseToJsonPattern(json_object);
+  EXPECT_EQ(fe::ILLEGAL_JSON, ret);
+}
+
+TEST_F(fusion_rule_manager_stest, parse_to_json_pattern_outer_output_failed) {
+  FusionRuleJsonPattern pattern;
+  nlohmann::json origin_graph;
+  origin_graph["Nodes"] = nlohmann::json::array();
+  origin_graph["Edges"] = nlohmann::json::array();
+  nlohmann::json json_object;
+  json_object["RuleName"] = "rule";
+  json_object["OuterInputs"] = nlohmann::json::array();
+  json_object["OuterOutputs"] = nlohmann::json::array({1});
+  json_object["OriginGraph"] = origin_graph;
+  json_object["FusionGraph"] = origin_graph;
+  Status ret = pattern.ParseToJsonPattern(json_object);
+  EXPECT_EQ(fe::ILLEGAL_JSON, ret);
+}
+
+TEST_F(fusion_rule_manager_stest, parse_to_json_pattern_fusion_graph_failed) {
+  FusionRuleJsonPattern pattern;
+  nlohmann::json origin_graph;
+  origin_graph["Nodes"] = nlohmann::json::array();
+  origin_graph["Edges"] = nlohmann::json::array();
+  nlohmann::json json_object;
+  json_object["RuleName"] = "rule";
+  json_object["OuterInputs"] = nlohmann::json::array();
+  json_object["OuterOutputs"] = nlohmann::json::array();
+  json_object["OriginGraph"] = origin_graph;
+  json_object["FusionGraph"] = 1;
+  Status ret = pattern.ParseToJsonPattern(json_object);
+  EXPECT_EQ(fe::ILLEGAL_JSON, ret);
+}
+
+TEST_F(fusion_rule_manager_stest, parse_json_node_type_empty) {
+  auto fusion_rule_node = std::make_shared<FusionRuleJsonNode>();
+  nlohmann::json json_object = {{"name", "Conv"}, {"type", nlohmann::json::array()}};
+  Status ret = fusion_rule_node->ParseJson(json_object);
+  EXPECT_EQ(fe::ILLEGAL_JSON, ret);
+}
+
+TEST_F(fusion_rule_manager_stest, parse_to_json_node_type_empty) {
+  auto fusion_rule_node = std::make_shared<FusionRuleJsonNode>();
+  nlohmann::json json_object = {{"name", "Conv"}, {"type", nlohmann::json::array()}};
+  Status ret = fusion_rule_node->ParseToJsonNode(json_object);
+  EXPECT_EQ(fe::ILLEGAL_JSON, ret);
+}
+
+TEST_F(fusion_rule_manager_stest, node_constructor_add_attr_redeclaration) {
+  FusionRuleNodePtr node = std::make_shared<fe::FusionRuleNode>();
+  FusionRuleAttrValuePtr attr_value = std::make_shared<fe::FusionRuleAttrValue>();
+  EXPECT_EQ(fe::SUCCESS, FusionRuleNodeConstructor::AddAttr(node, "attr1", attr_value));
+  EXPECT_EQ(fe::ILLEGAL_RULE, FusionRuleNodeConstructor::AddAttr(node, "attr1", attr_value));
+}
+
+TEST_F(fusion_rule_manager_stest, parse_to_attr_value_get_value_type_failed) {
+  auto attr_assign = std::make_shared<AttrAssignmentExpression>();
+  attr_assign->parse_to_attr_success_ = true;
+  std::map<string, std::vector<string>> node_map;
+  Status ret = attr_assign->ParseToAttrValue(node_map);
+  EXPECT_EQ(fe::ILLEGAL_JSON, ret);
+}
+
+TEST_F(fusion_rule_manager_stest, get_str_and_convert_list_int_not_array) {
+  auto attr_assign = std::make_shared<AttrAssignmentExpression>();
+  std::vector<int64_t> value;
+  FusionRuleAttrValuePtr attr_value = std::make_shared<FusionRuleAttrValue>();
+  nlohmann::json json_object = 1;
+  Status ret = attr_assign->GetStrAndConvert(json_object, value, attr_value);
+  EXPECT_EQ(fe::ILLEGAL_JSON, ret);
+}

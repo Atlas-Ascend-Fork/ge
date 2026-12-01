@@ -1600,3 +1600,46 @@ TEST_F(FormatDtypeSelectorManagerSTest, broadcast_format_process_diff_origin_for
   Status ret = process.Process(*op_desc_ptr, args, result);
   EXPECT_EQ(ret, fe::FAILED);
 }
+
+// format_dtype_op_builtin_selector.cc:293 (sub_format out of range in GetDynamicFormatDtype).
+TEST_F(FormatDtypeSelectorManagerSTest, builtin_selector_invalid_subformat) {
+  FormatDtypeOpBuiltinSelector selector;
+  HeavyFormatInfo heavy_format_info;
+  FormatDtypeInfo format_dtype_info;
+  Status ret =
+      selector.GetDynamicFormatDtype(conv_kernel_, conv_node_, false, heavy_format_info, format_dtype_info, 0x10000U);
+  EXPECT_EQ(ret, fe::FAILED);
+}
+
+// format_dtype_op_customize_selector.cc:384 (format size != dtype size in ConvertFormatDtype).
+TEST_F(FormatDtypeSelectorManagerSTest, customize_selector_convert_format_dtype_size_mismatch) {
+  string format_vec_str = "ND, ND";
+  string sub_format_vec_str = "";
+  string data_type_vec_str = "float16";
+  uint32_t format_size_of_first_input_or_output = 0;
+  vector<ge::Format> format_vec;
+  vector<uint32_t> sub_format_vec;
+  vector<ge::DataType> data_type_vec;
+  std::shared_ptr<FormatDtypeOpCustomizeSelector> customize_selector_ptr =
+      std::make_shared<FormatDtypeOpCustomizeSelector>(AI_CORE_NAME);
+  Status status = customize_selector_ptr->ConvertFormatDtype(format_vec_str, sub_format_vec_str, data_type_vec_str,
+                                                             format_size_of_first_input_or_output, format_vec,
+                                                             sub_format_vec, data_type_vec);
+  EXPECT_EQ(status, fe::FAILED);
+}
+
+// Ported from UT: reduce_process_nz.cc:32 (origin format/shape check unsuccessful).
+TEST_F(FormatDtypeSelectorManagerSTest, reduce_nz_origin_shape_check_failed) {
+  const OpDescPtr op_desc_ptr = std::make_shared<OpDesc>("reduce1", "ReduceOp");
+  OriginInfoPtr origin_info = std::make_shared<OriginInfo>();
+  origin_info->input_shapes = {ge::GeShape({1})};
+  origin_info->input_formats = {ge::FORMAT_NCHW};
+  origin_info->input_dtypes = {ge::DT_FLOAT16};
+  origin_info->output_formats = {ge::FORMAT_NCHW};
+  FormatProccessArgs args{};
+  args.origin_info_ptr = origin_info;
+  FormatProccessResult result{};
+  ReduceProcessNz reduce_process;
+  Status ret = reduce_process.Process(*op_desc_ptr, args, result);
+  EXPECT_EQ(ret, fe::FAILED);
+}

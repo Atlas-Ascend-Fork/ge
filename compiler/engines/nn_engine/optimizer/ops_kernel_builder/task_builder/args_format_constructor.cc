@@ -130,7 +130,7 @@ bool ArgsFormatConstructor::InsertMissOptInput(std::vector<uint32_t> &input_type
       return false;
     }
     auto &input_name = input_infos[i]->GetName();
-    FE_LOGD("Insert miss optional input [%s] at pos[%zu].", input_name.c_str(), insert_pos);
+    FE_LOGD("Insert missing optional input [%s] at pos[%zu].", input_name.c_str(), insert_pos);
     insert_pos_vec.emplace_back(insert_pos);
     input_type_list.insert(input_type_list.begin() + insert_pos, static_cast<uint32_t>(OPTIONAL));
     input_name_list.insert(input_name_list.begin() + insert_pos, input_name);
@@ -213,7 +213,8 @@ Status ArgsFormatConstructor::ConstructInArgsDescByOps(
       FE_LOGW("Op[%s] Input name[%s] not found in ir.", op_desc_->GetNamePtr(), input_name.c_str());
       return FAILED;
     }
-    FE_CHECK(ir_index >= ir_input_2_range.size(), FE_LOGW("Index [%zu] is out of range.", ir_index), return FAILED);
+    FE_CHECK(ir_index >= ir_input_2_range.size(),
+             FE_LOGW("Index [%zu] is out of range [0, %zu).", ir_index, ir_input_2_range.size()), return FAILED);
     auto &range = ir_input_2_range[ir_index];
     FE_LOGD("Input[%zu]/IR_idx[%zu] with name[%s]/type[%u] and range[%zu/%zu].", in_idx, ir_index, input_name.c_str(),
             input_type, range.first, range.second);
@@ -313,7 +314,8 @@ Status ArgsFormatConstructor::ConstructOutArgsDescByOps(
       FE_LOGW("Op[%s,%s] output[%s] not in ir.", op_desc_->GetNamePtr(), op_desc_->GetTypePtr(), output_name.c_str());
       return FAILED;
     }
-    FE_CHECK(ir_index >= ir_out_2_range.size(), FE_LOGW("Index [%zu] is out of range.", ir_index), return FAILED);
+    FE_CHECK(ir_index >= ir_out_2_range.size(),
+             FE_LOGW("Index [%zu] is out of range [0, %zu).", ir_index, ir_out_2_range.size()), return FAILED);
     auto &range = ir_out_2_range[ir_index];
     FE_LOGD("Output[%zu]/IR_idx[%zu] with name[%s]/type[%u] and range[%zu/%zu].", out_idx, ir_index,
             output_name.c_str(), output_type, range.first, range.second);

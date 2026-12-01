@@ -248,3 +248,49 @@ TEST_F(UTEST_graph_common_unittest, CreateFunctionOp_3) {
   ge::OpDescPtr opdesc = graph_comm_ptr_->CreateFunctionOp(node_vec);
   EXPECT_NE(opdesc, nullptr);
 }
+
+TEST_F(UTEST_graph_common_unittest, collect_switch_in_max_deepth_exceed) {
+  ge::NodePtr cur_node = nullptr;
+  std::vector<ge::NodePtr> to_fold_nodes;
+  uint8_t switch_deepth = 0;
+  bool exist_switch = false;
+  graph_comm_ptr_->CollectSwitchInMaxDeepth(cur_node, to_fold_nodes, 8, switch_deepth, exist_switch);
+}
+
+TEST_F(UTEST_graph_common_unittest, MergeFusionNodeOutputEdgeList_dup_dst_hit_log) {
+  ComputeGraphPtr graph = std::make_shared<ComputeGraph>("test");
+  vector<int64_t> dims = {1, 2, 3, 4};
+  GeShape shape(dims);
+  GeTensorDesc desc(shape);
+
+  OpDescPtr src_op = std::make_shared<OpDesc>("src", "Cast");
+  src_op->AddInputDesc("x", desc);
+  src_op->AddOutputDesc("y", desc);
+  OpDescPtr dst_op = std::make_shared<OpDesc>("dst", "Cast");
+  dst_op->AddInputDesc("x", desc);
+  dst_op->AddOutputDesc("y", desc);
+  OpDescPtr fus_op = std::make_shared<OpDesc>("fus", "FusionOp");
+  fus_op->AddInputDesc("x", desc);
+  fus_op->AddOutputDesc("y", desc);
+
+  NodePtr src_node = graph->AddNode(src_op);
+  NodePtr dst_node = graph->AddNode(dst_op);
+  NodePtr fus_node = graph->AddNode(fus_op);
+  ASSERT_NE(src_node, nullptr);
+  ASSERT_NE(dst_node, nullptr);
+  ASSERT_NE(fus_node, nullptr);
+
+  ge::OutDataAnchorPtr src_out = src_node->GetOutDataAnchor(0);
+  ge::InDataAnchorPtr dst_in = dst_node->GetInDataAnchor(0);
+  (void)ge::GraphUtils::AddEdge(src_out, dst_in);
+
+  fe::FusionDataFlow dataflow;
+  dataflow.edge.first = src_out;
+  dataflow.edge.second = dst_in;
+  dataflow.node_dataindex_pair.first = "dst:0";
+  dataflow.node_dataindex_pair.second = dst_in;
+  std::vector<fe::FusionDataFlow> edge_list = {dataflow, dataflow};
+
+  Status ret = graph_comm_ptr_->MergeFusionNodeOutputEdgeList(fus_node, edge_list);
+  EXPECT_EQ(ret, fe::SUCCESS);
+}

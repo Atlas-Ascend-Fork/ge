@@ -1030,4 +1030,89 @@ TEST_F(STEST_split_conv_concat_fusion_pass, check_output_single_ref_pre_pre_mult
   EXPECT_EQ(NOT_CHANGED, pass.CheckOutputSingleRef(concat_node));
 }
 
+TEST_F(STEST_split_conv_concat_fusion_pass, set_strided_read_attr_split_input_dim_less_than_two) {
+  ComputeGraphPtr graph = std::make_shared<ComputeGraph>(GRAPH_NAME);
+  OpDescPtr split = std::make_shared<OpDesc>("split", SPLITD);
+  OpDescPtr strided_read = std::make_shared<OpDesc>("split_stridedread", STRIDEDREAD);
+  GeTensorDesc tensor_desc(ge::GeShape({32}), ge::FORMAT_NCHW, ge::DT_FLOAT16);
+  split->AddInputDesc(tensor_desc);
+  split->AddOutputDesc(tensor_desc);
+  strided_read->AddInputDesc(tensor_desc);
+  strided_read->AddOutputDesc(tensor_desc);
+  NodePtr split_node = graph->AddNode(split);
+  NodePtr strided_read_node = graph->AddNode(strided_read);
+  ge::GraphUtils::AddEdge(split_node->GetOutDataAnchor(0), strided_read_node->GetInDataAnchor(0));
+  SplitConvConcatFusionPass pass;
+  EXPECT_EQ(fe::FAILED, pass.SetStridedReadAttr(split_node));
+}
+
+TEST_F(STEST_split_conv_concat_fusion_pass, do_fusion_concat_output_dim_less_than_two) {
+  ComputeGraphPtr graph = std::make_shared<ComputeGraph>(GRAPH_NAME);
+  InitNoQuantGraph(graph, false);
+  NodePtr concat_node = graph->FindNode("concat");
+  ASSERT_NE(concat_node, nullptr);
+  GeTensorDesc bad_desc(ge::GeShape({64}), ge::FORMAT_NCHW, ge::DT_FLOAT16);
+  concat_node->GetOpDesc()->UpdateOutputDesc(0, bad_desc);
+  SplitConvConcatFusionPass pass;
+  vector<GraphPass *> passes = {&pass};
+  Status status = PassManager::Run(*graph, passes);
+  EXPECT_EQ(fe::FAILED, status);
+}
+
+TEST_F(STEST_split_conv_concat_fusion_pass, split_conv_fusion_output_not_conv2d) {
+  ComputeGraphPtr graph = std::make_shared<ComputeGraph>(GRAPH_NAME);
+  OpDescPtr data = std::make_shared<OpDesc>("split", RELU);
+  OpDescPtr split = std::make_shared<OpDesc>("split", SPLITD);
+  OpDescPtr conv1 = std::make_shared<OpDesc>("conv1", "Conv3D");
+  OpDescPtr conv2 = std::make_shared<OpDesc>("conv2", CONV2D);
+  OpDescPtr concat = std::make_shared<OpDesc>("concat", CONCATD);
+  (void)ge::AttrUtils::SetInt(split, SPLIT_DIM, 1);
+  (void)ge::AttrUtils::SetInt(concat, CONCAT_DIM, 1);
+
+  ge::GeShape shape1({1, 32, 14, 14});
+  ge::GeShape shape2({1, 32, 14, 14});
+  ge::GeShape shape3({1, 64, 14, 14});
+  GeTensorDesc out_desc1(shape1, ge::FORMAT_NCHW, ge::DT_FLOAT16);
+  out_desc1.SetOriginFormat(ge::FORMAT_NCHW);
+  out_desc1.SetOriginDataType(ge::DT_FLOAT16);
+  out_desc1.SetOriginShape(shape1);
+  GeTensorDesc out_desc2(shape2, ge::FORMAT_NCHW, ge::DT_FLOAT16);
+  out_desc2.SetOriginFormat(ge::FORMAT_NCHW);
+  out_desc2.SetOriginDataType(ge::DT_FLOAT16);
+  out_desc2.SetOriginShape(shape2);
+  GeTensorDesc out_desc3(shape3, ge::FORMAT_NCHW, ge::DT_FLOAT16);
+  out_desc3.SetOriginFormat(ge::FORMAT_NCHW);
+  out_desc3.SetOriginDataType(ge::DT_FLOAT16);
+  out_desc3.SetOriginShape(shape2);
+  data->AddInputDesc(out_desc3);
+  data->AddOutputDesc(out_desc3);
+  split->AddInputDesc(out_desc3);
+  split->AddOutputDesc(out_desc1);
+  split->AddOutputDesc(out_desc2);
+  conv1->AddInputDesc(out_desc1);
+  conv2->AddInputDesc(out_desc2);
+  conv1->AddOutputDesc(out_desc1);
+  conv2->AddOutputDesc(out_desc2);
+  concat->AddInputDesc(out_desc1);
+  concat->AddInputDesc(out_desc2);
+  concat->AddOutputDesc(out_desc3);
+
+  NodePtr data_node = graph->AddNode(data);
+  NodePtr split_node = graph->AddNode(split);
+  NodePtr conv1_node = graph->AddNode(conv1);
+  NodePtr conv2_node = graph->AddNode(conv2);
+  NodePtr concat_node = graph->AddNode(concat);
+
+  ge::GraphUtils::AddEdge(data_node->GetOutDataAnchor(0), split_node->GetInDataAnchor(0));
+  ge::GraphUtils::AddEdge(split_node->GetOutDataAnchor(0), conv1_node->GetInDataAnchor(0));
+  ge::GraphUtils::AddEdge(split_node->GetOutDataAnchor(1), conv2_node->GetInDataAnchor(0));
+  ge::GraphUtils::AddEdge(conv1_node->GetOutDataAnchor(0), concat_node->GetInDataAnchor(0));
+  ge::GraphUtils::AddEdge(conv2_node->GetOutDataAnchor(0), concat_node->GetInDataAnchor(1));
+
+  SplitConvFusionPass pass;
+  vector<GraphPass *> passes = {&pass};
+  Status status = PassManager::Run(*graph, passes);
+  EXPECT_EQ(NOT_CHANGED, status);
+}
+
 }  // namespace fe

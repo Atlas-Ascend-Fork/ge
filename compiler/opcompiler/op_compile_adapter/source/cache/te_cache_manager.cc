@@ -181,7 +181,7 @@ CompileResultPtr TeCacheManager::MatchCompileCache(const std::string &kernelName
 
 bool TeCacheManager::SetCompileResult(const CompileResultPtr &compileResultPtr) {
   if (!IsCacheEnable()) {
-    TE_DBGLOG("Compile cache mode is disable.");
+    TE_DBGLOG("Compile cache mode is disabled.");
     return true;
   }
 
@@ -216,7 +216,7 @@ bool TeCacheManager::SetCompileResult(const CompileResultPtr &compileResultPtr) 
   }
   std::string cacheBinFilePath = cache_dir_path_ + compileResultPtr->binPath.substr(bin_pos);
   if (!RealPath(cacheJsonFilePath).empty() || !RealPath(cacheBinFilePath).empty()) {
-    TE_DBGLOGF("Json file path[%s] or bin file path[%s] is already existed in cache dir.", cacheJsonFilePath.c_str(),
+    TE_DBGLOGF("Json file path[%s] or bin file path[%s] already exists in cache dir.", cacheJsonFilePath.c_str(),
                cacheBinFilePath.c_str());
     return true;
   }
@@ -241,7 +241,7 @@ bool TeCacheManager::CopyCompileRetIntoCacheDir(const CompileResultPtr &compileR
              cacheBinFilePath.c_str());
   // check file existed again in case other process copy the file before current process lock the file
   if (!RealPath(cacheJsonFilePath).empty() || !RealPath(cacheBinFilePath).empty()) {
-    TE_INFOLOGF("Json file[%s] or bin file[%s] is already existed in cache dir.", cacheJsonFilePath.c_str(),
+    TE_INFOLOGF("Json file[%s] or bin file[%s] already exists in cache dir.", cacheJsonFilePath.c_str(),
                 cacheBinFilePath.c_str());
     return true;
   }
@@ -269,7 +269,7 @@ bool TeCacheManager::CopyCompileRetIntoCacheDir(const CompileResultPtr &compileR
 
   // copy json file to cache dir
   if (!TeFileUtils::CopyFileToCacheDir(compileResultPtr->jsonPath, cacheJsonFilePath)) {
-    TE_INFOLOGF("Cannot copy json file from[%s] to [%s] did not succeed.", compileResultPtr->jsonPath.c_str(),
+    TE_INFOLOGF("Unable to copy json file from [%s] to [%s].", compileResultPtr->jsonPath.c_str(),
                 cacheJsonFilePath.c_str());
     return false;
   }
@@ -317,7 +317,7 @@ bool TeCacheManager::VerifyBinFileSha256(const CompileResultPtr &compileResultPt
 
 PreCompileResultPtr TeCacheManager::MatchPreCompileCache(const std::string &kernelName) {
   if (!IsCacheEnable()) {
-    TE_DBGLOG("Compile cache mode is disable.");
+    TE_DBGLOG("Compile cache mode is disabled.");
     return nullptr;
   }
   TE_DBGLOG("Begin to match pre-compiled result cache for kernel [%s] with cache directory [%s].", kernelName.c_str(),
@@ -378,7 +378,7 @@ PreCompileResultPtr TeCacheManager::MatchPreCompileCache(const std::string &kern
 bool TeCacheManager::SetPreCompileResult(const std::string &kernelName,
                                          const PreCompileResultPtr &preCompileResultPtr) {
   if (!IsCacheEnable()) {
-    TE_DBGLOG("Compile cache mode is disable.");
+    TE_DBGLOG("Compile cache mode is disabled.");
     return true;
   }
   TE_DBGLOG("Begin to set pre compile result for kernel[%s] in cache dir[%s].", kernelName.c_str(),
@@ -396,7 +396,7 @@ bool TeCacheManager::SetPreCompileResult(const std::string &kernelName,
   std::string jsonCachePath = cache_dir_path_ + "/" + kernelName + ".json";
   TE_DBGLOG("Begin to save pre-compile result into json file [%s].", jsonCachePath.c_str());
   if (!RealPath(jsonCachePath).empty()) {
-    TE_DBGLOG("Json cache file [%s] is already existed.", jsonCachePath.c_str());
+    TE_DBGLOG("Json cache file [%s] already exists.", jsonCachePath.c_str());
     return true;
   }
   // if json file is not existed in cache dir, copy json and bin file to cache dir
@@ -415,7 +415,7 @@ bool TeCacheManager::SavePreCompileRetIntoCacheDir(const PreCompileResultPtr &pr
   std::string realPath = RealPath(jsonCachePath);
   // check whether json file is existed again
   if (!realPath.empty()) {
-    TE_DBGLOG("Json cache file [%s] is already existed.", jsonCachePath.c_str());
+    TE_DBGLOG("Json cache file [%s] already exists.", jsonCachePath.c_str());
     return true;
   }
   nlohmann::json jsonInfo;

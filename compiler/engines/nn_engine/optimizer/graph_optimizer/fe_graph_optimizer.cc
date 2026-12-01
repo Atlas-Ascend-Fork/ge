@@ -472,7 +472,7 @@ Status FEGraphOptimizer::InsertTransNodesForAllGraph(ge::ComputeGraph &graph,
       return ret;
     }
     FeGraphUtils::DumpGraphAndOnnx(*(subgraph.get()), "OptimizeOriginalGraph_FeInsertTransNodeAfter_Subgraph");
-    FE_LOGI("Successfully inserted format and dtype transfer operation into subgraph, subgraph[%s].",
+    FE_LOGD("Successfully inserted format and dtype transfer operation into subgraph, subgraph[%s].",
             subgraph->GetName().c_str());
   }
   return SUCCESS;
@@ -1394,8 +1394,10 @@ Status FEGraphOptimizer::GetOpCompiler(OpCompilerPtr &op_compiler) const {
     } else if (step_mode_value.empty()) {
       op_compiler = op_compiler_ptr_[static_cast<uint32_t>(OpCompilerIndex::BASELINE)];
     } else {
-      REPORT_FE_ERROR("[SubGraphOpt][Compile][GetCompiler] Step %s is invalid in build mode %s.",
-                      step_mode_value.c_str(), build_mode_value.c_str());
+      REPORT_FE_ERROR(
+          "[SubGraphOpt][Compile][GetCompiler] Step %s is invalid in build mode %s. Valid steps are "
+          "BUILD_STEP_AFTER_BUILDER, BUILD_STEP_AFTER_BUILDER_SUB, BUILD_STEP_BEFORE_UB_MATCH or empty.",
+          step_mode_value.c_str(), build_mode_value.c_str());
       return FAILED;
     }
   }

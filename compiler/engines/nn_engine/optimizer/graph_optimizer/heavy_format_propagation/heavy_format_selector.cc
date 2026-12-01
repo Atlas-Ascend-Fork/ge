@@ -336,7 +336,7 @@ Status HeavyFormatSelector::SearchHeavyFormatInKernel(const OpKernelInfoPtr &op_
   if (format_dtype_querier_ptr_->GetSupportFormats(op_kernel_info_ptr, input_or_output_info, current_node,
                                                    kernel_formats) != SUCCESS) {
     REPORT_FE_ERROR(
-        "[GraphOptJdgInst][FmtPropagate][SearchHvyFmtInKernel] Fail to get the supported formats for node %s.",
+        "[GraphOptJdgInst][FmtPropagate][SearchHvyFmtInKernel] Failed to get the supported formats for node %s.",
         op_desc_ptr->GetName().c_str());
     return FAILED;
   }

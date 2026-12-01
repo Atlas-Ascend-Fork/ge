@@ -1296,3 +1296,48 @@ TEST_F(STEST_tbe_op_store_adapter, SuperKernelCompile_MockFailed_Coverage740to74
   Status status = compile_tbe_op.SuperKernelCompile(fusion_nodes_map, compile_ret_map);
   EXPECT_NE(status, fe::SUCCESS);
 }
+
+TEST_F(STEST_tbe_op_store_adapter, del_scope_id_of_failed_nodes_del_attr_failed) {
+  ComputeGraphPtr graph = std::make_shared<ComputeGraph>("test_graph");
+  OpDescPtr op_desc = std::make_shared<OpDesc>("test_op", "Add");
+  (void)op_desc->AddRequiredAttr("fusion_scope");
+  NodePtr node = graph->AddNode(op_desc);
+
+  TbeOpStoreAdapter::CompileTaskPara task_para;
+  te::FinComTask fin_task;
+  task_para.failed_tasks[1] = fin_task;
+  task_para.task_scope_id_map[1] = 5;
+  ScopeNodeIdMap fusion_nodes_map;
+  fusion_nodes_map[5] = {node.get()};
+  task_para.fusion_nodes_map = &fusion_nodes_map;
+
+  Status ret = TbeOpStoreAdapter::DelScopeIdOfFailedNodes(task_para);
+  EXPECT_EQ(ret, fe::FAILED);
+}
+
+TEST_F(STEST_tbe_op_store_adapter, set_tbe_op_slice_info_query_failed) {
+  PlatformUtils::Instance().soc_version_ = "Ascend310B1";
+  PlatformInfoManager::Instance().opti_compilation_info_.soc_version = "Ascend310B1";
+  PlatformInfoManager::Instance().opti_compilation_infos_.SetSocVersion("Ascend310B1");
+  TbeOpStoreAdapterPtr tbe_adapter_ptr = std::make_shared<TbeOpStoreAdapter>(AI_CORE_NAME);
+  tbe_adapter_ptr->Initialize(std::map<std::string, std::string>());
+
+  FEOpsStoreInfo store_info;
+  store_info.op_impl_type = EN_IMPL_HW_TBE;
+  store_info.op_impl_file_path = "op_impl";
+  Configuration::Instance(AI_CORE_NAME).SetOpsStoreInfo(store_info);
+
+  OpKernelInfoPtr op_kernel_info = std::make_shared<OpKernelInfo>("Add", EN_IMPL_HW_TBE);
+  op_kernel_info->op_flag_vec_.fill(false);
+  op_kernel_info->op_param_vec_.fill(0);
+
+  ComputeGraphPtr graph = std::make_shared<ComputeGraph>("test_graph");
+  OpDescPtr op_desc = std::make_shared<OpDesc>("test_op", "Add");
+  NodePtr node = graph->AddNode(op_desc);
+
+  tbe_adapter_ptr->GetOpInfo = [](const te::TbeOpInfo &, std::string &) -> te::LX_QUERY_STATUS {
+    return te::LX_QUERY_FAIL;
+  };
+  Status ret = tbe_adapter_ptr->SetTbeOpSliceInfo(node, op_kernel_info);
+  EXPECT_EQ(ret, fe::SUCCESS);
+}

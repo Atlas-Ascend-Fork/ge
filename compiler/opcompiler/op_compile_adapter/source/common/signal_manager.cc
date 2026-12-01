@@ -100,7 +100,7 @@ void SignalManager::RegisterSignalHandle() {
       continue;
     }
     globalActions_[i].teRegistered = true;
-    TE_DBGLOG("Finish to register single handle func for signo[%d].", EXCEPT_SIGNUMS[i]);
+    TE_DBGLOG("Finish to register signal handle func for signo[%d].", EXCEPT_SIGNUMS[i]);
   }
 }
 
@@ -144,7 +144,7 @@ void SignalManager::Finalize() {
       continue;
     }
     globalActions_[i].teRegistered = false;
-    TE_DBGLOG("Finish to unregister single handle func for signo[%d].", EXCEPT_SIGNUMS[i]);
+    TE_DBGLOG("Finish to unregister signal handle func for signo[%d].", EXCEPT_SIGNUMS[i]);
   }
   init_flag_ = false;
   std::lock_guard<std::mutex> lock_guard(kernelMetaMutex_);

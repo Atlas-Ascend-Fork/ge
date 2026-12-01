@@ -60,7 +60,7 @@ Status ConvEltwiseSliceInfo::ModifySliceInfoByPattern(const ge::NodePtr &fusion_
             fusion_node->GetName().c_str());
   } else {
     for (auto &axis_split_map : axis_split_maps) {
-      FE_LOGI("Add input split info of node[%s]", fusion_node->GetName().c_str());
+      FE_LOGD("Add input split info of node[%s]", fusion_node->GetName().c_str());
       axis_split_map.AddInputSplitInfo(elemwise_input_split_info);
     }
     op_calc_info.SetAxisSplitMaps(axis_split_maps);

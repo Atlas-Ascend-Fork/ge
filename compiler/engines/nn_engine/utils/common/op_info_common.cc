@@ -103,7 +103,7 @@ Status GetShapeAccordingToFormat(ShapeAndFormat &shape_and_format) {
   shape_and_format.new_shape = shape_and_format.old_shape;
   if (static_cast<ge::Format>(ge::GetPrimaryFormat(shape_and_format.old_format)) ==
       static_cast<ge::Format>(ge::GetPrimaryFormat(shape_and_format.new_format))) {
-    FE_LOGD("Origin format and format is same, no need to transfer shape");
+    FE_LOGD("Origin format and format are the same, no need to transfer shape.");
     return SUCCESS;
   }
   if (shape_and_format.old_shape.IsUnknownDimNum()) {
@@ -502,7 +502,7 @@ bool GetDimValueByFormatAndShape(const ge::Format &format, const ge::GeShape &sh
   }
 
   if (static_cast<size_t>(dim_index) >= shape.GetDimNum()) {
-    FE_LOGW("Axis index[%u] of format[%s] and axis[%s] should be larger than shape size[%zu].", dim_index,
+    FE_LOGW("Axis index[%u] of format[%s] and axis[%s] should be less than shape size[%zu].", dim_index,
             FormatToStr(format).c_str(), axis.c_str(), shape.GetDimNum());
     return false;
   }
@@ -1086,17 +1086,17 @@ bool IsSuppoertedFormat(const ge::Format cur_heavy_format, const uint32_t &cur_s
           input_sub_formats.end() &&
       cur_sub_format > DEFAULT_SUB_FORMAT &&
       std::find(input_sub_formats.begin(), input_sub_formats.end(), cur_sub_format) == input_sub_formats.end()) {
-    FE_LOGD("[IsSuppoertedFormat] Cur sub_format is not supported.");
+    FE_LOGD("[IsSupportedFormat] Cur sub_format is not supported.");
     return false;
   }
 
   for (size_t i = 0; i < format_len; ++i) {
     if (cur_heavy_format == input_formats[i]) {
-      FE_LOGD("[IsSuppoertedFormat] Heavyformat and subformat check successfully");
+      FE_LOGD("[IsSupportedFormat] Heavyformat and subformat check successfully");
       return true;
     }
   }
-  FE_LOGD("[IsSuppoertedFormat] Format is not supported");
+  FE_LOGD("[IsSupportedFormat] Format is not supported");
   return false;
 }
 

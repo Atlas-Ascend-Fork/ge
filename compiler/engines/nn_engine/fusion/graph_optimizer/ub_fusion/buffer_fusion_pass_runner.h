@@ -292,7 +292,7 @@ struct MatchInfo {
   Status RestoreRepTimes() {
     const auto op_descs = pattern->GetOpDescs();
     if (repetitive_times.size() != op_descs.size()) {
-      REPORT_FE_ERROR("[SubGraphOpt][UB][RestoreRepTimes] rep times %zu and op descs size %zu is not same.",
+      REPORT_FE_ERROR("[SubGraphOpt][UB][RestoreRepTimes] rep times %zu and op descs size %zu are not the same.",
                       repetitive_times.size(), op_descs.size());
       return FAILED;
     }

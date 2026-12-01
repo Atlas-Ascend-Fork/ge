@@ -182,7 +182,8 @@ bool TeFusionManager::CanReuseBuildBinaryCache(OpBuildTaskPtr &opTask, bool &has
     return false;
   }
   opTask->status = OP_TASK_STATUS::OP_TASK_FAIL;
-  TE_ERRLOG("Error occurred, build quit");
+  TE_ERRLOG("CheckResultInBinaryBuildDir failed for kernel[%s], set task status to OP_TASK_FAIL and quit build.",
+            opTask->kernel.c_str());
   hasError = true;
   return false;
 }

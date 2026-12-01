@@ -111,7 +111,8 @@ Status SetSparsityCompressWeightShape(const ge::OpDescPtr &conv_desc, const ge::
   // copy the weight tensor desc
   ge::GeShape dst_shape;
   ge::GeTensorDescPtr src_weight_tensor_desc = conv_desc->MutableInputDesc(TENSOR_INDEX_FILTER_COMPRESS);
-  FE_CHECK(src_weight_tensor_desc == nullptr, FE_LOGW("Null pointer is unexpected."), return FAILED);
+  FE_CHECK(src_weight_tensor_desc == nullptr,
+           FE_LOGW("The weight tensor desc of conv [%s] is null.", conv_desc->GetName().c_str()), return FAILED);
   Status status = TranseWeight2SparsityFZShapeAndFormat(conv_desc, src_weight_tensor_desc->GetOriginShape(),
                                                         src_weight_tensor_desc->GetOriginFormat(),
                                                         src_weight_tensor_desc->GetOriginDataType(), dst_shape, flag);

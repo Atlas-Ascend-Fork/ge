@@ -27,7 +27,7 @@ Status TransNodeManager::Initialize() {
   FE_MAKE_SHARED(trans_node_insertion_ptr_ = std::make_shared<TransNodeInsertion>(fe_ops_kernel_info_store_ptr_),
                  return GRAPH_OPTIMIZER_MAKE_SHARED_FAILED);
   FE_CHECK(trans_node_insertion_ptr_ == nullptr,
-           REPORT_FE_ERROR("[GraphOptJdgInst][ShapeTrans][TransNdManager] spaceSizeCalculatorPtr_ is null."),
+           REPORT_FE_ERROR("[GraphOptJdgInst][ShapeTrans][TransNdManager] trans_node_insertion_ptr_ is null."),
            return FAILED);
 
   if (trans_node_insertion_ptr_->initialize() != SUCCESS) {
@@ -93,7 +93,8 @@ Status TransNodeManager::InsertAndMergeTransNodes(ge::ComputeGraph &graph) {
 
   // re-order nodes in graph
   if (graph.TopologicalSorting() != ge::GRAPH_SUCCESS) {
-    REPORT_FE_ERROR("[GraphOptJdgInst][ShapeTrans][TopoSort] TopologicalSorting failed!");
+    REPORT_FE_ERROR("[GraphOptJdgInst][ShapeTrans][TopoSort] TopologicalSorting failed for graph %s!",
+                    graph.GetName().c_str());
     return fe::SHAPE_FORMAT_TRANSFER_SORTING_FAILED;
   }
 

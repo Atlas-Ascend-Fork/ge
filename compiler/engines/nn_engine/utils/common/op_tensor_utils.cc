@@ -27,14 +27,18 @@ namespace fe {
 
 Status OpTensorUtils::VerifyTensor(const std::vector<int64_t> &dims, const ge::DataType &data_type) {
   if (data_type < ge::DT_FLOAT || data_type == ge::DT_UNDEFINED || data_type >= ge::DT_MAX) {
-    REPORT_FE_ERROR("[GraphOpt][OptWholeGph][VerifyTensor] The data type of this tensor is invalid.");
+    REPORT_FE_ERROR(
+        "[GraphOpt][OptWholeGph][VerifyTensor] The data type [%d] of this tensor is invalid, valid range is "
+        "[DT_FLOAT, DT_MAX) and DT_UNDEFINED is not allowed.",
+        static_cast<int32_t>(data_type));
     return TENSOR_DATATYPE_INVALID;
   }
 
   if (!dims.empty()) {
     for (const int64_t &dim : dims) {
       if (dim < 0) {
-        REPORT_FE_ERROR("[GraphOpt][OptWholeGph][VerfyTensor] The dim value[%ld] is invalid.", dim);
+        REPORT_FE_ERROR(
+            "[GraphOpt][OptWholeGph][VerifyTensor] The dim value[%ld] is invalid, dim must be non-negative.", dim);
         return DIM_VALUE_INVALID;
       }
     }
@@ -89,7 +93,8 @@ Status OpTensorUtils::CalcTensorSize(const std::vector<int64_t> &dims, const ge:
 
   tensor_size = ge::GetSizeInBytes(element_cnt, data_type);
   if (tensor_size < 0) {
-    REPORT_FE_ERROR("GetSizeInBytes failed!");
+    REPORT_FE_ERROR("GetSizeInBytes failed, element_cnt:%ld, data_type:%d, ret:%ld.", element_cnt,
+                    static_cast<int32_t>(data_type), tensor_size);
     return FAILED;
   }
   if (!output_real_calc_flag) {

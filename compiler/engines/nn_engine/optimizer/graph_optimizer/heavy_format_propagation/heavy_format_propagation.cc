@@ -195,8 +195,10 @@ void CorrectFmtAgnosticType(const ge::OpDescPtr &op_desc_ptr) {
       ((op_desc_ptr->GetInputDescPtr(0) != nullptr && op_desc_ptr->GetInputDescPtr(0)->GetDataType() == ge::DT_INT64) ||
        (op_desc_ptr->GetOutputDescPtr(0) != nullptr &&
         op_desc_ptr->GetOutputDescPtr(0)->GetDataType() == ge::DT_INT64))) {
-    FE_LOGI("Cast operation with %s contains int64 input or output is not allowed as a format-agnostic operator.",
-            op_desc_ptr->GetName().c_str());
+    FE_LOGI(
+        "Cast operation with %s that contains int64 input or output is not allowed as a format-agnostic "
+        "operator.",
+        op_desc_ptr->GetName().c_str());
     (void)ge::AttrUtils::SetInt(op_desc_ptr, FORMAT_AGNOSTIC,
                                 static_cast<int64_t>(FormatSelectionType::FORMAT_DEPENDS_ON_OP_KERNEL_INFO));
   }
@@ -467,7 +469,7 @@ Status HeavyFormatPropagation::SetNewShape(const TensorInfoPtr &tensor_info_ptr,
 
   /* update shape range for unknown op */
   if (CalcShapeRange(op_desc, tensor_info_ptr->heavy_format, original_shape, *current_tensor) != SUCCESS) {
-    FE_LOGI("Set shape range of op[name:%s,type:%s] not successfully.", op_name.c_str(), op_type.c_str());
+    FE_LOGI("Unable to set shape range of op[name:%s,type:%s].", op_name.c_str(), op_type.c_str());
     return FAILED;
   }
   GetReshapeAxisValueByName(current_tensor->GetOriginFormat(), origin_shape_before_reshape, 'C', *current_tensor);
@@ -621,7 +623,7 @@ void HeavyFormatPropagation::AddNodeInfoToQueue(NodeInfoPtr &node_info, std::deq
   if (node_info->format_selection == FormatSelectionType::FORMAT_DEPENDS_ON_OP_KERNEL_INFO) {
     ret = SetOpKernelAndTensorMap(node_info);
     if (ret != SUCCESS) {
-      FE_LOGW("Cannot propagate through next node %s. It index is %d, heavy_format is %s, sub_format is %d.",
+      FE_LOGW("Cannot propagate through next node %s. Its index is %d, heavy_format is %s, sub_format is %d.",
               node_info->current_node->GetName().c_str(), node_info->anchor_index_of_curr_node,
               FormatToStr(node_info->propagation_info.heavy_format).c_str(), node_info->propagation_info.sub_format);
     } else {
@@ -653,7 +655,7 @@ void HeavyFormatPropagation::AddNodeInfoToQueue(NodeInfoPtr &node_info, std::deq
       if (supportformats_updater_ptr_->UpdateSupportFormats(node_info->current_node,
                                                             node_info->current_node_op_kernel_ptr,
                                                             node_info->tensor_map, heavy_format_info) != SUCCESS) {
-        FE_LOGW("UpdateSupportFormats failed: next node %s. It index is %d, heavy_format is %s, sub_format is %d.",
+        FE_LOGW("UpdateSupportFormats failed: next node %s. Its index is %d, heavy_format is %s, sub_format is %d.",
                 node_info->current_node->GetName().c_str(), node_info->anchor_index_of_curr_node,
                 FormatToStr(node_info->propagation_info.heavy_format).c_str(), node_info->propagation_info.sub_format);
       }

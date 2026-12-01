@@ -184,7 +184,7 @@ Status AttrAssignmentExpression::ParseToAttrValue(const std::map<string, std::ve
   ge::GeAttrValue::ValueType value_type;
   Status ret = GetValueType(node_map, attr_, value_type);
   if (ret != SUCCESS) {
-    FE_LOGW("Get ValueType of %s.%s from OpKernelInfoStore not successfully", attr_.node_name.c_str(),
+    FE_LOGW("Failed to get ValueType of %s.%s from OpKernelInfoStore", attr_.node_name.c_str(),
             attr_.attr_name.c_str());
     return ret;
   }
@@ -278,8 +278,10 @@ Status AttrAssignmentExpression::GetStrAndConvert(const nlohmann::json &json_obj
 
   // List int in json should be array type
   if (!json_object.is_array()) {
-    REPORT_FE_ERROR("[GraphOpt][FusionRuleInit][GetStrConvt] Convert json to list int should from array actually is %s",
-                    GetJsonType(json_object).c_str());
+    REPORT_FE_ERROR(
+        "[GraphOpt][FusionRuleInit][GetStrConvt] Convert json to list int: the json object should be an array, "
+        "actually is %s",
+        GetJsonType(json_object).c_str());
     return ILLEGAL_JSON;
   }
 
@@ -291,7 +293,8 @@ Status AttrAssignmentExpression::GetStrAndConvert(const nlohmann::json &json_obj
     Status ret = GetStrAndConvert(iter, tmp_value, tmp_attr_value);
     if (ret != SUCCESS) {
       REPORT_FE_ERROR(
-          "[GraphOpt][FusionRuleInit][GetStrConvt] Get element int list int of Attrs.value from json array failed.");
+          "[GraphOpt][FusionRuleInit][GetStrConvt] Get element in list int of Attrs.value from json array "
+          "failed.");
       return ret;
     }
     value.push_back(tmp_value);
@@ -308,7 +311,8 @@ Status AttrAssignmentExpression::GetStrAndConvert(const nlohmann::json &json_obj
   // List float in json should be array type
   if (!json_object.is_array()) {
     REPORT_FE_ERROR(
-        "[GraphOpt][FusionRuleInit][GetStrConvt] Convert json to list float should from array actually is %s",
+        "[GraphOpt][FusionRuleInit][GetStrConvt] Convert json to list float: the json object should be an array, "
+        "actually is %s",
         GetJsonType(json_object).c_str());
     return ILLEGAL_JSON;
   }
@@ -338,7 +342,8 @@ Status AttrAssignmentExpression::GetStrAndConvert(const nlohmann::json &json_obj
   // List bool in json should be array type
   if (!json_object.is_array()) {
     REPORT_FE_ERROR(
-        "[GraphOpt][FusionRuleInit][GetStrConvt] Convert json to list bool should from array actually is %s",
+        "[GraphOpt][FusionRuleInit][GetStrConvt] Convert json to list bool: the json object should be an array, "
+        "actually is %s",
         GetJsonType(json_object).c_str());
     return ILLEGAL_JSON;
   }
@@ -367,7 +372,8 @@ Status AttrAssignmentExpression::GetStrAndConvert(const nlohmann::json &json_obj
   // List string in json should be array type
   if (!json_object.is_array()) {
     REPORT_FE_ERROR(
-        "[GraphOpt][FusionRuleInit][GetStrConvt] Convert json to list string should from array actually is %s",
+        "[GraphOpt][FusionRuleInit][GetStrConvt] Convert json to list string: the json object should be an array, "
+        "actually is %s",
         GetJsonType(json_object).c_str());
     return ILLEGAL_JSON;
   }

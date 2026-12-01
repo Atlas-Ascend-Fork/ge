@@ -359,3 +359,34 @@ TEST_F(UTEST_fusion_engine_update_axis, format_notchanged) {
     }
   }
 }
+
+TEST_F(UTEST_fusion_engine_update_axis, set_axis_attribute_value_failed) {
+  OpAxisUpdateDescPtr op_axis_update_desc_ptr = std::make_shared<OpAxisUpdateDesc>(AI_CORE_NAME);
+  ge::OpDesc op_desc("reduce_failed", "ReduceOp");
+  ge::Format origin_format = ge::FORMAT_NCHW;
+  ge::Format current_format = ge::FORMAT_NC1HWC0;
+  ge::GeShape origin_shape({4, 4, 4, 4});
+  Status ret = op_axis_update_desc_ptr->SetAxisAttributeValue(op_desc, origin_format, current_format, origin_shape);
+  EXPECT_EQ(ret, fe::FAILED);
+}
+
+TEST_F(UTEST_fusion_engine_update_axis, update_axis_fz_new_shape_dim_less_than_4) {
+  ComputeGraphPtr graph = std::make_shared<ComputeGraph>("test");
+  OpDescPtr reduce_op = std::make_shared<OpDesc>("reduce_fz_small_dim", "ReduceOp");
+  ge::AttrUtils::SetInt(reduce_op, FE_IMPLY_TYPE, 6);
+  ge::AttrUtils::SetBool(reduce_op, KEEP_DIMS, true);
+  ge::AttrUtils::SetListInt(reduce_op, AXES_ATTR_NAME, {0, 1});
+
+  GeTensorDesc tensor_desc(GeShape({1, 1, 16, 16}), ge::FORMAT_FRACTAL_Z, ge::DT_FLOAT16);
+  GeShape unknown_origin_shape;
+  unknown_origin_shape.SetIsUnknownDimNum();
+  tensor_desc.SetOriginShape(unknown_origin_shape);
+  tensor_desc.SetOriginFormat(ge::FORMAT_ND);
+  reduce_op->AddInputDesc(tensor_desc);
+  reduce_op->AddOutputDesc(tensor_desc);
+  graph->AddNode(reduce_op);
+
+  OpAxisUpdateDescPtr op_axis_update_desc_ptr = std::make_shared<OpAxisUpdateDesc>(AI_CORE_NAME);
+  Status ret = op_axis_update_desc_ptr->UpdateAxis(*(graph.get()));
+  EXPECT_EQ(ret, fe::SUCCESS);
+}

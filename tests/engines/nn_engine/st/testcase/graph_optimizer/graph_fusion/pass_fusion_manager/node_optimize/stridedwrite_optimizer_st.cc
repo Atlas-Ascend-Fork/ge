@@ -261,4 +261,28 @@ TEST_F(STEST_stridedwrite_optimize, stridedwrite_optimize_04) {
   stridedWriteOptimizer.FeedToOpStructInfo(op_desc, idx, concat_out_shape, is_last_input, concat_dim,
                                            phony_concat_offset, set_offset);
 }
+
+TEST_F(STEST_stridedwrite_optimize, stridedwrite_optimize_phony_concat_invalid_dim) {
+  ge::ComputeGraphPtr graph = std::make_shared<ComputeGraph>(GRAPH_NAME);
+  OpDescPtr pconcat = std::make_shared<OpDesc>("pconcat", "PhonyConcat");
+  ge::GeShape in_shape({1, 16, 14, 14});
+  ge::GeShape out_shape({2, 16});
+  GeTensorDesc in_desc(in_shape, ge::FORMAT_NCHW, ge::DT_FLOAT);
+  GeTensorDesc out_desc(out_shape, ge::FORMAT_NCHW, ge::DT_FLOAT);
+  pconcat->AddInputDesc(in_desc);
+  pconcat->AddOutputDesc(out_desc);
+  NodePtr pconcat_node = graph->AddNode(pconcat);
+  StridedWriteOptimizer stridedWriteOptimizer;
+  std::vector<int64_t> concat_out_shape = {2, 16};
+  Status ret = stridedWriteOptimizer.SetStrideWriteInfoPhonyConcat(pconcat_node, concat_out_shape);
+  EXPECT_EQ(ret, fe::FAILED);
+}
+
+TEST_F(STEST_stridedwrite_optimize, stridedwrite_optimize_cal_slice_offset_invalid_shape) {
+  StridedWriteOptimizer stridedWriteOptimizer;
+  std::vector<int64_t> output_shape = {2, 16};
+  int64_t output_offset_buff = 0;
+  stridedWriteOptimizer.CalSliceOffset(output_shape, ge::DT_FLOAT, output_offset_buff, 5);
+  EXPECT_EQ(output_offset_buff, 0);
+}
 }  // namespace fe

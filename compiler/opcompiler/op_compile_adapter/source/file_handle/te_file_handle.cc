@@ -393,7 +393,7 @@ void RemoveKernelMetaDir(const std::string &kernelMetaParentDir) {
     TE_WARNLOG("kernelMetaPath [%s] is invalid", kernelMetaPath.c_str());
   } else {
     if (rmdir(kernelRealPath.c_str()) != 0) {
-      TE_WARNLOG("Remove kernel_meta Path[%s] failed, cur dir is locking by other process.", kernelRealPath.c_str());
+      TE_WARNLOG("Remove kernel_meta Path[%s] failed, cur dir is locked by other process.", kernelRealPath.c_str());
     } else {
       TE_INFOLOG("Remove kernel_meta Path[%s] successfully.", kernelRealPath.c_str());
     }

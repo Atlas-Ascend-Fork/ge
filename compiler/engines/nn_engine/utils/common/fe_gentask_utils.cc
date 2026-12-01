@@ -172,7 +172,8 @@ Status CreateTilingTask(const gert::ExeResGenerationContext *context, const Para
                         domi::TaskDef &aicpu_task) {
   const vector<gert::StreamInfo> stream_v = context->GetAttachedStreamInfos();
   FE_CHECK(stream_v.size() != 1,
-           FE_LOGE("Node[%s, %s] stream_v size is not equal to 1", context->GetNodeName(), context->GetNodeType()),
+           FE_LOGE("Node[%s, %s] stream_v size is %zu, expected 1", context->GetNodeName(), context->GetNodeType(),
+                   stream_v.size()),
            return FAILED);
   const int64_t stream_id = stream_v[0].stream_id;
   aicpu_task.set_type(ACL_RT_MODEL_TASK_PREPROCESS_KERNEL);
@@ -213,7 +214,8 @@ Status CreateTilingTask(const gert::ExeResGenerationContext *context, const Para
 Status CreateRefreshTask(const gert::ExeResGenerationContext *context, domi::TaskDef &task) {
   const vector<gert::StreamInfo> stream_v = context->GetAttachedStreamInfos();
   FE_CHECK(stream_v.size() != 1,
-           FE_LOGE("Node[%s, %s] stream_v size is not equal to 1", context->GetNodeName(), context->GetNodeType()),
+           FE_LOGE("Node[%s, %s] stream_v size is %zu, expected 1", context->GetNodeName(), context->GetNodeType(),
+                   stream_v.size()),
            return FAILED);
   const int64_t stream_id = stream_v[0].stream_id;
   task.set_type(ACL_RT_MODEL_TASK_UPDATE);
@@ -232,7 +234,8 @@ Status CreateRefreshTask(const gert::ExeResGenerationContext *context, domi::Tas
 Status CreateRecordTask(const gert::ExeResGenerationContext *context, domi::TaskDef &task) {
   std::vector<gert::SyncResInfo> sync_res_info_v = context->GetSyncResInfos();
   FE_CHECK(sync_res_info_v.size() != 1,
-           FE_LOGE("Node[%s, %s]: sync_res_info_v size is not 1", context->GetNodeName(), context->GetNodeType()),
+           FE_LOGE("Node[%s, %s]: sync_res_info_v size is %zu, expected 1", context->GetNodeName(),
+                   context->GetNodeType(), sync_res_info_v.size()),
            return FAILED);
   int32_t event_id = sync_res_info_v[0].sync_res_id;
   task.mutable_event_ex()->set_op_index(context->GetOpId());
@@ -242,7 +245,8 @@ Status CreateRecordTask(const gert::ExeResGenerationContext *context, domi::Task
 
   const vector<gert::StreamInfo> stream_v = context->GetAttachedStreamInfos();
   FE_CHECK(stream_v.size() != 1,
-           FE_LOGE("Node[%s, %s] stream_v size is not equal to 1", context->GetNodeName(), context->GetNodeType()),
+           FE_LOGE("Node[%s, %s] stream_v size is %zu, expected 1", context->GetNodeName(), context->GetNodeType(),
+                   stream_v.size()),
            return FAILED);
   const int64_t stream_id = stream_v[0].stream_id;
   task.set_stream_id(stream_id);
@@ -252,7 +256,8 @@ Status CreateRecordTask(const gert::ExeResGenerationContext *context, domi::Task
 Status CreateWaitTask(const gert::ExeResGenerationContext *context, domi::TaskDef &task) {
   std::vector<gert::SyncResInfo> sync_res_info_v = context->GetSyncResInfos();
   FE_CHECK(sync_res_info_v.size() != 1,
-           FE_LOGE("Node[%s, %s] sync_res_info_v size is not 1", context->GetNodeName(), context->GetNodeType()),
+           FE_LOGE("Node[%s, %s] sync_res_info_v size is %zu, expected 1", context->GetNodeName(),
+                   context->GetNodeType(), sync_res_info_v.size()),
            return FAILED);
   int32_t event_id = sync_res_info_v[0].sync_res_id;
   task.mutable_event_ex()->set_op_index(context->GetOpId());
@@ -424,7 +429,10 @@ ge::Status CreateTilingTaskSuperKernel(const gert::ExeResGenerationContext *cont
   FE_CHECK(CreateTilingTask(context, param, aicpu_task) != SUCCESS, FE_LOGE("Create tiling task failed."),
            return FAILED);
   std::vector<gert::SyncResInfo> sync_res_info_v = context->GetSyncResInfos();
-  FE_CHECK(sync_res_info_v.size() != 1, FE_LOGE("stream_v size is not equal to 1"), return FAILED);
+  FE_CHECK(sync_res_info_v.size() != 1,
+           FE_LOGE("Node[%s, %s] sync_res_info_v size is %zu, expected 1", context->GetNodeName(),
+                   context->GetNodeType(), sync_res_info_v.size()),
+           return FAILED);
   int32_t event_id = sync_res_info_v[0].sync_res_id;
   ge::ArgsFormatDescUtils args_des_util;
   vector<ge::ArgDesc> arg_descs;
@@ -450,7 +458,10 @@ ge::Status GenerateTaskSuperKernel(const gert::ExeResGenerationContext *context,
                                    const ParamDef &param) {
   FE_LOGD("Start to generate super kernel task for FIA.");
   const std::vector<gert::SyncResInfo> &sync_res_info_v = context->GetSyncResInfos();
-  FE_CHECK(sync_res_info_v.size() != 1, FE_LOGE("stream_v size is not equal to 1"), return FAILED);
+  FE_CHECK(sync_res_info_v.size() != 1,
+           FE_LOGE("Node[%s, %s] sync_res_info_v size is %zu, expected 1", context->GetNodeName(),
+                   context->GetNodeType(), sync_res_info_v.size()),
+           return FAILED);
   int32_t eventId = sync_res_info_v[0].sync_res_id;
   int64_t index = -1L;
   // find aicore task
@@ -660,7 +671,7 @@ Status GenerateOpExtTask(const ge::Node &node, const bool is_tiling_sink, std::v
   task_defs.clear();
   if (task_defs_tmp.size() > 0 && op_task_defs.size() > 0) {
     for (int i = 0; i < op_task_defs[0]; i++) {
-      FE_LOGI("Add the head tasks");
+      FE_LOGI("Add the head task, index:%d.", i);
       task_defs.emplace_back(std::move(task_defs_tmp[i]));
     }
   }
@@ -676,7 +687,7 @@ Status GenerateOpExtTask(const ge::Node &node, const bool is_tiling_sink, std::v
   if (task_defs_tmp.size() > 0 && op_task_defs.size() > 0) {
     size_t last_index = op_task_defs[op_task_defs.size() - 1] + 1;
     for (size_t i = last_index; i < task_defs_tmp.size(); i++) {
-      FE_LOGI("Add the tail tasks");
+      FE_LOGI("Add the tail task, index:%zu.", i);
       task_defs.emplace_back(std::move(task_defs_tmp[i]));
     }
   }

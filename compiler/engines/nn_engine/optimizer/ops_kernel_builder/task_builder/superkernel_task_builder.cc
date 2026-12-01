@@ -477,7 +477,7 @@ Status GenerateSubKernelExtTask(const ge::Node &node, ge::RunContext &context, s
     return FAILED;
   }
   if (GenerateOpExtTask(node, is_tiling_sink, task_defs, reg_flag) != SUCCESS) {
-    REPORT_FE_ERROR("[GenTask][GenerateOpExtTask] Op[%s][%s] failed gen extra task.", node.GetNamePtr(),
+    REPORT_FE_ERROR("[GenTask][GenerateOpExtTask] Op[%s][%s] failed to gen extra task.", node.GetNamePtr(),
                     node.GetTypePtr());
     return FAILED;
   }
@@ -552,15 +552,15 @@ Status SuperkernelTaskBuilder::UpdateSubTaskEventId(const ge::Node &node, const 
       FE_CHECK_NOTNULL(sub_kernel_op_desc);
       std::vector<uint32_t> sk_custom_event_ids;
       (void)ge::AttrUtils::GetListInt(sub_kernel_op_desc, "_sk_custom_event_ids", sk_custom_event_ids);
-      FE_LOGD("Get sk_custom_event_ids from the sub node %s, sk_custom_event_ids size %d, event id %u.",
+      FE_LOGD("Get sk_custom_event_ids from the sub node %s, sk_custom_event_ids size %zu, event id %u.",
               sub_kernel_op_desc->GetName().c_str(), sk_custom_event_ids.size(), cur_stream_event_id);
       sk_custom_event_ids.emplace_back(cur_stream_event_id);
       if (!ge::AttrUtils::SetListInt(sub_kernel_op_desc, "_sk_custom_event_ids", sk_custom_event_ids)) {
-        FE_LOGE("Failed to set sk_custom_event_ids for the sub node %s, sk_custom_event_ids size %d, event id %u.",
+        FE_LOGE("Failed to set sk_custom_event_ids for the sub node %s, sk_custom_event_ids size %zu, event id %u.",
                 sub_kernel_op_desc->GetName().c_str(), sk_custom_event_ids.size(), cur_stream_event_id);
         return FAILED;
       }
-      FE_LOGD("Set _sk_custom_event_ids from the sub node %s, sk_custom_event_ids size %d, event id %u.",
+      FE_LOGD("Set _sk_custom_event_ids from the sub node %s, sk_custom_event_ids size %zu, event id %u.",
               sub_kernel_op_desc->GetName().c_str(), sk_custom_event_ids.size(), cur_stream_event_id);
       cur_stream_event_id++;
     }
@@ -638,7 +638,7 @@ Status SuperkernelTaskBuilder::GenerateSuperKernelTask(const ge::Node &node, ge:
     int64_t spk_scope = static_cast<int64_t>(GetAtomicId());
     (void)ge::AttrUtils::SetInt(op_desc, kAscendcSuperKernelScope, spk_scope);
     (void)ge::AttrUtils::SetInt(op_desc, kAscendcSuperKernelSubId, spk_id);
-    FE_LOGW("Node[%s, %s] set attr _ascendc_superkernel_scope[%ld] and _ascendc_sp_sub_id[%ld].", op_desc->GetNamePtr(),
+    FE_LOGD("Node[%s, %s] set attr _ascendc_superkernel_scope[%ld] and _ascendc_sp_sub_id[%ld].", op_desc->GetNamePtr(),
             op_desc->GetTypePtr(), spk_scope, spk_id);
     super_kernel_nodes.emplace_back(sub_node.get());
     ++spk_id;

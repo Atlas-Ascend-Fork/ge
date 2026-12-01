@@ -1398,6 +1398,22 @@ TEST_F(UTEST_FE_TBE_JSON_PARSER, test_set_atomic_info_ir_rerange_optional_input_
   EXPECT_EQ(GetParametersIndexAttr(op_desc), vector<int64_t>({10, 30}));
 }
 
+TEST_F(UTEST_FE_TBE_JSON_PARSER, parse_list_tiling_ratio_invalid_format) {
+  TbeJsonFileParseImpl parser;
+  parser.json_handle_ = nlohmann::json::parse(R"({"kernelList": [{"tilingKey": 1, "taskRation": "invalid"}]})");
+  TilingWithRatio tiling_ratio;
+  Status ret = parser.ParseListTilingRatio(tiling_ratio);
+  EXPECT_EQ(ret, fe::FAILED);
+}
+
+TEST_F(UTEST_FE_TBE_JSON_PARSER, parse_list_tiling_ratio_not_integer) {
+  TbeJsonFileParseImpl parser;
+  parser.json_handle_ = nlohmann::json::parse(R"({"kernelList": [{"tilingKey": 1, "taskRation": "a:b"}]})");
+  TilingWithRatio tiling_ratio;
+  Status ret = parser.ParseListTilingRatio(tiling_ratio);
+  EXPECT_EQ(ret, fe::FAILED);
+}
+
 // tbe_json_parse.cc: RerangeIrIoParams - IR 输入实例总数与期望不一致时放弃重排
 TEST_F(UTEST_FE_TBE_JSON_PARSER, test_set_atomic_info_ir_input_instance_mismatch) {
   OpDescPtr op_desc =

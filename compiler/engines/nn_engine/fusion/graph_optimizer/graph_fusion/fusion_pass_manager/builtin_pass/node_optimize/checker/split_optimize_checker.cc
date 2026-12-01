@@ -30,7 +30,7 @@ bool SplitOptimizeChecker::IsDimCAligned(const ge::NodePtr &node_ptr) const {
     int dim_c = 0;
     Status status = GetDimC(tensor_desc, dim_c);
     if (status != SUCCESS) {
-      FE_LOGD("Node[%s]: get the dim C of the input [%zu] unsuccessfully.", node_name.c_str(), i);
+      FE_LOGD("Node[%s]: unable to get the dim C of the input [%zu].", node_name.c_str(), i);
       return false;
     }
     ge::NodePtr split_next_node = nullptr;

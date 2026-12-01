@@ -262,7 +262,7 @@ bool IsNameValid(std::string name, std::string sptCh) {
                       (chId == '_') || (chId == '-') || (chId == '>')),
                     {
                       REPORT_TE_INNER_ERROR(
-                          "Check parameter[%s] error, it's char should be '0'~'9' or 'a'~'z' or 'A'~'Z' or '_' or '-'.",
+                          "Check parameter[%s] error, its char should be '0'~'9' or 'a'~'z' or 'A'~'Z' or '_' or '-'.",
                           name.c_str());
                       return false;
                     });
@@ -378,7 +378,7 @@ void TeInnerErrMessageReport(const std::string &errorCode, const std::string &er
 bool CheckPathValid(const std::string &path, const std::string &pathOwner) {
   std::map<std::string, std::string> mapArgs = {{"path", path}, {"arg", pathOwner}};
   if (path.empty()) {
-    TE_ERRLOG("Path is none, and it's error.");
+    TE_ERRLOG("Path is empty, and it is an error.");
     mapArgs.emplace(std::pair<std::string, std::string>("result", "check path failed"));
     mapArgs.emplace(std::pair<std::string, std::string>("reason", "the path is empty"));
     TeErrMessageReport(EM_PATH_INVALID_ERROR, mapArgs);

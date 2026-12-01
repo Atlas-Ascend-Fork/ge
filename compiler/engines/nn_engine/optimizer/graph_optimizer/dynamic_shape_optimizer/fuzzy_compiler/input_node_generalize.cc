@@ -176,8 +176,10 @@ Status InputNodeGeneralize::MergeRange(const std::vector<std::pair<int64_t, int6
 
     const bool no_intersect = (src_range[i].first > dst_range[i].second || src_range[i].second < dst_range[i].first);
     if (no_intersect) {
-      FE_LOGW("[GraphOpt][Prepare][Generalize] dim:%zu, src range[%ld, %ld] has no intersect with dst range[%ld, %ld].",
-              i, src_range[i].first, src_range[i].second, dst_range[i].first, dst_range[i].second);
+      FE_LOGW(
+          "[GraphOpt][Prepare][Generalize] dim:%zu, src range[%ld, %ld] has no intersection with "
+          "dst range[%ld, %ld].",
+          i, src_range[i].first, src_range[i].second, dst_range[i].first, dst_range[i].second);
       return FAILED;
     }
 

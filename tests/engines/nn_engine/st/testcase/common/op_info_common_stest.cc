@@ -17,6 +17,7 @@
 #define protected public
 #define private public
 #include "common/fe_op_info_common.h"
+#include "common/op_tensor_utils.h"
 #include "common/platform_utils.h"
 #include "common/configuration.h"
 #include "compute_graph.h"
@@ -85,3 +86,36 @@ class STEST_op_info_common_stest : public testing::Test {
     GraphUtils::AddEdge(relu_node->GetOutDataAnchor(0), out_node->GetInDataAnchor(0));
   }
 };
+
+// op_info_common.cc:505 - GetDimValueByFormatAndShape axis index >= shape dim num
+TEST_F(STEST_op_info_common_stest, GetDimValueByFormatAndShape_dim_index_invalid) {
+  ge::GeShape shape({1, 2});
+  int64_t dim_value = 0;
+  bool ret = fe::GetDimValueByFormatAndShape(ge::FORMAT_NCHW, shape, "W", dim_value);
+  EXPECT_FALSE(ret);
+}
+
+// op_info_common.cc:1089 - IsSuppoertedFormat cur sub_format not supported
+TEST_F(STEST_op_info_common_stest, IsSuppoertedFormat_cur_sub_format_not_supported) {
+  ge::Format cur_heavy_format = ge::FORMAT_FRACTAL_NZ;
+  uint32_t cur_sub_format = 2;
+  vector<ge::Format> input_formats = {ge::FORMAT_FRACTAL_NZ};
+  vector<uint32_t> input_sub_formats = {1};
+  bool ret = fe::IsSuppoertedFormat(cur_heavy_format, cur_sub_format, input_formats, input_sub_formats);
+  EXPECT_FALSE(ret);
+}
+
+// op_tensor_utils.cc:40 - VerifyTensor dim value negative
+TEST_F(STEST_op_info_common_stest, OpTensorUtils_VerifyTensor_dim_invalid) {
+  vector<int64_t> dims = {-1, 2, 3};
+  Status ret = OpTensorUtils::VerifyTensor(dims, ge::DT_FLOAT);
+  EXPECT_NE(ret, fe::SUCCESS);
+}
+
+// op_tensor_utils.cc:96 - CalcTensorSize GetSizeInBytes failed
+TEST_F(STEST_op_info_common_stest, OpTensorUtils_CalcTensorSize_get_size_failed) {
+  vector<int64_t> dims = {4611686018427387903LL, 2};
+  int64_t tensor_size = 0;
+  Status ret = OpTensorUtils::CalcTensorSize(dims, ge::DT_FLOAT, 0, tensor_size);
+  EXPECT_EQ(ret, fe::FAILED);
+}

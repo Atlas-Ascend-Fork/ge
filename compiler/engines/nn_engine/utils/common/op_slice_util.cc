@@ -40,7 +40,8 @@ Status SetElemWiseSliceInfoExCheckParam(const ge::OpDesc::Vistor<ge::GeTensorDes
   int32_t input0_dim_size = static_cast<int32_t>(input0_shape.GetDimNum());
   int32_t input1_dim_size = static_cast<int32_t>(input1_shape.GetDimNum());
   if (input0_dim_size == input1_dim_size) {
-    FE_LOGW("SetElemWiseSliceInfoExCheckParam: input0's size should be equal to input1's size %d", input0_dim_size);
+    FE_LOGW("SetElemWiseSliceInfoExCheckParam: input0's size %d should be equal to input1's size %d", input0_dim_size,
+            input1_dim_size);
     return FAILED;
   }
   if (IsScalarInputShape(input0_shape) || IsScalarInputShape(input1_shape)) {
@@ -594,8 +595,8 @@ Status OpSliceUtil::SetElemWiseSliceInfoEx(const ge::OpDescPtr &op_desc_ptr,
     dim_vec.emplace_back(dim);
   }
   if (input_more_dims_size < 1 || static_cast<int32_t>(dim_vec.size()) != input_more_dims_size) {
-    FE_LOGW("Node [%s] fill up less axis with 1 wrong, input_more_dims_size:%d", op_desc_ptr->GetName().c_str(),
-            input_more_dims_size);
+    FE_LOGW("Node [%s] fill up less axis with 1 wrong, dim_vec.size():%zu, expected input_more_dims_size:%d",
+            op_desc_ptr->GetName().c_str(), dim_vec.size(), input_more_dims_size);
     return FAILED;
   }
   /*

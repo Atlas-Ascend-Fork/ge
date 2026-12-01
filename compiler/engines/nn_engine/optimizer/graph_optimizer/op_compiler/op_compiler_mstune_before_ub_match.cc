@@ -49,7 +49,7 @@ Status OpCompilerMstuneBeforeUbMatch::RunCompileProcess(ge::ComputeGraph &graph)
     return ret;
   }
 
-  FE_LOGI("Stop to do optimize fused graph in step before ub matching of tuning process.");
+  FE_LOGI("Stop optimizing the fused graph in the step before UB matching of the tuning process.");
   return SUCCESS;
 }
 }  // namespace fe

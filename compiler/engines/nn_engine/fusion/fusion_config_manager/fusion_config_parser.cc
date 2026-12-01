@@ -147,8 +147,10 @@ bool FusionConfigParser::CheckPassIsWhiteListControl(const std::string &pass_nam
   std::string config_name = "fusion config or fusion switch file";
   if (pass_type == CUSTOM_AI_CORE_GRAPH_PASS || pass_type == CUSTOM_VECTOR_CORE_GRAPH_PASS ||
       !has_support_fusion_pass_) {
-    FE_LOGD("Pass[%s] is custom_pass or cur_soc don't have white list, can be configured on/off by %s.",
-            pass_name.c_str(), config_name.c_str());
+    FE_LOGD(
+        "Pass[%s] is a custom pass or the current SoC doesn't have a white list, can be configured on/off by "
+        "%s.",
+        pass_name.c_str(), config_name.c_str());
     return false;
   }
   if (support_fusion_pass_vec_.empty()) {
@@ -238,7 +240,7 @@ Status FusionConfigParser::GetFusionPriorityByFusionType(const std::string &fusi
   if (iter != fusion_priority_map_.end()) {
     fusion_priority_map = iter->second;
   } else {
-    FE_LOGD("The fusion_priority_map is not include Fusion type [%s].", fusion_type.c_str());
+    FE_LOGD("The fusion_priority_map does not include Fusion type [%s].", fusion_type.c_str());
   }
   return SUCCESS;
 }
@@ -311,8 +313,10 @@ Status FusionConfigParser::LoadOldFormatFusionSwitchFile(const string &custom_fu
 
     if (!key.empty()) {
       if (value != kSwitchOn && value != kSwitchOff) {
-        FE_LOGE("[GraphOpt][FusionConfig][LdOldFmtFusSwtFile] Pass switch[%s, %s] is not correct.", key.c_str(),
-                value.c_str());
+        FE_LOGE(
+            "[GraphOpt][FusionConfig][LdOldFmtFusSwtFile] Pass switch[%s, %s] is not correct, the value must be "
+            "on or off.",
+            key.c_str(), value.c_str());
         ifs.close();
         ErrorMessageDetail err_msg(EM_INVALID_CONTENT,
                                    {key, custom_fusion_config_json_file, "pass name " + key + " is duplicate"});
@@ -355,7 +359,7 @@ Status FusionConfigParser::VerifyAndParserCustomFile(const string &custom_fusion
       return FAILED;
     }
     if (ReadJsonFile(custom_fusion_config_json_file, custom_fusion_config_json) != SUCCESS) {
-      FE_LOGD("Read Json content from file:[%s] unsuccessful and start to try read this file by old format.",
+      FE_LOGD("Read Json content from file:[%s] unsuccessful and start to try to read this file by old format.",
               custom_fusion_config_json_file.c_str());
       if (LoadOldFormatFusionSwitchFile(custom_fusion_config_json_file, old_fusion_switch_map) != SUCCESS) {
         REPORT_FE_ERROR("[GraphOpt][Init][VerifyAndParserCustomFile] Failed to read this file[%s] by old format.",
@@ -383,7 +387,7 @@ Status FusionConfigParser::CheckConfigFileFormat(const nlohmann::json &custom_fu
   if (!build_in_fusion_config_json.is_object()) {
     REPORT_FE_ERROR(
         "[GraphOpt][Init][CheckCfgFileFormat] Top level of built-in fusion config file is [%s],"
-        "which should be object.",
+        " which should be object.",
         GetJsonType(build_in_fusion_config_json).c_str());
     return ILLEGAL_JSON;
   }
@@ -454,7 +458,7 @@ Status FusionConfigParser::ParseFusionConfigFile() {
     if (ConstructFusionPriorityMap(custom_fusion_config_json, build_in_fusion_config_json) != SUCCESS) {
       REPORT_FE_ERROR(
           "[GraphOpt][Init][ParseFusionPrio]Failed to init fusion priority with file [%s] or [%s]."
-          "ErrNo: %u",
+          " ErrNo: %u",
           built_in_fusion_config_json_file.c_str(), custom_fusion_config_json_file.c_str(), ret);
       return FAILED;
     }
@@ -503,7 +507,7 @@ void FusionConfigParser::ParseSupportFusionPassFile() {
               StringUtils::StrVecToString(support_fusion_pass_vec_).c_str(), short_soc_version.c_str());
     } else {
       has_support_fusion_pass_ = false;
-      FE_LOGI("Not configure support fusion pass with cur soc_version[%s] or cur_npu_arch[%s].",
+      FE_LOGI("Support fusion pass is not configured with cur soc_version[%s] or cur_npu_arch[%s].",
               short_soc_version.c_str(), npu_arch.c_str());
     }
   }
@@ -637,7 +641,8 @@ Status FusionConfigParser::JudgePriority(string level_elem, int32_t priority_val
 
   if (level_elem_string == kPriorityTop && (priority_value < first_condition || priority_value >= second_condition)) {
     REPORT_FE_ERROR(
-        "[%s] The priority value %d of top level in fusion config file[%s] is illegal, which out of range [%d, %d).",
+        "[%s] The priority value %d of top level in fusion config file[%s] is illegal, which is out of range "
+        "[%d, %d).",
         kStatgeJdgPriority.c_str(), priority_value, owner_type.c_str(), first_condition, second_condition);
     return FAILED;
   }
@@ -691,7 +696,7 @@ Status FusionConfigParser::CheckLastLayerFormatForPriorityPart(string type_elem,
       pass_name_set.insert(key_inner_string);
       if (!StringUtils::IsInteger(value_inner_string)) {
         REPORT_FE_ERROR(
-            "[GraphOpt][FusionConfig][ChkLstLyrFmt] The pass[%s] of priority[%s] value is illegal, please check it.",
+            "[GraphOpt][FusionConfig][ChkLstLyrFmt] The pass[%s] priority[%s] is illegal, it must be an integer.",
             key_inner_string.c_str(), value_inner_string.c_str());
         return FAILED;
       }

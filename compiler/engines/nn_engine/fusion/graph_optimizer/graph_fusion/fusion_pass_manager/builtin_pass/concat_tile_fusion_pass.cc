@@ -111,8 +111,8 @@ bool ConcatTileFusionPass::GetTileBroadcastDims(const ge::NodePtr &tile_node,
   std::vector<int64_t> input_shape = input_tensor->GetShape().GetDims();
   std::vector<int64_t> output_shape = output_tensor->GetShape().GetDims();
   if (input_shape.size() != output_shape.size()) {
-    FE_LOGW("Node [%s, %s] has an input size that does not match the output size and cannot be supported.",
-            tile_node->GetNamePtr(), tile_node->GetTypePtr());
+    FE_LOGW("Node [%s, %s] input size [%zu] does not match output size [%zu] and cannot be supported.",
+            tile_node->GetNamePtr(), tile_node->GetTypePtr(), input_shape.size(), output_shape.size());
     return false;
   }
   for (size_t i = 0; i < input_shape.size(); i++) {
@@ -132,7 +132,7 @@ bool ConcatTileFusionPass::CheckTileBroadcastDimsAndInputShape(const std::vector
   for (size_t i = 0; i < tile_broadcast_dims.size(); i++) {
     // tile_broad_dim 1: broadcast
     if (tile_broadcast_dims[i] != 1 && static_cast<int64_t>(i) == concat_dim_) {
-      FE_LOGW("Tile node broadcast_dim is equal concat_dim, couldn't be supported.");
+      FE_LOGW("Tile node broadcast_dim is equal to concat_dim and couldn't be supported.");
       return false;
     }
   }
@@ -202,7 +202,7 @@ bool ConcatTileFusionPass::GetFusionNodes(
   std::string op_type = peer_out_node->GetOpDesc()->GetType();
   FE_LOGD("Selected OpType is [%s, %s].", peer_out_node->GetOpDesc()->GetNamePtr(), op_type.c_str());
   if (ConcatOp.count(op_type) > 0) {
-    FE_LOGW("Couldn't support concat node's input is concat");
+    FE_LOGW("Couldn't support the case that concat node's input is a concat op.");
     return false;
   }
   if (op_type == TILE || op_type == TILED) {
@@ -214,7 +214,7 @@ bool ConcatTileFusionPass::GetFusionNodes(
 void ConcatTileFusionPass::GetSortedTiledNodes(std::vector<std::vector<ge::NodePtr>> &sorted_nodes,
                                                const std::vector<pair<int32_t, ge::NodePtr>> &tmp_nodes) const {
   if (tmp_nodes.size() < 1) {
-    FE_LOGW("No support fusion tile nodes");
+    FE_LOGW("Do not support fusing tile nodes.");
     return;
   }
   int32_t start_indx = tmp_nodes[0].first;
@@ -262,7 +262,7 @@ bool ConcatTileFusionPass::IsNeedToFusion(std::map<std::vector<int32_t>, std::ve
   auto it = concat_tile_inputs.begin();
   while (it != concat_tile_inputs.end()) {
     if (it->second.size() <= MinTileNum) {
-      FE_LOGD("Tile node num is less than 2 don't need to fusion.");
+      FE_LOGD("Tile node num is less than 2, fusion is not needed.");
       it = concat_tile_inputs.erase(it);
     } else {
       SortContinuityTileNodes(it->second, sorted_nodes);
@@ -513,7 +513,9 @@ Status ConcatTileFusionPass::DoTileFusion(const ge::NodePtr &concat_node, ge::Co
     ge::NodePtr new_concat_node = graph.AddNode(new_concat_tile);
     FE_CHECK_NOTNULL(new_concat_node);
 
-    FE_CHECK(DoAddTileEdges(tile_node, new_concat_node, tile_inputs) != SUCCESS, FE_LOGE("Fusion edges failed"),
+    FE_CHECK(DoAddTileEdges(tile_node, new_concat_node, tile_inputs) != SUCCESS,
+             FE_LOGE("ConcatTileFusionPass failed to add tile edges for tile node [%s] to concat node [%s]",
+                     tile_node->GetNamePtr(), new_concat_node->GetNamePtr()),
              return FAILED);
     FE_LOGD("After fusion Tile Node[%s, %s] with output shape is [%s].", tile_node->GetNamePtr(),
             tile_node->GetTypePtr(), tile_node->GetOpDesc()->GetOutputDesc(0).GetShape().ToString().c_str());
@@ -662,7 +664,7 @@ Status ConcatTileFusionPass::RelinkReplaceConcatNode(
     std::vector<ge::InDataAnchorPtr> &concat_node_peer_input_anchors) const {
   auto data_in_anchors = replace_concat_node->GetAllInDataAnchors();
   if (data_in_anchors.size() != concat_node_peer_output_anchors.size()) {
-    FE_LOGW("Replace concat node in anchor size is[%d], not equal concat_node peer out anchor's [%d]",
+    FE_LOGW("Replace concat node in anchor size is[%zu], not equal concat_node peer out anchor's [%zu]",
             data_in_anchors.size(), concat_node_peer_output_anchors.size());
     return FAILED;
   }
@@ -715,7 +717,7 @@ bool ConcatTileFusionPass::GetConcatConstantNode(const ge::NodePtr &concat_node,
   }
 
   for (auto data_in_anchor : concat_node->GetAllInDataAnchors()) {
-    FE_CHECK(data_in_anchor == nullptr, FE_LOGW("Concat node input exists null anchor."), return false);
+    FE_CHECK(data_in_anchor == nullptr, FE_LOGW("Concat node input contains a null anchor."), return false);
     auto peer_out_anchor = data_in_anchor->GetPeerOutAnchor();
     if (peer_out_anchor != nullptr && peer_out_anchor->GetOwnerNode() != nullptr &&
         (peer_out_anchor->GetOwnerNode()->GetType() == "Constant" ||
@@ -735,7 +737,7 @@ bool ConcatTileFusionPass::GetConcatConstantNode(const ge::NodePtr &concat_node,
 bool ConcatTileFusionPass::GetConcatV2ConstantNode(const ge::NodePtr &concat_node, int32_t &indx) {
   FE_LOGD("Starting to get constant node.");
   for (auto data_in_anchor : concat_node->GetAllInDataAnchors()) {
-    FE_CHECK(data_in_anchor == nullptr, FE_LOGW("Concat node input exists null anchor."), return false);
+    FE_CHECK(data_in_anchor == nullptr, FE_LOGW("Concat node input contains a null anchor."), return false);
     auto peer_out_anchor = data_in_anchor->GetPeerOutAnchor();
     if (peer_out_anchor != nullptr && peer_out_anchor->GetOwnerNode() != nullptr &&
         (peer_out_anchor->GetOwnerNode()->GetType() == "Constant" ||
@@ -783,8 +785,11 @@ Status ConcatTileFusionPass::ParseConcatNode(const ge::NodePtr &concat_node) {
              REPORT_FE_ERROR("concat_node->GetOpDesc()->MutableOutputDesc(0) is nullptr."), return NOT_CHANGED);
     int32_t shape_len = static_cast<int32_t>(concat_node->GetOpDesc()->MutableOutputDesc(0)->GetShape().GetDimNum());
     concat_dim_ = concat_dim_ < 0 ? shape_len + concat_dim_ : concat_dim_;
-    FE_CHECK(concat_dim_ < 0, FE_LOGW("Concat attr concat_dim is invalid"), return NOT_CHANGED);
-    FE_CHECK(concat_dim_ >= shape_len, FE_LOGW("Concat attr concat_dim[%d] is invalid", concat_dim_),
+    FE_CHECK(concat_dim_ < 0,
+             FE_LOGW("Concat attr concat_dim[%d] is invalid, should be in [0, %d).", concat_dim_, shape_len),
+             return NOT_CHANGED);
+    FE_CHECK(concat_dim_ >= shape_len,
+             FE_LOGW("Concat attr concat_dim[%d] is invalid, should be in [0, %d).", concat_dim_, shape_len),
              return NOT_CHANGED);
   }
   return SUCCESS;
@@ -813,7 +818,7 @@ Status ConcatTileFusionPass::DoReplaceConcatFusion(
 
   graph.RemoveNode(concat_node);
   if (is_only_op) {
-    FE_LOGD("There is only one op, don't to relink replace_concat_node.");
+    FE_LOGD("There is only one op, don't relink replace_concat_node.");
     return SUCCESS;
   }
 

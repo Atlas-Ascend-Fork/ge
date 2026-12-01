@@ -319,3 +319,44 @@ std:
   EXPECT_EQ(true, result);
   DestroyOpKernelInfo();
 }
+
+TEST_F(UTEST_FE_CHECK_ATTR_SUPPORT, check_accuracy_dtype_supported_index_out_of_range) {
+  GeTensorDescPtr tensor_desc = std::make_shared<GeTensorDesc>();
+  tensor_desc->SetDataType(ge::DT_FLOAT);
+  InputOrOutputInfoPtr tensor_info = std::make_shared<fe::InputOrOutputInfo>("x");
+  std::vector<ge::DataType> support_data_types = {ge::DT_FLOAT};
+  bool result = test_subject_ptr_->CheckAccuracyDtypeSupported(tensor_desc, 5, tensor_info, support_data_types);
+  EXPECT_FALSE(result);
+}
+
+TEST_F(UTEST_FE_CHECK_ATTR_SUPPORT, check_attr_value_unable_get_value_from_info) {
+  GeAttrValue op_desc_attr = GeAttrValue::CreateFrom<int64_t>(1);
+  std::vector<GeAttrValue> info_op_attr;
+  info_op_attr.emplace_back(GeAttrValue::CreateFrom<std::string>("not_int"));
+  bool result = test_subject_ptr_->CheckAttrValue(op_desc_attr, info_op_attr, GeAttrValue::VT_INT);
+  EXPECT_FALSE(result);
+}
+
+TEST_F(UTEST_FE_CHECK_ATTR_SUPPORT, check_format_and_dtype_normal_mode_invalid_groups) {
+  OpKernelInfoPtr op_kernel_info_ptr = std::make_shared<OpKernelInfo>("TestOp");
+  InputOrOutputInfoPtr tensor_info = std::make_shared<fe::InputOrOutputInfo>("x");
+  tensor_info->is_input_ = true;
+  tensor_info->index_ = 0;
+  tensor_info->unique_name_ = "x";
+  op_kernel_info_ptr->input_infos_.push_back(tensor_info);
+
+  ge::ComputeGraphPtr graph = std::make_shared<ge::ComputeGraph>("test");
+  OpDescPtr op_desc = std::make_shared<OpDesc>("test", "TestOp");
+  GeTensorDesc tensor_desc0;
+  op_desc->AddInputDesc("x", tensor_desc0);
+  AttrUtils::SetInt(op_desc, "groups", 4294967296LL);
+  ge::NodePtr node = graph->AddNode(op_desc);
+
+  SupportedFormatAndDtype info(op_kernel_info_ptr, "");
+  info.is_input = true;
+  info.suppport_formats_map["x"] = std::vector<ge::Format>();
+  GeTensorDescPtr tensor_desc = std::make_shared<GeTensorDesc>();
+  std::string reason;
+  bool result = test_subject_ptr_->CheckFormatAndDtypeNormalMode(node, "x", tensor_desc, info, true, reason);
+  EXPECT_FALSE(result);
+}

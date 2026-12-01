@@ -60,7 +60,8 @@ PyObject *PyObjectUtils::GenPyOptionDict() {
        deviceId == nullptr),
       {
         TE_ERRLOG(
-            "Build PyObject failed with params: opDebugLevel: %s, vectorFpCeiling: %s, mdlBankPath: %s, opBankPath: %s",
+            "Build PyObject failed with params: socVersion: %s, opDebugLevel: %s, vectorFpCeiling: %s, mdlBankPath: "
+            "%s, opBankPath: %s",
             TeConfigInfo::Instance().GetSocVersion().c_str(), TeConfigInfo::Instance().GetOpDebugLevelStr().c_str(),
             TeConfigInfo::Instance().GetFpCeilingMode().c_str(), TeConfigInfo::Instance().GetMdlBankPath().c_str(),
             TeConfigInfo::Instance().GetOpBankPath().c_str());
@@ -187,8 +188,8 @@ PyObject *PyObjectUtils::GenSuperKernelOptionsInfo(const std::map<std::string, s
                 option.second.c_str());
       return nullptr;
     }
-    TE_INFOLOG("GenSuperKernelOptionsInfo for super kernel with key[%s] and val[%s] success.", option.first.c_str(),
-               option.second.c_str());
+    TE_DBGLOG("GenSuperKernelOptionsInfo for super kernel with key[%s] and val[%s] success.", option.first.c_str(),
+              option.second.c_str());
   }
   TE_INFOLOG("GenSuperKernelOptionsInfo for the super kernel succeeded, the kernel_meta directory is [%s].",
              TeConfigInfo::Instance().GetKernelMetaParentDir().c_str());

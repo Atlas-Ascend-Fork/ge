@@ -334,7 +334,8 @@ Status TbeJsonFileParse::ParseLocalMemSize() {
     return FAILED;
   }
   if (local_mem_size <= 0 || local_mem_size > static_cast<int64_t>(std::numeric_limits<uint32_t>::max())) {
-    FE_LOGD("Op[%s], local_mem_size[%ld] is invalid.", op_desc_->GetNamePtr(), local_mem_size);
+    FE_LOGD("Op[%s], local_mem_size[%ld] is invalid, valid range is (0, %u].", op_desc_->GetNamePtr(), local_mem_size,
+            std::numeric_limits<uint32_t>::max());
     return SUCCESS;
   }
   uint32_t real_size = static_cast<uint32_t>(local_mem_size);
@@ -347,8 +348,8 @@ Status TbeJsonFileParse::ParseScheduleMode() {
   int64_t schedule_mode = 0;
   (void)json_parser_impl_->ParseJsonAttr(false, kKeyScheduleMode, static_cast<int64_t>(0), schedule_mode);
   if (schedule_mode < 0 || schedule_mode > UINT32_MAX) {
-    REPORT_FE_ERROR("Schedule mode [%ld] from op [%s, %s]'s json is invalid.", schedule_mode, op_desc_->GetNamePtr(),
-                    op_desc_->GetTypePtr());
+    REPORT_FE_ERROR("Schedule mode [%ld] from op [%s, %s]'s json is invalid, valid range is [0, %u].", schedule_mode,
+                    op_desc_->GetNamePtr(), op_desc_->GetTypePtr(), UINT32_MAX);
     return FAILED;
   }
   if (schedule_mode > 0) {
@@ -855,8 +856,10 @@ Status TbeJsonFileParse::ParseOptionalOutputMode() {
     return SUCCESS;
   }
   if (opt_output_mode != kGenPlaceholder) {
-    REPORT_FE_ERROR("[SubGraphOpt][ParseJson][ParseOptionalOutputMode] Op[%s:%s] optionalOutputMode is not supported",
-                    op_desc_->GetNamePtr(), op_desc_->GetTypePtr());
+    REPORT_FE_ERROR(
+        "[SubGraphOpt][ParseJson][ParseOptionalOutputMode] Op[%s:%s] optionalOutputMode[%s] is not supported, "
+        "expected [%s].",
+        op_desc_->GetNamePtr(), op_desc_->GetTypePtr(), opt_output_mode.c_str(), kGenPlaceholder);
     return FAILED;
   }
   FE_LOGD("[SubGraphOpt][ParseJson][ParseOptionalOutputMode] set attr optionalOutputMode[val: %s] for op[%s:%s]",
@@ -1037,7 +1040,8 @@ Status TbeJsonFileParse::PackageTvmBinFile() {
   if (tbe_kernel_ptr == nullptr) {
     vector<char> buffer;
     if (json_parser_impl_->PackageTvmBinFile(buffer) != SUCCESS) {
-      REPORT_FE_ERROR("[SubGraphOpt][ParseJson][PkgTvmBinFile] Read bin file failed.");
+      REPORT_FE_ERROR("[SubGraphOpt][ParseJson][PkgTvmBinFile] Read bin file under dir [%s] failed, op[%s].",
+                      json_parser_impl_->GetTvmDirPath().c_str(), op_desc_->GetNamePtr());
       return PARAM_INVALID;
     }
 
@@ -1057,7 +1061,7 @@ Status TbeJsonFileParse::PackageTvmBinFile() {
   size_t tbe_kernel_size = tbe_kernel_ptr->GetBinDataSize();
   (void)SetRelatedNodesInt(GetAttrPrefix() + ATTR_NAME_TBE_KERNEL_SIZE, tbe_kernel_size);
   (void)SetRelatedNodesExtAttr(ge::ATTR_NAME_OP_FILE_PATH, json_parser_impl_->GetTvmDirPath());
-  FE_LOGD("node[%s]'s tbe kernel buffer size is %zu.", op_desc_->GetName().c_str(), tbe_kernel_size);
+  FE_LOGD("node[%s]'s tbe kernel buffer size is %zu bytes.", op_desc_->GetName().c_str(), tbe_kernel_size);
   return SUCCESS;
 }
 
@@ -1152,7 +1156,7 @@ Status TbeJsonFileParse::PackageTvmJsonInfo(const CompileResultInfo &compile_res
 
 void TbeJsonFileParse::HexDecode(const std::string &hex_str, std::vector<unsigned char> &bytes) const {
   if (hex_str.size() % kNumTwo != 0) {
-    FE_LOGE("Hex string length must be even.");
+    FE_LOGE("Hex string length [%zu] is invalid, it must be even.", hex_str.size());
     return;
   }
   for (size_t i = 0; i < hex_str.size(); i += kNumTwo) {

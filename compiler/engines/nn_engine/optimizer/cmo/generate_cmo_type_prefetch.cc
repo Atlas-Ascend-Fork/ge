@@ -92,7 +92,7 @@ bool GenerateCMOTypePrefetch::CheckNeedPretch(const ge::NodePtr &src_node, const
   (void)ge::AttrUtils::GetInt(src_node->GetOpDesc(), ge::ATTR_NAME_OP_READ_WRITE_INDEX, src_index);
   (void)ge::AttrUtils::GetInt(dst_node->GetOpDesc(), ge::ATTR_NAME_OP_READ_WRITE_INDEX, dst_index);
   int32_t threshold = Configuration::Instance(AI_CORE_NAME).GetMemReuseDistThreshold();
-  FE_LOGD("Op[name=%s, type=%s, index=%d] and Op[name=%s, type=%s, index=%d] has same weight, threshold=%d",
+  FE_LOGD("Op[name=%s, type=%s, index=%d] and Op[name=%s, type=%s, index=%d] have the same weight, threshold=%d",
           src_node->GetName().c_str(), src_node->GetType().c_str(), src_index, dst_node->GetName().c_str(),
           dst_node->GetType().c_str(), dst_index, threshold);
   return dst_index - src_index >= threshold;

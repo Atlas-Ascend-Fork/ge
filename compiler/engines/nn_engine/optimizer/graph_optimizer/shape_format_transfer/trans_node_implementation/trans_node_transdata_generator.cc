@@ -287,10 +287,12 @@ Status TransNodeTransdataGenerator::AddOpAndNode(ge::ComputeGraph &fused_graph, 
   }
 
   if (!TransNodeCheckSupportedByFormatTune(fused_graph, op_desc_ptr)) {
-    FE_LOGW("[GraphOpt][Trans][TransData] Format conversion from %u to %u for op %s to %s is not supported by %s!",
-            trans_info_ptr_->src_out_primary_format, trans_info_ptr_->dst_in_primary_format,
-            trans_info_ptr_->src_op_desc->GetName().c_str(), trans_info_ptr_->dst_op_desc->GetName().c_str(),
-            op_desc_ptr->GetName().c_str());
+    FE_LOGW(
+        "[GraphOpt][Trans][TransData] Format conversion from %u to %u for op %s to %s is not supported by %s, "
+        "format tune check failed.",
+        trans_info_ptr_->src_out_primary_format, trans_info_ptr_->dst_in_primary_format,
+        trans_info_ptr_->src_op_desc->GetName().c_str(), trans_info_ptr_->dst_op_desc->GetName().c_str(),
+        op_desc_ptr->GetName().c_str());
     return FAILED;
   }
 

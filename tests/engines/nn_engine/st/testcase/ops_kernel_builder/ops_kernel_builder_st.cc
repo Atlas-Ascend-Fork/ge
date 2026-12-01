@@ -212,3 +212,17 @@ TEST_F(AICoreOpsKernelBuilderSTest, GenerateTask_memset) {
   Status ret = aicore_ops_kernel_builder_ptr->GenerateTask(*src_node.get(), context, tasks);
   EXPECT_NE(fe::SUCCESS, ret);
 }
+
+// aicore_ops_kernel_builder.cc:157 (dfx buffer expansion overflows int64 workspace[0]).
+TEST_F(AICoreOpsKernelBuilderSTest, dfx_buffer_size_workspace_overflow) {
+  ge::ComputeGraphPtr graph = make_shared<ge::ComputeGraph>("test_graph");
+  OpDescPtr op_desc_ptr = GreateOpDesc();
+  NodePtr node = graph->AddNode(op_desc_ptr);
+
+  int64_t buffer_size = 2345;
+  ge::AttrUtils::SetInt(op_desc_ptr, kOpDfxBufferSize, buffer_size);
+  op_desc_ptr->SetWorkspaceBytes({9223372036854775807LL, 2222});
+  ProcDfxBufferSize(op_desc_ptr);
+  auto new_workspaces = op_desc_ptr->GetWorkspaceBytes();
+  EXPECT_EQ(new_workspaces[0], 9223372036854775807LL);
+}

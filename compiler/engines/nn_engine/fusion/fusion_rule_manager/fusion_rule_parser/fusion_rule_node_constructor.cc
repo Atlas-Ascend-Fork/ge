@@ -58,7 +58,7 @@ Status FusionRuleNodeConstructor::AddInputAnchor(FusionRuleNodePtr node, FusionR
     for (auto iter = node->input_data_anchors_.begin(); iter < node->input_data_anchors_.end(); ++iter) {
       if ((*iter)->GetAnchorIdx() == anchor->GetAnchorIdx()) {
         REPORT_FE_ERROR(
-            "[GraphOpt][FusionRuleInit][AddInAnr] Node:%s already have input anchor:%d, add input anchor failed.",
+            "[GraphOpt][FusionRuleInit][AddInAnr] Node:%s already has input anchor:%d, add input anchor failed.",
             node->node_name_.c_str(), (*iter)->GetAnchorIdx());
         return ILLEGAL_RULE;
       }
@@ -95,7 +95,7 @@ Status FusionRuleNodeConstructor::AddOutputAnchor(FusionRuleNodePtr node, Fusion
     for (auto iter = node->output_data_anchors_.begin(); iter < node->output_data_anchors_.end(); ++iter) {
       if ((*iter)->GetAnchorIdx() == anchor->GetAnchorIdx()) {
         REPORT_FE_ERROR(
-            "[GraphOpt][FusionRuleInit][AddOutAnr] Node:%s already have output anchor:%d, add output anchor failed.",
+            "[GraphOpt][FusionRuleInit][AddOutAnr] Node:%s already has output anchor:%d, add output anchor failed.",
             node->node_name_.c_str(), (*iter)->GetAnchorIdx());
         return ILLEGAL_RULE;
       }
@@ -128,7 +128,7 @@ Status FusionRuleNodeConstructor::AddAttr(FusionRuleNodePtr node, const string &
            return ILLEGAL_RULE);
 
   if (node->attributes_.find(attr_name) != node->attributes_.end()) {
-    REPORT_FE_ERROR("[GraphOpt][FusionRuleInit][AddAttr] Node:%s already have attr:%s, redeclaration.",
+    REPORT_FE_ERROR("[GraphOpt][FusionRuleInit][AddAttr] Node:%s already has attr:%s, redeclaration.",
                     node->GetNodeName().c_str(), attr_name.c_str());
     return ILLEGAL_RULE;
   }
@@ -243,7 +243,7 @@ Status FusionRuleNodeConstructor::CheckOuterOutputUniqueInput(FusionRuleNodePtr 
 
       if (record_map.find(peer_output_anchor) != record_map.end()) {
         REPORT_FE_ERROR(
-            "[GraphOpt][FusionRuleInit][ChkOutOutUnqIn] Node:%s already have a link, link to outer output:%s failed.",
+            "[GraphOpt][FusionRuleInit][ChkOutOutUnqIn] Node:%s already has a link, link to outer output:%s failed.",
             peer_output_anchor->GetOwnerNode()->GetNodeName().c_str(), node->GetNodeName().c_str());
         return ILLEGAL_RULE;
       }
@@ -310,7 +310,7 @@ Status FusionRuleAnchorConstructor::AddOwnerNode(FusionRuleAnchorPtr anchor, Fus
 
   if (anchor->owner_node_.lock() != nullptr) {
     REPORT_FE_ERROR(
-        "[GraphOpt][FusionRuleInit][AddOwnNd] Add owner node:%s to anchor failed, anchor already have "
+        "[GraphOpt][FusionRuleInit][AddOwnNd] Add owner node:%s to anchor failed, anchor already has "
         "owner node:%s",
         owner_node->GetNodeName().c_str(), anchor->owner_node_.lock()->GetNodeName().c_str());
     return ILLEGAL_RULE;

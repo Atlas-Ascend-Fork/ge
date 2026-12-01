@@ -210,7 +210,7 @@ Status LxFusionOptimizer::DoLxFusionOptimize(ge::ComputeGraph &graph, LxFusionOp
     } else if (l1_buffer_ret == tune::NO_FUSION_STRATEGY) {
       FE_LOGI("Lx fusion strategy is invalid.");
     } else {
-      REPORT_INNER_ERR_MSG("EF9999", "[SubGraphOpt][BufFusProc][fuc] L1FusionOptimizer failed.");
+      REPORT_INNER_ERR_MSG("EF9999", "[SubGraphOpt][BufFusProc] L1FusionOptimizer failed.");
       return FAILED;
     }
   }
@@ -241,7 +241,7 @@ Status LxFusionOptimizer::L2FusionOptimize(ge::ComputeGraph &graph, const Optimi
     } else if (l2_buffer_ret == tune::NO_FUSION_STRATEGY) {
       FE_LOGI("Lx fusion strategy is invalid, go to l2 buffer.");
     } else {
-      REPORT_INNER_ERR_MSG("EF9999", "[SubGraphOpt][BufFusProc][fuc] L2FusionOptimizer failed.");
+      REPORT_INNER_ERR_MSG("EF9999", "[SubGraphOpt][BufFusProc] L2FusionOptimizer failed.");
       return FAILED;
     }
     return l2_buffer_ret;
@@ -249,7 +249,7 @@ Status LxFusionOptimizer::L2FusionOptimize(ge::ComputeGraph &graph, const Optimi
     FE_LOGI("The result of l2 fusion pre optimize is no fusion strategy.");
     return l2_pre_buffer_ret;
   } else {
-    REPORT_INNER_ERR_MSG("EF9999", "[SubGraphOpt][BufFusProc][fuc] L2FusionPreOptimizer failed.");
+    REPORT_INNER_ERR_MSG("EF9999", "[SubGraphOpt][BufFusProc] L2FusionPreOptimizer failed.");
     return FAILED;
   }
 }

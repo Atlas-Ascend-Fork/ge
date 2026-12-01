@@ -477,8 +477,8 @@ Status OpCompilerFormatTune::UpdateTensorByCannKbResult(ge::NodePtr &node, const
     std::string tuneformat_string = iter.value();
     ge::Format tuneformat = ge::TypeUtils::SerialStringToFormat(StringUtils::Trim(tuneformat_string));
     if (!ge::TypeUtilsInner::IsFormatValid(tuneformat)) {
-      FE_LOGW("Op[name=%s, type=%s, %s %zu]: Tune format is invalid.", node->GetName().c_str(), node->GetType().c_str(),
-              IS_INPUT_TO_STRING(is_input), tensor_index);
+      FE_LOGW("Op[name=%s, type=%s, %s %zu]: Tune format [%s] is invalid.", node->GetName().c_str(),
+              node->GetType().c_str(), IS_INPUT_TO_STRING(is_input), tensor_index, tuneformat_string.c_str());
       return FAILED;
     }
     ge::GeTensorDescPtr tensor_desc =
@@ -521,8 +521,8 @@ Status OpCompilerFormatTune::UpdateTensorByNodeAttr(ge::NodePtr &node, const boo
     }
     ge::Format tuneformat = static_cast<ge::Format>(tuneformat_int);
     if (!ge::TypeUtilsInner::IsFormatValid(tuneformat)) {
-      FE_LOGE("Op[name=%s, type=%s, %s %zu]: Tune format is invalid.", node->GetName().c_str(), node->GetType().c_str(),
-              IS_INPUT_TO_STRING(is_input), tensor_index);
+      FE_LOGE("Op[name=%s, type=%s, %s %zu]: Tune format [%u] is invalid.", node->GetName().c_str(),
+              node->GetType().c_str(), IS_INPUT_TO_STRING(is_input), tensor_index, tuneformat_int);
       return FAILED;
     }
     ge::Format format = static_cast<ge::Format>(ge::GetPrimaryFormat(tensor_desc->GetFormat()));

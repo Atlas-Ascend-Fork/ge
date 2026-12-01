@@ -1149,4 +1149,58 @@ TEST_F(UTEST_concat_c_optimize, owner_graph_unknown_no_changed_2) {
   (void)ge::AttrUtils::GetBool(concat_node->GetOpDesc(), ATTR_NAME_NOTASK, attr_notask);
   EXPECT_EQ(attr_notask, false);
 }
+TEST_F(UTEST_concat_c_optimize, check_concat_dim_out_of_range) {
+  ConcatCOptimizeFusionPass pass;
+  OpDescPtr op_desc = std::make_shared<OpDesc>("concat", CONCATD);
+  gert::Shape src_shape;
+  (void)src_shape.SetDimNum(4);
+  (void)src_shape.SetDim(0, 1);
+  (void)src_shape.SetDim(1, 16);
+  (void)src_shape.SetDim(2, 14);
+  (void)src_shape.SetDim(3, 14);
+  transformer::TransferDimsInfo transfer_dims_info;
+  transfer_dims_info.src_format = ge::FORMAT_NCHW;
+  transfer_dims_info.dst_format = ge::FORMAT_NCHW;
+  transfer_dims_info.src_shape = src_shape;
+  transfer_dims_info.reshape_type_mask = 0;
+  pass.concat_dim_ = 10;
+  EXPECT_FALSE(pass.CheckConcatDim(op_desc, transfer_dims_info));
+}
+
+TEST_F(UTEST_concat_c_optimize, check_concat_dim_alignment_out_of_range) {
+  ConcatCOptimizeFusionPass pass;
+  OpDescPtr op_desc = std::make_shared<OpDesc>("concat", CONCATD);
+  gert::Shape src_shape;
+  (void)src_shape.SetDimNum(4);
+  (void)src_shape.SetDim(0, 1);
+  (void)src_shape.SetDim(1, 16);
+  (void)src_shape.SetDim(2, 14);
+  (void)src_shape.SetDim(3, 14);
+  transformer::AlignShapeInfo align_shape_info;
+  align_shape_info.src_format = ge::FORMAT_NCHW;
+  align_shape_info.dst_format = ge::FORMAT_NCHW;
+  align_shape_info.src_shape = src_shape;
+  align_shape_info.data_type = ge::DT_FLOAT;
+  align_shape_info.reshape_type_mask = 0;
+  pass.concat_dim_ = 10;
+  EXPECT_FALSE(pass.CheckConcatDimAlignment(op_desc, align_shape_info));
+}
+
+TEST_F(UTEST_concat_c_optimize, feed_to_op_struct_info_slice_offset_invalid) {
+  ConcatCOptimizeFusionPass pass;
+  OpDescPtr op_desc = std::make_shared<OpDesc>("concat", CONCATD);
+  GeTensorDesc tensor_desc(ge::GeShape({1, 8}), ge::FORMAT_NCHW, ge::DT_FLOAT);
+  op_desc->AddOutputDesc(tensor_desc);
+  pass.real_concat_dim_ = 2;
+  std::vector<int64_t> concat_out_shape = {1, 8};
+  EXPECT_EQ(fe::FAILED, pass.FeedToOpStructInfo(op_desc, 0, concat_out_shape, false));
+}
 }  // namespace fe
+
+TEST_F(UTEST_concat_c_optimize, cal_slice_offset_invalid_shape) {
+  ConcatCOptimizeFusionPass pass;
+  pass.real_concat_dim_ = 2;
+  std::vector<int64_t> output_shape = {1, 2};
+  int64_t output_offset_buff = 0;
+  pass.CalSliceOffset(output_shape, ge::DT_FLOAT, output_offset_buff);
+}

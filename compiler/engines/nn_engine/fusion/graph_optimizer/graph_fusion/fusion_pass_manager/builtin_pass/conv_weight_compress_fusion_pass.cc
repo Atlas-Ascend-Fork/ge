@@ -226,12 +226,12 @@ Status ConvWeightCompressFusionPass::Fusion(ge::ComputeGraph &graph, Mapping &ma
            return FAILED);
   // add switch op
   ge::NodePtr switch_node = CreateSwitchNode(conv_op_desc, graph);
-  FE_CHECK(switch_node == nullptr, REPORT_FE_ERROR("[GraphOpt][ConvWgtCmpsFus][Fusion]Failed to add switch to graph."),
+  FE_CHECK(switch_node == nullptr, REPORT_FE_ERROR("[GraphOpt][ConvWgtCmpsFus][Fusion] Failed to add switch to graph."),
            return FAILED);
   // add merge op
   ge::NodePtr merge_node = CreateMergeNode(conv_op_desc, graph);
   FE_CHECK(merge_node == nullptr,
-           REPORT_FE_ERROR("[GraphOpt][ConvWgtCmpsFus][Fusion]Failed to add merge node to graph."), return FAILED);
+           REPORT_FE_ERROR("[GraphOpt][ConvWgtCmpsFus][Fusion] Failed to add merge node to graph."), return FAILED);
 
   if (RelinkNodeEdges(conv_node, conv_compress_node, host_node, switch_node, merge_node) != SUCCESS) {
     REPORT_FE_ERROR("[GraphOpt][ConvWgtCmpsFus][Fusion] Failed to link edges around node[%s, %s].",
@@ -560,7 +560,7 @@ bool ConvWeightCompressFusionPass::CheckConstFoldNode(ge::NodePtr node_ptr) cons
   }
 
   if (kConstFoldingOpType.count(node_ptr->GetType()) == 0) {
-    FE_LOGD("Node[%s, %s] cannot be fold.", node_ptr->GetType().c_str(), node_ptr->GetType().c_str());
+    FE_LOGD("Node[%s, %s] cannot be folded.", node_ptr->GetType().c_str(), node_ptr->GetType().c_str());
     return false;
   }
   if (node_ptr->GetInNodes().empty()) {

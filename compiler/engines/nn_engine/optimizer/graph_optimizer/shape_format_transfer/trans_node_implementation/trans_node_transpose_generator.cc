@@ -66,7 +66,8 @@ Status SetTransposeOrder(ge::Format input_format, ge::Format output_format,
   }
 
   if (input_iter->second >= perm_value_vector.size()) {
-    FE_LOGW("Index %u exceeds the first dimension of the Perm vector.", input_iter->second);
+    FE_LOGW("Index %u exceeds the first dimension of the Perm vector, valid range is [0, %zu).", input_iter->second,
+            perm_value_vector.size());
     return SUCCESS;
   }
 
@@ -76,7 +77,8 @@ Status SetTransposeOrder(ge::Format input_format, ge::Format output_format,
   }
 
   if (output_iter->second >= perm_value_vector[input_iter->second].size()) {
-    FE_LOGW("Index %u exceeds the second dimension of the Perm vector %u.", output_iter->second, input_iter->second);
+    FE_LOGW("Index %u exceeds the second dimension of the Perm vector %u, valid range is [0, %zu).",
+            output_iter->second, input_iter->second, perm_value_vector[input_iter->second].size());
     return SUCCESS;
   }
 

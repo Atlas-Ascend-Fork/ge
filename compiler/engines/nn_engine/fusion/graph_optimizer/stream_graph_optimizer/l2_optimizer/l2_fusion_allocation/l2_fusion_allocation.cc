@@ -31,7 +31,8 @@ Status L2FusionAllocation::AllocateStandingDataByTaskNum(const uint32_t &node_ta
                                   page_num_left) != SUCCESS,
              FE_LOGW("AllocateStandingData failed!"), return FAILED);
   }
-  FE_CHECK(page_num_left < 0, REPORT_FE_ERROR("[StreamOpt][L2Opt][AllocStandData] Page Number left less than zero!"),
+  FE_CHECK(page_num_left < 0,
+           REPORT_FE_ERROR("[StreamOpt][L2Opt][AllocStandData] Left page number %d is less than zero.", page_num_left),
            return FAILED);
   return SUCCESS;
 }
@@ -234,7 +235,10 @@ Status L2FusionAllocation::AllocateOutputData(const int64_t &page_size, const ui
   FE_CHECK(output_data_map.size() == 0, FE_LOGD("Output size is zero."), return SUCCESS);
 
   // error checking
-  FE_CHECK(page_size == 0, REPORT_FE_ERROR("[StreamOpt][L2Opt][AllocOutData] Page size is zero."), return FAILED);
+  FE_CHECK(page_size == 0,
+           REPORT_FE_ERROR("[StreamOpt][L2Opt][AllocOutData] Page size %ld is invalid, should be greater than 0.",
+                           page_size),
+           return FAILED);
   for (auto it = output_data_map.cbegin(); it != output_data_map.cend(); ++it) {
     FE_LOGD("Begin to allocate L2 info for output data with ID [%lu].", it->first);
     if (it->second.refer_data_id > 0) {
@@ -289,7 +293,10 @@ Status L2FusionAllocation::UpdateStandingDataSizeWithOutputSet(const int64_t &pa
                                                                const TensorL2DataMap &output_data_map,
                                                                TensorL2AllocMap &tensor_l2_alloc_map,
                                                                int32_t page_num_left) {
-  FE_CHECK(page_size == 0, REPORT_FE_ERROR("[StreamOpt][L2Opt][UpdStandDataSize] The pageSize is set to zero."),
+  FE_CHECK(page_size == 0,
+           REPORT_FE_ERROR("[StreamOpt][L2Opt][UpdStandDataSize] The pageSize %ld is set to zero, should be a "
+                           "positive value.",
+                           page_size),
            return FAILED);
   for (TensorL2AllocMap::iterator it = tensor_l2_alloc_map.begin(); it != tensor_l2_alloc_map.end(); ++it) {
     TensorL2DataMap::const_iterator data_iterator = output_data_map.find(it->first);

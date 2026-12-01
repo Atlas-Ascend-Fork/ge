@@ -35,7 +35,7 @@ Status TensorComputeUtil::VerifyTensor(const ge::GeTensorDesc &tensor_desc) {
   if (!dims.empty()) {
     for (auto dim : dims) {
       if (dim < 0) {
-        FE_LOGW("The dim value[%ld] is invalid.", dim);
+        FE_LOGW("The dim value[%ld] is invalid, it should be a nonnegative integer (>= 0).", dim);
         return INVALID_DIM_VALUE;
       }
     }

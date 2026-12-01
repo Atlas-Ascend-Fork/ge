@@ -296,3 +296,51 @@ TEST_F(STEST_TbeSingleOpInfoAssembler, feed_attrs_to_single_tbeopinfo_3) {
   Status ret = single_tbe.FeedAttrsToSingleTbeOpInfo(op_desc_ptr, tbe_op_info);
   EXPECT_EQ(ret, fe::SUCCESS);
 }
+
+TEST_F(STEST_TbeSingleOpInfoAssembler, parse_output_end_index_out_of_range) {
+  vector<int64_t> dim_data = {1024, 3, 1024, 1024};
+  GeTensorDesc data_desc(GeShape(dim_data), FORMAT_NCHW, DT_INT8);
+  vector<int64_t> dim_out = {1024, 3, 1024, 3};
+  GeTensorDesc out_desc(GeShape(dim_out), FORMAT_NCHW, DT_INT8);
+
+  OpDescPtr conv_op = std::make_shared<OpDesc>("Conv", "conv");
+  conv_op->AddInputDesc("x", data_desc);
+  conv_op->AddOutputDesc("y", out_desc);
+  ge::AttrUtils::SetListInt(conv_op, "_dynamic_output_index_start", vector<uint32_t>{0});
+  ge::AttrUtils::SetListInt(conv_op, "_dynamic_output_index_end", vector<uint32_t>{1});
+
+  ComputeGraphPtr graph = std::make_shared<ComputeGraph>("test");
+  NodePtr node_ptr = graph->AddNode(conv_op);
+  Node *node = node_ptr.get();
+
+  ge::AttrUtils::SetStr(conv_op, ge::ATTR_NAME_UNREGST_OPPATH, "../../abs.py");
+  TbeSingleOpInfoAssembler single_tbe;
+  single_tbe.Initialize();
+  TbeOpInfo op_info("conv", "", "tbe", "AIcoreEngine");
+  Status ret = single_tbe.AssembleSingleTbeInfo(node, op_info, "AIcoreEngine");
+  EXPECT_EQ(ret, fe::FAILED);
+}
+
+TEST_F(STEST_TbeSingleOpInfoAssembler, parse_output_tensor_struct_not_enough) {
+  vector<int64_t> dim_data = {1024, 3, 1024, 1024};
+  GeTensorDesc data_desc(GeShape(dim_data), FORMAT_NCHW, DT_INT8);
+  vector<int64_t> dim_out = {1024, 3, 1024, 3};
+  GeTensorDesc out_desc(GeShape(dim_out), FORMAT_NCHW, DT_INT8);
+
+  OpDescPtr conv_op = std::make_shared<OpDesc>("Conv", "conv");
+  conv_op->AddInputDesc("x", data_desc);
+  conv_op->AddOutputDesc("y", out_desc);
+  ge::AttrUtils::SetListInt(conv_op, "_dynamic_output_index_start", vector<uint32_t>{0, 0});
+  ge::AttrUtils::SetListInt(conv_op, "_dynamic_output_index_end", vector<uint32_t>{0, 0});
+
+  ComputeGraphPtr graph = std::make_shared<ComputeGraph>("test");
+  NodePtr node_ptr = graph->AddNode(conv_op);
+  Node *node = node_ptr.get();
+
+  ge::AttrUtils::SetStr(conv_op, ge::ATTR_NAME_UNREGST_OPPATH, "../../abs.py");
+  TbeSingleOpInfoAssembler single_tbe;
+  single_tbe.Initialize();
+  TbeOpInfo op_info("conv", "", "tbe", "AIcoreEngine");
+  Status ret = single_tbe.AssembleSingleTbeInfo(node, op_info, "AIcoreEngine");
+  EXPECT_EQ(ret, fe::FAILED);
+}

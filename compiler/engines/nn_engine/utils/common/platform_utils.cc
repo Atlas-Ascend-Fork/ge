@@ -189,7 +189,8 @@ Status PlatformUtils::InitOptionalInfo(const std::map<std::string, std::string> 
     FE_LOGD("Ai core count in SoCInfo from platform is [%s].", ai_core_cnt_str.c_str());
     ai_core_cnt = static_cast<int32_t>(std::atoi(ai_core_cnt_str.c_str()));
     if (ai_core_cnt <= 0) {
-      REPORT_FE_ERROR("Ai core count [%d] for soc version [%s] is invalid.", ai_core_cnt, soc_version_.c_str());
+      REPORT_FE_ERROR("Ai core count [%d] for soc version [%s] is invalid, it should be a positive integer (> 0).",
+                      ai_core_cnt, soc_version_.c_str());
       return FAILED;
     }
   }
@@ -243,7 +244,7 @@ Status PlatformUtils::InitVirTypeList(PlatFormInfos &platform_infos) {
       return FAILED;
     }
     if (core_num <= 0) {
-      FE_LOGE("core_num [%d] from the platform is invalid.", core_num);
+      FE_LOGE("core_num [%d] from the platform is invalid, it should be greater than 0.", core_num);
       return FAILED;
     }
     vir_type_list_.push_back(static_cast<uint32_t>(core_num));
@@ -356,7 +357,7 @@ int64_t PlatformUtils::ParseDsaWorkspaceSize(PlatFormInfos &platform_infos) {
     FE_LOGD("Parameter [CounterWorkspaceSize] of DSARandom from the platform is [%s].", dsa_workspace_size_str.c_str());
     dsa_workspace_size = std::strtoll(dsa_workspace_size_str.c_str(), nullptr, kDecimal);
   }
-  FE_LOGI("Dsa workspace size is [%ld]", dsa_workspace_size);
+  FE_LOGI("Dsa workspace size is [%ld] bytes.", dsa_workspace_size);
   return dsa_workspace_size;
 }
 
@@ -514,7 +515,10 @@ bool PlatformUtils::ParsePaddingSizeFromPlatFormInfos(PlatFormInfos &platform_in
     return false;
   }
   if (padding_size_tmp < 0) {
-    FE_LOGE("Parameter[padding_size] [%d] from the platform is invalid.", padding_size_tmp);
+    FE_LOGE(
+        "Parameter[padding_size] [%lld] from the platform is invalid, it should be a non-negative integer "
+        "(>= 0).",
+        static_cast<long long>(padding_size_tmp));
     return false;
   }
   padding_size = padding_size_tmp;
