@@ -110,7 +110,7 @@ ge::graphStatus GetConv2DXShapeDim(const gert::InferSymbolContext *context, Conv
     x_shapes.ih = x_shape->GetDim(kNHWCdimHIdxConv2d);
     x_shapes.iw = x_shape->GetDim(kNHWCdimWIdxConv2d);
   } else {
-    GELOGE(PARAM_INVALID, "input x format should be NCHW or NHWC");
+    GELOGE(PARAM_INVALID, "input x format should be NCHW or NHWC, but got format %d", static_cast<int32_t>(x_format));
     return ge::PARAM_INVALID;
   }
   return ge::GRAPH_SUCCESS;
@@ -144,7 +144,8 @@ ge::graphStatus GetConv2DWShapeDim(const gert::InferSymbolContext *context, Conv
     w_shapes.ih = w_shape->GetDim(kHWCNdimHIdxConv2d);
     w_shapes.iw = w_shape->GetDim(kHWCNdimWIdxConv2d);
   } else {
-    GELOGE(PARAM_INVALID, "input filter format should be NCHW, NHWC or HWCN");
+    GELOGE(PARAM_INVALID, "input filter format should be NCHW, NHWC or HWCN, but got format %d",
+           static_cast<int32_t>(w_format));
     return ge::PARAM_INVALID;
   }
   ASSERT_SYMBOL_GT(w_shapes.ih, kSymbolZero);
@@ -175,7 +176,8 @@ ge::graphStatus CheckConv2DGroups(const gert::InferSymbolContext *context, const
   // （host infer 在未知形状场景可能跳过该检查；符号推导路径基于符号表达式，
   //  这里直接校验 attr 值。）
   if (groups <= 0) {
-    GELOGE(PARAM_INVALID, "groups %ld is invalid.", groups);
+    GELOGE(PARAM_INVALID, "groups %ld is invalid, groups should be positive and divide in_channels/out_channels.",
+           groups);
     return ge::PARAM_INVALID;
   }
 
@@ -191,7 +193,10 @@ ge::graphStatus CheckConv2DGroups(const gert::InferSymbolContext *context, const
       if (EXPECT_SYMBOL_EQ(mod_result, kSymbolZero)) {
         ex_groups = x_shapes.ic / w_shapes.ic;
       } else {
-        GELOGE(PARAM_INVALID, "in_channels(>0) should be divisible by kernel_channels when groups = 1.");
+        GELOGE(PARAM_INVALID,
+               "in_channels(>0) should be divisible by kernel_channels when groups = 1, in_channels = %s, "
+               "kernel_channels = %s.",
+               x_shapes.ic.Str().get(), w_shapes.ic.Str().get());
         return ge::PARAM_INVALID;
       }
     }
@@ -203,7 +208,10 @@ ge::graphStatus CheckConv2DGroups(const gert::InferSymbolContext *context, const
       if (EXPECT_SYMBOL_EQ(mod_result, kSymbolZero)) {
         ex_groups = x_shapes.ic / w_shapes.ic;
       } else {
-        GELOGE(PARAM_INVALID, "in_channels(>0) should be divisible by kernel_channels when groups = 1.");
+        GELOGE(PARAM_INVALID,
+               "in_channels(>0) should be divisible by kernel_channels when groups = 1, in_channels = %s, "
+               "kernel_channels = %s.",
+               x_shapes.ic.Str().get(), w_shapes.ic.Str().get());
         return ge::PARAM_INVALID;
       }
     }
@@ -213,7 +221,8 @@ ge::graphStatus CheckConv2DGroups(const gert::InferSymbolContext *context, const
 
   // Conv2D/Conv2DV2 公共约束：输出通道数必须能被有效 groups 整除。
   if (CheckGroupsAndOutChannel(w_shapes.in, ex_groups) != ge::GRAPH_SUCCESS) {
-    GELOGE(PARAM_INVALID, "out_channels should be divisible by groups.");
+    GELOGE(PARAM_INVALID, "out_channels %s should be divisible by groups %s.", w_shapes.in.Str().get(),
+           ex_groups.Str().get());
     return ge::PARAM_INVALID;
   }
   return ge::GRAPH_SUCCESS;
@@ -226,7 +235,7 @@ ge::graphStatus GetConv2DStrides(const gert::InferSymbolContext *context, Conv2D
   const auto *strides_ptr = attrs->GetAttrPointer<gert::ContinuousVector>(kStridesIdxConv2d);
   GE_ASSERT_NOTNULL(strides_ptr);
   if (strides_ptr->GetSize() != kStrideLimitSizeConv2d) {
-    GELOGE(PARAM_INVALID, "strides list should be 4D.");
+    GELOGE(PARAM_INVALID, "strides list should be 4D, but got %zu", strides_ptr->GetSize());
     return ge::PARAM_INVALID;
   }
   const auto strides_array = static_cast<const int64_t *>(strides_ptr->GetData());
@@ -243,7 +252,7 @@ ge::graphStatus GetConv2DStrides(const gert::InferSymbolContext *context, Conv2D
     stridew = strides_array[kNHWCdimWIdxConv2d];
   }
   if (strideh <= 0 || stridew <= 0) {
-    GELOGE(PARAM_INVALID, "Conv2D attr strides should be positive");
+    GELOGE(PARAM_INVALID, "Conv2D attr strides should be positive, but strideh = %ld, stridew = %ld", strideh, stridew);
     return ge::PARAM_INVALID;
   }
   conv2d_attrs.strh = Symbol(strideh);
@@ -257,7 +266,7 @@ ge::graphStatus GetConv2DDilations(const gert::InferSymbolContext *context, Conv
   const auto *dilations_ptr = attrs->GetAttrPointer<gert::ContinuousVector>(kDilationsIdxConv2d);
   GE_ASSERT_NOTNULL(dilations_ptr);
   if (dilations_ptr->GetSize() != kDilationLimitSizeConv2d) {
-    GELOGW("dilations list should be 4D.");
+    GELOGW("dilations list should be 4D, but got %zu", dilations_ptr->GetSize());
     return ge::PARAM_INVALID;
   }
 
@@ -275,7 +284,7 @@ ge::graphStatus GetConv2DDilations(const gert::InferSymbolContext *context, Conv
     dilatw = dilations_array[kNHWCdimWIdxConv2d];
   }
   if (dilath <= 0 || dilatw <= 0) {
-    GELOGW("Conv2D attr dilations should be positive");
+    GELOGW("Conv2D attr dilations should be positive, but dilath = %ld, dilatw = %ld", dilath, dilatw);
     return ge::PARAM_INVALID;
   }
   conv2d_attrs.dilh = Symbol(dilath);
@@ -546,7 +555,9 @@ ge::graphStatus CheckOutputZeroTensor(const Conv2DOutputShape &y_shape) {
   ASSERT_SYMBOL_GE(y_shape.ow, kSymbolZero);
   if (EXPECT_SYMBOL_NE(y_shape.on, kSymbolZero) && EXPECT_SYMBOL_NE(y_shape.oc, kSymbolZero) &&
       EXPECT_SYMBOL_NE(y_shape.oh, kSymbolZero) && EXPECT_SYMBOL_NE(y_shape.ow, kSymbolZero)) {
-    GELOGE(PARAM_INVALID, "output shape should be zero tensor but dims are not zero");
+    GELOGE(PARAM_INVALID,
+           "output shape should be zero tensor but dims are not zero, dims: on = %s, oc = %s, oh = %s, ow = %s",
+           y_shape.on.Str().get(), y_shape.oc.Str().get(), y_shape.oh.Str().get(), y_shape.ow.Str().get());
     return ge::PARAM_INVALID;
   }
   return ge::GRAPH_SUCCESS;

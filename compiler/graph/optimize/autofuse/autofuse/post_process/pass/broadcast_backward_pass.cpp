@@ -1380,8 +1380,8 @@ Status JudgePartBackward(std::set<NodePtr> &mul_input_nodes, bool &is_changed, A
     }
     if (bro_nodes_list.empty() || origin_bro_nodes.size() > 1U) {
       // 没有可后移的公共Brc,当前仅针对多输入中只有单个Brc场景后移动
-      GELOGI("bro_nodes_list size %zu, and same broadcast axis axis size: %zu.", bro_nodes_list.size(),
-             origin_bro_nodes.size());
+      GELOGI("bro_nodes_list size %zu, origin broadcast node count %zu, common broadcast axis count %zu.",
+             bro_nodes_list.size(), origin_bro_nodes.size(), common_axises.size());
       continue;
     }
 

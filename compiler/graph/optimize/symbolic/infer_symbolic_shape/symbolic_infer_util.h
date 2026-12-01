@@ -69,7 +69,8 @@ class SymbolicInferUtil {
       bool reduce_flag = false;
       for (size_t i = 0; i < axes_size; ++i) {
         if (!IsDimValid(dim_num, axes_dims[i])) {
-          GELOGE(PARAM_INVALID, "axes_dims[%d] is invalid", i);
+          GELOGE(PARAM_INVALID, "axes_dims[%zu]:%ld is invalid, dim_num:%ld", i, static_cast<int64_t>(axes_dims[i]),
+                 static_cast<int64_t>(dim_num));
           return PARAM_INVALID;
         }
         T dim = axes_dims[i] < 0 ? axes_dims[i] + dim_num : axes_dims[i];
@@ -98,7 +99,8 @@ class SymbolicInferUtil {
     }
     for (size_t i = 0; i < axes_size; ++i) {
       if (!IsDimValid(dim_num, axes_dims[i])) {
-        GELOGE(PARAM_INVALID, "axes_dims[%d] is invalid", i);
+        GELOGE(PARAM_INVALID, "axes_dims[%zu]:%ld is invalid, dim_num:%ld", i, static_cast<int64_t>(axes_dims[i]),
+               static_cast<int64_t>(dim_num));
         return PARAM_INVALID;
       }
       T dim = axes_dims[i] < 0 ? axes_dims[i] + dim_num : axes_dims[i];

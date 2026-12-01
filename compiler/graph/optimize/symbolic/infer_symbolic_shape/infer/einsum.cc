@@ -166,7 +166,7 @@ graphStatus MergeEqualDim(const Expression &new_dim, Expression &cur_dim) {
 // 如果标签已存在，则走严格相等合并。
 graphStatus InsertLabelToMap(const char label, const Expression &shape, std::map<char, Expression> &label_map) {
   if (!std::isalpha(static_cast<unsigned char>(label))) {
-    GELOGE(PARAM_INVALID, "Label[%c] is invalid.", label);
+    GELOGE(PARAM_INVALID, "Label[%c] is invalid, label should be an alphabetic character [a-zA-Z].", label);
     return PARAM_INVALID;
   }
   auto iter = label_map.find(label);

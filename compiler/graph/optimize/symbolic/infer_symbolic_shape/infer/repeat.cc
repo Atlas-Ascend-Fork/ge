@@ -22,7 +22,7 @@ graphStatus InferShape4Repeat(gert::InferSymbolContext *context) {
   auto input_shape = context->GetInputSymbolShape(0);
   GE_UNSUPPORTED_IF_NULL(input_shape);
   if (input_shape->GetDimNum() == 0U) {
-    GELOGW("Symbol Infer unsupported, reason get: input_shape is scalar, node %s[%s]", context->GetNodeName(),
+    GELOGW("Symbol Infer unsupported, reason: input_shape is scalar, node %s[%s]", context->GetNodeName(),
            context->GetNodeType());
     return ge::UNSUPPORTED;
   }
@@ -30,7 +30,7 @@ graphStatus InferShape4Repeat(gert::InferSymbolContext *context) {
   GE_UNSUPPORTED_IF_NULL(repeat_tensor);
   const auto repeat_num_values = SymbolicInferUtil::GetSymbolicValues(*repeat_tensor);
   if (repeat_num_values.empty()) {
-    GELOGW("Symbol Infer unsupported, reason get: symbolic_value_is_nullptr, node %s[%s]", context->GetNodeName(),
+    GELOGW("Symbol Infer unsupported, reason: symbolic_value_is_nullptr, node %s[%s]", context->GetNodeName(),
            context->GetNodeType());
     return ge::UNSUPPORTED;
   }

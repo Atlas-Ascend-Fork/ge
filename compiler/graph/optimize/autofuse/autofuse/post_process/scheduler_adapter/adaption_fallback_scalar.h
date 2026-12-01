@@ -26,7 +26,7 @@ inline Status FallbackScalar(AscGraph &asc_graph, [[maybe_unused]] const NodePtr
     auto out_nodes = node->GetOutNodes();
     // scalar直接链接store不需要修改类型
     if (out_nodes.size() != 1U) {
-      GELOGW("scalar(%s) link mul nodes, don't fallback.", node->GetName().c_str());
+      GELOGW("scalar(%s) links mul nodes, don't fallback.", node->GetName().c_str());
       continue;
     }
     auto next_node = out_nodes.at(0);

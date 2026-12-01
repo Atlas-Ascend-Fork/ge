@@ -127,7 +127,8 @@ ge::graphStatus GetQueryBSND(const gert::SymbolShape *queryShape, const std::str
     dims.shape_n1 = queryShape->GetDim(kZero);
     dims.shape_d1 = queryShape->GetDim(kTwo);
   } else {
-    GELOGE(GRAPH_FAILED, "Layout %s is not supported in GetQueryBSND function!", queryLayout.c_str());
+    GELOGE(GRAPH_FAILED, "Layout %s is not supported in GetQueryBSND function, supported layouts: BSH, BSND, BNSD, NSD",
+           queryLayout.c_str());
     return ge::GRAPH_FAILED;
   }
   return ge::GRAPH_SUCCESS;
@@ -145,7 +146,8 @@ ge::graphStatus GetQueryTND(const gert::SymbolShape *queryShape, const std::stri
     dims.shape_n1 = queryShape->GetDim(kZero);
     dims.shape_d1 = queryShape->GetDim(kTwo);
   } else {
-    GELOGE(GRAPH_FAILED, "Layout %s is not supported in GetQueryTND function!", queryLayout.c_str());
+    GELOGE(GRAPH_FAILED, "Layout %s is not supported in GetQueryTND function, supported layouts: TND, NTD",
+           queryLayout.c_str());
     return ge::GRAPH_FAILED;
   }
   return ge::GRAPH_SUCCESS;

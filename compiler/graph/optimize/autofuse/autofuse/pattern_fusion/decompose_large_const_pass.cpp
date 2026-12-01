@@ -230,7 +230,7 @@ graphStatus DecomposeLargeConstPass::TryDecompose(NodePtr &node, bool &decompose
   const auto &op_desc = node->GetOpDesc();
   const auto &shape = op_desc->GetOutputDesc(0).GetShape();
   const auto dtype_size = ge::GetSizeByDataType(op_desc->GetOutputDesc(0).GetDataType());
-  GE_CHK_BOOL_RET_SPECIAL_STATUS(dtype_size <= 0, SUCCESS, "skip process node: %s, dtype %s is not supported",
+  GE_CHK_BOOL_RET_SPECIAL_STATUS(dtype_size <= 0, SUCCESS, "skip processing node: %s, dtype %s is not supported",
                                  node->GetName().c_str(),
                                  TypeUtils::DataTypeToSerialString(op_desc->GetOutputDesc(0).GetDataType()).c_str());
   auto need_decompose = ((shape.GetShapeSize() * dtype_size) >= kLargeConstThreshold);

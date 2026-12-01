@@ -26,7 +26,7 @@ graphStatus InferShapeForConv2DBackpropD(gert::InferSymbolContext *context) {
   GE_ASSERT_NOTNULL(attrinput);
   size_t input_size = attrinput->GetSize();
   if (input_size != kConv2dDimSizeLimit) {
-    GELOGI("%s dim num is not %zu", op_name, kConv2dDimSizeLimit);
+    GELOGI("%s dim num is %zu, expected %zu", op_name, input_size, kConv2dDimSizeLimit);
     return PARAM_INVALID;
   }
   std::vector<int64_t> input_list;

@@ -386,7 +386,7 @@ inline Status GeFallbackPro(AscGraph &asc_graph, [[maybe_unused]] const NodePtr 
         GELOGW("node %s %s, which doesn't need to add broadcast and is not after data in graph %s, is abnormal.",
                node->GetName().c_str(), node->GetType().c_str(), asc_graph.GetName().c_str());
       }
-      GELOGI("node %s %s is not after data node in graph %s, it need to be removed.", node->GetName().c_str(),
+      GELOGI("node %s %s is not after data node in graph %s, it needs to be removed.", node->GetName().c_str(),
              node->GetType().c_str(), asc_graph.GetName().c_str());
       GE_ASSERT_SUCCESS(DelNode(asc_graph, node));
     }

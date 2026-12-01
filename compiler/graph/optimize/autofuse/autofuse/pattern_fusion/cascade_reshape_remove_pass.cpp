@@ -76,7 +76,7 @@ graphStatus CascadeReshapeRemovePass::Run(const ComputeGraphPtr &graph, bool &ch
                       node->GetNamePtr());
     GE_ASSERT_GRAPH_SUCCESS(GraphUtils::RemoveJustNode(graph, node), "[Remove][JustNode] failed, graph:%s, node:%s.",
                             graph->GetName().c_str(), node->GetNamePtr());
-    GELOGD("Success to delete redundant cascaded Reshape node: %s", node->GetNamePtr());
+    GELOGD("Successfully deleted redundant cascaded Reshape node: %s", node->GetNamePtr());
     changed = true;
   }
   return SUCCESS;

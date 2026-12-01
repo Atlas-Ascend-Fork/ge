@@ -95,8 +95,8 @@ graphStatus GetMoeInputDims(const gert::InferSymbolContext *context, Expression 
   GE_UNSUPPORTED_IF_NULL(expert_idx);
   // X is [N, H]; expert_idx is [N] or [N, K].
   if (x->GetDimNum() != 2U || (expert_idx->GetDimNum() != 1U && expert_idx->GetDimNum() != 2U)) {
-    GELOGW("MoE routing symbolic infer unsupported: invalid input ranks, node %s[%s].", context->GetNodeName(),
-           context->GetNodeType());
+    GELOGW("MoE routing symbolic infer unsupported: invalid input ranks, x rank %zu, expert_idx rank %zu, node %s[%s].",
+           x->GetDimNum(), expert_idx->GetDimNum(), context->GetNodeName(), context->GetNodeType());
     return UNSUPPORTED;
   }
   n = x->GetDim(0U);
@@ -105,8 +105,10 @@ graphStatus GetMoeInputDims(const gert::InferSymbolContext *context, Expression 
   k = expert_idx->GetDimNum() == 1U ? Symbol(1) : expert_idx->GetDim(1U);
   // Keep the cross-input relation as a guard instead of rejecting a symbolic dimension.
   if (!EXPECT_SYMBOL_EQ(n, expert_idx->GetDim(0U))) {
-    GELOGW("MoE routing symbolic infer unsupported: token dimensions mismatch, node %s[%s].", context->GetNodeName(),
-           context->GetNodeType());
+    GELOGW(
+        "MoE routing symbolic infer unsupported: token dimensions mismatch, x dim0 %s does not match expert_idx dim0 "
+        "%s, node %s[%s].",
+        n.Str().get(), expert_idx->GetDim(0U).Str().get(), context->GetNodeName(), context->GetNodeType());
     return UNSUPPORTED;
   }
   return GRAPH_SUCCESS;
@@ -139,8 +141,10 @@ graphStatus InferMoeInitRoutingV2(gert::InferSymbolContext *context) {
   const auto count_flag = IntAttr(attrs, kV2CountFlagAttr, 0);
   const auto before_capacity_flag = BoolAttr(attrs, kV2BeforeCapacityAttr, false);
   if (drop_pad_mode != kDropPadModeDropless && drop_pad_mode != kDropPadModePadded) {
-    GELOGW("MoEInitRoutingV2 symbolic infer unsupported: invalid drop_pad_mode=%ld, node %s[%s].", drop_pad_mode,
-           context->GetNodeName(), context->GetNodeType());
+    GELOGW(
+        "MoEInitRoutingV2 symbolic infer unsupported: invalid drop_pad_mode=%ld, should be 0 (dropless) or 1 (padded), "
+        "node %s[%s].",
+        drop_pad_mode, context->GetNodeName(), context->GetNodeType());
     return UNSUPPORTED;
   }
 
@@ -218,8 +222,10 @@ graphStatus InferInitRoutingV3Scale(gert::InferSymbolContext *context, const int
     scale->AppendDim(drop_pad_mode == kDropPadModePadded ? padded_rows : active_rows);
   } else if (quant_mode != kQuantModeNoScale && quant_mode != kQuantModeNoScaleFp8 &&
              quant_mode != kQuantModeNoScaleFp16) {
-    GELOGW("MoEInitRoutingV3 symbolic infer unsupported: invalid quant_mode=%ld, node %s[%s].", quant_mode,
-           context->GetNodeName(), context->GetNodeType());
+    GELOGW(
+        "MoEInitRoutingV3 symbolic infer unsupported: invalid quant_mode=%ld, should be a supported quant mode "
+        "(default, no-scale, per-token, expanded-rows or block-quant), node %s[%s].",
+        quant_mode, context->GetNodeName(), context->GetNodeType());
     return UNSUPPORTED;
   }
   return GRAPH_SUCCESS;
@@ -245,8 +251,10 @@ graphStatus InferMoeInitRoutingV3(gert::InferSymbolContext *context) {
   if ((drop_pad_mode != kDropPadModeDropless && drop_pad_mode != kDropPadModePadded) ||
       (expert_token_num_type != ExpertTokensNumType::kCumsum && expert_token_num_type != ExpertTokensNumType::kCount &&
        expert_token_num_type != ExpertTokensNumType::kKeyValue)) {
-    GELOGW("MoEInitRoutingV3 symbolic infer unsupported: invalid attributes, node %s[%s].", context->GetNodeName(),
-           context->GetNodeType());
+    GELOGW(
+        "MoEInitRoutingV3 symbolic infer unsupported: invalid attributes, drop_pad_mode=%ld should be 0 (dropless) or "
+        "1 (padded), expert_token_num_type=%ld should be 0 (cumsum), 1 (count) or 2 (key-value), node %s[%s].",
+        drop_pad_mode, static_cast<int64_t>(expert_token_num_type), context->GetNodeName(), context->GetNodeType());
     return UNSUPPORTED;
   }
   const auto expanded_rows = n * k;
@@ -281,18 +289,25 @@ graphStatus ResolveFinalizeRoutingRows(const gert::SymbolShape *row_idx, const g
   k = Symbol(k_attr);
   if (scales != nullptr) {
     if (scales->GetDimNum() != 2U) {
-      GELOGW("MoEFinalizeRoutingV2 symbolic infer unsupported: scales rank must be 2.");
+      GELOGW("MoEFinalizeRoutingV2 symbolic infer unsupported: scales rank %zu is invalid, must be 2.",
+             scales->GetDimNum());
       return UNSUPPORTED;
     }
     k = scales->GetDim(1U);
     if (k_attr > 1 && !EXPECT_SYMBOL_EQ(k, Symbol(k_attr))) {
-      GELOGW("MoEFinalizeRoutingV2 symbolic infer unsupported: scales top-k mismatch.");
+      GELOGW(
+          "MoEFinalizeRoutingV2 symbolic infer unsupported: scales top-k mismatch, scales dim1 %s does not match top-k "
+          "attribute %ld.",
+          k.Str().get(), k_attr);
       return UNSUPPORTED;
     }
   }
   rows = scales == nullptr ? row_idx->GetDim(0U) / k : scales->GetDim(0U);
   if (scales != nullptr && !EXPECT_SYMBOL_EQ(scales->GetDim(0U), row_idx->GetDim(0U) / k)) {
-    GELOGW("MoEFinalizeRoutingV2 symbolic infer unsupported: scales row mismatch.");
+    GELOGW(
+        "MoEFinalizeRoutingV2 symbolic infer unsupported: scales row mismatch, scales dim0 %s does not match row_idx "
+        "dim0 / k %s.",
+        scales->GetDim(0U).Str().get(), (row_idx->GetDim(0U) / k).Str().get());
     return UNSUPPORTED;
   }
   return GRAPH_SUCCESS;
@@ -310,22 +325,29 @@ graphStatus CheckFinalizeRoutingOptionalInputs(const gert::InferSymbolContext *c
   for (const auto *shape : {skip1, skip2, bias}) {
     if (shape != nullptr) {
       if (shape->GetDimNum() != 2U) {
-        GELOGW("MoEFinalizeRoutingV2 symbolic infer unsupported: optional input rank must be 2.");
+        GELOGW("MoEFinalizeRoutingV2 symbolic infer unsupported: optional input rank %zu is invalid, must be 2.",
+               shape->GetDimNum());
         return UNSUPPORTED;
       }
       if (!EXPECT_SYMBOL_EQ(shape->GetDim(1U), h)) {
-        GELOGW("MoEFinalizeRoutingV2 symbolic infer unsupported: optional input hidden dimension mismatch.");
+        GELOGW(
+            "MoEFinalizeRoutingV2 symbolic infer unsupported: optional input hidden dimension %s does not match h %s.",
+            shape->GetDim(1U).Str().get(), h.Str().get());
         return UNSUPPORTED;
       }
     }
   }
   if (expert_idx != nullptr) {
     if (expert_idx->GetDimNum() != 2U) {
-      GELOGW("MoEFinalizeRoutingV2 symbolic infer unsupported: expert_idx rank must be 2.");
+      GELOGW("MoEFinalizeRoutingV2 symbolic infer unsupported: expert_idx rank %zu is invalid, must be 2.",
+             expert_idx->GetDimNum());
       return UNSUPPORTED;
     }
     if (!EXPECT_SYMBOL_EQ(expert_idx->GetDim(1U), k)) {
-      GELOGW("MoEFinalizeRoutingV2 symbolic infer unsupported: expert_idx top-k mismatch.");
+      GELOGW(
+          "MoEFinalizeRoutingV2 symbolic infer unsupported: expert_idx top-k mismatch, expert_idx dim1 %s does not "
+          "match k %s.",
+          expert_idx->GetDim(1U).Str().get(), k.Str().get());
       return UNSUPPORTED;
     }
   }
@@ -337,7 +359,8 @@ graphStatus CheckFinalizeRoutingOptionalInputs(const gert::InferSymbolContext *c
     if (row_reference == nullptr) {
       row_reference = shape;
     } else if (!EXPECT_SYMBOL_EQ(row_reference->GetDim(0U), shape->GetDim(0U))) {
-      GELOGW("MoEFinalizeRoutingV2 symbolic infer unsupported: optional input row mismatch.");
+      GELOGW("MoEFinalizeRoutingV2 symbolic infer unsupported: optional input row mismatch: row dim0 %s vs %s.",
+             row_reference->GetDim(0U).Str().get(), shape->GetDim(0U).Str().get());
       return UNSUPPORTED;
     }
   }
@@ -350,8 +373,10 @@ graphStatus InferMoeFinalizeRoutingV2(gert::InferSymbolContext *context) {
   GE_UNSUPPORTED_IF_NULL(expanded_x);
   GE_UNSUPPORTED_IF_NULL(row_idx);
   if ((expanded_x->GetDimNum() != 2U && expanded_x->GetDimNum() != 3U) || row_idx->GetDimNum() != 1U) {
-    GELOGW("MoEFinalizeRoutingV2 symbolic infer unsupported: invalid input ranks, node %s[%s].", context->GetNodeName(),
-           context->GetNodeType());
+    GELOGW(
+        "MoEFinalizeRoutingV2 symbolic infer unsupported: invalid input ranks: expanded_x rank %zu (expected 2 or 3), "
+        "row_idx rank %zu (expected 1), node %s[%s].",
+        expanded_x->GetDimNum(), row_idx->GetDimNum(), context->GetNodeName(), context->GetNodeType());
     return UNSUPPORTED;
   }
   const auto h = expanded_x->GetDim(expanded_x->GetDimNum() - 1U);
@@ -361,17 +386,22 @@ graphStatus InferMoeFinalizeRoutingV2(gert::InferSymbolContext *context) {
   const auto drop_pad_mode = IntAttr(attrs, 0U, kDropPadModeDropless);
   // FinalizeRoutingV2 accepts four drop-pad modes (0 through 3).
   if (drop_pad_mode < 0 || drop_pad_mode > 3) {
-    GELOGW("MoEFinalizeRoutingV2 symbolic infer unsupported: invalid drop_pad_mode=%ld.", drop_pad_mode);
+    GELOGW("MoEFinalizeRoutingV2 symbolic infer unsupported: invalid drop_pad_mode=%ld, should be in [0, 3].",
+           drop_pad_mode);
     return UNSUPPORTED;
   }
   const bool is_dropless = drop_pad_mode == kDropPadModeDropless || drop_pad_mode == 2;  // mode 2 is dropless variant
   if ((is_dropless && expanded_x->GetDimNum() != 2U) || (!is_dropless && expanded_x->GetDimNum() != 3U)) {
-    GELOGW("MoEFinalizeRoutingV2 symbolic infer unsupported: input rank conflicts with drop_pad_mode.");
+    GELOGW(
+        "MoEFinalizeRoutingV2 symbolic infer unsupported: input rank conflicts with drop_pad_mode: expanded_x rank "
+        "%zu, drop_pad_mode %ld.",
+        expanded_x->GetDimNum(), drop_pad_mode);
     return UNSUPPORTED;
   }
   const auto k_attr = IntAttr(attrs, kFinalizeTopKAttr, 1);
   if (k_attr <= 0) {
-    GELOGW("MoEFinalizeRoutingV2 symbolic infer unsupported: invalid top-k attribute=%ld.", k_attr);
+    GELOGW("MoEFinalizeRoutingV2 symbolic infer unsupported: invalid top-k attribute=%ld, should be greater than 0.",
+           k_attr);
     return UNSUPPORTED;
   }
   const auto *scales = context->GetOptionalInputSymbolShape(5U);
@@ -382,7 +412,10 @@ graphStatus InferMoeFinalizeRoutingV2(gert::InferSymbolContext *context) {
     return rows_ret;
   }
   if (is_dropless && !EXPECT_SYMBOL_EQ(expanded_x->GetDim(0U), row_idx->GetDim(0U))) {
-    GELOGW("MoEFinalizeRoutingV2 symbolic infer unsupported: expanded rows mismatch.");
+    GELOGW(
+        "MoEFinalizeRoutingV2 symbolic infer unsupported: expanded rows mismatch: expanded_x dim0 %s vs row_idx dim0 "
+        "%s.",
+        expanded_x->GetDim(0U).Str().get(), row_idx->GetDim(0U).Str().get());
     return UNSUPPORTED;
   }
   const auto check_ret = CheckFinalizeRoutingOptionalInputs(context, h, k, scales);

@@ -47,7 +47,7 @@ void GetTransposePerm(const NodePtr &node, std::vector<int64_t> &perm) {
         }
       }
     } else {
-      GELOGW("Node:%s has no const input, no need to fusion", node->GetName().c_str());
+      GELOGW("Node:%s has no const input, no need to fuse", node->GetName().c_str());
       perm.emplace_back(static_cast<int64_t>(reinterpret_cast<uintptr_t>(node.get())));
     }
   } else {
@@ -92,7 +92,7 @@ Status CopyInDataEdgeToPeerOutAsCtrlEdge(const NodePtr &src_node) {
                            "Add ControlEdge from %s to %s failed, when copy control dependencies from %s to %s",
                            in_node->GetName().c_str(), dst_node->GetName().c_str(), src_node->GetName().c_str(),
                            dst_node->GetName().c_str());
-      GELOGE(GRAPH_FAILED, "[Add][ControlEdge] from %s to %s failed, when copy control dependencies from %s to %s",
+      GELOGE(GRAPH_FAILED, "[Add][ControlEdge] from %s to %s failed, when copying control dependencies from %s to %s",
              in_node->GetName().c_str(), dst_node->GetName().c_str(), src_node->GetName().c_str(),
              dst_node->GetName().c_str());
       return ret;

@@ -68,13 +68,13 @@ graphStatus PackInputSymbolsValue(const std::vector<std::vector<Expression>> &in
   }
   GE_ASSERT_TRUE(block_size > 0);
   int64_t block_num = input_symbols_value[0].size() / block_size;
-  GELOGD("block_size=%u, block_num=%u", block_size, block_num);
+  GELOGD("block_size=%ld, block_num=%ld", block_size, block_num);
   for (int64_t cur_index = 0UL; cur_index < block_num; cur_index++) {
     for (size_t i = 0UL; i < input_symbols_value.size(); i++) {
       auto start_iter = input_symbols_value[i].begin() + cur_index * block_size;
       auto end_iter = input_symbols_value[i].begin() + (cur_index + 1) * block_size;
-      GELOGD("cur_index=%d, i=%u, vec_size=%u, start_iter=%u, end_iter=%u", cur_index, i, input_symbols_value[i].size(),
-             cur_index * block_size, (cur_index + 1) * block_size);
+      GELOGD("cur_index=%ld, i=%zu, vec_size=%zu, start_iter=%ld, end_iter=%ld", cur_index, i,
+             input_symbols_value[i].size(), cur_index * block_size, (cur_index + 1) * block_size);
       output_symbols_value.insert(output_symbols_value.end(), start_iter, end_iter);
     }
   }

@@ -71,18 +71,18 @@ graphStatus ConcatSliceSimplificationPass::Run(const ComputeGraphPtr &graph, con
 }
 
 graphStatus ConcatSliceSimplificationPass::HandleSlice(const NodePtr &node) {
-  GE_WARN_ASSERT(!HasAnyControlEdges(node), "Skip handle node %s, as: has control edges.", node->GetNamePtr());
+  GE_WARN_ASSERT(!HasAnyControlEdges(node), "Skip handling node %s, as it has control edges.", node->GetNamePtr());
   std::vector<int64_t> offsets;
   std::vector<int64_t> sizes;
   GE_WARN_ASSERT(AutofuseUtils::GetListIntByInputOrAttr(node, offsets, "offsets", "offsets") == GRAPH_SUCCESS,
-                 "Skip handle node %s, as: Failed to get attr: offsets.", node->GetNamePtr());
+                 "Skip handling node %s, as failed to get attr: offsets.", node->GetNamePtr());
   GE_WARN_ASSERT(AutofuseUtils::GetListIntByInputOrAttr(node, sizes, "size", "size") == GRAPH_SUCCESS,
-                 "Skip handle node %s, as: Failed to get attr: size.", node->GetNamePtr());
+                 "Skip handling node %s, as failed to get attr: size.", node->GetNamePtr());
   GE_WARN_ASSERT(sizes.size() == offsets.size());
   const auto &concat_node = NodeUtils::GetInDataNodeByIndex(*node, 0);
   size_t concat_dim;
   GE_WARN_ASSERT(FlattenConcatPass::ResolveConcatDim(concat_node, concat_dim) == GRAPH_SUCCESS,
-                 "Skip handle node %s, as: Failed to get concat_dim from src node: %s.", node->GetNamePtr(),
+                 "Skip handling node %s, as failed to get concat_dim from src node: %s.", node->GetNamePtr(),
                  concat_node->GetNamePtr());
   GE_WARN_ASSERT(concat_dim < offsets.size());
 

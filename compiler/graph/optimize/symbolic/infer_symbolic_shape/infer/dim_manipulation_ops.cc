@@ -188,13 +188,13 @@ graphStatus ExpandDimsInferShapeImpl(const gert::InferSymbolContext *context, co
                                      const gert::SymbolTensor *axis_tensor, gert::SymbolShape *output_shape) {
   T axis_data;
   if (axis_tensor->GetValue(0).GetConstValue<T>(axis_data) == false) {
-    GELOGW("Symbol Infer unsupported, axis value is not constvalue, node %s[%s]", context->GetNodeName(),
+    GELOGW("Symbol Infer unsupported, axis value is not const value, node %s[%s]", context->GetNodeName(),
            context->GetNodeType());
     return UNSUPPORTED;
   }
   axis_data = (axis_data < 0) ? (axis_data + static_cast<T>(x_shape->GetDimNum() + 1)) : axis_data;
   if (axis_data < 0 || axis_data > static_cast<int64_t>(x_shape->GetDimNum())) {
-    GELOGE(PARAM_INVALID, "axis[%d] is not in [-%d,%d]", static_cast<int64_t>(axis_data), x_shape->GetDimNum() + 1,
+    GELOGE(PARAM_INVALID, "axis[%ld] is not in [-%zu,%zu]", static_cast<int64_t>(axis_data), x_shape->GetDimNum() + 1,
            x_shape->GetDimNum());
     return GRAPH_FAILED;
   }

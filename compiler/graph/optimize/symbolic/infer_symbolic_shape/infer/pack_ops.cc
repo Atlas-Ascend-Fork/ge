@@ -68,7 +68,7 @@ graphStatus InferShape4Pack(gert::InferSymbolContext *context) {
   }
   size_t output_dim_size = out_shape->GetDimNum() + 1;
   if (!SymbolicInferUtil::IsDimValid(output_dim_size, axis)) {
-    GELOGE(PARAM_INVALID, "axis=%d but output_dim_size is %d", axis, output_dim_size);
+    GELOGE(PARAM_INVALID, "axis=%ld but output_dim_size is %zu", axis, output_dim_size);
     return PARAM_INVALID;
   }
   if (axis < 0) {
@@ -91,7 +91,8 @@ graphStatus InferShape4Unpack(gert::InferSymbolContext *context) {
   const auto *axis_ptr = attrs->GetAttrPointer<int64_t>(1);
   GE_ASSERT_NOTNULL(axis_ptr);
   if (!context->GetOutputSymbolShape(*num - 1) || context->GetOutputSymbolShape(*num)) {
-    GELOGE(PARAM_INVALID, "invalid num or out_shape_size");
+    GELOGE(PARAM_INVALID, "invalid num=%ld but output shape num is %zu, the two should be equal", *num,
+           context->GetComputeNodeOutputNum());
     return GRAPH_FAILED;
   }
   auto input_x_shape = context->GetInputSymbolShape(0);
@@ -99,7 +100,7 @@ graphStatus InferShape4Unpack(gert::InferSymbolContext *context) {
   size_t input_x_dim_size = input_x_shape->GetDimNum();
   const int64_t real_axis = (*axis_ptr >= 0 ? *axis_ptr : *axis_ptr + static_cast<int64_t>(input_x_dim_size));
   if (real_axis < 0 || real_axis >= static_cast<int64_t>(input_x_dim_size)) {
-    GELOGE(PARAM_INVALID, "invalid axis=%d but input_x_dim_size is %zu", *axis_ptr, input_x_shape->GetDimNum());
+    GELOGE(PARAM_INVALID, "invalid axis=%ld but input_x_dim_size is %zu", *axis_ptr, input_x_shape->GetDimNum());
     return PARAM_INVALID;
   }
   for (size_t i = 0; i < static_cast<size_t>(*num); ++i) {

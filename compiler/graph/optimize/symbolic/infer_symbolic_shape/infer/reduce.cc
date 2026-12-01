@@ -28,7 +28,7 @@ graphStatus InferShape4ReduceCommon(gert::InferSymbolContext *context) {
   auto axes_tensor = context->GetInputSymbolTensor(1);
   GE_UNSUPPORTED_IF_NULL(axes_tensor);
   if (!axes_tensor->HasValue()) {
-    GELOGW("Symbol Infer unsupported, get symbolic value is nullptr, node %s[%s]", context->GetNodeName(),
+    GELOGW("Symbol Infer unsupported, the symbolic value is nullptr, node %s[%s]", context->GetNodeName(),
            context->GetNodeType());
     return UNSUPPORTED;
   }
@@ -144,7 +144,7 @@ graphStatus InferShape4BiasAddGrad(gert::InferSymbolContext *context) {
   GE_ASSERT_NOTNULL(data_format);
   std::vector<int64_t> reduce_axes;
   if (strcmp(data_format, "NCHW") != 0 && strcmp(data_format, "NHWC") != 0) {
-    GELOGE(PARAM_INVALID, "data_format should be NHWC or NCHW");
+    GELOGE(PARAM_INVALID, "data_format %s is invalid, should be NHWC or NCHW", data_format);
     return ge::PARAM_INVALID;
   }
   // 降维到只有特征维度，NHWC特征维度在最后一个， NCHW特征维度在倒数第三个

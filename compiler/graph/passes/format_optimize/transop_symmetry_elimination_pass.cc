@@ -226,9 +226,9 @@ bool TransOpSymmetryEliminationPass::DescAreSymmetry(const NodePtr &src_node, co
   }
 
   GELOGI(
-      "Desc check ret is %d."
-      "Src node %s input type: %s primary_format: %s sub_format: %d shape: [%s], origin_shape: [%s],"
-      "output primary_format: %s. Dst node %s input primary_format: %s,"
+      "Desc check ret is %d. "
+      "Src node %s input type: %s primary_format: %s sub_format: %d shape: [%s], origin_shape: [%s], "
+      "output primary_format: %s. Dst node %s input primary_format: %s, "
       "output type: %s primary_format: %s sub_format: %d shape: [%s], origin_shape: [%s].",
       is_symmetry, src_node->GetName().c_str(), TypeUtils::DataTypeToSerialString(src_input_dtype).c_str(),
       TypeUtils::FormatToSerialString(src_input_format).c_str(), GetSubFormat(src_input_format),

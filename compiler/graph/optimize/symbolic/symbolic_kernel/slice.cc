@@ -77,8 +77,10 @@ graphStatus BuildSliceShape(const gert::InferSymbolComputeContext *context, cons
     }
     const int64_t output_dim = sizes[i] == -1L ? x_dims[i] - offsets[i] : sizes[i];
     if (output_dim < 0L || offsets[i] + output_dim > x_dims[i]) {
-      GELOGW("Slice symbolic compute unsupported: slice range exceeds input at dimension %zu, node %s[%s].", i,
-             context->GetNodeName(), context->GetNodeType());
+      GELOGW(
+          "Slice symbolic compute unsupported: slice range [%ld, %ld) exceeds input dim %ld at dimension %zu, node "
+          "%s[%s].",
+          offsets[i], offsets[i] + output_dim, x_dims[i], i, context->GetNodeName(), context->GetNodeType());
       return UNSUPPORTED;
     }
     output_shape.emplace_back(sizes[i] == -1L ? context->GetInputSymbolShape(kXIndex)->GetDim(i) - Symbol(offsets[i])
@@ -94,8 +96,8 @@ graphStatus BuildSliceValues(const gert::InferSymbolComputeContext *context, con
   int64_t output_size = 1L;
   for (const auto dim : output_dims) {
     if (dim != 0L && output_size > static_cast<int64_t>(kMaxSymbolicValueSize) / dim) {
-      GELOGW("Slice symbolic compute unsupported: output symbolic value size overflows the limit, node %s[%s].",
-             context->GetNodeName(), context->GetNodeType());
+      GELOGW("Slice symbolic compute unsupported: output symbolic value size %ld overflows the limit %zu, node %s[%s].",
+             output_size, kMaxSymbolicValueSize, context->GetNodeName(), context->GetNodeType());
       return UNSUPPORTED;
     }
     output_size *= dim;
@@ -120,8 +122,8 @@ graphStatus BuildSliceValues(const gert::InferSymbolComputeContext *context, con
       source_index += ((output_index / output_strides[i]) % output_dims[i] + offsets[i]) * input_strides[i];
     }
     if (source_index < 0L || static_cast<size_t>(source_index) >= x_values.size()) {
-      GELOGW("Slice symbolic compute unsupported: calculated source index[%ld] is out of range, node %s[%s].",
-             source_index, context->GetNodeName(), context->GetNodeType());
+      GELOGW("Slice symbolic compute unsupported: calculated source index[%ld] is out of range [0, %zu), node %s[%s].",
+             source_index, x_values.size(), context->GetNodeName(), context->GetNodeType());
       return UNSUPPORTED;
     }
     output_values.emplace_back(x_values.at(static_cast<size_t>(source_index)));

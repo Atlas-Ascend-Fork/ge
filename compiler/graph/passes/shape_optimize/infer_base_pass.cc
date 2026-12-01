@@ -224,12 +224,12 @@ graphStatus InferBasePass::UpdateTensorDescToSubgraphData(const NodePtr &node) {
       if (input_desc == nullptr) {
         REPORT_INNER_ERR_MSG("E19999",
                              "The ref index(%d) on the data %s on the sub graph %s "
-                             "parent node %s are incompatible, inputs num %u",
+                             "parent node %s is incompatible, inputs num %u",
                              ref_i, node_sub->GetName().c_str(), sub_graph->GetName().c_str(), node->GetName().c_str(),
                              node->GetAllInDataAnchorsSize());
         GELOGE(GRAPH_FAILED,
                "[Call][MutableInputDesc] The ref index(%d) on the data %s on the sub graph %s "
-               "parent node %s are incompatible, inputs num %u",
+               "parent node %s is incompatible, inputs num %u",
                ref_i, node_sub->GetName().c_str(), sub_graph->GetName().c_str(), node->GetName().c_str(),
                node->GetAllInDataAnchorsSize());
         return GRAPH_FAILED;

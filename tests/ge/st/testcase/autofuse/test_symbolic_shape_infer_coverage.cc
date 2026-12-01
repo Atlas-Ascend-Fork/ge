@@ -9,6 +9,7 @@
  */
 #include <gtest/gtest.h>
 
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <utility>
@@ -17,12 +18,15 @@
 #include "common/plugin/ge_make_unique_util.h"
 #include "exe_graph/lowering/kernel_run_context_builder.h"
 #include "exe_graph/runtime/infer_symbol_context.h"
-#include "graph/compute_graph.h"
-#include "graph/utils/graph_utils.h"
-#include "graph/optimize/symbolic/infer_symbolic_shape/symbolic_infer_util.h"
-#include "register/op_impl_registry.h"
 #include "faker/space_registry_faker.h"
+#include "graph/compute_graph.h"
+#include "graph/optimize/symbolic/infer_symbolic_shape/symbolic_infer_util.h"
+#include "graph/optimize/symbolic/symbol_compute_context.h"
+#include "graph/optimize/symbolic/symbolic_kernel_factory.h"
+#include "graph/utils/attr_utils.h"
+#include "graph/utils/graph_utils.h"
 #include "graph_metadef/graph/debug/ge_util.h"
+#include "register/op_impl_registry.h"
 
 namespace ge {
 namespace {
@@ -65,6 +69,39 @@ class InferContextBuilder {
     return Input(*shape);
   }
 
+  // 按 IR 名称添加输入：KernelRunContextBuilder 依赖输入名与 IR 原型做实例映射，
+  // optional input 只有按名加 desc 才能被 GetOptionalInputSymbolShape 取到
+  InferContextBuilder &NamedInput(const std::string &name, const gert::SymbolShape &shape) {
+    (void)AddInputDescWithFormat(name, FORMAT_ND);
+    return Input(shape);
+  }
+
+  InferContextBuilder &InputWithValues(const gert::SymbolShape &shape, const std::vector<Expression> &values) {
+    auto holder = ge::ComGraphMakeUnique<gert::SymbolTensor>();
+    gert::SymbolShape input_origin_symbol_shape;
+    for (size_t i = 0U; i < shape.GetDimNum(); ++i) {
+      input_origin_symbol_shape.AppendDim(shape.GetDim(i));
+    }
+    holder->SetOriginSymbolShape(input_origin_symbol_shape);
+    SymbolicInferUtil::SetSymbolicValues(*holder, values);
+    inputs_.emplace_back(std::move(holder));
+    return *this;
+  }
+
+  // 登记输入 desc（需要指定 origin format 的算子用，如 Conv2D / BNTrainingReduce）
+  InferContextBuilder &AddInputDescWithFormat(const std::string &name, const Format format) {
+    if (op_desc_ == nullptr) {
+      op_desc_ = ComGraphMakeShared<OpDesc>(op_name_, op_type_);
+    }
+    (void)op_desc_->AddInputDesc(name, GeTensorDesc(GeShape(), format, DT_FLOAT));
+    const auto desc = op_desc_->MutableInputDesc(op_desc_->GetAllInputsSize() - 1U);
+    if (desc != nullptr) {
+      desc->SetFormat(format);
+      desc->SetOriginFormat(format);
+    }
+    return *this;
+  }
+
   InferContextBuilder &Outputs(size_t count) {
     outputs_.reserve(count);
     for (size_t i = 0U; i < count; ++i) {
@@ -81,6 +118,16 @@ class InferContextBuilder {
   }
 
   gert::InferSymbolContext *Build() {
+    if (op_desc_ == nullptr) {
+      op_desc_ = ComGraphMakeShared<OpDesc>(op_name_, op_type_);
+    }
+    // 未按名登记 desc 的用例（如只关心 attrs/shape 的算子）补齐匿名 desc，
+    // 保证 anchor 数与传入的输入个数一致（否则 CreateComputeNodeInfo 断言失败）
+    if (op_desc_ != nullptr) {
+      while (op_desc_->GetAllInputsSize() < inputs_.size()) {
+        (void)op_desc_->AddInputDesc(GeTensorDesc(GeShape(), FORMAT_ND, DT_FLOAT));
+      }
+    }
     auto holder = gert::KernelRunContextBuilder()
                       .Inputs(GetVoidPtr<gert::SymbolTensor>(inputs_))
                       .Outputs(GetVoidPtr<gert::SymbolShape>(outputs_))
@@ -355,6 +402,834 @@ TEST_F(SymbolicShapeInferCoverageST, GetCondInputNullAndCastUpstreamPaths) {
   ASSERT_NE(data_node, nullptr);
   ASSERT_EQ(GraphUtils::AddEdge(data_node->GetOutDataAnchor(0), cast_node->GetInDataAnchor(0)), GRAPH_SUCCESS);
   EXPECT_EQ(SymbolicInferUtil::GetCondInput(if_node), data_node);
+}
+
+class KernelComputeContextBuilder {
+ public:
+  KernelComputeContextBuilder(std::string op_type, std::string op_name)
+      : op_type_(std::move(op_type)), op_name_(std::move(op_name)) {
+    op_desc_ = ComGraphMakeShared<OpDesc>(op_name_, op_type_);
+    if (op_desc_ != nullptr) {
+      (void)op_desc_->AddOutputDesc(GeTensorDesc(GeShape(), FORMAT_ND, DT_INT64));
+    }
+  }
+
+  ~KernelComputeContextBuilder() {
+    inputs_.clear();
+    outputs_.clear();
+    op_desc_.reset();
+    context_holder_.value_holder_.clear();
+    context_holder_.context_holder_.reset();
+    context_holder_.compute_node_extend_holder_.reset();
+    context_holder_.buffer_pool_ = gert::bg::BufferPool();
+    context_holder_.context_ = nullptr;
+  }
+
+  // desc_shape 用于 GetConstInputDims 读取静态输入 shape
+  KernelComputeContextBuilder &Input(const std::vector<int64_t> &desc_shape, const std::vector<Expression> &values) {
+    auto holder = ge::ComGraphMakeUnique<gert::SymbolTensor>();
+    if (holder == nullptr) {
+      return *this;
+    }
+    gert::SymbolShape origin_shape;
+    for (const auto dim : desc_shape) {
+      origin_shape.AppendDim(Symbol(dim));
+    }
+    holder->SetOriginSymbolShape(origin_shape);
+    SymbolicInferUtil::SetSymbolicValues(*holder, values);
+    inputs_.emplace_back(std::move(holder));
+    (void)op_desc_->AddInputDesc(GeTensorDesc(GeShape(desc_shape), FORMAT_ND, DT_INT64));
+    return *this;
+  }
+
+  OpDescPtr GetOrCreateOpDesc() {
+    return op_desc_;
+  }
+
+  KernelComputeContextBuilder &Outputs(size_t count) {
+    outputs_.reserve(count);
+    for (size_t i = 0U; i < count; ++i) {
+      outputs_.emplace_back(ge::ComGraphMakeUnique<gert::SymbolShape>());
+    }
+    return *this;
+  }
+
+  gert::InferSymbolComputeContext *Build() {
+    if (op_desc_ == nullptr) {
+      return nullptr;
+    }
+    context_holder_ = gert::KernelRunContextBuilder()
+                          .Inputs(GetVoidPtr<gert::SymbolTensor>(inputs_))
+                          .Outputs(GetVoidPtr<gert::SymbolShape>(outputs_))
+                          .Build(op_desc_);
+    return reinterpret_cast<gert::InferSymbolComputeContext *>(context_holder_.context_);
+  }
+
+ private:
+  std::string op_type_;
+  std::string op_name_;
+  OpDescPtr op_desc_;
+  std::vector<std::unique_ptr<gert::SymbolTensor>> inputs_;
+  std::vector<std::unique_ptr<gert::SymbolShape>> outputs_;
+  gert::KernelContextHolder context_holder_;
+};
+
+void SetMoeV2AttrsLogCov(const OpDescPtr &desc, int64_t drop_pad_mode) {
+  for (const auto &name :
+       {"active_num", "expert_capacity", "expert_num", "drop_pad_mode", "count_flag", "before_capacity_flag"}) {
+    desc->AppendIrAttrName(name);
+  }
+  AttrUtils::SetInt(desc, "active_num", 8);
+  AttrUtils::SetInt(desc, "expert_capacity", 4);
+  AttrUtils::SetInt(desc, "expert_num", 2);
+  AttrUtils::SetInt(desc, "drop_pad_mode", drop_pad_mode);
+  AttrUtils::SetInt(desc, "count_flag", 1);
+  AttrUtils::SetBool(desc, "before_capacity_flag", false);
+}
+
+void SetMoeV3AttrsLogCov(const OpDescPtr &desc, int64_t drop_pad_mode, int64_t token_type, int64_t quant_mode) {
+  for (const auto &name : {"active_num", "expert_capacity", "expert_num", "drop_pad_mode", "expert_token_num_type",
+                           "count_flag", "quant_mode", "expert_range"}) {
+    desc->AppendIrAttrName(name);
+  }
+  AttrUtils::SetInt(desc, "active_num", 8);
+  AttrUtils::SetInt(desc, "expert_capacity", 4);
+  AttrUtils::SetInt(desc, "expert_num", 2);
+  AttrUtils::SetInt(desc, "drop_pad_mode", drop_pad_mode);
+  AttrUtils::SetInt(desc, "expert_token_num_type", token_type);
+  AttrUtils::SetBool(desc, "count_flag", false);
+  AttrUtils::SetInt(desc, "quant_mode", quant_mode);
+  AttrUtils::SetListInt(desc, "expert_range", {0, 2});
+}
+
+void SetMoeFinalizeAttrs(const OpDescPtr &desc, int64_t drop_pad_mode, int64_t k_attr) {
+  for (const auto &name : {"drop_pad_mode", "expert_capacity", "expert_num", "active_num", "k"}) {
+    desc->AppendIrAttrName(name);
+  }
+  AttrUtils::SetInt(desc, "drop_pad_mode", drop_pad_mode);
+  AttrUtils::SetInt(desc, "expert_capacity", 4);
+  AttrUtils::SetInt(desc, "expert_num", 2);
+  AttrUtils::SetInt(desc, "active_num", 8);
+  AttrUtils::SetInt(desc, "k", k_attr);
+  // 显式声明输入，保证 optional input 的索引与 infer 实现一致
+  desc->AppendIrInput("expanded_x", kIrInputRequired);
+  desc->AppendIrInput("row_idx", kIrInputRequired);
+  desc->AppendIrInput("skip1", kIrInputOptional);
+  desc->AppendIrInput("skip2", kIrInputOptional);
+  desc->AppendIrInput("bias", kIrInputOptional);
+  desc->AppendIrInput("scales", kIrInputOptional);
+  desc->AppendIrInput("expert_idx", kIrInputOptional);
+  desc->AppendIrOutput("y", kIrOutputRequired);
+  // optional input 的索引来自 IR 原型，需要节点上有对应的输入 anchor，故补齐 7 个 input desc
+  for (size_t i = 0U; i < 7U; ++i) {
+    (void)desc->AddInputDesc(GeTensorDesc());
+  }
+}
+
+void SetupFinalizeDesc(const OpDescPtr &desc, int64_t drop_pad_mode, int64_t k_attr) {
+  for (const auto &attr : {"drop_pad_mode", "expert_capacity", "expert_num", "active_num", "k"}) {
+    desc->AppendIrAttrName(attr);
+  }
+  AttrUtils::SetInt(desc, "drop_pad_mode", drop_pad_mode);
+  AttrUtils::SetInt(desc, "expert_capacity", 4);
+  AttrUtils::SetInt(desc, "expert_num", 2);
+  AttrUtils::SetInt(desc, "active_num", 8);
+  AttrUtils::SetInt(desc, "k", k_attr);
+  desc->AppendIrInput("expanded_x", kIrInputRequired);
+  desc->AppendIrInput("row_idx", kIrInputRequired);
+  desc->AppendIrInput("skip1", kIrInputOptional);
+  desc->AppendIrInput("skip2", kIrInputOptional);
+  desc->AppendIrInput("bias", kIrInputOptional);
+  desc->AppendIrInput("scales", kIrInputOptional);
+  desc->AppendIrInput("expert_idx", kIrInputOptional);
+  desc->AppendIrOutput("y", kIrOutputRequired);
+  (void)desc->AddOutputDesc(GeTensorDesc(GeShape(), FORMAT_ND, DT_INT64));
+}
+
+// Conv2D 用例公共配置：IR 输入/输出 + 属性 + 输入 desc 的 origin format
+struct Conv2DAttrValues {
+  std::vector<int64_t> strides{1, 1, 1, 1};
+  std::vector<int64_t> pads{0, 0, 0, 0};
+  std::vector<int64_t> dilations{1, 1, 1, 1};
+  int64_t groups = 1;
+};
+
+void SetupConv2DContext(InferContextBuilder &builder, const Conv2DAttrValues &attrs, const Format x_format,
+                        const Format w_format) {
+  auto desc = builder.GetOrCreateOpDesc();
+  for (const auto &name :
+       {"strides", "pads", "dilations", "groups", "data_format", "offset_x", "padding", "enable_hf32"}) {
+    desc->AppendIrAttrName(name);
+  }
+  desc->AppendIrInput("x", kIrInputRequired);
+  desc->AppendIrInput("filter", kIrInputRequired);
+  desc->AppendIrOutput("y", kIrOutputRequired);
+  desc->AppendIrOutput("y1", kIrOutputRequired);
+  (void)desc->AddInputDesc("x", GeTensorDesc(GeShape(), x_format, DT_FLOAT));
+  (void)desc->AddInputDesc("filter", GeTensorDesc(GeShape(), w_format, DT_FLOAT));
+  (void)desc->AddOutputDesc(GeTensorDesc(GeShape(), x_format, DT_FLOAT));
+  (void)desc->AddOutputDesc(GeTensorDesc(GeShape(), x_format, DT_FLOAT));
+  const auto x_desc = desc->MutableInputDesc(0U);
+  if (x_desc != nullptr) {
+    x_desc->SetFormat(x_format);
+    x_desc->SetOriginFormat(x_format);
+  }
+  const auto w_desc = desc->MutableInputDesc(1U);
+  if (w_desc != nullptr) {
+    w_desc->SetFormat(w_format);
+    w_desc->SetOriginFormat(w_format);
+  }
+  AttrUtils::SetListInt(desc, "strides", attrs.strides);
+  AttrUtils::SetListInt(desc, "pads", attrs.pads);
+  AttrUtils::SetListInt(desc, "dilations", attrs.dilations);
+  AttrUtils::SetInt(desc, "groups", attrs.groups);
+  AttrUtils::SetStr(desc, "data_format", "NCHW");
+  AttrUtils::SetInt(desc, "offset_x", 0);
+  AttrUtils::SetStr(desc, "padding", "EXPLICIT");
+  AttrUtils::SetBool(desc, "enable_hf32", false);
+}
+
+// x 的 origin format 既非 NCHW 也非 NHWC（conv2d.cc:113）
+
+// x 的 origin format 既非 NCHW 也非 NHWC，符号推导返回参数非法
+TEST_F(SymbolicShapeInferCoverageST, Conv2DInvalidXFormat) {
+  const auto infer = GetInferFunc("Conv2D");
+  ASSERT_NE(infer, nullptr);
+  Conv2DAttrValues attrs;
+  InferContextBuilder builder("Conv2D", "conv2dinvalidxformat");
+  SetupConv2DContext(builder, attrs, FORMAT_ND, FORMAT_NCHW);
+  builder.Input(gert::SymbolShape({{Symbol("n"), Symbol(4), Symbol("h"), Symbol("w")}}))
+      .Input(gert::SymbolShape({{Symbol(8), Symbol(2), Symbol(3), Symbol(3)}}))
+      .Outputs(2U);
+  EXPECT_EQ(infer(builder.Build()), PARAM_INVALID);
+}
+
+// filter 的 origin format 不在 NCHW/NHWC/HWCN 之内
+TEST_F(SymbolicShapeInferCoverageST, Conv2DInvalidWFormat) {
+  const auto infer = GetInferFunc("Conv2D");
+  ASSERT_NE(infer, nullptr);
+  Conv2DAttrValues attrs;
+  InferContextBuilder builder("Conv2D", "conv2dinvalidwformat");
+  SetupConv2DContext(builder, attrs, FORMAT_NCHW, FORMAT_ND);
+  builder.Input(gert::SymbolShape({{Symbol("n"), Symbol(4), Symbol("h"), Symbol("w")}}))
+      .Input(gert::SymbolShape({{Symbol(8), Symbol(2), Symbol(3), Symbol(3)}}))
+      .Outputs(2U);
+  EXPECT_EQ(infer(builder.Build()), PARAM_INVALID);
+}
+
+// groups 小于等于 0 属非法属性
+TEST_F(SymbolicShapeInferCoverageST, Conv2DInvalidGroups) {
+  const auto infer = GetInferFunc("Conv2D");
+  ASSERT_NE(infer, nullptr);
+  Conv2DAttrValues attrs;
+  attrs.groups = 0;
+  InferContextBuilder builder("Conv2D", "conv2dinvalidgroups");
+  SetupConv2DContext(builder, attrs, FORMAT_NCHW, FORMAT_NCHW);
+  builder.Input(gert::SymbolShape({{Symbol("n"), Symbol(4), Symbol("h"), Symbol("w")}}))
+      .Input(gert::SymbolShape({{Symbol(8), Symbol(2), Symbol(3), Symbol(3)}}))
+      .Outputs(2U);
+  EXPECT_EQ(infer(builder.Build()), PARAM_INVALID);
+}
+
+// groups 为 1 时 in_channels 不能被 kernel_channels 整除
+TEST_F(SymbolicShapeInferCoverageST, Conv2DInChannelsNotDivisible) {
+  const auto infer = GetInferFunc("Conv2D");
+  ASSERT_NE(infer, nullptr);
+  Conv2DAttrValues attrs;
+  attrs.groups = 1;
+  InferContextBuilder builder("Conv2D", "conv2dinchannelsnotdivisible");
+  SetupConv2DContext(builder, attrs, FORMAT_NCHW, FORMAT_NCHW);
+  builder.Input(gert::SymbolShape({{Symbol("n"), Symbol(3), Symbol("h"), Symbol("w")}}))
+      .Input(gert::SymbolShape({{Symbol(8), Symbol(2), Symbol(3), Symbol(3)}}))
+      .Outputs(2U);
+  EXPECT_EQ(infer(builder.Build()), PARAM_INVALID);
+}
+
+// Conv2DV2 的同一整除校验分支
+TEST_F(SymbolicShapeInferCoverageST, Conv2DV2InChannelsNotDivisible) {
+  const auto infer = GetInferFunc("Conv2DV2");
+  ASSERT_NE(infer, nullptr);
+  Conv2DAttrValues attrs;
+  attrs.groups = 1;
+  InferContextBuilder builder("Conv2DV2", "conv2dv2inchannelsnotdivisible");
+  SetupConv2DContext(builder, attrs, FORMAT_NCHW, FORMAT_NCHW);
+  builder.Input(gert::SymbolShape({{Symbol("n"), Symbol(3), Symbol("h"), Symbol("w")}}))
+      .Input(gert::SymbolShape({{Symbol(8), Symbol(2), Symbol(3), Symbol(3)}}))
+      .Outputs(2U);
+  EXPECT_EQ(infer(builder.Build()), PARAM_INVALID);
+}
+
+// out_channels 不能被有效 groups 整除
+TEST_F(SymbolicShapeInferCoverageST, Conv2DOutChannelsNotDivisibleByGroups) {
+  const auto infer = GetInferFunc("Conv2D");
+  ASSERT_NE(infer, nullptr);
+  Conv2DAttrValues attrs;
+  attrs.groups = 2;
+  InferContextBuilder builder("Conv2D", "conv2doutchannelsnotdivisiblebygroups");
+  SetupConv2DContext(builder, attrs, FORMAT_NCHW, FORMAT_NCHW);
+  builder.Input(gert::SymbolShape({{Symbol("n"), Symbol(4), Symbol("h"), Symbol("w")}}))
+      .Input(gert::SymbolShape({{Symbol(3), Symbol(2), Symbol(3), Symbol(3)}}))
+      .Outputs(2U);
+  EXPECT_EQ(infer(builder.Build()), PARAM_INVALID);
+}
+
+// strides 列表维数不是 4
+TEST_F(SymbolicShapeInferCoverageST, Conv2DInvalidStridesSize) {
+  const auto infer = GetInferFunc("Conv2D");
+  ASSERT_NE(infer, nullptr);
+  Conv2DAttrValues attrs;
+  attrs.strides = {1, 1, 1};
+  InferContextBuilder builder("Conv2D", "conv2dinvalidstridessize");
+  SetupConv2DContext(builder, attrs, FORMAT_NCHW, FORMAT_NCHW);
+  builder.Input(gert::SymbolShape({{Symbol("n"), Symbol(4), Symbol("h"), Symbol("w")}}))
+      .Input(gert::SymbolShape({{Symbol(8), Symbol(2), Symbol(3), Symbol(3)}}))
+      .Outputs(2U);
+  EXPECT_EQ(infer(builder.Build()), PARAM_INVALID);
+}
+
+// strides 中存在非正值
+TEST_F(SymbolicShapeInferCoverageST, Conv2DNonPositiveStrides) {
+  const auto infer = GetInferFunc("Conv2D");
+  ASSERT_NE(infer, nullptr);
+  Conv2DAttrValues attrs;
+  attrs.strides = {1, 1, 0, 1};
+  InferContextBuilder builder("Conv2D", "conv2dnonpositivestrides");
+  SetupConv2DContext(builder, attrs, FORMAT_NCHW, FORMAT_NCHW);
+  builder.Input(gert::SymbolShape({{Symbol("n"), Symbol(4), Symbol("h"), Symbol("w")}}))
+      .Input(gert::SymbolShape({{Symbol(8), Symbol(2), Symbol(3), Symbol(3)}}))
+      .Outputs(2U);
+  EXPECT_EQ(infer(builder.Build()), PARAM_INVALID);
+}
+
+// dilations 列表维数不是 4
+TEST_F(SymbolicShapeInferCoverageST, Conv2DInvalidDilationsSize) {
+  const auto infer = GetInferFunc("Conv2D");
+  ASSERT_NE(infer, nullptr);
+  Conv2DAttrValues attrs;
+  attrs.dilations = {1, 1};
+  InferContextBuilder builder("Conv2D", "conv2dinvaliddilationssize");
+  SetupConv2DContext(builder, attrs, FORMAT_NCHW, FORMAT_NCHW);
+  builder.Input(gert::SymbolShape({{Symbol("n"), Symbol(4), Symbol("h"), Symbol("w")}}))
+      .Input(gert::SymbolShape({{Symbol(8), Symbol(2), Symbol(3), Symbol(3)}}))
+      .Outputs(2U);
+  EXPECT_EQ(infer(builder.Build()), PARAM_INVALID);
+}
+
+// dilations 中存在非正值
+TEST_F(SymbolicShapeInferCoverageST, Conv2DNonPositiveDilations) {
+  const auto infer = GetInferFunc("Conv2D");
+  ASSERT_NE(infer, nullptr);
+  Conv2DAttrValues attrs;
+  attrs.dilations = {1, 1, 0, 1};
+  InferContextBuilder builder("Conv2D", "conv2dnonpositivedilations");
+  SetupConv2DContext(builder, attrs, FORMAT_NCHW, FORMAT_NCHW);
+  builder.Input(gert::SymbolShape({{Symbol("n"), Symbol(4), Symbol("h"), Symbol("w")}}))
+      .Input(gert::SymbolShape({{Symbol(8), Symbol(2), Symbol(3), Symbol(3)}}))
+      .Outputs(2U);
+  EXPECT_EQ(infer(builder.Build()), PARAM_INVALID);
+}
+
+// x 的 rank 非 2
+TEST_F(SymbolicShapeInferCoverageST, MoeInitRoutingV2InvalidXRank) {
+  const auto infer = GetInferFunc("MoeInitRoutingV2");
+  ASSERT_NE(infer, nullptr);
+  InferContextBuilder builder("MoeInitRoutingV2", "moe_v2_x_rank");
+  SetMoeV2AttrsLogCov(builder.GetOrCreateOpDesc(), 0);
+  builder.Input(gert::SymbolShape({Symbol("n"), Symbol("h"), Symbol("extra")}))
+      .Input(gert::SymbolShape({Symbol("n"), Symbol("k")}))
+      .Outputs(4U);
+  EXPECT_EQ(infer(builder.Build()), UNSUPPORTED);
+}
+
+// expert_idx 的 rank 既非 1 也非 2
+TEST_F(SymbolicShapeInferCoverageST, MoeInitRoutingV2InvalidExpertIdxRank) {
+  const auto infer = GetInferFunc("MoeInitRoutingV2");
+  ASSERT_NE(infer, nullptr);
+  InferContextBuilder builder("MoeInitRoutingV2", "moe_v2_idx_rank");
+  SetMoeV2AttrsLogCov(builder.GetOrCreateOpDesc(), 0);
+  builder.Input(gert::SymbolShape({Symbol("n"), Symbol("h")}))
+      .Input(gert::SymbolShape({Symbol("a"), Symbol("b"), Symbol("c")}))
+      .Outputs(4U);
+  EXPECT_EQ(infer(builder.Build()), UNSUPPORTED);
+}
+
+// x 的 dim0 与 expert_idx 的 dim0 不相等
+TEST_F(SymbolicShapeInferCoverageST, MoeInitRoutingV2TokenDimMismatch) {
+  const auto infer = GetInferFunc("MoeInitRoutingV2");
+  ASSERT_NE(infer, nullptr);
+  InferContextBuilder builder("MoeInitRoutingV2", "moe_v2_token_mismatch");
+  SetMoeV2AttrsLogCov(builder.GetOrCreateOpDesc(), 0);
+  builder.Input(gert::SymbolShape({Symbol("n"), Symbol("h")}))
+      .Input(gert::SymbolShape({Symbol("m"), Symbol("k")}))
+      .Outputs(4U);
+  EXPECT_EQ(infer(builder.Build()), UNSUPPORTED);
+}
+
+// drop_pad_mode 不是 0/1
+TEST_F(SymbolicShapeInferCoverageST, MoeInitRoutingV2InvalidDropPadMode) {
+  const auto infer = GetInferFunc("MoeInitRoutingV2");
+  ASSERT_NE(infer, nullptr);
+  InferContextBuilder builder("MoeInitRoutingV2", "moe_v2_drop_pad");
+  SetMoeV2AttrsLogCov(builder.GetOrCreateOpDesc(), 5);
+  builder.Input(gert::SymbolShape({Symbol("n"), Symbol("h")}))
+      .Input(gert::SymbolShape({Symbol("n"), Symbol("k")}))
+      .Outputs(4U);
+  EXPECT_EQ(infer(builder.Build()), UNSUPPORTED);
+}
+
+// MoeInitRoutingV3 的 drop_pad_mode 非法
+TEST_F(SymbolicShapeInferCoverageST, MoeInitRoutingV3InvalidDropPadMode) {
+  const auto infer = GetInferFunc("MoeInitRoutingV3");
+  ASSERT_NE(infer, nullptr);
+  InferContextBuilder builder("MoeInitRoutingV3", "moe_v3_drop_pad");
+  SetMoeV3AttrsLogCov(builder.GetOrCreateOpDesc(), 5, 0, 0);
+  builder.Input(gert::SymbolShape({Symbol("n"), Symbol("h")}))
+      .Input(gert::SymbolShape({Symbol("n"), Symbol("k")}))
+      .Outputs(4U);
+  EXPECT_EQ(infer(builder.Build()), UNSUPPORTED);
+}
+
+// MoeInitRoutingV3 的 expert_token_num_type 非法
+TEST_F(SymbolicShapeInferCoverageST, MoeInitRoutingV3InvalidTokenType) {
+  const auto infer = GetInferFunc("MoeInitRoutingV3");
+  ASSERT_NE(infer, nullptr);
+  InferContextBuilder builder("MoeInitRoutingV3", "moe_v3_token_type");
+  SetMoeV3AttrsLogCov(builder.GetOrCreateOpDesc(), 0, 5, 0);
+  builder.Input(gert::SymbolShape({Symbol("n"), Symbol("h")}))
+      .Input(gert::SymbolShape({Symbol("n"), Symbol("k")}))
+      .Outputs(4U);
+  EXPECT_EQ(infer(builder.Build()), UNSUPPORTED);
+}
+
+// MoeInitRoutingV3 的 quant_mode 不是已知量化模式
+TEST_F(SymbolicShapeInferCoverageST, MoeInitRoutingV3InvalidQuantMode) {
+  const auto infer = GetInferFunc("MoeInitRoutingV3");
+  ASSERT_NE(infer, nullptr);
+  InferContextBuilder builder("MoeInitRoutingV3", "moe_v3_quant");
+  SetMoeV3AttrsLogCov(builder.GetOrCreateOpDesc(), 0, 0, 99);
+  builder.Input(gert::SymbolShape({Symbol("n"), Symbol("h")}))
+      .Input(gert::SymbolShape({Symbol("n"), Symbol("k")}))
+      .Outputs(4U);
+  EXPECT_EQ(infer(builder.Build()), UNSUPPORTED);
+}
+
+// expanded_x/row_idx 的 rank 非法
+TEST_F(SymbolicShapeInferCoverageST, MoeFinalizeInvalidInputRank) {
+  const auto infer = GetInferFunc("MoeFinalizeRoutingV2");
+  ASSERT_NE(infer, nullptr);
+  InferContextBuilder builder("MoeFinalizeRoutingV2", "moe_finalize_rank");
+  SetMoeFinalizeAttrs(builder.GetOrCreateOpDesc(), 0, 1);
+  builder.Input(gert::SymbolShape({Symbol("a"), Symbol("b"), Symbol("c"), Symbol("d")}))
+      .Input(gert::SymbolShape({Symbol("rows")}))
+      .Outputs(1U);
+  EXPECT_EQ(infer(builder.Build()), UNSUPPORTED);
+}
+
+// drop_pad_mode 超出 [0, 3]
+TEST_F(SymbolicShapeInferCoverageST, MoeFinalizeInvalidDropPadMode) {
+  const auto infer = GetInferFunc("MoeFinalizeRoutingV2");
+  ASSERT_NE(infer, nullptr);
+  InferContextBuilder builder("MoeFinalizeRoutingV2", "moe_finalize_drop_pad");
+  SetMoeFinalizeAttrs(builder.GetOrCreateOpDesc(), 5, 1);
+  builder.Input(gert::SymbolShape({Symbol("rows"), Symbol("h")}))
+      .Input(gert::SymbolShape({Symbol("rows")}))
+      .Outputs(1U);
+  EXPECT_EQ(infer(builder.Build()), UNSUPPORTED);
+}
+
+// expanded_x 的 rank 与 drop_pad_mode 冲突
+TEST_F(SymbolicShapeInferCoverageST, MoeFinalizeRankConflict) {
+  const auto infer = GetInferFunc("MoeFinalizeRoutingV2");
+  ASSERT_NE(infer, nullptr);
+  InferContextBuilder builder("MoeFinalizeRoutingV2", "moe_finalize_rank_conflict");
+  SetMoeFinalizeAttrs(builder.GetOrCreateOpDesc(), 0, 1);
+  builder.Input(gert::SymbolShape({Symbol("e"), Symbol("c"), Symbol("h")}))
+      .Input(gert::SymbolShape({Symbol("rows")}))
+      .Outputs(1U);
+  EXPECT_EQ(infer(builder.Build()), UNSUPPORTED);
+}
+
+// top-k 属性小于等于 0
+TEST_F(SymbolicShapeInferCoverageST, MoeFinalizeInvalidTopK) {
+  const auto infer = GetInferFunc("MoeFinalizeRoutingV2");
+  ASSERT_NE(infer, nullptr);
+  InferContextBuilder builder("MoeFinalizeRoutingV2", "moe_finalize_topk");
+  SetMoeFinalizeAttrs(builder.GetOrCreateOpDesc(), 0, 0);
+  builder.Input(gert::SymbolShape({Symbol("rows"), Symbol("h")}))
+      .Input(gert::SymbolShape({Symbol("rows")}))
+      .Outputs(1U);
+  EXPECT_EQ(infer(builder.Build()), UNSUPPORTED);
+}
+
+// dropless 场景 expanded_x 的 dim0 与 row_idx 的 dim0 不一致
+TEST_F(SymbolicShapeInferCoverageST, MoeFinalizeExpandedRowsMismatch) {
+  const auto infer = GetInferFunc("MoeFinalizeRoutingV2");
+  ASSERT_NE(infer, nullptr);
+  InferContextBuilder builder("MoeFinalizeRoutingV2", "moe_finalize_expanded_rows");
+  SetMoeFinalizeAttrs(builder.GetOrCreateOpDesc(), 0, 1);
+  builder.Input(gert::SymbolShape({Symbol("rows"), Symbol("h")}))
+      .Input(gert::SymbolShape({Symbol("other_rows")}))
+      .Outputs(1U);
+  EXPECT_EQ(infer(builder.Build()), UNSUPPORTED);
+}
+
+// scales 的 rank 不是 2
+TEST_F(SymbolicShapeInferCoverageST, FinalizeScalesRankInvalid) {
+  const auto infer = GetInferFunc("MoeFinalizeRoutingV2");
+  ASSERT_NE(infer, nullptr);
+  InferContextBuilder builder("MoeFinalizeRoutingV2", "fin_scales_rank");
+  SetupFinalizeDesc(builder.GetOrCreateOpDesc(), 0, 1);
+  builder.NamedInput("expanded_x", gert::SymbolShape({Symbol(4), Symbol(8)}))
+      .NamedInput("row_idx", gert::SymbolShape({Symbol(4)}))
+      .NamedInput("scales", gert::SymbolShape({Symbol(4), Symbol(1), Symbol(9)}))
+      .Outputs(1U);
+  EXPECT_EQ(infer(builder.Build()), UNSUPPORTED);
+}
+
+// scales 末维与 top-k 属性不一致
+TEST_F(SymbolicShapeInferCoverageST, FinalizeScalesTopKMismatch) {
+  const auto infer = GetInferFunc("MoeFinalizeRoutingV2");
+  ASSERT_NE(infer, nullptr);
+  InferContextBuilder builder("MoeFinalizeRoutingV2", "fin_scales_topk");
+  SetupFinalizeDesc(builder.GetOrCreateOpDesc(), 0, 3);
+  builder.NamedInput("expanded_x", gert::SymbolShape({Symbol(4), Symbol(8)}))
+      .NamedInput("row_idx", gert::SymbolShape({Symbol(4)}))
+      .NamedInput("scales", gert::SymbolShape({Symbol(4), Symbol(5)}))
+      .Outputs(1U);
+  EXPECT_EQ(infer(builder.Build()), UNSUPPORTED);
+}
+
+// scales 的 dim0 与 row_idx 的 dim0/k 不一致
+TEST_F(SymbolicShapeInferCoverageST, FinalizeScalesRowMismatch) {
+  const auto infer = GetInferFunc("MoeFinalizeRoutingV2");
+  ASSERT_NE(infer, nullptr);
+  InferContextBuilder builder("MoeFinalizeRoutingV2", "fin_scales_row");
+  SetupFinalizeDesc(builder.GetOrCreateOpDesc(), 0, 2);
+  builder.NamedInput("expanded_x", gert::SymbolShape({Symbol(4), Symbol(8)}))
+      .NamedInput("row_idx", gert::SymbolShape({Symbol(4)}))
+      .NamedInput("scales", gert::SymbolShape({Symbol(5), Symbol(2)}))
+      .Outputs(1U);
+  EXPECT_EQ(infer(builder.Build()), UNSUPPORTED);
+}
+
+// 可选输入 skip1 的 rank 不是 2
+TEST_F(SymbolicShapeInferCoverageST, FinalizeOptionalRankInvalid) {
+  const auto infer = GetInferFunc("MoeFinalizeRoutingV2");
+  ASSERT_NE(infer, nullptr);
+  InferContextBuilder builder("MoeFinalizeRoutingV2", "fin_opt_rank");
+  SetupFinalizeDesc(builder.GetOrCreateOpDesc(), 0, 1);
+  builder.NamedInput("expanded_x", gert::SymbolShape({Symbol(4), Symbol(8)}))
+      .NamedInput("row_idx", gert::SymbolShape({Symbol(4)}))
+      .NamedInput("skip1", gert::SymbolShape({Symbol(4), Symbol(8), Symbol(2)}))
+      .Outputs(1U);
+  EXPECT_EQ(infer(builder.Build()), UNSUPPORTED);
+}
+
+// 可选输入的隐藏维与 expanded_x 末维不一致
+TEST_F(SymbolicShapeInferCoverageST, FinalizeOptionalHiddenDimMismatch) {
+  const auto infer = GetInferFunc("MoeFinalizeRoutingV2");
+  ASSERT_NE(infer, nullptr);
+  InferContextBuilder builder("MoeFinalizeRoutingV2", "fin_opt_hidden");
+  SetupFinalizeDesc(builder.GetOrCreateOpDesc(), 0, 1);
+  builder.NamedInput("expanded_x", gert::SymbolShape({Symbol(4), Symbol(8)}))
+      .NamedInput("row_idx", gert::SymbolShape({Symbol(4)}))
+      .NamedInput("skip1", gert::SymbolShape({Symbol(4), Symbol(9)}))
+      .Outputs(1U);
+  EXPECT_EQ(infer(builder.Build()), UNSUPPORTED);
+}
+
+// expert_idx 的 rank 不是 2
+TEST_F(SymbolicShapeInferCoverageST, FinalizeExpertIdxRankInvalid) {
+  const auto infer = GetInferFunc("MoeFinalizeRoutingV2");
+  ASSERT_NE(infer, nullptr);
+  InferContextBuilder builder("MoeFinalizeRoutingV2", "fin_expert_rank");
+  SetupFinalizeDesc(builder.GetOrCreateOpDesc(), 0, 1);
+  builder.NamedInput("expanded_x", gert::SymbolShape({Symbol(4), Symbol(8)}))
+      .NamedInput("row_idx", gert::SymbolShape({Symbol(4)}))
+      .NamedInput("expert_idx", gert::SymbolShape({Symbol(4)}))
+      .Outputs(1U);
+  EXPECT_EQ(infer(builder.Build()), UNSUPPORTED);
+}
+
+// expert_idx 的末维与 k 不一致
+TEST_F(SymbolicShapeInferCoverageST, FinalizeExpertIdxTopKMismatch) {
+  const auto infer = GetInferFunc("MoeFinalizeRoutingV2");
+  ASSERT_NE(infer, nullptr);
+  InferContextBuilder builder("MoeFinalizeRoutingV2", "fin_expert_topk");
+  SetupFinalizeDesc(builder.GetOrCreateOpDesc(), 0, 2);
+  builder.NamedInput("expanded_x", gert::SymbolShape({Symbol(4), Symbol(8)}))
+      .NamedInput("row_idx", gert::SymbolShape({Symbol(4)}))
+      .NamedInput("expert_idx", gert::SymbolShape({Symbol(4), Symbol(3)}))
+      .Outputs(1U);
+  EXPECT_EQ(infer(builder.Build()), UNSUPPORTED);
+}
+
+// 多个可选输入之间的行数不一致
+TEST_F(SymbolicShapeInferCoverageST, FinalizeOptionalRowMismatch) {
+  const auto infer = GetInferFunc("MoeFinalizeRoutingV2");
+  ASSERT_NE(infer, nullptr);
+  InferContextBuilder builder("MoeFinalizeRoutingV2", "fin_opt_row");
+  SetupFinalizeDesc(builder.GetOrCreateOpDesc(), 0, 2);
+  // scales 通过行数/ top-k 校验（rows = 4/2 = 2），skip1 行数 3 与之不一致
+  builder.NamedInput("expanded_x", gert::SymbolShape({Symbol(4), Symbol(8)}))
+      .NamedInput("row_idx", gert::SymbolShape({Symbol(4)}))
+      .NamedInput("skip1", gert::SymbolShape({Symbol(3), Symbol(8)}))
+      .NamedInput("scales", gert::SymbolShape({Symbol(2), Symbol(2)}))
+      .Outputs(1U);
+  EXPECT_EQ(infer(builder.Build()), UNSUPPORTED);
+}
+
+// Repeat 的输入为 scalar（rank 0）
+TEST_F(SymbolicShapeInferCoverageST, RepeatScalarInput) {
+  const auto infer = GetInferFunc("Repeat");
+  ASSERT_NE(infer, nullptr);
+  InferContextBuilder builder("Repeat", "repeat_scalar");
+  builder.Input(gert::SymbolShape()).Input(gert::SymbolShape({Symbol(2)})).Outputs(1U);
+  EXPECT_EQ(infer(builder.Build()), UNSUPPORTED);
+}
+
+// Repeat 的 repeats 张量没有符号值
+TEST_F(SymbolicShapeInferCoverageST, RepeatWithoutSymbolicValue) {
+  const auto infer = GetInferFunc("Repeat");
+  ASSERT_NE(infer, nullptr);
+  InferContextBuilder builder("Repeat", "repeat_no_value");
+  builder.Input(gert::SymbolShape({Symbol("n"), Symbol("c")})).Input(gert::SymbolShape({Symbol(2)})).Outputs(1U);
+  EXPECT_EQ(infer(builder.Build()), UNSUPPORTED);
+}
+
+// Pad 的 paddings 张量没有符号值
+TEST_F(SymbolicShapeInferCoverageST, PadWithoutPaddingValue) {
+  const auto infer = GetInferFunc("Pad");
+  ASSERT_NE(infer, nullptr);
+  InferContextBuilder builder("Pad", "pad_no_value");
+  builder.Input(gert::SymbolShape({Symbol("n"), Symbol("c"), Symbol("h"), Symbol("w")}))
+      .Input(gert::SymbolShape({Symbol(4), Symbol(2)}))
+      .Outputs(1U);
+  EXPECT_EQ(infer(builder.Build()), UNSUPPORTED);
+}
+
+// BiasAddGrad 的 data_format 既非 NHWC 也非 NCHW
+TEST_F(SymbolicShapeInferCoverageST, BiasAddGradInvalidDataFormat) {
+  const auto infer = GetInferFunc("BiasAddGrad");
+  ASSERT_NE(infer, nullptr);
+  InferContextBuilder builder("BiasAddGrad", "bias_add_grad_format");
+  auto desc = builder.GetOrCreateOpDesc();
+  desc->AppendIrAttrName("data_format");
+  AttrUtils::SetStr(desc, "data_format", "ABCD");
+  builder.Input(gert::SymbolShape({Symbol("n"), Symbol("c"), Symbol("h"), Symbol("w")})).Outputs(1U);
+  EXPECT_EQ(infer(builder.Build()), PARAM_INVALID);
+}
+
+// LayerNorm 的 begin_norm_axis 越界
+TEST_F(SymbolicShapeInferCoverageST, LayerNormInvalidAxis) {
+  const auto infer = GetInferFunc("LayerNorm");
+  ASSERT_NE(infer, nullptr);
+  InferContextBuilder builder("LayerNorm", "layernorm_axis");
+  auto desc = builder.GetOrCreateOpDesc();
+  desc->AppendIrAttrName("begin_norm_axis");
+  AttrUtils::SetInt(desc, "begin_norm_axis", 100);
+  builder.Input(gert::SymbolShape({Symbol("n"), Symbol("c"), Symbol("h"), Symbol("w")})).Outputs(3U);
+  EXPECT_EQ(infer(builder.Build()), PARAM_INVALID);
+}
+
+// Conv2DBackpropInputD 的 input_size 属性维数不是 4
+TEST_F(SymbolicShapeInferCoverageST, Conv2DBackpropInvalidDimNum) {
+  const auto infer = GetInferFunc("Conv2DBackpropInputD");
+  ASSERT_NE(infer, nullptr);
+  InferContextBuilder builder("Conv2DBackpropInputD", "conv2d_backprop_dim");
+  auto desc = builder.GetOrCreateOpDesc();
+  desc->AppendIrAttrName("input_size");
+  AttrUtils::SetListInt(desc, "input_size", {1, 2, 3});
+  builder.Outputs(1U);
+  EXPECT_EQ(infer(builder.Build()), PARAM_INVALID);
+}
+
+// Pack 的 axis 越界
+TEST_F(SymbolicShapeInferCoverageST, PackInvalidAxis) {
+  const auto infer = GetInferFunc("Pack");
+  ASSERT_NE(infer, nullptr);
+  InferContextBuilder builder("Pack", "pack_axis");
+  auto desc = builder.GetOrCreateOpDesc();
+  desc->AppendIrAttrName("axis");
+  desc->AppendIrAttrName("N");
+  AttrUtils::SetInt(desc, "axis", 100);
+  AttrUtils::SetInt(desc, "N", 1);
+  builder.Input(gert::SymbolShape({Symbol("n"), Symbol("c")})).Outputs(1U);
+  EXPECT_EQ(infer(builder.Build()), PARAM_INVALID);
+}
+
+// Unpack 的输出个数与 num 属性不匹配
+TEST_F(SymbolicShapeInferCoverageST, UnpackNumMismatch) {
+  const auto infer = GetInferFunc("Unpack");
+  ASSERT_NE(infer, nullptr);
+  InferContextBuilder builder("Unpack", "unpack_num");
+  auto desc = builder.GetOrCreateOpDesc();
+  desc->AppendIrAttrName("num");
+  desc->AppendIrAttrName("axis");
+  AttrUtils::SetInt(desc, "num", 2);
+  AttrUtils::SetInt(desc, "axis", 0);
+  builder.Input(gert::SymbolShape({Symbol("n"), Symbol("c")})).Outputs(1U);
+  EXPECT_EQ(infer(builder.Build()), GRAPH_FAILED);
+}
+
+// Unpack 的 axis 越界
+TEST_F(SymbolicShapeInferCoverageST, UnpackInvalidAxis) {
+  const auto infer = GetInferFunc("Unpack");
+  ASSERT_NE(infer, nullptr);
+  InferContextBuilder builder("Unpack", "unpack_axis");
+  auto desc = builder.GetOrCreateOpDesc();
+  desc->AppendIrAttrName("num");
+  desc->AppendIrAttrName("axis");
+  AttrUtils::SetInt(desc, "num", 2);
+  AttrUtils::SetInt(desc, "axis", 100);
+  builder.Input(gert::SymbolShape({Symbol("n"), Symbol("c")})).Outputs(2U);
+  EXPECT_EQ(infer(builder.Build()), PARAM_INVALID);
+}
+
+// Slice 的切片区间超出输入维度
+TEST_F(SymbolicShapeInferCoverageST, SliceRangeExceedsInput) {
+  const auto kernel = SymbolicKernelFactory::GetInstance().Create("Slice");
+  ASSERT_NE(kernel, nullptr);
+  KernelComputeContextBuilder builder("Slice", "slice_range");
+  builder.Input({2, 3}, {Symbol(0), Symbol(1), Symbol(2), Symbol(3), Symbol(4), Symbol(5)})
+      .Input({2}, {Symbol(0), Symbol(1)})
+      .Input({2}, {Symbol(5), Symbol(2)})
+      .Outputs(1U);
+  EXPECT_EQ(kernel(builder.Build()), UNSUPPORTED);
+}
+
+// TensorScatterUpdate 的 updates 维度与 indices/x 的推导结果不一致
+TEST_F(SymbolicShapeInferCoverageST, TensorScatterUpdateDimsMismatch) {
+  const auto kernel = SymbolicKernelFactory::GetInstance().Create("TensorScatterUpdate");
+  ASSERT_NE(kernel, nullptr);
+  KernelComputeContextBuilder builder("TensorScatterUpdate", "scatter_dims");
+  // x=[2,2,3]、indices=[2,2]（index_depth=2）、updates 应为 [2,3]，这里给 [2,5]
+  builder
+      .Input({2, 2, 3}, {Symbol(0), Symbol(1), Symbol(2), Symbol(3), Symbol(4), Symbol(5), Symbol(6), Symbol(7),
+                         Symbol(8), Symbol(9), Symbol(10), Symbol(11)})
+      .Input({2, 2}, {Symbol(0), Symbol(0), Symbol(1), Symbol(1)})
+      .Input({2, 5}, {Symbol(0), Symbol(1), Symbol(2), Symbol(3), Symbol(4), Symbol(5), Symbol(6), Symbol(7), Symbol(8),
+                      Symbol(9)})
+      .Outputs(1U);
+  EXPECT_EQ(kernel(builder.Build()), UNSUPPORTED);
+}
+
+// 同一算子重复注册 host 符号计算 kernel
+TEST_F(SymbolicShapeInferCoverageST, RegisterCreatorDuplicate) {
+  auto &factory = SymbolicKernelFactory::GetInstance();
+  InferSymbolComputeKernelFunc creator = [](gert::InferSymbolComputeContext *context) -> UINT32 {
+    (void)context;
+    return GRAPH_SUCCESS;
+  };
+  const std::string op_type = "LogCovDupRegisterOp";
+  EXPECT_EQ(factory.RegisterCreator(op_type, creator), GRAPH_SUCCESS);
+  EXPECT_EQ(factory.RegisterCreator(op_type, creator), GRAPH_FAILED);
+}
+
+// TensorScatterUpdate 的 indices 坐标越界
+TEST_F(SymbolicShapeInferCoverageST, TensorScatterUpdateCoordinateOutOfRange) {
+  const auto kernel = SymbolicKernelFactory::GetInstance().Create("TensorScatterUpdate");
+  ASSERT_NE(kernel, nullptr);
+  KernelComputeContextBuilder builder("TensorScatterUpdate", "scatter_coordinate");
+  // x=[2,2]，indices=[2,1]（index_depth=1），updates=[2,2] 与推导一致；indices 第二个坐标 5 越界
+  builder.Input({2, 2}, {Symbol(0), Symbol(1), Symbol(2), Symbol(3)})
+      .Input({2, 1}, {Symbol(0), Symbol(5)})
+      .Input({2, 2}, {Symbol(10), Symbol(11), Symbol(12), Symbol(13)})
+      .Outputs(1U);
+  EXPECT_EQ(kernel(builder.Build()), UNSUPPORTED);
+}
+
+// Slice 的输出元素数超过符号值上限
+TEST_F(SymbolicShapeInferCoverageST, SliceOutputSizeOverflow) {
+  const auto kernel = SymbolicKernelFactory::GetInstance().Create("Slice");
+  ASSERT_NE(kernel, nullptr);
+  KernelComputeContextBuilder builder("Slice", "slice_overflow");
+  builder.Input({30, 30}, {Symbol(0), Symbol(1)})
+      .Input({2}, {Symbol(0), Symbol(0)})
+      .Input({2}, {Symbol(30), Symbol(30)})
+      .Outputs(1U);
+  EXPECT_EQ(kernel(builder.Build()), UNSUPPORTED);
+}
+
+// Slice 计算出的源下标超出符号值范围
+TEST_F(SymbolicShapeInferCoverageST, SliceSourceIndexOutOfRange) {
+  const auto kernel = SymbolicKernelFactory::GetInstance().Create("Slice");
+  ASSERT_NE(kernel, nullptr);
+  KernelComputeContextBuilder builder("Slice", "slice_source_index");
+  // x=[2,2] 只给 3 个符号值，切片取满 4 个元素 -> 第 4 个下标越界
+  builder.Input({2, 2}, {Symbol(0), Symbol(1), Symbol(2)})
+      .Input({2}, {Symbol(0), Symbol(0)})
+      .Input({2}, {Symbol(2), Symbol(2)})
+      .Outputs(1U);
+  EXPECT_EQ(kernel(builder.Build()), UNSUPPORTED);
+}
+
+// 构造一个 Data 节点，用于校验 NeedSymbolizeValueDataNode 的尺寸准入
+NodePtr CreateDataNode(const std::vector<int64_t> &dims, DataType dtype) {
+  auto op_desc = ComGraphMakeShared<OpDesc>("data", "Data");
+  if (op_desc == nullptr) {
+    return nullptr;
+  }
+  (void)op_desc->AddOutputDesc(GeTensorDesc(GeShape(dims), FORMAT_ND, dtype));
+  (void)op_desc->AddInputDesc(GeTensorDesc(GeShape(), FORMAT_ND, dtype));
+  const auto graph = ComGraphMakeShared<ComputeGraph>("need_symbolize_value_graph");
+  if (graph == nullptr) {
+    return nullptr;
+  }
+  return graph->AddNode(op_desc);
+}
+
+// data 节点的元素数超过符号化上限
+TEST_F(SymbolicShapeInferCoverageST, NeedSymbolizeValueExceedSizeLimit) {
+  const auto data_node = CreateDataNode({1024, 1024}, DT_INT32);
+  ASSERT_NE(data_node, nullptr);
+  EXPECT_FALSE(SymbolicInferUtil::NeedSymbolizeValueDataNode(data_node.get()));
+}
+
+// data 节点输出 shape 的维乘积溢出
+TEST_F(SymbolicShapeInferCoverageST, NeedSymbolizeValueShapeSizeOverflow) {
+  const auto data_node = CreateDataNode({INT64_MAX, 2}, DT_INT32);
+  ASSERT_NE(data_node, nullptr);
+  EXPECT_FALSE(SymbolicInferUtil::NeedSymbolizeValueDataNode(data_node.get()));
+}
+
+// BNTrainingReduce 的 origin format 不在支持列表内
+TEST_F(SymbolicShapeInferCoverageST, BNTrainingReduceInvalidOriginFormat) {
+  const auto infer = GetInferFunc("BNTrainingReduce");
+  ASSERT_NE(infer, nullptr);
+  InferContextBuilder builder("BNTrainingReduce", "bn_reduce_format");
+  (void)builder.AddInputDescWithFormat("x", FORMAT_NC);
+  builder.Input(gert::SymbolShape({Symbol("n"), Symbol("c"), Symbol("h"), Symbol("w")})).Outputs(2U);
+  EXPECT_EQ(infer(builder.Build()), GRAPH_FAILED);
+}
+
+// SparseToDense 的 output_shape dtype 不是 int32/int64
+TEST_F(SymbolicShapeInferCoverageST, SparseToDenseInvalidDtype) {
+  const auto infer = GetInferFunc("SparseToDense");
+  ASSERT_NE(infer, nullptr);
+  InferContextBuilder builder("SparseToDense", "sparse_to_dense_dtype");
+  auto desc = builder.GetOrCreateOpDesc();
+  (void)desc->AddInputDesc(GeTensorDesc(GeShape(), FORMAT_ND, DT_INT32));
+  (void)desc->AddInputDesc(GeTensorDesc(GeShape(), FORMAT_ND, DT_FLOAT));
+  (void)desc->AddOutputDesc(GeTensorDesc(GeShape(), FORMAT_ND, DT_FLOAT));
+  builder.Input(gert::SymbolShape({Symbol(4)}))
+      .InputWithValues(gert::SymbolShape({Symbol(2)}), {Symbol(3), Symbol(4)})
+      .Outputs(1U);
+  EXPECT_EQ(infer(builder.Build()), UNSUPPORTED);
+}
+
+// 输入含 0 维进入 zero tensor 路径，但 padding 让输出维度全非 0
+TEST_F(SymbolicShapeInferCoverageST, Conv2DZeroTensorDimsNotZero) {
+  const auto infer = GetInferFunc("Conv2D");
+  ASSERT_NE(infer, nullptr);
+  Conv2DAttrValues attrs;
+  attrs.pads = {1, 1, 1, 1};
+  InferContextBuilder builder("Conv2D", "conv2d_zero_tensor");
+  SetupConv2DContext(builder, attrs, FORMAT_NCHW, FORMAT_NCHW);
+  builder.Input(gert::SymbolShape({Symbol(1), Symbol(4), Symbol(0), Symbol(8)}))
+      .Input(gert::SymbolShape({Symbol(8), Symbol(4), Symbol(1), Symbol(1)}))
+      .Outputs(2U);
+  EXPECT_EQ(infer(builder.Build()), PARAM_INVALID);
 }
 
 }  // namespace

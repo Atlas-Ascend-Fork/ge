@@ -448,7 +448,7 @@ graphStatus InferShapePass::UpdateOutputFromSubgraphsForSubgraphMultiDims(const 
 Status InferShapePass::OnSuspendNodesLeaked() {
   const auto iter = graphs_2_suspend_nodes_.find(GetCurrentGraphName());
   if (iter == graphs_2_suspend_nodes_.end()) {
-    GELOGI("Current graph %s no suspend node.", GetCurrentGraphName().c_str());
+    GELOGI("Current graph %s has no suspend node.", GetCurrentGraphName().c_str());
     return SUCCESS;
   }
   if (!iter->second.nodes.empty()) {

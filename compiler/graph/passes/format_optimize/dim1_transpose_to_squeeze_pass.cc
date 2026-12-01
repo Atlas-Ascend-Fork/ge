@@ -149,7 +149,8 @@ Status Dim1TransposeToSqueezePass::ReplaceTransposeToSqueeze(const GeTensorDescP
       GraphUtils::AddEdge(squeeze->GetOutDataAnchor(kSqueezeOutputY), unsqueeze->GetInDataAnchor(kUnsqueezeInputX)));
 
   // 删除无效节点
-  GE_CHK_STATUS_RET(DeleteTranspose(transpose_node), "Dim1TransposeToSqueezePass failed");
+  GE_CHK_STATUS_RET(DeleteTranspose(transpose_node), "Failed to delete transpose node:%s",
+                    transpose_node->GetName().c_str());
 
   AddRePassNode(squeeze);
   AddRePassNode(unsqueeze);
@@ -296,7 +297,7 @@ int64_t Dim1TransposeToSqueezePass::GetBlockSize() const {
   GE_CHK_STATUS_RET(
       fe::PlatformInfoManager::Instance().GetPlatformInfoWithOutSocVersion(platform_info, opti_compilation_info),
       "Get platform_info unsuccessful");
-  GELOGI("UB block size is %ld.", platform_info.ai_core_spec.ubblock_size);
+  GELOGI("UB block size is %ld bytes.", platform_info.ai_core_spec.ubblock_size);
   return platform_info.ai_core_spec.ubblock_size;
 }
 

@@ -106,7 +106,16 @@ bool SymbolicInferUtil::NeedSymbolizeValueDataNode(const Node *data_node) {
     return false;
   }
   if (!IsWithinSymbolizeSizeLimit(data_node)) {
-    GELOGI("data node %s exceeds symbolize value size limit, skip.", data_node->GetNamePtr());
+    const auto &op_desc = data_node->GetOpDesc();
+    // op_desc 为空或维乘积溢出时 GetShapeSize 均为非法值(-1)：两者都不是"超限"，需要单独区分
+    const int64_t shape_size = op_desc == nullptr ? -1L : op_desc->GetOutputDesc(0U).GetShape().GetShapeSize();
+    if (shape_size < 0) {
+      GELOGI("data node %s has no valid output shape size (no op desc or dim product overflow), skip.",
+             data_node->GetNamePtr());
+    } else {
+      GELOGI("data node %s symbolize value size %ld exceeds limit %ld, skip.", data_node->GetNamePtr(), shape_size,
+             kMaxSymbolizeValueElemNum);
+    }
     return false;
   }
   bool declared = false;

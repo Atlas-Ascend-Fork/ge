@@ -53,7 +53,7 @@ graphStatus GatherCommonInfer(gert::InferSymbolContext *context, const gert::Sym
     real_in_shape.AppendDim(in_shape->GetDim(i));
   }
   if (in_shape->GetDimNum() == 0U) {
-    GELOGD("GatherCommInfer in_shape is scalar, set it's shape to (1,)");
+    GELOGD("GatherCommInfer in_shape is scalar, set its shape to (1,)");
     real_in_shape.AppendDim(Symbol(1));
     in_real_dim_cnt = 1;
   }
