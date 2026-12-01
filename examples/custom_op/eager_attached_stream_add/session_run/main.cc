@@ -83,7 +83,9 @@ bool CheckResult(const std::vector<float> &host_x, const std::vector<float> &hos
  */
 void *AllocDeviceMemory() {
   void *dev_ptr = nullptr;
-  aclrtMalloc(&dev_ptr, kDataSizeBytes, ACL_MEM_MALLOC_HUGE_FIRST);
+  if (aclrtMalloc(&dev_ptr, kDataSizeBytes, ACL_MEM_MALLOC_HUGE_FIRST) != ACL_SUCCESS) {
+    return nullptr;
+  }
   return dev_ptr;
 }
 
