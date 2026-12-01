@@ -2077,15 +2077,19 @@ graphStatus LowerLayerNorm(const NodePtr &node) {
   for (size_t axis = norm_axis; axis < x_dims.size(); ++axis) {
     reduce_axes.emplace_back(static_cast<int64_t>(axis));
   }
-  auto mean_bcast = loop::ReduceThenBroadcast(loop::ReduceType::MEAN, x, reduce_axes);
+  const auto rank = x_dims.size();
+  const auto reduce_scale_bcast = ScalarBroadcast2Size(
+      ToPrecString(static_cast<float>(1.0 / static_cast<double>(reduce_count)), 20), DT_FLOAT, rank);
+  const auto epsilon_bcast = ScalarBroadcast2Size(ToPrecString(epsilon, 20), DT_FLOAT, rank);
+  const auto rsqrt_exponent_bcast = ScalarBroadcast2Size("-0.5", DT_FLOAT, rank);
+  // 通过现有 ReduceType 透传来源；生成 ASCIR 时仍为 Sum，仅额外携带 LayerNorm 来源标记。
+  auto mean_bcast =
+      loop::ReduceThenBroadcast(loop::ReduceType::LAYERNORM_SUM, loop::Mul(x, reduce_scale_bcast), reduce_axes);
   auto centered = loop::Sub(x, mean_bcast);
   auto square = loop::Mul(centered, centered);
-  auto m2_bcast = loop::ReduceThenBroadcast(loop::ReduceType::SUM, square, reduce_axes);
-  const auto rank = x_dims.size();
-  auto reduce_count_bcast = ScalarBroadcast2Size(std::to_string(reduce_count), DT_FLOAT, rank);
-  auto epsilon_bcast = ScalarBroadcast2Size(ToPrecString(epsilon, 20), DT_FLOAT, rank);
-  auto variance_bcast = loop::Div(m2_bcast, reduce_count_bcast);
-  auto rstd = loop::Rsqrt(loop::Add(variance_bcast, epsilon_bcast));
+  auto variance_bcast =
+      loop::ReduceThenBroadcast(loop::ReduceType::LAYERNORM_SUM, loop::Mul(square, reduce_scale_bcast), reduce_axes);
+  auto rstd = loop::Exp(loop::Mul(loop::Ln(loop::Add(variance_bcast, epsilon_bcast)), rsqrt_exponent_bcast));
   auto gamma = loop::Load(gamma_anchor);
   if (gamma_desc->GetDataType() != DT_FLOAT) {
     gamma = loop::Cast(gamma, DT_FLOAT);
