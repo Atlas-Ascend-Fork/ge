@@ -517,6 +517,7 @@ set(MULTI_PARTS_TEST_FILES
     "common/gelib_unittest.cc"
     "common/ge_local_engine_unittest.cc"
     "common/host_cpu_engine_unittest.cc"
+    "common/host_cpu_engine_init_unittest.cc"
     "common/ge_local_ops_kernel_builder_unittest.cc"
     "common/ge_local_ops_kernel_info_unittest.cc"
     "common/op_unittest.cc"
