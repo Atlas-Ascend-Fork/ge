@@ -77,9 +77,9 @@ Status MemcpyAddrAsyncOp::Run(vector<TaskDef> &tasks) {
       doneSize += realSize;
       remainSize -= realSize;
     }
-    RTS_LOGI("MemcpyAddrAsync Op Init Loop, index=%u, stream_id=%u", index, op_desc_->GetStreamId());
   }
-
+  RTS_LOGI("MemcpyAddrAsync Op Run end, node:%s, input num=%zu, output num=%zu, stream_id=%u", name_.c_str(),
+           v_input_data_addr_.size(), v_output_data_addr_.size(), op_desc_->GetStreamId());
   return SUCCESS;
 }
 
