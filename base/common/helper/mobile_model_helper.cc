@@ -1105,7 +1105,8 @@ namespace ge {
 Status MobileModelHelper::SaveToOmRootModel(const GeRootModelPtr &ge_root_model, const std::string &output_file,
                                             ModelBufferData &model, const bool is_unknown_shape) {
   GE_ASSERT_NOTNULL(ge_root_model, "[Mobile] ge_root_model is nullptr");
-  GE_ASSERT_TRUE(!output_file.empty(), "[Mobile] SaveModel received invalid file name prefix.");
+  GE_ASSERT_TRUE(!output_file.empty(), "[Mobile] SaveModel received invalid file name prefix [%s].",
+                 output_file.c_str());
   const auto &name_to_ge_model = ge_root_model->GetSubgraphInstanceNameToModel();
   GE_ASSERT_TRUE(!name_to_ge_model.empty(), "[Mobile] ge_root_model has no sub model.");
   if (!is_unknown_shape) {
@@ -1124,13 +1125,13 @@ Status MobileModelHelper::SaveToOmModel(const GeModelPtr &ge_model, const std::s
   GE_ASSERT_NOTNULL(ge_model, "ge_model is nullptr");
   if (output_file.empty()) {
     GELOGE(FAILED,
-           "[Mobile] SaveModel received invalid file name prefix, "
+           "[Mobile] SaveModel received invalid file name prefix [%s], "
            "model %s",
-           ge_model->GetName().c_str());
+           output_file.c_str(), ge_model->GetName().c_str());
     REPORT_INNER_ERR_MSG("E19999",
-                         "[Mobile] SaveModel received invalid file name prefix, "
+                         "[Mobile] SaveModel received invalid file name prefix [%s], "
                          "model %s",
-                         ge_model->GetName().c_str());
+                         output_file.c_str(), ge_model->GetName().c_str());
     return FAILED;
   }
 
