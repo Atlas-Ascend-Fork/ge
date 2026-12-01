@@ -28,6 +28,7 @@
 #include "framework/om2/model_data/gert_model_data.h"
 #include "framework/common/gert_model_data_utils.h"
 #include "framework/common/om2_feature_list.h"
+#include "framework/common/op/ge_op_utils.h"
 #include "common/om2/codegen/om2_codegen.h"
 #include "common/om2/codegen/om2_codegen_utils.h"
 #include "framework/omg/omg_inner_types.h"
@@ -151,90 +152,111 @@ Status SetOm2CompatibleOmInfoList(const GeModelPtr &ge_model) {
   return SUCCESS;
 }
 
-static void ConvertAippAttrToConfigInfo(const GeAttrValue::NamedAttrs &aipp_attr, ge::AippConfigInfo &info) {
-  GELOGD("[OM2] Converting NamedAttrs to AippConfigInfo");
-  int64_t i64_val = 0;
-  float32_t f32_val = 0.0F;
-  bool b_val = false;
-  std::vector<int64_t> i64_vec;
-  std::vector<float32_t> f32_vec;
+static void SetMatrixInfo(const domi::AippOpParams &aipp_params, AippConfigInfo &aipp_info) {
+  if (aipp_params.matrix_r0c0_size() > 0) {
+    aipp_info.matrix_r0c0 = aipp_params.matrix_r0c0(0);
+  }
+  if (aipp_params.matrix_r0c1_size() > 0) {
+    aipp_info.matrix_r0c1 = aipp_params.matrix_r0c1(0);
+  }
+  if (aipp_params.matrix_r0c2_size() > 0) {
+    aipp_info.matrix_r0c2 = aipp_params.matrix_r0c2(0);
+  }
+  if (aipp_params.matrix_r1c0_size() > 0) {
+    aipp_info.matrix_r1c0 = aipp_params.matrix_r1c0(0);
+  }
+  if (aipp_params.matrix_r1c1_size() > 0) {
+    aipp_info.matrix_r1c1 = aipp_params.matrix_r1c1(0);
+  }
+  if (aipp_params.matrix_r1c2_size() > 0) {
+    aipp_info.matrix_r1c2 = aipp_params.matrix_r1c2(0);
+  }
+  if (aipp_params.matrix_r2c0_size() > 0) {
+    aipp_info.matrix_r2c0 = aipp_params.matrix_r2c0(0);
+  }
+  if (aipp_params.matrix_r2c1_size() > 0) {
+    aipp_info.matrix_r2c1 = aipp_params.matrix_r2c1(0);
+  }
+  if (aipp_params.matrix_r2c2_size() > 0) {
+    aipp_info.matrix_r2c2 = aipp_params.matrix_r2c2(0);
+  }
+}
 
-  auto getInt = [&aipp_attr, &i64_val](const char *k) -> int64_t {
-    (void)aipp_attr.GetItem(k).GetValue<GeAttrValue::INT>(i64_val);
-    return i64_val;
-  };
-  auto getF32 = [&aipp_attr, &f32_val](const char *k) -> float32_t {
-    (void)aipp_attr.GetItem(k).GetValue<GeAttrValue::FLOAT>(f32_val);
-    return f32_val;
-  };
-  auto getBool = [&aipp_attr, &b_val](const char *k) -> bool {
-    (void)aipp_attr.GetItem(k).GetValue<GeAttrValue::BOOL>(b_val);
-    return b_val;
-  };
-  auto getListIntFirst = [&aipp_attr, &i64_vec](const char *k) -> int32_t {
-    if (aipp_attr.GetItem(k).GetValue<GeAttrValue::LIST_INT>(i64_vec) == SUCCESS && !i64_vec.empty()) {
-      return static_cast<int32_t>(i64_vec[0]);
-    }
-    return 0;
-  };
-  auto getListF32First = [&aipp_attr, &f32_vec](const char *k) -> float32_t {
-    if (aipp_attr.GetItem(k).GetValue<GeAttrValue::LIST_FLOAT>(f32_vec) == SUCCESS && !f32_vec.empty()) {
-      return f32_vec[0];
-    }
-    return 0.0F;
-  };
+static void SetBiasInfo(const domi::AippOpParams &aipp_params, AippConfigInfo &aipp_info) {
+  if (aipp_params.output_bias_0_size() > 0) {
+    aipp_info.output_bias_0 = aipp_params.output_bias_0(0);
+  }
+  if (aipp_params.output_bias_1_size() > 0) {
+    aipp_info.output_bias_1 = aipp_params.output_bias_1(0);
+  }
+  if (aipp_params.output_bias_2_size() > 0) {
+    aipp_info.output_bias_2 = aipp_params.output_bias_2(0);
+  }
+  if (aipp_params.input_bias_0_size() > 0) {
+    aipp_info.input_bias_0 = aipp_params.input_bias_0(0);
+  }
+  if (aipp_params.input_bias_1_size() > 0) {
+    aipp_info.input_bias_1 = aipp_params.input_bias_1(0);
+  }
+  if (aipp_params.input_bias_2_size() > 0) {
+    aipp_info.input_bias_2 = aipp_params.input_bias_2(0);
+  }
+}
 
-  info.aipp_mode = static_cast<int8_t>(getInt("aipp_mode"));
-  info.input_format = static_cast<int8_t>(getInt("input_format"));
-  info.src_image_size_w = static_cast<int32_t>(getInt("src_image_size_w"));
-  info.src_image_size_h = static_cast<int32_t>(getInt("src_image_size_h"));
-  info.crop = static_cast<int8_t>(getBool("crop"));
-  info.load_start_pos_w = static_cast<int32_t>(getInt("load_start_pos_w"));
-  info.load_start_pos_h = static_cast<int32_t>(getInt("load_start_pos_h"));
-  info.crop_size_w = static_cast<int32_t>(getInt("crop_size_w"));
-  info.crop_size_h = static_cast<int32_t>(getInt("crop_size_h"));
-  info.resize = static_cast<int8_t>(getBool("resize"));
-  info.resize_output_w = static_cast<int32_t>(getInt("resize_output_w"));
-  info.resize_output_h = static_cast<int32_t>(getInt("resize_output_h"));
-  info.padding = static_cast<int8_t>(getBool("padding"));
-  info.left_padding_size = static_cast<int32_t>(getInt("left_padding_size"));
-  info.right_padding_size = static_cast<int32_t>(getInt("right_padding_size"));
-  info.top_padding_size = static_cast<int32_t>(getInt("top_padding_size"));
-  info.bottom_padding_size = static_cast<int32_t>(getInt("bottom_padding_size"));
-  info.csc_switch = static_cast<int8_t>(getBool("csc_switch"));
-  info.rbuv_swap_switch = static_cast<int8_t>(getBool("rbuv_swap_switch"));
-  info.ax_swap_switch = static_cast<int8_t>(getBool("ax_swap_switch"));
-  info.single_line_mode = static_cast<int8_t>(getBool("single_line_mode"));
-  info.matrix_r0c0 = getListIntFirst("matrix_r0c0");
-  info.matrix_r0c1 = getListIntFirst("matrix_r0c1");
-  info.matrix_r0c2 = getListIntFirst("matrix_r0c2");
-  info.matrix_r1c0 = getListIntFirst("matrix_r1c0");
-  info.matrix_r1c1 = getListIntFirst("matrix_r1c1");
-  info.matrix_r1c2 = getListIntFirst("matrix_r1c2");
-  info.matrix_r2c0 = getListIntFirst("matrix_r2c0");
-  info.matrix_r2c1 = getListIntFirst("matrix_r2c1");
-  info.matrix_r2c2 = getListIntFirst("matrix_r2c2");
-  info.output_bias_0 = getListIntFirst("output_bias_0");
-  info.output_bias_1 = getListIntFirst("output_bias_1");
-  info.output_bias_2 = getListIntFirst("output_bias_2");
-  info.input_bias_0 = getListIntFirst("input_bias_0");
-  info.input_bias_1 = getListIntFirst("input_bias_1");
-  info.input_bias_2 = getListIntFirst("input_bias_2");
-  info.mean_chn_0 = static_cast<int32_t>(getInt("mean_chn_0"));
-  info.mean_chn_1 = static_cast<int32_t>(getInt("mean_chn_1"));
-  info.mean_chn_2 = static_cast<int32_t>(getInt("mean_chn_2"));
-  info.mean_chn_3 = static_cast<int32_t>(getInt("mean_chn_3"));
-  info.min_chn_0 = getF32("min_chn_0");
-  info.min_chn_1 = getF32("min_chn_1");
-  info.min_chn_2 = getF32("min_chn_2");
-  info.min_chn_3 = getF32("min_chn_3");
-  info.var_reci_chn_0 = getListF32First("var_reci_chn_0");
-  info.var_reci_chn_1 = getListF32First("var_reci_chn_1");
-  info.var_reci_chn_2 = getListF32First("var_reci_chn_2");
-  info.var_reci_chn_3 = getListF32First("var_reci_chn_3");
-  info.support_rotation = static_cast<int8_t>(getBool("support_rotation"));
-  info.related_input_rank = static_cast<uint32_t>(getInt("related_input_rank"));
-  info.max_src_image_size = static_cast<uint32_t>(getInt("max_src_image_size"));
+static void SetChnInfo(const domi::AippOpParams &aipp_params, AippConfigInfo &aipp_info) {
+  aipp_info.mean_chn_0 = aipp_params.mean_chn_0();
+  aipp_info.mean_chn_1 = aipp_params.mean_chn_1();
+  aipp_info.mean_chn_2 = aipp_params.mean_chn_2();
+  aipp_info.mean_chn_3 = aipp_params.mean_chn_3();
+  aipp_info.min_chn_0 = aipp_params.min_chn_0();
+  aipp_info.min_chn_1 = aipp_params.min_chn_1();
+  aipp_info.min_chn_2 = aipp_params.min_chn_2();
+  aipp_info.min_chn_3 = aipp_params.min_chn_3();
+  if (aipp_params.var_reci_chn_0_size() > 0) {
+    aipp_info.var_reci_chn_0 = aipp_params.var_reci_chn_0(0);
+  }
+  if (aipp_params.var_reci_chn_1_size() > 0) {
+    aipp_info.var_reci_chn_1 = aipp_params.var_reci_chn_1(0);
+  }
+  if (aipp_params.var_reci_chn_2_size() > 0) {
+    aipp_info.var_reci_chn_2 = aipp_params.var_reci_chn_2(0);
+  }
+  if (aipp_params.var_reci_chn_3_size() > 0) {
+    aipp_info.var_reci_chn_3 = aipp_params.var_reci_chn_3(0);
+  }
+}
+
+static Status ConvertAippParams2AippInfo(const domi::AippOpParams &aipp_params, AippConfigInfo &aipp_info) {
+  aipp_info.aipp_mode = static_cast<int8_t>(aipp_params.aipp_mode());
+  aipp_info.input_format = static_cast<int8_t>(aipp_params.input_format());
+  aipp_info.related_input_rank = aipp_params.related_input_rank();
+  aipp_info.src_image_size_w = aipp_params.src_image_size_w();
+  aipp_info.src_image_size_h = aipp_params.src_image_size_h();
+  aipp_info.crop = static_cast<int8_t>(aipp_params.crop());
+  aipp_info.load_start_pos_w = aipp_params.load_start_pos_w();
+  aipp_info.load_start_pos_h = aipp_params.load_start_pos_h();
+  aipp_info.crop_size_w = aipp_params.crop_size_w();
+  aipp_info.crop_size_h = aipp_params.crop_size_h();
+  aipp_info.resize = static_cast<int8_t>(aipp_params.resize());
+  aipp_info.resize_output_w = aipp_params.resize_output_w();
+  aipp_info.resize_output_h = aipp_params.resize_output_h();
+  aipp_info.padding = static_cast<int8_t>(aipp_params.padding());
+  aipp_info.left_padding_size = aipp_params.left_padding_size();
+  aipp_info.right_padding_size = aipp_params.right_padding_size();
+  aipp_info.top_padding_size = aipp_params.top_padding_size();
+  aipp_info.bottom_padding_size = aipp_params.bottom_padding_size();
+  aipp_info.csc_switch = static_cast<int8_t>(aipp_params.csc_switch());
+  aipp_info.rbuv_swap_switch = static_cast<int8_t>(aipp_params.rbuv_swap_switch());
+  aipp_info.ax_swap_switch = static_cast<int8_t>(aipp_params.ax_swap_switch());
+  aipp_info.single_line_mode = static_cast<int8_t>(aipp_params.single_line_mode());
+  aipp_info.support_rotation = static_cast<int8_t>(aipp_params.support_rotation());
+  aipp_info.max_src_image_size = aipp_params.max_src_image_size();
+
+  SetMatrixInfo(aipp_params, aipp_info);
+  SetBiasInfo(aipp_params, aipp_info);
+  SetChnInfo(aipp_params, aipp_info);
+
+  return SUCCESS;
 }
 
 static Status ParseAippModeStr(const std::string &mode, ge::InputAippType &aipp_type) {
@@ -319,8 +341,12 @@ static Status ExtractAippMetaFromOpDesc(const OpDescPtr &op_desc, const std::map
   GELOGD("[OM2] Extract AIPP meta from node: %s", op_desc->GetName().c_str());
   GeAttrValue::NamedAttrs aipp_attr;
   if (ge::AttrUtils::GetNamedAttrs(op_desc, ATTR_NAME_AIPP, aipp_attr)) {
+    domi::AippOpParams aipp_params;
+    GE_CHK_STATUS_RET(OpUtils::ConvertAippParams(aipp_attr, aipp_params), "[Convert][AippParams] failed, op: %s",
+                      op_desc->GetName().c_str());
     meta.aipp_config_info = std::make_unique<ge::AippConfigInfo>();
-    ConvertAippAttrToConfigInfo(aipp_attr, *meta.aipp_config_info);
+    GE_CHK_STATUS_RET(ConvertAippParams2AippInfo(aipp_params, *meta.aipp_config_info),
+                      "[Convert][AippInfo] failed, op: %s", op_desc->GetName().c_str());
   }
   if (meta.aipp_type == ge::DATA_WITH_DYNAMIC_AIPP) {
     const std::string *related_name = ge::AttrUtils::GetStr(op_desc, ATTR_DATA_AIPP_DATA_NAME_MAP);
