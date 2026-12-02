@@ -1172,7 +1172,7 @@ TEST_F(UtestOnnxParser, onnx_test_SetExternalPath) {
   auto ret = modelParser.SetExternalPath("", model_proto);
   EXPECT_NE(ret, SUCCESS);
 
-  ge::onnx::GraphProto &graph_proto = const_cast<ge::onnx::GraphProto &>(model_proto.graph());
+  ge::onnx::GraphProto &graph_proto = *model_proto.mutable_graph();
   graph_proto.add_initializer();
   ge::onnx::TensorProto *tensor_proto = graph_proto.add_initializer();
   tensor_proto->set_data_location(ge::onnx::TensorProto_DataLocation::TensorProto_DataLocation_EXTERNAL);

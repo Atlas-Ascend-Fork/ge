@@ -1042,7 +1042,11 @@ Status OnnxModelParser::SetExternalPath(const char *file, ge::onnx::ModelProto &
   }
   const char *const dir = mmDirName(tmp_file.get());
   GE_CHECK_NOTNULL(dir);
-
+  // 模型没有根图时直接返回：SetExternalPathForGraph 只能经 mutable_graph() 取可变图，
+  // 而对缺省图调用 mutable_graph() 会凭空补出一张空图，使 ModelParseToGraph 的 E16004 校验失效。
+  if (!onnx_model.has_graph()) {
+    return SUCCESS;
+  }
   return SetExternalPathForGraph(*onnx_model.mutable_graph(), std::string(dir), 0);
 }
 
