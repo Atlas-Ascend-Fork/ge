@@ -182,20 +182,36 @@ Status GetAllCondInputData(const ComputeGraphPtr &graph, std::set<size_t> &data_
   return SUCCESS;
 }
 
-// 输入准备(唯一收口)：cond输入与"需要值符号化的输入"(SymbolicInferUtil::NeedSymbolizeValueDataNode
-// 唯一判据)中位于device的索引，在一次Data节点遍历中统一收集，集合非空时单次同步流后批量D2H
-// (guard匹配/符号化/静态图随路拷贝都要求 host)。这些输入可能来自前序EP在stream上异步写入的
-// device输出，而同步aclrtMemcpy不感知任何stream、与流上已发射未完成的任务无序，读前必须等流；
-// 一次同步即可覆盖全部拷贝(同步后至拷贝完成，本线程不再向stream入队新任务，同步memcpy不占流)；
-// 集合为空表示无D2H需求，不做任何同步。
-// 交给下游前必然位于host的输入(cond/值符号化成员，或本已在host)在同一遍遍历中统一打
-// ATTR_NAME_HOST_TENSOR_AS_MODEL_INPUT，下游只读该属性，不再重复判断 placement。
+// 每轮仅根据cond和值符号化输入索引准备数据，非host输入共享一次流同步后批量D2H。
+// 这些输入可能来自前序EP在stream上异步写入的device输出，同步memcpy不感知stream，读前必须等流。
+// host输入属性属于GEP编译图，由GetOrCompileGuardedExecutionPoint在编译前打标，避免每轮遍历共享sliced graph。
 Status PrepareGraphInputs(const ComputeGraphPtr &graph, std::vector<gert::Tensor> &inputs,
                           const std::set<size_t> &cond_input_idxs, rtStream_t stream) {
   GE_ASSERT_NOTNULL(graph);
-  std::set<size_t> need_symbolize_value_idxs;
-  GE_ASSERT_SUCCESS(SymbolicInferUtil::GetNeedSymbolizeValueInputIdxs(graph, need_symbolize_value_idxs));
+  std::set<size_t> need_host_idxs = cond_input_idxs;
+  GE_ASSERT_SUCCESS(SymbolicInferUtil::GetNeedSymbolizeValueInputIdxs(graph, need_host_idxs));
   std::set<size_t> d2h_idxs;
+  for (const size_t data_idx : need_host_idxs) {
+    if (data_idx < inputs.size() && !gert::TensorPlacementUtils::IsOnHost(inputs[data_idx].GetPlacement())) {
+      d2h_idxs.insert(data_idx);
+    }
+  }
+  if (d2h_idxs.empty()) {
+    return SUCCESS;
+  }
+  GELOGI("synchronize stream before D2H, input_count[%zu].", d2h_idxs.size());
+  GE_ASSERT_RT_OK(aclrtSynchronizeStream(stream));
+  for (const size_t data_idx : d2h_idxs) {
+    GELOGI("input[%zu] need copy data to host.", data_idx);
+    gert::Tensor host_tensor;
+    GE_ASSERT_SUCCESS(TensorTransUtils::TransGertTensorToHost(inputs[data_idx], host_tensor));
+    inputs[data_idx] = std::move(host_tensor);
+  }
+  return SUCCESS;
+}
+
+Status MarkHostTensorInputs(const ComputeGraphPtr &graph, const std::vector<gert::Tensor> &inputs) {
+  GE_ASSERT_NOTNULL(graph);
   for (const auto &node : graph->GetDirectNode()) {
     if (node == nullptr || !OpTypeUtils::IsDataNode(node->GetType())) {
       continue;
@@ -207,25 +223,9 @@ Status PrepareGraphInputs(const ComputeGraphPtr &graph, std::vector<gert::Tensor
     if (data_index < 0 || static_cast<size_t>(data_index) >= inputs.size()) {
       continue;
     }
-    const size_t data_idx = static_cast<size_t>(data_index);
-    const bool need_host = (cond_input_idxs.count(data_idx) > 0U) || (need_symbolize_value_idxs.count(data_idx) > 0U);
-    const bool on_host = gert::TensorPlacementUtils::IsOnHost(inputs[data_idx].GetPlacement());
-    if (need_host && !on_host) {
-      d2h_idxs.insert(data_idx);
-    }
-    if (need_host || on_host) {
+    if (gert::TensorPlacementUtils::IsOnHost(inputs[static_cast<size_t>(data_index)].GetPlacement())) {
       (void)AttrUtils::SetBool(op_desc, ATTR_NAME_HOST_TENSOR_AS_MODEL_INPUT, true);
       GELOGI("mark data node input index %d as host tensor.", data_index);
-    }
-  }
-  if (!d2h_idxs.empty()) {
-    GELOGI("synchronize stream before D2H, input_count[%zu].", d2h_idxs.size());
-    GE_ASSERT_RT_OK(aclrtSynchronizeStream(stream));
-    for (const size_t data_idx : d2h_idxs) {
-      GELOGI("input[%zu] need copy data to host.", data_idx);
-      gert::Tensor host_tensor;
-      GE_ASSERT_SUCCESS(TensorTransUtils::TransGertTensorToHost(inputs[data_idx], host_tensor));
-      inputs[data_idx] = std::move(host_tensor);
     }
   }
   return SUCCESS;
@@ -560,6 +560,9 @@ Status JitExecutor::GetOrCompileGuardedExecutionPoint(UserGraphExecution &task,
 
   execution_info.gep = ep->FindOrCreateGuarded(compile_inputs);
   JIT_ASSERT_NOTNULL(execution_info.gep, task);
+  if (!execution_info.gep->Compiled()) {
+    JIT_ASSERT_SUCCESS(MarkHostTensorInputs(execution_info.gep->GetGraph(), compile_inputs), task);
+  }
   GELOGD("Get GEP[compiled_graph_id:%u] [compiled? %d] of EP[%ld] USER_GRAPH[%u], session_id:%llu.",
          execution_info.gep->GetCompiledGraphId(), execution_info.gep->Compiled(), ep->GetId(), task.user_graph_id,
          task.session_id);
@@ -575,9 +578,8 @@ Status JitExecutor::ProcessAndExecuteGraphAsync(UserGraphExecution &task, const 
                                                 const std::vector<gert::Tensor> &inputs,
                                                 std::vector<gert::Tensor> &outputs, ExecutionPoint *ep,
                                                 bool need_malloc_output) {
-  // BuildCompileInputs 内部完成：cond 与需要值符号化的输入非 host 时统一 D2H 到 host，
-  // 并统一打 ATTR_NAME_HOST_TENSOR_AS_MODEL_INPUT；下游编译/执行/静态图随路拷贝只读该属性，
-  // 不再重复判断 placement。D2H 前会先同步 stream，保证读到前序 EP 已写完的输出
+  // BuildCompileInputs 每轮完成cond与值符号化输入的批量D2H，D2H前同步stream以保证前序EP输出可见。
+  // host输入打标由GetOrCompileGuardedExecutionPoint在待编译GEP的拷贝图上执行，稳态不再修改sliced graph。
   std::vector<gert::Tensor> compile_inputs;
   GuardedExecutionInfo execution_info;
   {
@@ -587,7 +589,7 @@ Status JitExecutor::ProcessAndExecuteGraphAsync(UserGraphExecution &task, const 
     std::lock_guard<std::mutex> locker(mutex_);
     GE_ASSERT_SUCCESS(BuildCompileInputs(inputs, ep->GetSlicedGraph(), compile_inputs,
                                          {cond_input_data_cache_, cond_input_cache_mutex_}, stream));
-    // BuildCompileInputs -> PrepareGraphInputs 已基于 compile_inputs 统一完成 host 打标
+    // 待编译GEP在函数内基于compile_inputs完成host打标，已编译GEP直接复用其编译图属性
     GE_ASSERT_SUCCESS(GetOrCompileGuardedExecutionPoint(task, compile_inputs, ep, stream, execution_info));
     GELOGD("ExecuteGraphWithStreamAsync GEP[ins_id:%u] of EP[%ld] USER_GRAPH[%u].", execution_info.instance_id,
            execution_info.gep->GetOwnerEp()->GetId(), task.user_graph_id);
