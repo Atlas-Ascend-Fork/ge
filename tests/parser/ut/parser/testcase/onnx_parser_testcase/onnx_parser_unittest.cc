@@ -1172,7 +1172,7 @@ TEST_F(UtestOnnxParser, onnx_test_SetExternalPath) {
   auto ret = modelParser.SetExternalPath("", model_proto);
   EXPECT_NE(ret, SUCCESS);
 
-  ge::onnx::GraphProto &graph_proto = const_cast<ge::onnx::GraphProto &>(model_proto.graph());
+  ge::onnx::GraphProto &graph_proto = *model_proto.mutable_graph();
   graph_proto.add_initializer();
   ge::onnx::TensorProto *tensor_proto = graph_proto.add_initializer();
   tensor_proto->set_data_location(ge::onnx::TensorProto_DataLocation::TensorProto_DataLocation_EXTERNAL);
@@ -1201,6 +1201,16 @@ TEST_F(UtestOnnxParser, onnx_test_SetExternalPath) {
   string_proto->set_value("const.onnx");
   ret = modelParser.SetExternalPath("/usr/local", model_proto);
   EXPECT_EQ(ret, SUCCESS);
+}
+
+TEST_F(UtestOnnxParser, onnx_test_SetExternalPathWithoutGraph) {
+  OnnxModelParser modelParser;
+  ge::onnx::ModelProto model_proto;
+  ASSERT_FALSE(model_proto.has_graph());
+
+  // 没有根图的模型不产生任何改写，也不得被补上一张空图；缺图由 ModelParseToGraph 统一报 E16004。
+  EXPECT_EQ(modelParser.SetExternalPath("/usr/local", model_proto), SUCCESS);
+  EXPECT_FALSE(model_proto.has_graph());
 }
 
 TEST_F(UtestOnnxParser, onnx_test_ParseFromMemory) {
