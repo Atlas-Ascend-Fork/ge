@@ -5566,4 +5566,34 @@ TEST_F(AscBackendFusionDeciderTest, SliceOutputToMultipleNodes_CanFuseWithPointw
   EXPECT_EQ(decider.CanFuseVertical(slice_node, abs_node), true);
 }
 
+TEST_F(AscBackendFusionDeciderTest, TransferBroadcastStrideByAxisId) {
+  AscGraph graph("transfer_broadcast_stride");
+  const auto z3 = graph.CreateAxis("z3", Symbol(1000));
+  const auto z2 = graph.CreateAxis("z2", Symbol(504));
+  ASSERT_EQ(z3.id, 0);
+  ASSERT_EQ(z2.id, 1);
+
+  ascir_op::Data src("src", graph);
+  src.attr.sched.axis = {z2.id, z3.id};
+  *src.y.axis = {z2.id, z3.id};
+  *src.y.repeats = {Symbol(1), Symbol(1000)};
+  *src.y.strides = {Symbol(0), Symbol(1)};
+  ascir_op::Data dst("dst", graph);
+
+  const auto src_node = graph.FindNode("src");
+  const auto dst_node = graph.FindNode("dst");
+  ASSERT_NE(src_node, nullptr);
+  ASSERT_NE(dst_node, nullptr);
+  ASSERT_EQ(BackendUtils::TransferOutputTensorToOtherNode(src_node, dst_node, false, {z2.id}), SUCCESS);
+  const auto dst_desc = dst_node->GetOpDesc()->MutableOutputDesc(0);
+  ASSERT_NE(dst_desc, nullptr);
+  const auto dst_attr = dst_desc->GetAttrsGroup<AscTensorAttr>();
+  ASSERT_NE(dst_attr, nullptr);
+  ASSERT_EQ(dst_attr->strides.size(), 2U);
+  EXPECT_TRUE(BackendUtils::IsEq(dst_attr->strides[0], Symbol(0)));
+  EXPECT_TRUE(BackendUtils::IsEq(dst_attr->strides[1], Symbol(1)));
+
+  EXPECT_NE(BackendUtils::TransferOutputTensorToOtherNode(src_node, dst_node, false, {42}), SUCCESS);
+}
+
 }  // namespace ge
