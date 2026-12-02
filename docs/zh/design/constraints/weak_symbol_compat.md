@@ -35,7 +35,7 @@ if (&gert::EagerOpExecutionContext::RequestAttachedStream != nullptr) {
 }
 ```
 
-禁止：判空失败后仍解引用/调用；在静态初始化代码中调用弱符号接口（无法插判空，注册场景由宏内门控承接）。
+禁止：判空失败后仍解引用/调用；在静态初始化代码中**不判空直接**调用弱符号接口（静态初始化期无法抛异常恢复，漏判空即加载期崩溃——静态初始化期使用弱符号的前提是先判空、失败则跳过，官方`REG_OP_*`宏与§5示例均为此形态：探测弱引用判空后才调用）。
 
 ## 4. 不可判空场景与限制（使用方须知）
 
@@ -49,17 +49,25 @@ if (&gert::EagerOpExecutionContext::RequestAttachedStream != nullptr) {
 
 ## 5. 注册机制（使用方侧代码注入）自带的兼容封装
 
-`REG_OP_*`系注册宏是算子接入的推荐路径。宏内已封装“**弱引用 + 版本门控**”：先经弱引用探测运行时版本/链接锚，版本不足时跳过构造注册对象——**使用方零感知、零改造**；宏形态的任何修改受编码红线“使用方侧代码注入管控”回归约束。
+`REG_OP_*`系注册宏是算子接入的推荐路径。宏内已封装弱引用探测与版本门控：版本不足时跳过构造注册对象，使用方无需自行处理；宏形态的任何修改受编码红线“使用方侧代码注入管控”回归约束。
 
-不经宏、直接调用`CustomOpCreatorRegister`构造器自行注册的调用方（如HCCL直接调5参构造器自行处理），宏内门控不生效，**门控义务自担**：构造器无PMF不可判空，必须前置版本探测——运行时低于该重载引入版本（2参9.0.0+ / 5参9.2.0+）时跳过构造、降级或走低版本重载；**兼容8.5.0需调用方配合**（V2注册框架9.0.0引入，8.5.0上无任何构造器，须以 ≤8.5.0头编译或自带不依赖V2注册的降级路径）。自行注册的门控示例（与官方宏同模式，版本探测用公开ACL API `aclsysGetVersionNum`弱引用）：
+若使用方因特殊原因不经宏、直接调用`CustomOpCreatorRegister`构造器自行注册，宏内门控不生效，**门控义务自担**：构造器无PMF不可判空，必须前置版本探测——运行时低于该重载的配套版本时跳过构造或走低版本重载，不得解引用。各重载的配套运行时版本以头文件`@since`标注及版本说明书为准；V2注册框架本身引入于9.0.0，更早的运行时上无任何构造器可解析。
+
+自行注册的门控写法须与官方宏同模式（版本探测用公开ACL API `aclsysGetVersionNum`弱引用，先判空再调用）：
 
 ```cpp
+#include <memory>
+static char pkg_name[] = "ge-executor";  // 真实签名首参为 char*，不可传字面量（const char[N]），用可写缓冲区
 static int probe_version(char *, int32_t *) __attribute__((weakref("aclsysGetVersionNum")));
-int32_t version_num = 0;
-if (probe_version != nullptr && probe_version("ge-executor", &version_num) == 0 &&
-    version_num >= 90200000) {  // 5参构造器为9.2.0+（2参锚为9.0.0+）
-  const ge::CustomOpCreatorRegister reg(op_type, backend, priority, engine, creator);
-}  // 低于9.2.0或探测失败：跳过注册（so仍可加载），不构造、不解引用
+static int32_t version_num = 0;
+static const bool probe_ok = (probe_version != nullptr && probe_version(pkg_name, &version_num) == 0 &&
+                                version_num >= 90200000);  // 5参重载配套版本，以版本说明书为准
+// 注册对象须为静态存储期（靠构造副作用注册，块作用域对象析构即撤销注册）；
+// 与官方 REG_OP_* 宏同形态：静态初始化期对三元表达式求值，版本不足时为 nullptr、不构造
+static const std::unique_ptr<ge::CustomOpCreatorRegister> g_reg =
+    probe_ok ? std::unique_ptr<ge::CustomOpCreatorRegister>(
+                 new ge::CustomOpCreatorRegister(op_type, backend, priority, engine, creator))
+             : nullptr;
 ```
 
 ## 6. 提供方准入约束

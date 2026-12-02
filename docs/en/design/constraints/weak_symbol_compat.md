@@ -35,7 +35,7 @@ if (&gert::EagerOpExecutionContext::RequestAttachedStream != nullptr) {
 }
 ```
 
-Prohibited: dereferencing/calling after a failed null check; invoking weak-symbol interfaces in static initialization code (no place to insert a null check; registration scenarios are covered by the in-macro gating).
+Prohibited: dereferencing/calling after a failed null check; invoking weak-symbol interfaces in static initialization code **without a null check** (static initialization cannot recover via exceptions — a missed null check becomes a load-time crash. Using weak symbols during static initialization is permitted only when the weak reference is null-checked first and skipped on failure; the official `REG_OP_*` macros and the §5 example both follow this form: probe the weak reference, null-check, then call).
 
 ## 4. Non-Null-Checkable Scenarios and Limitations (Consumer Notes)
 
@@ -49,17 +49,25 @@ Prohibited: dereferencing/calling after a failed null check; invoking weak-symbo
 
 ## 5. Registration Mechanisms (Consumer-Side Code Injection) with Built-In Compatibility Encapsulation
 
-The `REG_OP_*` family registration macros are the recommended path for operator integration. The macros already encapsulate "**weak reference + version gating**": the runtime version/link anchor is probed via weak references first, and when the version is insufficient, constructing the registration object is skipped — **zero awareness, zero changes for consumers**; any modification to macro forms is subject to the regression constraints of the coding red line "consumer-side code injection control".
+The `REG_OP_*` family registration macros are the recommended path for operator integration. The macros already encapsulate weak-reference probing and version gating: when the version is insufficient, constructing the registration object is skipped and consumers need not handle it themselves; any modification to macro forms is subject to the regression constraints of the coding red line "consumer-side code injection control".
 
-Consumers who bypass the macros and directly invoke the `CustomOpCreatorRegister` constructor to register on their own (e.g., HCCL directly invoking the 5-parameter constructor) do not benefit from the in-macro gating — **the gating obligation is theirs**: constructors have no PMF and cannot be null-checked, so a version probe must be prefixed — when the runtime is below the introduction version of the overload (2-param since 9.0.0 / 5-param since 9.2.0), skip the construction, degrade, or fall back to a lower-version overload; **compatibility down to 8.5.0 requires consumer cooperation** (the V2 registration framework was introduced in 9.0.0 — no constructors exist on 8.5.0; compile with ≤8.5.0 headers or carry a fallback path that does not depend on the V2 registration framework). Self-registration gating example (same pattern as the official macro; version probing uses the public ACL API `aclsysGetVersionNum` via a weak reference):
+If a consumer bypasses the macros for special reasons and directly invokes the `CustomOpCreatorRegister` constructor to register on its own, the in-macro gating does not apply — **the gating obligation is theirs**: constructors have no PMF and cannot be null-checked, so a version probe must be prefixed — when the runtime is below the required version of the overload, skip the construction or fall back to a lower-version overload, and never dereference. The required runtime version of each overload is defined by the header `@since` annotation and the version release notes; the V2 registration framework itself was introduced in 9.0.0, and no constructor is resolvable on earlier runtimes.
+
+Self-registration gating must follow the same pattern as the official macro (version probing uses the public ACL API `aclsysGetVersionNum` via a weak reference, null-checked before the call):
 
 ```cpp
+#include <memory>
+static char pkg_name[] = "ge-executor";  // the real signature takes char*; a string literal (const char[N]) cannot be passed, so use a writable buffer
 static int probe_version(char *, int32_t *) __attribute__((weakref("aclsysGetVersionNum")));
-int32_t version_num = 0;
-if (probe_version != nullptr && probe_version("ge-executor", &version_num) == 0 &&
-    version_num >= 90200000) {  // 5-param constructor since 9.2.0 (2-param anchor since 9.0.0)
-  const ge::CustomOpCreatorRegister reg(op_type, backend, priority, engine, creator);
-}  // below 9.2.0 or probe failure: skip registration (the so still loads), no construction, no dereference
+static int32_t version_num = 0;
+static const bool probe_ok = (probe_version != nullptr && probe_version(pkg_name, &version_num) == 0 &&
+                                version_num >= 90200000);  // required version of the 5-param overload; the version release notes prevail
+// The registration object must have static storage duration (registration relies on the constructor side effect; a block-scope object unregisters on destruction).
+// Same form as the official REG_OP_* macros: the ternary is evaluated during static initialization and yields nullptr (no construction) when the version is insufficient
+static const std::unique_ptr<ge::CustomOpCreatorRegister> g_reg =
+    probe_ok ? std::unique_ptr<ge::CustomOpCreatorRegister>(
+                 new ge::CustomOpCreatorRegister(op_type, backend, priority, engine, creator))
+             : nullptr;
 ```
 
 ## 6. Provider Admission Constraint

@@ -41,7 +41,7 @@
 
 ## 约束说明
 
-- 必须通过`REG_AUTO_MAPPING_OP`、`REG_OP_BACKEND`、`REG_OP_WITH_PRIORITY`注册宏使用本类，禁止直接构造。
+- 推荐通过`REG_AUTO_MAPPING_OP`、`REG_OP_BACKEND`、`REG_OP_WITH_PRIORITY`注册宏使用本类；直接构造时注册对象须为静态存储期。
 
 ## 调用示例
 
