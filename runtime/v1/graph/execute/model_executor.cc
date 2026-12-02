@@ -1273,6 +1273,15 @@ Status ModelExecutor::RunOm2GraphAsync(const std::shared_ptr<RunArgs> &args, std
   const auto &graph_node = args->graph_node;
   const auto &ge_root_model = graph_node->GetGeRootModel();
   GE_CHECK_NOTNULL(ge_root_model);
+  bool is_dynamic_shape = true;
+  const Status check_ret = ge_root_model->CheckIsUnknownShape(is_dynamic_shape);
+  if (check_ret != SUCCESS) {
+    GELOGW("[RunGraphAsync] Failed to check unknown shape, skip static model validation.");
+  } else if (!is_dynamic_shape) {
+    GELOGE(GE_GRAPH_UNSUPPORTED, "[RunGraphAsync] OM2 online model only supports dynamic shape models, graph_id=%u.",
+           args->graph_id);
+    return GE_GRAPH_UNSUPPORTED;
+  }
   graph_node->UpdateLoadFlag();
   if (!graph_node->GetLoadFlag()) {
     GE_CHK_STATUS_RET(LoadOm2Graph(ge_root_model, graph_node, nullptr, nullptr), "[OM2] LoadGraphAsync failed.");
