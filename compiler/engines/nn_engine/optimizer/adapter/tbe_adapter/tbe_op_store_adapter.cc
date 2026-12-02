@@ -3095,7 +3095,7 @@ void TbeOpStoreAdapter::GetAllCompileStatisticsMsg(std::vector<std::string> &sta
 bool TbeOpStoreAdapter::JudgeBuiltInOppKernelInstalled() const {
   FE_CHECK(IsOppKernelInstalled == nullptr,
            REPORT_FE_ERROR("[Init][UpdatePrebuildPattern] The function IsOppKernelInstalled of TeFusion is nullptr."),
-           return FAILED);
+           return false);
   return IsOppKernelInstalled(false, static_cast<int64_t>(EN_IMPL_HW_TBE));
 }
 
