@@ -10,6 +10,7 @@
 
 #include "symbolic_info_post_processor.h"
 
+#include "common/ge_inner_attrs.h"
 #include "graph/attribute_group/attr_group_symbolic_desc.h"
 #include "graph/attribute_group/attr_group_shape_env.h"
 #include "graph/utils/graph_utils.h"
@@ -17,7 +18,6 @@
 
 namespace ge {
 namespace {
-const std::string kSymbolInferShapeCacheKey = "_symbol_infer_shape_merge_key";
 const std::string kAllSymbolNum = "_all_symbol_num";
 constexpr char const *kCastInsertBeforeAutoFuse = "_is_insert_before_autofuse";
 

@@ -45,8 +45,8 @@ Status UnchangedTransposeRemovePass::Run(NodePtr &node) {
   std::vector<int32_t> data_relink_io_map = {kTransposeInputX};
   GE_CHK_STATUS_RET(IsolateAndDeleteNode(node, data_relink_io_map), "Failed to delete node:%s",
                     node->GetName().c_str());
-  GELOGI("The output of Node[%s][%s] is unchanged, success to remove unchanged transpose node", node->GetName().c_str(),
-         node->GetType().c_str());
+  GELOGI("The output of Node[%s][%s] is unchanged, successfully removed unchanged transpose node",
+         node->GetName().c_str(), node->GetType().c_str());
   return SUCCESS;
 }
 

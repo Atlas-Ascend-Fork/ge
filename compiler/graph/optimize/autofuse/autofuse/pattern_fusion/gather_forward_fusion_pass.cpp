@@ -160,7 +160,7 @@ graphStatus GatherForwardFusionPass::Run(const ComputeGraphPtr &graph) const {
       GE_ASSERT_SUCCESS(SetNodeSymbolShape(node_now, gather_origin_symbolic_shape));
     }
     if (node_now == node) {
-      GELOGD("No elementwise node can be forward fuse with gather");
+      GELOGD("No elementwise node can be forward fused with gather");
       continue;
     }
     auto node_now_input_anchor = node_now->GetInDataAnchor(0);                    // 起始点的输入anchor

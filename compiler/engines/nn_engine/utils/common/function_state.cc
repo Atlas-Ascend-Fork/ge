@@ -48,7 +48,8 @@ bool FuncSetting::SetFuncState(FuncParamType type, bool isOpen) {
     state[static_cast<size_t>(type)].isOpen = isOpen;
     return true;
   } else {
-    FE_LOGE("SetFuncState type[%d] is invalid!", static_cast<int32_t>(type));
+    FE_LOGE("SetFuncState type[%d] is invalid, type must be in [0, %d).", static_cast<int32_t>(type),
+            static_cast<int32_t>(FuncParamType::MAX_NUM));
     return false;
   }
 }

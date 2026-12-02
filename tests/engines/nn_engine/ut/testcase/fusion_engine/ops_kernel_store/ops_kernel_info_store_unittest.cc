@@ -5173,3 +5173,16 @@ TEST_F(FEOpsKernelInfoStoreTest, json_util_real_path_not_exist) {
   std::string result = RealPath("/non/existent/path/that/does/not/exist");
   EXPECT_TRUE(result.empty());
 }
+
+TEST_F(FEOpsKernelInfoStoreTest, get_op_imply_real_path_invalid) {
+  ComputeGraphPtr graph = std::make_shared<ComputeGraph>("test");
+  OpDescPtr op_desc = std::make_shared<OpDesc>("node", "Add");
+  ge::NodePtr node_ptr = graph->AddNode(op_desc);
+  auto store = make_shared<fe::FEOpsKernelInfoStore>(AI_CORE_NAME);
+  std::string op_imply_relative_path = "test";
+  std::string op_store_real_path = "nopath";
+  std::string op_imply_real_path;
+  Status ret = store->GetOpImplyRealPath(op_imply_relative_path, EN_IMPL_NON_PERSISTENT_CUSTOM_TBE, op_store_real_path,
+                                         op_imply_real_path, node_ptr);
+  EXPECT_EQ(ret, fe::FAILED);
+}

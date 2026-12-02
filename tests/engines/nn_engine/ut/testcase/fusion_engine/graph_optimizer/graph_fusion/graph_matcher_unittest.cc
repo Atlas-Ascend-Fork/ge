@@ -820,3 +820,19 @@ TEST_F(UTEST_GraphMatcher, case_Get_first_output_rule_node_nullptr_error) {
   FusionRuleNodePtr ret = GraphMatcher().GetFirstOutputRuleNode();
   EXPECT_EQ(ret, nullptr);
 }
+
+TEST_F(UTEST_GraphMatcher, case_Match_origin_node_inputs_anchor_count_mismatch) {
+  ComputeGraphPtr graph = std::make_shared<ComputeGraph>("graph");
+  ge::GeTensorDesc tensor_desc(ge::GeShape({10}), ge::FORMAT_NCHW, ge::DT_FLOAT);
+  OpDescPtr data_op = std::make_shared<OpDesc>("data", "Data");
+  data_op->AddOutputDesc(tensor_desc);
+  NodePtr data_node = graph->AddNode(data_op);
+  FusionRulePattern rule;
+  rule.rule_name_ = "myrule";
+  GraphMatcher graph_matcher;
+  graph_matcher.rule_ = &rule;
+  FusionRuleNodePtr rule_node = CreateOrgNode("org_node", {"Data"}, 2, 1);
+  GraphMatchResult match_result;
+  bool ret = graph_matcher.MatchOriginNodeInputs(rule_node, data_node, match_result);
+  EXPECT_FALSE(ret);
+}

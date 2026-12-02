@@ -37,7 +37,10 @@ Status OpFormatSelectionStrategyDefaultMode::Run(FormatDtypeSelectionBasicInfo &
   vector<ge::Format> input_or_output_format;
   if (format_dtype_querier_ptr_->GetSupportFormats(basic_info.op_kernel_info_ptr, basic_info.tensor_kernel_info_ptr,
                                                    basic_info.node, input_or_output_format) != SUCCESS) {
-    REPORT_FE_ERROR("[GraphOptJdgInst][FmtJdg][Run] Failed to retrieve supported formats, status: FAILED.");
+    REPORT_FE_ERROR(
+        "[GraphOptJdgInst][FmtJdg][Run] Op[name=%s,type=%s]: Failed to retrieve supported formats, "
+        "status: FAILED.",
+        cur_op_desc_name.c_str(), cur_op_desc_type.c_str());
     return FAILED;
   }
 

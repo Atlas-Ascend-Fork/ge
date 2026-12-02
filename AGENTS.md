@@ -112,6 +112,7 @@ rm -rf build_ut/ build_st/ output/ build/ build_out/ cov/ build_cmake_gcov/
 | [`graph_split.md`](docs/zh/design/constraints/graph_split.md) | 图拆分、切图、cluster、动态图拆分、执行器选择 | `compiler/graph/split/` |
 | [`stream_allocator.md`](docs/zh/design/constraints/stream_allocator.md) | 流分配、stream、多流、流复用、event同步、流激活 | `compiler/graph/build/stream/` |
 | [`graph_metadef.md`](docs/zh/design/constraints/graph_metadef.md) | 图基础结构 | `graph_metadef/` |
+| [`weak_symbol_compat.md`](docs/zh/design/constraints/weak_symbol_compat.md) | 弱符号、跨版本兼容、可加载性、判空降级、API_IMPORT、老toolkit运行时、dlopen失败 | `inc/external/`、`inc/graph_metadef/external/` |
 
 ## 开发规范
 **gitcode pr/issue/ci 操作**

@@ -50,7 +50,8 @@ void CheckDtypeNotExpected(vector<GraphMatchResult> &match_results) {
       for (size_t index = 0; index < num_intputs; ++index) {
         auto input_tensor_desc = node.second->GetOpDesc()->MutableInputDesc(index);
         if (input_tensor_desc == nullptr) {
-          REPORT_FE_ERROR("input_tensor_desc is nullptr.");
+          REPORT_FE_ERROR("input_tensor_desc is nullptr, node:%s, input index:%zu.", node.second->GetName().c_str(),
+                          index);
           return;
         }
         auto dtype = input_tensor_desc->GetDataType();
@@ -155,7 +156,8 @@ Status FusionRuleManager::GetFusionRulesByRuleType(RuleType rule_type,
     FE_LOGD("Get custom_graph_rules success.");
     return SUCCESS;
   } else {
-    REPORT_FE_ERROR("[GraphOpt][RunFusionRule][GetFusRule] RuleType is not supported.");
+    REPORT_FE_ERROR("[GraphOpt][RunFusionRule][GetFusRule] RuleType %d is not supported.",
+                    static_cast<int32_t>(rule_type));
     return FAILED;
   }
 }
@@ -246,8 +248,8 @@ Status FusionRuleManager::LoadFusionRule(const string &file_path, vector<FusionR
     ret = fusion_rule_json_pattern->ParseToJsonPattern(fusion_rule_json_object);
     if (ret == INVALID_RULE) {
       FE_LOGW(
-          "Fusion rule:[%s] exist node can't find OpKernelInfo, skip "
-          "parser&load procedure.",
+          "Some nodes in fusion rule:[%s] can't find OpKernelInfo, skip "
+          "the parser and load procedure.",
           fusion_rule_json_pattern->GetName().c_str());
       continue;
     } else if (ret != SUCCESS) {

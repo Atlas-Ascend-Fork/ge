@@ -315,11 +315,11 @@ class AscOpOutput {
       return *this;
     }
     if (HasBindToContainer()) {
-      GELOGE(PARAM_INVALID, " this tensor has been bound to a que or buf, can not be repeated bound.");
+      GELOGE(PARAM_INVALID, "This tensor has been bound to a queue or buffer, and cannot be bound repeatedly.");
       return *this;
     }
     if (!used_out.HasBindToContainer()) {
-      GELOGE(PARAM_INVALID, " tensor to be used has not been bound to any que or buf.");
+      GELOGE(PARAM_INVALID, "Tensor to be used has not been bound to any queue or buffer.");
       return *this;
     }
     if (used_out.que->id != kIdNone) {
@@ -393,7 +393,7 @@ class VectorizedOutTensor {
     if (op_ != nullptr) {
       AscendString name;
       (void)op_->GetName(name);
-      GELOGE(FAILED, "Tensor has been bind to %s", name.GetString());
+      GELOGE(FAILED, "Tensor has been bound to %s", name.GetString());
       return;
     }
     op_ = asc_op_output.op_;

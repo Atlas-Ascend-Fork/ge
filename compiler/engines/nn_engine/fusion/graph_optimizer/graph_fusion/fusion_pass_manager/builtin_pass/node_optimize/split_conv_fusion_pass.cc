@@ -39,7 +39,8 @@ Status SplitConvFusionPass::DoFusion(ge::ComputeGraph &graph, ge::NodePtr &split
   auto out_nodes = split_node->GetOutDataNodes();
   for (const auto &out_node : out_nodes) {
     if (out_node == nullptr || out_node->GetType() != CONV2D) {
-      FE_LOGD("Split node[%s] has output node that is not conv2d, not do fusion.", split_node->GetName().c_str());
+      FE_LOGD("Split node[%s] has output node that is not conv2d, fusion is not performed.",
+              split_node->GetName().c_str());
       return NOT_CHANGED;
     }
     auto cube_in_anchors = out_node->GetAllInDataAnchors();

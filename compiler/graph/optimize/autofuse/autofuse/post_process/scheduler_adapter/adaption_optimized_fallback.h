@@ -134,7 +134,7 @@ inline Status OptimizedBackSteppingPro(AscGraph &asc_graph, const NodePtr &cur_n
     if (!attr_info.broadcast_info.empty()) {
       std::pair<int32_t, ViewOpAttrInfo> input_index_to_view_info(index, attr_info);
       GELOGD(
-          "optimizes back step, graph %s, peer out node:%s(%s) repeats:%s strides:%s axis:%s, sched axis:%s."
+          "optimizes back step, graph %s, peer out node:%s(%s) repeats:%s strides:%s axis:%s, sched axis:%s. "
           "cur node:%s(%s) repeats:%s strides:%s axis:%s, sched axis:%s.",
           asc_graph.GetName().c_str(), peer_out_node->GetNamePtr(), peer_out_node->GetType().c_str(),
           AutofuseUtils::VectorToStr(temp_peer_out_attr.repeats).c_str(),

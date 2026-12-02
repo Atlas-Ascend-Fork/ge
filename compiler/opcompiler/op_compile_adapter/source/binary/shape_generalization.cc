@@ -111,7 +111,7 @@ bool ShapeGeneralization::GeneralizeSingleOp(const OpBuildTaskPtr &opTask, Gener
   }
 
   TE_DBGLOGF("The staticJson is: %s, and the dynamicJson is %s.", generalizedResult.staticJson.dump().c_str(),
-             generalizedResult.staticJson.dump().c_str());
+             generalizedResult.dynamicJson.dump().c_str());
 
   return true;
 }
@@ -449,11 +449,11 @@ void ShapeGeneralization::GeneralizeFusionOpShapeAndFormat(const std::string &op
     return;
   }
   if (tensorJson.find(FORMAT) == tensorJson.end()) {
-    TE_FUSION_LOG_EXEC(TE_FUSION_LOG_DEBUG, "Json data contains no 'format'. \n%s", tensorJson.dump().c_str());
+    TE_FUSION_LOG_EXEC(TE_FUSION_LOG_DEBUG, "Json data contains no 'format'. %s", tensorJson.dump().c_str());
     return;
   }
   if (tensorJson.find(SHAPE) == tensorJson.end()) {
-    TE_FUSION_LOG_EXEC(TE_FUSION_LOG_DEBUG, "Json data contains no 'shape'. \n%s", tensorJson.dump().c_str());
+    TE_FUSION_LOG_EXEC(TE_FUSION_LOG_DEBUG, "Json data contains no 'shape'. %s", tensorJson.dump().c_str());
     return;
   }
 
@@ -862,7 +862,8 @@ bool ShapeGeneralization::GenerateNormalizeFusionAttrTmpJsonPart1(const ConstTbe
   TE_DBGLOG("Static attrDtype is [%s], attr_val is %s.", attrDtype.c_str(), valueJson.dump().c_str());
   TE_DBGLOGF("Before generalize attr, staticJson:%s", valueStaticJson.dump().c_str());
   if (!BinaryGeneralizeWithRegisterFuncFusionOp(generalizedRes, valueStaticJson, attrIdx, tbeOpInfo)) {
-    TE_DBGLOGF("BinaryGeneralizeWithRegisterFuncFusionOp did not succeed.");
+    TE_DBGLOGF("BinaryGeneralizeWithRegisterFuncFusionOp did not succeed, attrIdx:%d, attrType:%u.", attrIdx,
+               static_cast<uint32_t>(attrType));
     return false;
   }
   if (attrType == ATTR_FLOAT32 || attrType == ATTR_LIST_FLOAT32) {
@@ -875,7 +876,8 @@ bool ShapeGeneralization::GenerateNormalizeFusionAttrTmpJsonPart1(const ConstTbe
 
   TE_DBGLOGF("Before generalize attr, valueDynamicJson:%s", valueDynamicJson.dump().c_str());
   if (!BinaryGeneralizeWithRegisterFuncFusionOp(generalizedRes, valueDynamicJson, attrIdx, tbeOpInfo)) {
-    TE_DBGLOGF("BinaryGeneralizeWithRegisterFuncFusionOp did not succeed.");
+    TE_DBGLOGF("BinaryGeneralizeWithRegisterFuncFusionOp did not succeed, attrIdx:%d, attrType:%u.", attrIdx,
+               static_cast<uint32_t>(attrType));
     return false;
   }
   TE_DBGLOGF("After generalize attr, valueDynamicJson:%s", valueDynamicJson.dump().c_str());
@@ -1022,7 +1024,7 @@ bool ShapeGeneralization::FusionInputFillJson(const ConstTbeOpInfoPtr &tbeOpInfo
   GeneralizeFusionOpShapeAndFormat(opPattern, type, valueDepend, dynamicRankFlag, inputStaicJson);
   if (!BinaryGeneralizeWithRegisterFuncFusionOp(generalizedResult.generalizedAllJson, inputStaicJson, iter->second,
                                                 tbeOpInfo)) {
-    TE_DBGLOGF("BinaryGeneralizeWithRegisterFuncFusionOp did not succeed.");
+    TE_DBGLOGF("BinaryGeneralizeWithRegisterFuncFusionOp did not succeed, input index:%d.", iter->second);
     return false;
   }
   inputDynamicJson.update(inputStaicJson);

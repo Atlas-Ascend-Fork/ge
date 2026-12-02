@@ -895,3 +895,32 @@ TEST_F(STEST_TbeTaskBuilderAdapter, MemCpyForL2IdAndL2Addr_0) {
   uint64_t data_in_l2_addr;
   tbe_task_builder_adapter->MemCpyForL2IdAndL2Addr(cur_ptr, l2_args_size, data_in_l2_id, data_in_l2_addr);
 }
+
+TEST_F(STEST_TbeTaskBuilderAdapter, check_forward_add_overflow) {
+  int32_t args_val = 1;
+  int32_t x_val = 1;
+  const void *args = &args_val;
+  const void *x[1] = {&x_val};
+  const void *y[1] = {nullptr};
+  Status ret = adapter_->CheckForForward(args, x, 0, y, -1, 1);
+  EXPECT_EQ(ret, TASK_BUILDER_STATUS_BAD_PARAM);
+}
+
+TEST_F(STEST_TbeTaskBuilderAdapter, check_forward_mul_overflow) {
+  int32_t args_val = 1;
+  const void *args = &args_val;
+  const void *x[1] = {nullptr};
+  const void *y[1] = {nullptr};
+  Status ret = adapter_->CheckForForward(args, x, 0, y, 2147483647, 0);
+  EXPECT_EQ(ret, TASK_BUILDER_STATUS_BAD_PARAM);
+}
+
+TEST_F(STEST_TbeTaskBuilderAdapter, handle_anchor_weight_offset_too_big) {
+  NodePtr node = CreateNodeWithoutAttrsWithLargeWeightOffset(true);
+  auto input_desc = node->GetOpDesc()->MutableInputDesc(0);
+  ASSERT_NE(input_desc, nullptr);
+  ge::TensorUtils::SetDataOffset(*input_desc, 30 * 1024 * 1024 * 1024L + 1L);
+  TbeTaskBuilderAdapter adapter(*node, context_);
+  Status ret = adapter.HandleAnchorWeight(0);
+  EXPECT_EQ(ret, fe::SUCCESS);
+}

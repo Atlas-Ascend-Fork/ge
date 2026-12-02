@@ -747,3 +747,35 @@ TEST_F(STEST_OP_KERNEL_INFO, init_attr_value_attr_list_not_found) {
   Status ret = op_kernel_info_constructor.InitAttrValue(op_content, op_info_ptr);
   EXPECT_EQ(ret, fe::SUCCESS);
 }
+
+TEST_F(STEST_OP_KERNEL_INFO, op_kernel_info_init_invalid_param_type) {
+  map<string, string> map_info{
+      {"name", "x"}, {"paramType", "not_exist"}, {"dtype", "float"}, {"format", "NCHW"}, {"shape", "all"}};
+  InputOrOutputInfoPtr info_ptr = make_shared<InputOrOutputInfo>("x");
+  OpKernelInfoConstructor op_kernel_info_constructor;
+  uint32_t temp = 0xffffffff;
+  Status ret = op_kernel_info_constructor.InitializeInputAndOutput(OP_PATTERN_OP_KERNEL, "xOp", map_info, 0, info_ptr,
+                                                                   temp, op_kernel_info_ptr);
+  EXPECT_NE(fe::SUCCESS, ret);
+}
+
+TEST_F(STEST_OP_KERNEL_INFO, op_kernel_info_init_sub_format_out_of_range) {
+  map<string, string> map_info{{"name", "x"},      {"paramType", "required"}, {"dtype", "float"},
+                               {"format", "NCHW"}, {"shape", "all"},          {"sub_format", "70000"}};
+  InputOrOutputInfoPtr info_ptr = make_shared<InputOrOutputInfo>("x");
+  OpKernelInfoConstructor op_kernel_info_constructor;
+  uint32_t temp = 0xffffffff;
+  Status ret = op_kernel_info_constructor.InitializeInputAndOutput(OP_PATTERN_OP_KERNEL, "xOp", map_info, 0, info_ptr,
+                                                                   temp, op_kernel_info_ptr);
+  EXPECT_NE(fe::SUCCESS, ret);
+}
+
+TEST_F(STEST_OP_KERNEL_INFO, sub_op_info_store_load_invalid_inner_json) {
+  nlohmann::json json_obj;
+  json_obj["OpType"]["kernel"]["name"] = 123;
+  string tmp_file = "./st_sub_op_info_invalid_tmp.json";
+  CreateFileAndFillContent(tmp_file, json_obj, true);
+  Status ret = sub_ops_kernel_ptr->LoadOpJsonFile(tmp_file);
+  EXPECT_EQ(ret, fe::OP_SUB_STORE_ILLEGAL_JSON);
+  system(("rm -f " + tmp_file).c_str());
+}

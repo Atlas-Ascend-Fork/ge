@@ -247,7 +247,8 @@ bool TeConfigInfo::InitConfigItemsFromOptions(const std::map<std::string, std::s
       errMsgMap.emplace("argument", configName);
       errMsgMap.emplace("valid_range", GetMapKeyToStringWithOr(itemStrMap).c_str());
       TeErrMessageReport(EM_PARAMETER_INVALID_ERROR, errMsgMap);
-      TE_ERRLOG("The value[%s] of param[%s] is invalid.", iter->second.c_str(), itemKey.c_str());
+      TE_ERRLOG("The value[%s] of param[%s] is invalid, valid options are: %s.", iter->second.c_str(), itemKey.c_str(),
+                GetMapKeyToStringWithOr(itemStrMap).c_str());
       return false;
     }
     TE_DBGLOG("The value of param[%s] is [%ld].", itemKey.c_str(), iterValue->second);
@@ -282,7 +283,8 @@ bool TeConfigInfo::InitConfigItemsFromContext() {
       errMsgMap.emplace("argument", configName);
       errMsgMap.emplace("valid_range", GetMapKeyToStringWithOr(itemStrMap).c_str());
       TeErrMessageReport(EM_PARAMETER_INVALID_ERROR, errMsgMap);
-      TE_ERRLOG("The value[%s] of param[%s] is invalid.", paramValue.c_str(), itemKey.c_str());
+      TE_ERRLOG("The value[%s] of param[%s] is invalid, valid options are: %s.", paramValue.c_str(), itemKey.c_str(),
+                GetMapKeyToStringWithOr(itemStrMap).c_str());
       return false;
     }
     TE_DBGLOG("The value of param[%s] is [%ld].", itemKey.c_str(), iterValue->second);

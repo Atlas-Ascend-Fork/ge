@@ -51,7 +51,7 @@ Status SymbolicInfoPreProcessor::Run(const ComputeGraphPtr &graph, const std::ve
     return SUCCESS;
   }
 
-  GELOGI("SliceSchedule is enable, add SymbolicCondRemovePass");
+  GELOGI("SliceSchedule is enabled, add SymbolicCondRemovePass.");
   auto shape_env = graph->GetAttrsGroup<ShapeEnvAttr>();
   GE_ASSERT_NOTNULL(shape_env);
   ShapeEnvGuarder guarder(shape_env);

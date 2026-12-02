@@ -388,7 +388,7 @@ $(TARGET): $(SRC_FILES)
 )";
 }
 
-Status ProgramGenerator::GenerateMakeFile(Om2CodePrinter &code_printer) {
+Status ProgramGenerator::GenerateMakeFile(Om2CodePrinter &code_printer) const {
   std::map<std::string, std::string> build_configs;
   GE_ASSERT_SUCCESS(Om2Utils::GetCrossBuildConfigs(build_configs));
 

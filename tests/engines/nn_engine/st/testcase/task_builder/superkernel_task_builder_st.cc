@@ -781,6 +781,167 @@ TEST_F(SuperkernelTaskBuilderST, get_arg_format_kernel_with_paired_event_diff_st
   EXPECT_EQ(args_size_total, 16U);
   EXPECT_EQ(output_tasks.size(), 2U);
 }
+TEST_F(SuperkernelTaskBuilderST, gen_sub_kernel_task_event_wait_same_stream) {
+  ge::ComputeGraphPtr graph = std::make_shared<ge::ComputeGraph>("graph");
+  ge::OpDescPtr sk_op_desc = std::make_shared<ge::OpDesc>("sk", "SuperKernel");
+  sk_op_desc->SetStreamId(5);
+  ge::NodePtr sk_node = graph->AddNode(sk_op_desc);
+
+  ge::OpDescPtr sub_op_desc = std::make_shared<ge::OpDesc>("sub", "SubKernel");
+  ge::NodePtr sub_node = graph->AddNode(sub_op_desc);
+
+  domi::TaskDef event_wait_task;
+  event_wait_task.set_type(static_cast<uint32_t>(RT_MODEL_TASK_EVENT_WAIT));
+  event_wait_task.set_stream_id(5);
+
+  std::vector<std::vector<domi::TaskDef>> sub_tasks;
+  sub_tasks.emplace_back(std::vector<domi::TaskDef>{event_wait_task});
+  std::vector<ge::Node *> sub_nodes;
+  sub_nodes.emplace_back(sub_node.get());
+
+  uint8_t base = 128;
+  ge::RunContext context;
+  context.dataMemBase = &base;
+  context.weightMemBase = &base;
+  ge::ComputeGraphPtr empty_sub_graph = std::make_shared<ge::ComputeGraph>("empty_sub_graph");
+
+  ge::Status status =
+      fe::SuperkernelTaskBuilder::GenerateSubKernelTask(*sk_node, empty_sub_graph, context, sub_nodes, sub_tasks);
+  EXPECT_EQ(status, ge::SUCCESS);
+
+  std::vector<uint32_t> sk_custom_event_ids;
+  bool has_attr = ge::AttrUtils::GetListInt(sub_op_desc, "_sk_custom_event_ids", sk_custom_event_ids);
+  EXPECT_EQ(has_attr, true);
+  ASSERT_FALSE(sk_custom_event_ids.empty());
+  EXPECT_EQ(sk_custom_event_ids.back(), sub_tasks[0][0].event_id());
+}
+
+TEST_F(SuperkernelTaskBuilderST, gen_sub_kernel_task_notify_wait_same_stream) {
+  ge::ComputeGraphPtr graph = std::make_shared<ge::ComputeGraph>("graph");
+  ge::OpDescPtr sk_op_desc = std::make_shared<ge::OpDesc>("sk", "SuperKernel");
+  sk_op_desc->SetStreamId(6);
+  ge::NodePtr sk_node = graph->AddNode(sk_op_desc);
+
+  ge::OpDescPtr sub_op_desc = std::make_shared<ge::OpDesc>("sub", "SubKernel");
+  ge::NodePtr sub_node = graph->AddNode(sub_op_desc);
+
+  domi::TaskDef notify_wait_task;
+  notify_wait_task.set_type(static_cast<uint32_t>(RT_MODEL_TASK_NOTIFY_WAIT));
+  notify_wait_task.set_stream_id(6);
+
+  std::vector<std::vector<domi::TaskDef>> sub_tasks;
+  sub_tasks.emplace_back(std::vector<domi::TaskDef>{notify_wait_task});
+  std::vector<ge::Node *> sub_nodes;
+  sub_nodes.emplace_back(sub_node.get());
+
+  uint8_t base = 128;
+  ge::RunContext context;
+  context.dataMemBase = &base;
+  context.weightMemBase = &base;
+  ge::ComputeGraphPtr empty_sub_graph = std::make_shared<ge::ComputeGraph>("empty_sub_graph");
+
+  ge::Status status =
+      fe::SuperkernelTaskBuilder::GenerateSubKernelTask(*sk_node, empty_sub_graph, context, sub_nodes, sub_tasks);
+  EXPECT_EQ(status, ge::SUCCESS);
+
+  std::vector<uint32_t> sk_custom_event_ids;
+  bool has_attr = ge::AttrUtils::GetListInt(sub_op_desc, "_sk_custom_event_ids", sk_custom_event_ids);
+  EXPECT_EQ(has_attr, true);
+  ASSERT_FALSE(sk_custom_event_ids.empty());
+  EXPECT_EQ(sk_custom_event_ids.back(), sub_tasks[0][0].event_id());
+}
+
+TEST_F(SuperkernelTaskBuilderST, set_arg_format_value_args_memcpy_fail) {
+  domi::TaskDef task_def{};
+  task_def.set_type(ACL_RT_MODEL_TASK_KERNEL);
+  auto kernel_def = task_def.mutable_kernel();
+  kernel_def->set_args_size(64U);
+  kernel_def->set_args(std::string(64U, 'a'));
+  auto kernel_context = kernel_def->mutable_context();
+  kernel_context->set_args_count(1);
+  kernel_context->set_args_format("{ws0}");
+
+  std::vector<domi::TaskDef> tasks = {task_def};
+  std::vector<std::vector<domi::TaskDef>> sub_tasks;
+  sub_tasks.emplace_back(tasks);
+
+  ge::ComputeGraphPtr graph = std::make_shared<ge::ComputeGraph>("graph");
+  ge::OpDescPtr op_desc = std::make_shared<ge::OpDesc>("sub", "SubKernel");
+  ge::NodePtr node = graph->AddNode(op_desc);
+  std::vector<ge::Node *> sub_nodes = {node.get()};
+
+  std::vector<uint8_t> buffer(256, 0);
+  ge::Status status = fe::SetArgFormatValue(8U, sub_tasks, sub_nodes, buffer.data(), 8U);
+  EXPECT_EQ(status, ge::FAILED);
+}
+
+TEST_F(SuperkernelTaskBuilderST, set_arg_format_value_addr_memcpy_fail) {
+  domi::TaskDef task_def{};
+  task_def.set_type(ACL_RT_MODEL_TASK_KERNEL);
+  auto kernel_def = task_def.mutable_kernel();
+  kernel_def->set_args_size(8U);
+  kernel_def->set_args(std::string(8U, 'a'));
+  auto kernel_context = kernel_def->mutable_context();
+  kernel_context->set_args_count(1);
+  kernel_context->set_args_format("{ws0}");
+
+  std::vector<domi::TaskDef> tasks = {task_def};
+  std::vector<std::vector<domi::TaskDef>> sub_tasks;
+  sub_tasks.emplace_back(tasks);
+
+  ge::ComputeGraphPtr graph = std::make_shared<ge::ComputeGraph>("graph");
+  ge::OpDescPtr op_desc = std::make_shared<ge::OpDesc>("sub", "SubKernel");
+  ge::NodePtr node = graph->AddNode(op_desc);
+  (void)ge::AttrUtils::SetListInt(op_desc, "_sk_custom_event_ids", std::vector<uint32_t>{1});
+  std::vector<ge::Node *> sub_nodes = {node.get()};
+
+  std::vector<uint8_t> buffer(256, 0);
+  ge::Status status = fe::SetArgFormatValue(8U, sub_tasks, sub_nodes, buffer.data(), 8U);
+  EXPECT_EQ(status, ge::FAILED);
+}
+
+TEST_F(SuperkernelTaskBuilderST, get_arg_format_all_kernel) {
+  domi::TaskDef task_def{};
+  task_def.set_type(ACL_RT_MODEL_TASK_ALL_KERNEL);
+  auto kernel_def = task_def.mutable_kernel_with_handle();
+  kernel_def->set_block_dim(24);
+  kernel_def->set_args_size(8U);
+  auto kernel_context = kernel_def->mutable_context();
+  kernel_context->set_args_count(1);
+  kernel_context->set_args_format("{ws0}");
+
+  ge::OpDescPtr super_kernel_op_desc = std::make_shared<ge::OpDesc>("A", "A");
+  super_kernel_op_desc->SetStreamId(0);
+  std::string super_kernel_args_format;
+  size_t args_size_total = 0U;
+
+  std::vector<domi::TaskDef> tasks = {task_def};
+  std::vector<std::vector<domi::TaskDef>> sub_tasks;
+  sub_tasks.emplace_back(tasks);
+
+  ge::ComputeGraphPtr graph = std::make_shared<ge::ComputeGraph>("testSuperkernelGentaskProtoGraph");
+  ge::OpDescPtr node_op_desc = std::make_shared<ge::OpDesc>("testSuperkernelGentaskProtoOpDesc", "SuperKernel");
+  ge::NodePtr node = graph->AddNode(node_op_desc);
+  node_op_desc->SetId(0U);
+  std::vector<ge::Node *> sub_nodes = {node.get()};
+
+  std::vector<domi::TaskDef> output_tasks;
+  ge::Status status = fe::GetArgFormat(sub_nodes, args_size_total, sub_tasks, super_kernel_op_desc, output_tasks, node,
+                                       super_kernel_args_format);
+  EXPECT_EQ(status, ge::SUCCESS);
+}
+
+TEST_F(SuperkernelTaskBuilderST, gen_task_for_super_kernel_sub_nodes_invalid) {
+  ge::ComputeGraphPtr graph = std::make_shared<ge::ComputeGraph>("graph");
+  ge::OpDescPtr sk_op_desc = std::make_shared<ge::OpDesc>("sk", "SuperKernel");
+  ge::NodePtr sk_node = graph->AddNode(sk_op_desc);
+  std::vector<std::vector<domi::TaskDef>> sub_tasks;
+  std::vector<ge::Node *> sub_nodes;
+  std::vector<domi::TaskDef> tasks;
+  ge::Status status = fe::GenTaskForSuperKernel(*sk_node, sub_tasks, sub_nodes, tasks);
+  EXPECT_EQ(status, ge::FAILED);
+}
+
 }  // namespace fe
 
 #if defined(__SANITIZE_ADDRESS__)

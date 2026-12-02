@@ -94,7 +94,10 @@ Status UpdateMixByTilingKey(const ge::OpDescPtr &op_desc, const RunInfoPtr &tili
   (void)tiling_with_ratio.GetItem(kDynRatioCRatio).GetValue<std::vector<int64_t>>(c_ratio_vec);
   (void)tiling_with_ratio.GetItem(kDynRatioVRatio).GetValue<std::vector<int64_t>>(v_ratio_vec);
   if (c_ratio_vec.size() != v_ratio_vec.size() || v_ratio_vec.size() != all_num || all_num == 0) {
-    FE_LOGE("Mix ratio attr vectors size invalid");
+    FE_LOGE(
+        "Mix ratio attr vectors size invalid, c_ratio size:%zu, v_ratio size:%zu, all_num:%zu, "
+        "expect c_ratio size == v_ratio size and all_num != 0.",
+        c_ratio_vec.size(), v_ratio_vec.size(), all_num);
     return FAILED;
   }
   size_t i = 0;
@@ -330,7 +333,7 @@ Status UpdateTileFwkKernelInfo(const ge::OpDescPtr &op_desc) {
   } else {
     FE_LOGD("Node[%s, %s]: workspace list is empty.", op_desc->GetNamePtr(), op_desc->GetTypePtr());
   }
-  FE_LOGD("Node[%s, %s]: block dim is %ld, workspace size is %ld.", op_desc->GetNamePtr(), op_desc->GetTypePtr(),
+  FE_LOGD("Node[%s, %s]: block dim is %ld, workspace size is %ld bytes.", op_desc->GetNamePtr(), op_desc->GetTypePtr(),
           subkernel_info.block_dim, subkernel_info.workspace_size);
 
   const uint8_t *subkernel_bin = subkernel_info.subkernel_ptr->GetBinData();
@@ -366,8 +369,8 @@ Status UpdateTileFwkKernelInfo(const ge::OpDescPtr &op_desc) {
     (void)ge::AttrUtils::SetInt(op_desc, ge::TVM_ATTR_NAME_BLOCKDIM, subkernel_info.block_dim);
   }
   op_desc->SetWorkspaceBytes({subkernel_info.workspace_size});
-  FE_LOGD("Node[%s, %s]: op binary size is %zu, kernel size is %ld.", op_desc->GetNamePtr(), op_desc->GetTypePtr(),
-          op_binary_bin.size(), kernel_bin_ptr->GetBinDataSize());
+  FE_LOGD("Node[%s, %s]: op binary size is %zu bytes, kernel size is %ld bytes.", op_desc->GetNamePtr(),
+          op_desc->GetTypePtr(), op_binary_bin.size(), kernel_bin_ptr->GetBinDataSize());
   return SUCCESS;
 }
 }  // namespace fe

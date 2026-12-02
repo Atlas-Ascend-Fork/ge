@@ -46,7 +46,7 @@ Status CheckMatchedIndexValid(const std::vector<ge::Format> &op_kernel_format_ve
   if (op_kernel_data_type_vec.empty() || matched_index >= op_kernel_data_type_vec_size) {
     REPORT_FE_ERROR(
         "[GraphOpt][FmtJdg][ChkMtcIdxValid] Op[%s,type=%s]: update the %s [%u], the matched "
-        "index [%u] is larger than or equals to the size of opKernelDataTypeVecSize [%u].",
+        "index [%u] is larger than or equal to the size of opKernelDataTypeVecSize [%u].",
         op_desc_ptr->GetName().c_str(), op_desc_ptr->GetType().c_str(), IS_INPUT_TO_STRING(is_input), index,
         matched_index, op_kernel_data_type_vec_size);
     return FAILED;

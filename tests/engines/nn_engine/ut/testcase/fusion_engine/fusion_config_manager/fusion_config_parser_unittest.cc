@@ -355,3 +355,23 @@ TEST_F(UTestFusionConfigParser, fusion_switch_case) {
 
   system(("rm -rf " + current_dir + "plugin").c_str());
 }
+
+TEST_F(UTestFusionConfigParser, parse_support_fusion_pass_file_not_configured) {
+  const char *old_env = getenv("ASCEND_HOME_PATH");
+  bool has_old_env = (old_env != nullptr);
+  std::string old_env_value = has_old_env ? old_env : "";
+  unsetenv("ASCEND_HOME_PATH");
+
+  Configuration::Instance(fe::AI_CORE_NAME).lib_path_ = "";
+  Configuration::Instance(fe::AI_CORE_NAME).content_map_["built-in.support.pass.file"] =
+      GetCodeDir() +
+      "/tests/engines/nn_engine/ut/testcase/fusion_engine/fusion_config_manager/builtin_config/fusion_config.json";
+
+  FusionConfigParserPtr fusion_config_parser_ptr = std::make_unique<FusionConfigParser>(fe::AI_CORE_NAME);
+  fusion_config_parser_ptr->ParseSupportFusionPassFile();
+  EXPECT_EQ(fusion_config_parser_ptr->has_support_fusion_pass_, false);
+
+  if (has_old_env) {
+    setenv("ASCEND_HOME_PATH", old_env_value.c_str(), 1);
+  }
+}

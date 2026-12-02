@@ -36,7 +36,7 @@ static bool IsNeedFFTS() {  // check is need ffts addr
       }
       return false;
     }
-    FE_LOGI("[SuperKernel] current soc do not have ffts_mode in GenTaskForSuperKernel!");
+    FE_LOGI("[SuperKernel] the current SoC does not have ffts_mode in GenTaskForSuperKernel!");
     return false;
   }();
   return is_need_ffts;
@@ -45,7 +45,7 @@ static bool IsNeedFFTS() {  // check is need ffts addr
 
 ge::Status GetWorkspacePattern(const ge::Node &node, std::string &super_kernel_args_format, int64_t ws_size) {
   int64_t buffer_size = 0;
-  FE_LOGI("GetWorkspacePattern get ws_size is %d.", ws_size);
+  FE_LOGI("GetWorkspacePattern get ws_size is %ld.", ws_size);
   // 找到DFX的对应node，并追加ws0
   if (ge::AttrUtils::GetInt(node.GetOpDesc(), "_op_dfx_buffer_size", buffer_size)) {
     buffer_size += ws_size;  // dfx wks + syncall wks
@@ -144,7 +144,7 @@ bool KernelLaunch(const std::string &stub_func, const uint32_t block_dim, const 
     return false;
   }
 
-  FE_LOGD("KernelLaunch", "[GenTask][KernelLaunch] stub_func_name is [%s]", stub_func.c_str());
+  FE_LOGD("[GenTask][KernelLaunch] stub_func_name is [%s]", stub_func.c_str());
   kernel_def->set_stub_func(stub_func);
   if (sm_desc != nullptr) {
     uintptr_t sm_desc_data = reinterpret_cast<uintptr_t>(sm_desc);
@@ -197,15 +197,15 @@ ge::Status SetArgFormatValue(uint32_t args_size_workspace, std::vector<std::vect
         kernel_def_tmp = single_task.mutable_kernel();
         FE_CHECK_NOTNULL(kernel_def_tmp);
         args_size = kernel_def_tmp->args_size();
-        FE_LOGI("task_arg.type is ACL_RT_MODEL_TASK_KERNEL args_size: %d %d", args_size, __LINE__);
+        FE_LOGI("task_arg.type is ACL_RT_MODEL_TASK_KERNEL args_size: %u %d", args_size, __LINE__);
       } else {
         FE_LOGW("The Task type [%u] is invalid.", single_task.type());
         // notify wait task
         continue;
       }
-      FE_LOGI("ACL_RT_MODEL_TASK_KERNEL sec_ret %d", __LINE__);
+      FE_LOGD("ACL_RT_MODEL_TASK_KERNEL sec_ret %d", __LINE__);
       uint8_t sec_ret = 1;
-      FE_LOGI("ACL_RT_MODEL_TASK_KERNEL BEGIN MEMCPY");
+      FE_LOGD("ACL_RT_MODEL_TASK_KERNEL BEGIN MEMCPY");
       if (args_size_total == 0) {
         FE_LOGI("Skip the ACL_RT_MODEL_TASK_KERNEL memcpy procedure for args_size_total is 0.");
         continue;
@@ -213,7 +213,7 @@ ge::Status SetArgFormatValue(uint32_t args_size_workspace, std::vector<std::vect
       sec_ret = memcpy_s((uint8_t *)all_args_buff_total + args_size_cur, static_cast<size_t>(args_size_total),
                          kernel_def_tmp->args().data(), static_cast<size_t>(args_size));
       if (sec_ret != 0) {
-        FE_LOGE("memcpy_s is fail");
+        FE_LOGE("memcpy_s copy args failed, sec_ret=%d, offset=%d, args_size=%u", sec_ret, args_size_cur, args_size);
         return FAILED;
       }
       FE_LOGI("ACL_RT_MODEL_TASK_KERNEL AFTER MEMCPY");
@@ -234,7 +234,8 @@ ge::Status SetArgFormatValue(uint32_t args_size_workspace, std::vector<std::vect
         sec_ret = memcpy_s((uint8_t *)all_args_buff_total + args_size_cur, static_cast<size_t>(args_size_total),
                            addr_buffer, addr_size);
         if (sec_ret != 0) {
-          FE_LOGE("memcpy_s addr_buffer is fail");
+          FE_LOGE("memcpy_s copy addr_buffer failed, sec_ret=%d, offset=%d, addr_size=%zu", sec_ret, args_size_cur,
+                  addr_size);
           delete[] addr_buffer;
           return FAILED;
         }
@@ -246,7 +247,7 @@ ge::Status SetArgFormatValue(uint32_t args_size_workspace, std::vector<std::vect
   if (is_need_ffts) {
     char tmp_buf[8] = {0x00};
     if (memcpy_s((uint8_t *)all_args_buff_total + args_size_cur, args_size_total, tmp_buf, args_size_workspace) != 0) {
-      FE_LOGE("memcpy_s ffts_addr is fail");
+      FE_LOGE("memcpy_s copy ffts_addr failed, offset=%d, size=%u", args_size_cur, args_size_workspace);
       return ge::FAILED;
     }
   }
@@ -258,8 +259,7 @@ ge::Status FillTaskDefAfterGenTask(const ge::OpDescPtr &op_desc, domi::TaskDef &
   (void)ge::AttrUtils::GetStr(op_desc, "_kernelname", attr_val_kernel_name);
   uint32_t schedule_mode = 0;
   (void)ge::AttrUtils::GetInt(op_desc, "_soft_sync_schedule_mode", schedule_mode);
-  FE_LOGD("FillTaskDefAfterGenTask", "Set schedule mode[%u] on task of op[%s, %s]. ", schedule_mode,
-          op_desc->GetNamePtr(), op_desc->GetTypePtr());
+  FE_LOGD("Set schedule mode[%u] on task of op[%s, %s].", schedule_mode, op_desc->GetNamePtr(), op_desc->GetTypePtr());
   domi::KernelContext *kernel_context = nullptr;
   if (task_def.type() == ACL_RT_MODEL_TASK_KERNEL) {
     domi::KernelDef *kernel_def = task_def.mutable_kernel();
@@ -423,12 +423,12 @@ ge::Status GetArgFormat(const std::vector<ge::Node *> &sub_nodes, size_t &args_s
           kernel_def_tmp = single_task.mutable_kernel();
           FE_CHECK_NOTNULL(kernel_def_tmp);
           args_size = kernel_def_tmp->args_size();
-          FE_LOGI("task_arg.type is ACL_RT_MODEL_TASK_KERNEL args_size: %d %d", args_size, __LINE__);
+          FE_LOGI("task_arg.type is ACL_RT_MODEL_TASK_KERNEL args_size: %u %d", args_size, __LINE__);
         } else if (single_task.type() == static_cast<uint32_t>(ACL_RT_MODEL_TASK_ALL_KERNEL)) {
           auto kernel_def_with_handle = single_task.mutable_kernel_with_handle();
           FE_CHECK_NOTNULL(kernel_def_with_handle);
           args_size = kernel_def_with_handle->args_size();
-          FE_LOGI("task_arg.type is ACL_RT_MODEL_TASK_ALL_KERNEL args_size: %d %d", args_size, __LINE__);
+          FE_LOGI("task_arg.type is ACL_RT_MODEL_TASK_ALL_KERNEL args_size: %u %d", args_size, __LINE__);
         } else if (IsEventRecordTaskDef(single_task, kernel_context) ||
                    IsEventWaitTaskDef(single_task, kernel_context)) {
           int cur_task_stream_id = single_task.stream_id();
@@ -470,9 +470,10 @@ ge::Status GetArgFormat(const std::vector<ge::Node *> &sub_nodes, size_t &args_s
           FE_LOGE("GetAICoreArgFormatinLoop failed.");
           return ge::FAILED;
         }
-        FE_LOGI("task_arg addr_len size:%d", args_size);
+        FE_LOGI("task_arg addr_len size:%u", args_size);
         if (args_size_total + args_size > static_cast<size_t>(UINT32_MAX)) {
-          FE_LOGE("args_size_total is overflow, args_size_total:%zu, args_size:%u", args_size_total, args_size);
+          FE_LOGE("args_size_total is overflow, args_size_total:%zu, args_size:%u, max allowed:%u", args_size_total,
+                  args_size, UINT32_MAX);
           return ge::FAILED;
         }
         args_size_total += args_size;
@@ -499,11 +500,11 @@ ge::Status GenTaskForSuperKernel(const ge::Node &node, std::vector<std::vector<d
   const auto super_kernel_op_desc = node.GetOpDesc();
   auto shared_node = const_cast<ge::Node *>(&node)->shared_from_this();
   if (sub_nodes.size() < MIN_SPK_SIZE) {
-    FE_LOGE("sub_nodes:%zu is invalid", sub_nodes.size());
+    FE_LOGE("sub_nodes:%zu is invalid, should be no less than %zu", sub_nodes.size(), MIN_SPK_SIZE);
     return ge::FAILED;
   }
   int64_t super_ws_size = GetSuperKernelWorkspace(node);
-  FE_LOGI("super_ws_size is :%zu", super_ws_size);
+  FE_LOGI("super_ws_size is %ld bytes", super_ws_size);
 
   bool is_need_ffts = IsNeedFFTS();
 
@@ -532,7 +533,7 @@ ge::Status GenTaskForSuperKernel(const ge::Node &node, std::vector<std::vector<d
   args_size_total += args_size_workspace;
 
   FE_LOGI("GenTaskForSuperKernel finish DFX stage");
-  FE_LOGI("GenTaskForSuperKernel args_size_total is:%zu", args_size_total);
+  FE_LOGI("GenTaskForSuperKernel args_size_total is:%zu bytes", args_size_total);
   void *all_args_buff_total = (void *)malloc(args_size_total);
   if (all_args_buff_total == nullptr) {
     FE_LOGE("all_args_buff_total is nullptr args_size:%zu", args_size_total);

@@ -254,7 +254,7 @@ bool BufferFusionPassRunner::SkipDiffSizeDesc(ge::NodePtr node, const BufferFusi
 
   // single output node match single desc, and binary node match binary desc
   if (node->GetOutDataNodes().size() == 1 && op_desc->out_branch_type == TBE_OUTPUT_BRANCH_MULTI) {
-    FE_LOGD("Node[%s]: The size of out_data_nodes is 1, but the out_brand_type is TBE_OUTPUT_BRANCH_MULTI; skipping.",
+    FE_LOGD("Node[%s]: The size of out_data_nodes is 1, but the out_branch_type is TBE_OUTPUT_BRANCH_MULTI; skipping.",
             node->GetName().c_str());
     return true;
   }
@@ -575,7 +575,7 @@ void BufferFusionPassRunner::MatchFollowingNodes(ge::NodePtr node, std::vector<B
         break;
       }
     } else {
-      FE_LOGD("Output node [%s] ARE NOT MATCHED to any desc from fusion pattern.", out_node->GetName().c_str());
+      FE_LOGD("Output node [%s] is not matched to any desc from fusion pattern.", out_node->GetName().c_str());
     }
   }
 }
@@ -596,8 +596,8 @@ void BufferFusionPassRunner::GetExistingFusionScopes(ge::ComputeGraph &graph,
 bool BufferFusionPassRunner::IsOptionalOutput(const BufferFusionOpDesc *desc) const {
   FE_CHECK(desc == nullptr, FE_LOGW("Unexpected null pointer."), return false);
   if (desc->out_branch_type > static_cast<int>(desc->outputs.size())) {
-    FE_LOGW("%s outputs size is less than out_branch_type required, consider it as optional output.",
-            desc->desc_name.c_str());
+    FE_LOGW("%s outputs size[%zu] is less than out_branch_type[%ld] required, consider it as optional output.",
+            desc->desc_name.c_str(), desc->outputs.size(), desc->out_branch_type);
     return true;
   } else if (desc->out_branch_type == TBE_OUTPUT_BRANCH_SINGLE && desc->outputs.size() > 1) {
     for (auto out_desc : desc->outputs) {
@@ -740,8 +740,9 @@ bool BufferFusionPassRunner::SkipNodeForNormalDesc(BufferFusionOpDesc *out_desc,
   bool output_match = out_desc->ignore_output_num || !SkipDiffSizeDesc(node, out_desc, m_info.pattern->GetName());
   if (!output_match) {
     if (!IsOpTypeAny(out_desc->types) && !IsOutputNode(out_desc->types) && !IsOptionalOutput(out_desc)) {
-      FE_LOGD("[node %s, desc %s]'s output count does not match.", node->GetName().c_str(),
-              out_desc->desc_name.c_str());
+      FE_LOGD("[node %s, desc %s]'s output count does not match, node output count=[%zu], desc output count=[%zu].",
+              node->GetName().c_str(), out_desc->desc_name.c_str(), node->GetOutDataNodes().size(),
+              out_desc->outputs.size());
       return true;
     }
   }
@@ -1098,7 +1099,7 @@ bool BufferFusionPassRunner::CheckAttrMatch(BufferFusionMapping &mapping) const 
     if (stream_label.empty()) {
       stream_label = stream_label_tmp;
     } else if (!stream_label.empty() && stream_label != stream_label_tmp) {
-      FE_LOGD("_stream_label is not equal, the pattern matching unsuccessful.");
+      FE_LOGD("_stream_label is not equal, the pattern matching is unsuccessful.");
       return false;
     }
   }

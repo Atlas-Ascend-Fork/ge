@@ -47,7 +47,7 @@ inline Status UpdateTensorAttrsIfEmpty(const NodePtr &node, AscTensorAttr *tenso
   if ((peer_out_node->GetType() == kScalarType) || (peer_out_node->GetType() == kLoadType) ||
       (peer_out_node->GetType() == kGatherType)) {
     // 前驱节点都是scalar，从图上获取tensor信息
-    GELOGD("peer_out_nodes are all scalar or has load, get tensor info from graph.");
+    GELOGD("peer_out_nodes are all scalar or have load, get tensor info from graph.");
     tensor_attr->axis = axis;
     tensor_attr->repeats = repeats;
     GE_ASSERT_SUCCESS(UpdateStridesByReapeats(repeats, tensor_attr->strides));
@@ -304,7 +304,7 @@ inline Status RemoveReduceOriginalInvalidAxis(std::vector<int64_t> &reduce_origi
       continue;
     }
     const auto axis_idx = static_cast<size_t>(std::distance(reduce_original_axis.begin(), it));
-    GELOGD("reduce original axis id %ld is del in node %s(%s).", axis_id, asc_node->GetName().c_str(),
+    GELOGD("reduce original axis id %ld is deleted in node %s(%s).", axis_id, asc_node->GetName().c_str(),
            asc_node->GetType().c_str());
     reduce_original_axis.erase(reduce_original_axis.begin() + axis_idx);
     reduce_original_repeats.erase(reduce_original_repeats.begin() + axis_idx);
@@ -339,7 +339,7 @@ inline Status RemoveGraphInvalidAxis(AscGraph &asc_graph, const std::vector<int6
     const auto axis = *it;
     if (std::find(graph_invalid_axis_id.begin(), graph_invalid_axis_id.end(), axis->id) !=
         graph_invalid_axis_id.end()) {
-      GELOGD("graph %s axis id %ld is del.", asc_graph.GetName().c_str(), axis->id);
+      GELOGD("graph %s axis id %ld is deleted.", asc_graph.GetName().c_str(), axis->id);
       it = graph_attr->axis.erase(it);  // erase 返回下一个有效迭代器
     } else {
       ++it;  // 如果未删除，继续下一个元素
@@ -363,7 +363,7 @@ inline Status RemoveNodeInvalidAxis(const NodePtr &node, const std::vector<int64
     if (sched_axis_it == node_attr->sched.axis.end()) {
       continue;  // 找不到可认为是已经删除
     }
-    GELOGD("node %s(%s) sched_axis id %ld is del.", node->GetName().c_str(), node->GetType().c_str(), axis_id);
+    GELOGD("node %s(%s) sched_axis id %ld is deleted.", node->GetName().c_str(), node->GetType().c_str(), axis_id);
     node_attr->sched.axis.erase(sched_axis_it);  // 直接通过迭代器删除
     if ((BackendUtils::IsOutputNode(node)) || IsGatherData(node)) {
       continue;
@@ -380,7 +380,7 @@ inline Status RemoveNodeInvalidAxis(const NodePtr &node, const std::vector<int64
       }
       // 每一次删除使用的idx都是当前循环里查找出来的，所以不会删除错误
       auto axis_idx = static_cast<int64_t>(std::distance(tensor_attr->axis.begin(), axis_it));
-      GELOGD("node %s(%s) output(%u), axis/repeats/strides on axis id %ld is del.", node->GetName().c_str(),
+      GELOGD("node %s(%s) output(%zu), axis/repeats/strides on axis id %ld are deleted.", node->GetName().c_str(),
              node->GetType().c_str(), i, axis_id);
       tensor_attr->axis.erase(tensor_attr->axis.begin() + axis_idx);
       // kScalarType补轴只补了axis，没补repeats和strides，因此scalar没有repeats和strides，不需要删除，后续考虑给scalar的repeat和stride补1和0

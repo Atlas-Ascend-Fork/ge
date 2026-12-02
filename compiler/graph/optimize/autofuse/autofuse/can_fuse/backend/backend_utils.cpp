@@ -1370,9 +1370,12 @@ Status BackendUtils::TransferOutputTensorToOtherNode(const NodePtr &src_node, co
   output_attr->axis = src_output_attr->axis;
   node_attr->sched.axis = src_node_attr->sched.axis;
   for (const auto &axis_id : broadcast_info) {  // 此处目前只有水平融合会走
-    GE_ASSERT_TRUE(static_cast<size_t>(axis_id) < output_attr->strides.size(), "%lu VS %zu.", axis_id,
-                   output_attr->strides.size());
-    output_attr->strides[axis_id] = kSymbolZero;
+    const auto axis_it = std::find(output_attr->axis.begin(), output_attr->axis.end(), axis_id);
+    GE_ASSERT_TRUE(axis_it != output_attr->axis.end(), "Broadcast axis %ld not found in node %s.", axis_id,
+                   node->GetNamePtr());
+    const auto axis_index = static_cast<size_t>(std::distance(output_attr->axis.begin(), axis_it));
+    GE_ASSERT_TRUE(axis_index < output_attr->strides.size(), "%zu VS %zu.", axis_index, output_attr->strides.size());
+    output_attr->strides[axis_index] = kSymbolZero;
   }
   GELOGD(
       "transfer node %s(%s) output repeats:%s strides:%s axis:%s sched axis:%s to node %s(%s) output repeats:%s "

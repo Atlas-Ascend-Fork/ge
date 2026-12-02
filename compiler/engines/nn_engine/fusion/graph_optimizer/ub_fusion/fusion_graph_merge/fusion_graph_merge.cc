@@ -199,7 +199,7 @@ Status FusionGraphMerge::MergeFusionNodes(ge::ComputeGraph &fusion_graph) {
     REPORT_FE_ERROR("[SubGraphOpt][PostProcess][MergeFusNode] MergeEachFusionNode Topology Failed.");
     return FAILED;
   }
-  FE_LOGD("Finish to merge fusion nodes.");
+  FE_LOGD("Finished merging fusion nodes.");
   return SUCCESS;
 }
 
@@ -410,7 +410,7 @@ void FusionGraphMerge::SetFusionOpOutputInplaceAbility(ge::OpDescPtr fus_op_desc
   }
   ge::AttrUtils::SetListListInt(fus_op_desc, kAttrOutputInplaceAbility, output_inplace_ability_list);
   PrintOutputInplace(fus_op_desc, output_inplace_ability_list);
-  FE_LOGD("Finish Set fusion op OutputInplaceAbility.");
+  FE_LOGD("Finish setting fusion op OutputInplaceAbility.");
 }
 
 Status FusionGraphMerge::MergeEachFusionNode(ge::ComputeGraph &fusion_graph, vector<ge::NodePtr> &fus_nodelist) {
@@ -917,7 +917,7 @@ Status FusionGraphMerge::AddFusionNodeOutputDesc(ge::OpDescPtr fus_op, vector<Fu
         }
         Status ret = fus_op->AddOutputDesc(*output_desc_ptr);
         if (ret != ge::GRAPH_SUCCESS) {
-          FE_LOGI("fusOp[%s, %s] AddOutputDesc not successfully", fus_op->GetName().c_str(), fus_op->GetType().c_str());
+          FE_LOGW("fusOp[%s, %s] unable to add output desc", fus_op->GetName().c_str(), fus_op->GetType().c_str());
         } else {
           src_op_out_index_in_fus_op.push_back(
               std::make_pair(src_out_idx, out_edge_src_data_anchor_ptr->GetOwnerNode()));
@@ -1113,7 +1113,7 @@ void FusionGraphMerge::UpdateOutputRefPortIndex(ge::OpDescPtr &in_edge_dst_op_de
           // first set a minus number, to avoid update ref_port_index repeatedly
           // In function UpdateFusionOpRefPortIndex, flush the minus ref_port_index to positive ref_port_index
           ref_port_index_tmp = -(fus_op->GetAllInputsSize() - 1);
-          FE_LOGD("Op[%s] ref_port_index has been refresh, new ref_port_index is: %d.",
+          FE_LOGD("Op[%s] ref_port_index has been refreshed, new ref_port_index is: %d.",
                   in_edge_dst_op_desc_ptr->GetName().c_str(), ref_port_index_tmp);
           has_update_index = true;
           break;
@@ -1135,7 +1135,8 @@ static Status SetInputParaTypeList(ge::OpDescPtr &op_desc, std::vector<uint32_t>
     return SUCCESS;
   }
   if (idx >= dst_input_type_list.size()) {
-    REPORT_FE_ERROR("Invalid attr input_para_type_list from op[%s], wrong index[%u].", op_desc->GetName().c_str(), idx);
+    REPORT_FE_ERROR("Invalid attr input_para_type_list from op[%s], wrong index[%u], valid range is [0, %zu).",
+                    op_desc->GetName().c_str(), idx, dst_input_type_list.size());
     return FAILED;
   }
   fusion_input_para_type.emplace_back(dst_input_type_list[idx]);
@@ -1374,7 +1375,7 @@ Status FusionGraphMerge::SetDataOutPutMapingAttr(
         (void)GraphPassUtil::SetDataDumpOriginDataType(output_desc->GetOriginDataType(), fuse_node_output_desc);
         (void)GraphPassUtil::SetDataDumpOriginFormat(output_desc->GetOriginFormat(), fuse_node_output_desc);
         FE_LOGD(
-            "original node %s does not has original attr, we create attr for "
+            "original node %s does not have original attr, we create attr for "
             "fuse node %s.",
             iter->first->GetName().c_str(), fus_node->GetName().c_str());
       }
@@ -1697,8 +1698,9 @@ Status FusionGraphMerge::CalcStridedWriteOutSize(
   auto primary_format = static_cast<ge::Format>(ge::GetPrimaryFormat(strided_opdesc->GetInputDescPtr(0)->GetFormat()));
   if (primary_format != ge::FORMAT_NC1HWC0) {
     REPORT_FE_ERROR(
-        "[SubGraphOpt][Merge][Stride] Strided write node [%s] format must be 5HD to calculate the actual output size.",
-        strided_node->GetName().c_str());
+        "[SubGraphOpt][Merge][Stride] Strided write node [%s] format is %s, but must be 5HD (NC1HWC0) "
+        "to calculate the actual output size.",
+        strided_node->GetName().c_str(), ge::TypeUtils::FormatToSerialString(primary_format).c_str());
     return FAILED;
   }
   int64_t batch_stride = 0;
@@ -1745,8 +1747,9 @@ Status FusionGraphMerge::CalcStridedReadInSize(const ge::NodePtr &fus_node_ptr,
   auto primary_format = static_cast<ge::Format>(ge::GetPrimaryFormat(strided_opdesc->GetInputDescPtr(0)->GetFormat()));
   if (primary_format != ge::FORMAT_NC1HWC0) {
     REPORT_FE_ERROR(
-        "[SubGraphOpt][Merge][Stride] Strided read node [%s] format must be 5HD to calculate the real output size.",
-        strided_node->GetName().c_str());
+        "[SubGraphOpt][Merge][Stride] Strided read node [%s] format is %s, but must be 5HD (NC1HWC0) "
+        "to calculate the real output size.",
+        strided_node->GetName().c_str(), ge::TypeUtils::FormatToSerialString(primary_format).c_str());
     return FAILED;
   }
   int64_t batch_stride = 0;

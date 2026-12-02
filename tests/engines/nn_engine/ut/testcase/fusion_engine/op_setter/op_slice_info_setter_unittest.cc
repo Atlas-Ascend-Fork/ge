@@ -1827,3 +1827,20 @@ TEST_F(UTEST_OP_SLICE_INFO_SETTER, set_elemwise_slice_info_test1) {
   ret = op_setter_ptr->SetElemWiseSliceInfo(op_desc_ptr, axis_split_maps, has_scalar, sup_sw, is_filter_dynamic);
   EXPECT_EQ(ret, fe::FAILED);
 }
+
+TEST_F(UTEST_OP_SLICE_INFO_SETTER, set_elem_wise_slice_info_ex_dim_size_mismatch) {
+  ge::OpDescPtr op_desc_ptr = std::make_shared<OpDesc>("add", "Add");
+  GeTensorDesc unknown_desc;
+  unknown_desc.SetUnknownDimNumShape();
+  unknown_desc.SetFormat(FORMAT_ND);
+  unknown_desc.SetDataType(DT_FLOAT);
+  vector<int64_t> one_dim = {3};
+  GeTensorDesc one_dim_desc(GeShape(one_dim), FORMAT_ND, DT_FLOAT);
+  op_desc_ptr->AddInputDesc("x", unknown_desc);
+  op_desc_ptr->AddInputDesc("y", one_dim_desc);
+  op_desc_ptr->AddOutputDesc("z", one_dim_desc);
+
+  std::vector<AxisSplitMap> axis_split_maps;
+  Status ret = OpSliceUtil::SetElemWiseSliceInfoEx(op_desc_ptr, axis_split_maps);
+  EXPECT_EQ(ret, fe::FAILED);
+}

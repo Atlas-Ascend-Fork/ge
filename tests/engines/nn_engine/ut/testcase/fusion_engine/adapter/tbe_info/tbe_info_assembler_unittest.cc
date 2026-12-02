@@ -573,3 +573,87 @@ TEST_F(UTEST_TbeInfoAssembler, test_get_op_input_l1_attr) {
   ge::AttrUtils::GetListInt(op_desc, ATTR_NAME_OP_INPUT_L1_ADDR, op_input_l1_addr_ori);
   tbe_info_assembler.GetOpInputL1Attr(op_desc, op_input_l1_flag, op_input_l1_addr, op_input_l1_valid_size);
 }
+
+TEST_F(UTEST_TbeInfoAssembler, feed_parameter_info_value_depend_invalid) {
+  ComputeGraphPtr graph = std::make_shared<ComputeGraph>("test");
+  NodePtr node = CreateConstDependNode(graph, ge::DT_FLOAT);
+  InputOrOutputInfoPtr info_ptr = std::make_shared<InputOrOutputInfo>("input");
+  info_ptr->op_const_value_depend_ = static_cast<OpConstValueDepend>(99);
+  std::vector<int64_t> shape = {1, 2, 3, 4};
+  te::TbeOpTensor op_tensor("x", shape, "float", "NCHW");
+  te::TbeOpParam op_param;
+  te::TbeOpInfo op_info("node", "", "Add", "AIcoreEngine");
+  TbeInfoAssembler tbe_info_assembler;
+  Status ret =
+      tbe_info_assembler.FeedParameterInfoForInput(node.get(), info_ptr, 0, false, op_tensor, op_param, op_info);
+  EXPECT_EQ(ret, fe::SUCCESS);
+}
+
+TEST_F(UTEST_TbeInfoAssembler, feed_parameter_info_output_value_depend_invalid) {
+  OpDesc op_desc("node", "Add");
+  GeTensorDesc output_desc;
+  InputOrOutputInfoPtr info_ptr = std::make_shared<InputOrOutputInfo>("output");
+  info_ptr->op_const_value_depend_ = static_cast<OpConstValueDepend>(99);
+  te::TbeOpTensor op_tensor("x", std::vector<int64_t>{1, 2, 3, 4}, "float", "NCHW");
+  te::TbeOpParam op_param;
+  te::TbeOpInfo op_info("node", "", "Add", "AIcoreEngine");
+  TbeInfoAssembler tbe_info_assembler;
+  Status ret = tbe_info_assembler.FeedParameterInfoForOutput(op_desc, output_desc, info_ptr, false, op_tensor, op_param,
+                                                             op_info);
+  EXPECT_EQ(ret, fe::SUCCESS);
+}
+
+TEST_F(UTEST_TbeInfoAssembler, convert_parameter_info_value_depend_invalid) {
+  InputOrOutputInfoPtr info_ptr = std::make_shared<InputOrOutputInfo>("input");
+  info_ptr->op_const_value_depend_ = static_cast<OpConstValueDepend>(99);
+  te::TbeOpParam input;
+  te::TbeOpTensor input_tensor("x", std::vector<int64_t>{1, 2, 3, 4}, "float", "NCHW");
+  te::TbeOpInfo op_info("node", "", "Add", "AIcoreEngine");
+  TbeInfoAssembler tbe_info_assembler;
+  Status ret = tbe_info_assembler.ConvertParameterInfoForInput(info_ptr, input, input_tensor, op_info, false);
+  EXPECT_EQ(ret, fe::SUCCESS);
+}
+
+TEST_F(UTEST_TbeInfoAssembler, feed_outputs_optional_output_missing_log) {
+  ComputeGraphPtr graph = std::make_shared<ComputeGraph>("test");
+  OpDescPtr op_desc = std::make_shared<OpDesc>("relu", "Relu");
+  vector<int64_t> dim = {1, 2, 3, 4};
+  GeTensorDesc out_desc(GeShape(dim), ge::FORMAT_NCHW, ge::DT_FLOAT);
+  op_desc->AddOutputDesc("z", out_desc);
+  NodePtr node = graph->AddNode(op_desc);
+
+  OpKernelInfoPtr op_kernel_info = std::make_shared<OpKernelInfo>("Relu");
+  op_kernel_info->output_infos_.push_back(std::make_shared<InputOrOutputInfo>("missing_out"));
+  IndexNameMap output_idx_name_map;
+  te::TbeOpInfo op_info("relu", "", "Relu", "AIcoreEngine");
+  TbeInfoAssembler tbe_info_assembler;
+  Status ret = tbe_info_assembler.FeedOutputsToTbeOpInfo(node.get(), output_idx_name_map, op_kernel_info, op_info);
+  EXPECT_EQ(ret, fe::SUCCESS);
+}
+
+TEST_F(UTEST_TbeInfoAssembler, convert_outputs_optional_output_missing_log) {
+  ComputeGraphPtr graph = std::make_shared<ComputeGraph>("test");
+  OpDescPtr op_desc = std::make_shared<OpDesc>("relu", "Relu");
+  vector<int64_t> dim = {1, 2, 3, 4};
+  GeTensorDesc out_desc(GeShape(dim), ge::FORMAT_NCHW, ge::DT_FLOAT);
+  op_desc->AddOutputDesc("z", out_desc);
+  NodePtr node = graph->AddNode(op_desc);
+
+  OpKernelInfoPtr op_kernel_info = std::make_shared<OpKernelInfo>("Relu");
+  op_kernel_info->output_infos_.push_back(std::make_shared<InputOrOutputInfo>("missing_out"));
+  IndexNameMap output_idx_name_map;
+  HeavyFormatInfo heavy_format_info;
+  te::TbeOpInfo op_info("relu", "", "Relu", "AIcoreEngine");
+  TbeInfoAssembler tbe_info_assembler;
+  Status ret = tbe_info_assembler.ConvertOutputsToTbeOpInfo(node, output_idx_name_map, op_kernel_info,
+                                                            heavy_format_info, op_info);
+  EXPECT_EQ(ret, fe::SUCCESS);
+}
+
+TEST_F(UTEST_TbeInfoAssembler, generate_tbe_private_attr_value_unsupported_type) {
+  OpDesc op_desc("node", "Add");
+  ge::AnyValue value_type;
+  te::TbeAttrValue tbe_attr_value;
+  TbeInfoAssembler tbe_info_assembler;
+  tbe_info_assembler.GenerateTbePrivateAttrValue(op_desc, value_type, tbe_attr_value, "unsupported_attr");
+}

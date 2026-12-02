@@ -155,3 +155,113 @@ TEST_F(RANGE_AXIS_UTIL_UTEST, GetRangeAxisValueByCHWN_test) {
   Status ret = range_axis_util.GetRangeAxisValueByCHWN(original_range_vec, original_dim_vec, c0, range_value);
   EXPECT_EQ(ret, fe::SUCCESS);
 }
+
+TEST_F(RANGE_AXIS_UTIL_UTEST, GetRangeAxisValueByNCHW_check_param_failed) {
+  vector<std::pair<int64_t, int64_t>> original_range_vec = {{1, 1}, {1, 1}, {1, 1}};
+  vector<int64_t> original_dim_vec = {1, 1, 1, 1};
+  uint32_t c0 = 1;
+  vector<std::pair<int64_t, int64_t>> range_value(12);
+  RangeAxisUtil range_axis_util;
+  Status ret = range_axis_util.GetRangeAxisValueByNCHW(original_range_vec, original_dim_vec, c0, range_value);
+  EXPECT_EQ(ret, fe::FAILED);
+}
+
+TEST_F(RANGE_AXIS_UTIL_UTEST, GetRangeAxisValueByNHWC_check_param_failed) {
+  vector<std::pair<int64_t, int64_t>> original_range_vec = {{1, 1}, {1, 1}, {1, 1}};
+  vector<int64_t> original_dim_vec = {1, 1, 1, 1};
+  uint32_t c0 = 1;
+  vector<std::pair<int64_t, int64_t>> range_value(12);
+  RangeAxisUtil range_axis_util;
+  Status ret = range_axis_util.GetRangeAxisValueByNHWC(original_range_vec, original_dim_vec, c0, range_value);
+  EXPECT_EQ(ret, fe::FAILED);
+}
+
+TEST_F(RANGE_AXIS_UTIL_UTEST, GetRangeAxisValueByNC1HWC0_check_param_failed) {
+  vector<std::pair<int64_t, int64_t>> original_range_vec = {{1, 1}, {1, 1}, {1, 1}};
+  vector<int64_t> original_dim_vec = {1, 1, 1, 1};
+  uint32_t c0 = 1;
+  vector<std::pair<int64_t, int64_t>> range_value(12);
+  RangeAxisUtil range_axis_util;
+  Status ret = range_axis_util.GetRangeAxisValueByNC1HWC0(original_range_vec, original_dim_vec, c0, range_value);
+  EXPECT_EQ(ret, fe::FAILED);
+}
+
+TEST_F(RANGE_AXIS_UTIL_UTEST, GetRangeAxisValueByFz_check_param_failed) {
+  vector<std::pair<int64_t, int64_t>> original_range_vec = {{1, 1}, {1, 1}, {1, 1}};
+  vector<int64_t> original_dim_vec = {1, 1, 1, 1};
+  uint32_t c0 = 1;
+  vector<std::pair<int64_t, int64_t>> range_value(12);
+  RangeAxisUtil range_axis_util;
+  Status ret = range_axis_util.GetRangeAxisValueByFz(original_range_vec, original_dim_vec, c0, range_value);
+  EXPECT_EQ(ret, fe::FAILED);
+}
+
+TEST_F(RANGE_AXIS_UTIL_UTEST, GetRangeAxisValueByHWCN_check_param_failed) {
+  vector<std::pair<int64_t, int64_t>> original_range_vec = {{1, 1}, {1, 1}, {1, 1}};
+  vector<int64_t> original_dim_vec = {1, 1, 1, 1};
+  uint32_t c0 = 1;
+  vector<std::pair<int64_t, int64_t>> range_value(12);
+  RangeAxisUtil range_axis_util;
+  Status ret = range_axis_util.GetRangeAxisValueByHWCN(original_range_vec, original_dim_vec, c0, range_value);
+  EXPECT_EQ(ret, fe::FAILED);
+}
+
+TEST_F(RANGE_AXIS_UTIL_UTEST, GetRangeAxisValueByCHWN_check_param_failed) {
+  vector<std::pair<int64_t, int64_t>> original_range_vec = {{1, 1}, {1, 1}, {1, 1}};
+  vector<int64_t> original_dim_vec = {1, 1, 1, 1};
+  uint32_t c0 = 1;
+  vector<std::pair<int64_t, int64_t>> range_value(12);
+  RangeAxisUtil range_axis_util;
+  Status ret = range_axis_util.GetRangeAxisValueByCHWN(original_range_vec, original_dim_vec, c0, range_value);
+  EXPECT_EQ(ret, fe::FAILED);
+}
+
+TEST_F(RANGE_AXIS_UTIL_UTEST, GetRangeAxisValueByNDHWC_check_param_failed) {
+  vector<std::pair<int64_t, int64_t>> original_range_vec = {{1, 1}, {1, 1}, {1, 1}, {1, 1}};
+  vector<int64_t> original_dim_vec = {1, 1, 1, 1, 1};
+  uint32_t c0 = 1;
+  vector<std::pair<int64_t, int64_t>> range_value(12);
+  RangeAxisUtil range_axis_util;
+  Status ret = range_axis_util.GetRangeAxisValueByNDHWC(original_range_vec, original_dim_vec, c0, range_value);
+  EXPECT_EQ(ret, fe::FAILED);
+}
+
+TEST_F(RANGE_AXIS_UTIL_UTEST, GetRangeAxisValueByNCDHW_check_param_failed) {
+  vector<std::pair<int64_t, int64_t>> original_range_vec = {{1, 1}, {1, 1}, {1, 1}, {1, 1}};
+  vector<int64_t> original_dim_vec = {1, 1, 1, 1, 1};
+  uint32_t c0 = 1;
+  vector<std::pair<int64_t, int64_t>> range_value(12);
+  RangeAxisUtil range_axis_util;
+  Status ret = range_axis_util.GetRangeAxisValueByNCDHW(original_range_vec, original_dim_vec, c0, range_value);
+  EXPECT_EQ(ret, fe::FAILED);
+}
+
+TEST_F(RANGE_AXIS_UTIL_UTEST, GetRangeAxisValueByDHWCN_check_param_failed) {
+  vector<std::pair<int64_t, int64_t>> original_range_vec = {{1, 1}, {1, 1}, {1, 1}, {1, 1}};
+  vector<int64_t> original_dim_vec = {1, 1, 1, 1, 1};
+  uint32_t c0 = 1;
+  vector<std::pair<int64_t, int64_t>> range_value(12);
+  RangeAxisUtil range_axis_util;
+  Status ret = range_axis_util.GetRangeAxisValueByDHWCN(original_range_vec, original_dim_vec, c0, range_value);
+  EXPECT_EQ(ret, fe::FAILED);
+}
+
+TEST_F(RANGE_AXIS_UTIL_UTEST, GetRangeAxisValueByDHWNC_check_param_failed) {
+  vector<std::pair<int64_t, int64_t>> original_range_vec = {{1, 1}, {1, 1}, {1, 1}, {1, 1}};
+  vector<int64_t> original_dim_vec = {1, 1, 1, 1, 1};
+  uint32_t c0 = 1;
+  vector<std::pair<int64_t, int64_t>> range_value(12);
+  RangeAxisUtil range_axis_util;
+  Status ret = range_axis_util.GetRangeAxisValueByDHWNC(original_range_vec, original_dim_vec, c0, range_value);
+  EXPECT_EQ(ret, fe::FAILED);
+}
+
+TEST_F(RANGE_AXIS_UTIL_UTEST, CheckParamValue_c0_zero) {
+  vector<std::pair<int64_t, int64_t>> original_range_vec = {{1, 1}, {1, 1}, {1, 1}, {1, 1}};
+  vector<int64_t> original_dim_vec = {1, 1, 1, 1};
+  uint32_t c0 = 0;
+  vector<std::pair<int64_t, int64_t>> range_value(12);
+  RangeAxisUtil range_axis_util;
+  Status ret = range_axis_util.CheckParamValue(original_range_vec, original_dim_vec, c0, range_value, DIM_DEFAULT_SIZE);
+  EXPECT_EQ(ret, fe::FAILED);
+}

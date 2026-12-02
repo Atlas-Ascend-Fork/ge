@@ -13,6 +13,7 @@
 #include "common/checker.h"
 #include "common/framework_types_internal.h"
 #include "graph/optimize/symbolic/infer_symbolic_shape/symbolic_infer_util.h"
+#include "graph/utils/type_utils.h"
 
 namespace ge {
 namespace {
@@ -69,15 +70,15 @@ graphStatus InferShape4SparseToDense(gert::InferSymbolContext *context) {
   GE_ASSERT_NOTNULL(shape_desc);
   auto dt = shape_desc->GetDataType();
   if (dt != DT_INT32 && dt != DT_INT64) {
-    GELOGW("Symbol Infer unsupported, output_shape dtype must in [int32, int64], node %s[%s].", context->GetNodeName(),
-           context->GetNodeType());
+    GELOGW("Symbol Infer unsupported, output_shape dtype must be in [int32, int64], but got %s, node %s[%s].",
+           TypeUtils::DataTypeToSerialString(dt).c_str(), context->GetNodeName(), context->GetNodeType());
     return UNSUPPORTED;
   }
 
   int64_t dim_num = -2;
   auto ret = GetConstInt(dim_num_expr, DT_INT64, dim_num);
   if (ret == UNSUPPORTED) {
-    GELOGW("Symbol Infer unsupported, input 1 shape is not constvalue, node %s", context->GetNodeName());
+    GELOGW("Symbol Infer unsupported, input 1 shape is not const value, node %s", context->GetNodeName());
     return ret;
   }
   dim_num = (dim_num > 0) ? dim_num : 1;
@@ -91,7 +92,8 @@ graphStatus InferShape4SparseToDense(gert::InferSymbolContext *context) {
       int64_t dim = -2;
       auto ret = GetConstInt(dim_expr, dt, dim);
       if (ret == UNSUPPORTED) {
-        GELOGW("Symbol Infer unsupported, get dim at index[%ld] is not constvalue, node %s", i, context->GetNodeName());
+        GELOGW("Symbol Infer unsupported, get dim at index[%ld] is not const value, node %s", i,
+               context->GetNodeName());
         return ret;
       }
     }

@@ -946,4 +946,34 @@ TEST_F(UTEST_conv_concat_fusion_pass, test_match_for_no_dequuant) {
   std::vector<ge::NodePtr> mish_nodes_vec;
   pass.MatchForDequant(conv1_node, mish_nodes_vec);
 }
+
+TEST_F(UTEST_conv_concat_fusion_pass, insert_stride_write_concat_output_dim_less_than_two) {
+  ComputeGraphPtr graph = std::make_shared<ComputeGraph>(GRAPH_NAME);
+  OpDescPtr data = std::make_shared<OpDesc>("data", "Data");
+  OpDescPtr concat = std::make_shared<OpDesc>("concat", CONCATD);
+  GeTensorDesc data_desc(ge::GeShape({1, 16, 14, 14}), ge::FORMAT_NCHW, ge::DT_FLOAT);
+  GeTensorDesc concat_out_desc(ge::GeShape({64}), ge::FORMAT_NCHW, ge::DT_FLOAT);
+  data->AddOutputDesc(data_desc);
+  concat->AddInputDesc(data_desc);
+  concat->AddOutputDesc(concat_out_desc);
+  (void)ge::AttrUtils::SetInt(concat, CONCAT_DIM, 1);
+  NodePtr data_node = graph->AddNode(data);
+  NodePtr concat_node = graph->AddNode(concat);
+  ge::GraphUtils::AddEdge(data_node->GetOutDataAnchor(0), concat_node->GetInDataAnchor(0));
+  ConvConcatFusionPass pass;
+  std::vector<ge::OpDescPtr> stride_write_op_desc_ptr_vec;
+  EXPECT_EQ(fe::FAILED, pass.InsertStrideWrite(*graph, concat_node, stride_write_op_desc_ptr_vec));
+}
+
+TEST_F(UTEST_conv_concat_fusion_pass, is_max_pool_pooling_mode_not_max) {
+  ComputeGraphPtr graph = std::make_shared<ComputeGraph>(GRAPH_NAME);
+  OpDescPtr pooling = std::make_shared<OpDesc>("pooling", POOLING);
+  GeTensorDesc tensor_desc(ge::GeShape({1, 16, 14, 14}), ge::FORMAT_NCHW, ge::DT_FLOAT);
+  pooling->AddInputDesc(tensor_desc);
+  pooling->AddOutputDesc(tensor_desc);
+  (void)ge::AttrUtils::SetInt(pooling, "mode", 1);
+  NodePtr pooling_node = graph->AddNode(pooling);
+  ConvConcatFusionPass pass;
+  EXPECT_EQ(fe::FAILED, pass.IsMaxPool(pooling_node));
+}
 }  // namespace fe

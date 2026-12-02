@@ -2039,3 +2039,22 @@ TEST(JsonUtilST, fcntl_lock_file_release_failed) {
   Status ret = FcntlLockFile("test_file", -1, F_UNLCK, 0);
   EXPECT_EQ(ret, fe::FAILED);
 }
+
+// configuration.cc:1183 - CheckOpStoreInfo priority out of range
+TEST_F(configuration_st, check_op_store_info_priority_invalid) {
+  FEOpsStoreInfo op_store_info;
+  op_store_info.priority = -1;
+  Status ret = Configuration::Instance(AI_CORE_NAME).CheckOpStoreInfo(op_store_info);
+  EXPECT_NE(ret, fe::SUCCESS);
+}
+
+// configuration.cc:2033-2040 - GetConfigParamValueFromContext invalid context value
+TEST_F(configuration_st, is_enable_reuse_memory_invalid_context_value) {
+  std::map<std::string, std::string> options;
+  options.emplace(ge::OPTION_EXEC_DISABLE_REUSED_MEMORY, "invalid_value");
+  ge::GetThreadLocalContext().SetGraphOption(options);
+  Configuration &config = Configuration::Instance(fe::AI_CORE_NAME);
+  (void)config.IsEnableReuseMemory();
+  options[ge::OPTION_EXEC_DISABLE_REUSED_MEMORY] = "";
+  ge::GetThreadLocalContext().SetGraphOption(options);
+}

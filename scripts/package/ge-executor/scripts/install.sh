@@ -649,7 +649,6 @@ install_run() {
         bash "${curpath}/run_ge-executor_install.sh" "install" "${ge_executor_input_install_path}" "${ge_executor_install_type}" \
             "${is_quiet}" "${pylocal}" "${input_setenv}" "${docker_root}" "${in_install_for_all}" "$pkg_version_dir"
         if [ $? -eq 0 ]; then
-            update_version_info_version
             log "INFO" "ge-executor package installed successfully! The new version takes effect immediately."
             log_operation "${operation}" "succeeded"
             chmod_end
@@ -690,7 +689,6 @@ upgrade_run() {
         bash "${curpath}/run_ge-executor_upgrade.sh" "upgrade" "${ge_executor_input_install_path}" "${ge_executor_install_type}" \
             "${is_quiet}" "${pylocal}" "${input_setenv}" "${docker_root}" "${in_install_for_all}" "$pkg_version_dir"
         if [ $? -eq 0 ]; then
-            update_version_info_version
             log "INFO" "ge-executor package upgraded successfully! The new version takes effect immediately."
             log_operation "${operation}" "succeeded"
             chmod_end

@@ -40,7 +40,7 @@ Status InsertReshapeIfNeed(const NodePtr &node,
     GE_CHECK_NOTNULL(src_tensor);
     for (auto dst_anchor : src_anchor->GetPeerInDataAnchors()) {
       auto dst_node = dst_anchor->GetOwnerNode();
-      GELOGD("Try insert reshape between %s[%d] and %s[%d] to keep the shape continues", node->GetName().c_str(),
+      GELOGD("Try insert reshape between %s[%d] and %s[%d] to keep the shape continuous", node->GetName().c_str(),
              src_anchor->GetIdx(), dst_node->GetName().c_str(), dst_anchor->GetIdx());
       GE_CHECK_NOTNULL(dst_node->GetOpDesc());
       auto dst_tensor = dst_node->GetOpDesc()->MutableInputDesc(dst_anchor->GetIdx());
@@ -78,7 +78,7 @@ Status InsertReshapeIfNeed(const NodePtr &node,
                  dst_node->GetType().c_str(), dst_anchor->GetIdx());
           return INTERNAL_ERROR;
         }
-        GELOGI("Insert reshape[%s] between %s:%d and %s:%d to keep the shape continues", reshape->GetName().c_str(),
+        GELOGI("Insert reshape[%s] between %s:%d and %s:%d to keep the shape continuous", reshape->GetName().c_str(),
                node->GetName().c_str(), src_anchor->GetIdx(), dst_node->GetName().c_str(), dst_anchor->GetIdx());
       }
     }

@@ -103,7 +103,7 @@ bool ShouldChangeDataType(const NodePtr &node, const std::vector<NodePtr> &peer_
   }
   if (IsUltraLowToLowPrecision(peer_output_dtype, output_dtype) &&
       !asc_adapt::CheckCastDtype(peer_output_dtype, DT_FLOAT)) {
-    GELOGI("Node %s is change INT4/INT8/UINT8 to FLOAT16/BF16, do not change dtype.", node->GetName().c_str());
+    GELOGI("Node %s would change INT4/INT8/UINT8 to FLOAT16/BF16, keep the dtype unchanged.", node->GetName().c_str());
     return false;
   }
   return (output_dtype == DT_FLOAT16 || output_dtype == DT_BF16);
@@ -237,9 +237,9 @@ Status UpdateCastNodeTensorInfo(const NodePtr &c_node, const NodePtr &node, cons
 Status InsertCastToDecreasePrecision(AscGraph &asc_graph, const NodePtr &store_node, bool need_insert) {
   if (!need_insert) {
     GELOGI(
-        "Node %s %s in graph %s has cast before it, or it is DT_FLOAT,"
+        "Node %s(%s) in graph %s has cast before it, or it is DT_FLOAT, "
         "it doesn't need to insert cast",
-        store_node->GetName().c_str(), store_node->GetName().c_str(), asc_graph.GetName().c_str());
+        store_node->GetName().c_str(), store_node->GetType().c_str(), asc_graph.GetName().c_str());
     return SUCCESS;
   }
 
@@ -298,9 +298,9 @@ Status InsertCastBeforeNode(AscGraph &asc_graph, const NodePtr &other_node, bool
 Status InsertCastToIncreasePrecision(AscGraph &asc_graph, const NodePtr &load_node, bool is_need_insert_cast) {
   if (!is_need_insert_cast) {
     GELOGI(
-        "Node %s(%s) in graph %s has cast after it, or it is not DT_FLOAT16 or DT_BF16,"
+        "Node %s(%s) in graph %s has cast after it, or it is not DT_FLOAT16 or DT_BF16, "
         "it doesn't need to insert cast",
-        load_node->GetName().c_str(), load_node->GetName().c_str(), asc_graph.GetName().c_str());
+        load_node->GetName().c_str(), load_node->GetType().c_str(), asc_graph.GetName().c_str());
     return SUCCESS;
   }
 

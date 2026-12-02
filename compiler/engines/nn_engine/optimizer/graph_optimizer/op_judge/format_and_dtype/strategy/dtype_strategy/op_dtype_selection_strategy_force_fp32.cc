@@ -53,7 +53,8 @@ Status OpDtypeSelectionStrategyForceFp32::Run(FormatDtypeSelectionBasicInfo &bas
   vector<ge::DataType> input_or_output_dtype_vec;
   if (format_dtype_querier_ptr_->GetSupportDataTypes(basic_info.op_kernel_info_ptr, basic_info.tensor_kernel_info_ptr,
                                                      basic_info.node, input_or_output_dtype_vec) != SUCCESS) {
-    REPORT_FE_ERROR("[GraphOpt][DtypeJdg][ForceFp32] Failed to obtain supported data_types.");
+    REPORT_FE_ERROR("[GraphOpt][DtypeJdg][ForceFp32] Op[name=%s,type=%s]: Failed to obtain supported data_types.",
+                    cur_op_desc_name.c_str(), cur_op_desc_type.c_str());
     return FAILED;
   }
 

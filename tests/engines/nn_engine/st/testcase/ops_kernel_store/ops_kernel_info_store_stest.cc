@@ -3253,3 +3253,40 @@ TEST_F(STEST_OP_KERNEL_INFO_STORE, check_single_tensor_accurate_mode_nullptr_ten
   EXPECT_EQ(true, ret);
   EXPECT_EQ(false, check_flag);
 }
+
+// fe_op_info_common.cc:97 - UpdateMixByTilingKey ratio vec size invalid
+TEST_F(STEST_OP_KERNEL_INFO_STORE, compile_mix_tiling_failed) {
+  shared_ptr<ge::OpDesc> op_desc_ptr = make_shared<ge::OpDesc>("Add", "Add");
+  op_desc_ptr->AddInputDesc(ge::GeTensorDesc(ge::GeShape({4, 4}), ge::FORMAT_ND, ge::DT_DOUBLE));
+  op_desc_ptr->AddInputDesc(ge::GeTensorDesc(ge::GeShape({4, 4}), ge::FORMAT_ND, ge::DT_DOUBLE));
+  op_desc_ptr->AddOutputDesc(ge::GeTensorDesc(ge::GeShape({4, 4}), ge::FORMAT_ND, ge::DT_DOUBLE));
+  std::string json_str = R"({"_sgt_cube_vector_core_type": "AiCore"})";
+  ge::AttrUtils::SetStr(op_desc_ptr, "compile_info_json", json_str);
+  ge::AttrUtils::SetStr(op_desc_ptr, fe::ATTR_NAME_CUBE_VECTOR_CORE_TYPE, "MIX_AIC");
+  ge::AttrUtils::SetBool(op_desc_ptr, fe::kMixDynamicRatio, true);
+  ge::GeAttrValue::NAMED_ATTRS tiling_with_ratio;
+  std::vector<std::string> tiling_key_vec = {"0", "1", "2"};
+  std::vector<int64_t> c_ratio_vec = {};
+  std::vector<int64_t> v_ratio_vec = {};
+  tiling_with_ratio.SetAttr("mix_tiling_key", ge::GeAttrValue::CreateFrom<std::vector<std::string>>(tiling_key_vec));
+  tiling_with_ratio.SetAttr("mix_tiling_c_ratio", ge::GeAttrValue::CreateFrom<std::vector<int64_t>>(c_ratio_vec));
+  tiling_with_ratio.SetAttr("mix_tiling_v_ratio", ge::GeAttrValue::CreateFrom<std::vector<int64_t>>(v_ratio_vec));
+  ge::AttrUtils::SetNamedAttrs(op_desc_ptr, "mix_tiling_with_ratio_attr", tiling_with_ratio);
+  ge::ComputeGraphPtr graph = std::make_shared<ge::ComputeGraph>("test");
+  ge::NodePtr test_node = graph->AddNode(op_desc_ptr);
+  Status ret = fe_ops_kernel_info_store_ptr->CompileOpTiling(test_node);
+  EXPECT_EQ(fe::FAILED, ret);
+}
+
+TEST_F(STEST_OP_KERNEL_INFO_STORE, get_op_imply_real_path_without_slash_failed) {
+  ge::ComputeGraphPtr graph = std::make_shared<ge::ComputeGraph>("test");
+  ge::OpDescPtr op_desc = std::make_shared<ge::OpDesc>("node", "Add");
+  ge::NodePtr node_ptr = graph->AddNode(op_desc);
+  auto store = std::make_shared<fe::FEOpsKernelInfoStore>(AI_CORE_NAME);
+  std::string op_imply_relative_path = "test";
+  std::string op_store_real_path = "nopath";
+  std::string op_imply_real_path;
+  Status ret = store->GetOpImplyRealPath(op_imply_relative_path, EN_IMPL_NON_PERSISTENT_CUSTOM_TBE, op_store_real_path,
+                                         op_imply_real_path, node_ptr);
+  EXPECT_EQ(ret, fe::FAILED);
+}

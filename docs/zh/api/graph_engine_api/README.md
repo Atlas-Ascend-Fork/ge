@@ -435,6 +435,10 @@
       - [MakeOutputRefInput](cpp/gert/HostCpuOpExecutionContext/MakeOutputRefInput.md)
       - [MallocOutputTensor](cpp/gert/HostCpuOpExecutionContext/MallocOutputTensor.md)
 
+    - [UpdateArgsContext](cpp/gert/UpdateArgsContext/UpdateArgsContext.md)
+      - [简介](cpp/gert/UpdateArgsContext/overview.md)
+      - [GetKernelArgs](cpp/gert/UpdateArgsContext/GetKernelArgs.md)
+
     - [ExternalWeightDesc](cpp/ge/ExternalWeightDesc/ExternalWeightDesc.md)
       - [简介](cpp/ge/ExternalWeightDesc/overview.md)
       - [ExternalWeightDesc构造函数和析构函数](cpp/ge/ExternalWeightDesc/ExternalWeightDesc_constructor_and_destructor.md)
@@ -865,6 +869,7 @@
     - [INFER\_FUNC\_REG](cpp/ge/INFER_FUNC_REG.md)
     - [REG\_AUTO\_MAPPING\_OP](cpp/ge/REG_AUTO_MAPPING_OP.md)
     - [REG\_OP\_BACKEND](cpp/ge/REG_OP_BACKEND.md)
+    - [REG\_OP\_WITH\_PRIORITY](cpp/ge/REG_OP_WITH_PRIORITY.md)
     - [REG\_FUSION\_PASS](cpp/ge/fusion/REG_FUSION_PASS.md)
     - [REG\_DECOMPOSE\_PASS](cpp/ge/REG_DECOMPOSE_PASS.md)
     - [REGISTER\_CUSTOM\_PASS](cpp/ge/REGISTER_CUSTOM_PASS.md)
@@ -877,6 +882,8 @@
     - [HiddenInputSubType](cpp/ge/HiddenInputSubType.md)
     - [MemoryType](cpp/ge/MemoryType.md)
     - [OpBackend](cpp/ge/OpBackend.md)
+    - [OpEngine](cpp/ge/OpEngine.md)
+    - [OpRegistrationPriority](cpp/ge/OpRegistrationPriority.md)
     - [PassSwitch](cpp/ge/PassSwitch.md)
     - [ProfDataTypeConfig](cpp/ge/ProfDataTypeConfig.md)
     - [ProfilingAicoreMetrics](cpp/ge/ProfilingAicoreMetrics.md)
@@ -994,8 +1001,9 @@
     - [bundle\_build\_model](python/ge/offline_compile/bundle_build_model.md)
     - [bundle\_save\_model](python/ge/offline_compile/bundle_save_model.md)
 
-  - [onnx\_plugin接口](python/ge/onnx_plugin/onnx_plugin.md)
+  - [onnx\_plugin接口](python/ge/onnx_plugin/onnx_plugin_interface.md)
     - [简介](python/ge/onnx_plugin/overview.md)
+    - [onnx\_plugin](python/ge/onnx_plugin/onnx_plugin.md)
     - [OnnxNode](python/ge/onnx_plugin/OnnxNode/OnnxNode.md)
       - [简介](python/ge/onnx_plugin/OnnxNode/overview.md)
       - [name](python/ge/onnx_plugin/OnnxNode/name.md)

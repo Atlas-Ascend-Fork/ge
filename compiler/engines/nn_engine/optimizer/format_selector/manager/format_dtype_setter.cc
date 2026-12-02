@@ -108,7 +108,7 @@ void FormatDtypeSetter::JudgeFirstLayerConvForInfer(const ge::NodePtr &node, con
     /* Peer in data anchors is 1 is the necessary condition. Because
      * we do not have transdata supporting NC1HWC0_C04 to 4D. */
     if (peer_out_anchor == nullptr) {
-      FE_LOGE("peer_out_anchor is nullptr.");
+      FE_LOGE("peer_out_anchor is nullptr, node:%s.", node->GetName().c_str());
       return;
     }
     if (peer_out_anchor->GetPeerInDataAnchors().size() != 1) {
@@ -176,7 +176,7 @@ void FormatDtypeSetter::JudgeFirstLayerConvForTrain(const ge::NodePtr &node, con
     FE_LOGD("GetFirstLayerConv2DDW conv2d_dw = nullptr");
     return;
   }
-  FE_LOGD("This node %s and relate dw %s is the first layer conv and dw.", op_desc->GetName().c_str(),
+  FE_LOGD("This node %s and its related dw %s are the first layer conv and dw.", op_desc->GetName().c_str(),
           conv2d_dw->GetName().c_str());
   (void)ge::AttrUtils::SetBool(conv2d_dw->GetOpDesc(), IS_FIRST_LAYER_CONV, true);
   (void)ge::AttrUtils::SetBool(op_desc, IS_FIRST_LAYER_CONV, true);

@@ -23,6 +23,7 @@
 #include "adapter/common/op_store_adapter_manager.h"
 #include "adapter/tbe_adapter/tbe_op_store_adapter.h"
 #include "format_selector/manager/format_dtype_querier.h"
+#include "format_selector/builtin/reduce/reduce_format_selector/reduce_process_nz.h"
 #include "fusion_manager/fusion_manager.h"
 #include "graph/ge_tensor.h"
 
@@ -323,4 +324,19 @@ TEST_F(FormatSelectorReduceNzUTest, nz2nd_lastbutone_checkfailed_2) {
   string expect_output_format = EQUAL_ORIGIN_FORMAT;
   EXPECT_EQ(expect_input_format, input_formats);
   EXPECT_EQ(expect_output_format, output_formats);
+}
+
+TEST_F(FormatSelectorReduceNzUTest, nz_origin_shape_check_failed) {
+  const OpDescPtr op_desc_ptr = std::make_shared<OpDesc>("reduce1", "ReduceOp");
+  OriginInfoPtr origin_info = std::make_shared<OriginInfo>();
+  origin_info->input_shapes = {ge::GeShape({1})};
+  origin_info->input_formats = {ge::FORMAT_NCHW};
+  origin_info->input_dtypes = {ge::DT_FLOAT16};
+  origin_info->output_formats = {ge::FORMAT_NCHW};
+  FormatProccessArgs args{};
+  args.origin_info_ptr = origin_info;
+  FormatProccessResult result{};
+  ReduceProcessNz reduce_process;
+  Status ret = reduce_process.Process(*op_desc_ptr, args, result);
+  EXPECT_EQ(ret, fe::FAILED);
 }

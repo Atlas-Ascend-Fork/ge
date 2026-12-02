@@ -70,7 +70,7 @@ Status OpFormatDtypeStrategyManager::Initialize() {
   FE_LOGD("Begin to initialize OpFormatDtypeStrategyManager, precision mode is [%s].",
           FEContextUtils::GetPrecisionMode().c_str());
   if (precision_mode_ == fe::PrecisionMode::ENUM_UNDEFINED) {
-    FE_LOGW("The precision mode %d is not valid", precision_mode_);
+    FE_LOGW("The precision mode %d is not valid, fallback to FP32_TO_FP16.", static_cast<int32_t>(precision_mode_));
     precision_mode_ = fe::PrecisionMode::ENUM_ALLOW_FP32_TO_FP16;
   }
   FE_LOGD("Match dtype in precision mode %d.", precision_mode_);

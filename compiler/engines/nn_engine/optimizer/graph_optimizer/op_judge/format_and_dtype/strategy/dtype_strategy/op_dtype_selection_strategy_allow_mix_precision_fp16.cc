@@ -36,7 +36,7 @@ Status OpDtypeSelectionStrategyAllowMixPrecisionFp16::Run(FormatDtypeSelectionBa
 
   PrecisionPolicy precision_policy;
   if (GetOpPrecisionPolicy(basic_info.node, basic_info.op_kernel_info_ptr, precision_policy) != SUCCESS) {
-    FE_LOGD("Op[name=%s, type=%s]: Failed to get precision policy.", cur_op_desc_name.c_str(),
+    FE_LOGE("Op[name=%s, type=%s]: Unable to get precision policy.", cur_op_desc_name.c_str(),
             cur_op_desc_type.c_str());
     return FAILED;
   }

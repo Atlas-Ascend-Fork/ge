@@ -1023,7 +1023,7 @@ Status FEOpsKernelInfoStore::PrePareCompileParameter(
   bool ret_status = (is_custom_op && op_kernel_info_ptr != nullptr && !op_kernel_info_ptr->GetOpImpPath().empty());
   if (op_desc_ptr->HasAttr(ge::ATTR_NAME_UNREGST_OPPATH)) {
     if (!ge::AttrUtils::GetStr(op_desc_ptr, ge::ATTR_NAME_UNREGST_OPPATH, op_dsl_file_path)) {
-      FE_LOGI("Get attr:_unregst_oppath of node[%s] not successfully", op_desc_ptr->GetName().c_str());
+      FE_LOGI("Unable to get attr _unregst_oppath of node[%s].", op_desc_ptr->GetName().c_str());
       return FAILED;
     }
   } else if (ret_status) {
@@ -1077,7 +1077,8 @@ Status FEOpsKernelInfoStore::PreCompileAndCompile(
   for (auto &comp_para : node_map) {
     OpStoreAdapterPtr op_store_adapter = comp_para.first;
     if (op_store_adapter->PreCompileOp(comp_para.second) != SUCCESS) {
-      REPORT_FE_ERROR("[SubGraphOpt][Compile][PrepCompAndComp] PreCompileOp failed");
+      REPORT_FE_ERROR("[SubGraphOpt][Compile][PrepCompAndComp] PreCompileOp failed, node count = %zu.",
+                      comp_para.second.size());
       return FAILED;
     }
   }
@@ -1366,8 +1367,10 @@ Status FEOpsKernelInfoStore::GetOpImplyRealPath(std::string op_imply_relative_pa
   if (op_impl_type == EN_IMPL_NON_PERSISTENT_CUSTOM_TBE) {
     int32_t pos = op_store_real_path.rfind('/');
     if (pos < 0) {
-      REPORT_FE_ERROR("[GraphOpt][SetDynmCustomOpStoreInfo] The path of node %s does not contain /.",
-                      node_ptr->GetName().c_str());
+      REPORT_FE_ERROR(
+          "[GraphOpt][SetDynmCustomOpStoreInfo] The path of node %s is invalid, path is %s, it must "
+          "contain /.",
+          node_ptr->GetName().c_str(), op_store_real_path.c_str());
       return FAILED;
     }
     op_imply_path_prefix = op_store_real_path.substr(0, pos);

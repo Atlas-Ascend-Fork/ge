@@ -401,3 +401,42 @@ TEST_F(PlatFormUtilsUT, init_fail_case7) {
   Status status = instance.Initialize(options);
   EXPECT_EQ(status, FAILED);
 }
+
+TEST_F(PlatFormUtilsUT, init_optional_info_ai_core_cnt_invalid) {
+  PlatformUtils instance;
+  PlatFormInfos platform_infos;
+  (void)platform_infos.Init();
+  std::map<std::string, std::string> soc_info;
+  soc_info.emplace("ai_core_cnt", "0");
+  platform_infos.SetPlatformRes("SoCInfo", soc_info);
+
+  std::map<std::string, std::string> options;
+  OptionalInfo optional_info;
+  OptionalInfos optional_infos;
+  Status status = instance.InitOptionalInfo(options, platform_infos, optional_info, optional_infos);
+  EXPECT_EQ(status, FAILED);
+}
+
+TEST_F(PlatFormUtilsUT, init_vir_type_list_core_num_invalid) {
+  PlatformUtils instance;
+  PlatFormInfos platform_infos;
+  (void)platform_infos.Init();
+  std::map<std::string, std::string> soc_info;
+  soc_info.emplace("vir_type_list", "0");
+  platform_infos.SetPlatformRes("SoCInfo", soc_info);
+
+  Status status = instance.InitVirTypeList(platform_infos);
+  EXPECT_EQ(status, FAILED);
+}
+
+TEST_F(PlatFormUtilsUT, parse_padding_size_from_platform_infos_negative) {
+  PlatFormInfos platform_infos;
+  (void)platform_infos.Init();
+  std::map<std::string, std::string> ai_core_spec;
+  ai_core_spec.emplace("padding_size", "-1");
+  platform_infos.SetPlatformRes("AICoreSpec", ai_core_spec);
+
+  int64_t padding_size = 0;
+  bool ret = PlatformUtils::ParsePaddingSizeFromPlatFormInfos(platform_infos, padding_size);
+  EXPECT_FALSE(ret);
+}

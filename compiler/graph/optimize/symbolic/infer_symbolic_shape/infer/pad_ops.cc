@@ -42,7 +42,7 @@ graphStatus InferShape4Pad(gert::InferSymbolContext *context) {
   const auto paddings_tensor = context->GetInputSymbolTensor(1);
   GE_UNSUPPORTED_IF_NULL(paddings_tensor);
   if (!paddings_tensor->HasValue()) {
-    GELOGW("Symbol Infer unsupported, get symbolic value is nullptr, node %s[%s]", context->GetNodeName(),
+    GELOGW("Symbol Infer unsupported, the symbolic value is nullptr, node %s[%s]", context->GetNodeName(),
            context->GetNodeType());
     return UNSUPPORTED;
   }

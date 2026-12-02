@@ -24,7 +24,7 @@ Status CMOTaskBuilder::GenerateCMOTask(const ge::Node &node, std::vector<domi::T
   for (auto &cmo_attr : cmo_ext_attr) {
     GenerateCMOTaskBasePtr cmo_task_ptr = GetCMOTaskType(node, context, cmo_attr.first, pre_cmo_task);
     if (cmo_task_ptr == nullptr) {
-      FE_LOGD("No necessary to generate [%s] cmo task %s node[%s].", cmo_attr.first.c_str(),
+      FE_LOGD("No need to generate [%s] cmo task %s for node[%s].", cmo_attr.first.c_str(),
               GetPosition(pre_cmo_task).c_str(), node.GetName().c_str());
       continue;
     }

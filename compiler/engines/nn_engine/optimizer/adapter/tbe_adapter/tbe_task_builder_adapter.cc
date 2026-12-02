@@ -228,15 +228,18 @@ Status TbeTaskBuilderAdapter::CheckForForward(const void *args, const void *x[],
   }
 
   if (CheckUint32AddOverflow(static_cast<uint32_t>(input_num), static_cast<uint32_t>(output_num)) != SUCCESS) {
-    REPORT_FE_ERROR("[GenTask][TbeFwd][Check] Unsigned Integer %u and %u addition can result in overflow!",
-                    static_cast<uint32_t>(input_num), static_cast<uint32_t>(output_num));
+    REPORT_FE_ERROR(
+        "[GenTask][TbeFwd][Check] Unsigned Integer %u and %u addition can result in overflow, the sum must be <= %u.",
+        static_cast<uint32_t>(input_num), static_cast<uint32_t>(output_num), UINT32_MAX);
     return TASK_BUILDER_STATUS_BAD_PARAM;
   }
   if (CheckUint32MulOverflow((static_cast<uint32_t>(input_num) + static_cast<uint32_t>(output_num)),
                              (static_cast<uint32_t>(sizeof(int64_t) + sizeof(uint64_t)))) != SUCCESS) {
-    REPORT_FE_ERROR("[GenTask][TbeFwd][Check] Unsigned Integer %u and %u multiplication can result in overflow!",
-                    (static_cast<uint32_t>(input_num) + static_cast<uint32_t>(output_num)),
-                    (static_cast<uint32_t>(sizeof(int64_t) + sizeof(uint64_t))));
+    REPORT_FE_ERROR(
+        "[GenTask][TbeFwd][Check] Unsigned Integer %u and %u multiplication can result in overflow, the product "
+        "must be <= %u.",
+        (static_cast<uint32_t>(input_num) + static_cast<uint32_t>(output_num)),
+        (static_cast<uint32_t>(sizeof(int64_t) + sizeof(uint64_t))), UINT32_MAX);
     return TASK_BUILDER_STATUS_BAD_PARAM;
   }
   return SUCCESS;
@@ -386,17 +389,19 @@ Status TbeTaskBuilderAdapter::TbeForward(const uint32_t core_dim, const void *ar
   if (is_l2_fusion || is_l2_buffer) {
     if (CheckUint32AddOverflow(static_cast<uint32_t>(input_num), static_cast<uint32_t>(output_num)) != SUCCESS) {
       REPORT_FE_ERROR(
-          "[GenTask][TbeFwd][L2Check][Node %s type %s] Unsigned Integer %u and %u addition can result in overflow!",
+          "[GenTask][TbeFwd][L2Check][Node %s type %s] Unsigned Integer %u and %u addition can result in overflow, "
+          "the sum must be <= %u.",
           op_desc_->GetName().c_str(), op_desc_->GetType().c_str(), static_cast<uint32_t>(input_num),
-          static_cast<uint32_t>(output_num));
+          static_cast<uint32_t>(output_num), UINT32_MAX);
       return TASK_BUILDER_STATUS_BAD_PARAM;
     }
     if (CheckUint32AddOverflow(static_cast<uint32_t>(input_num + output_num), static_cast<uint32_t>(workspace_num)) !=
         SUCCESS) {
       REPORT_FE_ERROR(
-          "[GenTask][TbeFwd][L2Check][Node %s type %s] Unsigned Integer %u and %u addition can result in overflow!",
+          "[GenTask][TbeFwd][L2Check][Node %s type %s] Unsigned Integer %u and %u addition can result in overflow, "
+          "the sum must be <= %u.",
           op_desc_->GetName().c_str(), op_desc_->GetType().c_str(), static_cast<uint32_t>(input_num + output_num),
-          static_cast<uint32_t>(workspace_num));
+          static_cast<uint32_t>(workspace_num), UINT32_MAX);
       return TASK_BUILDER_STATUS_BAD_PARAM;
     }
     uint32_t l2_args_size =
@@ -577,8 +582,8 @@ Status TbeTaskBuilderAdapter::HandleAnchorWeight(const size_t &anchor_index) {
   if (weight_offset < kMaxWeightOffset) {
     input_addrs_.push_back(context_.weightMemBase + weight_offset);
   } else {
-    FE_LOGI("Print Input Addr is offset of op name: %s, op type: %s, weight offset is too big.",
-            op_desc_->GetName().c_str(), op_desc_->GetType().c_str());
+    FE_LOGI("Print Input Addr is offset of op name: %s, op type: %s, weight offset %ld is too big, max is %ld.",
+            op_desc_->GetName().c_str(), op_desc_->GetType().c_str(), weight_offset, kMaxWeightOffset);
     input_addrs_.push_back(reinterpret_cast<void *>(reinterpret_cast<intptr_t>(weight_offset)));
   }
 
@@ -773,7 +778,7 @@ bool TbeTaskBuilderAdapter::GetUnknownShapeFlag() const {
   bool is_support_unknown_shape = false;
   (void)ge::AttrUtils::GetBool(op_desc_, ATTR_NAME_SUPPORT_DYNAMIC_SHAPE, is_support_unknown_shape);
   bool is_unknown_shape = UnknownShapeUtils::IsUnknownShapeOp(*node_.GetOpDesc());
-  FE_LOGD("Node[type=%s,name=%s]: is_unknown_shape flag is %ld.", op_desc_->GetTypePtr(), op_desc_->GetNamePtr(),
+  FE_LOGD("Node[type=%s,name=%s]: is_unknown_shape flag is %d.", op_desc_->GetTypePtr(), op_desc_->GetNamePtr(),
           is_unknown_shape);
   bool unknown_shape_flag = (is_support_unknown_shape && is_unknown_shape);
   return unknown_shape_flag;

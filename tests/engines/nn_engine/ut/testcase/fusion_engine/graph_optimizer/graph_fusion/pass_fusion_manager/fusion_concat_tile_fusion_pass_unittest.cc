@@ -937,4 +937,67 @@ TEST_F(fusion_concat_tile_fusion_cast_ut, replace_concat_node_add_outputs_invali
                                              concat_node_peer_input_anchors));
 }
 
+TEST_F(fusion_concat_tile_fusion_cast_ut, get_tile_broadcast_dims_size_not_equal) {
+  ComputeGraphPtr graph = std::make_shared<ComputeGraph>(GRAPH_NAME);
+  OpDescPtr tile = std::make_shared<OpDesc>("tile", "Tile");
+  GeTensorDesc input_desc(ge::GeShape({1, 2, 3, 4}), ge::FORMAT_NCHW, ge::DT_FLOAT);
+  GeTensorDesc output_desc(ge::GeShape({1, 2}), ge::FORMAT_NCHW, ge::DT_FLOAT);
+  tile->AddInputDesc(input_desc);
+  tile->AddOutputDesc(output_desc);
+  NodePtr tile_node = graph->AddNode(tile);
+  ConcatTileFusionPass pass;
+  std::vector<int32_t> tile_broadcast_dims;
+  EXPECT_FALSE(pass.GetTileBroadcastDims(tile_node, tile_broadcast_dims));
+}
+
+TEST_F(fusion_concat_tile_fusion_cast_ut, get_fusion_nodes_input_is_concat) {
+  ComputeGraphPtr graph = std::make_shared<ComputeGraph>(GRAPH_NAME);
+  OpDescPtr inner_concat = std::make_shared<OpDesc>("inner_concat", "Concat");
+  OpDescPtr outer_concat = std::make_shared<OpDesc>("outer_concat", "ConcatV2");
+  GeTensorDesc tensor_desc(ge::GeShape({1, 2, 3, 4}), ge::FORMAT_NCHW, ge::DT_FLOAT);
+  inner_concat->AddOutputDesc(tensor_desc);
+  outer_concat->AddInputDesc(tensor_desc);
+  NodePtr inner_node = graph->AddNode(inner_concat);
+  NodePtr outer_node = graph->AddNode(outer_concat);
+  ge::GraphUtils::AddEdge(inner_node->GetOutDataAnchor(0), outer_node->GetInDataAnchor(0));
+  ConcatTileFusionPass pass;
+  std::map<std::vector<int32_t>, std::vector<ge::NodePtr>> concat_tile_inputs;
+  EXPECT_FALSE(pass.GetFusionNodes(outer_node->GetInDataAnchor(0), concat_tile_inputs));
+}
+
+TEST_F(fusion_concat_tile_fusion_cast_ut, parse_concat_node_negative_concat_dim) {
+  ComputeGraphPtr graph = std::make_shared<ComputeGraph>(GRAPH_NAME);
+  OpDescPtr concat = std::make_shared<OpDesc>("concat", "ConcatD");
+  GeTensorDesc tensor_desc(ge::GeShape({1, 2, 3, 4}), ge::FORMAT_NCHW, ge::DT_FLOAT);
+  concat->AddInputDesc(tensor_desc);
+  concat->AddOutputDesc(tensor_desc);
+  (void)ge::AttrUtils::SetInt(concat, "concat_dim", -10);
+  NodePtr concat_node = graph->AddNode(concat);
+  ConcatTileFusionPass pass;
+  EXPECT_EQ(fe::NOT_CHANGED, pass.ParseConcatNode(concat_node));
+}
+
+TEST_F(fusion_concat_tile_fusion_cast_ut, parse_concat_node_concat_dim_out_of_range) {
+  ComputeGraphPtr graph = std::make_shared<ComputeGraph>(GRAPH_NAME);
+  OpDescPtr concat = std::make_shared<OpDesc>("concat", "ConcatD");
+  GeTensorDesc tensor_desc(ge::GeShape({1, 2, 3, 4}), ge::FORMAT_NCHW, ge::DT_FLOAT);
+  concat->AddInputDesc(tensor_desc);
+  concat->AddOutputDesc(tensor_desc);
+  (void)ge::AttrUtils::SetInt(concat, "concat_dim", 10);
+  NodePtr concat_node = graph->AddNode(concat);
+  ConcatTileFusionPass pass;
+  EXPECT_EQ(fe::NOT_CHANGED, pass.ParseConcatNode(concat_node));
+}
 }  // namespace fe
+
+TEST_F(fusion_concat_tile_fusion_cast_ut, relink_replace_concat_node_size_not_equal) {
+  ConcatTileFusionPass pass;
+  ComputeGraphPtr graph = std::make_shared<ComputeGraph>("test");
+  OpDescPtr op = std::make_shared<OpDesc>("node", "Add");
+  op->AddInputDesc(GeTensorDesc());
+  NodePtr node = graph->AddNode(op);
+  std::vector<ge::OutDataAnchorPtr> output_anchors;
+  std::vector<ge::InDataAnchorPtr> input_anchors;
+  Status ret = pass.RelinkReplaceConcatNode(node, output_anchors, input_anchors);
+  EXPECT_EQ(ret, fe::FAILED);
+}

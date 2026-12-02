@@ -109,8 +109,8 @@ bool IsPatternMatchRequirements(std::vector<int64_t> &offsets_value, std::vector
       results[idx] = kNeedRemovePadSlicePattern;
     } else {
       GELOGI(
-          "Index is %zu, begin value is %ld, size value is %ld, pad input shape value is %ld,"
-          "paddings value dim0 is %ld,dim1 is %ld",
+          "Index is %zu, begin value is %ld, size value is %ld, pad input shape value is %ld, "
+          "paddings value dim0 is %ld, dim1 is %ld",
           idx, offsets_value.at(idx), sizes_value.at(idx), pad_input_shape.at(idx), paddings_value[idx][0],
           paddings_value[idx][1]);
       all_results.push_back(results);

@@ -817,3 +817,142 @@ TEST_F(UB_FUSION_ST_AUTO_FUSION_PASS_RUNNER, multiple_reduce_and_dataaccess_fusi
   test_pass->Run(*graph);
   sub_graph_optimizer_ptr_->BuildFusionGraph(*graph);
 }
+
+TEST_F(UB_FUSION_ST_AUTO_FUSION_PASS_RUNNER, st_skip_diff_size_desc_single_output_multi_branch) {
+  ComputeGraphPtr graph = std::make_shared<ge::ComputeGraph>("test");
+  ge::GeTensorDesc tensor_desc(ge::GeShape({2, 4}), ge::FORMAT_ND, ge::DT_FLOAT);
+  ge::OpDescPtr op1 = std::make_shared<ge::OpDesc>("n1", "Relu");
+  op1->AddInputDesc(tensor_desc);
+  op1->AddOutputDesc(tensor_desc);
+  ge::OpDescPtr op2 = std::make_shared<ge::OpDesc>("n2", "Relu");
+  op2->AddInputDesc(tensor_desc);
+  op2->AddOutputDesc(tensor_desc);
+  ge::NodePtr n1 = graph->AddNode(op1);
+  ge::NodePtr n2 = graph->AddNode(op2);
+  (void)ge::GraphUtils::AddEdge(n1->GetOutDataAnchor(0), n2->GetInDataAnchor(0));
+
+  std::shared_ptr<FusionCycleDetector> cycle_detector;
+  FE_MAKE_SHARED(cycle_detector = std::make_shared<FusionCycleDetector>(), );
+  cycle_detector->Initialize(*graph);
+  auto create_fn = []() -> BufferFusionPassBase * { return new (std::nothrow) SingleReduceFusionPass1(); };
+  BufferFusionPassRunner *test_pass = new (std::nothrow)
+      BufferFusionPassRunner("st_pass", create_fn, cycle_detector, std::make_shared<BufferFusionOptimizer>());
+  BufferFusionOpDesc desc;
+  desc.desc_name = "d";
+  desc.out_branch_type = TBE_OUTPUT_BRANCH_MULTI;
+  EXPECT_TRUE(test_pass->SkipDiffSizeDesc(n1, &desc, "p"));
+  delete test_pass;
+}
+
+TEST_F(UB_FUSION_ST_AUTO_FUSION_PASS_RUNNER, st_is_optional_output_multi_branch_over_outputs) {
+  ComputeGraphPtr graph = std::make_shared<ge::ComputeGraph>("test");
+  std::shared_ptr<FusionCycleDetector> cycle_detector;
+  FE_MAKE_SHARED(cycle_detector = std::make_shared<FusionCycleDetector>(), );
+  cycle_detector->Initialize(*graph);
+  auto create_fn = []() -> BufferFusionPassBase * { return new (std::nothrow) SingleReduceFusionPass1(); };
+  BufferFusionPassRunner *test_pass = new (std::nothrow)
+      BufferFusionPassRunner("st_pass", create_fn, cycle_detector, std::make_shared<BufferFusionOptimizer>());
+  BufferFusionOpDesc desc;
+  desc.desc_name = "d";
+  desc.out_branch_type = TBE_OUTPUT_BRANCH_MULTI;
+  EXPECT_TRUE(test_pass->IsOptionalOutput(&desc));
+  delete test_pass;
+}
+
+TEST_F(UB_FUSION_ST_AUTO_FUSION_PASS_RUNNER, st_check_attr_match_stream_label_mismatch) {
+  ComputeGraphPtr graph = std::make_shared<ge::ComputeGraph>("test");
+  ge::GeTensorDesc tensor_desc(ge::GeShape({2, 4}), ge::FORMAT_ND, ge::DT_FLOAT);
+  ge::OpDescPtr op1 = std::make_shared<ge::OpDesc>("m1", "Relu");
+  op1->AddInputDesc(tensor_desc);
+  op1->AddOutputDesc(tensor_desc);
+  ge::OpDescPtr op2 = std::make_shared<ge::OpDesc>("m2", "Relu");
+  op2->AddInputDesc(tensor_desc);
+  op2->AddOutputDesc(tensor_desc);
+  ge::NodePtr m1 = graph->AddNode(op1);
+  ge::NodePtr m2 = graph->AddNode(op2);
+  (void)ge::AttrUtils::SetStr(m1->GetOpDesc(), "_stream_label", "label1");
+  (void)ge::AttrUtils::SetStr(m2->GetOpDesc(), "_stream_label", "label2");
+
+  std::shared_ptr<FusionCycleDetector> cycle_detector;
+  FE_MAKE_SHARED(cycle_detector = std::make_shared<FusionCycleDetector>(), );
+  cycle_detector->Initialize(*graph);
+  auto create_fn = []() -> BufferFusionPassBase * { return new (std::nothrow) SingleReduceFusionPass1(); };
+  BufferFusionPassRunner *test_pass = new (std::nothrow)
+      BufferFusionPassRunner("st_pass", create_fn, cycle_detector, std::make_shared<BufferFusionOptimizer>());
+  BufferFusionOpDesc desc;
+  desc.desc_name = "d";
+  BufferFusionMapping mapping;
+  mapping[&desc] = {m1, m2};
+  EXPECT_FALSE(test_pass->CheckAttrMatch(mapping));
+  delete test_pass;
+}
+
+TEST_F(UB_FUSION_ST_AUTO_FUSION_PASS_RUNNER, st_skip_node_for_normal_desc_output_mismatch) {
+  ComputeGraphPtr graph = std::make_shared<ge::ComputeGraph>("test");
+  ge::GeTensorDesc tensor_desc(ge::GeShape({2, 4}), ge::FORMAT_ND, ge::DT_FLOAT);
+  ge::OpDescPtr op1 = std::make_shared<ge::OpDesc>("n1", "Relu");
+  op1->AddInputDesc(tensor_desc);
+  op1->AddOutputDesc(tensor_desc);
+  ge::OpDescPtr op2 = std::make_shared<ge::OpDesc>("n2", "Relu");
+  op2->AddInputDesc(tensor_desc);
+  op2->AddOutputDesc(tensor_desc);
+  ge::NodePtr n1 = graph->AddNode(op1);
+  ge::NodePtr n2 = graph->AddNode(op2);
+  (void)ge::GraphUtils::AddEdge(n1->GetOutDataAnchor(0), n2->GetInDataAnchor(0));
+
+  std::shared_ptr<FusionCycleDetector> cycle_detector;
+  FE_MAKE_SHARED(cycle_detector = std::make_shared<FusionCycleDetector>(), );
+  cycle_detector->Initialize(*graph);
+  auto create_fn = []() -> BufferFusionPassBase * { return new (std::nothrow) SingleReduceFusionPass1(); };
+  BufferFusionPassRunner *test_pass = new (std::nothrow)
+      BufferFusionPassRunner("st_pass", create_fn, cycle_detector, std::make_shared<BufferFusionOptimizer>());
+
+  BufferFusionPattern pattern("st_pattern");
+  pattern.AddOpDesc("head", {"Relu"}, 1, 1, false);
+  pattern.AddOpDesc("out1", {"Relu"}, 1, 1, false);
+  pattern.AddOpDesc("out2", {"Relu"}, 1, 1, false);
+  pattern.SetOutputs("head", {"out1", "out2"}, TBE_OUTPUT_BRANCH_MULTI);
+  BufferFusionOpDesc *head_desc = nullptr;
+  for (auto desc : pattern.GetOpDescs()) {
+    if (desc->desc_name == "head") {
+      head_desc = desc;
+    }
+  }
+  ASSERT_NE(head_desc, nullptr);
+  BufferFusionMapping mapping;
+  MatchInfo m_info(n1, head_desc, mapping, &pattern);
+  EXPECT_TRUE(test_pass->SkipNodeForNormalDesc(head_desc, n1, m_info, 0));
+  delete test_pass;
+}
+
+TEST_F(UB_FUSION_ST_AUTO_FUSION_PASS_RUNNER, st_run_skip_invalid_pattern) {
+  class InvalidPatternPass : public BufferFusionPassBase {
+   protected:
+    vector<BufferFusionPattern *> DefinePatterns() override {
+      vector<BufferFusionPattern *> patterns;
+      BufferFusionPattern *pattern = new (std::nothrow) BufferFusionPattern("invalid_pattern");
+      if (pattern == nullptr) {
+        return patterns;
+      }
+      pattern->AddOpDesc("conv", {"Conv2D"}, 1, 1, false);
+      pattern->SetOutputs("conv", {"not_exist"});
+      patterns.push_back(pattern);
+      return patterns;
+    }
+  };
+  ComputeGraphPtr graph = std::make_shared<ge::ComputeGraph>("test");
+  ge::GeTensorDesc tensor_desc(ge::GeShape({2, 4}), ge::FORMAT_ND, ge::DT_FLOAT);
+  ge::OpDescPtr op = std::make_shared<ge::OpDesc>("conv1", "Conv2D");
+  op->AddInputDesc(tensor_desc);
+  op->AddOutputDesc(tensor_desc);
+  (void)graph->AddNode(op);
+
+  std::shared_ptr<FusionCycleDetector> cycle_detector;
+  FE_MAKE_SHARED(cycle_detector = std::make_shared<FusionCycleDetector>(), );
+  cycle_detector->Initialize(*graph);
+  auto create_fn = []() -> BufferFusionPassBase * { return new (std::nothrow) InvalidPatternPass(); };
+  BufferFusionPassRunner *test_pass = new (std::nothrow)
+      BufferFusionPassRunner("st_pass", create_fn, cycle_detector, std::make_shared<BufferFusionOptimizer>());
+  EXPECT_EQ(fe::SUCCESS, test_pass->Run(*graph));
+  delete test_pass;
+}

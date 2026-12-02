@@ -28,7 +28,7 @@ bool NodeOptimizeCheckerBase::IsDimC(const ge::NodePtr &node_ptr, const string &
     int pos = 0;
     Status status = GetPosOfDimC(tensor_desc, pos);
     if (status != SUCCESS) {
-      FE_LOGD("Node[%s]: get the dim_c position of the input [%d] unsuccessfully.", node_name.c_str(), i);
+      FE_LOGD("Node[%s]: unable to get the dim_c position of the input [%d].", node_name.c_str(), i);
       return false;
     }
 

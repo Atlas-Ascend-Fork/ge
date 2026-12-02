@@ -40,7 +40,8 @@ Status GenerateCMOTaskBase::ParseTensorInfo(const CmoAttr &cmo_attr, TaskArgs &t
     ge::GeTensorDescPtr tensor_desc_ptr = cmo_attr.node->GetOpDesc()->MutableInputDesc(cmo_attr.object_index);
     FE_CHECK_NOTNULL(tensor_desc_ptr);
     if (OpTensorUtils::CalcTensorSize(*tensor_desc_ptr, 1, tensor_size) != SUCCESS) {
-      FE_LOGW("Node[%s] tensor size is out of range.", cmo_attr.node->GetName().c_str());
+      FE_LOGW("Node[%s] tensor size %ld is out of range, valid range is [0, %u].", cmo_attr.node->GetName().c_str(),
+              tensor_size, UINT32_MAX);
       return FAILED;
     }
     length_inner = static_cast<uint32_t>(tensor_size);
@@ -58,7 +59,8 @@ Status GenerateCMOTaskBase::ParseTensorInfo(const CmoAttr &cmo_attr, TaskArgs &t
     }
     ge::GeTensorDescPtr tensor_desc_ptr = cmo_attr.node->GetOpDesc()->MutableOutputDesc(cmo_attr.object_index);
     if (OpTensorUtils::CalcTensorSize(*tensor_desc_ptr, 1, tensor_size) != SUCCESS || tensor_size > UINT32_MAX) {
-      FE_LOGW("Node[%s] tensor size is out of range.", cmo_attr.node->GetName().c_str());
+      FE_LOGW("Node[%s] tensor size %ld exceeds max range %u.", cmo_attr.node->GetName().c_str(), tensor_size,
+              UINT32_MAX);
       return FAILED;
     }
     length_inner = static_cast<uint32_t>(tensor_size);

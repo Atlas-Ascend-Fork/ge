@@ -13,6 +13,10 @@
 #include <iostream>
 #include <fstream>
 #include <sstream>
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
 #include "faker/fake_value.h"
 #include "faker/global_data_faker.h"
 #include "faker/aicpu_taskdef_faker.h"
@@ -991,6 +995,16 @@ TEST_F(ModelHelperTest, SaveModelDefRejectsNoncontiguousModelIndex) {
 
   // model_index 1 skips context 0, so AddPartition rejects it before any partition is written.
   EXPECT_EQ(helper.SaveModelDef(saver, model, model_buffer, 1U), PARAM_INVALID);
+}
+TEST_F(ModelHelperTest, SaveModelTaskDefRejectsEmptyTaskDef) {
+  ModelHelper model_helper;
+  auto saver = std::make_shared<OmFileSaveHelper>();
+  auto model = std::make_shared<GeModel>();
+  model->SetModelTaskDef(std::make_shared<domi::ModelTaskDef>());
+  ge::Buffer task_buffer;
+
+  // An empty ModelTaskDef serializes to 0 bytes and is rejected before any buffer is allocated.
+  EXPECT_EQ(model_helper.SaveModelTaskDef(saver, model, task_buffer, 0U), FAILED);
 }
 
 }  // namespace ge

@@ -79,7 +79,7 @@ Status BroadcastFormatProcess::Process(const ge::OpDesc &op_desc, const FormatPr
 
   // 4. has no scalar inputs
   if (!CheckAllNonScalarInputs(args)) {
-    FE_LOGD("Op[name=%s,type=%s]: check all non-scalar inputs not successfully.", op_name.c_str(), op_type.c_str());
+    FE_LOGD("Op[name=%s,type=%s]: unable to check all non-scalar inputs.", op_name.c_str(), op_type.c_str());
     return FAILED;
   }
 
@@ -103,7 +103,8 @@ Status BroadcastFormatProcess::ProcessSameShape(const ge::OpDesc &op_desc, const
    * than 5D to 5D. */
   size_t dim_value = 0;
   if (Check6HDShape(input_shapes, support_format, dim_value) != SUCCESS) {
-    FE_LOGD("Op[name=%s,type=%s]: dim size %zu should > 5 for 6HD.", op_name.c_str(), op_type.c_str(), dim_value);
+    FE_LOGD("Op[name=%s,type=%s]: dim size %zu should be greater than 5 for 6HD.", op_name.c_str(), op_type.c_str(),
+            dim_value);
     return SUCCESS;
   }
   // check whether has scalar shape
@@ -140,8 +141,7 @@ Status BroadcastFormatProcess::ProcessScalarInputs(const ge::OpDesc &op_desc, co
     FormatProccessInputArg input_arg(input_formats[i], input_dtypes[i], input_shapes[i], args.propagat_primary_format,
                                      args.propagat_sub_format);
     if (!CheckPartNonScalarInputs(input_arg)) {
-      FE_LOGD("Op[name=%s,type=%s]: check non-scalar input [%zu] not successfully.", op_name.c_str(), op_type.c_str(),
-              i);
+      FE_LOGD("Op[name=%s,type=%s]: unable to check non-scalar input [%zu].", op_name.c_str(), op_type.c_str(), i);
       return FAILED;
     }
     FE_LOGD("Op[name=%s,type=%s]: input %zu is non-scalar.", op_name.c_str(), op_type.c_str(), i);
@@ -324,9 +324,11 @@ ge::GeShape BroadcastFormatProcess::GetNewShapeWithNewFormat(const ge::OpDesc &o
                                           current_data_type, group,     extra_attr};
   Status ret = GetShapeAccordingToFormat(shape_and_format_info);
   if (ret != SUCCESS) {
-    FE_LOGW("[GraphOpt][ChkShpWithSubfmtSupBrdcst] Old format is %s, new format is %s, old dimension is %ld.",
-            ge::TypeUtils::FormatToSerialString(old_format).c_str(),
-            ge::TypeUtils::FormatToSerialString(new_format).c_str(), old_shape.GetDimNum());
+    FE_LOGW(
+        "[GraphOpt][ChkShpWithSubfmtSupBrdcst] GetShapeAccordingToFormat failed, fallback to old shape, "
+        "old format is %s, new format is %s, old dimension is %zu.",
+        ge::TypeUtils::FormatToSerialString(old_format).c_str(),
+        ge::TypeUtils::FormatToSerialString(new_format).c_str(), old_shape.GetDimNum());
     return old_shape;
   }
   return new_shape;

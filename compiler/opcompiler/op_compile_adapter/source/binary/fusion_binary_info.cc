@@ -346,12 +346,14 @@ bool BinaryInfoBase::GetParamModeFromJson(const nlohmann::json &jsonValue, const
   }
   if (key == OPT_INPUT_MODE) {
     if (OPT_INPUT_MODE_SET.count(paramMode) == 0) {
-      TE_ERRLOG("optionalInputMode value [%s] is not supported.", paramMode.c_str());
+      TE_ERRLOG("optionalInputMode value [%s] is not supported, valid values: [gen_placeholder, no_placeholder].",
+                paramMode.c_str());
       return false;
     }
   } else {
     if (DYN_PARAM_MODE_SET.count(paramMode) == 0) {
-      TE_ERRLOG("Unsupported dynamicParamMode value: [%s].", paramMode.c_str());
+      TE_ERRLOG("Unsupported dynamicParamMode value: [%s], valid values: [folded_with_desc, unfolded].",
+                paramMode.c_str());
       return false;
     }
   }

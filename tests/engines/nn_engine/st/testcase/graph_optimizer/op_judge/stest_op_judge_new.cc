@@ -7437,3 +7437,243 @@ TEST_F(STEST_fusion_engine_op_judge_new, cube_hif8_with_keep_dtype) {
   EXPECT_EQ(g2_op->GetInputDesc(0).GetDataType(), DT_HIFLOAT8);
   EXPECT_EQ(g2_op->GetOutputDesc(0).GetDataType(), DT_HIFLOAT8);
 }
+
+// Ported from UT: op_format_dtype_judge.cc:843 (RecordNDNZFormatIndex, matmul tensor index > 1).
+TEST_F(STEST_fusion_engine_op_judge_new, st_record_ndnz_format_index_bias_index_gt_one) {
+  InputOrOutputInfoPtr tensor_info = std::make_shared<fe::InputOrOutputInfo>("bias");
+  tensor_info->index_ = 2;
+  std::vector<uint32_t> matched_index_vec = {0, 1, 2};
+  std::vector<ge::Format> kernel_format_vec = {ge::FORMAT_FRACTAL_NZ, ge::FORMAT_FRACTAL_NZ, ge::FORMAT_ND};
+  std::vector<uint32_t> filter_index;
+  op_format_dtype_judge_ptr_->RecordNDNZFormatIndex(tensor_info, matched_index_vec, kernel_format_vec, filter_index);
+  EXPECT_EQ(filter_index, matched_index_vec);
+}
+
+// Ported from UT: op_format_dtype_judge.cc:964 (FilterDiffFormatIndex, GetSupportFormats failed).
+TEST_F(STEST_fusion_engine_op_judge_new, st_filter_diff_format_index_get_support_formats_failed) {
+  ComputeGraphPtr graph = std::make_shared<ComputeGraph>("test_filter_diff_format");
+  OpDescPtr op = std::make_shared<OpDesc>("custom", "CustomOp");
+  ge::GeTensorDesc tensor_desc;
+  op->AddInputDesc("x", tensor_desc);
+  NodePtr node = graph->AddNode(op);
+
+  OpKernelInfoPtr op_kernel_info_ptr = std::make_shared<OpKernelInfo>("CustomOp");
+  op_kernel_info_ptr->op_param_vec_[static_cast<size_t>(OP_KERNEL_PARAM::OpPattern)] =
+      static_cast<int64_t>(OP_PATTERN_OP_CUSTOMIZE);
+  InputOrOutputInfoPtr tensor_info = std::make_shared<fe::InputOrOutputInfo>("x");
+  tensor_info->unique_name_ = "x";
+  std::vector<uint32_t> matched_index_vec = {0, 1};
+  op_format_dtype_judge_ptr_->FilterDiffFormatIndex(node, op_kernel_info_ptr, tensor_info, ge::FORMAT_NCHW,
+                                                    matched_index_vec);
+  EXPECT_EQ(matched_index_vec.size(), 2u);
+}
+
+// Ported from UT: op_dtype_selection_strategy_allow_mix_precision_bf16.cc:39 (get precision policy failed).
+TEST_F(STEST_fusion_engine_op_judge_new, st_allow_mix_precision_bf16_get_precision_policy_failed) {
+  OpDtypeMixPrecisionMatcherPtr mix_matcher = nullptr;
+  OpDtypeRiseMatcherPtr rise_matcher = nullptr;
+  OpDtypeReduceMatcherPtr reduce_matcher = nullptr;
+  auto strategy = make_shared<OpDtypeSelectionStrategyAllowMixPrecisionBf16>(AI_CORE_NAME, nullptr, mix_matcher,
+                                                                             rise_matcher, reduce_matcher);
+
+  ComputeGraphPtr graph = make_shared<ComputeGraph>("test");
+  OpDescPtr op = make_shared<OpDesc>("node", "Add");
+  op->AddInputDesc("x", GeTensorDesc());
+  NodePtr node = graph->AddNode(op);
+
+  OpKernelInfoPtr op_kernel_info_ptr = nullptr;
+  InputOrOutputInfoPtr tensor_kernel_info_ptr = nullptr;
+  uint32_t index = 0;
+  ConstGeTensorDescPtr cur_tensor_desc = op->GetInputDescPtr(0);
+  bool is_input = true;
+  vector<uint32_t> matched_index_vec;
+  FormatDtypeSelectionBasicInfo basic_info{op_kernel_info_ptr, tensor_kernel_info_ptr, node, index, cur_tensor_desc,
+                                           is_input,           matched_index_vec};
+  Status ret = strategy->Run(basic_info, ForbiddenDtype::FORBIDDEN_BF16);
+  EXPECT_EQ(ret, fe::FAILED);
+}
+
+// Ported from UT: op_dtype_selection_strategy_allow_mix_precision_fp16.cc:39 (get precision policy failed).
+TEST_F(STEST_fusion_engine_op_judge_new, st_allow_mix_precision_fp16_get_precision_policy_failed) {
+  OpDtypeMixPrecisionMatcherPtr mix_matcher = nullptr;
+  OpDtypeRiseMatcherPtr rise_matcher = nullptr;
+  OpDtypeReduceMatcherPtr reduce_matcher = nullptr;
+  auto strategy = make_shared<OpDtypeSelectionStrategyAllowMixPrecisionFp16>(AI_CORE_NAME, nullptr, mix_matcher,
+                                                                             rise_matcher, reduce_matcher);
+
+  ComputeGraphPtr graph = make_shared<ComputeGraph>("test");
+  OpDescPtr op = make_shared<OpDesc>("node", "Add");
+  op->AddInputDesc("x", GeTensorDesc());
+  NodePtr node = graph->AddNode(op);
+
+  OpKernelInfoPtr op_kernel_info_ptr = nullptr;
+  InputOrOutputInfoPtr tensor_kernel_info_ptr = nullptr;
+  uint32_t index = 0;
+  ConstGeTensorDescPtr cur_tensor_desc = op->GetInputDescPtr(0);
+  bool is_input = true;
+  vector<uint32_t> matched_index_vec;
+  FormatDtypeSelectionBasicInfo basic_info{op_kernel_info_ptr, tensor_kernel_info_ptr, node, index, cur_tensor_desc,
+                                           is_input,           matched_index_vec};
+  Status ret = strategy->Run(basic_info, ForbiddenDtype::FORBIDDEN_FP16);
+  EXPECT_EQ(ret, fe::FAILED);
+}
+
+// Ported from UT: op_dtype_selection_strategy_force_fp16.cc:39 (GetSupportDataTypes failed).
+TEST_F(STEST_fusion_engine_op_judge_new, st_force_fp16_get_support_data_types_failed) {
+  FEOpsStoreInfo dynamic_op_info{
+      6, "tbe-builtin", EN_IMPL_HW_TBE,
+      GetCodeDir() + "/tests/engines/nn_engine/ut/testcase/fusion_engine/format_selector/fe_config/tbe_dynamic_opinfo",
+      ""};
+  vector<FEOpsStoreInfo> store_info;
+  store_info.emplace_back(dynamic_op_info);
+  Configuration::Instance(fe::AI_CORE_NAME).ops_store_info_vector_ = (store_info);
+  OpsKernelManager::Instance(AI_CORE_NAME).Finalize();
+  OpsKernelManager::Instance(AI_CORE_NAME).Initialize();
+
+  FormatDtypeQuerierPtr format_dtype_querier_ptr = std::make_shared<FormatDtypeQuerier>(AI_CORE_NAME);
+  OpDtypeRiseMatcherPtr rise_matcher = std::make_shared<OpDtypeRiseMatcher>();
+  auto strategy = std::make_shared<OpDtypeSelectionStrategyForceFp16>(format_dtype_querier_ptr, rise_matcher);
+
+  ComputeGraphPtr graph = std::make_shared<ComputeGraph>("test");
+  OpDescPtr op = std::make_shared<OpDesc>("node", "DynamicFormatOpWithoutFormat");
+  op->AddInputDesc("x", GeTensorDesc(GeShape({1, 2, 3, 4}), ge::FORMAT_NCHW, ge::DT_FLOAT));
+  op->AddOutputDesc("y", GeTensorDesc(GeShape({1, 2, 3, 4}), ge::FORMAT_NCHW, ge::DT_FLOAT));
+  NodePtr node = graph->AddNode(op);
+
+  OpKernelInfoPtr op_kernel_info_ptr =
+      OpsKernelManager::Instance(AI_CORE_NAME).GetHighPrioOpKernelInfo("DynamicFormatOpWithoutFormat");
+  ASSERT_NE(op_kernel_info_ptr, nullptr);
+  InputOrOutputInfoPtr tensor_kernel_info_ptr = nullptr;
+  (void)op_kernel_info_ptr->GetTensorInfoByName(true, "x", tensor_kernel_info_ptr);
+  ASSERT_NE(tensor_kernel_info_ptr, nullptr);
+
+  uint32_t index = 0;
+  ConstGeTensorDescPtr cur_tensor_desc = op->GetInputDescPtr(0);
+  bool is_input = true;
+  vector<uint32_t> matched_index_vec;
+  FormatDtypeSelectionBasicInfo basic_info{op_kernel_info_ptr, tensor_kernel_info_ptr, node, index, cur_tensor_desc,
+                                           is_input,           matched_index_vec};
+  Status ret = strategy->Run(basic_info, ForbiddenDtype::FORBIDDEN_BF16);
+  EXPECT_EQ(ret, fe::FAILED);
+}
+
+// Ported from UT: op_dtype_selection_strategy_force_fp32.cc:56 (GetSupportDataTypes failed).
+TEST_F(STEST_fusion_engine_op_judge_new, st_force_fp32_get_support_data_types_failed) {
+  FEOpsStoreInfo dynamic_op_info{
+      6, "tbe-builtin", EN_IMPL_HW_TBE,
+      GetCodeDir() + "/tests/engines/nn_engine/ut/testcase/fusion_engine/format_selector/fe_config/tbe_dynamic_opinfo",
+      ""};
+  vector<FEOpsStoreInfo> store_info;
+  store_info.emplace_back(dynamic_op_info);
+  Configuration::Instance(fe::AI_CORE_NAME).ops_store_info_vector_ = (store_info);
+  OpsKernelManager::Instance(AI_CORE_NAME).Finalize();
+  OpsKernelManager::Instance(AI_CORE_NAME).Initialize();
+
+  FormatDtypeQuerierPtr format_dtype_querier_ptr = std::make_shared<FormatDtypeQuerier>(AI_CORE_NAME);
+  OpDtypeRiseMatcherPtr rise_matcher = std::make_shared<OpDtypeRiseMatcher>();
+  OpDtypeReduceMatcherPtr reduce_matcher = std::make_shared<OpDtypeReduceMatcher>();
+  auto strategy =
+      std::make_shared<OpDtypeSelectionStrategyForceFp32>(format_dtype_querier_ptr, rise_matcher, reduce_matcher);
+
+  ComputeGraphPtr graph = std::make_shared<ComputeGraph>("test");
+  OpDescPtr op = std::make_shared<OpDesc>("node", "DynamicFormatOpWithoutFormat");
+  op->AddInputDesc("x", GeTensorDesc(GeShape({1, 2, 3, 4}), ge::FORMAT_NCHW, ge::DT_FLOAT));
+  op->AddOutputDesc("y", GeTensorDesc(GeShape({1, 2, 3, 4}), ge::FORMAT_NCHW, ge::DT_FLOAT));
+  NodePtr node = graph->AddNode(op);
+
+  OpKernelInfoPtr op_kernel_info_ptr =
+      OpsKernelManager::Instance(AI_CORE_NAME).GetHighPrioOpKernelInfo("DynamicFormatOpWithoutFormat");
+  ASSERT_NE(op_kernel_info_ptr, nullptr);
+  InputOrOutputInfoPtr tensor_kernel_info_ptr = nullptr;
+  (void)op_kernel_info_ptr->GetTensorInfoByName(true, "x", tensor_kernel_info_ptr);
+  ASSERT_NE(tensor_kernel_info_ptr, nullptr);
+
+  uint32_t index = 0;
+  ConstGeTensorDescPtr cur_tensor_desc = op->GetInputDescPtr(0);
+  bool is_input = true;
+  vector<uint32_t> matched_index_vec;
+  FormatDtypeSelectionBasicInfo basic_info{op_kernel_info_ptr, tensor_kernel_info_ptr, node, index, cur_tensor_desc,
+                                           is_input,           matched_index_vec};
+  Status ret = strategy->Run(basic_info, ForbiddenDtype::FORBIDDEN_BF16);
+  EXPECT_EQ(ret, fe::FAILED);
+}
+
+// Ported from UT: op_dtype_selection_strategy_force_lowerprecision.cc:40 (GetSupportDataTypes failed).
+TEST_F(STEST_fusion_engine_op_judge_new, st_force_lowerprecision_get_support_data_types_failed) {
+  FEOpsStoreInfo dynamic_op_info{
+      6, "tbe-builtin", EN_IMPL_HW_TBE,
+      GetCodeDir() + "/tests/engines/nn_engine/ut/testcase/fusion_engine/format_selector/fe_config/tbe_dynamic_opinfo",
+      ""};
+  vector<FEOpsStoreInfo> store_info;
+  store_info.emplace_back(dynamic_op_info);
+  Configuration::Instance(fe::AI_CORE_NAME).ops_store_info_vector_ = (store_info);
+  OpsKernelManager::Instance(AI_CORE_NAME).Finalize();
+  OpsKernelManager::Instance(AI_CORE_NAME).Initialize();
+
+  FormatDtypeQuerierPtr format_dtype_querier_ptr = std::make_shared<FormatDtypeQuerier>(AI_CORE_NAME);
+  OpDtypeRiseMatcherPtr rise_matcher = std::make_shared<OpDtypeRiseMatcher>();
+  OpDtypePreciseMatcherPtr precise_matcher = std::make_shared<OpDtypePreciseMatcher>();
+  auto strategy = std::make_shared<OpDtypeSelectionStrategyForceLowerPrecision>(format_dtype_querier_ptr, rise_matcher,
+                                                                                precise_matcher);
+
+  ComputeGraphPtr graph = std::make_shared<ComputeGraph>("test");
+  OpDescPtr op = std::make_shared<OpDesc>("node", "DynamicFormatOpWithoutFormat");
+  op->AddInputDesc("x", GeTensorDesc(GeShape({1, 2, 3, 4}), ge::FORMAT_NCHW, ge::DT_FLOAT));
+  op->AddOutputDesc("y", GeTensorDesc(GeShape({1, 2, 3, 4}), ge::FORMAT_NCHW, ge::DT_FLOAT));
+  NodePtr node = graph->AddNode(op);
+
+  OpKernelInfoPtr op_kernel_info_ptr =
+      OpsKernelManager::Instance(AI_CORE_NAME).GetHighPrioOpKernelInfo("DynamicFormatOpWithoutFormat");
+  ASSERT_NE(op_kernel_info_ptr, nullptr);
+  InputOrOutputInfoPtr tensor_kernel_info_ptr = nullptr;
+  (void)op_kernel_info_ptr->GetTensorInfoByName(true, "x", tensor_kernel_info_ptr);
+  ASSERT_NE(tensor_kernel_info_ptr, nullptr);
+
+  uint32_t index = 0;
+  ConstGeTensorDescPtr cur_tensor_desc = op->GetInputDescPtr(0);
+  bool is_input = true;
+  vector<uint32_t> matched_index_vec;
+  FormatDtypeSelectionBasicInfo basic_info{op_kernel_info_ptr, tensor_kernel_info_ptr, node, index, cur_tensor_desc,
+                                           is_input,           matched_index_vec};
+  Status ret = strategy->Run(basic_info, ForbiddenDtype::FORBIDDEN_BF16);
+  EXPECT_EQ(ret, fe::FAILED);
+}
+
+// Ported from UT: op_format_selection_strategy_default_mode.cc:40 (GetSupportFormats failed).
+TEST_F(STEST_fusion_engine_op_judge_new, st_format_default_mode_get_support_formats_failed) {
+  FEOpsStoreInfo dynamic_op_info{
+      6, "tbe-builtin", EN_IMPL_HW_TBE,
+      GetCodeDir() + "/tests/engines/nn_engine/ut/testcase/fusion_engine/format_selector/fe_config/tbe_dynamic_opinfo",
+      ""};
+  vector<FEOpsStoreInfo> store_info;
+  store_info.emplace_back(dynamic_op_info);
+  Configuration::Instance(fe::AI_CORE_NAME).ops_store_info_vector_ = (store_info);
+  OpsKernelManager::Instance(AI_CORE_NAME).Finalize();
+  OpsKernelManager::Instance(AI_CORE_NAME).Initialize();
+
+  FormatDtypeQuerierPtr format_dtype_querier_ptr = std::make_shared<FormatDtypeQuerier>(AI_CORE_NAME);
+  auto strategy = std::make_shared<OpFormatSelectionStrategyDefaultMode>(format_dtype_querier_ptr);
+  ASSERT_EQ(strategy->Initialize(), fe::SUCCESS);
+
+  ComputeGraphPtr graph = std::make_shared<ComputeGraph>("test");
+  OpDescPtr op = std::make_shared<OpDesc>("node", "DynamicFormatOpWithoutFormat");
+  op->AddInputDesc("x", GeTensorDesc(GeShape({1, 2, 3, 4}), ge::FORMAT_NCHW, ge::DT_FLOAT));
+  op->AddOutputDesc("y", GeTensorDesc(GeShape({1, 2, 3, 4}), ge::FORMAT_NCHW, ge::DT_FLOAT));
+  NodePtr node = graph->AddNode(op);
+
+  OpKernelInfoPtr op_kernel_info_ptr =
+      OpsKernelManager::Instance(AI_CORE_NAME).GetHighPrioOpKernelInfo("DynamicFormatOpWithoutFormat");
+  ASSERT_NE(op_kernel_info_ptr, nullptr);
+  InputOrOutputInfoPtr tensor_kernel_info_ptr = nullptr;
+  (void)op_kernel_info_ptr->GetTensorInfoByName(true, "x", tensor_kernel_info_ptr);
+  ASSERT_NE(tensor_kernel_info_ptr, nullptr);
+
+  uint32_t index = 0;
+  ConstGeTensorDescPtr cur_tensor_desc = op->GetInputDescPtr(0);
+  bool is_input = true;
+  vector<uint32_t> matched_index_vec;
+  FormatDtypeSelectionBasicInfo basic_info{op_kernel_info_ptr, tensor_kernel_info_ptr, node, index, cur_tensor_desc,
+                                           is_input,           matched_index_vec};
+  Status ret = strategy->Run(basic_info);
+  EXPECT_EQ(ret, fe::FAILED);
+}

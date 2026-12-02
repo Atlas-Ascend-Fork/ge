@@ -1201,3 +1201,62 @@ TEST_F(STEST_FE_TBE_JSON_PARSER, test_set_atomic_info_legacy_prefix_skip_normali
   EXPECT_EQ(json_file_parse.SetAtomicInfo(parameters_index, atomic_init_info), fe::SUCCESS);
   EXPECT_EQ(GetParametersIndexAttrSt(op_desc), vector<int64_t>({10, 20, 30}));
 }
+
+// Ported from UT: tbe_json_parse_impl.cc:75 (ParseListTilingRatio invalid format).
+TEST_F(STEST_FE_TBE_JSON_PARSER, st_parse_list_tiling_ratio_invalid_format) {
+  TbeJsonFileParseImpl parser;
+  parser.json_handle_ = nlohmann::json::parse(R"({"kernelList": [{"tilingKey": 1, "taskRation": "invalid"}]})");
+  TilingWithRatio tiling_ratio;
+  Status ret = parser.ParseListTilingRatio(tiling_ratio);
+  EXPECT_EQ(ret, fe::FAILED);
+}
+
+// Ported from UT: tbe_json_parse_impl.cc:82 (ParseListTilingRatio non-integer ratio).
+TEST_F(STEST_FE_TBE_JSON_PARSER, st_parse_list_tiling_ratio_not_integer) {
+  TbeJsonFileParseImpl parser;
+  parser.json_handle_ = nlohmann::json::parse(R"({"kernelList": [{"tilingKey": 1, "taskRation": "a:b"}]})");
+  TilingWithRatio tiling_ratio;
+  Status ret = parser.ParseListTilingRatio(tiling_ratio);
+  EXPECT_EQ(ret, fe::FAILED);
+}
+
+// tbe_json_parse_impl.cc:296 (ParseGlobleWorkspaceStatus unable to parse 'type').
+TEST_F(STEST_FE_TBE_JSON_PARSER, st_parse_global_workspace_status_type_invalid) {
+  TbeJsonFileParseImpl parser;
+  parser.json_handle_ = nlohmann::json::parse(R"({"globalworkspace_spec_workspace": {"size": 1, "type": "bad"}})");
+  KeyGlobalWorkspaceSpecWorkspace global_work_space;
+  global_work_space.size = 0;
+  global_work_space.type = 0;
+  Status ret = parser.ParseGlobleWorkspaceStatus(global_work_space);
+  EXPECT_EQ(ret, fe::FAILED);
+}
+
+// tbe_json_parse_impl.cc:369 (Initialize with non-existing json file).
+TEST_F(STEST_FE_TBE_JSON_PARSER, st_initialize_non_exist_json_file_failed) {
+  TbeJsonFileParseImpl parser;
+  Status ret = parser.Initialize("/tmp/ge_st_nonexistent_json_parser_file.json");
+  EXPECT_EQ(ret, fe::FAILED);
+}
+
+// tbe_json_parse_impl.cc:434 (ParseTvmTaskRatio std::stoi invalid ratio).
+TEST_F(STEST_FE_TBE_JSON_PARSER, st_parse_tvm_task_ratio_invalid_value) {
+  TbeJsonFileParseImpl parser;
+  parser.json_handle_ = nlohmann::json::parse(R"({"taskRation": "a:b"})");
+  int32_t cube_ratio = 0;
+  int32_t vector_ratio = 0;
+  bool dyn_ratio = false;
+  Status ret = parser.ParseTvmTaskRatio(cube_ratio, vector_ratio, dyn_ratio);
+  EXPECT_EQ(ret, fe::FAILED);
+}
+
+// tbe_json_parse.cc:501 (ParseTvmTaskRatio dyn ratio but list tiling ratio parse failed).
+TEST_F(STEST_FE_TBE_JSON_PARSER, st_parse_tvm_task_ratio_dyn_list_tiling_ratio_failed) {
+  OpDescPtr op_desc_ptr = make_shared<ge::OpDesc>("test_node", "Relu");
+  ComputeGraphPtr graph = std::make_shared<ComputeGraph>("test");
+  NodePtr node = graph->AddNode(op_desc_ptr);
+  TbeJsonFileParse json_file_parse(*node);
+  json_file_parse.json_parser_impl_->json_handle_ =
+      nlohmann::json::parse(R"({"taskRation": "tilingKey", "kernelList": [{"tilingKey": 1, "taskRation": "a:b"}]})");
+  Status ret = json_file_parse.ParseTvmTaskRatio();
+  EXPECT_EQ(ret, fe::FAILED);
+}

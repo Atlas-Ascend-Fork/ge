@@ -29,13 +29,13 @@ Status ReduceProcessFractalZ::Process(const ge::OpDesc &op_desc, const FormatPro
   }
 
   if (!CheckOriginFormatAndShape(input_formats, output_formats, input_shapes, min_dim)) {
-    FE_LOGD("Op[name=%s,type=%s]: check origin format and shape not successfully.", op_name.c_str(), op_type.c_str());
+    FE_LOGD("Op[name=%s,type=%s]: unable to check origin format and shape.", op_name.c_str(), op_type.c_str());
     return FAILED;
   }
 
   // 2. check the axis attribute of the op_desc
   if (!CheckOpDescAxisAttr(op_desc, input_formats, input_shapes)) {
-    FE_LOGD("Op[name=%s,type=%s]: check the axis attribute not successfully.", op_name.c_str(), op_type.c_str());
+    FE_LOGD("Op[name=%s,type=%s]: unable to check the axis attribute.", op_name.c_str(), op_type.c_str());
     return FAILED;
   }
 
@@ -59,7 +59,7 @@ bool ReduceProcessFractalZ::CheckOriginFormatAndShape(const vector<ge::Format> &
   }
 
   if (!CheckNdFormat(input_formats) || !CheckNdFormat(output_formats)) {
-    FE_LOGD("The input/output origin formats contains ND");
+    FE_LOGD("The input/output origin formats contain ND");
     return false;
   }
 

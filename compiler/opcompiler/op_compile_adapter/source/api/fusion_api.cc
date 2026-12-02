@@ -803,7 +803,7 @@ extern "C" bool GetOpUniqueKeys(const TbeOpInfo &tbeOpInfo, std::vector<std::str
   std::string jsonStr;
   bool ret = TeJsonAssemble::GenerateOpJson(nodePtr, tbeOpInfo, jsonStr);
   TE_FUSION_CHECK(!ret, {
-    TE_WARNLOG("Failed to get generate json. Name=[%s], Module=[%s]", opName.c_str(), opModule.c_str());
+    TE_WARNLOG("Failed to generate json. Name=[%s], Module=[%s]", opName.c_str(), opModule.c_str());
     return false;
   });
 

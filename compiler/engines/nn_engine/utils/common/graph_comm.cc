@@ -635,7 +635,7 @@ Status GraphComm::MergeFusionNodeOutputEdgeList(const ge::NodePtr &fus_node,
       FE_CHECK(out_edge_dst_data_anchor_ptr == nullptr,
                REPORT_FE_ERROR("[SubGraphOpt][Merge][MrgFusNdOutEgList] outEdgeDstDataAnchorPtr is nullptr."),
                return FAILED);
-      FE_LOGI("MergeFusionNodeOutputEdgeList DstId %u, DstIndex %u.", static_cast<uint32_t>(dst_op_id),
+      FE_LOGD("MergeFusionNodeOutputEdgeList DstId %u, DstIndex %u.", static_cast<uint32_t>(dst_op_id),
               static_cast<uint32_t>(out_edge_dst_data_anchor_ptr->GetIdx()));
       continue;
     }
@@ -1272,13 +1272,13 @@ void GraphComm::CommonCollectFixpipeRelativeNodes(const ge::NodePtr &node,
 void GraphComm::CollectSwitchInMaxDeepth(const ge::NodePtr &cur_node, std::vector<ge::NodePtr> &to_fold_nodes,
                                          uint8_t cur_deepth, uint8_t &switch_deepth, bool &exist_switch) const {
   if (cur_deepth >= kMaxDeepth) {
-    FE_LOGD("Current depth %u exceeds maximum depth.", cur_deepth);
+    FE_LOGD("Current depth %u exceeds maximum depth %u.", cur_deepth, kMaxDeepth);
     return;
   }
   if (cur_node->GetType() == kOpSwitch) {
     switch_deepth = cur_deepth;
     exist_switch = true;
-    FE_LOGD("Has found switch node [%s], cur deepth is %u.", cur_node->GetName().c_str(), cur_deepth);
+    FE_LOGD("Has found switch node [%s], cur depth is %u.", cur_node->GetName().c_str(), cur_deepth);
     return;
   }
   for (const auto &in_anchor : cur_node->GetAllInDataAnchors()) {

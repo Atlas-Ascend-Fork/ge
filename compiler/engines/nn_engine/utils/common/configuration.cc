@@ -885,7 +885,8 @@ Status Configuration::LoadConfigFile() {
   FE_LOGI("The real path of fe.ini is %s.", config_file_real_path.c_str());
 
   if (config_file_real_path.empty()) {
-    REPORT_FE_ERROR("[GraphOpt][InitOpsPath] The FE configuration file path is invalid.");
+    REPORT_FE_ERROR("[GraphOpt][InitOpsPath] The FE configuration file path [%s%s] is invalid.", lib_path_.c_str(),
+                    CONFIG_FILE_RELATIVE_PATH);
     return INVALID_FILE_PATH;
   }
 
@@ -1179,13 +1180,17 @@ Status Configuration::GetOpStoreInfoByImplType(OpImplType op_impl_type, FEOpsSto
 
 Status Configuration::CheckOpStoreInfo(const FEOpsStoreInfo &op_store_info) const {
   if (op_store_info.priority < PRIORITY_START_NUM) {
-    REPORT_FE_ERROR("[GraphOpt][Init][ChkOpStoreInfo] The priority[%d] is out of range.", op_store_info.priority);
+    REPORT_FE_ERROR("[GraphOpt][Init][ChkOpStoreInfo] The priority[%d] is out of range, it should be >= %d.",
+                    op_store_info.priority, PRIORITY_START_NUM);
     return OPSTORE_PRIORITY_INVALID;
   }
 
   if (op_store_info.op_impl_type >= EN_SUBTYPE_RESERVED || op_store_info.op_impl_type < EN_IMPL_CUSTOM_CONSTANT_CCE) {
-    REPORT_FE_ERROR("[GraphOpt][Init][ChkOpStoreInfo] The op impl type of op store [%s] is invalid.",
-                    op_store_info.fe_ops_store_name.c_str());
+    REPORT_FE_ERROR(
+        "[GraphOpt][Init][ChkOpStoreInfo] The op impl type[%ld] of op store [%s] is invalid, "
+        "should be in [%ld, %ld).",
+        op_store_info.op_impl_type, op_store_info.fe_ops_store_name.c_str(), EN_IMPL_CUSTOM_CONSTANT_CCE,
+        EN_SUBTYPE_RESERVED);
     return OPSTORE_OPIMPLTYPE_INVALID;
   }
 
@@ -2025,8 +2030,15 @@ int64_t Configuration::GetConfigParamValueFromContext(CONFIG_PARAM config_param_
         FE_LOGD("The value of param[%s] after conversion is %ld from context", param_key.c_str(), iter_value->second);
         return iter_value->second;
       } else {
-        FE_LOGW("The value [%s] for parameter [%s] is invalid in this context.", param_value.c_str(),
-                param_key.c_str());
+        std::string valid_values;
+        for (const auto &iter_param : param_map) {
+          if (!valid_values.empty()) {
+            valid_values += ", ";
+          }
+          valid_values += iter_param.first;
+        }
+        FE_LOGW("The value [%s] for parameter [%s] is invalid in this context, valid values are [%s].",
+                param_value.c_str(), param_key.c_str(), valid_values.c_str());
         return config_param_vec_[static_cast<size_t>(config_param_enum_type)];
       }
     } else {

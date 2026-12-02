@@ -284,7 +284,7 @@ class AscIrAttrDefBase {
       return af::GRAPH_FAILED;
     }
     if (v->Get<T>() == nullptr) {
-      GELOGW("Attr %s is set, however maybe type is not fit.", attr_name.c_str());
+      GELOGW("Attr %s is set, but the value type may not match.", attr_name.c_str());
       return af::GRAPH_FAILED;
     }
     attr_value = *(v->Get<T>());

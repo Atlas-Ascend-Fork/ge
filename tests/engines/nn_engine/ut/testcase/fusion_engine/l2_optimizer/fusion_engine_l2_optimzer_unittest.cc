@@ -1835,3 +1835,19 @@ TEST_F(L2FUSION_UT, test_allocdata_standing_data_special) {
                                                             page_num_left);
   EXPECT_EQ(status, fe::SUCCESS);
 }
+
+TEST_F(L2FUSION_UT, test_no_need_alloc_outputs_next_node_not_support) {
+  ComputeGraphPtr graph = std::make_shared<ComputeGraph>("l2_not_support_out");
+  OpDescPtr src_op = std::make_shared<OpDesc>("src", "Relu");
+  OpDescPtr dst_op = std::make_shared<OpDesc>("dst", "Relu");
+  GeTensorDesc tensor_desc(GeShape({1, 16, 16, 16}), ge::FORMAT_NCHW, ge::DT_FLOAT);
+  src_op->AddInputDesc("x", tensor_desc);
+  src_op->AddOutputDesc("y", tensor_desc);
+  dst_op->AddInputDesc("x", tensor_desc);
+  dst_op->AddOutputDesc("y", tensor_desc);
+  ge::AttrUtils::SetBool(dst_op, ge::ATTR_NAME_NOTASK, true);
+  NodePtr src_node = graph->AddNode(src_op);
+  NodePtr dst_node = graph->AddNode(dst_op);
+  ge::GraphUtils::AddEdge(src_node->GetOutDataAnchor(0), dst_node->GetInDataAnchor(0));
+  EXPECT_TRUE(fe::L2FusionParser::NoNeedAllocOutputs(src_node));
+}

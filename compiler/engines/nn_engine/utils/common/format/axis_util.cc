@@ -77,7 +77,8 @@ Status AxisUtil::CheckParams(const vector<int64_t> &original_dim_vec, const int6
   size_t dim_size = original_dim_vec.size();
   if (dim_size < dim_default_size) {
     /* Before this function, we should call function PadDimensionTo4. */
-    FE_LOGW("Dimension size %zu is invalid.", dim_size);
+    FE_LOGW("Dimension size %zu is invalid, it should be at least %zu (call PadDimensionTo4 first).", dim_size,
+            dim_default_size);
     return FAILED;
   }
   if (c0 == 0) {
@@ -125,7 +126,7 @@ Status AxisUtil::GetAxisValueByNCHW(const vector<int64_t> &original_dim_vec, con
   /* C0 Must be set for case ND or 2D-NCHW to NZ */
   axis_value_a[AXIS_C0] = c0;
   if (CheckParams(original_dim_vec, c0, nd_value) != SUCCESS) {
-    FE_LOGW("Parameter is invalid!");
+    FE_LOGW("Parameter is invalid: original_dim_vec size %zu, c0 %ld.", original_dim_vec.size(), c0);
     return FAILED;
   }
 
@@ -179,7 +180,7 @@ Status AxisUtil::GetAxisValueByNHWC(const vector<int64_t> &original_dim_vec, con
   /* C0 Must be set for case ND or 2D-NHWC to NZ */
   axis_value_c[AXIS_C0] = c0;
   if (CheckParams(original_dim_vec, c0, nd_value) != SUCCESS) {
-    FE_LOGW("Parameter is invalid!");
+    FE_LOGW("Parameter is invalid: original_dim_vec size %zu, c0 %ld.", original_dim_vec.size(), c0);
     return FAILED;
   }
 
@@ -203,7 +204,7 @@ Status AxisUtil::GetAxisValueByNC1HWC0(const vector<int64_t> &original_dim_vec_a
     return SUCCESS;
   }
   if (CheckParams(original_dim_vec_a, c0, nd_value) != SUCCESS) {
-    FE_LOGW("Parameter is invalid!");
+    FE_LOGW("Parameter is invalid: original_dim_vec_a size %zu, c0 %ld.", original_dim_vec_a.size(), c0);
     return FAILED;
   }
 
@@ -237,7 +238,7 @@ Status AxisUtil::GetAxisValueByFz(const vector<int64_t> &original_dim_vec_b, con
     return SUCCESS;
   }
   if (CheckParams(original_dim_vec_b, c0, nd_value) != SUCCESS) {
-    FE_LOGW("Parameter is invalid!");
+    FE_LOGW("Parameter is invalid: original_dim_vec_b size %zu, c0 %ld.", original_dim_vec_b.size(), c0);
     return FAILED;
   }
 
@@ -289,7 +290,7 @@ Status AxisUtil::GetAxisValueByCHWN(const vector<int64_t> &original_dim_vec, con
   /* C0 Must be set for case ND or 2D-CHWN to NZ */
   axis_value_e[AXIS_C0] = c0;
   if (CheckParams(original_dim_vec, c0, nd_value) != SUCCESS) {
-    FE_LOGW("Parameter is invalid!");
+    FE_LOGW("Parameter is invalid: original_dim_vec size %zu, c0 %ld.", original_dim_vec.size(), c0);
     return FAILED;
   }
 
@@ -314,7 +315,7 @@ Status AxisUtil::GetAxisValueByNDHWC(const vector<int64_t> &original_dim_vec_c, 
   }
   axis_value_f[AXIS_C0] = c0;
   if (CheckParams(original_dim_vec_c, c0, nd_value, DIMENSION_NUM_FIVE) != SUCCESS) {
-    FE_LOGW("Parameter is invalid!");
+    FE_LOGW("Parameter is invalid: original_dim_vec_c size %zu, c0 %ld.", original_dim_vec_c.size(), c0);
     return FAILED;
   }
 
@@ -341,7 +342,7 @@ Status AxisUtil::GetAxisValueByNCDHW(const vector<int64_t> &original_dim_vec_d, 
   }
   axis_value_g[AXIS_C0] = c0;
   if (CheckParams(original_dim_vec_d, c0, nd_value, DIMENSION_NUM_FIVE) != SUCCESS) {
-    FE_LOGW("Parameter is invalid!");
+    FE_LOGW("Parameter is invalid: original_dim_vec_d size %zu, c0 %ld.", original_dim_vec_d.size(), c0);
     return FAILED;
   }
 
@@ -368,7 +369,7 @@ Status AxisUtil::GetAxisValueByDHWCN(const vector<int64_t> &original_dim_vec_e, 
   }
   axis_value_h[AXIS_C0] = c0;
   if (CheckParams(original_dim_vec_e, c0, nd_value, DIMENSION_NUM_FIVE) != SUCCESS) {
-    FE_LOGW("Parameter is invalid!");
+    FE_LOGW("Parameter is invalid: original_dim_vec_e size %zu, c0 %ld.", original_dim_vec_e.size(), c0);
     return FAILED;
   }
 
@@ -395,7 +396,7 @@ Status AxisUtil::GetAxisValueByDHWNC(const vector<int64_t> &original_dim_vec_f, 
   }
   axis_value_i[AXIS_C0] = c0;
   if (CheckParams(original_dim_vec_f, c0, nd_value, DIMENSION_NUM_FIVE) != SUCCESS) {
-    FE_LOGW("Parameter is invalid!");
+    FE_LOGW("Parameter is invalid: original_dim_vec_f size %zu, c0 %ld.", original_dim_vec_f.size(), c0);
     return FAILED;
   }
 

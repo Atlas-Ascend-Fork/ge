@@ -17,6 +17,9 @@
 #define protected public
 #define private public
 #include "common/fe_op_info_common.h"
+#include "common/op_info_common.h"
+#include "common/op_tensor_utils.h"
+#include "common/graph_tuner_errorcode.h"
 #include "common/platform_utils.h"
 #include "common/configuration.h"
 #include "compute_graph.h"
@@ -131,4 +134,39 @@ TEST_F(UTEST_op_info_common_unittest, check_weight_type_sub_data_qualified_paren
 
   uint32_t recursion_count = 0;
   EXPECT_TRUE(CheckWeightTypeQualifiedWithCount(data_node, "Const", recursion_count));
+}
+
+TEST_F(UTEST_op_info_common_unittest, IsSuppoertedFormat_cur_sub_format_not_supported) {
+  ge::Format cur_heavy_format = ge::FORMAT_FRACTAL_NZ;
+  uint32_t cur_sub_format = 2;
+  vector<ge::Format> input_formats = {ge::FORMAT_FRACTAL_NZ};
+  vector<uint32_t> input_sub_formats = {1};
+  bool ret = fe::IsSuppoertedFormat(cur_heavy_format, cur_sub_format, input_formats, input_sub_formats);
+  EXPECT_FALSE(ret);
+}
+
+TEST_F(UTEST_op_info_common_unittest, OpTensorUtils_VerifyTensor_dim_invalid) {
+  vector<int64_t> dims = {-1, 2, 3};
+  Status ret = OpTensorUtils::VerifyTensor(dims, ge::DT_FLOAT);
+  EXPECT_NE(ret, fe::SUCCESS);
+}
+
+TEST_F(UTEST_op_info_common_unittest, OpTensorUtils_VerifyTensor_datatype_invalid) {
+  vector<int64_t> dims = {1, 2, 3};
+  Status ret = OpTensorUtils::VerifyTensor(dims, ge::DT_UNDEFINED);
+  EXPECT_NE(ret, fe::SUCCESS);
+}
+
+TEST_F(UTEST_op_info_common_unittest, OpTensorUtils_CalcTensorSize_verify_failed) {
+  vector<int64_t> dims = {-1, 2, 3};
+  int64_t tensor_size = 0;
+  Status ret = OpTensorUtils::CalcTensorSize(dims, ge::DT_FLOAT, 0, tensor_size);
+  EXPECT_EQ(ret, fe::FAILED);
+}
+
+TEST_F(UTEST_op_info_common_unittest, OpTensorUtils_CalcTensorSize_get_size_failed) {
+  vector<int64_t> dims = {4611686018427387903LL, 2};
+  int64_t tensor_size = 0;
+  Status ret = OpTensorUtils::CalcTensorSize(dims, ge::DT_FLOAT, 0, tensor_size);
+  EXPECT_EQ(ret, fe::FAILED);
 }

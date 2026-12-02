@@ -128,7 +128,7 @@ graphStatus ExecuteGraphBackend::CopyFrom(const Graph &src_graph, Graph &copied_
   GE_ASSERT_NOTNULL(src, "CopyFrom requires an execution graph source");
   ExecuteGraphBackendUtils::NormalizeParentChain(src.get());
   GE_ASSERT_TRUE(src->GetParentGraphBarePtr() == nullptr, "Only a root execution graph can be copied");
-  const auto graph_name = name_.empty() ? src_graph.GetName() : name_;
+  const auto graph_name = GraphUtilsEx::ResolveGraphName(src_graph, name_);
   const auto copied = ComGraphMakeShared<ExecuteGraph>(graph_name);
   GE_ASSERT_NOTNULL(copied);
   GE_ASSERT_GRAPH_SUCCESS(ExecuteGraphBackendUtils::CopyGraph(*src, *copied));

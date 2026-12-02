@@ -216,14 +216,14 @@ bool GenerateSimpleKey::DtypeNormalize(const int index, const DtypeFormatMode &m
       dtype = iter->second;
       return true;
     }
-    TE_ERRLOG("opType [%s], dtype = [%s].", opType_.c_str(), dtype.c_str());
+    TE_ERRLOG("opType [%s], dtype [%s] is not found in the dtype map.", opType_.c_str(), dtype.c_str());
     return false;
   } else if (dtypeMode == DTYPE_MODE_BOOL) {
     if (dtype == "bool") {
       dtype = "int8";
       return true;
     }
-    TE_ERRLOG("dtype mode is bool. opType [%s], dtype = [%s].", opType_.c_str(), dtype.c_str());
+    TE_ERRLOG("dtype mode is bool, but opType [%s] dtype [%s] is not bool.", opType_.c_str(), dtype.c_str());
     return false;
   }
   return false;
@@ -265,7 +265,7 @@ bool GenerateSimpleKey::MatchInOutPutCnt(const std::vector<TbeOpParam> &inOutPut
       return false;
     }
     if (inOutPuts.size() != mode.count) {
-      TE_ERRLOG("opType[%s] input currSize[%d] can't match mode count[%d].", opType_.c_str(), inOutPuts.size(),
+      TE_ERRLOG("opType[%s] input currSize[%zu] can't match mode count[%d].", opType_.c_str(), inOutPuts.size(),
                 mode.count);
       return false;
     }
@@ -275,7 +275,7 @@ bool GenerateSimpleKey::MatchInOutPutCnt(const std::vector<TbeOpParam> &inOutPut
       return false;
     }
     if (inOutPuts.size() != mode.count) {
-      TE_ERRLOG("opType[%s] output currSize[%d] can't match mode count[%d].", opType_.c_str(), inOutPuts.size(),
+      TE_ERRLOG("opType[%s] output currSize[%zu] can't match mode count[%d].", opType_.c_str(), inOutPuts.size(),
                 mode.count);
       return false;
     }
@@ -417,14 +417,19 @@ bool GenerateSimpleKey::CheckParamSetDefaultVal() {
   }
   auto iter = IMPL_MODE_STR_TO_INT.find(implMode_);
   if (iter == IMPL_MODE_STR_TO_INT.end()) {
-    TE_WARNLOG("opType [%s] implMode [%s] is not supported.", opType_.c_str(), implMode_.c_str());
+    TE_WARNLOG(
+        "opType [%s] implMode [%s] is not supported, valid values: default, high_performance, "
+        "high_precision, super_performance, support_out_of_bound_index, enable_float_32_execution, "
+        "enable_hi_float_32_execution, keep_fp16.",
+        opType_.c_str(), implMode_.c_str());
     return false;
   }
   if (deterministic_.empty()) {
     deterministic_ = "false";
   }
   if (deterministic_ != "true" && deterministic_ != "false" && deterministic_ != "ignore") {
-    TE_WARNLOG("opType [%s] deterministic [%s] is not supported.", opType_.c_str(), deterministic_.c_str());
+    TE_WARNLOG("opType [%s] deterministic [%s] is not supported, valid values: true, false, ignore.", opType_.c_str(),
+               deterministic_.c_str());
     return false;
   }
   if (deterministicLevel_.empty()) {

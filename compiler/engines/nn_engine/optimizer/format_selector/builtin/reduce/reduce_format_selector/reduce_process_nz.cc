@@ -29,7 +29,7 @@ Status ReduceProcessNz::Process(const ge::OpDesc &op_desc, const FormatProccessA
   string op_type = op_desc.GetType();
 
   if (!CheckOriginFormatAndShape(input_formats, output_formats, input_shapes, MINIMUM_NZ_SHAPE_DIM_NUM)) {
-    FE_LOGD("Op[name=%s,type=%s]: check origin format and shape not successfully.", op_name.c_str(), op_type.c_str());
+    FE_LOGD("Op[name=%s,type=%s]: origin format and shape check unsuccessful.", op_name.c_str(), op_type.c_str());
     return FAILED;
   }
 

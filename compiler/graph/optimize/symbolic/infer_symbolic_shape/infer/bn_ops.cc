@@ -60,7 +60,7 @@ graphStatus GetOutputShapeFromOriginFormat(size_t dim_num, ge::Format origin_for
     sum_shape->AppendDim(x_shape->GetDim(kFormatNCDHWCDimIdx));  // index of C is 1
     SymbolicInferUtil::SetSymbolDims(*squaresum_shape, SymbolicInferUtil::GetSymbolDims(*sum_shape));
   } else {
-    GELOGE(GRAPH_FAILED, "origin_format only support NCHW, NHWC, NDHWC, NCDHW, NDC1HWC0, current origin_format %d",
+    GELOGE(GRAPH_FAILED, "origin_format only supports NCHW, NHWC, NDHWC, NCDHW, NDC1HWC0, current origin_format %d",
            origin_format);
     return GRAPH_FAILED;
   }

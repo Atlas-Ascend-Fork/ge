@@ -2729,3 +2729,19 @@ TEST_F(UTEST_fusion_engine_heavy_format_distribution, select_qualified_format_em
   // input_and_output_kernel_ stays empty/insufficient, triggering line 297
   EXPECT_EQ(ret, fe::FAILED);
 }
+
+TEST_F(UTEST_fusion_engine_heavy_format_distribution, correct_fmt_agnostic_type_int64_cast) {
+  ComputeGraphPtr graph = std::make_shared<ComputeGraph>("test_correct_fmt_agnostic");
+  OpDescPtr op_desc = std::make_shared<OpDesc>("cast_op", "Cast");
+  GeTensorDesc tensor_desc(GeShape({1, 2, 3, 4}), ge::FORMAT_NCHW, ge::DT_INT64);
+  op_desc->AddInputDesc("x", tensor_desc);
+  op_desc->AddOutputDesc("y", tensor_desc);
+  NodePtr node = graph->AddNode(op_desc);
+
+  PropagationInfo propagation_info;
+  NodeInfoPtr node_info = std::make_shared<NodeInfo>(node, nullptr, ge::FORMAT_NC1HWC0, 0, 0, propagation_info);
+  HeavyFormatPropagationPtr propagator =
+      std::make_shared<HeavyFormatPropagation>(AI_CORE_NAME, reflection_builder_ptr_);
+  propagator->SetFormatAgnosticType(op_desc, node_info);
+  EXPECT_EQ(ge::AttrUtils::HasAttr(op_desc, "_format_agnostic"), true);
+}

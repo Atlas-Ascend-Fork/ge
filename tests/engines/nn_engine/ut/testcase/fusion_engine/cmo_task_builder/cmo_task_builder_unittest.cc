@@ -19,6 +19,7 @@
 #include "ops_kernel_builder/task_builder/task_builder.h"
 #include "ops_kernel_builder/task_builder/cmo_task_builder.h"
 #include "ops_kernel_builder/task_builder/cmo_task/generate_cmo_task_base.h"
+#include "ops_kernel_builder/task_builder/cmo_task/generate_cmo_invalid_task.h"
 #include "common/cmo_id_gen_strategy.h"
 #include "graph/node.h"
 #include "graph/utils/tensor_utils.h"
@@ -1185,4 +1186,74 @@ TEST_F(CMOTaskBuilderTest, cmo_task_builder_no_writeback) {
   CMOTaskBuilderPtr cmo_task_builder_ptr = std::make_shared<CMOTaskBuilder>();
 
   EXPECT_EQ(cmo_task_builder_ptr->GenerateCMOTask(*add1_node, task_defs, context, true), SUCCESS);
+}
+
+TEST_F(CMOTaskBuilderTest, parse_tensor_info_input_neg_dim) {
+  ge::ComputeGraphPtr graph = std::make_shared<ge::ComputeGraph>("test");
+  ge::OpDescPtr op = std::make_shared<ge::OpDesc>("node", "Add");
+  ge::GeTensorDesc desc(ge::GeShape({-1, 2}));
+  op->AddInputDesc("x", desc);
+  ge::NodePtr node = graph->AddNode(op);
+  TaskBuilderContext context;
+  GenerateCMOTaskBase generator(*node, context);
+  CmoAttr cmo_attr{node, CmoTypeObject::INPUT, 0};
+  TaskArgs task_args;
+  ge::DataType data_type = ge::DT_FLOAT;
+  uint64_t source_addr = 0;
+  uint32_t length_inner = 0;
+  Status ret = generator.ParseTensorInfo(cmo_attr, task_args, data_type, source_addr, length_inner);
+  EXPECT_EQ(ret, fe::FAILED);
+}
+
+TEST_F(CMOTaskBuilderTest, parse_tensor_info_invalid_input_neg_dim) {
+  ge::ComputeGraphPtr graph = std::make_shared<ge::ComputeGraph>("test");
+  ge::OpDescPtr op = std::make_shared<ge::OpDesc>("node", "Add");
+  ge::GeTensorDesc desc(ge::GeShape({-1, 2}));
+  op->AddInputDesc("x", desc);
+  ge::NodePtr node = graph->AddNode(op);
+  TaskBuilderContext context;
+  GenerateCMOInvalidTask generator(*node, context);
+  CmoAttr cmo_attr{node, CmoTypeObject::INPUT, 0};
+  TaskArgs task_args;
+  ge::DataType data_type = ge::DT_FLOAT;
+  int64_t complex_cmo_id = 0;
+  uint64_t source_addr = 0;
+  uint32_t length_inner = 0;
+  Status ret = generator.ParseTensorInfo(cmo_attr, task_args, data_type, complex_cmo_id, source_addr, length_inner);
+  EXPECT_EQ(ret, fe::FAILED);
+}
+
+TEST_F(CMOTaskBuilderTest, parse_tensor_info_invalid_output_neg_dim) {
+  ge::ComputeGraphPtr graph = std::make_shared<ge::ComputeGraph>("test");
+  ge::OpDescPtr op = std::make_shared<ge::OpDesc>("node", "Add");
+  ge::GeTensorDesc desc(ge::GeShape({-1, 2}));
+  op->AddOutputDesc("y", desc);
+  ge::NodePtr node = graph->AddNode(op);
+  TaskBuilderContext context;
+  GenerateCMOInvalidTask generator(*node, context);
+  CmoAttr cmo_attr{node, CmoTypeObject::OUTPUT, 0};
+  TaskArgs task_args;
+  ge::DataType data_type = ge::DT_FLOAT;
+  int64_t complex_cmo_id = 0;
+  uint64_t source_addr = 0;
+  uint32_t length_inner = 0;
+  Status ret = generator.ParseTensorInfo(cmo_attr, task_args, data_type, complex_cmo_id, source_addr, length_inner);
+  EXPECT_EQ(ret, fe::FAILED);
+}
+
+TEST_F(CMOTaskBuilderTest, parse_tensor_info_output_neg_dim) {
+  ge::ComputeGraphPtr graph = std::make_shared<ge::ComputeGraph>("test");
+  ge::OpDescPtr op = std::make_shared<ge::OpDesc>("node", "Add");
+  ge::GeTensorDesc desc(ge::GeShape({-1, 2}));
+  op->AddOutputDesc("y", desc);
+  ge::NodePtr node = graph->AddNode(op);
+  TaskBuilderContext context;
+  GenerateCMOTaskBase generator(*node, context);
+  CmoAttr cmo_attr{node, CmoTypeObject::OUTPUT, 0};
+  TaskArgs task_args;
+  ge::DataType data_type = ge::DT_FLOAT;
+  uint64_t source_addr = 0;
+  uint32_t length_inner = 0;
+  Status ret = generator.ParseTensorInfo(cmo_attr, task_args, data_type, source_addr, length_inner);
+  EXPECT_EQ(ret, fe::FAILED);
 }

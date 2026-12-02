@@ -24,8 +24,8 @@ StreamL2Info &StreamL2Info::Instance() {
 Status StreamL2Info::GetStreamL2Info(const int64_t &stream_id, const std::string &node_name, TaskL2Info *&l2_data,
                                      const std::string &batch_label) {
   std::lock_guard<std::mutex> lock_guard(stream_l2_mutex_);
-  FE_LOGD("Node[name=%s]: stream_id is %d, stream_l2_map_ size is %zu.", node_name.c_str(), stream_id,
-          stream_l2_map_.size());
+  FE_LOGD("Node[name=%s]: stream_id is %lld, stream_l2_map_ size is %zu.", node_name.c_str(),
+          static_cast<long long>(stream_id), stream_l2_map_.size());
   std::string stream_id_str = std::to_string(stream_id);
   std::string stream_l2_map_key = stream_id_str + batch_label;
   auto iter = stream_l2_map_.find(stream_l2_map_key);

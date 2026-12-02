@@ -940,3 +940,21 @@ TEST_F(UTEST_fusion_engine_fe_graph_optimizer, shape_and_value_generalize_fail4)
   Status status = fe_graph_optimizer_->ShapeAndValueGeneralize(*(graph.get()));
   EXPECT_EQ(fe::FAILED, status);
 }
+
+TEST_F(UTEST_fusion_engine_fe_graph_optimizer, get_op_compiler_invalid_step_failed) {
+  fe_graph_optimizer_->op_compiler_ptr_.clear();
+  Status init_ret = fe_graph_optimizer_->InitializeAllOpCompiler();
+  EXPECT_EQ(fe::SUCCESS, init_ret);
+
+  auto options_bk = ge::GetThreadLocalContext().GetAllGraphOptions();
+  std::map<std::string, std::string> option_tmp;
+  option_tmp["ge.buildMode"] = "tuning";
+  option_tmp["ge.buildStep"] = "invalid_step";
+  ge::GetThreadLocalContext().SetGraphOption(option_tmp);
+
+  OpCompilerPtr op_compiler = nullptr;
+  Status status = fe_graph_optimizer_->GetOpCompiler(op_compiler);
+  EXPECT_EQ(fe::FAILED, status);
+
+  ge::GetThreadLocalContext().SetGraphOption(options_bk);
+}

@@ -37,7 +37,10 @@ Status OpDtypeSelectionStrategyForceLowerPrecision::Run(FormatDtypeSelectionBasi
   vector<ge::DataType> input_or_output_dtype_vec;
   if (format_dtype_querier_ptr_->GetSupportDataTypes(basic_info.op_kernel_info_ptr, basic_info.tensor_kernel_info_ptr,
                                                      basic_info.node, input_or_output_dtype_vec) != SUCCESS) {
-    REPORT_FE_ERROR("[GraphOpt][DtypeJdg][ForceLowerPrecision] Failed to get the support data_types.");
+    REPORT_FE_ERROR(
+        "[GraphOpt][DtypeJdg][ForceLowerPrecision] Op[name=%s,type=%s]: Failed to get the support "
+        "data_types.",
+        cur_op_desc_name.c_str(), cur_op_desc_type.c_str());
     return FAILED;
   }
 

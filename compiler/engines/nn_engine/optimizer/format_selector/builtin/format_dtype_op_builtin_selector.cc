@@ -284,14 +284,17 @@ Status FormatDtypeOpBuiltinSelector::GetDynamicFormatDtype(const OpKernelInfoPtr
   FE_MAKE_SHARED(origin_info_ptr = make_shared<OriginInfo>(), return GRAPH_OPTIMIZER_MAKE_SHARED_FAILED);
   if (InitOriginInfo(op_desc, op_kernel_info_ptr, input_index_map, output_index_map, origin_info_ptr,
                      format_dtype_info.format_map, format_dtype_info.sub_format_map) != SUCCESS) {
-    REPORT_FE_ERROR("[GraphOpt][GenFmt][Built-In-Selector][Op %s,type=%s]: initialization not successfully.",
-                    op_name.c_str(), op_type.c_str());
+    REPORT_FE_ERROR("[GraphOpt][GenFmt][Built-In-Selector][Op %s,type=%s]: initialization failed.", op_name.c_str(),
+                    op_type.c_str());
     return FAILED;
   }
 
   if (sub_format > UINT16_MAX || sub_format < GROUPS_DEFAULT_VALUE) {
-    REPORT_FE_ERROR("[GraphOpt][GenFmt][Built-In-Selector][Op %s,type=%s]: sub_format[%u] invalid.", op_name.c_str(),
-                    op_type.c_str(), sub_format);
+    REPORT_FE_ERROR(
+        "[GraphOpt][GenFmt][Built-In-Selector][Op %s,type=%s]: sub_format[%u] invalid, valid range is "
+        "[%u, %u].",
+        op_name.c_str(), op_type.c_str(), sub_format, static_cast<uint32_t>(GROUPS_DEFAULT_VALUE),
+        static_cast<uint32_t>(UINT16_MAX));
     return FAILED;
   }
   FormatProccessArgs args;
@@ -319,9 +322,8 @@ Status FormatDtypeOpBuiltinSelector::GetDynamicFormatDtype(const OpKernelInfoPtr
               heavy_format_str.c_str());
       if (UpdateFormatMap(op_kernel_info_ptr, result, input_index_map, output_index_map, format_dtype_info.format_map,
                           format_dtype_info.sub_format_map) != SUCCESS) {
-        REPORT_FE_ERROR(
-            "[GraphOpt][GenFmt][UptFmtMap][Op %s,type=%s]: update input and output formats not successfully.",
-            op_name.c_str(), op_type.c_str());
+        REPORT_FE_ERROR("[GraphOpt][GenFmt][UptFmtMap][Op %s,type=%s]: failed to update input and output formats.",
+                        op_name.c_str(), op_type.c_str());
         return FAILED;
       }
     }
@@ -641,10 +643,10 @@ bool FormatDtypeOpBuiltinSelector::CheckUBSizeEnable(const ge::OpDesc &op_desc, 
     return false;
   }
   uint64_t ub_size = platform_info.ai_core_spec.ub_size;
-  FE_LOGD("UB size is %lu.", ub_size);
+  FE_LOGD("UB size is %lu bytes.", ub_size);
 
   int data_size = ge::GetSizeByDataType(check_dtype);
-  FE_LOGD("The dtype size of op[name:%s,type:%s] is %d.", op_desc.GetName().c_str(), op_desc.GetType().c_str(),
+  FE_LOGD("The dtype size of op[name:%s,type:%s] is %d bytes.", op_desc.GetName().c_str(), op_desc.GetType().c_str(),
           data_size);
 
   for (const auto &input_desc : op_desc.GetAllInputsDescPtr()) {
@@ -654,7 +656,7 @@ bool FormatDtypeOpBuiltinSelector::CheckUBSizeEnable(const ge::OpDesc &op_desc, 
     ShapeAndFormat shape_and_format_info = {origin_shape, new_shape, ori_format, check_format, check_dtype};
     Status ret = GetShapeAccordingToFormat(shape_and_format_info);
     if (ret != SUCCESS) {
-      FE_LOGW("Get new shape not successfully, old format is %u, new format is %u", input_desc->GetOriginFormat(),
+      FE_LOGW("Failed to get new shape, old format is %u, new format is %u", input_desc->GetOriginFormat(),
               check_format);
       return false;
     }

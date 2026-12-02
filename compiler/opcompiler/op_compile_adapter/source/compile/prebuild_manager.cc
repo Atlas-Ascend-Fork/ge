@@ -310,7 +310,7 @@ void PreBuildManager::CheckOpImplMode(const TbeOpInfoPtr &tbeOpInfo) {
   opImplModeSupportedMap_.emplace(opType, isSupported);
 
   if (!isSupported) {
-    TE_DBGLOG("Op impl mode is not supported by op type[%s], the op impl mode[%s] will be ignore.", opType.c_str(),
+    TE_DBGLOG("Op impl mode is not supported by op type[%s], the op impl mode[%s] will be ignored.", opType.c_str(),
               opImplMode.c_str());
   } else {
     TE_DBGLOG("Op impl mode is supported by op type[%s], the op impl mode is [%s]", opType.c_str(), opImplMode.c_str());

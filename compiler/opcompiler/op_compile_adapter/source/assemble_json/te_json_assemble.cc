@@ -239,7 +239,7 @@ bool TeJsonAssemble::GenerateJsonByNodes(const std::vector<ge::Node *> &teGraphN
 
     if (tbeOpInfo->GetUBSpaceSize() != -1) {
       currentNodeJson["UBSpaceSize"] = tbeOpInfo->GetUBSpaceSize();
-      TE_DBGLOG("OpNode: %s, UBSpaceSize: %ld", keyName.c_str(), tbeOpInfo->GetUBSpaceSize());
+      TE_DBGLOG("OpNode: %s, UBSpaceSize: %ld bytes", keyName.c_str(), tbeOpInfo->GetUBSpaceSize());
     }
     int64_t spCnt = -1;
     (void)ge::AttrUtils::GetInt(currentNode->GetOpDesc(), ASCENDC_SPK_CNT, spCnt);
@@ -921,7 +921,7 @@ bool TeJsonAssemble::GenInputsLinkKey(const ge::Node *node, size_t nodeListIdx,
     return false;
   });
   TE_FUSION_CHECK(allNodes.size() == 1, {
-    TE_FUSION_LOG_EXEC(TE_FUSION_LOG_DEBUG, "SingleOpTask don't need link_key.");
+    TE_FUSION_LOG_EXEC(TE_FUSION_LOG_DEBUG, "SingleOpTask doesn't need link_key.");
     return true;
   });
   const std::string opName = node->GetName();
@@ -981,7 +981,7 @@ bool TeJsonAssemble::InputsDescToJsonProcess(const std::unordered_set<ge::Node *
 
     bool bres = CheckInputsNullTensor(const_para.inputs[iter->second], isNull);  // need to consider DYN inputs
     TE_FUSION_CHECK(!bres, {
-      TE_FUSION_LOG_EXEC(TE_FUSION_LOG_ERROR, "Failed to check Inputs Tensor is Null or not.");
+      TE_FUSION_LOG_EXEC(TE_FUSION_LOG_ERROR, "Failed to check whether the inputs tensor is null or not.");
       return false;
     });
 
@@ -1532,7 +1532,8 @@ bool TeJsonAssemble::GenNodeDataJson(const std::vector<ge::Node *> &teGraphNode,
   uint32_t tensorIdx = 0;
   TE_FUSION_CHECK((type == TT_DYN), {
     TE_FUSION_CHECK((inputTensorIdx < tensorCount || inputTensorIdx >= (tensorCount + tensors.size())), {
-      TE_FUSION_LOG_EXEC(TE_FUSION_LOG_ERROR, "Failed to get input index error, index=[%d].", inputTensorIdx);
+      TE_FUSION_LOG_EXEC(TE_FUSION_LOG_ERROR, "Failed to get input index, index=[%u], valid range=[%u, %zu).",
+                         inputTensorIdx, tensorCount, tensorCount + tensors.size());
       return false;
     });
     tensorIdx = inputTensorIdx - tensorCount;
@@ -1922,7 +1923,7 @@ void TeJsonAssemble::GetUniqueJsonStr(const json &oriJson, std::string &uniqueJs
   }
 
   if (jsonData.find("op_list") == jsonData.end()) {
-    TE_ERRLOG("Json data contains no 'op_list' \n%s", jsonData.dump().c_str());
+    TE_ERRLOG("Json data contains no 'op_list', json: %s", jsonData.dump().c_str());
     return;
   }
 
@@ -1983,7 +1984,7 @@ bool TeJsonAssemble::GetJsonDataWithOpList(const json &oriJson, json &jsonData) 
     opnode.erase("id");
 
     if (opnode.find("name") == opnode.end()) {
-      TE_ERRLOG("Json data contains no 'name' \n%s", jsonData.dump().c_str());
+      TE_ERRLOG("Json data contains no 'name', json: %s", jsonData.dump().c_str());
       return false;
     }
 

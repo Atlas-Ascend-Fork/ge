@@ -38,7 +38,7 @@ Status CreateNewRequantHostCpuOp(const string &op_type, const ge::NodePtr &dequa
   // 1. Get the const of dequant
   vector<ge::GeTensorPtr> weights = ge::OpDescUtils::MutableWeights(dequant_node);
   if (weights.size() < 1) {
-    FE_LOGI("Get weights not successfully. Node name: %s", dequant_node->GetName().c_str());
+    FE_LOGI("Unable to get weights. Node name: %s", dequant_node->GetName().c_str());
     return NOT_CHANGED;
   }
   ge::GeTensorPtr scale_output = weights[0];
@@ -292,7 +292,7 @@ void AippGetFloatVecFirstValue(ge::NamedAttrs &aipp_attr, const std::string &key
     FE_LOGW("Aipp attr does not have the key: %s.", key.c_str());
   }
   if (tmp_vec.empty()) {
-    FE_LOGW("AIpp key: %s attribute is empty.", key.c_str());
+    FE_LOGW("Aipp key: %s attribute is empty.", key.c_str());
   } else {
     value = tmp_vec[0];
   }

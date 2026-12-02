@@ -50,31 +50,31 @@ Status FusionRuleJsonPattern::ParseToJsonPattern(const nlohmann::json &json_obje
 
   Status ret = LoadJson(json_object, fusion_rule_json_struct);
   if (ret != SUCCESS) {
-    FE_LOGW("Load json to single fusion rule not successfully");
+    FE_LOGW("Failed to load json to single fusion rule");
     return ret;
   }
 
   ret = ParseToOuterInput(fusion_rule_json_struct.outer_inputs, input_infos_);
   if (ret != SUCCESS) {
-    FE_LOGW("Parse json fusion rule:%s OuterInputs not successfully.", name_.c_str());
+    FE_LOGW("Failed to parse json fusion rule:%s OuterInputs.", name_.c_str());
     return ret;
   }
 
   ret = ParseToOuterOutput(fusion_rule_json_struct.outer_outputs, output_infos_);
   if (ret != SUCCESS) {
-    FE_LOGW("Parse json fusion rule:%s OuterOutputs not successfully.", name_.c_str());
+    FE_LOGW("Failed to parse json fusion rule:%s OuterOutputs.", name_.c_str());
     return ret;
   }
 
   ret = ParseToOriginGraph(fusion_rule_json_struct.origin_json_graph, origin_graph_);
   if (ret != SUCCESS) {
-    FE_LOGW("Parse json fusion rule:%s OriginGraph not successfully.", name_.c_str());
+    FE_LOGW("Failed to parse json fusion rule:%s OriginGraph.", name_.c_str());
     return ret;
   }
 
   ret = ParseToFusionGraph(fusion_rule_json_struct.fusion_json_graph, fusion_graph_);
   if (ret != SUCCESS) {
-    FE_LOGW("Parse json fusion rule:%s FusionGraph not successfully.", name_.c_str());
+    FE_LOGW("Failed to parse json fusion rule:%s FusionGraph.", name_.c_str());
     return ret;
   }
 
@@ -443,7 +443,7 @@ Status FusionRuleJsonNode::ParseJson(const nlohmann::json &json_object) {
         return ILLEGAL_JSON;
       }
       if (item.value().empty()) {
-        REPORT_FE_ERROR("[GraphOpt][FusionRuleInit][ParseJs] Each node should have at least specify one op type.");
+        REPORT_FE_ERROR("[GraphOpt][FusionRuleInit][ParseJs] Each node should have at least one op type.");
         return ILLEGAL_JSON;
       }
       // Not supported more than one type, now
@@ -502,7 +502,7 @@ Status FusionRuleJsonNode::ParseToJsonNode(const nlohmann::json &json_object) {
         return ILLEGAL_JSON;
       }
       if (item.value().empty()) {
-        REPORT_FE_ERROR("[GraphOpt][FusionRuleInit][ParseToJsNd] Each node should have at least specify one op type.");
+        REPORT_FE_ERROR("[GraphOpt][FusionRuleInit][ParseToJsNd] Each node should have at least one op type.");
         return ILLEGAL_JSON;
       }
       // Not supported more than one type, now

@@ -5140,3 +5140,34 @@ TEST_F(UTEST_FE_TRANSOP_INSERT, merge_one_node_test_1) {
   TransNodeMerging trans_op_merger;
   trans_op_merger.MergeOneNode(*(graph.get()), src_node, current_in_anchor_index, in_anchor_index_stack);
 }
+
+TEST_F(UTEST_FE_TRANSOP_INSERT, InsertAndMergeTransNodes_topological_sort_failed) {
+  ComputeGraphPtr graph = std::make_shared<ComputeGraph>("test_graph_cycle");
+  OpDescPtr a_op = std::make_shared<OpDesc>("A", "A");
+  GeTensorDesc a_desc(GeShape({1, 16, 16, 16}), ge::FORMAT_NCHW, ge::DT_FLOAT16);
+  a_desc.SetOriginFormat(ge::FORMAT_NCHW);
+  a_op->AddInputDesc(a_desc);
+  a_op->AddOutputDesc(a_desc);
+  ge::AttrUtils::SetInt(a_op, FE_IMPLY_TYPE, 6);
+  vector<bool> a_input_const_vector = {false};
+  a_op->SetIsInputConst(a_input_const_vector);
+  auto a_node = graph->AddNode(a_op);
+
+  OpDescPtr b_op = std::make_shared<OpDesc>("B", "B");
+  GeTensorDesc b_desc(GeShape({1, 16, 16, 16}), ge::FORMAT_NCHW, ge::DT_FLOAT16);
+  b_desc.SetOriginFormat(ge::FORMAT_NCHW);
+  b_op->AddInputDesc(b_desc);
+  b_op->AddOutputDesc(b_desc);
+  ge::AttrUtils::SetInt(b_op, FE_IMPLY_TYPE, 6);
+  vector<bool> b_input_const_vector = {false};
+  b_op->SetIsInputConst(b_input_const_vector);
+  auto b_node = graph->AddNode(b_op);
+
+  GraphUtils::AddEdge(a_node->GetOutDataAnchor(0), b_node->GetInDataAnchor(0));
+  GraphUtils::AddEdge(b_node->GetOutDataAnchor(0), a_node->GetInDataAnchor(0));
+
+  TransNodeManager trans_op_insert(fe_ops_kernel_info_store_ptr_);
+  trans_op_insert.Initialize();
+  Status status = trans_op_insert.InsertAndMergeTransNodes(*(graph.get()));
+  EXPECT_EQ(status, fe::SHAPE_FORMAT_TRANSFER_SORTING_FAILED);
+}

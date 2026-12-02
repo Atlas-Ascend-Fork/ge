@@ -231,14 +231,14 @@ void ParseAndPrintArgsString(const string &opNames, const string &opTypes, const
 void OutputOverstepLog(const string &tailLine, int loglevel) {
   const size_t maxLength = MSG_LENGTH - PLAIN_PREFIX_SIZE;
   if (tailLine.length() <= maxLength) {
-    TE_FUSION_LOG(loglevel, "Stack: \n  %s", tailLine.c_str());
+    TE_FUSION_LOG(loglevel, "Stack: %s", tailLine.c_str());
     return;
   }
 
   for (size_t start = 0; start < tailLine.length(); start += maxLength) {
     size_t length = std::min(maxLength, tailLine.length() - start);
     string spiltTailLine = tailLine.substr(start, length);
-    TE_FUSION_LOG(loglevel, "Stack: \n  %s", spiltTailLine.c_str());
+    TE_FUSION_LOG(loglevel, "Stack: %s", spiltTailLine.c_str());
   }
 }
 
@@ -263,8 +263,8 @@ void ParseAndPrintArgsExceptionStack(const string &opNames, const OpBuildTaskRes
   while (pos != string::npos) {
     string newLine = taskRes->pyExceptMsg.substr(lastPos, pos - lastPos);
     if (stackLine.length() + newLine.length() > (MSG_LENGTH - PLAIN_PREFIX_SIZE)) {
-      ReplaceAll(stackLine, "\\n", "\n");
-      TE_FUSION_LOG(loglevel, "Stack: \n  %s", stackLine.c_str());
+      ReplaceAll(stackLine, "\\n", " ");
+      TE_FUSION_LOG(loglevel, "Stack: %s", stackLine.c_str());
       stackLine = newLine;
     } else {
       stackLine += newLine;
@@ -279,13 +279,13 @@ void ParseAndPrintArgsExceptionStack(const string &opNames, const OpBuildTaskRes
   ReplaceAll(tailLine, "\\n", "\n");
   errorMsg = tailLine;
   if (stackLine.length() + tailLine.length() > (MSG_LENGTH - PLAIN_PREFIX_SIZE)) {
-    ReplaceAll(stackLine, "\\n", "\n");
-    TE_FUSION_LOG(loglevel, "Stack: \n  %s", stackLine.c_str());
+    ReplaceAll(stackLine, "\\n", " ");
+    TE_FUSION_LOG(loglevel, "Stack: %s", stackLine.c_str());
     OutputOverstepLog(tailLine, loglevel);
   } else {
     auto line = stackLine + tailLine;
-    ReplaceAll(line, "\\n", "\n");
-    TE_FUSION_LOG(loglevel, "Stack: \n  %s", (line).c_str());
+    ReplaceAll(line, "\\n", " ");
+    TE_FUSION_LOG(loglevel, "Stack: %s", (line).c_str());
   }
   TE_FUSION_LOG(loglevel, "===========END OF DETAILED OP INFO OF NODE %s=============", opNames.c_str());
 }
@@ -685,7 +685,7 @@ bool TeFusionManager::BuildSingleOp(OpBuildTaskPtr &opTask) {
   std::string subOpLoc;
   (void)GetSubOpLoc(spCnt, spSubId, subOpLoc);
   spKernelSubInfo["super_kernel_sub_loc"] = subOpLoc;
-  TE_DBGLOG("SuperKernel sub op[%s, %s], spk_options[%s], spk_sub_loc[%d].", node->GetNamePtr(), node->GetTypePtr(),
+  TE_DBGLOG("SuperKernel sub op[%s, %s], spk_options[%s], spk_sub_loc[%s].", node->GetNamePtr(), node->GetTypePtr(),
             spOptions.c_str(), subOpLoc.c_str());
   std::string optionalInputMode;
   (void)ge::AttrUtils::GetStr(opTask->opNodes.at(0)->GetOpDesc(), OPTIONAL_INPUT_MODE, optionalInputMode);
@@ -910,11 +910,12 @@ bool TeFusionManager::DfsFindOuterInput(const ge::Node *curNode, size_t outputId
     }
     auto inputIdx = iter->second;
     if (inputIdx < 0 || inputIdx >= static_cast<int32_t>(curNode->GetAllInDataAnchorsSize())) {
-      TE_WARNLOG("The reused output-input relation [%zu-%zu] of node: %s is invalid", outputIdx, inputIdx,
-                 curNode->GetName().c_str());
+      TE_WARNLOG("The reused output-input relation [%zu-%d] of node: %s is invalid, inputIdx should be in [0, %d).",
+                 outputIdx, inputIdx, curNode->GetName().c_str(),
+                 static_cast<int32_t>(curNode->GetAllInDataAnchorsSize()));
       return false;
     }
-    TE_DBGLOG("This node: %s's relationMapPtr info:[%d-%d]", curNode->GetName().c_str(), outputIdx, inputIdx);
+    TE_DBGLOG("This node: %s's relationMapPtr info:[%zu-%d]", curNode->GetName().c_str(), outputIdx, inputIdx);
     const auto &inAnchor = curNode->GetInDataAnchor(inputIdx);
     dfsRes = DfsFindOuterInputSingleAnchor(inAnchor, allNodes, curNode, outputIdx, dfsMaxCnt);
     if (dfsRes) {
@@ -1042,7 +1043,7 @@ bool TeFusionManager::TaskFusion(OpBuildTaskPtr &opTask) {
     std::string keyName;
     bool bres = TbeOpInfoCache::Instance().GetOpKeyNameByNode(currentNode, keyName);
     TE_FUSION_CHECK(!bres || keyName.empty(), {
-      TE_ERRLOG("Failed to get node key name.");
+      TE_ERRLOG("Failed to get node key name of node[%s].", currentNode->GetName().c_str());
       return false;
     });
 
@@ -1117,7 +1118,7 @@ bool TeFusionManager::TaskFusionProcess(const OpBuildTaskPtr &opTask) {
   PyLockGIL pyLockGIL;
   PyObject *optionValues = PyObjectUtils::GenPyOptionsInfo(tbeOpInfoVec);
   TE_FUSION_CHECK(optionValues == nullptr, {
-    TE_ERRLOG("Failed to generate fusion options info.");
+    TE_ERRLOG("Failed to generate fusion options info, taskID[%lu:%lu].", opTask->graphId, opTask->taskId);
     return false;
   });
   AUTO_PY_DECREF(optionValues);
@@ -1265,10 +1266,11 @@ bool TeFusionManager::BuildFusionOp(OpBuildTaskPtr &opTask, const std::string &o
 
     // fusion op reuse bin res failed, back to single op bin reuse.
     TE_FUSION_CHECK(opTask->opRes != nullptr, {
-      TE_FUSION_CHECK(opTask->opRes->backToSingleOpBinReuse,
-                      TE_INFOLOG("Fusion op[taskId:%d] unable to reuse bin res, will fall back to single op bin reuse.",
-                                 opTask->taskId);
-                      return false);
+      TE_FUSION_CHECK(
+          opTask->opRes->backToSingleOpBinReuse,
+          TE_INFOLOG("Fusion op[taskId:%lu] unable to reuse bin res, will fall back to single op bin reuse.",
+                     opTask->taskId);
+          return false);
     });
   }
 
@@ -1315,7 +1317,7 @@ bool TeFusionManager::BuildFusionOp(OpBuildTaskPtr &opTask, const std::string &o
     TE_INFOLOG("Get option opTuneMode is tuning, dump json only, taskID[%lu:%lu]", opTask->graphId, opTask->taskId);
     TE_FUSION_CHECK((opTask->opNodes.size() == 1), {
       bool setOPArgsStatus = SetOpArgsToNode(opTask);
-      TE_FUSION_CHECK(!setOPArgsStatus, { TE_DBGLOGF("Unable to func exec SetOpArgsToNode."); });
+      TE_FUSION_CHECK(!setOPArgsStatus, { TE_DBGLOGF("Unable to execute function SetOpArgsToNode."); });
     });
     opTask->status = OP_TASK_STATUS::OP_TASK_DO_NOT_SAVE_TASK;
     if (PythonApiCall::Instance().DumpFusionJson(opTask->jsonStr, TeContextUtils::GetTuningPath())) {
@@ -1382,7 +1384,7 @@ void TeFusionManager::GetOpModuleName(const OpBuildTaskPtr &relBuildTaskPtr, str
     for (auto pNode : teGraphNode) {
       ConstTbeOpInfoPtr opInfo = TbeOpInfoCache::Instance().GetTbeOpInfoByNode(pNode);
       if (opInfo == nullptr) {
-        TE_WARNLOG("Node[%s] get tbe op information by node failed.", pNode->GetName().c_str());
+        TE_WARNLOG("Failed to get tbe op information of node[%s].", pNode->GetName().c_str());
         continue;
       }
 
@@ -1831,7 +1833,8 @@ bool TeFusionManager::CompilePendingTask(std::vector<OpBuildTaskPtr> &vecOpBuild
     if (cashedBuildTaskPtr->pPrebuildOp != nullptr) {
       TE_INFOLOG("Finished prebuild tbeOpInfo, %s", res->preCompileRetPtr->opPattern.c_str());
       TE_FUSION_CHECK(!(SetPreBuildResult(cashedBuildTaskPtr, res)), {
-        TE_ERRLOG("Setting queueTask build result failed.");
+        TE_ERRLOG("Setting queueTask build result failed, taskID[%lu:%lu].", cashedTaskItem.graphId,
+                  cashedTaskItem.taskId);
         return false;
       });
     } else {
@@ -1839,7 +1842,8 @@ bool TeFusionManager::CompilePendingTask(std::vector<OpBuildTaskPtr> &vecOpBuild
       cashedTaskItem.teNodeOpDesc = cashedBuildTaskPtr->outNode;
       cashedBuildTaskPtr->newCompile = false;
       TE_FUSION_CHECK(!(SetBuildResult(cashedBuildTaskPtr, res)), {
-        TE_ERRLOG("Setting queueTask build result failed.");
+        TE_ERRLOG("Setting queueTask build result failed, taskID[%lu:%lu].", cashedTaskItem.graphId,
+                  cashedTaskItem.taskId);
         return false;
       });
     }

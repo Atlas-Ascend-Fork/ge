@@ -28,7 +28,7 @@ InferSymbolComputeKernelFunc SymbolicKernelFactory::Create(const std::string &op
 Status SymbolicKernelFactory::RegisterCreator(const std::string &op_type, const InferSymbolComputeKernelFunc &creator) {
   GE_ASSERT_NOTNULL(creator);
   if (creators_.find(op_type) != creators_.cend()) {
-    GELOGW("Ops host symbolic kernel %s already exist", op_type.c_str());
+    GELOGW("Ops host symbolic kernel %s already exists", op_type.c_str());
     return GRAPH_FAILED;
   }
   GELOGI("Register host symbolic kernel for node type %s", op_type.c_str());

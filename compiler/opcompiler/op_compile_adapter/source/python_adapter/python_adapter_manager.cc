@@ -202,7 +202,7 @@ bool PythonAdapterManager::InitParallelCompilation() {
   }
 
   if (processCount <= 0) {
-    TE_ERRLOG("Process count[%d] is invalid.", processCount);
+    TE_ERRLOG("Process count[%d] is invalid, it should be greater than 0.", processCount);
     return false;
   }
 

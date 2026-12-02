@@ -282,7 +282,7 @@ bool L2FusionParser::NoNeedAllocOutputs(const ge::NodePtr &node) {
 
   for (const auto &next_node : node->GetOutNodes()) {
     if (IsNotSupportOp(next_node)) {
-      FE_LOGD("Next node %s don't alloc l2 buffer, so don't alloc l2 buffer for node:%s outputs.",
+      FE_LOGD("Next node %s does not allocate l2 buffer, so no l2 buffer is allocated for node:%s outputs.",
               next_node->GetName().c_str(), node->GetName().c_str());
       return true;
     }

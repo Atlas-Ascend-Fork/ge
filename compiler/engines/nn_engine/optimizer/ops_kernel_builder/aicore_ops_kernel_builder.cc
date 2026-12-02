@@ -109,7 +109,7 @@ Status CalculateTilingSinkWorkspace(ge::Node &node, gert::ExeResGenerationContex
     std::vector<uint32_t> mem_type;
     for (size_t i = 0; i < workspace_bytes.size(); ++i) {
       mem_type.emplace_back(static_cast<uint32_t>(ge::AicpuWorkSpaceType::INVALID_TYPE));
-      FE_LOGI("Node[%s] type[%s] tiling sink op workspace[%lu]=%ld", node.GetNamePtr(), node.GetTypePtr(), i,
+      FE_LOGD("Node[%s] type[%s] tiling sink op workspace[%lu]=%ld bytes.", node.GetNamePtr(), node.GetTypePtr(), i,
               workspace_bytes[i]);
     }
     workspace_bytes.emplace_back(CUSTOM_TILING_OP_DUMP_SIZE);
@@ -154,7 +154,8 @@ void ProcDfxBufferSize(const ge::OpDescPtr op_desc) {
     return;
   }
   if (ge::CheckInt64AddOverflow(new_workspaces[0], buffer_size) != SUCCESS) {
-    FE_LOGW("Op[%s] workspace size overflow int64.", op_desc->GetNamePtr());
+    FE_LOGW("Op[%s] workspace size overflow int64, workspace[0]:%ld, buffer size:%ld.", op_desc->GetNamePtr(),
+            new_workspaces[0], buffer_size);
     return;
   }
   FE_LOGW("Op[%s] workspace[0] size [%ld] bytes, expand with [%ld] bytes.", op_desc->GetNamePtr(), new_workspaces[0],
@@ -168,7 +169,8 @@ static Status CalcAutoThreadParam(const ge::NodePtr nodePtr) {
   ffts::ThreadSliceMapPtr slice_info_ptr = nullptr;
   slice_info_ptr = nodePtr->GetOpDesc()->TryGetExtAttr(ffts::kAttrSgtStructInfo, slice_info_ptr);
   if (slice_info_ptr == nullptr) {
-    FE_LOGI("[GenTask][CalcAutoThreadParam] There must have slice info in Node: %s", nodePtr->GetName().c_str());
+    FE_LOGI("[GenTask][CalcAutoThreadParam] Node: %s has no slice info, skip auto thread param calculation.",
+            nodePtr->GetName().c_str());
     return SUCCESS;
   }
 
@@ -357,7 +359,7 @@ Status AICoreOpsKernelBuilder::GenerateTask(const ge::Node &node, ge::RunContext
 
   // memset and normal task
   if (TaskBuilder::GenerateKernelTask(node, context, tasks) != SUCCESS) {
-    REPORT_FE_ERROR("[GenTask][GenerateTask] Op[%s][%s] failed gen task.", node.GetNamePtr(), node.GetTypePtr());
+    REPORT_FE_ERROR("[GenTask][GenerateTask] Op[%s][%s] failed to gen task.", node.GetNamePtr(), node.GetTypePtr());
     return FAILED;
   }
   auto res = GenerateExtTask(node, context, tasks);

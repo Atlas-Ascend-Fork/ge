@@ -129,7 +129,9 @@ Status UserSemanticInferencePass::Fusion([[maybe_unused]] ge::ComputeGraph &grap
     ge::Format dataOutputFormat = static_cast<ge::Format>(ge::GetPrimaryFormat(bitcastInputTensor->GetFormat()));
     if (dataOutputFormatSet.find(dataOutputFormat) == dataOutputFormatSet.end() ||
         !ge::AttrUtils::HasAttr(dataOpDesc, "_enable_storage_format_spread")) {
-      FE_LOGD("BitcastInput format is not NZ or data node do not with _enable_storage_format_spread attribute.");
+      FE_LOGD(
+          "BitcastInput format is not NZ or the data node does not have the "
+          "_enable_storage_format_spread attribute.");
       return NOT_CHANGED;
     }
     FE_LOGD("BitcastInput format is NZ.");

@@ -72,14 +72,15 @@ Status TbeJsonFileParseImpl::ParseListTilingRatio(TilingWithRatio &tiling_ratio)
     std::string task_ratio_str = task_ratio.get<std::string>();
     std::vector<std::string> ratio_vec = StringUtils::Split(task_ratio_str, ':');
     if (ratio_vec.size() != kRatioVecSize) {
-      FE_LOGE("Task ratio[%s] format is invalid.", task_ratio_str.c_str());
+      FE_LOGE("Task ratio[%s] format is invalid, expected format is cube:vector (e.g. 2:1).", task_ratio_str.c_str());
       return FAILED;
     }
     try {
       cube_ratio = std::stoi(ratio_vec[0].c_str());
       vector_ratio = std::stoi(ratio_vec[1].c_str());
     } catch (std::invalid_argument &) {
-      FE_LOGE("Task ratio[%s] format is invalid.", task_ratio_str.c_str());
+      FE_LOGE("Task ratio[%s] is invalid, expected two integers in cube:vector format (e.g. 2:1).",
+              task_ratio_str.c_str());
       return FAILED;
     }
     tiling_ratio.tiling_key_vec.emplace_back(tiling_key_val);
@@ -195,7 +196,8 @@ Status TbeJsonFileParseImpl::ParseTvmParameters(std::vector<int64_t> &parameters
       const std::string float_dtype_str = "float";
       const std::string &dtype = parameter_object.at(dtype_str).get<std::string>();
       ge::DataType ge_dtype;
-      FE_CHECK(TransStringToDtype(dtype, ge_dtype) != SUCCESS, FE_LOGE("dtype %s is invalid", dtype.c_str()),
+      FE_CHECK(TransStringToDtype(dtype, ge_dtype) != SUCCESS,
+               FE_LOGE("dtype %s is invalid, supported dtypes are float16/float32/int32 etc.", dtype.c_str()),
                return FAILED);
       atomic_init_info.dtype_list.emplace_back(static_cast<int32_t>(ge_dtype));
       if (dtype.find(int_dtype_str) != std::string::npos) {
@@ -203,7 +205,10 @@ Status TbeJsonFileParseImpl::ParseTvmParameters(std::vector<int64_t> &parameters
       } else if (dtype.find(float_dtype_str) != std::string::npos) {
         atomic_init_info.init_value_float_list.emplace_back(parameter_object.at(init_value_str).get<float>());
       } else {
-        FE_LOGE("[SubGraphOpt][ParseJson][ParseTvmParameters] The data type [%s] is not supported.", dtype.c_str());
+        FE_LOGE(
+            "[SubGraphOpt][ParseJson][ParseTvmParameters] The data type [%s] is not supported, only int and "
+            "float dtypes are supported.",
+            dtype.c_str());
         return FAILED;
       }
     }
@@ -288,7 +293,7 @@ Status TbeJsonFileParseImpl::ParseGlobleWorkspaceStatus(KeyGlobalWorkspaceSpecWo
     }
     if (ParseJsonAttr(j_global_work.value(), false, "type", global_work_space.type, global_work_space.type) !=
         SUCCESS) {
-      FE_LOGD("[SubGraphOpt][Compile][ParseGlobalWorkspaceStatus] Get 'type' from json data.");
+      FE_LOGD("[SubGraphOpt][Compile][ParseGlobalWorkspaceStatus] unable to parse 'type' from json data.");
       return FAILED;
     }
   } catch (const JsonExpcetion &e) {
@@ -361,7 +366,7 @@ Status TbeJsonFileParseImpl::ParseTvmJsonList(std::vector<KeyJsonList> &json_lis
 Status TbeJsonFileParseImpl::Initialize(const std::string &json_file_path) {
   FE_LOGD("Start to parse op_json_file %s.", json_file_path.c_str());
   if (ReadJsonFile(json_file_path, json_handle_) != SUCCESS) {
-    FE_LOGE("ReadJsonFile failed.");
+    FE_LOGE("ReadJsonFile failed, file path is %s.", json_file_path.c_str());
     return FAILED;
   }
   SetTvmDirPath(json_file_path);
@@ -426,7 +431,10 @@ Status TbeJsonFileParseImpl::ParseTvmTaskRatio(int32_t &cube_ratio, int32_t &vec
     cube_ratio = std::stoi(cube_vector_ratio[0]);
     vector_ratio = std::stoi(cube_vector_ratio[1]);
   } catch (...) {
-    FE_LOGE("[SubGraphOpt][Compile][ParseTvmTaskRatio] Ratio value [%s] is invalid.", task_ratio.c_str());
+    FE_LOGE(
+        "[SubGraphOpt][Compile][ParseTvmTaskRatio] Ratio value [%s] is invalid, expected format is "
+        "cube:vector (e.g. 2:1).",
+        task_ratio.c_str());
     return FAILED;
   }
 
@@ -480,13 +488,13 @@ Status TbeJsonFileParseImpl::ReadBytesFromBinaryFile(const string &file_name, st
     std::streamsize size = if_stream.tellg();
     if (size <= 0) {
       if_stream.close();
-      FE_LOGE("File length is less than or equal to 0, which is not valid.");
+      FE_LOGE("File length of %s is less than or equal to 0, which is not valid.", file_name.c_str());
       return FAILED;
     }
 
     if (size > INT_MAX) {
       if_stream.close();
-      FE_LOGE("File size %ld bytes exceeds the limit of %d bytes.", size, INT_MAX);
+      FE_LOGE("File size of %s is %ld bytes, which exceeds the limit of %d bytes.", file_name.c_str(), size, INT_MAX);
       return FAILED;
     }
     if_stream.seekg(0, std::ios::beg);

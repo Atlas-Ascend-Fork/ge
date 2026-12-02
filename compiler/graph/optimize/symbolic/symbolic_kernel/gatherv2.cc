@@ -84,7 +84,7 @@ graphStatus GetAxis(gert::InferSymbolComputeContext *context, int64_t &axis) {
 graphStatus NormalizeInput(gert::InferSymbolComputeContext *context, const std::vector<int64_t> &indice_dims,
                            std::vector<int64_t> &param_dims, int64_t &axis, int64_t &batch_dims) {
   if (param_dims.empty()) {
-    GELOGI("GatherV2 in_shape is scalar, set it's shape to (1,)");
+    GELOGI("GatherV2 in_shape is scalar, set its shape to (1,)");
     param_dims.emplace_back(1);
   }
   GE_ASSERT_TRUE(

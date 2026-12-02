@@ -66,7 +66,7 @@ bool BinaryManager::MatchSingleOpAttrs(const json &opParamsJson, const json &bin
   const auto opKeyIter = opParamsJson.find(ATTRS);
   const auto binKeyIter = binJson.find(ATTRS);
   if (opKeyIter == opParamsJson.end() && binKeyIter == binJson.end()) {
-    TE_DBGLOGF("Both json has no attrs. Match did not succeed");
+    TE_DBGLOGF("Both json files have no attrs. Match did not succeed");
     return true;
   }
   if (opKeyIter == opParamsJson.end() || binKeyIter == binJson.end()) {

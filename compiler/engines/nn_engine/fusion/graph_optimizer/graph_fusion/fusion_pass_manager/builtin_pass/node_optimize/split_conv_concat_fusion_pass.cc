@@ -231,8 +231,9 @@ Status SplitConvConcatFusionPass::DoFusion(ge::ComputeGraph &graph, ge::NodePtr 
     FE_CHECK_NOTNULL(strided_write_node);
     auto concat_out_dims = concat->GetOpDesc()->MutableOutputDesc(0)->MutableShape().GetDims();
     if (concat_out_dims.size() < 2) {
-      REPORT_FE_ERROR("[GraphOpt][SplitConvConcatFus][DoFus] ConcatD %s's output dim number is less than 2.",
-                      concat->GetName().c_str());
+      REPORT_FE_ERROR(
+          "[GraphOpt][SplitConvConcatFus][DoFus] ConcatD %s's output dim number is %zu, which is less than 2.",
+          concat->GetName().c_str(), concat_out_dims.size());
       return FAILED;
     }
     (void)ge::AttrUtils::SetInt(strided_write_node->GetOpDesc(), STRIDE_ATTR_STRIDE, concat_out_dims[1]);
@@ -258,8 +259,9 @@ Status SplitConvConcatFusionPass::SetStridedReadAttr(const ge::NodePtr &split_no
         FE_CHECK_NOTNULL(split_node->GetOpDesc()->MutableInputDesc(0));
         auto split_input_dims = split_node->GetOpDesc()->MutableInputDesc(0)->MutableShape().GetDims();
         if (split_input_dims.size() < MIN_SPLIT_DIM_NUM) {
-          REPORT_FE_ERROR("[GraphOpt][SplitConvConcatFus][DoFus] split %s's input dim number is less than 2.",
-                          split_node->GetName().c_str());
+          REPORT_FE_ERROR(
+              "[GraphOpt][SplitConvConcatFus][DoFus] split %s's input dim number is %zu, which is less than 2.",
+              split_node->GetName().c_str(), split_input_dims.size());
           return FAILED;
         }
         (void)ge::AttrUtils::SetInt(strided_read_node->GetOpDesc(), STRIDE_ATTR_STRIDE, split_input_dims[1]);

@@ -165,11 +165,11 @@ TEST(Om2ConstValueCoverage, PacksRawBytesWithoutRequiringAConsumerType) {
 }
 
 TEST(Om2ConstValueCoverage, PlainStructuredConstantsKeepTheirInlineStorage) {
+  const kernel::FileConstantNameAndMem file{"weights.bin", nullptr, 0U};
   for (const auto &item : std::vector<std::pair<Type, Bytes>>{
            {Type::kTypedContinuousVectorInt64Ptr, VectorBytes<int64_t>({7, -4})},
            {Type::kAclrtLaunchKernelCfgPtr, ObjectBytes(aclrtLaunchKernelCfg{})},
-           {Type::kContinuousVectorFileConstantNameAndMemPtr,
-            VectorBytes<kernel::FileConstantNameAndMem>({{"weights.bin", nullptr, 0U}})},
+           {Type::kContinuousVectorFileConstantNameAndMemPtr, VectorBytes<kernel::FileConstantNameAndMem>({file})},
            {Type::kBytePtr, Bytes(128U, 0xABU)}}) {
     ConstantGraph fixture;
     ASSERT_NO_FATAL_FAILURE(fixture.Prepare(item.first, item.second));

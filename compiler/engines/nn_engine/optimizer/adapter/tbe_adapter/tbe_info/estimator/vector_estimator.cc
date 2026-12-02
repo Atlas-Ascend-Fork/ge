@@ -38,7 +38,7 @@ Status VectorEstimator::GetVecCycle(PlatFormInfos &platform_info, const ge::OpDe
   uint64_t shape_size = GetLargestVectorShapeSize(op_desc);
   FE_MUL_OVERFLOW(shape_size, kVecCoeff, shape_size)
   cycle = shape_size / vector_calc_size;
-  FE_LOGD("Shape size and vec cycle is %lu and %lu.", shape_size, cycle);
+  FE_LOGD("Shape size and vec cycle are %lu and %lu.", shape_size, cycle);
   return SUCCESS;
 }
 

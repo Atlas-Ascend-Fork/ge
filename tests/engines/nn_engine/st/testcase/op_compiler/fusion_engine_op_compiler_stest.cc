@@ -2356,3 +2356,19 @@ TEST_F(STEST_fusion_engine_op_compiler, op_compiler_coverage) {
   CompileInfoParam compile_info(buff_fus_compile_failed_nodes);
   EXPECT_EQ(op_compiler_ptr->ReCompileL1FusionFailedNodes(*graph, compile_info), fe::SUCCESS);
 }
+
+// Ported from UT: op_format_tune.cc:480 (tune format invalid in UpdateTensorByCannKbResult).
+TEST_F(STEST_fusion_engine_op_compiler, update_tensor_by_cann_kb_invalid_format) {
+  auto graph = std::make_shared<ComputeGraph>("test");
+  OpDescPtr op_desc = std::make_shared<OpDesc>("test_op", "TestOp");
+  GeTensorDesc tensor_desc(GeShape({1, 2, 3, 4}), ge::FORMAT_NCHW, ge::DT_FLOAT);
+  op_desc->AddInputDesc(tensor_desc);
+  NodePtr node = graph->AddNode(op_desc);
+
+  nlohmann::json json;
+  json["input0"] = "NYUV";
+  bool update_graph_flag = false;
+  auto op_compiler_format_tune_ptr = std::make_shared<OpCompilerFormatTune>(AI_CORE_NAME);
+  Status ret = op_compiler_format_tune_ptr->UpdateTensorByCannKbResult(node, true, json, update_graph_flag);
+  EXPECT_EQ(fe::FAILED, ret);
+}

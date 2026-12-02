@@ -1279,4 +1279,33 @@ TEST_F(UTEST_split_conv_concat_fusion_pass, check_output_single_ref_dequant_with
   EXPECT_EQ(NOT_CHANGED, pass.CheckOutputSingleRef(concat_node));
 }
 
+TEST_F(UTEST_split_conv_concat_fusion_pass, set_strided_read_attr_split_input_dim_less_than_two) {
+  ComputeGraphPtr graph = std::make_shared<ComputeGraph>(GRAPH_NAME);
+  OpDescPtr split = std::make_shared<OpDesc>("split", SPLITD);
+  OpDescPtr strided_read = std::make_shared<OpDesc>("split_stridedread", STRIDEDREAD);
+  GeTensorDesc tensor_desc(ge::GeShape({32}), ge::FORMAT_NCHW, ge::DT_FLOAT16);
+  split->AddInputDesc(tensor_desc);
+  split->AddOutputDesc(tensor_desc);
+  strided_read->AddInputDesc(tensor_desc);
+  strided_read->AddOutputDesc(tensor_desc);
+  NodePtr split_node = graph->AddNode(split);
+  NodePtr strided_read_node = graph->AddNode(strided_read);
+  ge::GraphUtils::AddEdge(split_node->GetOutDataAnchor(0), strided_read_node->GetInDataAnchor(0));
+  SplitConvConcatFusionPass pass;
+  EXPECT_EQ(fe::FAILED, pass.SetStridedReadAttr(split_node));
+}
+
+TEST_F(UTEST_split_conv_concat_fusion_pass, do_fusion_concat_output_dim_less_than_two) {
+  ComputeGraphPtr graph = std::make_shared<ComputeGraph>(GRAPH_NAME);
+  InitNoQuantGraph(graph, false);
+  NodePtr concat_node = graph->FindNode("concat");
+  ASSERT_NE(concat_node, nullptr);
+  GeTensorDesc bad_desc(ge::GeShape({64}), ge::FORMAT_NCHW, ge::DT_FLOAT16);
+  concat_node->GetOpDesc()->UpdateOutputDesc(0, bad_desc);
+  SplitConvConcatFusionPass pass;
+  vector<GraphPass *> passes = {&pass};
+  Status status = PassManager::Run(*graph, passes);
+  EXPECT_EQ(fe::FAILED, status);
+}
+
 }  // namespace fe

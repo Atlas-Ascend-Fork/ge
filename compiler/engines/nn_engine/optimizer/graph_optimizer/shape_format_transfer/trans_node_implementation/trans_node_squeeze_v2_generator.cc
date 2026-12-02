@@ -51,7 +51,7 @@ Status TransNodeSqueezeV2Generator::AddTransNode(ge::ComputeGraph &fused_graph, 
     return AddOpAndNode(fused_graph, new_shape, trans_info_ptr_->src_out_primary_format,
                         trans_info_ptr_->src_out_sub_format, trans_info_ptr->src_out_data_type);
   } else {
-    FE_LOGI("[GraphOpt][Trans][Squeeze] cannot perform squeeze op from node [%s] to node [%s].",
+    FE_LOGW("[GraphOpt][Trans][Squeeze] cannot perform squeeze op from node [%s] to node [%s].",
             trans_info_ptr_->src_op_desc->GetName().c_str(), trans_info_ptr_->dst_op_desc->GetName().c_str());
     return SUCCESS;
   }

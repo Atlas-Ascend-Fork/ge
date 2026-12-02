@@ -39,7 +39,7 @@ ge::GeShape GetNewShapeForPass(const ge::OpDescPtr &op_desc_ptr, const ge::GeSha
       ((op_primary_format != ge::FORMAT_FRACTAL_Z && op_primary_format != ge::FORMAT_FRACTAL_ZN_RNN &&
         op_primary_format != ge::FORMAT_ND_RNN_BIAS) ||
        old_format != ge::FORMAT_ND)) {
-    FE_LOGW("Get shape not successfully: old format is %s, new format is %s, old dimension is %u.",
+    FE_LOGW("Failed to get shape: old format is %s, new format is %s, old dimension is %u.",
             ge::TypeUtils::FormatToSerialString(old_format).c_str(),
             ge::TypeUtils::FormatToSerialString(op_primary_format).c_str(), old_dim_vec_size);
     return old_shape;
@@ -57,9 +57,11 @@ ge::GeShape GetNewShapeForPass(const ge::OpDescPtr &op_desc_ptr, const ge::GeSha
                                           current_data_type, group,     extra_attr};
   Status ret = GetShapeAccordingToFormat(shape_and_format_info);
   if (ret != SUCCESS) {
-    FE_LOGW("Old format is %s, new format is %s, old dimension is %u and opImplyType is %ld.",
-            ge::TypeUtils::FormatToSerialString(old_format).c_str(),
-            ge::TypeUtils::FormatToSerialString(op_primary_format).c_str(), old_dim_vec_size, op_imply_type);
+    FE_LOGW(
+        "Get shape according to format failed, fallback to old shape: old format is %s, new format is %s, "
+        "old dimension is %u, opImplyType is %ld.",
+        ge::TypeUtils::FormatToSerialString(old_format).c_str(),
+        ge::TypeUtils::FormatToSerialString(op_primary_format).c_str(), old_dim_vec_size, op_imply_type);
     return old_shape;
   }
   return new_shape;
@@ -109,7 +111,7 @@ Status PadNDToOtherFormatForPass(const UpdateInfo &update_info, const ge::Format
       }
     }
   }
-  FE_LOGD("After pad ND to other format, node name: %s, op_kernel_format: %d, ori_format: %d.",
+  FE_LOGD("After padding ND to other format, node name: %s, op_kernel_format: %d, ori_format: %d.",
           update_info.node_ptr->GetName().c_str(), op_kernel_format, ori_format);
   return SUCCESS;
 }
@@ -165,7 +167,7 @@ Status UpdateNewShapeAndFormatForPass(const UpdateInfo &update_info, ge::Format 
   }
   if (ge::HasC0Format(op_kernel_format)) {
     int32_t c0_bit = GetC0BitValFromC0(ge::GetC0Value(op_kernel_format));
-    FE_LOGD("Op[name=%s,type=%s]: the %s [%u] format has c0_bit is %d.", op_name.c_str(), op_type.c_str(),
+    FE_LOGD("Op[name=%s,type=%s]: the %s [%u] format has c0_bit %d.", op_name.c_str(), op_type.c_str(),
             IS_INPUT_TO_STRING(update_info.is_input), update_info.index, c0_bit);
     new_format = static_cast<ge::Format>(ge::GetFormatFromC0(new_format, c0_bit));
   }
@@ -210,7 +212,7 @@ Status UpdateNewShapeForPass(const UpdateInfo &update_info, ge::Format op_kernel
             IS_INPUT_TO_STRING(update_info.is_input), FormatToStr(op_primary_format).c_str(),
             FormatToStr(ori_format).c_str());
     if (!original_shape.IsUnknownDimNum() && op_primary_format != ori_format) {
-      FE_LOGD("Format of op_kernel is not equal with origin format of input");
+      FE_LOGD("Format of op_kernel is not equal to origin format of input");
       // deal with Format_NC1HWC0, pad ND to other not ND format
       if (PadNDToOtherFormatForPass(update_info, op_primary_format, ori_format) != SUCCESS) {
         FE_LOGD("Pad ND format to other format unsuccessful.");
@@ -232,7 +234,7 @@ Status UpdateNewShapeForPass(const UpdateInfo &update_info, ge::Format op_kernel
       /* update shape range for unknown op */
       if (CalcShapeRange(update_info.node_ptr->GetOpDesc(), op_kernel_format, origin_shape_afer_pad,
                          update_info.op_input_or_output_desc) != SUCCESS) {
-        FE_LOGI("Set shape range of op[name:%s,type:%s] not successfully.",
+        FE_LOGI("Unable to set shape range of op[name:%s,type:%s].",
                 update_info.node_ptr->GetOpDesc()->GetName().c_str(),
                 update_info.node_ptr->GetOpDesc()->GetType().c_str());
         return FAILED;
@@ -259,7 +261,7 @@ Status CalcNewShapeAndUpdateForPass(const UpdateInfo &update_info, ge::Format op
   /* 3.2 Get the op imply type */
   int64_t op_imply_type_input = -1;
   FE_LOGW_IF(!ge::AttrUtils::GetInt(update_info.node_ptr->GetOpDesc(), FE_IMPLY_TYPE, op_imply_type_input),
-             "Op[name=%s,type=%s]: get imply type not success.", op_name.c_str(), op_type.c_str());
+             "Op[name=%s,type=%s]: failed to get imply type.", op_name.c_str(), op_type.c_str());
   int64_t imply_type = GetMainImplType<int64_t>(op_imply_type_input);
   FE_LOGD("Node[%s, %s]: get new format and shape for %s %u. The op kernel format is %s. Origin format is %s.",
           op_name.c_str(), op_type.c_str(), IS_INPUT_TO_STRING(update_info.is_input), update_info.index,
@@ -272,9 +274,11 @@ Status CalcNewShapeAndUpdateForPass(const UpdateInfo &update_info, ge::Format op
   if (std::find(FE_GROUP_RELA_FORMAT_VECTOR.begin(), FE_GROUP_RELA_FORMAT_VECTOR.end(), op_kernel_primary_format) !=
       FE_GROUP_RELA_FORMAT_VECTOR.end()) {
     if (GetGroupAttributeWithVerify(update_info.node_ptr->GetOpDesc(), group) != SUCCESS) {
-      REPORT_FE_ERROR("[GraphOptJdgInst][UpdFmtAndDtype][CalcNewShpAndUpd] Node[%s, %s]: The groups value is invalid.",
-                      update_info.node_ptr->GetOpDesc()->GetName().c_str(),
-                      update_info.node_ptr->GetOpDesc()->GetType().c_str());
+      REPORT_FE_ERROR(
+          "[GraphOptJdgInst][UpdFmtAndDtype][CalcNewShpAndUpd] Node[%s, %s]: The groups value %ld is invalid, "
+          "it should not be less than %ld.",
+          update_info.node_ptr->GetOpDesc()->GetName().c_str(), update_info.node_ptr->GetOpDesc()->GetType().c_str(),
+          group, GROUPS_DEFAULT_VALUE);
       return FAILED;
     }
   }

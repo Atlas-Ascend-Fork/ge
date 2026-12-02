@@ -110,7 +110,7 @@ void SetCDimReshapeValue(ge::GeTensorDesc &tensor_desc, te::TbeOpTensor &tensor)
   (void)ge::AttrUtils::GetInt(tensor_desc, fe::ATTR_NAME_RESHAPE_CXVALUE, c_dim);
   if (c_dim == -1) {
     c_dim = GetAxisValueByName('C', tensor_desc);
-    FE_LOGD("Cdim = -1 not come from reshape and cdim value %lld exist for 5hd or 4d.", c_dim);
+    FE_LOGD("Cdim is -1, it does not come from reshape, and cdim value %lld exists for 5hd or 4d.", c_dim);
   }
   tensor.SetCAxisValue(c_dim);
   return;
@@ -238,8 +238,10 @@ Status TbeInfoAssembler::FeedParameterInfoForInput(const ge::Node *node, const I
   if (iter != VALUE_DEPEND_MAP.end()) {
     tbe_op_param.SetValueDepend(iter->second);
   } else {
-    FE_LOGW("Node[type=%s,name=%s]: ValueDepend is %d, is invalid.", node->GetOpDesc()->GetType().c_str(),
-            node->GetOpDesc()->GetName().c_str(), value_depend);
+    FE_LOGW(
+        "Node[type=%s,name=%s]: ValueDepend is %d, it is invalid, valid values are "
+        "CONST_IGNORE(0), CONST_REQUIRED(1) and CONST_OPTIONAL(2).",
+        node->GetOpDesc()->GetType().c_str(), node->GetOpDesc()->GetName().c_str(), value_depend);
     tbe_op_param.SetValueDepend(te::VALUE_DEPEND_IGNORE);
   }
 
@@ -247,7 +249,7 @@ Status TbeInfoAssembler::FeedParameterInfoForInput(const ge::Node *node, const I
   if (input_desc != nullptr && input_type == OpParamType::REQUIRED &&
       input_desc->GetOriginDataType() == ge::DT_UNDEFINED) {
     FE_LOGW("Node[type=%s,name=%s]Input %s original data type is invalid.", node->GetType().c_str(),
-            node->GetType().c_str(), info_ptr->GetName().c_str());
+            node->GetName().c_str(), info_ptr->GetName().c_str());
   }
 
   // dynamic input contains multiple sub-inputs, should be packaged together
@@ -282,8 +284,10 @@ Status TbeInfoAssembler::FeedParameterInfoForOutput(const ge::OpDesc &op_desc, c
   if (iter != VALUE_DEPEND_MAP.end()) {
     tbe_op_param.SetValueDepend(iter->second);
   } else {
-    FE_LOGW("Node[type=%s,name=%s]: ValueDepend is %d, is invalid.", op_desc.GetType().c_str(),
-            op_desc.GetName().c_str(), value_depend);
+    FE_LOGW(
+        "Node[type=%s,name=%s]: ValueDepend is %d, it is invalid, valid values are "
+        "CONST_IGNORE(0), CONST_REQUIRED(1) and CONST_OPTIONAL(2).",
+        op_desc.GetType().c_str(), op_desc.GetName().c_str(), value_depend);
     tbe_op_param.SetValueDepend(te::VALUE_DEPEND_IGNORE);
   }
   if (output_type == OpParamType::REQUIRED && output_desc.GetOriginDataType() == ge::DT_UNDEFINED) {
@@ -333,7 +337,10 @@ Status TbeInfoAssembler::ConvertParameterInfoForInput(InputOrOutputInfoPtr info_
   OpConstValueDepend value_depend = info_ptr->GetConstValueDepend();
   auto iter = VALUE_DEPEND_MAP.find(value_depend);
   if (iter == VALUE_DEPEND_MAP.end()) {
-    FE_LOGW("Node[input name=%s]: ValueDepend is %d, is invalid.", info_ptr->GetName().c_str(), value_depend);
+    FE_LOGW(
+        "Node[input name=%s]: ValueDepend is %d, it is invalid, valid values are "
+        "CONST_IGNORE(0), CONST_REQUIRED(1) and CONST_OPTIONAL(2).",
+        info_ptr->GetName().c_str(), value_depend);
     input.SetValueDepend(te::VALUE_DEPEND_IGNORE);
   } else {
     input.SetValueDepend(iter->second);
@@ -683,7 +690,7 @@ Status TbeInfoAssembler::FeedInputsToTbeOpInfo(const ge::Node *node, IndexNameMa
                         op_desc->GetName().c_str(), op_desc->GetType().c_str());
         return FAILED;
       }
-      FE_LOGD("Optional input %u named [%s] is missing in Opdesc, we set a empty TbeOpTensor when feeds input.",
+      FE_LOGD("Optional input %u named [%s] is missing in Opdesc, we set an empty TbeOpTensor when feeds input.",
               index_in_op_kernel, input_info_ptr->GetName().c_str());
     }
   }
@@ -1096,7 +1103,7 @@ Status TbeInfoAssembler::ConvertInputsToTbeOpInfo(const ge::NodePtr &node, Index
                         op_desc.GetName().c_str(), op_desc.GetType().c_str(), index_in_op_kernel);
         return FAILED;
       }
-      FE_LOGI("Optional input %zu named [%s] is missing in Opdesc, we set a empty TbeOpTensor.", index_in_op_kernel,
+      FE_LOGI("Optional input %zu named [%s] is missing in Opdesc, we set an empty TbeOpTensor.", index_in_op_kernel,
               input_info_ptr->GetName().c_str());
     }
   }
@@ -1261,7 +1268,7 @@ Status TbeInfoAssembler::FeedOutputsToTbeOpInfo(const ge::Node *node, IndexNameM
                         op->GetName().c_str(), op->GetType().c_str());
         return FAILED;
       }
-      FE_LOGD("Optional output %u named [%s] is missing in Opdesc, we set a empty TbeOpTensor.", index_in_op_kernel,
+      FE_LOGD("Optional output %u named [%s] is missing in Opdesc, we set an empty TbeOpTensor.", index_in_op_kernel,
               output_info_ptr->GetName().c_str());
     }
   }
@@ -1327,7 +1334,7 @@ Status TbeInfoAssembler::ConvertOutputsToTbeOpInfo(const ge::NodePtr &node, Inde
             op_desc.GetName().c_str(), op_desc.GetType().c_str());
         return FAILED;
       }
-      FE_LOGI("Optional output %u named [%s] is missing in Opdesc, we set a empty TbeOpTensor.", index_in_op_kernel,
+      FE_LOGI("Optional output %u named [%s] is missing in Opdesc, we set an empty TbeOpTensor.", index_in_op_kernel,
               output_info_ptr->GetName().c_str());
     }
   }
@@ -1352,8 +1359,11 @@ Status TbeInfoAssembler::FeedAttrsToTbeOpInfo(const ge::OpDesc &op_desc, const O
     string attr_name = iter->GetAttrName();
     auto func = k_attr_get_funcs.find(iter->GetAttrDType());
     if (func == k_attr_get_funcs.end()) {
-      REPORT_FE_ERROR("[SubGraphOpt][PreCompileOp][FeedAttr][Op %s, type=%s]: dtype %d of attr %s is invalid.",
-                      op_desc.GetName().c_str(), op_desc.GetType().c_str(), iter->GetAttrDType(), attr_name.c_str());
+      REPORT_FE_ERROR(
+          "[SubGraphOpt][PreCompileOp][FeedAttr][Op %s, type=%s]: dtype %d of attr %s is invalid, "
+          "supported dtypes are VT_STRING, VT_FLOAT, VT_INT, VT_BOOL, VT_TENSOR, VT_LIST_STRING, "
+          "VT_LIST_INT, VT_LIST_FLOAT, VT_LIST_BOOL, VT_LIST_TENSOR and VT_LIST_LIST_INT.",
+          op_desc.GetName().c_str(), op_desc.GetType().c_str(), iter->GetAttrDType(), attr_name.c_str());
       return FAILED;
     } else {
       if (func->second(op_desc, attr_name, attr_value, iter) != SUCCESS) {
@@ -1375,7 +1385,8 @@ void TbeInfoAssembler::GenerateTbePrivateAttrValue(const ge::OpDesc &op_desc, co
                                                    te::TbeAttrValue &tbe_attr_value, const string &attr_name) const {
   auto func = k_private_attr_get_funcs.find(value_type.GetValueType());
   if (func == k_private_attr_get_funcs.end()) {
-    FE_LOGW("Current value type is not supported.");
+    FE_LOGW("Value type %d of attr %s on node %s is not supported.", static_cast<int>(value_type.GetValueType()),
+            attr_name.c_str(), op_desc.GetName().c_str());
   } else {
     func->second(op_desc, value_type, tbe_attr_value, attr_name);
   }
@@ -1427,7 +1438,11 @@ Status TbeInfoAssembler::JudgeShapeToSetFlag(const ge::OpDescPtr &op_desc, const
     auto &shape = in_out_desc->MutableShape();
     ge::DataType data_type = in_out_desc->GetDataType();
     FE_CHECK(data_type == ge::DT_UNDEFINED || data_type >= ge::DT_MAX,
-             REPORT_FE_ERROR("[SubGraphOpt][PreCompileOp][JudgeShape] dataType UNDEFINED."), return FAILED);
+             REPORT_FE_ERROR("[SubGraphOpt][PreCompileOp][JudgeShape] Node[%s]: dataType %d is invalid, valid range "
+                             "is (%d, %d).",
+                             op_desc->GetName().c_str(), static_cast<int>(data_type),
+                             static_cast<int>(ge::DT_UNDEFINED), static_cast<int>(ge::DT_MAX)),
+             return FAILED);
     int64_t sum = 1;
     int64_t max_int32 = INT32_MAX;
     for (size_t index = 0; index < shape.GetDimNum(); index++) {
@@ -2020,7 +2035,7 @@ Status TbeInfoAssembler::AssembleTbeInfo(ge::Node *node, const OpKernelInfoPtr &
   GetL2ToOpStructFromJson(op, l2_info);
 
   if (l1_info != nullptr) {
-    FE_LOGD("Get attr l1 userinfo, op name = %s, op type = %s, op_l1_space = %ld.", op->GetName().c_str(),
+    FE_LOGD("Get attr l1 userinfo, op name = %s, op type = %s, op_l1_space = %ld bytes.", op->GetName().c_str(),
             op->GetType().c_str(), l1_info->op_l1_space);
     if (!l1_info->op_l1_fusion_type.empty()) {
       FE_LOGD("OpL1fusionType = %ld.", l1_info->op_l1_fusion_type[0]);

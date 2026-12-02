@@ -221,7 +221,7 @@ void TeCacheSpaceManager::UpdateOpCacheSizeCfg(std::string &opMaxCacheSize, std:
   }
 
   if (remainCacheRadio <= 0 || remainCacheRadio > MAX_REMAIN_CACHE_RADIO) {
-    TE_WARNLOG("remain_cache_size_ratio[%s] is invalid; it should be between in [1, 100].", opRemainCacheRadio.c_str());
+    TE_WARNLOG("remain_cache_size_ratio[%s] is invalid; it should be in [1, 100].", opRemainCacheRadio.c_str());
     std::map<std::string, std::string> maxSizeMap = {{"invalid_value", opRemainCacheRadio},
                                                      {"argument", "remain_cache_size_ratio"}};
     maxSizeMap["valid_range"] = "[1, 100]";
@@ -232,7 +232,7 @@ void TeCacheSpaceManager::UpdateOpCacheSizeCfg(std::string &opMaxCacheSize, std:
   maxOpCacheSize_ =
       maxCacheSize == CACHE_AGING_FUCNTION_SWITCH ? CACHE_AGING_FUCNTION_SWITCH : maxCacheSize * SIZE_MB_UNIT;
   remainCacheSizeRatio_ = remainCacheRadio;
-  TE_INFOLOG("maxOpCacheSize_ = [%lld], remainCacheSizeRatio_ = [%lld].", maxOpCacheSize_, remainCacheSizeRatio_);
+  TE_INFOLOG("maxOpCacheSize_ = [%lld] bytes, remainCacheSizeRatio_ = [%lld].", maxOpCacheSize_, remainCacheSizeRatio_);
   return;
 }
 
@@ -324,7 +324,8 @@ void TeCacheSpaceManager::DelCachedFiles(const std::string &cacheDir, const Comp
   const std::string &curOppVersion = TeConfigInfo::Instance().GetOppVersion();
   if (curAdkVersion.empty() || curOppVersion.empty()) {
     TeFileUtils::DeleteFilesInDir(cacheDir, false);
-    REPORT_TE_INNER_WARN("Failed to get current version info; skipping delete cache directory %s.", cacheDir.c_str());
+    REPORT_TE_INNER_WARN("Failed to get current version info; skipping deletion of cache directory %s.",
+                         cacheDir.c_str());
     TE_INFOLOG("Failed to get current version info. Skipping deletion of cache directory: %s.", cacheDir.c_str());
     return;
   }
@@ -584,7 +585,7 @@ int64_t TeCacheSpaceManager::GetCacheSpaceMaxSizeCfg() {
   }
   maxOpCacheSize_ = maxSizeIntCfg == CACHE_AGING_FUCNTION_SWITCH ? CACHE_AGING_FUCNTION_SWITCH
                                                                  : static_cast<uint64_t>(maxSizeIntCfg) * SIZE_MB_UNIT;
-  TE_DBGLOG("The max cache size is %llu.", maxOpCacheSize_);
+  TE_DBGLOG("The max cache size is %llu bytes.", maxOpCacheSize_);
   return maxOpCacheSize_;
 }
 
@@ -629,10 +630,10 @@ bool TeCacheSpaceManager::CacheSpaceInitialize(const std::string &cacheDir) {
   int64_t totalUsedSize = TeFileUtils::GetDirectorySize(cacheDir);
   int64_t remainSizeRadio = GetCacheRemainSizeRadio();
 
-  TE_INFOLOG("Max op_cache_size is [%llu], and total_used_size is [%llu].", maxSize, totalUsedSize);
+  TE_INFOLOG("Max op_cache_size is [%llu] bytes, and total_used_size is [%llu] bytes.", maxSize, totalUsedSize);
   if (totalUsedSize >= maxSize) {
-    TE_WARNLOG("The cache space is insufficient. The max size is %llu and the total_used_size is %llu.", maxSize,
-               totalUsedSize);
+    TE_WARNLOG("The cache space is insufficient. The max size is %llu bytes and the total_used_size is %llu bytes.",
+               maxSize, totalUsedSize);
     const std::string delCacheLockName = "op_cache_file_del";
     FILE *fp = TeCacheUtils::LockAndOpenCacheFile(cacheDir, delCacheLockName);
     if (fp == nullptr) {

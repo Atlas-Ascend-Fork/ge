@@ -58,7 +58,10 @@ Status StridedWriteOptimizer::SetStrideWriteInfoPhonyConcat(const ge::NodePtr &c
   auto in_anchors = concat_node->GetAllInDataAnchors();
   int32_t phony_concat_dim = GetRealConcatDim(op_desc);
   if (phony_concat_dim == -1) {
-    REPORT_FE_ERROR("[ConcatOptimize][SetSwInfo] The value of node phony_concat_dim is negative.");
+    REPORT_FE_ERROR(
+        "[ConcatOptimize][SetSwInfo] Invalid phony_concat_dim[%d] of node[%s], it should be in range "
+        "[0, input_shape_size).",
+        phony_concat_dim, concat_node->GetName().c_str());
     return FAILED;
   }
   int64_t offset = 0;
@@ -127,7 +130,8 @@ void StridedWriteOptimizer::CalSliceOffset(const std::vector<int64_t> &output_sh
                                            int64_t &output_offset_buff, const int32_t &concat_dim) const {
   int32_t shape_size = static_cast<int32_t>(output_shape.size());
   if (shape_size < concat_dim + 1) {
-    FE_LOGE("Invalid output_shape size [%d], concat_dim [%d].", shape_size, concat_dim);
+    FE_LOGE("Invalid output_shape size [%d], concat_dim [%d], size should be greater than concat_dim.", shape_size,
+            concat_dim);
     return;
   }
 

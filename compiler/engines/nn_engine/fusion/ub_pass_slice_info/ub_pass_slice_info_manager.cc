@@ -120,7 +120,8 @@ Status UbPassSliceInfoManager::SetSliceInfoForFusionNodes(vector<ge::NodePtr> &f
   ge::NodePtr conv_node = nullptr;
   size_t input_size = 0;
   for (auto fusion_node : fusion_nodes) {
-    FE_CHECK(fusion_node == nullptr, FE_LOGW("Null pointer is unexpected."), return FAILED);
+    FE_CHECK(fusion_node == nullptr, FE_LOGW("Found null fusion node in fusion_nodes, total %zu.", fusion_nodes.size()),
+             return FAILED);
     if ((fusion_node->GetType() == CONV2D) || (fusion_node->GetType() == DEPTHWISECONV2D)) {
       input_size = fusion_node->GetInDataNodes().size();
       FE_LOGD("conv2d input size is %zu bytes", input_size);

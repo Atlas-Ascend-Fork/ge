@@ -69,8 +69,8 @@ Status HeavyFormatSupportFormatsUpdater::UpdateSupportFormats(const ge::NodePtr 
     return FAILED;
   }
   if (input_and_output_kernel.size() != INPUT_OUTPUT_INDEX_BOTTOM) {
-    FE_LOGW("Size of input kernel vector %zu is not correct for node %s.", input_and_output_kernel.size(),
-            node_ptr->GetName().c_str());
+    FE_LOGW("Size of input kernel vector %zu is not correct for node %s, expected %zu.", input_and_output_kernel.size(),
+            node_ptr->GetName().c_str(), static_cast<size_t>(INPUT_OUTPUT_INDEX_BOTTOM));
     return FAILED;
   }
 

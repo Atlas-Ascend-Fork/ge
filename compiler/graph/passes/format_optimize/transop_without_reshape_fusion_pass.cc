@@ -249,14 +249,14 @@ graphStatus TransOpWithoutReshapeFusionPass::NeedRemainNode(const OutDataAnchorP
   auto out_node = out_anchor->GetOwnerNodeBarePtr();
   GE_CHECK_NOTNULL(out_node);
   if (!IsFormatContinuous(out_anchor, in_anchor)) {
-    GELOGD("Abandoned Fusion node %s(%s) and node %s(%s) format is uncontinuous or not supported.",
+    GELOGD("Abandoned Fusion node %s(%s) and node %s(%s) format is not continuous or not supported.",
            out_node->GetNamePtr(), out_node->GetTypePtr(), in_node->GetNamePtr(), in_node->GetTypePtr());
     need_remain = true;
     return GRAPH_SUCCESS;
   }
 
   if (!IsTransOpDataTypeContinuous(out_anchor, in_anchor)) {
-    GELOGD("Abandoned Fusion node %s(%s) input datatype is uncontinuous.", in_node->GetNamePtr(),
+    GELOGD("Abandoned Fusion node %s(%s) input datatype is not continuous.", in_node->GetNamePtr(),
            in_node->GetTypePtr());
     need_remain = true;
     return GRAPH_SUCCESS;
@@ -856,7 +856,7 @@ graphStatus TransOpWithoutReshapeFusionPass::FormatFusion(const int32_t index, O
       ++fusion_op_count;
       GELOGI("support format transfer op %s", format_transfer_op->GetName().c_str());
     } else {
-      GELOGW("ability is not supported.src format:%d, src datatype:%d, dst format:%d, dst datatype:%d",
+      GELOGW("ability is not supported. src format:%d, src datatype:%d, dst format:%d, dst datatype:%d",
              format_transfer_input.GetFormat(), format_transfer_input.GetDataType(), format_transfer_output.GetFormat(),
              format_transfer_output.GetDataType());
       fusion_op_count = kInvalidFusionOpCount;
@@ -895,7 +895,7 @@ graphStatus TransOpWithoutReshapeFusionPass::DataTypeFusion(const int32_t index,
              cast_op->GetName().c_str(), cast_input.GetFormat(), cast_input.GetDataType(), cast_output.GetFormat(),
              cast_output.GetDataType());
     } else {
-      GELOGW("ability is not supported.src format:%d, src datatype:%d, dst format:%d, dst datatype:%d",
+      GELOGW("ability is not supported. src format:%d, src datatype:%d, dst format:%d, dst datatype:%d",
              cast_input.GetFormat(), cast_input.GetDataType(), cast_output.GetFormat(), cast_output.GetDataType());
       fusion_op_count = kInvalidFusionOpCount;
     }
@@ -992,7 +992,7 @@ graphStatus TransOpWithoutReshapeFusionPass::Run(ComputeGraphPtr graph) {
       continue;
     }
     if (is_unknown) {
-      GELOGI("Current node %s, type %s is unknown shape which should be skip.", node->GetName().c_str(),
+      GELOGI("Current node %s, type %s is unknown shape which should be skipped.", node->GetName().c_str(),
              node->GetType().c_str());
       continue;
     }
@@ -1153,7 +1153,7 @@ graphStatus TransOpWithoutReshapeFusionPass::InsertNewTransOp(const ComputeGraph
     return GRAPH_FAILED;
   }
   if (new_trans_nodes.empty()) {
-    GELOGI("No new trans node. Do not need insert new transop.");
+    GELOGI("No new trans node. Do not need to insert new transop.");
     return GRAPH_SUCCESS;
   }
 

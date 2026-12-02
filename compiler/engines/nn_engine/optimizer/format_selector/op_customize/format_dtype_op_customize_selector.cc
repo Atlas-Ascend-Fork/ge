@@ -381,7 +381,7 @@ Status FormatDtypeOpCustomizeSelector::ConvertFormatDtype(
   uint32_t dtype_size = data_type_str_vec.size();
   bool use_default_sub_format = sub_format_size == 0 ? true : false;
   if (dtype_size != format_size) {
-    REPORT_FE_ERROR("[GraphOpt][SetFmt][ConvertFmt]: The format size [%u] and dtype size [%u] is not equal!",
+    REPORT_FE_ERROR("[GraphOpt][SetFmt][ConvertFmt]: The format size [%u] and dtype size [%u] are not equal!",
                     format_size, dtype_size);
     return FAILED;
   }

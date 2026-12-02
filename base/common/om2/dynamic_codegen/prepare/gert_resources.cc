@@ -76,8 +76,9 @@ ge::graphStatus ReadIdList(const ge::ExecuteGraph &graph, const char *attr, std:
 }
 
 ge::graphStatus ParseOneBinary(const ge::ExecuteGraph &graph, const std::string &id, GertBinaryImage &binary) {
-  GE_ASSERT_TRUE(ge::AttrUtils::GetStr(graph, FieldKey(GERT_ATTR_BINARY_PREFIX, id, "name"), binary.name),
-                 "Binary %s has no name", id.c_str());
+  const std::string *const name_attr = ge::AttrUtils::GetStr(graph, FieldKey(GERT_ATTR_BINARY_PREFIX, id, "name"));
+  GE_ASSERT_TRUE(name_attr != nullptr, "Binary %s has no name", id.c_str());
+  binary.name = *name_attr;
   GE_ASSERT_TRUE(!binary.name.empty(), "Binary %s name is empty", id.c_str());
   const std::string content_key = FieldKey(GERT_ATTR_BINARY_PREFIX, id, "content");
   GE_ASSERT_TRUE(graph.HasAttr(content_key), "Binary %s has no content", id.c_str());

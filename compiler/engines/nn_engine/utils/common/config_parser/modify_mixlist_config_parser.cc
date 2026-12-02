@@ -241,7 +241,10 @@ Status ModifyMixlistConfigParser::VerifyMixlist() const {
                                  {"modify_mixlist", modify_mixlist_path_,
                                   "Operation " + mix_list_desc + " for op " + item.first + " is invalid"});
       ReportErrorMessage(err_msg);
-      FE_LOGE("The mix list value[%s] of op type[%s] is invalid.", mix_list_desc.c_str(), item.first.c_str());
+      FE_LOGE(
+          "The mix list value[%s] of op type[%s] is invalid, expected one of [add/remove black list, "
+          "add/remove white list, add/remove gray list] or their supported combinations.",
+          mix_list_desc.c_str(), item.first.c_str());
       return FAILED;
     }
   }

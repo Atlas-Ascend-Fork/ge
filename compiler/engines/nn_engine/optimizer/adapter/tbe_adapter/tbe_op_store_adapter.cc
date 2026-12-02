@@ -1465,7 +1465,7 @@ Status TbeOpStoreAdapter::WaitTaskFinish(CompileTaskPara &task_para) const {
         it = fin_com_task.erase(it);
         continue;
       }
-      FE_LOGI("[Compile][Wait] Report finished task: [%lu:%lu]", it->graphId, it->taskId);
+      FE_LOGD("[Compile][Wait] Report finished task: [%lu:%lu]", it->graphId, it->taskId);
 
       if (it->status == SUCCESS) {
         task_para.succ_tasks.emplace(it->taskId, *it);
@@ -1604,7 +1604,8 @@ Status TbeOpStoreAdapter::DelScopeIdOfFailedNodes(CompileTaskPara &task_para) {
     for (auto &node : failed_nodes) {
       if (node->GetOpDesc()->HasAttr(SCOPE_ID_ATTR)) {
         if (node->GetOpDesc()->DelAttr(SCOPE_ID_ATTR) != ge::GRAPH_SUCCESS) {
-          REPORT_FE_ERROR("[SubGraphOpt][Compile][AutoFusionCheck] Failed to delete scope_id");
+          REPORT_FE_ERROR("[SubGraphOpt][Compile][AutoFusionCheck] Failed to delete scope_id attr of node [%s]",
+                          node->GetName().c_str());
           return FAILED;
         }
       }
@@ -1846,7 +1847,7 @@ void TbeOpStoreAdapter::SetSPKAttr(std::vector<ge::Node *> &nodes, const ge::OpD
     return;
   }
   auto node = nodes[0];
-  FE_CHECK(node == nullptr, FE_LOGE("Invalid nullptr."), return);
+  FE_CHECK(node == nullptr, FE_LOGE("The node in SetSPKAttr is nullptr."), return);
   int spk_scope = -1;
   (void)ge::AttrUtils::GetInt(node->GetOpDesc(), kAscendcSuperKernelScope, spk_scope);
   if (spk_scope == -1) {
@@ -1936,7 +1937,7 @@ Status TbeOpStoreAdapter::InitializeInner(const std::map<std::string, std::strin
            REPORT_FE_ERROR("[GraphOpt][InitializeInner][InitTbeFunc] pluginManagerPtr is nullptr."), return FAILED);
 
   if (plugin_manager_ptr->OpenPlugin(real_path) != SUCCESS) {
-    REPORT_FE_ERROR("[FEInit][OpPluginSo] Failed to open plugin so.");
+    REPORT_FE_ERROR("[FEInit][OpPluginSo] Failed to open plugin so %s.", real_path.c_str());
     return FAILED;
   }
 
@@ -2732,7 +2733,7 @@ Status TbeOpStoreAdapter::ProcessSuccSgtSliceTask(CompileTaskPara &task_para) co
   for (auto &scope_tasks_pair : scope_task_ids_map) {
     int64_t scope_id = scope_tasks_pair.first;
     vector<uint64_t> &task_ids = scope_tasks_pair.second;
-    FE_LOGD("All task id for scope id %ld is %s.", scope_id, StringUtils::IntegerVecToString(task_ids).c_str());
+    FE_LOGD("All task ids for scope id %ld are %s.", scope_id, StringUtils::IntegerVecToString(task_ids).c_str());
     // filter failed tasks
     if (task_para.succ_tasks.find(task_ids.at(0)) == task_para.succ_tasks.end()) {
       continue;
@@ -2862,7 +2863,7 @@ Status TbeOpStoreAdapter::SetTbeOpSliceInfo(const ge::NodePtr &node_ptr, OpKerne
     (void)ge::AttrUtils::SetStr(op_desc_ptr, OP_SLICE_INFO, op_slice_info_str);
     FE_LOGD("Obtain slice info %s from tbe api for node[%s].", op_slice_info_str.c_str(), op_name.c_str());
   } else {
-    FE_LOGD("Not obtain slice info from tbe api for node[%s].", op_name.c_str());
+    FE_LOGD("Unable to obtain slice info from tbe api for node[%s].", op_name.c_str());
   }
   return SUCCESS;
 }
@@ -2902,8 +2903,10 @@ Status TbeOpStoreAdapter::GetRangeLimitType(const ge::NodePtr &node_ptr, const t
   } else if (limit_type == "unlimited") {
     is_limited = false;
   } else {
-    FE_LOGW("[GraphOptimizePrepare][Generalize] node[%s] rangeLimit[%s] from tbe is invalid.", node_name.c_str(),
-            limit_type.c_str());
+    FE_LOGW(
+        "[GraphOptimizePrepare][Generalize] node[%s] rangeLimit[%s] from tbe is invalid, "
+        "expected limited or unlimited.",
+        node_name.c_str(), limit_type.c_str());
     is_limited = false;
   }
   return SUCCESS;
@@ -3069,7 +3072,7 @@ Status TbeOpStoreAdapter::FeedNodeGeneralInfoFromOpStore(const ge::NodePtr &node
 
 Status TbeOpStoreAdapter::UpdatePrebuildPattern() {
   FE_CHECK(QueryOpPattern == nullptr,
-           REPORT_FE_ERROR("[Init][UpdatePrebuildPattern]The function QueryOpPattern of TeFusion is nullptr."),
+           REPORT_FE_ERROR("[Init][UpdatePrebuildPattern] The function QueryOpPattern of TeFusion is nullptr."),
            return FAILED);
   std::vector<std::pair<std::string, std::string>> op_prebuild_patterns;
   if (!QueryOpPattern(op_prebuild_patterns)) {
@@ -3091,7 +3094,7 @@ void TbeOpStoreAdapter::GetAllCompileStatisticsMsg(std::vector<std::string> &sta
 
 bool TbeOpStoreAdapter::JudgeBuiltInOppKernelInstalled() const {
   FE_CHECK(IsOppKernelInstalled == nullptr,
-           REPORT_FE_ERROR("[Init][UpdatePrebuildPattern]The function IsOppKernelInstalled of TeFusion is nullptr."),
+           REPORT_FE_ERROR("[Init][UpdatePrebuildPattern] The function IsOppKernelInstalled of TeFusion is nullptr."),
            return FAILED);
   return IsOppKernelInstalled(false, static_cast<int64_t>(EN_IMPL_HW_TBE));
 }

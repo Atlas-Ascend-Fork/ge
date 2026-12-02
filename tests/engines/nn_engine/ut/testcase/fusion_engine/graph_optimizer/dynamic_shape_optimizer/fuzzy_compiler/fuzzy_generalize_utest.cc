@@ -1853,3 +1853,32 @@ TEST_F(UTEST_fusion_engine_fuzzy_generalize, test_read_json_object) {
   status = parser.ReadMixlistJson(file, json_obj);
   EXPECT_EQ(status, fe::FAILED);
 }
+
+TEST_F(UTEST_fusion_engine_fuzzy_generalize, c_axis_reshape_type_exceeds_max) {
+  ge::ComputeGraphPtr graph = std::make_shared<ComputeGraph>("test");
+  CreateBatchNormGraph(graph);
+  ge::NodePtr data_node;
+  ge::NodePtr bn_node;
+  for (auto &node : graph->GetDirectNode()) {
+    if (node->GetName() == "DATA0") {
+      data_node = node;
+    } else {
+      bn_node = node;
+    }
+  }
+  fuzzy_ptr->original_input_nodes_.clear();
+  fuzzy_ptr->original_input_nodes_.emplace(bn_node->GetName(), bn_node);
+  EXPECT_EQ(fuzzy_ptr->CorrectCAxisByOriginalFormat(ge::FORMAT_NC1HWC0, bn_node, data_node, "x"), fe::FAILED);
+}
+
+TEST_F(UTEST_fusion_engine_fuzzy_generalize, merge_range_no_intersection) {
+  GraphType graph_type{fuzzy_ptr->is_range_limited_graph_, fuzzy_ptr->is_single_op_graph_};
+  InputNodeGeneralize input_node_generalize(fuzzy_ptr->external_input_nodes_, graph_type, fuzzy_ptr->node_info_map_,
+                                            tbe_op_store_adapter_, nullptr);
+  std::vector<std::pair<int64_t, int64_t>> src_range;
+  std::vector<std::pair<int64_t, int64_t>> dst_range;
+  src_range.push_back(std::pair<int64_t, int64_t>(10, 20));
+  dst_range.push_back(std::pair<int64_t, int64_t>(30, 40));
+  Status ret = input_node_generalize.MergeRange(src_range, dst_range);
+  EXPECT_EQ(ret, fe::FAILED);
+}

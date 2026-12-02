@@ -102,17 +102,17 @@ void BinaryManager::ShapeGeneralization(std::vector<int64_t> &shape, std::string
                                         bool toDynamicRank, std::vector<std::pair<int64_t, int64_t>> &newShapeRange) {
   std::vector<int64_t> scalarShape = {1};
   if (shape == scalarShape) {
-    TE_INFOLOGF("shape[1] do not need generalize");
+    TE_INFOLOGF("shape[1] does not need to be generalized");
     return;
   }
 
   if (shape.empty()) {
-    TE_INFOLOGF("shape[] do not need generalize");
+    TE_INFOLOGF("shape[] does not need to be generalized");
     return;
   }
 
   if (shape == unknownRankShape) {
-    TE_INFOLOGF("shape[-2] do not need generalize.");
+    TE_INFOLOGF("shape[-2] does not need to be generalized.");
     return;
   }
 
@@ -144,12 +144,12 @@ void BinaryManager::ShapeGeneralizeToDynamicRank(std::vector<int64_t> &shape,
                                                  std::vector<std::pair<int64_t, int64_t>> &newShapeRange) {
   std::vector<int64_t> scalarShape = {1};
   if (shape == scalarShape) {
-    TE_INFOLOGF("shape[1] do not need generalize");
+    TE_INFOLOGF("shape[1] does not need to be generalized");
     return;
   }
 
   if (shape.empty()) {
-    TE_INFOLOGF("shape[] do not need generalize.");
+    TE_INFOLOGF("shape[] does not need to be generalized.");
     return;
   }
 

@@ -63,7 +63,7 @@ Status ConvDequantSliceInfo::ModifySliceInfoByPattern(const ge::NodePtr &fusion_
     for (auto input_split_info : input_split_infos) {
       std::vector<int64_t> axes = input_split_info.GetAxis();
       if (axes == axis) {
-        FE_LOGI("Add input split info of node[%s]", fusion_node->GetName().c_str());
+        FE_LOGD("Add input split info of node[%s]", fusion_node->GetName().c_str());
         axis_split_map.AddInputSplitInfo(dequant_input_split_info);
       }
     }

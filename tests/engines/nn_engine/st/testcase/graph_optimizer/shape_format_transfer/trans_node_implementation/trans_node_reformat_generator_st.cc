@@ -239,3 +239,21 @@ TEST_F(TRANS_NODE_REFORMAT_GENERATOR_STEST, trans_node_instertion_test) {
   ret = trans_node_instertion_ptr->CombineAllStrategy(trans_info_ptr, global_strategy_id, strategy_vector_combination);
   EXPECT_EQ(ret, fe::FAILED);
 }
+
+#define protected public
+#define private public
+#include "graph_optimizer/shape_format_transfer/trans_node_implementation/trans_node_reshape_generator.h"
+#undef protected
+#undef private
+
+TEST_F(TRANS_NODE_REFORMAT_GENERATOR_STEST, reshape_add_necessary_peer_nodes_input_size_failed) {
+  ComputeGraphPtr graph = std::make_shared<ComputeGraph>("test");
+  OpDescPtr reshape_op = std::make_shared<OpDesc>("reshape", "Reshape");
+  GeTensorDesc desc;
+  reshape_op->AddInputDesc("x", desc);
+  reshape_op->AddOutputDesc("y", desc);
+  NodePtr node = graph->AddNode(reshape_op);
+  auto generator = std::make_shared<TransNodeReshapeGenerator>(nullptr, nullptr);
+  Status ret = generator->AddNecessaryPeerNodes(*graph, node);
+  EXPECT_EQ(ret, fe::FAILED);
+}

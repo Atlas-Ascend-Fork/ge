@@ -49,7 +49,7 @@ Status ConvConcatFusionPass::DoFusion(ge::ComputeGraph &graph, ge::NodePtr &node
   // 1. match the pattern
   std::vector<ge::NodePtr> mish_nodes_vec = {};
   if (MatchPattern(node_ptr, mish_nodes_vec) != SUCCESS) {
-    FE_LOGD("Node[%s]: Match not successfully, return NOT_CHANGED.", node_name.c_str());
+    FE_LOGD("Node[%s]: unable to match, return NOT_CHANGED.", node_name.c_str());
     return NOT_CHANGED;
   }
   OpKernelInfoPtr op_kernel_info_ptr = nullptr;
@@ -186,7 +186,7 @@ Status ConvConcatFusionPass::IsQuantNodeSame(const ge::NodePtr quant_node,
     }
     if (!FloatEqual(current_scale, scale) || !FloatEqual(current_offset, offset) || data_type != current_data_type) {
       FE_LOGW(
-          "current quant sale or offset attr is different with the "
+          "current quant scale or offset attr is different from the "
           "other quant, do not fuse quant.");
       return NOT_CHANGED;
     }
@@ -261,7 +261,9 @@ Status ConvConcatFusionPass::InsertStrideWrite(ge::ComputeGraph &graph, const ge
   for (ge::OpDescPtr &stride_write_op_desc_ptr : stride_write_op_desc_ptr_vec) {
     FE_CHECK_NOTNULL(node_ptr->GetOpDesc()->MutableOutputDesc(0));
     if (node_ptr->GetOpDesc()->MutableOutputDesc(0)->MutableShape().GetDims().size() < DIM_SIZE) {
-      REPORT_FE_ERROR("[GraphOpt][ConvConcatFus][InsStrdWrt] ConcatD output dim less than 2.");
+      REPORT_FE_ERROR("[GraphOpt][ConvConcatFus][InsStrdWrt] ConcatD output dim size %zu is less than 2, node: %s.",
+                      node_ptr->GetOpDesc()->MutableOutputDesc(0)->MutableShape().GetDims().size(),
+                      node_ptr->GetName().c_str());
       return FAILED;
     }
     FE_CHECK_NOTNULL(node_ptr->GetOpDesc()->MutableOutputDesc(0));
@@ -530,7 +532,7 @@ Status ConvConcatFusionPass::IsMaxPool(const ge::NodePtr &pre_node_ptr) const {
     int64_t mode = 0;
     (void)ge::AttrUtils::GetInt(pre_node_ptr->GetOpDesc(), "mode", mode);
     if (mode == 1) {
-      FE_LOGD("mode is 1, not fuse.");
+      FE_LOGD("Pooling mode is %ld, not max pool, do not fuse.", mode);
       return FAILED;
     }
   }

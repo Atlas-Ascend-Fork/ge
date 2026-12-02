@@ -16,7 +16,7 @@ OpImplInferSymbolShape &OpImplInferSymbolShape::InferSymbolShape(OpImplKernelReg
   auto &registered = OpImplInferSymbolShapeRegistry::GetInstance().types_to_impl_[op_type];
   GELOGI("Register infer symbol shape for %s.", op_type.GetString());
   if (registered != nullptr) {
-    GELOGW("[%s] infer_symbol_shape already registered, will using new function.", op_type.GetString());
+    GELOGW("[%s] infer_symbol_shape already registered, will use the new function.", op_type.GetString());
   }
   registered = func;
   return *this;

@@ -295,4 +295,46 @@ TEST_F(UbPassSliceInfoManagerUT, set_slice_info_for_fusion_nodes_requant_s16) {
   EXPECT_NE(graph, nullptr);
   EXPECT_EQ(UbPassSliceInfoManager::SetSliceInfoForFusionNodes(fusin_nodes), fe::SUCCESS);
 }
+
+TEST_F(UbPassSliceInfoManagerUT, set_slice_info_for_fusion_nodes_elemwise_two_input_no_placeholder) {
+  vector<int64_t> dims = {3, 4, 5, 6};
+  ge::GeShape shape(dims);
+  ge::GeTensorDesc tensor_desc(shape, ge::FORMAT_NCHW, ge::DT_FLOAT);
+  tensor_desc.SetOriginShape(shape);
+  tensor_desc.SetOriginDataType(ge::DT_FLOAT);
+  tensor_desc.SetOriginFormat(ge::FORMAT_NCHW);
+
+  OpDescPtr conv_op = std::make_shared<OpDesc>("conv", "Conv2D");
+  conv_op->AddInputDesc(tensor_desc);
+  conv_op->AddOutputDesc(tensor_desc);
+  OpDescPtr data_op = std::make_shared<OpDesc>("data_x", "Data");
+  data_op->AddOutputDesc(tensor_desc);
+  OpDescPtr relu_op = std::make_shared<OpDesc>("relu", "Relu");
+  relu_op->AddInputDesc(tensor_desc);
+  relu_op->AddInputDesc(tensor_desc);
+  relu_op->AddOutputDesc(tensor_desc);
+
+  AttrUtils::SetInt(conv_op, "_fe_imply_type", 6);
+  AttrUtils::SetInt(relu_op, "_fe_imply_type", 6);
+  string op_slice_info =
+      "{\"_op_slice_info\": {\"splitMaps\": [{\"inputList\": [{\"idx\": 0, \"axis\": [0], \"headOverLap\": [-1], "
+      "\"tailOverLap\": [-1]}], \"outputList\": [{\"idx\": 0, \"axis\": [0]}]}, {\"inputList\": [{\"idx\": 0, "
+      "\"axis\": [2], \"headOverLap\": [-1], \"tailOverLap\": [-1]}], \"outputList\": [{\"idx\": 0, \"axis\": "
+      "[2]}]}, {\"inputList\": [{\"idx\": 0, \"axis\": [3], \"headOverLap\": [-1], \"tailOverLap\": [-1]}], "
+      "\"outputList\": [{\"idx\": 0, \"axis\": [3]}]}]}}";
+  AttrUtils::SetStr(conv_op, "_op_slice_info", op_slice_info);
+  AttrUtils::SetStr(relu_op, "_pattern", "ElemWise");
+
+  ComputeGraphPtr graph = std::make_shared<ComputeGraph>("test");
+  NodePtr conv_node = graph->AddNode(conv_op);
+  NodePtr data_node = graph->AddNode(data_op);
+  NodePtr relu_node = graph->AddNode(relu_op);
+  GraphUtils::AddEdge(conv_node->GetOutDataAnchor(0), relu_node->GetInDataAnchor(0));
+  GraphUtils::AddEdge(data_node->GetOutDataAnchor(0), relu_node->GetInDataAnchor(1));
+  graph->TopologicalSorting();
+  AttrUtils::SetStr(graph, ge::ATTR_NAME_SESSION_GRAPH_ID, "11_22");
+
+  vector<ge::NodePtr> fusin_nodes = {conv_node, relu_node};
+  EXPECT_EQ(UbPassSliceInfoManager::SetSliceInfoForFusionNodes(fusin_nodes), fe::SUCCESS);
+}
 }  // namespace fe

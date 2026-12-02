@@ -665,7 +665,8 @@ bool AddOptTensorArgs(const std::vector<TbeOpTensor> &tensors, PyObject *&pArgs,
   int ires = 0;
 
   TE_FUSION_CHECK((tensors.size() > 1), {
-    TE_FUSION_LOG_EXEC(TE_FUSION_LOG_ERROR, "Tensor of option type has wrong size[%zu].", tensors.size());
+    TE_FUSION_LOG_EXEC(TE_FUSION_LOG_ERROR, "Tensor of option type has wrong size[%zu], expect size to be 1.",
+                       tensors.size());
     return false;
   });
   TE_FUSION_CHECK((tensors.size() == 0), {
@@ -711,7 +712,7 @@ bool AddDynTensorArgs(const std::vector<TbeOpTensor> &tensors, PyObject *&pArgs,
   int ires;
 
   TE_FUSION_CHECK((tensors.size() == 0), {
-    TE_FUSION_LOG_EXEC(TE_FUSION_LOG_ERROR, "Dynamic tensor is null, it's error.");
+    TE_FUSION_LOG_EXEC(TE_FUSION_LOG_ERROR, "Dynamic tensor is null, it's an error.");
     return false;
   });
   // tensors.size must be > 0 here
@@ -756,7 +757,8 @@ bool AddReqTensorArgs(const std::vector<TbeOpTensor> &tensors, PyObject *&pArgs,
   PyObject *pTensinfo = nullptr;
 
   TE_FUSION_CHECK((tensors.size() != 1), {
-    TE_FUSION_LOG_EXEC(TE_FUSION_LOG_ERROR, "Tensor of request type has wrong size[%lu].", tensors.size());
+    TE_FUSION_LOG_EXEC(TE_FUSION_LOG_ERROR, "Tensor of request type has wrong size[%lu], expect size to be 1.",
+                       tensors.size());
     return false;
   });
 
@@ -1180,7 +1182,7 @@ bool GetPyAttr(const TbeAttrValue &attr, PyObject *&pyAttr) {
 bool PyObjectToPyFullAttr(const TbeAttrValue &attr, PyObject *&pyAttr, PyObject *&pyFullAttr,
                           std::vector<std::string> &variableAttrs) {
   if (JudgeAttrIsVariableAttr(attr, variableAttrs)) {
-    TE_DBGLOG("Attr'name is in variableAttr value, set the attr value to None.");
+    TE_DBGLOG("Attr's name is in variableAttr value, set the attr value to None.");
     pyAttr = HandleManager::Instance().get_py_none();
     Py_XINCREF(pyAttr);
   } else {
@@ -1271,7 +1273,7 @@ bool AddAttrArgs(const std::vector<TbeAttrValue> &attrs, PyObject *&pArgs, int32
     for (auto &attr : attrs) {
       bool flag = JudgeAttrIsVariableAttr(attr, variableAttrs);
       if (flag) {
-        TE_DBGLOGF("Attr'name is in variableAttr value, set the attr value to None.");
+        TE_DBGLOGF("Attr's name is in variableAttr value, set the attr value to None.");
         pyAttr = HandleManager::Instance().get_py_none();
       } else {
         bool res = GetPyAttr(attr, pyAttr);

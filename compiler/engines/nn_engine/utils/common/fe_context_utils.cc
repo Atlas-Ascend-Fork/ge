@@ -99,7 +99,10 @@ Status FEContextUtils::GetPrecisionMode(std::string &precision_mode) {
   }
   const auto &iter = kPrecisionModeMap.find(precision_mode);
   if (iter == kPrecisionModeMap.end()) {
-    FE_LOGE("Precision mode value %s is incorrect, please check it.", precision_mode.c_str());
+    FE_LOGE(
+        "Precision mode value %s is incorrect, valid values are [allow_fp32_to_fp16, allow_mix_precision, "
+        "force_fp16, force_fp32, must_keep_origin_dtype, ...], please check it.",
+        precision_mode.c_str());
     ErrorMessageDetail err_msg(EM_INPUT_OPTION_INVALID,
                                {precision_mode, ge::PRECISION_MODE, "The current value is not within the valid range"});
     ReportErrorMessage(err_msg);
@@ -147,7 +150,10 @@ Status FEContextUtils::GetPrecisionMode(fe::PrecisionMode &precision_mode) {
   }
   const auto &iter = kPrecisionModeMap.find(precision_mode_str);
   if (iter == kPrecisionModeMap.end()) {
-    FE_LOGE("Precision mode value %s is incorrect, please check it.", precision_mode_str.c_str());
+    FE_LOGE(
+        "Precision mode value %s is incorrect, valid values are [allow_fp32_to_fp16, allow_mix_precision, "
+        "force_fp16, force_fp32, must_keep_origin_dtype, ...], please check it.",
+        precision_mode_str.c_str());
     ErrorMessageDetail err_msg(EM_INPUT_OPTION_INVALID, {precision_mode_str, ge::PRECISION_MODE,
                                                          "The current value is not within the valid range"});
     ReportErrorMessage(err_msg);

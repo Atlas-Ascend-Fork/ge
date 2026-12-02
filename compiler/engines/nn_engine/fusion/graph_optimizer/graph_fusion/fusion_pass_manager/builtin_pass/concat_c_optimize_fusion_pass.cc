@@ -295,7 +295,8 @@ bool ConcatCOptimizeFusionPass::CheckConcatDim(const ge::OpDescPtr &op_desc,
   }
   if (static_cast<size_t>(concat_dim_) >= axis_index_mapping.src_to_dst_transfer_dims.size() ||
       axis_index_mapping.src_to_dst_transfer_dims[concat_dim_].empty()) {
-    FE_LOGW("Concat_dim %lld is out of range or its mapping is empty.", concat_dim_);
+    FE_LOGW("Concat_dim %lld is out of range [0, %zu) or its mapping is empty.", concat_dim_,
+            axis_index_mapping.src_to_dst_transfer_dims.size());
     return false;
   }
   real_concat_dim_ = axis_index_mapping.src_to_dst_transfer_dims[concat_dim_][0];
@@ -315,8 +316,8 @@ bool ConcatCOptimizeFusionPass::CheckConcatDimAlignment(const ge::OpDescPtr &op_
     return false;
   }
   if (static_cast<size_t>(concat_dim_) >= align_shape_info.src_shape.GetDimNum()) {
-    FE_LOGW("Node[%s]: concat dim %lld exceeds the dimension of origin shape.", op_desc->GetName().c_str(),
-            concat_dim_);
+    FE_LOGW("Node[%s]: concat dim %lld exceeds the dimension of origin shape %zu.", op_desc->GetName().c_str(),
+            concat_dim_, align_shape_info.src_shape.GetDimNum());
     return false;
   }
   if ((align_shape_info.src_shape[concat_dim_] % aligned_shape[concat_dim_]) != 0) {
@@ -477,13 +478,13 @@ bool ConcatCOptimizeFusionPass::CheckPeerNodeCanReUsed(const ge::NodePtr &concat
       bool can_reused = true;
       (void)ge::AttrUtils::GetBool(src_node_op_desc, kCanReusedForConcatCOptimize, can_reused);
       if (!can_reused) {
-        FE_LOGD("Concat [%s] peer node [%s] cannot reused, cannot set no task flag.", node_name.c_str(),
+        FE_LOGD("Concat [%s] peer node [%s] cannot be reused, cannot set no task flag.", node_name.c_str(),
                 src_node->GetName().c_str());
         return false;
       }
     }
   }
-  FE_LOGD("Concat [%s] all peer node can reused, can set no task flag.", node_name.c_str());
+  FE_LOGD("Concat [%s] all peer nodes can be reused, can set no task flag.", node_name.c_str());
   return true;
 }
 
@@ -632,7 +633,8 @@ void ConcatCOptimizeFusionPass::CalSliceOffset(const std::vector<int64_t> &outpu
                                                int64_t &output_offset_buff) const {
   int64_t shape_size = static_cast<int64_t>(output_shape.size());
   if (shape_size < real_concat_dim_ + 1) {
-    FE_LOGE("Invalid output_shape size[%zu], concat_dim[%lld].", shape_size, real_concat_dim_);
+    FE_LOGE("Invalid output_shape size[%zu], concat_dim[%lld], size should be greater than concat_dim.", shape_size,
+            real_concat_dim_);
     return;
   }
 
@@ -674,7 +676,8 @@ Status ConcatCOptimizeFusionPass::FeedToOpStructInfo(ge::OpDescPtr &op_desc, con
   if (!is_last_input) {
     CalSliceOffset(output_shape, tensor_desc->GetDataType(), output_offset_buff);
     if (output_offset_buff == -1) {
-      FE_LOGE("Concat input_node[%s] is unexpected.", op_desc->GetName().c_str());
+      FE_LOGE("Concat input_node[%s] failed to calculate slice offset, output_offset_buff is -1.",
+              op_desc->GetName().c_str());
       return fe::FAILED;
     }
   } else {

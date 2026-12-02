@@ -82,7 +82,8 @@ Status BaseBufferFusionPassRunner::Run(const ge::ComputeGraph &graph) {
       continue;
     }
     if (pattern->GetErrorCnt() > 0) {
-      FE_LOGW("Params of pattern [%s] is invalid, count is [%ld].", pattern->GetName().c_str(), pattern->GetErrorCnt());
+      FE_LOGW("Params of pattern [%s] are invalid, count is [%ld].", pattern->GetName().c_str(),
+              pattern->GetErrorCnt());
       continue;
     }
     ge::TraceOwnerGuard guard(FE_MODULE_NAME, pattern->GetName(), graph.GetName());
@@ -385,7 +386,7 @@ Status BaseBufferFusionPassRunner::FusionCheck(std::map<int64_t, std::vector<ge:
   }
   compile_info.is_fusion_check = true;
   if (compile_info.fusion_nodes_map.empty()) {
-    FE_LOGI("No node in graph need to compile.");
+    FE_LOGI("No node in the graph needs to compile.");
   } else {
     Status status = op_store_adapter_ptr_->CompileOp(compile_info);
     if (status != SUCCESS) {

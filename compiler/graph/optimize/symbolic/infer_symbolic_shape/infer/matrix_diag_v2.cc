@@ -116,7 +116,9 @@ graphStatus ProcessNumRowsCols(const gert::SymbolTensor *num_rows_tensor, const 
   } else if (EXPECT_SYMBOL_LE(num_rows, Symbol(0))) {
     num_rows = min_num_rows;
   } else {
-    GELOGI("[InferSymbolShape4MatrixDiagV2] num_rows%s is invalid, it must be greater than or equal to min_num_rows %s",
+    // 本分支只表示调用方显式传入了正的 num_rows，是否合法由下方断言判定，
+    // 故此处陈述约束与实际值，不宣称 "invalid"；断言失败时自身会打 ERROR 并上报 E19999。
+    GELOGI("[InferSymbolShape4MatrixDiagV2] num_rows %s, it must be greater than or equal to min_num_rows %s.",
            num_rows.Str().get(), min_num_rows.Str().get());
     ASSERT_SYMBOL_GE(num_rows, min_num_rows);
   }
@@ -127,7 +129,7 @@ graphStatus ProcessNumRowsCols(const gert::SymbolTensor *num_rows_tensor, const 
     num_cols = min_num_cols;
     GELOGI("num_cols is <= 0, use min_num_cols %s", min_num_cols.Str().get());
   } else {
-    GELOGI("[InferSymbolShape4MatrixDiagV2] num_cols%s is invalid, it must be greater than or equal to min_num_cols %s",
+    GELOGI("[InferSymbolShape4MatrixDiagV2] num_cols %s, it must be greater than or equal to min_num_cols %s.",
            num_cols.Str().get(), min_num_cols.Str().get());
     ASSERT_SYMBOL_GE(num_cols, min_num_cols);
   }

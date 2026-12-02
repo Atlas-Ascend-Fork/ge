@@ -119,9 +119,9 @@ graphStatus TransposeSymbolicKernelCompute(gert::InferSymbolComputeContext *cont
   if (output_size < 0L || static_cast<size_t>(output_size) != x_values.size() ||
       output_size > kMaxSymbolizeValueElemNum) {
     GELOGW(
-        "Transpose symbolic compute unsupported: output size[%ld] is invalid, mismatched, or exceeds limit, node "
+        "Transpose symbolic compute unsupported: output size[%ld] is invalid, mismatched, or exceeds limit %ld, node "
         "%s[%s].",
-        output_size, context->GetNodeName(), context->GetNodeType());
+        output_size, kMaxSymbolizeValueElemNum, context->GetNodeName(), context->GetNodeType());
     return UNSUPPORTED;
   }
 

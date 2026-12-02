@@ -9,9 +9,13 @@
  */
 
 #include "bg_infer_shape.h"
+
+#include <cstdint>
+
 #include "bg_infer_shape_range.h"
 #include "securec.h"
 #include "common/checker.h"
+#include "common/ge_inner_attrs.h"
 #include "common/omg_util/omg_util.h"
 #include "graph/utils/math_util.h"
 #include "framework/common/debug/ge_log.h"
@@ -73,6 +77,29 @@ bool IsInferShapeRegistered(const std::string &type, const gert::OpImplSpaceRegi
 
 bool NeedSymbolInferShape(const ge::NodePtr &node) {
   return ge::OpTypeUtils::IsAutofuseNode(node->GetOpDesc());
+}
+
+std::string BuildSymbolInferShapeUniqueKey(const ge::NodePtr &node, const std::string &shape_key) {
+  const auto owner_graph = node->GetOwnerComputeGraph();
+  std::string unique_key =
+      "_symbol_infer_shape_" + std::to_string(reinterpret_cast<uintptr_t>(owner_graph.get())) + ":" + shape_key;
+  const auto op_desc = node->GetOpDescBarePtr();
+  const auto so_path = ge::AttrUtils::GetStr(op_desc, "bin_file_path");
+  if (so_path != nullptr) {
+    unique_key += "|so=" + *so_path;
+  }
+  for (size_t i = 0U; i < op_desc->GetOutputsSize(); ++i) {
+    const auto &output_desc = op_desc->GetOutputDesc(i);
+    int64_t expand_dims_type = 0;
+    (void)ge::AttrUtils::GetInt(output_desc, ge::ATTR_NAME_RESHAPE_TYPE_MASK, expand_dims_type);
+    bool is_null_output = false;
+    (void)ge::AttrUtils::GetBool(output_desc, ge::ATTR_NAME_IS_NULL_OUTPUT, is_null_output);
+    unique_key += "|" + std::to_string(static_cast<int32_t>(output_desc.GetOriginFormat())) + "," +
+                  std::to_string(static_cast<int32_t>(output_desc.GetFormat())) + "," +
+                  std::to_string(static_cast<int32_t>(output_desc.GetDataType())) + "," +
+                  std::to_string(expand_dims_type) + "," + std::to_string(static_cast<int32_t>(is_null_output));
+  }
+  return unique_key;
 }
 
 // 标记供 OM2 区分符号化参数布局，RT2 InferShape kernel 不读取此标记。
@@ -209,14 +236,15 @@ std::vector<ValueHolderPtr> BuildSymbolInferShapeGraph(const ge::NodePtr &node,
   inputs_holders.emplace_back(get_infer_shape_func);
 
   auto output_num = op_desc->GetOutputsSize();
-  auto infer_merge_key = ge::AttrUtils::GetStr(op_desc, "_symbol_infer_shape_cache_key");
+  auto infer_merge_key = ge::AttrUtils::GetStr(op_desc, ge::kSymbolInferShapeCacheKey);
   if (infer_merge_key != nullptr && !infer_merge_key->empty()) {
     GELOGD("[%s][%s] get infer merge key[%s] success, merge infer node.", node->GetNamePtr(), node->GetTypePtr(),
            infer_merge_key->c_str());
     auto builder = [&inputs_holders, &output_num, &global_data]() -> std::vector<ValueHolderPtr> {
       return CreateSymbolInferShapeNode(inputs_holders, output_num, global_data.IsForOm2());
     };
-    return global_data.GetOrCreateUniqueValueHolder(*infer_merge_key, builder);
+    const std::string unique_key = BuildSymbolInferShapeUniqueKey(node, *infer_merge_key);
+    return global_data.GetOrCreateUniqueValueHolder(unique_key, builder);
   } else {
     return CreateSymbolInferShapeNode(inputs_holders, output_num, global_data.IsForOm2());
   }

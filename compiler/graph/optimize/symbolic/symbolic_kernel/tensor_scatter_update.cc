@@ -14,6 +14,7 @@
 #include "common/checker.h"
 #include "common/plugin/ge_make_unique_util.h"
 #include "framework/common/framework_types_internal.h"
+#include "formats/utils/formats_trans_utils.h"
 #include "graph/optimize/symbolic/infer_symbolic_shape/symbolic_infer_util.h"
 #include "graph/optimize/symbolic/symbol_compute_context.h"
 #include "graph/optimize/symbolic/symbolic_kernel_factory.h"
@@ -106,8 +107,11 @@ graphStatus ValidateScatterInputs(const gert::InferSymbolComputeContext *context
   std::vector<int64_t> expected_updates_dims(inputs.indices_dims.begin(), inputs.indices_dims.end() - 1);
   expected_updates_dims.insert(expected_updates_dims.end(), inputs.x_dims.begin() + index_depth, inputs.x_dims.end());
   if (expected_updates_dims != inputs.updates_dims) {
-    GELOGW("TensorScatterUpdate symbolic compute unsupported: updates Shape does not match indices and x, node %s[%s].",
-           context->GetNodeName(), context->GetNodeType());
+    GELOGW(
+        "TensorScatterUpdate symbolic compute unsupported: updates dims %s do not match expected dims %s derived "
+        "from indices and x, node %s[%s].",
+        formats::ShapeToString(inputs.updates_dims).c_str(), formats::ShapeToString(expected_updates_dims).c_str(),
+        context->GetNodeName(), context->GetNodeType());
     return UNSUPPORTED;
   }
   return GRAPH_SUCCESS;
@@ -130,8 +134,11 @@ graphStatus ApplyScatterUpdates(const gert::InferSymbolComputeContext *context, 
       int64_t coordinate = 0L;
       if (!indices[static_cast<size_t>(update_index * index_depth + dim)].GetConstValue(coordinate) ||
           coordinate < 0L || coordinate >= inputs.x_dims[static_cast<size_t>(dim)]) {
-        GELOGW("TensorScatterUpdate symbolic compute unsupported: index[%lld][%lld] is invalid, node %s[%s].",
-               update_index, dim, context->GetNodeName(), context->GetNodeType());
+        GELOGW(
+            "TensorScatterUpdate symbolic compute unsupported: index[%ld][%ld] coordinate value %ld is out of range "
+            "[0, %ld), node %s[%s].",
+            update_index, dim, coordinate, inputs.x_dims[static_cast<size_t>(dim)], context->GetNodeName(),
+            context->GetNodeType());
         return UNSUPPORTED;
       }
       target_base += coordinate * x_strides[static_cast<size_t>(dim)];

@@ -4,9 +4,9 @@ OnnxPlugin类是ONNX Plugin的descriptor（描述符）。一个descriptor实例
 
 一个descriptor支持绑定以下回调：
 
-- [`parse_node`](parse_node.md)：一对一参数解析回调，对应C++的[`ParseParamsFn`](../../../../../../user_guides/custom_op/custom_op_v2/custom_op_development_guide.md#64-onnx-入图)。
-- [`parse_operator`](parse_operator.md)：基于Operator的参数解析回调，对应C++的[`ParseParamsByOperatorFn`](../../../../../../user_guides/custom_op/custom_op_v2/custom_op_development_guide.md#64-onnx-入图)。
-- [`decompose`](decompose.md)：一对多分解回调，对应C++的[`ParseOpToGraphFn`](../../../../../../user_guides/custom_op/custom_op_v2/custom_op_development_guide.md#64-onnx-入图)。
+- [`parse_node`](parse_node.md)：一对一参数解析回调。
+- [`parse_operator`](parse_operator.md)：基于Operator的参数解析回调。
+- [`decompose`](decompose.md)：一对多分解回调。
 
 三类回调对应解析流程的不同阶段，可按需组合：
 

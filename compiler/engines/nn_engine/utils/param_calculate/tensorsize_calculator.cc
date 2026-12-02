@@ -60,7 +60,7 @@ Status TensorSizeCalculator::CalcSingleTensorSize(const ge::OpDesc &op_desc, con
         FE_MUL_OVERFLOW(tensor_size, range.second, tensor_size);
       }
       if (tensor_size < 0) {
-        FE_LOGW("Tensor [%s] with index [%zu] of operation [%s, %s] has a negative value, its size is %ld.",
+        FE_LOGW("Tensor [%s] with index [%zu] of operation [%s, %s] has a negative value %ld, it should be >= 0.",
                 direction.c_str(), i, op_desc.GetName().c_str(), op_desc.GetType().c_str(), tensor_size);
         return FAILED;
       }

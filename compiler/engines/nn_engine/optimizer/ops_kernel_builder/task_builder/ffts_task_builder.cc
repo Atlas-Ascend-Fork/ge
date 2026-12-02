@@ -90,12 +90,14 @@ Status FftsTaskBuilder::GenerateFFTSPlusCtx(const ge::Node &node, const ge::RunC
     if (!ge::AttrUtils::HasAttr(op_desc, kAttrNameIsFusionOp) && !no_ir_flag) {
       ArgsFormatConstructor args_construct(op_desc, true);
       if (args_construct.ConstructNodeArgsDesc() != SUCCESS) {
-        FE_LOGE("[FFTSTaskBuilder] [GenMixL2CtxDef] Construct args desc failed.");
+        FE_LOGE("[FFTSTaskBuilder] [GenMixL2CtxDef] Construct args desc failed, node[%s, %s].", op_desc->GetNamePtr(),
+                op_desc->GetTypePtr());
         return FAILED;
       }
       size_t addr_size = 0;
       if (args_construct.GetArgsSize(addr_size) != SUCCESS || addr_size == 0) {
-        FE_LOGE("[FFTSTaskBuilder] [ConstructNodeArgsDesc] Get args size failed.");
+        FE_LOGE("[FFTSTaskBuilder] [ConstructNodeArgsDesc] Get args size failed, node[%s, %s].", op_desc->GetNamePtr(),
+                op_desc->GetTypePtr());
         return FAILED;
       }
       addr_size /= sizeof(uintptr_t);

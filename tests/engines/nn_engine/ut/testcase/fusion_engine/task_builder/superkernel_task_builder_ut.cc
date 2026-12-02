@@ -1422,6 +1422,23 @@ TEST_F(SuperkernelTaskBuilderUT, gen_sub_kernel_task_empty_no_crash) {
   EXPECT_EQ(status, ge::SUCCESS);
   EXPECT_TRUE(sub_tasks.empty());
 }
+
+TEST_F(SuperkernelTaskBuilderUT, gen_task_for_superkernel_sub_nodes_invalid) {
+  ge::ComputeGraphPtr graph = std::make_shared<ge::ComputeGraph>("graph");
+  ge::OpDescPtr sk_op_desc = std::make_shared<ge::OpDesc>("sk", "SuperKernel");
+  ge::NodePtr sk_node = graph->AddNode(sk_op_desc);
+  std::vector<std::vector<domi::TaskDef>> sub_tasks;
+  std::vector<ge::Node *> sub_nodes;
+  std::vector<domi::TaskDef> tasks;
+  ge::Status status = fe::GenTaskForSuperKernel(*sk_node, sub_tasks, sub_nodes, tasks);
+  EXPECT_EQ(status, ge::FAILED);
+}
+TEST_F(SuperkernelTaskBuilderUT, proc_dfx_buffer_size_overflow) {
+  ge::OpDescPtr op = std::make_shared<ge::OpDesc>("node", "Add");
+  (void)ge::AttrUtils::SetInt(op, "_op_dfx_buffer_size", INT64_MAX);
+  op->SetWorkspaceBytes({INT64_MAX});
+  ProcDfxBufferSize(op);
+}
 }  // namespace fe
 
 #if defined(__SANITIZE_ADDRESS__)

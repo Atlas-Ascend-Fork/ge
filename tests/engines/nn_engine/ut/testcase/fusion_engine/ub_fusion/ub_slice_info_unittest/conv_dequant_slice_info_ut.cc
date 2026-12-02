@@ -79,3 +79,32 @@ TEST_F(CONV_DEQUANT_SLICE_INFO_UTEST, set_output_slice_info_for_requants16_suc) 
   ret = slice_info_base_ptr->ModifySliceInfoByPattern(fusion_node);
   EXPECT_EQ(fe::SUCCESS, ret);
 }
+
+TEST_F(CONV_DEQUANT_SLICE_INFO_UTEST, modify_slice_info_by_pattern_add_input_split_info) {
+  ComputeGraphPtr graph = std::make_shared<ge::ComputeGraph>("test");
+  BuildGraph_1(graph);
+  ge::NodePtr fusion_node = graph->FindNode("dequant");
+  ASSERT_NE(fusion_node, nullptr);
+
+  ge::GeTensorDesc deq_scale_desc(ge::GeShape({1, 2, 3, 4}));
+  deq_scale_desc.SetOriginShape(ge::GeShape({1, 2, 3, 4}));
+  fusion_node->GetOpDesc()->UpdateInputDesc(1, deq_scale_desc);
+
+  OpCalcInfo op_calc_info;
+  op_calc_info.Initialize();
+  AxisSplitMap axis_split_map;
+  axis_split_map.Initialize();
+  InputSplitInfo input_split_info;
+  input_split_info.Initialize();
+  std::vector<int64_t> axis = {1};
+  input_split_info.SetAxis(axis);
+  axis_split_map.AddInputSplitInfo(input_split_info);
+  op_calc_info.AddAxisSplitMap(axis_split_map);
+
+  const vector<ge::NodePtr> fusion_nodes;
+  size_t input_size = 2;
+  bool is_head_fusion = false;
+  Status ret = conv_dequant_slice_info_ptr->ModifySliceInfoByPattern(fusion_node, fusion_nodes, op_calc_info,
+                                                                     input_size, is_head_fusion);
+  EXPECT_EQ(fe::SUCCESS, ret);
+}

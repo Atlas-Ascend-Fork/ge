@@ -579,7 +579,7 @@ bool TeFileUtils::GetBufferFromBinFile(const std::string &binFilePath, std::vect
     std::streamsize size = ifStream.tellg();
     if (size <= 0) {
       ifStream.close();
-      TE_WARNLOG("file length <= 0, not valid.");
+      TE_WARNLOG("File [%s] length %ld is invalid, it should be greater than 0.", binFilePath.c_str(), size);
       return false;
     }
 

@@ -54,18 +54,20 @@ static Status UpdateDynamicTensorInfo(const ge::OpDescPtr &op_desc_ptr, const ch
   }
   for (unsigned int i = 0; i < start_idx.size(); i++) {
     if (start_idx[i] > end_idx[i]) {
-      REPORT_FE_ERROR("[SubGraphOpt][Compile][%s] Node[%s, %s]: the start number is more than end number.", err_tag,
-                      op_desc_ptr->GetName().c_str(), op_desc_ptr->GetType().c_str());
+      REPORT_FE_ERROR("[SubGraphOpt][Compile][%s] Node[%s, %s]: the start index %u is more than end index %u.", err_tag,
+                      op_desc_ptr->GetName().c_str(), op_desc_ptr->GetType().c_str(), start_idx[i], end_idx[i]);
       return FAILED;
     }
     if (end_idx[i] >= total_size) {
-      REPORT_FE_ERROR("[SubGraphOpt][Compile][%s] Node[%s, %s]: the end number is more than it's %s size.", err_tag,
-                      op_desc_ptr->GetName().c_str(), op_desc_ptr->GetType().c_str(), direction);
+      REPORT_FE_ERROR("[SubGraphOpt][Compile][%s] Node[%s, %s]: the end index %u is more than its %s size %zu.",
+                      err_tag, op_desc_ptr->GetName().c_str(), op_desc_ptr->GetType().c_str(), end_idx[i], direction,
+                      total_size);
       return FAILED;
     }
     if (op_tensor_struct.size() <= i) {
-      REPORT_FE_ERROR("[SubGraphOpt][Compile][%s] Node[%s, %s]: the end number is more than it's %s tensor size.",
-                      err_tag, op_desc_ptr->GetName().c_str(), op_desc_ptr->GetType().c_str(), direction);
+      REPORT_FE_ERROR("[SubGraphOpt][Compile][%s] Node[%s, %s]: the end index %u is more than its %s tensor size %zu.",
+                      err_tag, op_desc_ptr->GetName().c_str(), op_desc_ptr->GetType().c_str(), i, direction,
+                      op_tensor_struct.size());
       return FAILED;
     }
     for (uint32_t j = start_idx[i]; j <= end_idx[i]; j++) {
@@ -136,8 +138,8 @@ Status TbeSingleOpInfoAssembler::FeedInputInfoToSingleTbeInfo(const ge::OpDescPt
     te::TbeOpParam input;
     if (op_input_tensor_struct.size() <= i) {
       REPORT_FE_ERROR(
-          "[SubGraphOpt][Compile][FdInInfoToSingleInfo] Node[%s, %s]: input desc size is more than input tensor size",
-          op_desc_ptr->GetName().c_str(), op_desc_ptr->GetType().c_str());
+          "[SubGraphOpt][Compile][FdInInfoToSingleInfo] Node[%s, %s]: input index %u exceeds input tensor size %zu.",
+          op_desc_ptr->GetName().c_str(), op_desc_ptr->GetType().c_str(), i, op_input_tensor_struct.size());
       return FAILED;
     }
     input.SetType(te::TensorType(op_input_tensor_struct[i].op_param_type));
@@ -210,8 +212,8 @@ Status TbeSingleOpInfoAssembler::FeedOutputInfoToSingleTbeInfo(const ge::OpDescP
     te::TbeOpParam output;
     if (op_output_tensor_struct.size() <= i) {
       REPORT_FE_ERROR(
-          "[SubGraphOpt][Compile][FdOutInfoToSingleInfo] Node[%s, %s]: output desc size is more than tensor size",
-          op_desc_ptr->GetName().c_str(), op_desc_ptr->GetType().c_str());
+          "[SubGraphOpt][Compile][FdOutInfoToSingleInfo] Node[%s, %s]: output index %u exceeds output tensor size %zu.",
+          op_desc_ptr->GetName().c_str(), op_desc_ptr->GetType().c_str(), i, op_output_tensor_struct.size());
       return FAILED;
     }
     output.SetType(te::TensorType(op_output_tensor_struct[i].op_param_type));
@@ -287,7 +289,7 @@ Status TbeSingleOpInfoAssembler::FeedFlagInt64ToTbeOpInfo(const ge::Node *node, 
   auto op_desc = node->GetOpDesc();
   bool flag = false;
   if (UnknownShapeUtils::IsUnknownShapeOp(*op_desc)) {
-    FE_LOGD("[node: %s] is UnKnownShape.", node->GetName().c_str());
+    FE_LOGD("[node: %s] is UnknownShape.", node->GetName().c_str());
     op_info.SetFlagUseInt64(true);
   } else {
     (void)tbe_info_assembler_ptr_->JudgeShapeToSetFlag(op_desc, true, op_info, flag);
