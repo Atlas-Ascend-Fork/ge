@@ -183,6 +183,58 @@ TEST_F(LoopNodeLoweringUT, MatMulLowering1) {
   ge::autofuse::AutoFuseConfig::MutableLoweringConfig().experimental_lowering_matmul = false;
 }
 
+class MatMulImplModeLoweringUT : public LoopNodeLoweringUT,
+                                 public testing::WithParamInterface<std::tuple<std::string, int64_t, int64_t>> {
+ protected:
+  void SetUp() override {
+    LoopNodeLoweringUT::SetUp();
+    auto &enabled = ge::autofuse::AutoFuseConfig::MutableLoweringConfig().experimental_lowering_matmul;
+    previous_enabled_ = enabled;
+    enabled = true;
+  }
+  void TearDown() override {
+    ge::autofuse::AutoFuseConfig::MutableLoweringConfig().experimental_lowering_matmul = previous_enabled_;
+    LoopNodeLoweringUT::TearDown();
+  }
+
+ private:
+  bool previous_enabled_ = false;
+};
+
+TEST_P(MatMulImplModeLoweringUT, PreservesIntegerModeAndGraphAttributes) {
+  const ScopedAutofusePlatform platform("3510");
+  ASSERT_EQ(platform.Status(), GRAPH_SUCCESS);
+  auto data0 = es_graph_->CreateInput(0, "data0", nullptr);
+  auto data1 = es_graph_->CreateInput(1, "data1", nullptr);
+  data0.SetSymbolShape({"4", "4"});
+  data1.SetSymbolShape({"4", "4"});
+  auto matmul = es::MatMul(data0, data1);
+  matmul.SetSymbolShape({"4", "4"});
+  es_graph_->SetOutput(matmul, 0);
+  auto graph = es_graph_->Build();
+  auto node = GraphUtilsEx::GetComputeGraph(*graph)->FindNode("MatMul_0");
+  ASSERT_NE(node, nullptr);
+  const auto &[attribute, value, expected] = GetParam();
+  if (attribute == "_op_fp32_high_precision") {
+    ASSERT_TRUE(AttrUtils::SetBool(node->GetOpDesc(), attribute, value != 0));
+  } else {
+    ASSERT_TRUE(AttrUtils::SetInt(node->GetOpDesc(), attribute, value));
+  }
+  ASSERT_EQ(LoweringManager::Lowering(node), GRAPH_SUCCESS);
+  auto kernel = loop::GetKernelBox(node->GetOutDataAnchor(0));
+  EXPECT_TRUE(kernel.IsCube());
+  EXPECT_NE(kernel.Readable().find("enable_hf32=" + std::to_string(expected) + ","), std::string::npos);
+}
+
+INSTANTIATE_TEST_SUITE_P(MatMulModes, MatMulImplModeLoweringUT,
+                         testing::Values(std::make_tuple("opImplMode", 0, 0), std::make_tuple("opImplMode", 2, 2),
+                                         std::make_tuple("opImplMode", 32, 32), std::make_tuple("opImplMode", 64, 64),
+                                         std::make_tuple("_op_impl_mode_enum", 2, 2),
+                                         std::make_tuple("_op_impl_mode_enum", 32, 32),
+                                         std::make_tuple("_op_impl_mode_enum", 64, 64),
+                                         std::make_tuple("_op_fp32_high_precision", 0, 2),
+                                         std::make_tuple("_op_fp32_high_precision", 1, 32)));
+
 TEST_F(LoopNodeLoweringUT, In2Out1WithBroadcastCase1Lowering) {
   [this]() {
     auto data0 = es_graph_->CreateInput(0, "data0", nullptr);
