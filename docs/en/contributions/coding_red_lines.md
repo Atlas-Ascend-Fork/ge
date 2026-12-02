@@ -27,10 +27,11 @@ Resource leak usually refers to:
 
 Resource leak will cause system resource exhaustion, causing DoS. Such issues mostly occur in exception branches, various conditional branches. During coding, need extra attention.
 
-### 5. Must Check Size Before Memory Allocation, Must Verify Success After Allocation
+### 5. Check Size Before Allocation, Verify Allocation Success, and Ensure Sufficient Capacity Before Reuse
 
 1. Memory allocation size may come from external data, must check its legality, prevent excessive, illegal memory allocation. Cannot allocate 0-length memory.
 2. External allocator needs to verify returned struct pointer and struct internal data pointer both effective.
+3. Before reusing allocated memory, ensure that the entire byte range of the current access fits within the usable buffer region. A non-null pointer, nonzero capacity, or a successful previous use does not establish sufficient capacity for the current access. If no explicit upstream contract guarantees this, validate the range before access. If capacity is insufficient, reallocate, use another buffer that meets the requirement, or reject the operation.
 
 > **Supplementary Note**: External allocator refers to allocator users can register through interfaces in `ge_api_v2.cc`, no distinction when using, so verification logic needs to cover external allocator return results.
 
@@ -75,10 +76,11 @@ Header files whose paths contain an `external` directory (e.g. `inc/external`, `
    - Modifying the underlying type or existing values is prohibited (type/size changes break ABI).
 
    New values may only be appended at the end with explicit fixed values (immediately before a sentinel value when one exists); new enums must explicitly specify the underlying type, and consumers must tolerate unknown values (`switch` must have a `default` branch).
-4. **Capability extension**:
-   - **Adding methods**: only non-virtual methods may be added (not changing the vtable and object layout), prefer inline; when inline is not possible, declare as a weak symbol, the interface consumer must check for null before calling, skip the capability when null, and must not dereference.
-   - **Adding classes**: virtual functions must be inline or pure virtual (avoiding key function causing derived parties to strongly reference vtable/typeinfo), non-virtual functions follow the previous rule; the layout must be frozen once and for all, extension only by filling reserved fields.
+4. **Capability extension**: capabilities may only be extended by **adding methods** (modifying or deleting existing interfaces is prohibited, see item 2), split by scope:
+   - **Already-published classes**: only **non-virtual** methods may be added (no change to vtable or object layout; adding a virtual function always appends a vtable slot regardless of inline-ness and is therefore prohibited — see item 2), inline preferred;
+   - **Newly added classes**: virtual functions must be inline or pure virtual (avoiding key function causing derived parties to strongly reference vtable/typeinfo); non-virtual methods prefer inline.
 5. **Documentation**: new interfaces must add `@since`, Doxygen comments, API documentation and interface review.
+6. **Consumer-side code injection control**: this control applies to any mechanism through which the framework injects code into the consumer's translation unit (registration mechanisms being the primary category — all macros and patterns that implement registration via static object construction). The injected code runs inside the **consumer's artifact**; its symbol references directly determine the consumer so's cross-version loadability. The consumer cannot guarantee this compatibility on their own — it must be encapsulated by the framework inside the injected code: **newly added external symbols referenced by the injected code** are always referenced weakly, paired with version gating (when the runtime version is insufficient, the weak reference resolves to nullptr and registration is skipped — no registration object constructed, no dereference). Checks are encapsulated inside the injected code and require no consumer-side cooperation. This item constrains injected code only and does not alter the layered admission principle that weak symbols are not a default requirement for new interfaces — weak declarations for interfaces outside injected code must go through [layered admission assessment](../design/constraints/weak_symbol_compat.md#6-provider-admission-constraint); any modification to injection mechanism forms must be covered by regression constraints.
 
 ### 4. Prohibit Doing Non-Equivalent Transformation When Modifying Graph, Must Consider Control, Data Two Types of Relationship Equivalence
 
