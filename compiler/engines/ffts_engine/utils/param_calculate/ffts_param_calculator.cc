@@ -52,7 +52,7 @@ Status ParamCalculator::CalcAutoThreadInput(const ge::NodePtr &node, vector<vect
                                             vector<uint64_t> &task_addr_offset,
                                             std::vector<uint32_t> &input_tensor_indexes) {
   if (tensor_slice.empty()) {
-    FE_LOGE("[FFTSPlus][CalcAutoThreadInput]Input tensor slice is empty.");
+    FE_LOGE("[FFTSPlus][CalcAutoThreadInput] Input tensor slice is empty.");
     return FAILED;
   }
   for (auto const &anchor : node->GetAllInDataAnchors()) {
@@ -89,7 +89,7 @@ Status ParamCalculator::CalcAutoThreadInput(const ge::NodePtr &node, vector<vect
     auto &tensor_range = tensor_slice[0U][anchor_index];
     int64_t thread_offset = 0;
     if (CalcRangeSize(tensor_range, thread_offset, data_type_size) != SUCCESS) {
-      FFTS_LOGE("[FFTSPlus][CalcAutoThreadInput]Calculate Thread Offset failed.");
+      FFTS_LOGE("[FFTSPlus][CalcAutoThreadInput] Calculate Thread Offset failed.");
       return FAILED;
     }
     FFTS_LOGD("Input anchorIndex: %u, threadoffset: %ld, dtype_size: %u.", anchor_index, thread_offset, data_type_size);
@@ -134,7 +134,7 @@ Status ParamCalculator::CalcAutoThreadOutput(const ge::NodePtr &node, vector<vec
     int64_t thread_offset = 0;
     // calc nontail tensor size of thread
     if (CalcRangeSize(tensor_range, thread_offset, data_type_size) != SUCCESS) {
-      FFTS_LOGE("[FFTSPlus][CalcAutoThreadOutput]Calculate Thread Offset failed.");
+      FFTS_LOGE("[FFTSPlus][CalcAutoThreadOutput] Calculate Thread Offset failed.");
       return FAILED;
     }
 
@@ -142,7 +142,7 @@ Status ParamCalculator::CalcAutoThreadOutput(const ge::NodePtr &node, vector<vec
     int64_t slice_tensor_size = 0;
     auto &tail_tensor_range = tensor_slice[tensor_slice.size() - 1U][anchor_index];
     if (CalcRangeSize(tail_tensor_range, slice_tensor_size, data_type_size) != SUCCESS) {
-      FFTS_LOGE("[FFTSPlus][CalcAutoThreadOutput]Calculate Thread Offset failed.");
+      FFTS_LOGE("[FFTSPlus][CalcAutoThreadOutput] Calculate Thread Offset failed.");
       return FAILED;
     }
 

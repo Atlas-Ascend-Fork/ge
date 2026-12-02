@@ -260,7 +260,7 @@ void PrintNodeAttrExtNode(const ge::NodePtr &node, std::string attrname) {
   ge::NodePtr attrnode = nullptr;
   attrnode = op_desc->TryGetExtAttr(attrname, attrnode);
   if (attrnode == nullptr) {
-    FFTS_LOGD("Node has not dst attr node");
+    FFTS_LOGD("Node does not have a dst attr node.");
   } else {
     PrintNode(attrnode);
   }
