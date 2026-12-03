@@ -174,3 +174,16 @@ TEST_F(UTESTTbeOpStoreAdapterErrorPath, SetTeTask_Failed_Coverage1355to1360) {
                                              CompileStrategy::COMPILE_STRATEGY_OP_SPEC, false);
   EXPECT_EQ(status, fe::FAILED);  // 覆盖1355-1360行
 }
+
+// 覆盖JudgeBuiltInOppKernelInstalled：函数指针为空时应返回false，非空时透传返回值
+TEST_F(UTESTTbeOpStoreAdapterErrorPath, JudgeBuiltInOppKernelInstalled_NullAndValidFunc) {
+  TbeOpStoreAdapterPtr tbe_adapter_ptr = std::make_shared<TbeOpStoreAdapter>(AI_CORE_NAME);
+  tbe_adapter_ptr->IsOppKernelInstalled = nullptr;
+  EXPECT_FALSE(tbe_adapter_ptr->JudgeBuiltInOppKernelInstalled());
+
+  tbe_adapter_ptr->IsOppKernelInstalled = [](bool, int64_t) { return true; };
+  EXPECT_TRUE(tbe_adapter_ptr->JudgeBuiltInOppKernelInstalled());
+
+  tbe_adapter_ptr->IsOppKernelInstalled = [](bool, int64_t) { return false; };
+  EXPECT_FALSE(tbe_adapter_ptr->JudgeBuiltInOppKernelInstalled());
+}

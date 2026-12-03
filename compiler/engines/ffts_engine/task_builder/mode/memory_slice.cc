@@ -79,7 +79,7 @@ Status DimensionMerge(const std::vector<int64_t> &shape, const std::vector<DimRa
     }
 
     FFTS_LOGD(
-        "before block dimensions are: {%ld, %ld, %ld}, stride dimensions {%ld, %ld, %ld}."
+        "before block dimensions are: {%ld, %ld, %ld}, stride dimensions {%ld, %ld, %ld}. "
         "slice low = %ld, "
         "ori dim = %ld, "
         "blk.offset = %ld, "
@@ -107,7 +107,7 @@ Status DimensionMerge(const std::vector<int64_t> &shape, const std::vector<DimRa
       accumulation *= dim;
     }
     FFTS_LOGD(
-        "after block dimensions are: {%ld, %ld, %ld}, stride dimensions {%ld, %ld, %ld}."
+        "after block dimensions are: {%ld, %ld, %ld}, stride dimensions {%ld, %ld, %ld}. "
         "slice low = %ld, "
         "ori dim = %ld, "
         "blk.offset = %ld, "

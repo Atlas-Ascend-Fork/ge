@@ -832,10 +832,6 @@
       - [GetOutput](cpp/ge/fusion/SubgraphBoundary/GetOutput.md)
       - [GetAllOutputs](cpp/ge/fusion/SubgraphBoundary/GetAllOutputs.md)
 
-    - [UpdateArgsContext](cpp/ge/UpdateArgsContext/UpdateArgsContext.md)
-      - [Overview](cpp/ge/UpdateArgsContext/overview.md)
-      - [VerifyFuncRegister Constructor and Destructor](cpp/ge/UpdateArgsContext/GetKernelArgs.md)
-
     - [VerifyFuncRegister](cpp/ge/VerifyFuncRegister/VerifyFuncRegister.md)
       - [Overview](cpp/ge/VerifyFuncRegister/overview.md)
       - [VerifyFuncRegister Constructor and Destructor](cpp/ge/VerifyFuncRegister/VerifyFuncRegister_constructor_and_destructor.md)

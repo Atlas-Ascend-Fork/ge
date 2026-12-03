@@ -12,6 +12,7 @@
 #include "ge_graph_dsl/graph_dsl.h"
 #include "es_ge_test_ops.h"
 #include "graph/utils/graph_utils_ex.h"
+#include "graph/debug/ge_attr_define.h"
 #define private public
 #include "jit_execution/jit_executor.h"
 #undef private public
@@ -878,6 +879,100 @@ TEST_F(JitExecutorUT, guard_hit_success_and_miss_success_when_input_graph_contai
   EXPECT_EQ(graph_manager.Finalize(), SUCCESS);
 }
 
+TEST_F(JitExecutorUT, compile_guard_miss_marks_host_inputs_on_each_gep) {
+  // 包含两次真实 GEP 与 Guard g++ 编译，CI 实测约 1.6s
+  // slow_test_limit = 3000
+  ModelExecutor model_executor;
+  model_executor.Initialize({}, 0);
+  GraphManager graph_manager;
+  EXPECT_EQ(graph_manager.Initialize({}, &model_executor), SUCCESS);
+  UserGraphExecutionQueue task_queue;
+  const uint32_t user_graph_id = 0U;
+  auto graph = JitShareGraph::OneAddNode();
+  auto compute_graph = GraphUtilsEx::GetComputeGraph(*graph.get());
+  auto shape_env_attr = compute_graph->GetOrCreateAttrsGroup<ShapeEnvAttr>();
+  ASSERT_NE(shape_env_attr, nullptr);
+  ShapeEnvGuarder shape_env_guarder(shape_env_attr);
+  const auto first_dim = shape_env_attr->CreateSymbol(2, MakeShared<InputShapeSource>(0, 0));
+  ASSERT_EQ(shape_env_attr->AppendSymbolCheckInfo(sym::Eq(first_dim, Symbol(2)), __FILE__, __LINE__), GRAPH_SUCCESS);
+  GuardCodegen codegen;
+  ASSERT_EQ(codegen.GuardFuncCodegenAndCompile(compute_graph), GRAPH_SUCCESS);
+  ExecutionOrder order({user_graph_id, compute_graph});
+  CompileContext compile_context(graph_manager);
+  CompiledModelCache cmc(user_graph_id, compile_context, graph_manager);
+  std::mutex tmp_mutex;
+  auto jit_executor = JitExecutor::Create(graph_manager, task_queue, order, compile_context, cmc, tmp_mutex);
+  ASSERT_NE(jit_executor, nullptr);
+
+  std::vector<float> input_data_0(36, 0.0F);
+  std::vector<float> input_data_1(36, 0.0F);
+  std::vector<gert::Tensor> inputs(2);
+  inputs[0] = {{{2, 3, 3, 2}, {2, 3, 3, 2}},
+               {ge::FORMAT_ND, ge::FORMAT_ND, {}},
+               gert::kOnHost,
+               ge::DT_FLOAT,
+               input_data_0.data()};
+  inputs[1] = {{{2, 3, 3, 2}, {2, 3, 3, 2}},
+               {ge::FORMAT_ND, ge::FORMAT_ND, {}},
+               gert::kOnHost,
+               ge::DT_FLOAT,
+               input_data_1.data()};
+  std::vector<GeTensor> ge_inputs;
+  ASSERT_EQ(TensorTransUtils::GertTensors2GeTensors(inputs, ge_inputs), SUCCESS);
+  ExecutionPoint *ep = nullptr;
+  ASSERT_EQ(order.FirstPoint(ge_inputs, ep), SUCCESS);
+  ASSERT_NE(ep, nullptr);
+
+  UserGraphExecution task(user_graph_id, inputs, nullptr, 0);
+  JitExecutor::GuardedExecutionInfo execution_info;
+  {
+    const EnvGuard autofuse_flag_guard("AUTOFUSE_FLAGS", "--enable_autofuse=false");
+    ASSERT_EQ(jit_executor->GetOrCompileGuardedExecutionPoint(task, inputs, ep, jit_executor->stream_, execution_info),
+              SUCCESS);
+  }
+  ASSERT_NE(execution_info.gep, nullptr);
+
+  for (auto &tensor : inputs) {
+    tensor.MutableOriginShape() = gert::Shape{10, 3, 3, 2};
+    tensor.MutableStorageShape() = gert::Shape{10, 3, 3, 2};
+  }
+  ASSERT_TRUE(compute_graph->DeleteAttrsGroup<ShapeEnvAttr>());
+  auto new_shape_env_attr = compute_graph->GetOrCreateAttrsGroup<ShapeEnvAttr>();
+  ASSERT_NE(new_shape_env_attr, nullptr);
+  ShapeEnvGuarder new_shape_env_guarder(new_shape_env_attr);
+  const auto new_first_dim = new_shape_env_attr->CreateSymbol(10, MakeShared<InputShapeSource>(0, 0));
+  ASSERT_EQ(new_shape_env_attr->AppendSymbolCheckInfo(sym::Eq(new_first_dim, Symbol(10)), __FILE__, __LINE__),
+            GRAPH_SUCCESS);
+  ASSERT_EQ(codegen.GuardFuncCodegenAndCompile(compute_graph), GRAPH_SUCCESS);
+  UserGraphExecution new_task(user_graph_id, inputs, nullptr, 0);
+  JitExecutor::GuardedExecutionInfo new_execution_info;
+  {
+    const EnvGuard autofuse_flag_guard("AUTOFUSE_FLAGS", "--enable_autofuse=false");
+    ASSERT_EQ(jit_executor->GetOrCompileGuardedExecutionPoint(new_task, inputs, ep, jit_executor->stream_,
+                                                              new_execution_info),
+              SUCCESS);
+  }
+  ASSERT_NE(new_execution_info.gep, nullptr);
+  EXPECT_NE(new_execution_info.gep, execution_info.gep);
+  EXPECT_EQ(ep->GetSavedCacheNum(), 2U);
+
+  const auto check_host_input_marks = [](const ComputeGraphPtr &compiled_graph) {
+    ASSERT_NE(compiled_graph, nullptr);
+    for (const auto &name : {"data0", "data1"}) {
+      const auto data = compiled_graph->FindNode(name);
+      ASSERT_NE(data, nullptr);
+      bool is_host = false;
+      ASSERT_TRUE(AttrUtils::GetBool(data->GetOpDesc(), ATTR_NAME_HOST_TENSOR_AS_MODEL_INPUT, is_host));
+      EXPECT_TRUE(is_host);
+    }
+  };
+  check_host_input_marks(execution_info.gep->GetGraph());
+  check_host_input_marks(new_execution_info.gep->GetGraph());
+
+  EXPECT_EQ(jit_executor->Finalize(), SUCCESS);
+  EXPECT_EQ(graph_manager.Finalize(), SUCCESS);
+}
+
 TEST_F(JitExecutorUT, test_autofuse_flag_slice_schedule_open) {
   mmSetEnv("AUTOFUSE_FLAGS", "--enable_autofuse=true;--experimental_enable_jit_executor_v2=true", 1);
   const bool enable_slice_schedule = (ge::GetAutofuseFlagValue("--enable_autofuse") == "true") &&
@@ -1087,11 +1182,9 @@ TEST_F(JitExecutorUT, multi_slice_multi_run_multi_input) {
 }
 
 /*
- * 快路径(第二次执行命中 TryExecuteWithoutProcessWithCallback)回归：
- * 需值符号化输入(reshape 的 shape 输入 data1)必须与编译时一致保留在 host 传入模型，
- * 其余输入 H2D 到 device。断言：
- *   1. 第二次执行命中快路径("fast path with callback" 日志)；
- *   2. 快路径 H2D 时 shape 输入(input[1])保留 host("keep on host" 日志)。
+ * 需值符号化输入(reshape 的 shape 输入 data1)必须与编译时一致保留在 host 传入模型。断言：
+ *   1. host 打标只写入实际参与编译的 GEP 图，不污染 EP 共享的 sliced graph；
+ *   2. 第二次执行命中快路径，shape 输入(input[1])保留 host。
  */
 TEST_F(JitExecutorUT, run_fast_path_keep_symbolize_input_on_host) {
   // 首次执行需真实编译，且本例需执行两遍(完整路径+快路径)；CI/ST 环境耗时超过默认 1000ms 阈值
@@ -1128,6 +1221,14 @@ TEST_F(JitExecutorUT, run_fast_path_keep_symbolize_input_on_host) {
     EXPECT_EQ(status, SUCCESS);
     return SUCCESS;
   };
+  const auto check_host_input_mark = [](const ComputeGraphPtr &graph, bool expected) {
+    ASSERT_NE(graph, nullptr);
+    const auto data = graph->FindNode("data1");
+    ASSERT_NE(data, nullptr);
+    bool is_host = false;
+    const bool has_attr = AttrUtils::GetBool(data->GetOpDesc(), ATTR_NAME_HOST_TENSOR_AS_MODEL_INPUT, is_host);
+    EXPECT_EQ(has_attr && is_host, expected);
+  };
 
   // 第一次执行：完整路径，触发 GEP 编译
   {
@@ -1135,6 +1236,12 @@ TEST_F(JitExecutorUT, run_fast_path_keep_symbolize_input_on_host) {
     TensorTransUtils::Tensors2GertTensors(inputs, gert_inputs);
     UserGraphExecution task(user_graph_id, gert_inputs, callback, 0);
     EXPECT_EQ(jit_executor->RunWithCallback(std::move(task)), SUCCESS);
+    auto *ep = order.GetFirstPoint();
+    ASSERT_NE(ep, nullptr);
+    const auto *gep = ep->FindGuarded(gert_inputs);
+    ASSERT_NE(gep, nullptr);
+    check_host_input_mark(gep->GetGraph(), true);
+    check_host_input_mark(ep->GetSlicedGraph(), false);
   }
   // 第二次执行：同 shape 输入命中快路径
   gert_stub_.GetSlogStub().SetLevelDebug();

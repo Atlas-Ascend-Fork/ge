@@ -34,9 +34,46 @@ const KernelArgs \*GetKernelArgs(Placement placement, size\_t index) const
 
 ## 调用示例
 
+**场景一：获取args指针**
+
 ```c++
-const ge::gert::KernelArgs *args = updateArgsCtx->GetKernelArgs(ge::kPlacementDevice, 0);
+const gert::KernelArgs *args = ctx->GetKernelArgs(ge::kPlacementDevice, 0);
 if (args != nullptr) {
   // 使用args->args_data、args->args_size ...
 }
+```
+
+**场景二：I/O地址变化时刷新host侧args中的地址字段**
+
+`UpdateHostArgs` 由框架在I/O地址变化时回调，定义于`ge::ArgsUpdater`（非`BaseCustomOp`）。算子需先在`DeclareLaunchArgs`阶段通过`MallocReadOnlyDevArgs`申请args，本接口按申请顺序取回（首次申请对应index 0）。
+
+```c++
+struct AddArgs {  // 与DeclareLaunchArgs阶段申请的args布局一致
+  void *x_ptr;
+  void *y_ptr;
+  void *z_ptr;
+};
+
+class MyOp : public ge::ArgsUpdater {
+  ge::graphStatus UpdateHostArgs(gert::UpdateArgsContext *ctx) override {
+    // 获取输入输出张量的最新地址
+    const gert::Tensor *input_x = ctx->GetInputTensor(0);
+    const gert::Tensor *input_y = ctx->GetInputTensor(1);
+    const gert::Tensor *output_z = ctx->GetOutputTensor(0);
+    if (input_x == nullptr || input_y == nullptr || output_z == nullptr) {
+      return ge::GRAPH_FAILED;
+    }
+    // 获取host侧args指针
+    const gert::KernelArgs *host_args = ctx->GetKernelArgs(ge::kPlacementHost, 0);
+    if (host_args == nullptr) {
+      return ge::GRAPH_FAILED;
+    }
+    // 仅刷新args中的地址字段
+    auto *args = static_cast<AddArgs *>(host_args->args_data);
+    args->x_ptr = const_cast<void *>(input_x->GetAddr());
+    args->y_ptr = const_cast<void *>(input_y->GetAddr());
+    args->z_ptr = const_cast<void *>(output_z->GetAddr());
+    return ge::GRAPH_SUCCESS;
+  }
+};
 ```

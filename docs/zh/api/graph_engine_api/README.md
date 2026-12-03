@@ -846,10 +846,6 @@
       - [简介](cpp/ge/SymbolicInferOp/overview.md)
       - [InferSymbol](cpp/ge/SymbolicInferOp/InferSymbol.md)
 
-    - [UpdateArgsContext](cpp/ge/UpdateArgsContext/UpdateArgsContext.md)
-      - [简介](cpp/ge/UpdateArgsContext/overview.md)
-      - [VerifyFuncRegister构造函数和析构函数](cpp/ge/UpdateArgsContext/GetKernelArgs.md)
-
     - [VerifyFuncRegister](cpp/ge/VerifyFuncRegister/VerifyFuncRegister.md)
       - [简介](cpp/ge/VerifyFuncRegister/overview.md)
       - [VerifyFuncRegister构造函数和析构函数](cpp/ge/VerifyFuncRegister/VerifyFuncRegister_constructor_and_destructor.md)

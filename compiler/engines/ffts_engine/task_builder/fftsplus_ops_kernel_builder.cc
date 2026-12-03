@@ -29,7 +29,7 @@ namespace ffts {
 namespace {
 void PrintCtxPathContent(uint32_t type, FftsPlusContextPath &ctx_path) {
   FFTS_LOGD(
-      "Ctx_path content: ctx_id:%u, type:%u, pre_cnt:%u, policy_pri:%hu, max_pre_index:%d,"
+      "Ctx_path content: ctx_id:%u, type:%u, pre_cnt:%u, policy_pri:%hu, max_pre_index:%d, "
       "pre_list size:%zu, cmo_list size:%zu, label_list size:%zu, succ_list size:%zu.",
       ctx_path.ctx_id, type, ctx_path.pre_cnt, ctx_path.policy_pri, ctx_path.max_pre_index, ctx_path.pre_list.size(),
       ctx_path.cmo_list.size(), ctx_path.label_list.size(), ctx_path.succ_list.size());
@@ -213,8 +213,8 @@ Status FFTSPlusOpsKernelBuilder::SetCtxsPolicyPri(uint64_t ready_context_num, do
 
     // check precnt is 0 ctx invalid after ctx created, citx id must smaller than ready_context_num
     if (ctx_path.pre_list.empty() && ctx_path.ctx_id >= ready_context_num) {
-      FFTS_LOGW("Precnt is 0 ctx %u invalid not successfully, ready_context_num: %lu.", ctx_path.ctx_id,
-                ready_context_num);
+      FFTS_LOGW("Ctx %u has empty pre_list but ctx_id %u is not less than ready_context_num %lu, invalid.",
+                ctx_path.ctx_id, ctx_path.ctx_id, ready_context_num);
     }
 
     if (SUPPORT_CTX_PATH_TYPE.count(type) == 0) {
@@ -728,7 +728,7 @@ Status FFTSPlusOpsKernelBuilder::TimelineLayoutOptimize(uint64_t ready_context_n
 
   status = SetCtxsPolicyPri(ready_context_num, task_def, timeCtx);
   if (status != SUCCESS) {
-    FFTS_LOGW("SetCtxsPolicyPri not successfully, node name:%s, node type:%s", node.GetName().c_str(),
+    FFTS_LOGW("SetCtxsPolicyPri did not succeed, node name:%s, node type:%s", node.GetName().c_str(),
               node.GetType().c_str());
     return status;
   }
@@ -741,7 +741,7 @@ Status FFTSPlusOpsKernelBuilder::TimelineLayoutOptimize(uint64_t ready_context_n
   // remove ctx succlist duplicate dependence
   status = RemoveDuplicateDependencies(task_def, timeCtx);
   if (status != SUCCESS) {
-    FFTS_LOGW("RemoveDuplicateDependencies not successfully, node name: %s, node type: %s.", node.GetName().c_str(),
+    FFTS_LOGW("RemoveDuplicateDependencies did not succeed, node name: %s, node type: %s.", node.GetName().c_str(),
               node.GetType().c_str());
     return status;
   }
