@@ -484,7 +484,7 @@ ge::Status TfKernelBuilder::ConstructTfKernel(const ge::Node &node, const ge::Ru
   // Serialize the kernel_run_param
   str_tf_kernel->inputOutputLen = static_cast<int64_t>(kernel_run_param.ByteSizeLong());
   str_tf_kernel->inputOutputBuf = 0;
-  AICPUE_LOGI("The param_size size [%lu], op type[%s]", str_tf_kernel->inputOutputLen, node.GetType().c_str());
+  AICPUE_LOGI("The param size is [%lu] bytes, op type[%s]", str_tf_kernel->inputOutputLen, node.GetType().c_str());
   ge::Buffer kernel_run_param_buffer(kernel_run_param.ByteSizeLong());
   auto state = SerializeKernelRunParamToBuffer(kernel_run_param, node.GetName(), kernel_run_param_buffer);
   if (state != ge::SUCCESS) {
@@ -851,12 +851,14 @@ ge::Status TfKernelBuilder::GenTaskImply(const ge::NodePtr &node, FWKAdapter::FW
   AICPU_CHECK_RES(UpdateFmkOpInfo(op_desc_ptr))
   CHECK_UINT64_ADD_OVERFLOW(str_tf_kernel->inputOutputLen, str_tf_kernel->nodeDefLen, ErrorCode::DATA_OVERFLOW,
                             "Overflow occurred when calculating total bytes of input/output info[%lu] and"
-                            " node def[%lu]. Calculate workspace total bytes failed, op[%s]",
+                            " node def[%lu], the sum must not exceed the uint64_t maximum. Calculate workspace total "
+                            "bytes failed, op[%s]",
                             str_tf_kernel->inputOutputLen, str_tf_kernel->nodeDefLen, node->GetName().c_str())
   CHECK_UINT64_ADD_OVERFLOW(
       str_tf_kernel->inputOutputLen + str_tf_kernel->nodeDefLen, str_tf_kernel->funDefLibLen, ErrorCode::DATA_OVERFLOW,
       "Overflow occurred when calculating total bytes of input/output info[%lu], node "
-      "def[%lu] and function def[%lu]. Calculate workspace total bytes failed, op[%s]",
+      "def[%lu] and function def[%lu], the sum must not exceed the uint64_t maximum. Calculate workspace total bytes "
+      "failed, op[%s]",
       str_tf_kernel->inputOutputLen, str_tf_kernel->nodeDefLen, str_tf_kernel->funDefLibLen, node->GetName().c_str())
 
   // disable ext info

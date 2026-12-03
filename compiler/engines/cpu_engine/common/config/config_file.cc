@@ -64,7 +64,7 @@ aicpu::State ConfigFile::LoadFile(const string &file_name) {
       // parse "key = value" pair, if "=" non-exist,skip this line
       auto pos_trenner = timed_line.find('=');  // lint !e1101
       if (pos_trenner == string::npos) {
-        AICPU_REPORT_INNER_ERR_MSG("invalid item[%s], should be contain '=', file[%s]", timed_line.c_str(),
+        AICPU_REPORT_INNER_ERR_MSG("invalid item[%s], should contain '=', file[%s]", timed_line.c_str(),
                                    file_name.c_str());
         continue;
       }

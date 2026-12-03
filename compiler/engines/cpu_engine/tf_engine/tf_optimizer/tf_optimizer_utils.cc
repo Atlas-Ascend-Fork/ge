@@ -439,7 +439,8 @@ ge::NodePtr TfTransposeGraph::CreateTransposeNode(ge::ComputeGraph &graph, const
   }
   ret = ge::GraphUtils::AddEdge(perm_node->GetOutDataAnchor(0), transpose->GetInDataAnchor(1));
   if (ret != ge::GRAPH_SUCCESS) {
-    AICPU_REPORT_INNER_ERR_MSG("Call ge::AddOutputDesc failed ret[%d]", ret);
+    AICPU_REPORT_INNER_ERR_MSG(
+        "Call ge::GraphUtils::AddEdge failed to add edge from perm node to transpose node, ret[%d].", ret);
     return nullptr;
   }
   return transpose;

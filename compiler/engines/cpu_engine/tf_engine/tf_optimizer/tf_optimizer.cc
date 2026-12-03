@@ -886,7 +886,7 @@ ge::Status TfOptimizer::SetExceptionAbortAttr(ge::NodePtr &node) const {
       AICPUE_LOGE("function def attr does not exist in op[%s], op type[%s].", node_name.c_str(), op_type.c_str());
       return ErrorCode::FUNC_DEF_NOT_EXIST)
   AICPU_IF_BOOL_EXEC(func_def_bytes.GetSize() == 0,
-                     AICPU_REPORT_INNER_ERR_MSG("Size of [%s] is out of range.", node_name.c_str());
+                     AICPU_REPORT_INNER_ERR_MSG("Function def bytes are empty, op[%s].", node_name.c_str());
                      return ErrorCode::PARSE_FUNC_DEF_FAILED)
 
   FunctionDefLibrary func_def_lib;
@@ -943,7 +943,7 @@ ge::Status TfOptimizer::CreateNodeDefForGeNode(ge::NodePtr &node) const {
   // step1: check tf node def. if not exist, create it
   ge::Buffer node_def_bytes;
   if (ge::AttrUtils::GetBytes(op_desc, kTfNodeDef, node_def_bytes)) {
-    AICPUE_LOGI("Node def attr exist in ge op[%s], op type[%s].", node_name.c_str(), node->GetType().c_str());
+    AICPUE_LOGI("Node def attr exists in ge op[%s], op type[%s].", node_name.c_str(), node->GetType().c_str());
     return ge::SUCCESS;
   }
 
@@ -966,7 +966,8 @@ ge::Status TfOptimizer::CreateNodeDefForGeNode(ge::NodePtr &node) const {
   }
   // value 3 represent the framework tensorflow
   AICPU_CHECK_FALSE_EXEC(ge::AttrUtils::SetInt(op_desc, kFrameworkType, 3),
-                         AICPU_REPORT_INNER_ERR_MSG("Call ge::SetInt failed to set attr[%s] to 3, op[%s], op type[%s].",
+                         AICPU_REPORT_INNER_ERR_MSG("Call ge::SetInt failed to set attr[%s] to TensorFlow, op[%s], "
+                                                    "op type[%s].",
                                                     kFrameworkType.c_str(), node_name.c_str(), node->GetType().c_str());
                          return ErrorCode::CREATE_NODEDEF_FAILED)
 

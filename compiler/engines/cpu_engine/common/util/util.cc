@@ -93,7 +93,7 @@ const string GetSoPath(const void *instance) {
   string so_file_path = resoved_path;
   string::size_type pos_so = so_file_path.rfind('/');
   AICPU_IF_BOOL_EXEC(pos_so == string::npos,
-                     AICPU_REPORT_INNER_ERR_MSG("Invalid path[%s] not contain /.", so_file_path.c_str());
+                     AICPU_REPORT_INNER_ERR_MSG("Invalid path[%s] does not contain '/'.", so_file_path.c_str());
                      return real_file_path);
   real_file_path = so_file_path.substr(0, pos_so + 1);
 
@@ -427,8 +427,9 @@ bool ReadBytesFromBinaryFile(const std::string &file_name, std::vector<char> &bu
   AICPU_IF_BOOL_EXEC(size <= 0, file.close(); AICPU_REPORT_INNER_ERR_MSG("Empty file[%s].", file_name.c_str());
                      return false);
 
-  AICPU_IF_BOOL_EXEC(size > kMaxFileSizeLimit, file.close(); AICPU_REPORT_INNER_ERR_MSG(
-                         "File[%s] size[%ld] is out of limit[%d].", file_name.c_str(), size, kMaxFileSizeLimit);
+  AICPU_IF_BOOL_EXEC(size > kMaxFileSizeLimit, file.close();
+                     AICPU_REPORT_INNER_ERR_MSG("File[%s] size[%ld] bytes exceeds limit[%d] bytes.", file_name.c_str(),
+                                                size, kMaxFileSizeLimit);
                      return false);
 
   file.seekg(0, std::ios::beg);
@@ -679,11 +680,15 @@ Status GetOutSizeByShapeRange(const DataType &data_type, const vector<pair<int64
     AICPU_CHECK_SHAPE_RANGE_GREATER_THAN_OR_EQUAL_TO_ZERO(dim_item.second, GE_SHAPE_SIZE_INVAILD,
                                                           "Invalid value[%ld] of dim[%zu].", dim_item.second, index)
     CHECK_INT64_MUL_OVERFLOW(total_num, dim_item.second, DATA_OVERFLOW,
-                             "Overflow when calculating tensor shape range total bytes")
+                             "Overflow when multiplying element count[%ld] by shape range upper bound[%ld] at "
+                             "dimension[%zu], the product must be within int64_t range.",
+                             total_num, dim_item.second, index)
     total_num *= dim_item.second;
   }
   CHECK_INT64_MUL_OVERFLOW(total_num, data_size, DATA_OVERFLOW,
-                           "Overflow when calculating tensor shape range total bytes")
+                           "Overflow when multiplying element count[%ld] by data type size[%d] bytes, the total size "
+                           "must be within int64_t range.",
+                           total_num, data_size)
   total_size = total_num * data_size;
   AICPUE_LOGI("Calc output size by shape range ok, total_size[%ld] bytes.", total_size);
   return SUCCESS;
@@ -803,7 +808,9 @@ bool ReadConfigFile(const string &file_path, std::vector<string> &result) {
     size_t pos_of_equal = line.find('=');
     if (pos_of_equal == std::string::npos) {
       ifs.close();
-      AICPU_REPORT_INNER_ERR_MSG("[ReadConfigFile] Config format is invalid.");
+      AICPU_REPORT_INNER_ERR_MSG(
+          "[ReadConfigFile] Invalid config line[%s] in file[%s], expected 'load_priority=path1,path2,...'.",
+          line.c_str(), file_path.c_str());
       return false;
     }
     std::string value = line.substr(pos_of_equal + 1);

@@ -114,8 +114,8 @@ Status KernelBuilder::GetWorkspaceInfo(const OpDescPtr &op_desc_ptr, const uint8
   CHECK_EQUAL(workspace_bytes.size(), 1, INPUT_PARAM_VALID, "workspace bytes vector's size[%zu] should be 1, op[%s].",
               workspace_bytes.size(), op_desc_ptr->GetName().c_str())
   CHECK_RES_BOOL((workspace_bytes[0] >= 0), INPUT_PARAM_VALID,
-                 AICPU_REPORT_INNER_ERR_MSG("Invalid workspace bytes[%ld], op[%s]", workspace_bytes[0],
-                                            op_desc_ptr->GetName().c_str()))
+                 AICPU_REPORT_INNER_ERR_MSG("Invalid workspace bytes[%ld], expected a non-negative value, op[%s].",
+                                            workspace_bytes[0], op_desc_ptr->GetName().c_str()))
   workspace_bytes_size = static_cast<uint64_t>(workspace_bytes[0]);
   AICPUE_LOGI("The workspace byte size is [%lu], op[%s]", workspace_bytes_size, op_desc_ptr->GetName().c_str());
   // Check workspace mem
