@@ -763,7 +763,7 @@ TEST_F(UserGraphsManagerlUT, set_graph_const_memory_base_success_after_compile) 
   std::vector<uint8_t> const_mem(1024, 0U);
   EXPECT_EQ(user_graph_manager.SetGraphConstMemoryBase(user_graph_id, const_mem.data(), const_mem.size()), SUCCESS);
 
-  auto *user_graph_control = user_graph_manager.GetUserGraphControl(user_graph_id);
+  auto user_graph_control = user_graph_manager.GetUserGraphControl(user_graph_id);
   ASSERT_NE(user_graph_control, nullptr);
   uint32_t compiled_graph_id = 0U;
   EXPECT_EQ(user_graph_control->GetCompiledGraphId(compiled_graph_id), SUCCESS);
@@ -794,7 +794,7 @@ TEST_F(UserGraphsManagerlUT, update_feature_memory_base_success_after_compile) {
   std::vector<uint8_t> mem(1024, 0U);
   EXPECT_EQ(user_graph_manager.UpdateGraphFeatureMemoryBase(user_graph_id, mem.data(), mem.size()), SUCCESS);
 
-  auto *user_graph_control = user_graph_manager.GetUserGraphControl(user_graph_id);
+  auto user_graph_control = user_graph_manager.GetUserGraphControl(user_graph_id);
   ASSERT_NE(user_graph_control, nullptr);
   uint32_t compiled_graph_id = 0U;
   EXPECT_EQ(user_graph_control->GetCompiledGraphId(compiled_graph_id), SUCCESS);
@@ -848,7 +848,7 @@ TEST_F(UserGraphsManagerlUT, update_refreshable_feature_memory_base_success_afte
   std::vector<uint8_t> mem(1024, 0U);
   EXPECT_EQ(user_graph_manager.UpdateGraphRefreshableFeatureMemoryBase(user_graph_id, mem.data(), mem.size()), SUCCESS);
 
-  auto *user_graph_control = user_graph_manager.GetUserGraphControl(user_graph_id);
+  auto user_graph_control = user_graph_manager.GetUserGraphControl(user_graph_id);
   ASSERT_NE(user_graph_control, nullptr);
   uint32_t compiled_graph_id = 0U;
   EXPECT_EQ(user_graph_control->GetCompiledGraphId(compiled_graph_id), SUCCESS);
