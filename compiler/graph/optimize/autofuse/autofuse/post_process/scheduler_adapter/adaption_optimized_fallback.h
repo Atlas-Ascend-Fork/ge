@@ -15,6 +15,7 @@
 #include "graph/compute_graph.h"
 #include "post_process/post_process_util.h"
 #include "adaption_fallback_load.h"
+#include "adaption_reshape_axis_padding.h"
 
 namespace ge {
 namespace asc_adapt {
@@ -103,33 +104,45 @@ inline Status UpdateReduceNodeRepeats(const NodePtr &asc_node, const NodePtr &re
   return SUCCESS;
 }
 
-inline Status GetBroadcastInfoForNode(const NodePtr &cur_node, TensorAttrInfo &temp_cur_attr,
-                                      const NodePtr &peer_out_node, ViewOpAttrInfo &attr_info,
-                                      const NodePtr &asc_node) {
-  attr_info.broadcast_info.clear();
-
-  if (IsReduceNode(cur_node)) {
-    GE_ASSERT_SUCCESS(UpdateReduceNodeRepeats(asc_node, cur_node, temp_cur_attr));
+inline Status AlignMatMulOutputForBroadcast(const NodePtr &producer, const TensorAttrInfo &consumer_attr,
+                                            TensorAttrInfo &output_attr) {
+  const auto &type = producer->GetType();
+  if (consumer_attr.axis.size() <= output_attr.axis.size() ||
+      (type != kMatMul && type != kMatMulBias && type != kMatMulOffset && type != kMatMulOffsetBias &&
+       type != kBatchMatMul && type != kBatchMatMulBias && type != kBatchMatMulOffset &&
+       type != kBatchMatMulOffsetBias)) {
+    return SUCCESS;
   }
-
-  TensorAttrInfo temp_peer_out_attr;
-  GE_ASSERT_SUCCESS(BackendUtils::GetNodeTensorAttrInfo(peer_out_node, temp_peer_out_attr));
-  GE_ASSERT_SUCCESS(BackendUtils::FusedBackSteppingViewOpBroadcast(temp_cur_attr, temp_peer_out_attr, attr_info));
-
+  const auto &consumer_axis = consumer_attr.axis;
+  if (!std::all_of(output_attr.axis.begin(), output_attr.axis.end(), [&consumer_axis](int64_t axis_id) {
+        return std::find(consumer_axis.begin(), consumer_axis.end(), axis_id) != consumer_axis.end();
+      })) {
+    return SUCCESS;
+  }
+  // Align this input edge without changing the Cube output descriptor used by tiling.
+  for (const auto axis_id : consumer_axis) {
+    GE_ASSERT_SUCCESS(InsertNoOpAxisByGraphOrder(consumer_axis, axis_id, output_attr.axis, &output_attr.repeats,
+                                                 &output_attr.strides));
+  }
+  output_attr.sched_axis = consumer_attr.sched_axis;
   return SUCCESS;
 }
 
 inline Status OptimizedBackSteppingPro(AscGraph &asc_graph, const NodePtr &cur_node, const NodePtr &asc_node) {
   TensorAttrInfo temp_cur_attr;
   GE_ASSERT_SUCCESS(BackendUtils::GetNodeTensorAttrInfo(cur_node, temp_cur_attr));
+  if (IsReduceNode(cur_node)) {
+    GE_ASSERT_SUCCESS(UpdateReduceNodeRepeats(asc_node, cur_node, temp_cur_attr));
+  }
   std::vector<NodePtr> peer_out_nodes;
   GE_ASSERT_SUCCESS(asc_adapt::GetPeerOutNodes(cur_node, peer_out_nodes));
   int32_t index = 0;
   for (const auto &peer_out_node : peer_out_nodes) {
     TensorAttrInfo temp_peer_out_attr;
     GE_ASSERT_SUCCESS(BackendUtils::GetNodeTensorAttrInfo(peer_out_node, temp_peer_out_attr));
+    GE_ASSERT_SUCCESS(AlignMatMulOutputForBroadcast(peer_out_node, temp_cur_attr, temp_peer_out_attr));
     ViewOpAttrInfo attr_info;
-    GE_ASSERT_SUCCESS(GetBroadcastInfoForNode(cur_node, temp_cur_attr, peer_out_node, attr_info, asc_node));
+    GE_ASSERT_SUCCESS(BackendUtils::FusedBackSteppingViewOpBroadcast(temp_cur_attr, temp_peer_out_attr, attr_info));
 
     if (!attr_info.broadcast_info.empty()) {
       std::pair<int32_t, ViewOpAttrInfo> input_index_to_view_info(index, attr_info);
