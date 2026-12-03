@@ -45,7 +45,7 @@ class ProgramGenerator {
   Status GenerateArgsManagerSource(Om2CodePrinter &code_printer);
   Status GenerateLoadAndRunSource(Om2CodePrinter &code_printer);
   Status GenerateVarMgrSource(Om2CodePrinter &code_printer);
-  Status GenerateMakeFile(Om2CodePrinter &code_printer);
+  Status GenerateMakeFile(Om2CodePrinter &code_printer) const;
 
   MakefileParams ResolveMakefileParams(const std::map<std::string, std::string> &build_configs) const;
   std::string BuildMakefileContent(const MakefileParams &params) const;

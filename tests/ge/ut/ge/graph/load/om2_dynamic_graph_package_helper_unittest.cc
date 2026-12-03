@@ -217,6 +217,85 @@ TEST(Om2GraphPackageHelperUT, CustomKernelWithoutLibraryPathDoesNotPublishOutput
   ExpectResourceFailure(graph, "Custom kernel CustomKernelWithoutSoPath is missing its shared library path");
 }
 
+TEST(Om2GraphPackageHelperUT, CustomKernelWithUnreachableLibraryIsRejected) {
+  auto graph = std::make_shared<ExecuteGraph>("custom_kernel_unreachable_library");
+  ASSERT_NO_FATAL_FAILURE(SetEmptyModelIo(*graph));
+  const auto desc = std::make_shared<OpDesc>("custom", "CustomKernelBadLibrary");
+  ASSERT_TRUE(AttrUtils::SetStr(desc, gert::attr::kCustomKernelName, desc->GetType()));
+  ASSERT_TRUE(AttrUtils::SetStr(desc, gert::attr::kCustomKernelSoPath, "/nonexistent_dir_xyz/libcustom_kernel.so"));
+  ASSERT_TRUE(AttrUtils::SetStr(desc, gert::attr::kCustomRunFuncSymbol, "RunCustomKernel"));
+  ASSERT_TRUE(AttrUtils::SetStr(desc, gert::attr::kCustomOutputsCreatorSymbol, "CreateCustomKernelOutputs"));
+  ASSERT_NE(graph->AddNode(desc), nullptr);
+  ExpectResourceFailure(graph, "Failed to load custom kernel library");
+}
+
+namespace {
+ge::FastNode *AddLoadableCustomKernel(const std::shared_ptr<ExecuteGraph> &graph, const char *name,
+                                      const char *so_path) {
+  const auto desc = std::make_shared<OpDesc>("custom", name);
+  if (!AttrUtils::SetStr(desc, gert::attr::kCustomKernelName, desc->GetType()) ||
+      !AttrUtils::SetStr(desc, gert::attr::kCustomKernelSoPath, so_path) ||
+      !AttrUtils::SetStr(desc, gert::attr::kCustomRunFuncSymbol, "GetFakeCustomOpSoMark") ||
+      !AttrUtils::SetStr(desc, gert::attr::kCustomOutputsCreatorSymbol, "GetRegisteredCustomOpCreators")) {
+    return nullptr;
+  }
+  return graph->AddNode(desc);
+}
+}  // namespace
+
+TEST(Om2GraphPackageHelperUT, CustomKernelFromLoadableLibraryRegistersThenConflicts) {
+  auto graph = std::make_shared<ExecuteGraph>("custom_kernel_loadable_library");
+  ASSERT_NO_FATAL_FAILURE(SetEmptyModelIo(*graph));
+  ASSERT_NE(AddLoadableCustomKernel(graph, "CustomKernelLoadableSo", FAKE_CUSTOM_OP_CONFLICT_SO_A_PATH), nullptr);
+  ASSERT_NO_FATAL_FAILURE(AddModelOutput(graph));
+  gert::GertRuntimeStub runtime_stub;
+  gert::GertModelData data;
+  gert::InitGertModelData(data);
+  gert::InitGertModelDataUnit(data);
+  const auto facade = GraphUtilsEx::ExecuteGraph2Graph(graph);
+  ASSERT_NE(facade, nullptr);
+  runtime_stub.GetSlogStub().Clear();
+  // 首次注册：so 可加载且符号可解析，完成注册后由冲突用例校验重复注册行为
+  (void)Om2PackageHelper().BuildGertModelDataFromGraph(*facade, data);
+
+  // 同名同 so 的重复注册：命中已加载条目并复用，不再触发 dlopen
+  auto repeat = std::make_shared<ExecuteGraph>("custom_kernel_repeat_library");
+  ASSERT_NO_FATAL_FAILURE(SetEmptyModelIo(*repeat));
+  ASSERT_NE(AddLoadableCustomKernel(repeat, "CustomKernelLoadableSo", FAKE_CUSTOM_OP_CONFLICT_SO_A_PATH), nullptr);
+  ASSERT_NO_FATAL_FAILURE(AddModelOutput(repeat));
+  const auto facade_repeat = GraphUtilsEx::ExecuteGraph2Graph(repeat);
+  ASSERT_NE(facade_repeat, nullptr);
+  (void)Om2PackageHelper().BuildGertModelDataFromGraph(*facade_repeat, data);
+
+  auto conflict = std::make_shared<ExecuteGraph>("custom_kernel_conflicting_library");
+  ASSERT_NO_FATAL_FAILURE(SetEmptyModelIo(*conflict));
+  ASSERT_NE(AddLoadableCustomKernel(conflict, "CustomKernelLoadableSo", FAKE_CUSTOM_OP_CONFLICT_SO_B_PATH), nullptr);
+  ExpectResourceFailure(conflict, "Conflicting custom registration metadata for kernel CustomKernelLoadableSo");
+}
+
+TEST(Om2GraphPackageHelperUT, CustomKernelWithUnresolvableSymbolsIsRejected) {
+  struct BadSymbolCase {
+    const char *run_func_symbol;
+    const char *expected_log;
+  };
+  const BadSymbolCase cases[] = {
+      {"NoSuchRunFuncXyz", "Failed to resolve custom RunFunc"},
+      {"GetFakeCustomOpSoMark", "Failed to resolve custom OutputsCreator"},
+  };
+  for (const auto &bad_case : cases) {
+    SCOPED_TRACE(bad_case.run_func_symbol);
+    auto graph = std::make_shared<ExecuteGraph>("custom_kernel_bad_symbols");
+    ASSERT_NO_FATAL_FAILURE(SetEmptyModelIo(*graph));
+    const auto desc = std::make_shared<OpDesc>("custom", "CustomKernelBadSymbols");
+    ASSERT_TRUE(AttrUtils::SetStr(desc, gert::attr::kCustomKernelName, desc->GetType()));
+    ASSERT_TRUE(AttrUtils::SetStr(desc, gert::attr::kCustomKernelSoPath, FAKE_CUSTOM_OP_CONFLICT_SO_A_PATH));
+    ASSERT_TRUE(AttrUtils::SetStr(desc, gert::attr::kCustomRunFuncSymbol, bad_case.run_func_symbol));
+    ASSERT_TRUE(AttrUtils::SetStr(desc, gert::attr::kCustomOutputsCreatorSymbol, "NoSuchCreatorXyz"));
+    ASSERT_NE(graph->AddNode(desc), nullptr);
+    ExpectResourceFailure(graph, bad_case.expected_log);
+  }
+}
+
 TEST(Om2GraphPackageHelperUT, StageInputContinuityIsRelaxedOnlyForDeferredBindings) {
   struct Feed {
     const char *type;

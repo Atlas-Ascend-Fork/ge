@@ -59,6 +59,8 @@ class GraphUtilsEx {
   static graphStatus CopyGraph(const Graph &src_graph, Graph &dst_graph);
   // graph_name 显式指定新图名，为空时回退源图名；避免调用方仅为传名创建临时 backend
   static graphStatus CopyGraph(const Graph &src_graph, const std::string &graph_name, Graph &dst_graph);
+  // 新图取名：graph_name 非空优先，为空时回退源图名；不走已废弃的 GetName() 重载
+  static std::string ResolveGraphName(const Graph &src_graph, const std::string &graph_name);
   __attribute__((weak)) static Operator CreateOperator(const char_t *const operator_name,
                                                        const char_t *const operator_type);
 

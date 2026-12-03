@@ -362,7 +362,15 @@ graphStatus Graph::LoadFromFile(const char_t *file_name) {
     return GRAPH_FAILED;
   }
 
-  return LoadFromFile(std::string(file_name));
+  const std::string name(file_name);
+  Graph loaded_graph;
+  const graphStatus ret = impl_ != nullptr ? impl_->LoadFromFile(name, loaded_graph)
+                                           : ComputeGraphBackend::LoadFromFile(loaded_graph, name);
+  if (ret != GRAPH_SUCCESS) {
+    return ret;
+  }
+  *this = std::move(loaded_graph);
+  return GRAPH_SUCCESS;
 }
 
 graphStatus Graph::LoadFromSerializedModelArray(const void *serialized_model, size_t size) {

@@ -381,10 +381,10 @@ Status Om2PackageHelper::CollectSoBinaries(const GeRootModelPtr &ge_root_model, 
   auto collected_bins = ge_root_model->GetAllSoBin();
   if (OpSoStoreUtils::IsSoBinType(ge_root_model->GetSoInOmFlag(), SoBinType::kSpaceRegistry)) {
     GE_ASSERT_NOTNULL(root_model);
-    std::string host_env_os;
-    std::string host_env_cpu;
-    (void)AttrUtils::GetStr(*root_model, ATTR_MODEL_HOST_ENV_OS, host_env_os);
-    (void)AttrUtils::GetStr(*root_model, ATTR_MODEL_HOST_ENV_CPU, host_env_cpu);
+    const std::string *const host_env_os_attr = AttrUtils::GetStr(*root_model, ATTR_MODEL_HOST_ENV_OS);
+    const std::string *const host_env_cpu_attr = AttrUtils::GetStr(*root_model, ATTR_MODEL_HOST_ENV_CPU);
+    std::string host_env_os = (host_env_os_attr != nullptr) ? *host_env_os_attr : std::string();
+    std::string host_env_cpu = (host_env_cpu_attr != nullptr) ? *host_env_cpu_attr : std::string();
     if (host_env_os.empty() || host_env_cpu.empty()) {
       PluginManager::GetCurEnvPackageOsAndCpuType(host_env_os, host_env_cpu);
     }

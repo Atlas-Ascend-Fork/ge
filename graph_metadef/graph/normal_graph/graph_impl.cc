@@ -220,10 +220,10 @@ graphStatus GraphImpl::AddSubGraph(const Graph &subgraph) {
 std::string GraphImpl::GetSubgraphNativeName(const Graph &subgraph) const {
   if (IsComputeGraphKind()) {
     const auto native = GraphUtilsEx::GetComputeGraph(subgraph);
-    return native != nullptr ? native->GetName() : subgraph.GetName();
+    return native != nullptr ? native->GetName() : GraphUtilsEx::ResolveGraphName(subgraph, "");
   }
   const auto native = GraphUtilsEx::Graph2ExecuteGraph(subgraph);
-  return native != nullptr ? native->GetName() : subgraph.GetName();
+  return native != nullptr ? native->GetName() : GraphUtilsEx::ResolveGraphName(subgraph, "");
 }
 
 graphStatus GraphImpl::SetOutputs(const std::vector<Operator> &outputs) {

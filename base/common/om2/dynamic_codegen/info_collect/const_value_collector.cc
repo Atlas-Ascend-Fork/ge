@@ -40,8 +40,8 @@ bool IsCustomKernel(const ge::FastNode *node) {
   if (node == nullptr || node->GetOpDescBarePtr() == nullptr) {
     return false;
   }
-  std::string kernel_name;
-  return ge::AttrUtils::GetStr(node->GetOpDescBarePtr(), attr::kCustomKernelName, kernel_name) && !kernel_name.empty();
+  const std::string *const kernel_name = ge::AttrUtils::GetStr(node->GetOpDescBarePtr(), attr::kCustomKernelName);
+  return (kernel_name != nullptr) && !kernel_name->empty();
 }
 
 bool HasCustomDataUser(const ge::FastNode &node) {

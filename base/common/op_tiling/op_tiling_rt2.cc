@@ -892,7 +892,7 @@ ge::graphStatus AutofuseNodeWithMatmulTiling(const ge::Operator &op, const fe::P
     return HandleAutofuseTilingCallback(kernel_context, run_info, wk_size, aiv_num, op_desc);
   };
   GE_ASSERT_GRAPH_SUCCESS(AutofuseNodeTiling(op, cv_platform, callback2, true));
-  const uint32_t new_block_dim = std::max(aic_num, aiv_num / task_ratio + (aiv_num % task_ratio != 0U));
+  const uint32_t new_block_dim = std::max(aic_num, aiv_num / task_ratio + ((aiv_num % task_ratio != 0U) ? 1U : 0U));
   GELOGI("Get autofuse matmul op(%s) tiling key: %llu aic_num: %u, aiv_num: %u, fuse_op_block_dim: %u",
          op_desc->GetName().c_str(), run_info.GetTilingKey(), aic_num, aiv_num, new_block_dim);
   GE_ASSERT_TRUE(new_block_dim > 0U);
@@ -924,7 +924,7 @@ ge::graphStatus AutofuseNodeWithConvTiling(const ge::Operator &op, const fe::Pla
     return HandleAutofuseTilingCallback(kernel_context, run_info, wk_size, aiv_num, op_desc);
   };
   GE_ASSERT_GRAPH_SUCCESS(AutofuseNodeTiling(op, cv_platform, callback2, true));
-  const uint32_t new_block_dim = std::max(aic_num, aiv_num / task_ratio + (aiv_num % task_ratio != 0U));
+  const uint32_t new_block_dim = std::max(aic_num, aiv_num / task_ratio + ((aiv_num % task_ratio != 0U) ? 1U : 0U));
   GELOGI("Get autofuse conv op(%s) tiling key: %llu aic_num: %u, aiv_num: %u, fuse_op_block_dim: %u",
          op_desc->GetName().c_str(), run_info.GetTilingKey(), aic_num, aiv_num, new_block_dim);
   GE_ASSERT_TRUE(new_block_dim > 0U);
