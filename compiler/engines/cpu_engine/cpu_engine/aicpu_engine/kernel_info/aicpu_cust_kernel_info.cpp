@@ -71,7 +71,7 @@ bool AicpuCustKernelInfo::ReadOpInfoFromJsonFile() {
   SetJsonPath(real_cust_aicpu_ops_file_path);
   AICPUE_LOGI("AicpuCustKernelInfo real_cust_aicpu_ops_file_path is %s", real_cust_aicpu_ops_file_path.c_str());
   std::ifstream ifs(real_cust_aicpu_ops_file_path);
-  AICPU_IF_BOOL_EXEC(!ifs.is_open(), AICPUE_LOGW("Open %s failed, please check whether this file exist",
+  AICPU_IF_BOOL_EXEC(!ifs.is_open(), AICPUE_LOGW("Open %s failed, please check whether this file exists.",
                                                  real_cust_aicpu_ops_file_path.c_str());
                      op_info_json_file_ = {}; return true);
   AICPU_CHECK_FALSE_EXEC(
@@ -137,7 +137,7 @@ bool AicpuCustKernelInfo::SaveJsonFile(const std::string &file_path, const nlohm
   }
 
   ofs << content.dump(kJsonIndent);
-  AICPUE_LOGI("save json content to %s file successful.", file_path.c_str());
+  AICPUE_LOGI("Saved json content to file[%s] successfully.", file_path.c_str());
   return true;
 }
 

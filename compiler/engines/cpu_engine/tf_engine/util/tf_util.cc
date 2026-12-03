@@ -154,8 +154,8 @@ ge::Status CheckAndSetUnknowType(ge::NodePtr &node) {
     return ge::SUCCESS;
   }
   if (op_type == kFrameworkOp) {
-    AICPUE_LOGW("Invalid op type, op[%s] is FrameworkOp when set shape type, op type[%s].", node_name.c_str(),
-                op_type.c_str());
+    AICPU_REPORT_INNER_ERR_MSG("Invalid op type, op[%s] is FrameworkOp when set shape type, op type[%s].",
+                               node_name.c_str(), op_type.c_str());
     return ErrorCode::PARAM_INVALID;
   }
   //  set unknown shape type with kernel info
