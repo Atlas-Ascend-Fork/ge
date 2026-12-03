@@ -16,6 +16,7 @@
 #include "graph/utils/graph_utils_ex.h"
 #include "graph/utils/node_adapter.h"
 #include "autofuser.h"
+#include "utils/auto_fuse_config.h"
 #include "pattern_fusion/pad_slice_optimize_pass.h"
 #include "operator_factory.h"
 #include "utils/autofuse_utils.h"
@@ -545,5 +546,55 @@ TEST_F(AutofuserTest, SimplifyNodeName_NormalFormatWithNumericPrefix) {
 TEST_F(AutofuserTest, SimplifyNodeName_FusedFormatWithMultipleConcats) {
   std::string result = AutofuseUtils::SimplifyNodeName("autofuse_fused_1_Abs_Concat_Exp_Concat_Relu");
   ASSERT_EQ(result, "autofuse_fused_1_Abs_Concat_Exp_Concat_Relu");
+}
+
+TEST_F(AutofuserTest, ForceDisableLoweringPassesByNpuArch) {
+  const auto old_graph_options = GetThreadLocalContext().GetAllGraphOptions();
+  const auto old_session_options = GetThreadLocalContext().GetAllSessionOptions();
+  const auto old_global_options = GetThreadLocalContext().GetAllGlobalOptions();
+  auto &platform_info_manager = fe::PlatformInfoManager::GeInstance();
+  const auto old_platform_infos_map = platform_info_manager.platform_infos_map_;
+  fe::PlatFormInfos platform_infos;
+  ASSERT_TRUE(platform_infos.Init());
+  std::map<std::string, std::string> version_infos = {{"NpuArch", "2201"}};
+  platform_infos.SetPlatformRes("version", version_infos);
+  platform_info_manager.platform_infos_map_["Ascend910B1"] = platform_infos;
+  GetThreadLocalContext().SetGraphOption({{SOC_VERSION, "Ascend910B1"}});
+
+  auto &lowering_config = autofuse::AutoFuseConfig::MutableLoweringConfig();
+  const bool old_transpose = lowering_config.experimental_lowering_transpose;
+  const bool old_gather = lowering_config.experimental_lowering_gather;
+  const bool old_slice = lowering_config.experimental_lowering_slice;
+  const bool old_split = lowering_config.experimental_lowering_split;
+  lowering_config.experimental_lowering_transpose = true;
+  lowering_config.experimental_lowering_gather = true;
+  lowering_config.experimental_lowering_slice = true;
+  lowering_config.experimental_lowering_split = true;
+
+  auto cg = CreateGraphEleAndEle();
+  AutofuserOptions options;
+  Autofuser autofuser(options);
+  const auto fuse_ret = autofuser.Fuse(cg);
+
+  const bool transpose_disabled = !lowering_config.experimental_lowering_transpose;
+  const bool gather_disabled = !lowering_config.experimental_lowering_gather;
+  const bool slice_disabled = !lowering_config.experimental_lowering_slice;
+  const bool split_disabled = !lowering_config.experimental_lowering_split;
+
+  lowering_config.experimental_lowering_transpose = old_transpose;
+  lowering_config.experimental_lowering_gather = old_gather;
+  lowering_config.experimental_lowering_slice = old_slice;
+  lowering_config.experimental_lowering_split = old_split;
+  ResetAutofusePlatform();
+  GetThreadLocalContext().SetGraphOption(old_graph_options);
+  GetThreadLocalContext().SetSessionOption(old_session_options);
+  GetThreadLocalContext().SetGlobalOption(old_global_options);
+  platform_info_manager.platform_infos_map_ = old_platform_infos_map;
+
+  EXPECT_EQ(fuse_ret, SUCCESS);
+  EXPECT_TRUE(transpose_disabled);
+  EXPECT_TRUE(gather_disabled);
+  EXPECT_TRUE(slice_disabled);
+  EXPECT_TRUE(split_disabled);
 }
 }  // namespace ge
