@@ -29,7 +29,7 @@
 
 ## Function Description
 
-After inference of an om or om2 model is complete, you can call this API to unload the model and release resources. However, ensure that no other API is currently using the model.
+After inference of an om or om2 model is complete, you need to call this API to unload the model and release resources. However, ensure that no other API is currently using the model.
 
 Model loading, model execution, and model unloading must be performed in the same Context. For details about creating a Context, see aclrtCreateContext.
 

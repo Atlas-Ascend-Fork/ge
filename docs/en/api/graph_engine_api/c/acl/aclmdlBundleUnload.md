@@ -29,7 +29,7 @@
 
 ## Function Description
 
-After the system completes om/om2 model inference, you can call this API to unload the model loaded by [aclmdlBundleLoadFromFile](aclmdlBundleLoadFromFile.md) or [aclmdlBundleLoadFromMem](aclmdlBundleLoadFromMem.md) and release resources.
+After the system completes om/om2 model inference, you need to call this API to unload the model loaded by [aclmdlBundleLoadFromFile](aclmdlBundleLoadFromFile.md) or [aclmdlBundleLoadFromMem](aclmdlBundleLoadFromMem.md) and release resources.
 
 **This API must be used together with other APIs** to dynamically update variables. For details, see the description of [aclmdlBundleLoadFromFile](aclmdlBundleLoadFromFile.md).
 
