@@ -966,4 +966,18 @@ TEST_F(UtestGraphVarManagerTest, Cov_GetAllVariables_WithTransRoad) {
   EXPECT_EQ(all_variables.size(), 1U);
   VarManager::Instance(session_id)->Destroy();
 }
+
+// 未 Init 的 VarManager：var_resource_ 为空，RenewCurVarDesc 上报内部错误
+TEST_F(UtestGraphVarManagerTest, RenewCurVarDesc_BeforeInit_ReturnsInternalError) {
+  VarManager var_manager(1U);
+  auto op_desc = std::make_shared<OpDesc>("var_op", "Variable");
+  EXPECT_EQ(var_manager.RenewCurVarDesc("test_var", op_desc), INTERNAL_ERROR);
+}
+
+// 未 Init 的 VarManager：mem_manager_ 为空，GetVarMemoryAddr 直接返回空指针
+TEST_F(UtestGraphVarManagerTest, GetVarMemoryAddr_BeforeInit_ReturnsNullptr) {
+  VarManager var_manager(1U);
+  uint8_t logic_addr = 0U;
+  EXPECT_EQ(var_manager.GetVarMemoryAddr(&logic_addr, RT_MEMORY_HBM), nullptr);
+}
 }  // namespace ge

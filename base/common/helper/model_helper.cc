@@ -410,10 +410,10 @@ Status ModelHelper::SaveModelDef(std::shared_ptr<OmFileSaveHelper> &om_file_save
     const Status save_ret = SaveModelPartition(om_file_save_helper, ModelPartitionType::MODEL_DEF,
                                                model_buffer.GetData(), model_buffer.GetSize(), model_index);
     if (save_ret != SUCCESS) {
-      GELOGE(save_ret, "[Add][ModelPartition]Failed, model %s, model_def size %zu, model_index %zu",
+      GELOGE(save_ret, "[Add][ModelPartition]Failed, model %s, model_def size %zu bytes, model_index %zu",
              ge_model->GetName().c_str(), model_buffer.GetSize(), model_index);
       REPORT_INNER_ERR_MSG("E19999",
-                           "Add model graph partition failed, ret %u, model %s, model_def %zu, "
+                           "Add model graph partition failed, ret %u, model %s, model_def %zu bytes, "
                            "model_index %zu",
                            save_ret, ge_model->GetName().c_str(), model_buffer.GetSize(), model_index);
       return PARAM_INVALID;
@@ -509,10 +509,10 @@ Status ModelHelper::SaveModelTaskDef(std::shared_ptr<OmFileSaveHelper> &om_file_
   if (task_buffer.GetSize() == 0U) {
     GELOGE(ACL_ERROR_GE_MEMORY_ALLOCATION,
            "[Allocate][ModelTaskDefBuffer]Failed, "
-           "model def size %zu, model %s",
+           "model def size %zu bytes, model %s",
            partition_task_size, ge_model->GetName().c_str());
     REPORT_INNER_ERR_MSG("E19999",
-                         "Allocate model task def buffer failed, model def size %zu "
+                         "Allocate model task def buffer failed, model def size %zu bytes "
                          "model %s",
                          partition_task_size, ge_model->GetName().c_str());
     return ACL_ERROR_GE_MEMORY_ALLOCATION;
@@ -526,11 +526,11 @@ Status ModelHelper::SaveModelTaskDef(std::shared_ptr<OmFileSaveHelper> &om_file_
                                                   task_buffer.GetData(), partition_task_size, model_index);
   if (save_task_ret != SUCCESS) {
     GELOGE(save_task_ret,
-           "[Add][ModelTaskDefPartition]Failed, model def size %zu, "
+           "[Add][ModelTaskDefPartition]Failed, model def size %zu bytes, "
            "model_index %zu, model %s",
            partition_task_size, model_index, ge_model->GetName().c_str());
     REPORT_INNER_ERR_MSG("E19999",
-                         "Add model task def partition failed, ret %u, model def size %zu "
+                         "Add model task def partition failed, ret %u, model def size %zu bytes "
                          "model_index %zu, model %s",
                          save_task_ret, partition_task_size, model_index, ge_model->GetName().c_str());
     return PARAM_INVALID;
@@ -1219,9 +1219,9 @@ Status ModelHelper::SaveToOmRootModel(const GeRootModelPtr &ge_root_model, const
 Status ModelHelper::SaveOriginalGraphToOmModel(const ge::Graph &graph, const std::string &output_file) const {
   if (output_file.empty()) {
     GELOGE(FAILED, "[Save][Model]Received invalid file name prefix, output_file %s", output_file.c_str());
-    (void)REPORT_PREDEFINED_ERR_MSG(
-        "E10059", std::vector<const char *>({"stage", "reason"}),
-        std::vector<const char *>({"SaveOriginalGraphToOmModel", "the model output file name cannot be empty"}));
+    (void)REPORT_PREDEFINED_ERR_MSG("E10059", std::vector<const char *>({"stage", "reason"}),
+                                    std::vector<const char *>({"Saving the original graph to the OM model",
+                                                               "the model output file name cannot be empty"}));
     return FAILED;
   }
   // Get computegraph from graph
@@ -1250,7 +1250,8 @@ Status ModelHelper::SaveOriginalGraphToOmModel(const ge::Graph &graph, const std
   const ge::graphStatus status = model_ptr->SaveWithoutSeparate(model_buffer);
   if (status != ge::GRAPH_SUCCESS) {
     GELOGE(FAILED, "[Save][Model]Failed for save buffer fail, model %s", model_ptr->GetName().c_str());
-    REPORT_INNER_ERR_MSG("E19999", "Save model %s failed for save buffer fail", model_ptr->GetName().c_str());
+    REPORT_INNER_ERR_MSG("E19999", "Save model %s failed because saving the buffer failed",
+                         model_ptr->GetName().c_str());
     return FAILED;
   }
   const std::unique_ptr<OmFileSaveHelper> om_file_save_helper = ge::MakeUnique<OmFileSaveHelper>();

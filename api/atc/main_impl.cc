@@ -16,6 +16,7 @@
 #include <unistd.h>
 #include <algorithm>
 #include <cctype>
+#include <cerrno>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
@@ -258,9 +259,11 @@ std::string GetRawCliName(const std::string &ge_option, const std::map<std::stri
 Status ReadRawGeOptionsFile(const std::string &file_path, nlohmann::json &raw_json) {
   std::ifstream raw_file(file_path);
   if (!raw_file.is_open()) {
+    const int32_t err_no = errno;
+    const std::string reason = FormatErrnoReason(err_no, strerror(err_no));
     GELOGE(FAILED, "[Check][RawGeOptions]open raw_ge_options file failed. file: %s", file_path.c_str());
     REPORT_PREDEFINED_ERR_MSG("E13001", std::vector<const char *>({"file", "errmsg"}),
-                              std::vector<const char *>({file_path.c_str(), "Open file failed"}));
+                              std::vector<const char *>({file_path.c_str(), reason.c_str()}));
     return FAILED;
   }
 
@@ -1665,8 +1668,14 @@ Status GenerateModelBySingleGraph(GeGenerator &ge_generator, const std::string &
     if (ret != SUCCESS) {
       GELOGE(FAILED, "[Create][InputsForInference] failed.");
       const std::string reason = "Failed to create inputs for inference from --graph and --inputs.";
+      // 取图名失败时用已知的模型路径兜底，避免把空指针交给错误管理器
+      AscendString graph_name;
+      std::string graph_name_str(FLAGS_model.c_str());
+      if (graph.GetName(graph_name) == GRAPH_SUCCESS) {
+        graph_name_str.assign(graph_name.GetString(), graph_name.GetLength());
+      }
       REPORT_PREDEFINED_ERR_MSG("E10003", std::vector<const char *>({"value", "parameter", "reason"}),
-                                std::vector<const char *>({"N/A", "graph", reason.c_str()}));
+                                std::vector<const char *>({graph_name_str.c_str(), "graph", reason.c_str()}));
       return FAILED;
     }
   } else {
@@ -1704,8 +1713,8 @@ Status GenerateModelBySingleGraph(GeGenerator &ge_generator, const std::string &
                      "[Call][AmctInterface]ATC Generate call AmctInterface ret fail");
   ret = GenerateOfflineModel(ge_generator, graph, output, inputs);
   if (ret != SUCCESS) {
-    REPORT_INNER_ERR_MSG("E19999", "GE GenerateOfflineModel execute failed.");
-    DOMI_LOGE("GE GenerateOfflineModel execute failed");
+    REPORT_INNER_ERR_MSG("E19999", "Failed to generate the offline model.");
+    DOMI_LOGE("Failed to generate the offline model.");
     return FAILED;
   }
   return SUCCESS;

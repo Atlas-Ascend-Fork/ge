@@ -52,6 +52,7 @@
 #include "ge_running_env/fake_op.h"
 #include "nlohmann/json.hpp"
 #include "graph/ge_local_context.h"
+#include "compiler/api/gelib/gelib.h"
 #include "graph/ge_global_options.h"
 #include "graph/ge_context.h"
 #include "common/memory/tensor_trans_utils.h"
@@ -2534,5 +2535,29 @@ TEST_F(UtestGeApi, AddGraph_ModelFormatOm2_SetsThreadGraphOption) {
   ASSERT_EQ(session.AddGraph(1U, graph, options), SUCCESS);
   EXPECT_TRUE(IsOm2OnlineMode());
   EXPECT_EQ(GEFinalize(), SUCCESS);
+}
+
+// RESOURCE_CONFIG_PATH 指向不存在的文件时，异构初始化失败，GEInitialize 返回错误
+TEST_F(UtestGeApi, GEInitialize_Fail_ResourceConfigNotExist) {
+  // IsHeterogeneous 会把 RESOURCE_CONFIG_PATH 写入线程局部图选项并持久化，用例结束必须恢复，避免影响后续用例
+  const auto old_context = GetThreadLocalContext();
+  const bool was_initialized = (GELib::GetInstance() != nullptr);
+  (void)GEFinalize();
+  Status ret = SUCCESS;
+  {
+    gert::GertRuntimeStub runtime_stub;
+    runtime_stub.GetSlogStub().Clear();
+    setenv("RESOURCE_CONFIG_PATH", "/tmp/ut_not_exist_resource_config.json", 1);
+    std::map<AscendString, AscendString> options;
+    ret = GEInitialize(options);
+    unsetenv("RESOURCE_CONFIG_PATH");
+    GetThreadLocalContext() = old_context;
+    EXPECT_NE(ret, SUCCESS);
+    // 前置校验：确认失败来自异构初始化分支（与 ge_api.cc 的上报语句同一分支），而非“已初始化”提前返回
+    EXPECT_GT(runtime_stub.GetSlogStub().FindErrorLogEndsWith("[Init][DFlowInitializeInner] initialize failed."), -1);
+  }
+  if (was_initialized) {
+    EXPECT_EQ(GEInitialize(std::map<AscendString, AscendString>{}), SUCCESS);
+  }
 }
 }  // namespace ge

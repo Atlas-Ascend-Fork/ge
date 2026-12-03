@@ -96,7 +96,7 @@ Status GELib::Initialize(const std::map<std::string, std::string> &options) {
   instancePtr_ = MakeShared<GELib>();
   if (instancePtr_ == nullptr) {
     GELOGE(GE_CLI_INIT_FAILED, "[Create][GELib]GeLib initialize failed, malloc shared_ptr failed.");
-    REPORT_INNER_ERR_MSG("E19999", "GELib Init failed for new GeLib failed.");
+    REPORT_INNER_ERR_MSG("E19999", "Failed to create the GELib instance.");
     return GE_CLI_INIT_FAILED;
   }
 

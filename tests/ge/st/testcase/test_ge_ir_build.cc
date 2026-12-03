@@ -12,6 +12,9 @@
 #include <gtest/gtest.h>
 #include <gmock/gmock.h>
 #include <fstream>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <unistd.h>
 
 #include "ge_common/ge_common_api_types.h"
 #include "rt_external.h"
@@ -80,6 +83,37 @@ const char *GetCurArch() {
 graphStatus StubInferFunction(Operator &op) {
   return GRAPH_SUCCESS;
 }
+
+// 创建一个 unix domain socket 文件：realpath 可解析、access(R_OK) 通过，但 open() 必然失败(ENXIO)，
+// 用于覆盖"路径校验通过但 ifstream 打开失败"的分支（Linux 上目录也能被 open，不能用目录）
+class UnopenableCfgFile {
+ public:
+  explicit UnopenableCfgFile(const std::string &path) : path_(path) {
+    (void)unlink(path_.c_str());
+    const int32_t fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (fd < 0) {
+      return;
+    }
+    sockaddr_un addr = {};
+    addr.sun_family = AF_UNIX;
+    (void)path_.copy(addr.sun_path, sizeof(addr.sun_path) - 1U);
+    ok_ = bind(fd, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) == 0;
+    (void)close(fd);  // socket 文件在 close 后仍保留，直到 unlink
+  }
+  ~UnopenableCfgFile() {
+    (void)unlink(path_.c_str());
+  }
+  bool ok() const {
+    return ok_;
+  }
+  const std::string &path() const {
+    return path_;
+  }
+
+ private:
+  std::string path_;
+  bool ok_ = false;
+};
 
 class ScopedGraphOptions {
  public:
@@ -508,7 +542,13 @@ TEST_F(GeIrBuildTest, TestSetOpAttr) {
   // empty config
   EXPECT_EQ(aclgrphSetOpAttr(graph, ATTR_TYPE_KEEP_DTYPE, nullptr), GRAPH_SUCCESS);
 
-  // TODO config file
+  // 配置文件为 unix socket 文件：RealPath/access 校验通过但 ifstream 打开失败(ENXIO)，走 errno 原因拼接分支
+  UnopenableCfgFile keep_dtype_cfg("./st_unopenable_keep_dtype.sock");
+  ASSERT_TRUE(keep_dtype_cfg.ok());
+  UnopenableCfgFile weight_compress_cfg("./st_unopenable_weight_compress.sock");
+  ASSERT_TRUE(weight_compress_cfg.ok());
+  EXPECT_EQ(aclgrphSetOpAttr(graph, ATTR_TYPE_KEEP_DTYPE, keep_dtype_cfg.path().c_str()), GRAPH_FAILED);
+  EXPECT_EQ(aclgrphSetOpAttr(graph, ATTR_TYPE_WEIGHT_COMPRESS, weight_compress_cfg.path().c_str()), GRAPH_FAILED);
 }
 
 TEST_F(GeIrBuildTest, TestBuildModelWithShapeRange) {
@@ -2259,6 +2299,23 @@ TEST_F(GeIrBuildTest, InputShapeRangeValidationKeepsExistingTensorDescriptors) {
   EXPECT_EQ(UpdateDataOpShapeRange(op_desc, ranges), FAILED);
   EXPECT_EQ(op_desc->GetInputDesc(0).GetShape().GetDims(), input_shape);
   EXPECT_EQ(op_desc->GetOutputDesc(0).GetShape().GetDims(), output_shape);
+}
+
+/**
+ * 用例描述：动态分辨率场景下 --input_format 非法时，CheckDynamicImagesizeInputShapeValid 校验失败并上报参数错误
+ * 预置条件：无
+ * 测试步骤：
+ *   1. 构造输入 shape map 与 dynamic_image_size，input_format 传入非法值
+ *   2. 调用 CheckDynamicImagesizeInputShapeValid
+ * 预期结果：
+ *   1. 返回 false
+ */
+TEST_F(GeIrBuildTest, CheckDynamicImagesizeInputShapeValid_InvalidFormat) {
+  std::map<std::string, std::vector<int64_t>> shape_map;
+  shape_map["input1"] = {1, 3, 224, 224};
+  std::string dynamic_image_size = "224;224";
+  std::string input_format = "INVALID_FORMAT";
+  EXPECT_EQ(ge::CheckDynamicImagesizeInputShapeValid(shape_map, input_format, dynamic_image_size), false);
 }
 
 }  // namespace ge

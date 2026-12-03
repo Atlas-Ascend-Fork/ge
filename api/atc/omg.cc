@@ -307,8 +307,10 @@ domi::Status StringToInt(const std::string &str, int32_t &value) {
     return PARAM_INVALID;
   } catch (std::out_of_range &) {
     GELOGE(PARAM_INVALID, "[Check][Param]Invalid digit string: %s, caught out_of_range.", str.c_str());
-    REPORT_PREDEFINED_ERR_MSG("E10013", std::vector<const char *>({"parameter", "value"}),
-                              std::vector<const char *>({"--output_type", str.c_str()}));
+    REPORT_PREDEFINED_ERR_MSG(
+        "E10001", std::vector<const char *>({"parameter", "value", "reason"}),
+        std::vector<const char *>({"--output_type", str.c_str(),
+                                   "The node index is out of the int32 range; the valid range is [0, 2147483647]."}));
     return PARAM_INVALID;
   }
   return SUCCESS;
@@ -437,11 +439,19 @@ domi::Status GetDefaultOutInfo(ge::ComputeGraphPtr &compute_graph,
     return SUCCESS;
   }
 
+  size_t node_index = 0U;
   for (ge::NodePtr node : compute_graph->GetDirectNode()) {
     if (!node->GetInAllNodes().empty() && node->GetOutAllNodes().empty()) {
+      if (node->GetOpDesc() == nullptr) {
+        REPORT_INNER_ERR_MSG("E19999", "leaf node at index %zu in graph %s has no opdesc.", node_index,
+                             compute_graph->GetName().c_str());
+        GELOGE(FAILED, "[Check][Param]Get outnode op desc fail.");
+        return FAILED;
+      }
       domi::Status ret = GetOutputLeaf(node, output_nodes_info);
       GE_CHK_BOOL_RET_STATUS(ret == SUCCESS, ret, "find leaf fail.");
     }
+    ++node_index;
   }
   return SUCCESS;
 }
@@ -546,7 +556,7 @@ void CreateOutputNodesInfo(std::vector<std::pair<ge::NodePtr, int32_t>> &output_
 domi::Status GetOutputLeaf(NodePtr node, std::vector<std::pair<ge::NodePtr, int32_t>> &output_nodes_info) {
   ge::OpDescPtr tmpDescPtr = node->GetOpDesc();
   if (tmpDescPtr == nullptr) {
-    REPORT_INNER_ERR_MSG("E19999", "param node has no opdesc.");
+    REPORT_INNER_ERR_MSG("E19999", "leaf node has no opdesc.");
     GELOGE(FAILED, "[Check][Param]Get outnode op desc fail.");
     return FAILED;
   }
@@ -561,7 +571,8 @@ domi::Status GetOutputLeaf(NodePtr node, std::vector<std::pair<ge::NodePtr, int3
     for (auto in_anchor : in_anchors) {
       auto out_anchor = in_anchor->GetPeerOutAnchor();
       if (out_anchor == nullptr) {
-        REPORT_INNER_ERR_MSG("E19999", "GetPeerOutAnchor return nullptr, node:%s.", node->GetName().c_str());
+        REPORT_INNER_ERR_MSG("E19999", "Failed to get the peer output anchor of output node %s.",
+                             node->GetName().c_str());
         GELOGE(FAILED, "[Invoke][GetPeerOutAnchor]Get leaf node op desc fail.");
         return FAILED;
       }
@@ -707,8 +718,10 @@ domi::Status ParseOutNodes(const std::string &out_nodes) {
   } catch (std::out_of_range &) {
     GELOGE(PARAM_INVALID, "[Parse][Param]Invalid out_nodes: %s, node index out of range, expected [0, %d].",
            out_nodes.c_str(), std::numeric_limits<int32_t>::max());
-    REPORT_PREDEFINED_ERR_MSG("E10013", std::vector<const char *>({"parameter", "value"}),
-                              std::vector<const char *>({"--out_nodes", out_nodes.c_str()}));
+    REPORT_PREDEFINED_ERR_MSG(
+        "E10001", std::vector<const char *>({"parameter", "value", "reason"}),
+        std::vector<const char *>({"--out_nodes", out_nodes.c_str(),
+                                   "The node index is out of the int32 range; the valid range is [0, 2147483647]."}));
     return PARAM_INVALID;
   }
   return SUCCESS;
@@ -722,14 +735,17 @@ domi::Status ParseOutNodes(const std::string &out_nodes) {
 static domi::Status CheckOpNameMap(const ComputeGraphPtr &graph, const std::string &op_conf) {
   GE_CHECK_NOTNULL(graph);
   std::map<std::string, std::string> graphNodeTypes;
+  size_t node_index = 0U;
   for (const NodePtr &node : graph->GetAllNodes()) {
     auto op_desc = node->GetOpDesc();
     if (op_desc == nullptr) {
-      REPORT_INNER_ERR_MSG("E19999", "param graph's node has no opdesc.");
+      REPORT_INNER_ERR_MSG("E19999", "node at index %zu in graph %s has no opdesc.", node_index,
+                           graph->GetName().c_str());
       GELOGE(PARAM_INVALID, "[Check][Param]Invalid parameter for opDesc.");
       return PARAM_INVALID;
     }
     graphNodeTypes[op_desc->GetType()] = "";
+    ++node_index;
   }
   std::map<std::string, std::string> &propertiesMap = domi::GetContext().op_conf_map;
   if (propertiesMap.empty()) {
@@ -807,11 +823,14 @@ FMK_FUNC_HOST_VISIBILITY domi::Status ParseGraph(ge::Graph &graph, const std::ma
     // divided by ":"
     PropertiesManager::Instance().SetPropertyDelimiter(OP_CONF_DELIMITER);
     // Parsing the op_conf configuration item file
-    GE_IF_BOOL_EXEC(
-        !PropertiesManager::Instance().Init(op_conf),
-        REPORT_PREDEFINED_ERR_MSG("E10003", std::vector<const char *>({"parameter", "value", "reason"}),
-                                  std::vector<const char *>({"op_name_map", op_conf, "File content error."}));
-        GELOGE(FAILED, "[Invoke][Init]op_name_map init failed!"); return FAILED);
+    GE_IF_BOOL_EXEC(!PropertiesManager::Instance().Init(op_conf),
+                    REPORT_PREDEFINED_ERR_MSG(
+                        "E10003", std::vector<const char *>({"parameter", "value", "reason"}),
+                        std::vector<const char *>(
+                            {"op_name_map", op_conf,
+                             "Failed to load the op_name_map file. Check that the file path is valid and each "
+                             "line is in the format \"key:value\"."}));
+                    GELOGE(FAILED, "[Invoke][Init]op_name_map init failed!"); return FAILED);
     // Return map and put it into ATC global variable
     domi::GetContext().op_conf_map = PropertiesManager::Instance().GetPropertyMap();
   }
@@ -1267,7 +1286,7 @@ FMK_FUNC_HOST_VISIBILITY domi::Status ConvertFwkModelToJson(const domi::Framewor
   if ((framework == domi::CAFFE) || (framework == domi::TENSORFLOW) || (framework == domi::ONNX)) {
     auto model_parser = domi::ModelParserFactory::Instance()->CreateModelParser(framework);
     if (model_parser == nullptr) {
-      REPORT_INNER_ERR_MSG("E19999", "CreateModelParser failed, framework:%d.", framework);
+      REPORT_INNER_ERR_MSG("E19999", "Failed to create the model parser for framework %d.", framework);
       GELOGE(FAILED, "[Create][ModelParser] ret fail, framework:%d.", framework);
       return FAILED;
     }

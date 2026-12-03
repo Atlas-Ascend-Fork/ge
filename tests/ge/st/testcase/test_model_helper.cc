@@ -1007,4 +1007,18 @@ TEST_F(ModelHelperTest, SaveModelTaskDefRejectsEmptyTaskDef) {
   EXPECT_EQ(model_helper.SaveModelTaskDef(saver, model, task_buffer, 0U), FAILED);
 }
 
+/**
+ * 用例描述：原始图保存为 OM 时输出文件前缀为空，直接上报参数错误并返回失败
+ * 预置条件：构造一张空计算图
+ * 测试步骤：
+ *   1. 调用 SaveOriginalGraphToOmModel(graph, "")
+ * 预期结果：
+ *   1. 返回 FAILED
+ */
+TEST_F(ModelHelperTest, SaveOriginalGraphToOmModelRejectsEmptyOutputFile) {
+  ModelHelper model_helper;
+  auto graph = GraphUtilsEx::CreateGraphFromComputeGraph(MakeShared<ComputeGraph>("empty_output_file_graph"));
+  EXPECT_EQ(model_helper.SaveOriginalGraphToOmModel(graph, ""), FAILED);
+}
+
 }  // namespace ge

@@ -15,6 +15,7 @@
 
 #include "macro_utils/dt_public_scope.h"
 #include "ge/ge_api.h"
+#include "api/gelib/gelib.h"
 #include "graph/preprocess/graph_prepare.h"
 #include "macro_utils/dt_public_unscope.h"
 
@@ -39,10 +40,58 @@
 #include "graph/passes/variable_optimize/assign_remove_pass.h"
 #include "ge/ut/ge/test_tools_task_info.h"
 #include "graph/manager/mem_manager.h"
+#include "init_ge.h"
 #include "common/math/hif8_t.h"
 
 using namespace std;
 using namespace ge;
+
+// 替换 nothrow operator new（与 UT 既有做法一致）：g_fail_nothrow_new_size 非零时，
+// 下一次同等大小的分配返回空并自动清零，用于精准触发 MakeShared（内部为 new(std::nothrow)）
+// 返回空的分支，不影响进程内其他分配
+static size_t g_fail_nothrow_new_size = 0U;
+
+__attribute__((no_sanitize("address"))) void *operator new(std::size_t size, const std::nothrow_t &) noexcept {
+  if ((g_fail_nothrow_new_size != 0U) && (size == g_fail_nothrow_new_size)) {
+    g_fail_nothrow_new_size = 0U;
+    return nullptr;
+  }
+  try {
+    return ::operator new(size);
+  } catch (...) {
+    return nullptr;
+  }
+}
+
+// 所有内存分配接口均返回空的 MemoryManager，用于触发变量自动分配内存失败分支
+class NullMallocMemoryManager : public MemoryManager {
+ public:
+  uint8_t *MallocMemory(rtMemType_t, const std::string &, const std::string &, size_t, uint32_t) override {
+    return nullptr;
+  }
+  Status FreeMemory(rtMemType_t, const std::string &, uint32_t) override {
+    return FAILED;
+  }
+  uint8_t *GetMemoryBase(rtMemType_t, const std::string &, uint32_t) override {
+    return nullptr;
+  }
+  uint8_t *GetMemoryAddr(rtMemType_t, const std::string &, uint32_t) override {
+    return nullptr;
+  }
+  uint8_t *MallocMemory(rtMemType_t, const std::string &, size_t, uint32_t) override {
+    return nullptr;
+  }
+  Status FreeMemory(rtMemType_t, void *const, uint32_t) override {
+    return FAILED;
+  }
+  uint8_t *GetRdmaPoolMemory(rtMemType_t, size_t, uint32_t) override {
+    return nullptr;
+  }
+  uint8_t *GetHostPoolMemory(const rtMemType_t, const size_t) override {
+    return nullptr;
+  }
+};
+
 namespace {
 /**
  *       Variable(2, 3, 4, 5)                   Relu(1,2,3,4,5)
@@ -875,4 +924,103 @@ TEST_F(VariableAccSt, ResolveExternalVariableMemoryWithinRegisteredBuffer) {
 
   const auto *logic_address = reinterpret_cast<const uint8_t *>(var_manager.GetVarMemLogicBase() + kOffset);
   EXPECT_EQ(var_manager.GetVarMemoryAddr(logic_address, RT_MEMORY_HBM), memory + kOffset);
+}
+
+/**
+ * 用例描述：VarManager 未 Init 时调用 RenewCurVarDesc，上报内部错误并返回 INTERNAL_ERROR
+ * 预置条件：直接构造 VarManager，不调用 Init，使 var_resource_ 为空
+ * 测试步骤：
+ *   1. 构造 Variable OpDesc
+ *   2. 调用 RenewCurVarDesc
+ * 预期结果：
+ *   1. 返回 INTERNAL_ERROR
+ */
+TEST_F(VariableAccSt, RenewCurVarDescBeforeInitReturnsInternalError) {
+  VarManager var_manager(21U);
+  auto op_desc = std::make_shared<OpDesc>("var_op", "Variable");
+  EXPECT_EQ(var_manager.RenewCurVarDesc("var_before_init", op_desc), INTERNAL_ERROR);
+}
+
+/**
+ * 用例描述：VarManager 未设置 MemManager 时查询变量内存地址返回空指针
+ * 预置条件：直接构造 VarManager，不调用 Init/SetMemManager，使 mem_manager_ 为空
+ * 测试步骤：
+ *   1. 调用 GetVarMemoryAddr
+ * 预期结果：
+ *   1. 返回 nullptr
+ */
+TEST_F(VariableAccSt, GetVarMemoryAddrWithoutMemManagerReturnsNullptr) {
+  VarManager var_manager(22U);
+  uint8_t logic_addr = 0U;
+  EXPECT_EQ(var_manager.GetVarMemoryAddr(&logic_addr, RT_MEMORY_HBM), nullptr);
+}
+
+/**
+ * 用例描述：GELib 实例分配失败（MakeShared 返回空）时，GELib::Initialize 上报内部错误并返回初始化失败
+ * 预置条件：
+ *   1. GE 处于 Finalize 状态
+ *   2. 让一次 sizeof(GELib) 大小的 nothrow new 失败
+ * 测试步骤：
+ *   1. 直接调用 GELib::Initialize
+ * 预期结果：
+ *   1. 返回非 SUCCESS
+ *   2. 恢复后 GE 可正常初始化
+ */
+TEST_F(VariableAccSt, GelibInitializeFailsWhenInstanceAllocFails) {
+  (void)GEFinalize();
+  g_fail_nothrow_new_size = sizeof(ge::GELib);
+  const Status ret = GELib::Initialize({});
+  g_fail_nothrow_new_size = 0U;
+  EXPECT_NE(ret, SUCCESS);
+  ReInitGe();
+}
+
+/**
+ * 用例描述：VarManager 对象分配失败（MakeShared 返回空）时，VarManagerPool::GetVarManager 上报内部错误并返回空
+ * 预置条件：
+ *   1. 使用未被占用的新 session id
+ *   2. 让一次 sizeof(VarManager) 大小的 nothrow new 失败
+ * 测试步骤：
+ *   1. 调用 VarManagerPool::Instance().GetVarManager(session_id)
+ * 预期结果：
+ *   1. 返回 nullptr
+ */
+TEST_F(VariableAccSt, GetVarManagerReturnsNullWhenAllocFails) {
+  constexpr uint64_t kUnusedSessionId = 9981U;
+  g_fail_nothrow_new_size = sizeof(ge::VarManager);
+  std::shared_ptr<VarManager> var_manager;
+  var_manager = VarManagerPool::Instance().GetVarManager(kUnusedSessionId);
+  g_fail_nothrow_new_size = 0U;
+  EXPECT_EQ(var_manager, nullptr);
+}
+
+/**
+ * 用例描述：已注册变量首次取地址时自动分配内存失败，GetVarMemoryAddr 上报内部错误并返回空
+ * 预置条件：
+ *   1. 用真实 MemManager 为变量分配偏移并注册（dev_addr 为空，待自动分配）
+ *   2. 将 MemManager 替换为 MallocMemory 必返回空的实现
+ * 测试步骤：
+ *   1. 调用 GetVarMemoryAddr(graph_name, logic_addr, HBM, device_id)
+ * 预期结果：
+ *   1. 返回 nullptr
+ */
+TEST_F(VariableAccSt, GetVarMemoryAddrAutoMallocFailedReturnsNullptr) {
+  const std::vector<rtMemType_t> memory_types({RT_MEMORY_HBM, RT_MEMORY_P2P_DDR});
+  ASSERT_EQ(MemManager::Instance().Initialize(memory_types), SUCCESS);
+  VarManager var_manager(23U);
+  var_manager.SetMemManager(&MemManager::Instance());
+  ASSERT_EQ(var_manager.Init(0, 23U, 0, 0), SUCCESS);
+
+  GeTensorDesc tensor_desc(GeShape({1, 2, 3, 4}));
+  TensorUtils::SetSize(tensor_desc, GeShape({1, 2, 3, 4}).GetShapeSize());
+  auto op_desc = std::make_shared<OpDesc>("auto_malloc_var", "Variable");
+  ASSERT_EQ(var_manager.AssignVarMem("auto_malloc_var", op_desc, tensor_desc, RT_MEMORY_HBM), SUCCESS);
+  uint8_t *logic_addr = nullptr;
+  rtMemType_t memory_type = RT_MEMORY_HBM;
+  ASSERT_EQ(var_manager.GetVarAddr("auto_malloc_var", tensor_desc, logic_addr, memory_type), SUCCESS);
+  ASSERT_NE(logic_addr, nullptr);
+
+  NullMallocMemoryManager null_malloc_mem_manager;
+  var_manager.SetMemManager(&null_malloc_mem_manager);
+  EXPECT_EQ(var_manager.GetVarMemoryAddr("st_auto_malloc_graph", logic_addr, RT_MEMORY_HBM, 0U), nullptr);
 }

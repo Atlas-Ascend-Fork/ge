@@ -21,6 +21,8 @@
 #include "parser/common/op_registration_tbe.h"
 #include "ge_graph_dsl/assert/graph_assert.h"
 #include "framework/omg/parser/parser_inner_ctx.h"
+#include "framework/omg/omg.h"
+#include "graph/utils/graph_utils_ex.h"
 #include "utils/graph_utils.h"
 #include "framework/common/framework_types_internal.h"
 #include "init_ge.h"
@@ -35,6 +37,9 @@
 #include <fstream>
 #include <dlfcn.h>
 #include <string.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <unistd.h>
 #include <vector>
 
 extern "C" void *dlopen(const char *file_name, int mode) {
@@ -70,6 +75,37 @@ void EnsureStCmdFlagRegistered() {
   static int32_t &int32_flag = flgs::RegisterParamInt32(kStInt32Flag, 0, "st cmd flag int32");
   (void)int32_flag;
 }
+
+// 创建一个 unix domain socket 文件：realpath 可解析、access(R_OK) 通过，但 open() 必然失败(ENXIO)，
+// 用于覆盖"路径校验通过但 ifstream 打开失败"的分支（Linux 上目录也能被 open，不能用目录）
+class UnopenableCfgFile {
+ public:
+  explicit UnopenableCfgFile(const std::string &path) : path_(path) {
+    (void)unlink(path_.c_str());
+    const int32_t fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (fd < 0) {
+      return;
+    }
+    sockaddr_un addr = {};
+    addr.sun_family = AF_UNIX;
+    (void)path_.copy(addr.sun_path, sizeof(addr.sun_path) - 1U);
+    ok_ = bind(fd, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) == 0;
+    (void)close(fd);  // socket 文件在 close 后仍保留，直到 unlink
+  }
+  ~UnopenableCfgFile() {
+    (void)unlink(path_.c_str());
+  }
+  bool ok() const {
+    return ok_;
+  }
+  const std::string &path() const {
+    return path_;
+  }
+
+ private:
+  std::string path_;
+  bool ok_ = false;
+};
 }  // namespace
 
 class AtcCommonSTest : public AtcTest {
@@ -4062,6 +4098,154 @@ TEST_F(AtcCommonSTest, RejectsOptypelistWithoutImplmodeInSingleOpMode) {
                   "--soc_version=Ascend310", "--optypelist_for_implmode=Add"};
   EXPECT_EQ(main_impl(sizeof(argv) / sizeof(argv[0]), argv), -1);
   EXPECT_FALSE(IsFile((output_path + ".om").c_str()));
+  ReInitGe();
+}
+
+/**
+ * 用例描述：未指定 --out_nodes 且解析器未设置默认输出节点时，SetOutputNodeInfo 遍历图中直接节点推导默认输出
+ * 预置条件：
+ *   1. 清空 user_out_nodes 与 default_out_nodes
+ * 测试步骤：
+ *   1. 构造包含 Data、NetOutput 两个直接节点的计算图
+ *   2. 调用 SetOutputNodeInfo(graph, "")
+ * 预期结果：
+ *   1. 返回 SUCCESS
+ */
+TEST_F(AtcCommonSTest, SetOutputNodeInfo_DefaultLeafNodesWithoutUserOutNodes) {
+  auto compute_graph = MakeShared<ComputeGraph>("st_default_out_nodes");
+  ASSERT_NE(compute_graph, nullptr);
+  ASSERT_NE(compute_graph->AddNode(std::make_shared<OpDesc>("data1", "Data")), nullptr);
+  ASSERT_NE(compute_graph->AddNode(std::make_shared<OpDesc>("netoutput", "NetOutput")), nullptr);
+  auto graph = GraphUtilsEx::CreateGraphFromComputeGraph(compute_graph);
+  GetParserContext().user_out_nodes.clear();
+  GetParserContext().default_out_nodes.clear();
+  EXPECT_EQ(SetOutputNodeInfo(graph, ""), SUCCESS);
+}
+
+/**
+ * 用例描述：输出叶子节点无 OpDesc 时，GetOutputLeaf 上报内部错误并返回失败
+ * 预置条件：构造一个未绑定 OpDesc 的 Node
+ * 测试步骤：
+ *   1. 调用 GetOutputLeaf(node, output_nodes_info)
+ * 预期结果：
+ *   1. 返回 FAILED
+ */
+TEST_F(AtcCommonSTest, GetOutputLeaf_NodeWithoutOpDesc_Failed) {
+  std::vector<std::pair<ge::NodePtr, int32_t>> output_nodes_info;
+  auto node_without_opdesc = std::make_shared<Node>();
+  EXPECT_EQ(GetOutputLeaf(node_without_opdesc, output_nodes_info), FAILED);
+}
+
+/**
+ * 用例描述：NETOUTPUT 节点的输入悬空（无对端输出锚点）时，GetOutputLeaf 上报内部错误并返回失败
+ * 预置条件：构造一个带 1 个输入、未连边的 NETOUTPUT 节点
+ * 测试步骤：
+ *   1. 调用 GetOutputLeaf(node, output_nodes_info)
+ * 预期结果：
+ *   1. 返回 FAILED
+ */
+TEST_F(AtcCommonSTest, GetOutputLeaf_NetoutputInputWithoutPeer_Failed) {
+  std::vector<std::pair<ge::NodePtr, int32_t>> output_nodes_info;
+  auto compute_graph = MakeShared<ComputeGraph>("st_netoutput_input_without_peer");
+  ASSERT_NE(compute_graph, nullptr);
+  auto op_desc = std::make_shared<OpDesc>("netoutput", "NetOutput");
+  GeTensorDesc tensor_desc;
+  (void)op_desc->AddInputDesc(tensor_desc);
+  auto node = compute_graph->AddNode(op_desc);
+  ASSERT_NE(node, nullptr);
+  EXPECT_EQ(GetOutputLeaf(node, output_nodes_info), FAILED);
+}
+
+/**
+ * 用例描述：--raw_ge_options 指向 unix socket 文件时，路径校验通过但文件打开失败(ENXIO)，ATC 以非 0 退出
+ * 预置条件：ATC 默认运行环境
+ * 测试步骤：
+ *   1. 以 --raw_ge_options=<socket 文件> 运行 ATC
+ * 预期结果：
+ *   1. ATC 返回非 0，不抛异常
+ */
+TEST_F(AtcCommonSTest, GeFlags_raw_ge_options_unopenable_file_failed) {
+  UnopenableCfgFile raw_cfg("./st_unopenable_raw_ge_options.sock");
+  ASSERT_TRUE(raw_cfg.ok());
+  const int32_t ret = RunAtcWithRawOptions("raw_ge_options_unopenable", raw_cfg.path());
+  EXPECT_NE(ret, 0);
+  ReInitGe();
+}
+
+/**
+ * 用例描述：MindSpore 模型中 Data 节点无 input desc 且 --input_shape 命名该节点时，ATC 构造推理输入失败并以非 0 退出
+ * 预置条件：生成 Data 节点不带 input desc 的 MindSpore 模型
+ * 测试步骤：
+ *   1. 以 --framework=1 --input_shape=data1:1,1,1,1 运行 ATC
+ * 预期结果：
+ *   1. ATC 返回非 0
+ */
+TEST_F(AtcCommonSTest, mindspore_model_data_without_input_desc_failed) {
+  // slow_test_limit = 2000, ATC main_impl 全流程(模型生成+加载+前置校验+ReInitGe), CI 实测约 1.1s
+  auto om_path = PathJoin(GetRunPath().c_str(), "temp");
+  Mkdir(om_path.c_str());
+  om_path = PathJoin(om_path.c_str(), "ms_data_without_input_desc");
+  const auto path = ModelFactory::GenerateModel_data_without_input_desc();
+  // 前置校验：模型可以加载且 data1 无 input desc，确保 ATC 走到 CreateInputsForInference 的失败分支而非更早退出
+  ge::Model check_model("check", "v1");
+  ASSERT_EQ(check_model.LoadFromFile(path), ge::GRAPH_SUCCESS);
+  const ge::ComputeGraphPtr check_graph = check_model.GetGraph();
+  ASSERT_NE(check_graph, nullptr);
+  const auto data1 = check_graph->FindNode("data1");
+  ASSERT_NE(data1, nullptr);
+  ASSERT_EQ(data1->GetOpDesc()->GetInputsSize(), 0U);
+  std::string model_arg = "--model=" + path;
+  std::string output_arg = "--output=" + om_path;
+  std::string host_env_cpu_arg = std::string("--host_env_cpu=") + GetCurArch();
+  char *argv[] = {"atc",
+                  const_cast<char *>(model_arg.c_str()),
+                  const_cast<char *>(output_arg.c_str()),
+                  "--framework=1",  // FrameworkType
+                  "--soc_version=Ascend310",
+                  "--input_format=NCHW",
+                  "--output_type=FP32",
+                  "--status_check=0",
+                  "--host_env_os=linux",
+                  const_cast<char *>(host_env_cpu_arg.c_str()),
+                  "--input_shape=data1:1,1,1,1"};
+  DUMP_GRAPH_WHEN("PreRunBegin")
+  const auto ret = main_impl(sizeof(argv) / sizeof(argv[0]), argv);
+  EXPECT_NE(ret, 0);
+  ReInitGe();
+}
+
+/**
+ * 用例描述：--input_shape 的维度值超出整数范围（stol 抛 out_of_range）时，ATC 上报参数错误并以非 0 退出
+ * 预置条件：MindSpore 单 Data 节点模型
+ * 测试步骤：
+ *   1. 以 --input_shape=data1:1,99999999999999999999,3 运行 ATC
+ * 预期结果：
+ *   1. ATC 返回非 0
+ */
+TEST_F(AtcCommonSTest, input_shape_dim_value_out_of_range_failed) {
+  // slow_test_limit = 2000, ATC main_impl 全流程(模型生成+加载+ReInitGe), 与同构用例 CI 实测约 1.1s
+  auto om_path = PathJoin(GetRunPath().c_str(), "temp");
+  Mkdir(om_path.c_str());
+  om_path = PathJoin(om_path.c_str(), "ms_input_shape_dim_out_of_range");
+  const auto path = ModelFactory::GenerateModel_1(true, true);
+  std::string model_arg = "--model=" + path;
+  std::string output_arg = "--output=" + om_path;
+  std::string host_env_cpu_arg = std::string("--host_env_cpu=") + GetCurArch();
+  char *argv[] = {"atc",
+                  const_cast<char *>(model_arg.c_str()),
+                  const_cast<char *>(output_arg.c_str()),
+                  "--framework=1",  // FrameworkType
+                  "--out_nodes=relu:0",
+                  "--soc_version=Ascend310",
+                  "--input_format=NCHW",
+                  "--output_type=FP32",
+                  "--status_check=0",
+                  "--host_env_os=linux",
+                  const_cast<char *>(host_env_cpu_arg.c_str()),
+                  "--input_shape=data1:1,99999999999999999999,3"};
+  DUMP_GRAPH_WHEN("PreRunBegin")
+  const auto ret = main_impl(sizeof(argv) / sizeof(argv[0]), argv);
+  EXPECT_NE(ret, 0);
   ReInitGe();
 }
 

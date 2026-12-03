@@ -10,6 +10,9 @@
 
 #include <stdio.h>
 #include <fstream>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <unistd.h>
 #include <gtest/gtest.h>
 #include "api/aclgrph/option_utils.h"
 #include "framework/common/json_file.h"
@@ -440,6 +443,24 @@ TEST(UtestIrCommon, check_dynamic_images_size_input_shape_succ) {
 
   Status ret = CheckDynamicImagesizeInputShapeValid(shape_map, input_format, dynamic_image_size);
   EXPECT_EQ(ret, ge::SUCCESS);
+}
+
+// 动态分辩率下非 4 维且含 -1 的 shape 上报 E10002 并返回 false
+TEST(UtestIrCommon, CheckDynamicImagesizeInputShapeValid_Fail_Non4DimWithMinus1) {
+  map<string, vector<int64_t>> shape_map;
+  shape_map.insert(std::pair<string, vector<int64_t>>("data", {8, -1, 224}));
+  std::string input_format = "NCHW";
+  std::string dynamic_image_size = "64,64;128,128;";
+  bool ret = CheckDynamicImagesizeInputShapeValid(shape_map, input_format, dynamic_image_size);
+  EXPECT_EQ(ret, false);
+}
+
+// --input_shape 的维度值超出整数范围（stol 抛 out_of_range）时上报 E10002 并返回 false
+TEST(UtestIrCommon, ParseInputShape_Fail_DimValueOutOfRange) {
+  map<string, vector<int64_t>> shape_map;
+  vector<pair<string, vector<int64_t>>> user_shape_map;
+  bool ret = ParseInputShape("data:1,99999999999999999999,3", shape_map, user_shape_map, false);
+  EXPECT_EQ(ret, false);
 }
 
 TEST(UtestIrCommon, check_dynamic_input_param_succ) {
@@ -2657,6 +2678,53 @@ TEST(UtestIrBuild, KeepDtypeFunc_NonexistentFile) {
   auto compute_graph = BuildComputeGraph();
   auto ret = ge::KeepDtypeFunc(compute_graph, "/tmp/nonexistent_keep_dtype_file.txt");
   EXPECT_NE(ret, GRAPH_SUCCESS);
+}
+
+// 创建一个 unix domain socket 文件：realpath 可解析、access(R_OK) 通过，但 open() 必然失败(ENXIO)，
+// 用于覆盖"路径校验通过但 ifstream 打开失败"的分支（Linux 上目录也能被 open，不能用目录）
+class UnopenableCfgFile {
+ public:
+  explicit UnopenableCfgFile(const std::string &path) : path_(path) {
+    (void)unlink(path_.c_str());
+    const int32_t fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (fd < 0) {
+      return;
+    }
+    sockaddr_un addr = {};
+    addr.sun_family = AF_UNIX;
+    (void)path_.copy(addr.sun_path, sizeof(addr.sun_path) - 1U);
+    ok_ = bind(fd, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) == 0;
+    (void)close(fd);  // socket 文件在 close 后仍保留，直到 unlink
+  }
+  ~UnopenableCfgFile() {
+    (void)unlink(path_.c_str());
+  }
+  bool ok() const {
+    return ok_;
+  }
+  const std::string &path() const {
+    return path_;
+  }
+
+ private:
+  std::string path_;
+  bool ok_ = false;
+};
+
+TEST(UtestIrBuild, KeepDtypeFunc_UnopenableFile) {
+  UnopenableCfgFile cfg("./ut_unopenable_keep_dtype.sock");
+  ASSERT_TRUE(cfg.ok());
+  auto compute_graph = BuildComputeGraph();
+  auto ret = ge::KeepDtypeFunc(compute_graph, cfg.path());
+  EXPECT_EQ(ret, GRAPH_FAILED);
+}
+
+TEST(UtestIrBuild, WeightCompressFunc_UnopenableFile) {
+  UnopenableCfgFile cfg("./ut_unopenable_weight_compress.sock");
+  ASSERT_TRUE(cfg.ok());
+  auto compute_graph = BuildComputeGraph();
+  auto ret = ge::WeightCompressFunc(compute_graph, cfg.path());
+  EXPECT_EQ(ret, GRAPH_FAILED);
 }
 
 TEST(UtestIrBuild, CheckInputPathValid_NonexistentFile) {
