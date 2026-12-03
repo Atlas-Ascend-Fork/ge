@@ -55,6 +55,11 @@ constexpr const char *kCustomOpNativeModuleName = "ge.custom_op._ge_custom_op_na
 constexpr const char *kEnvCustomOppPath = "ASCEND_CUSTOM_OPP_PATH";
 constexpr const char *kGetRegisteredIrDefFromGraphSymbol = "GetRegisteredIrDefFromGraph";
 constexpr const char *kGraphLibraryName = "libgraph.so";
+// bridge 导入期的 ImportError 发生在任何 embedded source 执行之前，是解释器环境问题而非算子源码失败
+constexpr const char *kBridgeImportErrorHint =
+    " The embedded python runtime environment is incomplete: a module could not be imported before any embedded "
+    "source ran. Typically the interpreter attached or initialized by GE has an incomplete sys.path (its "
+    "lib-dynload / platstdlib directory is missing) or the python3 on PATH is not the intended installation.";
 
 struct PythonCustomOpIrInputMeta {
   std::string name;
@@ -1119,6 +1124,33 @@ class PythonCustomOpPybindBridge {
     return SUCCESS;
   }
 
+  // 环境诊断：区分"解释器环境不完整"与"算子源码失败"。任一步失败只降级为 unavailable，不影响主流程；调用方须持有 GIL。
+  static std::string DescribePythonRuntimeUnlocked() {
+    try {
+      py::module_ sys = py::module_::import("sys");
+      py::object sys_path = sys.attr("path");
+      std::ostringstream oss;
+      std::string version = py::str(sys.attr("version")).cast<std::string>();
+      const auto newline = version.find('\n');
+      if (newline != std::string::npos) {
+        (void)version.erase(newline);
+      }
+      oss << "version[" << version << "], executable[" << py::str(sys.attr("executable")).cast<std::string>()
+          << "], prefix[" << py::str(sys.attr("prefix")).cast<std::string>() << "], lib-dynload[";
+      try {
+        py::object dest_shared = py::module_::import("sysconfig").attr("get_config_var")("DESTSHARED");
+        oss << py::str(dest_shared).cast<std::string>() << "], on sys.path["
+            << (sys_path.contains(dest_shared) ? "yes" : "no") << "]";
+      } catch (const std::exception &) {
+        oss << "unavailable]";
+      }
+      oss << ", sys.path[" << py::str("; ").attr("join")(sys_path).cast<std::string>() << "]";
+      return oss.str();
+    } catch (const std::exception &err) {
+      return std::string("unavailable: ") + err.what();
+    }
+  }
+
   Status EnsureBridgeReady() {
     std::lock_guard<std::mutex> lock(mutex_);
     if (Py_IsInitialized() == 0) {
@@ -1135,10 +1167,13 @@ class PythonCustomOpPybindBridge {
       SyncProcessEnvToPythonUnlocked();
       EnsureBridgeModuleUnlocked();
     } catch (const py::error_already_set &err) {
-      GELOGE(FAILED, "Prepare GE python custom op module failed: %s", err.what());
+      const bool is_import_error = err.matches(PyExc_ImportError);
+      GELOGE(FAILED, "Prepare GE python custom op module failed: %s%s Runtime: %s", err.what(),
+             is_import_error ? kBridgeImportErrorHint : "", DescribePythonRuntimeUnlocked().c_str());
       return FAILED;
     } catch (const std::exception &err) {
-      GELOGE(FAILED, "Prepare GE python custom op module failed: %s", err.what());
+      GELOGE(FAILED, "Prepare GE python custom op module failed: %s Runtime: %s", err.what(),
+             DescribePythonRuntimeUnlocked().c_str());
       return FAILED;
     }
     return SUCCESS;
@@ -1153,6 +1188,7 @@ class PythonCustomOpPybindBridge {
     (void)native_module;
     bridge_module_ = py::module_::import(kBridgeModuleName);
     GELOGI("Imported python custom op bridge modules [%s] and [%s].", kCustomOpNativeModuleName, kBridgeModuleName);
+    GELOGI("[GePythonRuntime] Python runtime for custom op bridge: %s", DescribePythonRuntimeUnlocked().c_str());
   }
 
   py::object LoadNativeModuleUnlocked() const {

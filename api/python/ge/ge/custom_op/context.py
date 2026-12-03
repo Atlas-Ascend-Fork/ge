@@ -15,10 +15,10 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
-from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Iterator, Optional, Union
 
+from ._context_var_compat import ContextVar
 from ._native import (
     AnnotatedArgsContext,
     CompilePlatformInfo,
