@@ -189,7 +189,7 @@ checkopts() {
         shift 2
         ;;
       -v | --verbose)
-        VERBOSE="VERBOSE=1"
+        VERBOSE="--verbose"
         shift
         ;;
       --ge_compiler)
@@ -469,7 +469,7 @@ build_single_pkg() {
     cmake_args+=("-DRULE_LAUNCH=${RULE_LAUNCH_ARG}")
   fi
   execute_command cmake "${cmake_args[@]}" "${BASEPATH}"
-  execute_command make "${component}" ${VERBOSE:+"${VERBOSE}"} "-j${THREAD_NUM}"
+  execute_command cmake --build . --target "${component}" --parallel "${THREAD_NUM}" ${VERBOSE:+"${VERBOSE}"}
   execute_command cpack
   if [ "${PACKAGE_TYPE}" = "run" ]; then
     copy_pkg "${component}" || return 1
