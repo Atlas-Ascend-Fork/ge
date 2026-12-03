@@ -1,5 +1,5 @@
 *.png filter=lfs diff=lfs merge=lfs -text
 docs/GE_contact.png filter=lfs diff=lfs merge=lfs -text
-examples/custom_op/triton_add_custom/dynamic_shape.png filter=lfs diff=lfs merge=lfs -text
-examples/custom_op/triton_add_custom/static_shape.png filter=lfs diff=lfs merge=lfs -text
+examples/custom_op/frontend_integration/tensorflow_triton_add/dynamic_shape.png filter=lfs diff=lfs merge=lfs -text
+examples/custom_op/frontend_integration/tensorflow_triton_add/static_shape.png filter=lfs diff=lfs merge=lfs -text
 *.gif filter=lfs diff=lfs merge=lfs -text
