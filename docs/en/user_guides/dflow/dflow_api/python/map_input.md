@@ -18,7 +18,7 @@ Maps inputs to a FlowNode. It indicates that the node\_input\_index-th input of 
 ## Prototype
 
 ```python
-map_input(node_input_index, pp, pp_input_index, input_attrs=[])
+map_input(node_input_index, pp, pp_input_index, input_attrs=None)
 ```
 
 ## Parameters
@@ -28,7 +28,7 @@ map_input(node_input_index, pp, pp_input_index, input_attrs=[])
 | node_input_index | int | Input index of the FlowNode, which is less than or equal to the number of inputs. |
 | pp | Union[GraphProcessPoint, FuncProcessPoint] | ProcessPoint to which the FlowNode is mapped. It can be [GraphProcessPoint](dataflow-GraphProcessPoint.md) or [FuncProcessPoint](dataflow-FuncProcessPoint.md). |
 | pp_input_index | int | Input index of the pp. |
-| input_attrs | List[Union[TimeBatch, CountBatch]] | Attribute set. Currently, [TimeBatch](dataflow-TimeBatch.md) and [CountBatch](dataflow-CountBatch.md) are supported. |
+| input_attrs | Optional[List[Union[TimeBatch, CountBatch]]] | Attribute set. Currently, [TimeBatch](dataflow-TimeBatch.md) and [CountBatch](dataflow-CountBatch.md) are supported. If omitted or set to `None`, it is treated as an empty list. |
 
 ## Return Value
 
