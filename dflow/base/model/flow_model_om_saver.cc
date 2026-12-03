@@ -149,7 +149,7 @@ Status SaveOmDataToFile(const std::shared_ptr<PneModel> &submodel, flow_model::p
     }
     if (release_pkg != om_file_name) {
       // for subgraph cache mode, release_pkg is equal to om file name
-      std::regex dir_pattern(R"([A-Za-z0-9./+\-_]+)");
+      static const std::regex dir_pattern(R"([A-Za-z0-9./+\-_]+)");
       std::smatch match_result;
       GE_CHK_BOOL_RET_STATUS(std::regex_match(release_pkg, match_result, dir_pattern), PARAM_INVALID,
                              "Invalid release pkg path: %s", release_pkg.c_str());

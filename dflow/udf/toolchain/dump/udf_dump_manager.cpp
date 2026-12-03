@@ -97,8 +97,8 @@ void UdfDumpManager::SetDumpStep(const std::string &step) {
   if (!step.empty()) {
     std::vector<std::string> match_vecs;
     Split(step, match_vecs, '_');
-    const std::regex single_step_patten("(\\d{1,10})");
-    const std::regex interval_step_patten("(\\d{1,10})-(\\d{1,10})");
+    static const std::regex single_step_patten("(\\d{1,10})");
+    static const std::regex interval_step_patten("(\\d{1,10})-(\\d{1,10})");
     std::smatch result;
     for (const auto &match_vec : match_vecs) {
       if (regex_match(match_vec, result, single_step_patten)) {
