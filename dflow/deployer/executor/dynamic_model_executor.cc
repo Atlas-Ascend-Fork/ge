@@ -9,6 +9,7 @@
  */
 
 #include "executor/dynamic_model_executor.h"
+#include <chrono>
 #include <future>
 #include "mmpa/mmpa_api.h"
 #include "graph/debug/ge_attr_define.h"
@@ -47,6 +48,7 @@ constexpr int32_t kReportStatusEnqueueTimeout = 0;
 constexpr int32_t kClearTypeStop = 1;
 constexpr int32_t kClearTypeClear = 2;
 constexpr int32_t kDefaultStreamPriority = 0;
+constexpr uint32_t kStopSchedulePollIntervalMs = 1U;
 constexpr const char *kModelStopFunc = "AICPUModelStop";
 constexpr const char *kModelClearFunc = "AICPUModelClearInputAndRestart";
 constexpr const char *kModelProcessDataException = "AICPUModelProcessDataException";
@@ -61,6 +63,7 @@ DynamicModelExecutor::DynamicModelExecutor(bool is_host) : is_host_(is_host) {
 }
 
 DynamicModelExecutor::~DynamicModelExecutor() {
+  Stop();
   FinalizeInternal();
 }
 
@@ -422,7 +425,7 @@ Status DynamicModelExecutor::UpdateBufferDataAddr(size_t index, void *&buffer_da
     auto input_base = PtrAdd(buffer_base, buffer_size, total_offset);
     GE_CHECK_NOTNULL(input_base);
     GE_CHECK_LE(total_offset, buffer_size - sizeof(RuntimeTensorDesc));
-    auto tensor_desc = PtrToPtr<uint8_t, RuntimeTensorDesc>(buffer_base);
+    auto tensor_desc = PtrToPtr<uint8_t, RuntimeTensorDesc>(input_base);
     total_offset += sizeof(RuntimeTensorDesc);
     GE_CHECK_LE(tensor_desc->data_size, buffer_size);
     GE_CHECK_LE(total_offset, buffer_size - tensor_desc->data_size);
@@ -529,6 +532,9 @@ Status DynamicModelExecutor::ParseModelDesc(const ComputeGraphPtr &root_graph) {
     } else if (node->GetType() == NETOUTPUT) {
       size_t output_index = 0UL;
       for (const auto &tensor_desc : node->GetOpDesc()->GetAllInputsDescPtr()) {
+        GE_CHK_BOOL_RET_STATUS(output_index < num_outputs_, PARAM_INVALID,
+                               "Output index of node %s out of range, index = %zu num_outputs = %zu",
+                               node->GetName().c_str(), output_index, num_outputs_);
         const bool output_dynamic_flag = tensor_desc->GetShape().IsUnknownShape();
         is_output_dynamic_[output_index] = output_dynamic_flag;
         int64_t tensor_size = -1;
@@ -591,13 +597,14 @@ Status DynamicModelExecutor::UpdateTensorDesc(const RuntimeTensorDesc &runtime_t
   GE_CHK_BOOL_RET_STATUS((num_dims >= 0) && (num_dims <= kMaxDimSize), UNSUPPORTED,
                          "shape dim number out of range, num_dims = %ld, max = %ld", num_dims, kMaxDimSize);
   GE_CHK_BOOL_RET_STATUS((num_ori_dims >= 0) && (num_ori_dims <= kMaxDimSize), UNSUPPORTED,
-                         "original shape dim number out of range, num_dims = %ld, max = %ld", num_dims, kMaxDimSize);
+                         "original shape dim number out of range, num_dims = %ld, max = %ld", num_ori_dims,
+                         kMaxDimSize);
   GeShape shape(std::vector<int64_t>(&runtime_tensor_desc.shape[1], &runtime_tensor_desc.shape[1 + num_dims]));
   if (num_ori_dims == 0) {  // origin shape not set, or is scalar(in which case original format equals to format)
     tensor_desc.SetOriginShape(shape);
   } else {
     GeShape ori_shape(std::vector<int64_t>(&runtime_tensor_desc.original_shape[1],
-                                           &runtime_tensor_desc.original_shape[1 + num_dims]));
+                                           &runtime_tensor_desc.original_shape[1 + num_ori_dims]));
     tensor_desc.SetOriginShape(ori_shape);
   }
   tensor_desc.SetShape(std::move(shape));
@@ -640,6 +647,10 @@ Status DynamicModelExecutor::CopyMbufHead(rtMbufPtr_t src, rtMbufPtr_t dst) {
   return FAILED;
 }
 
+Status DynamicModelExecutor::CopyInputMbufHead(rtMbufPtr_t output_mbuf) const {
+  return input_mbuf_addresses_.empty() ? SUCCESS : CopyMbufHead(input_mbuf_addresses_.back(), output_mbuf);
+}
+
 Status DynamicModelExecutor::PrepareOutputs(std::vector<DataBuffer> &model_outputs) {
   HeterogeneousProfiler::Instance().RecordHeterogeneousProfilerEvent(ProfilerType::kStartPoint,
                                                                      ProfilerEvent::kPrepareOutputs, device_id_);
@@ -663,7 +674,7 @@ Status DynamicModelExecutor::PrepareOutputs(std::vector<DataBuffer> &model_outpu
       }
       GE_CHK_RT_RET(rtMbufAlloc(&output_mbuf_addresses_[i], buffer_size));
       GE_CHK_RT_RET(rtMbufSetDataLen(output_mbuf_addresses_[i], buffer_size));
-      GE_CHK_RT_RET(CopyMbufHead(input_mbuf_addresses_.back(), output_mbuf_addresses_[i]));
+      GE_CHK_RT_RET(CopyInputMbufHead(output_mbuf_addresses_[i]));
       GE_CHK_STATUS_RET(RtsApiUtils::MbufGetBufferAddr(output_mbuf_addresses_[i], &data_buffer.data));
       data_buffer.data = static_cast<uint8_t *>(data_buffer.data) + sizeof(RuntimeTensorDesc);
     } else {
@@ -720,7 +731,7 @@ Status DynamicModelExecutor::UpdateOutputs(std::vector<DataBuffer> &model_output
       auto buffer_size = sizeof(RuntimeTensorDesc) + data_buffer.length;
       GE_CHK_RT_RET(rtMbufAlloc(&output_mbuf_addresses_[i], buffer_size));
       GE_CHK_RT_RET(rtMbufSetDataLen(output_mbuf_addresses_[i], buffer_size));
-      GE_CHK_RT_RET(CopyMbufHead(input_mbuf_addresses_.back(), output_mbuf_addresses_[i]));
+      GE_CHK_RT_RET(CopyInputMbufHead(output_mbuf_addresses_[i]));
       GE_CHK_STATUS_RET(RtsApiUtils::MbufGetBufferAddr(output_mbuf_addresses_[i], &buffer_addr));
       GELOGD("output[%zu] was allocated by executor, Mbuf allocated, size = %zu", i, buffer_size);
       if (data_buffer.length > 0) {
@@ -893,6 +904,7 @@ bool DynamicModelExecutor::StopAndWaitRestart() {
   if (stop_schedule_flag_) {
     has_stop_schedule_ = true;
     while (stop_schedule_flag_) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(kStopSchedulePollIntervalMs));
     }
     return true;
   }
@@ -1281,6 +1293,7 @@ Status DynamicModelExecutor::StopSchedule() {
   // just for wake, will not be execute
   task_queue_.Push(clear_param);
   while (!has_stop_schedule_) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(kStopSchedulePollIntervalMs));
   }
   return SUCCESS;
 }

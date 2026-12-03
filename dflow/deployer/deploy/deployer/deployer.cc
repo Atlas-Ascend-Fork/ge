@@ -9,6 +9,8 @@
  */
 
 #include "deploy/deployer/deployer.h"
+#include <algorithm>
+#include <array>
 #include "mmpa/mmpa_api.h"
 #include "common/debug/log.h"
 #include "common/plugin/ge_make_unique_util.h"
@@ -26,6 +28,8 @@ constexpr int32_t kDataGwPortBase = 16666;
 constexpr int32_t kDataGwPortMaxOffset = 256;
 constexpr int32_t kHeartbeatTryMaxNum = 10;
 constexpr uint32_t kInitTryWaitInterval = 1000;  // millisconds
+constexpr std::array<deployer::DeployerRequestType, 3U> kTeardownTypes = {
+    deployer::kUnloadModel, deployer::kClearModelData, deployer::kUpdateProfilingInfo};
 }  // namespace
 
 void Deployer::FormatAndAddAbnormalDeviceInfo(int32_t node_id, int32_t device_id, int32_t device_type) {
@@ -317,6 +321,7 @@ Status RemoteDeployer::Connect() {
     return connected_status_;
   }
   connected_ = true;
+  GE_DISMISSABLE_GUARD(rollback_connect, [this]() { connected_ = false; });
   deployer::DeployerRequest request;
   GE_CHK_STATUS_RET_NOLOG(InitRequest(request));
   GE_MAKE_GUARD(request, [&request]() {
@@ -340,6 +345,7 @@ Status RemoteDeployer::Connect() {
   UpdateNodeInfo(response.init_response());
   keepalive_thread_ = std::thread([this]() { Keepalive(); });
   connected_status_ = SUCCESS;
+  GE_DISMISS_GUARD(rollback_connect);
   GEEVENT("[Send][Request] add client succeeded, client_id = %ld, address = %s.", client_id_,
           node_config_.ipaddr.c_str());
   return SUCCESS;
@@ -431,6 +437,11 @@ std::unique_ptr<DeployerClient> RemoteDeployer::CreateClient() {
 }
 
 Status RemoteDeployer::Process(deployer::DeployerRequest &request, deployer::DeployerResponse &response) {
+  if (exception_ && std::find(kTeardownTypes.begin(), kTeardownTypes.end(), request.type()) == kTeardownTypes.end()) {
+    response.set_error_code(FAILED);
+    response.set_error_message("Remote deployer is in exception state, heartbeat lost.");
+    return FAILED;
+  }
   GE_IF_BOOL_EXEC(exception_, return SUCCESS);
   GE_CHK_STATUS_RET(Connect(), "Failed to connect to remote deployer.");
   request.set_client_id(client_id_);

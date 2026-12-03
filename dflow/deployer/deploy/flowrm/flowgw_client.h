@@ -11,6 +11,7 @@
 #ifndef AIR_RUNTIME_HETEROGENEOUS_FLOWRM_FLOWGW_CLIENT_H_
 #define AIR_RUNTIME_HETEROGENEOUS_FLOWRM_FLOWGW_CLIENT_H_
 
+#include <atomic>
 #include <string>
 #include "ge/ge_api_error_codes.h"
 #include "queue_schedule/dgw_client.h"
@@ -232,7 +233,7 @@ class FlowGwClient {
   Status CreateHcomHandle();
 
   pid_t pid_;
-  ProcStatus proc_status_;
+  std::atomic<ProcStatus> proc_status_;
   uint64_t hcom_handle_;
   uint32_t device_id_;
   int32_t device_type_;

@@ -384,4 +384,24 @@ TEST_F(DeployerProxyTest, TestGetNodeStat) {
   EXPECT_EQ(DeployerProxy::GetInstance().GetNodeStat(), ge::SUCCESS);
   DeployerProxy::GetInstance().Finalize();
 }
+
+TEST_F(DeployerProxyTest, Connect_ReturnSuccess_AfterPreviousConnectFailed) {
+  NodeConfig remote_node_config;
+  DeviceConfig device_config;
+  device_config.device_id = 0;
+  remote_node_config.device_list.emplace_back(device_config);
+  remote_node_config.ipaddr = "127.0.0.1";
+  remote_node_config.port = 2509;
+  remote_node_config.available_ports = "61000~65535";
+  MockRemoteDeployer deployer(remote_node_config);
+
+  EXPECT_NE(deployer.Connect(), SUCCESS);
+  EXPECT_FALSE(deployer.connected_);
+
+  deployer.client_ = MakeUnique<MockDeployerClient>();
+  EXPECT_EQ(deployer.Connect(), SUCCESS);
+  EXPECT_TRUE(deployer.connected_);
+  EXPECT_EQ(deployer.connected_status_, SUCCESS);
+  deployer.Finalize();
+}
 }  // namespace ge
