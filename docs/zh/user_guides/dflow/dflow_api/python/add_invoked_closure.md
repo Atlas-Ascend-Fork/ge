@@ -16,17 +16,15 @@
 ## 函数原型
 
 ```python
-add_invoked_closure(graph_key, graph_pp)
-add_invoked_closure(graph_key, flow_graph_pp)
+add_invoked_closure(graph_key, pp)
 ```
 
 ## 参数说明
 
 | 参数名称 | 数据类型 | 取值说明 |
 | --- | --- | --- |
-| graph_key | str | 调用的GraphProcessPoint的唯一标识，需要全图唯一。 |
-| graph_pp | [GraphProcessPoint](dataflow-GraphProcessPoint.md) | 调用的GraphProcessPoint，具体请参见[dataflow.GraphProcessPoint](dataflow-GraphProcessPoint.md)。 |
-| flow_graph_pp | [FlowGraphProcessPoint](dataflow-FlowGraphProcessPoint.md) | 调用的FlowGraphProcessPoint，具体请参见[dataflow.FlowGraphProcessPoint](dataflow-FlowGraphProcessPoint.md)。 |
+| graph_key | str | 调用的GraphProcessPoint或FlowGraphProcessPoint的唯一标识，需要全图唯一。 |
+| pp | Union[[GraphProcessPoint](dataflow-GraphProcessPoint.md), [FlowGraphProcessPoint](dataflow-FlowGraphProcessPoint.md)] | 调用的GraphProcessPoint或FlowGraphProcessPoint，具体请参见[dataflow.GraphProcessPoint](dataflow-GraphProcessPoint.md)和[dataflow.FlowGraphProcessPoint](dataflow-FlowGraphProcessPoint.md)。 |
 
 ## 返回值说明
 
