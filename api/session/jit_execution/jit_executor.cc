@@ -73,42 +73,27 @@ void PrepareOutputs(const ExecutionPoint &ep, std::vector<gert::Tensor> &outputs
   }
 }
 
-bool IsEnableBatchCpy(const std::vector<gert::Tensor> &inputs) {
-  std::string input_batch_cpy_str;
-  (void)GetThreadLocalContext().GetOption(configure_option::INPUT_BATCH_CPY, input_batch_cpy_str);
-  GELOGI("Get input_batch_cpy_str=%s, size of inputs=%zu", input_batch_cpy_str.c_str(), inputs.size());
-  return (!input_batch_cpy_str.empty() && input_batch_cpy_str == "1" && inputs.size() > 1);
-}
-
+}  // namespace
 // todo if host exec option, remember to handle
-Status CopyHostInputsToDevice(UserGraphExecution &execution_task, Allocator *const allocator,
-                              std::vector<gert::Tensor> &device_gert_tensors,
-                              const std::set<size_t> &keep_on_host_idxs = {}) {
-  const auto *external_rt_inputs = execution_task.external_rt_inputs;
-  auto &inputs_memblocks = execution_task.inputs_memblocks;
-  bool enable_input_batch_cpy = IsEnableBatchCpy(*external_rt_inputs);
-  if (keep_on_host_idxs.empty()) {
-    JIT_ASSERT_SUCCESS(
-        TensorTransUtils::TransHostGertTensorsToDevice(allocator, *external_rt_inputs, device_gert_tensors,
-                                                       inputs_memblocks, enable_input_batch_cpy),
-        execution_task, "TransHostGertTensorsToDevice failed, input num:%zu", external_rt_inputs->size());
-    return SUCCESS;
-  }
+Status JitExecutor::CopyHostInputsToDevice(UserGraphExecution &execution_task,
+                                           std::vector<gert::Tensor> &device_gert_tensors,
+                                           const std::set<size_t> &keep_on_host_idxs) {
+  const rtStream_t stream = execution_task.stream == nullptr ? stream_ : execution_task.stream;
+  input_merge_copy_context_.SetStream(stream);
+  const std::vector<gert::Tensor> &inputs = *execution_task.external_rt_inputs;
+  std::vector<MemBlock *> &inputs_memblocks = execution_task.inputs_memblocks;
 
+  // 先按原始索引拆分输入，两个压缩数组分别保持相对顺序
   std::vector<gert::Tensor> to_device_src;
   std::vector<gert::Tensor> host_vec;
-  to_device_src.reserve(external_rt_inputs->size());
+  to_device_src.reserve(inputs.size());
   host_vec.reserve(keep_on_host_idxs.size());
-  GELOGI("copy host inputs to device, keep_on_host_idxs size %zu, external inputs size %zu.", keep_on_host_idxs.size(),
-         external_rt_inputs->size());
-  for (size_t i = 0U; i < external_rt_inputs->size(); ++i) {
-    gert::Tensor src((*external_rt_inputs)[i].GetShape(), (*external_rt_inputs)[i].GetFormat(),
-                     (*external_rt_inputs)[i].GetDataType());
-    src.MutableOriginShape() = (*external_rt_inputs)[i].GetOriginShape();
-    src.MutableStorageShape() = (*external_rt_inputs)[i].GetStorageShape();
-    src.MutableTensorData().ShareFrom((*external_rt_inputs)[i].GetTensorData());
+  for (size_t i = 0U; i < inputs.size(); ++i) {
+    gert::Tensor src(inputs[i].GetShape(), inputs[i].GetFormat(), inputs[i].GetDataType());
+    src.MutableOriginShape() = inputs[i].GetOriginShape();
+    src.MutableStorageShape() = inputs[i].GetStorageShape();
+    src.MutableTensorData().ShareFrom(inputs[i].GetTensorData());
     if (keep_on_host_idxs.count(i) > 0U) {
-      GELOGI("input[%zu] keep on host, not transfer to device.", i);
       host_vec.emplace_back(std::move(src));
     } else {
       to_device_src.emplace_back(std::move(src));
@@ -117,28 +102,28 @@ Status CopyHostInputsToDevice(UserGraphExecution &execution_task, Allocator *con
 
   std::vector<gert::Tensor> to_device_dst;
   std::vector<MemBlock *> to_device_blocks(to_device_src.size(), nullptr);
-  if (!to_device_src.empty()) {
-    JIT_ASSERT_SUCCESS(TensorTransUtils::TransHostGertTensorsToDevice(allocator, to_device_src, to_device_dst,
-                                                                      to_device_blocks, enable_input_batch_cpy),
-                       execution_task, "TransHostGertTensorsToDevice failed, input num:%zu", to_device_src.size());
-  }
+  JIT_ASSERT_SUCCESS(TensorTransUtils::TransHostGertTensorsToDevice(*device_allocator_, to_device_src, to_device_dst,
+                                                                    to_device_blocks, input_merge_copy_context_),
+                     execution_task, "TransHostGertTensorsToDevice failed, input num:%zu", to_device_src.size());
 
-  device_gert_tensors.resize(external_rt_inputs->size());
-  inputs_memblocks.resize(external_rt_inputs->size(), nullptr);
+  // 将处理后的两组输入映射回原始索引，并保留各自的所有权关系
+  device_gert_tensors.resize(inputs.size());
+  inputs_memblocks.resize(inputs.size(), nullptr);
   size_t host_pos = 0U;
   size_t device_pos = 0U;
-  for (size_t i = 0U; i < external_rt_inputs->size(); ++i) {
+  for (size_t i = 0U; i < inputs.size(); ++i) {
     if (keep_on_host_idxs.count(i) > 0U) {
       device_gert_tensors[i] = std::move(host_vec[host_pos++]);
-    } else {
-      device_gert_tensors[i] = std::move(to_device_dst[device_pos]);
-      inputs_memblocks[i] = to_device_blocks[device_pos];
-      ++device_pos;
+      continue;
     }
+    device_gert_tensors[i] = std::move(to_device_dst[device_pos]);
+    inputs_memblocks[i] = to_device_blocks[device_pos];
+    ++device_pos;
   }
   return SUCCESS;
 }
 
+namespace {
 Status FreeInputsAllocByJit(std::vector<MemBlock *> &input_blocks) {
   for (auto &mem_block : input_blocks) {
     if (mem_block == nullptr) {
@@ -311,6 +296,7 @@ std::unique_ptr<JitExecutor> JitExecutor::Create(
   GE_ASSERT_RT_OK(aclrtSetDevice(jit.get()->device_id_));
   GELOGI("Set device, device id:%u.", GetContext().DeviceId());
   GE_ASSERT_RT_OK(aclrtCreateStream(&(jit.get()->stream_)));
+  jit.get()->input_merge_copy_context_.SetStream(jit.get()->stream_);
   GE_ASSERT_RT_OK(aclrtSetStreamFailureMode(jit.get()->stream_, ACL_STOP_ON_FAILURE));
   // prepare allocator
   auto device_allocator = gert::AllocatorFactory::Create("usergraph", gert::kOnDeviceHbm);
@@ -346,6 +332,7 @@ Status JitExecutor::Finalize() {
   geps_to_inner_ge_graph_id_.clear();
   compiled_ge_graph_id_.clear();
   GE_ASSERT_RT_OK(aclrtSetDevice(device_id_));
+  GE_ASSERT_SUCCESS(input_merge_copy_context_.Reset());
   GE_ASSERT_SUCCESS(graph_manager_.UnregisterExternalAllocator(stream_));
   device_allocator_ = nullptr;
   external_allocator_ = nullptr;
@@ -439,10 +426,11 @@ Status JitExecutor::RunWithCallback(UserGraphExecution &&task) {
                        task);
   }
   // 失败回调/日志已由 CopyHostInputsToDevice 内的 JIT_ASSERT 完成，这里只透传错误码
-  const Status copy_ret = CopyHostInputsToDevice(task, device_allocator_.get(), tensors0, keep_on_host_idxs);
+  const Status copy_ret = CopyHostInputsToDevice(task, tensors0, keep_on_host_idxs);
   if (copy_ret != ge::SUCCESS) {
     return copy_ret;
   }
+  GE_MAKE_GUARD(sync_input_merge, [this]() { (void)input_merge_copy_context_.Synchronize(); });
 
   std::vector<gert::Tensor> tensors1;
   auto inputs = &tensors0;
@@ -463,6 +451,7 @@ Status JitExecutor::RunWithCallback(UserGraphExecution &&task) {
     }
   }
   JIT_ASSERT_RT_OK(aclrtSynchronizeStream(stream_), task);
+  input_merge_copy_context_.NotifyStreamSynchronized(stream_);
   GE_CHECK_NOTNULL(task.callback);
   std::vector<gert::Tensor> host_tensors;
   GE_ASSERT_SUCCESS(TensorTransUtils::TransGertTensorsToHost(*outputs, host_tensors));
@@ -649,7 +638,7 @@ Status JitExecutor::TryExecuteWithoutProcessWithCallback(UserGraphExecution &tas
   // keep_on_host_idxs(cond ∪ value-dependent)与编译时打 host 标的集合一致：这些输入必须以 host
   // placement 传给模型(随路拷贝按 host 语义消费)，其余输入 H2D 到 device
   std::vector<gert::Tensor> device_inputs;
-  const Status copy_ret = CopyHostInputsToDevice(task, device_allocator_.get(), device_inputs, keep_on_host_idxs);
+  const Status copy_ret = CopyHostInputsToDevice(task, device_inputs, keep_on_host_idxs);
   if (copy_ret != ge::SUCCESS) {
     // 输入搬运失败是真实错误，不是"快路径不适用"：回调与日志已由 CopyHostInputsToDevice 内的
     // JIT_ASSERT 完成，这里只释放已分配的 device 内存并透传错误码，避免二次回调。
@@ -657,6 +646,7 @@ Status JitExecutor::TryExecuteWithoutProcessWithCallback(UserGraphExecution &tas
     return copy_ret;
   }
   GE_MAKE_GUARD(free_fast_input_mem, [&task]() { (void)FreeInputsAllocByJit(task.inputs_memblocks); });
+  GE_MAKE_GUARD(sync_fast_input_merge, [this]() { (void)input_merge_copy_context_.Synchronize(); });
 
   std::vector<gert::Tensor> fast_outputs;
   std::vector<GeTensor> unused_ge_tensors;
@@ -664,6 +654,7 @@ Status JitExecutor::TryExecuteWithoutProcessWithCallback(UserGraphExecution &tas
   JIT_ASSERT_SUCCESS(graph_manager_.ExecuteGraphWithStreamAsync(instance_id, stream, device_inputs, fast_outputs),
                      task);
   JIT_ASSERT_RT_OK(aclrtSynchronizeStream(stream), task);
+  input_merge_copy_context_.NotifyStreamSynchronized(stream);
   GE_CHECK_NOTNULL(task.callback);
   std::vector<gert::Tensor> host_tensors;
   JIT_ASSERT_SUCCESS(TensorTransUtils::TransGertTensorsToHost(fast_outputs, host_tensors), task);
