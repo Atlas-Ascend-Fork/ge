@@ -13,6 +13,7 @@
 #include "common/llm_checker.h"
 #include "common/def_types.h"
 #include "common/llm_utils.h"
+#include <cstring>
 
 namespace py = pybind11;
 
@@ -21,38 +22,100 @@ std::map<uintptr_t, std::shared_ptr<ge::Tensor>> LLMTensor::ge_tensors;
 std::mutex LLMTensor::mu_tensors;
 
 namespace {
-std::vector<ge::AscendString> SplitToStrVector(const char *data_ptr, const size_t &data_size, const size_t &ele_num) {
-  std::vector<ge::AscendString> res;
+ge::Status SplitToStrVector(const char *data_ptr, const size_t data_size, const size_t ele_num,
+                            std::vector<ge::AscendString> &res) {
+  LLM_CHK_BOOL_RET_STATUS(data_ptr != nullptr, ge::LLM_PARAM_INVALID, "string data_ptr is null");
+  LLM_CHK_BOOL_RET_STATUS(ele_num > 0U, ge::LLM_PARAM_INVALID, "string ele_num must be > 0");
+  LLM_CHK_BOOL_RET_STATUS(data_size >= ele_num, ge::LLM_PARAM_INVALID, "string data_size is too small");
   const size_t byte_num_per_ele = data_size / ele_num;
+  res.reserve(ele_num);
   for (size_t i = 0UL; i < ele_num; ++i) {
-    (void)res.emplace_back(data_ptr + i * byte_num_per_ele);
+    const char *elem_ptr = data_ptr + i * byte_num_per_ele;
+    const size_t actual_len = strnlen(elem_ptr, byte_num_per_ele);
+    (void)res.emplace_back(elem_ptr, actual_len);
   }
-  return res;
+  return ge::SUCCESS;
 }
 
 bool CheckMulOverflow(int64_t a, int64_t b) {
-  if ((a == 0) || (b == 0)) {
-    return false;
+  return llm::LLMUtils::CheckMultiplyOverflowInt64(a, b);
+}
+
+// Python struct-module format string of a GE data type, nullptr when there is no native view.
+const char *PyFormatChar(ge::DataType data_type) {
+  switch (data_type) {
+    case ge::DT_BOOL:
+      return py::format_descriptor<bool>::value;
+    case ge::DT_INT8:
+      return py::format_descriptor<int8_t>::value;
+    case ge::DT_UINT8:
+      return py::format_descriptor<uint8_t>::value;
+    case ge::DT_FLOAT16:
+    case ge::DT_BF16:
+    case ge::DT_INT16:
+      return py::format_descriptor<int16_t>::value;
+    case ge::DT_UINT16:
+      return py::format_descriptor<uint16_t>::value;
+    case ge::DT_INT32:
+      return py::format_descriptor<int32_t>::value;
+    case ge::DT_UINT32:
+      return py::format_descriptor<uint32_t>::value;
+    case ge::DT_INT64:
+      return py::format_descriptor<int64_t>::value;
+    case ge::DT_UINT64:
+      return py::format_descriptor<uint64_t>::value;
+    case ge::DT_FLOAT:
+      return py::format_descriptor<float>::value;
+    case ge::DT_DOUBLE:
+      return py::format_descriptor<double>::value;
+    default:
+      return nullptr;
   }
-  const auto aAbs = std::abs(a);
-  const auto bAbs = std::abs(b);
-  if (INT64_MAX / aAbs < bAbs) {
-    return true;
+}
+
+py::memoryview EmptyReadonlyView() {
+  return py::memoryview::from_memory(nullptr, 0, true);
+}
+
+ge::Status ValidateHostMemoryView(const ge::Tensor &tensor, const ge::TensorDesc &tensor_desc, ssize_t item_size) {
+  LLM_CHK_BOOL_RET_STATUS(tensor_desc.GetPlacement() != ge::Placement::kPlacementDevice, ge::LLM_PARAM_INVALID,
+                          "device tensor cannot be exposed as host memoryview");
+  LLM_CHK_BOOL_RET_STATUS(item_size > 0, ge::LLM_PARAM_INVALID, "invalid item_size");
+  const auto dims = tensor_desc.GetShape().GetDims();
+  int64_t element_cnt = 1;
+  for (const auto dim : dims) {
+    LLM_CHK_BOOL_RET_STATUS(dim >= 0, ge::LLM_PARAM_INVALID, "negative dim in shape");
+    LLM_CHK_BOOL_RET_STATUS(!llm::LLMUtils::CheckMultiplyOverflowInt64(element_cnt, dim), ge::LLM_PARAM_INVALID,
+                            "shape multiply overflow");
+    element_cnt *= dim;
   }
-  return false;
+  LLM_CHK_BOOL_RET_STATUS(!llm::LLMUtils::CheckMultiplyOverflowInt64(element_cnt, static_cast<int64_t>(item_size)),
+                          ge::LLM_PARAM_INVALID, "tensor byte size overflow");
+  const auto required_bytes = static_cast<size_t>(element_cnt * item_size);
+  if (required_bytes > 0U) {
+    LLM_CHK_BOOL_RET_STATUS(tensor.GetData() != nullptr, ge::LLM_PARAM_INVALID, "tensor data is null");
+  }
+  LLM_CHK_BOOL_RET_STATUS(required_bytes <= tensor.GetSize(), ge::LLM_PARAM_INVALID,
+                          "requested view size exceeds tensor buffer");
+  return ge::SUCCESS;
 }
 }  // namespace
 
 ge::Status LLMTensor::Init(uintptr_t data_ptr, size_t data_size, ge::DataType data_type, std::vector<int64_t> &dims,
                            ge::Tensor &tensor) {
+  if (data_size > 0U && data_ptr == 0U) {
+    return ge::LLM_PARAM_INVALID;
+  }
   ge::TensorDesc desc(ge::Shape(dims), ge::FORMAT_ND, data_type);
   (void)tensor.SetTensorDesc(desc);
   if (data_type == ge::DataType::DT_STRING) {
     const int64_t shape_size = desc.GetShape().GetShapeSize();
-    const size_t ele_num = shape_size < 0L ? 1UL : static_cast<size_t>(shape_size);
-    const auto &string_vec = SplitToStrVector(reinterpret_cast<const char *>(data_ptr), data_size, ele_num);
+    LLM_CHK_BOOL_RET_STATUS(shape_size > 0, ge::LLM_PARAM_INVALID, "string tensor shape must be > 0");
+    const size_t ele_num = static_cast<size_t>(shape_size);
+    std::vector<ge::AscendString> string_vec;
+    LLM_CHK_STATUS_RET(SplitToStrVector(reinterpret_cast<const char *>(data_ptr), data_size, ele_num, string_vec));
     (void)tensor.SetData(string_vec);
-  } else {
+  } else if (data_size > 0U) {
     (void)tensor.SetData(reinterpret_cast<const uint8_t *>(data_ptr), data_size);
   }
   return ge::SUCCESS;
@@ -100,66 +163,25 @@ py::memoryview LLMTensor::ToReadonlyMemoryView(ge::Tensor &tensor) {
   const auto data_type = tensor_desc.GetDataType();
   LLMLOGD("Transfer tensor data type:%d to numpy.", static_cast<int32_t>(data_type));
   const auto item_size = static_cast<ssize_t>(ge::GetSizeByDataType(data_type));
+  if ((ValidateHostMemoryView(tensor, tensor_desc, item_size) != ge::SUCCESS) || (tensor.GetData() == nullptr)) {
+    return EmptyReadonlyView();
+  }
   const auto dims = tensor_desc.GetShape().GetDims();
   std::vector<ssize_t> strides;
   LLMTensor::ComputeStrides(item_size, dims, strides);
-
-  switch (data_type) {
-    case ge::DT_BOOL: {
-      return py::memoryview::from_buffer(tensor.GetData(), item_size, py::format_descriptor<bool>::value, dims, strides,
-                                         true);
-    }
-    case ge::DT_INT8: {
-      return py::memoryview::from_buffer(tensor.GetData(), item_size, py::format_descriptor<int8_t>::value, dims,
-                                         strides, true);
-    }
-    case ge::DT_UINT8: {
-      return py::memoryview::from_buffer(tensor.GetData(), item_size, py::format_descriptor<uint8_t>::value, dims,
-                                         strides, true);
-    }
-    case ge::DT_FLOAT16:
-    case ge::DT_BF16:
-    case ge::DT_INT16: {
-      return py::memoryview::from_buffer(tensor.GetData(), item_size, py::format_descriptor<int16_t>::value, dims,
-                                         strides, true);
-    }
-    case ge::DT_UINT16: {
-      return py::memoryview::from_buffer(tensor.GetData(), item_size, py::format_descriptor<uint16_t>::value, dims,
-                                         strides, true);
-    }
-    case ge::DT_INT32: {
-      return py::memoryview::from_buffer(tensor.GetData(), item_size, py::format_descriptor<int32_t>::value, dims,
-                                         strides, true);
-    }
-    case ge::DT_UINT32: {
-      return py::memoryview::from_buffer(tensor.GetData(), item_size, py::format_descriptor<uint32_t>::value, dims,
-                                         strides, true);
-    }
-    case ge::DT_INT64: {
-      return py::memoryview::from_buffer(tensor.GetData(), item_size, py::format_descriptor<int64_t>::value, dims,
-                                         strides, true);
-    }
-    case ge::DT_UINT64: {
-      return py::memoryview::from_buffer(tensor.GetData(), item_size, py::format_descriptor<uint64_t>::value, dims,
-                                         strides, true);
-    }
-    case ge::DT_FLOAT: {
-      return py::memoryview::from_buffer(tensor.GetData(), item_size, py::format_descriptor<float>::value, dims,
-                                         strides, true);
-    }
-    case ge::DT_DOUBLE: {
-      return py::memoryview::from_buffer(tensor.GetData(), item_size, py::format_descriptor<double>::value, dims,
-                                         strides, true);
-    }
-    default: {
-      return py::memoryview::from_memory(tensor.GetData(), tensor.GetSize(), true);
-    }
+  const auto *format = PyFormatChar(data_type);
+  if (format == nullptr) {
+    return py::memoryview::from_memory(tensor.GetData(), tensor.GetSize(), true);
   }
+  return py::memoryview::from_buffer(tensor.GetData(), item_size, format, dims, strides, true);
 }
 
 uintptr_t LLMTensor::BuildTensor(uintptr_t data_ptr, size_t data_size, int32_t data_type, std::vector<int64_t> &dims) {
   ge::Tensor tensor;
-  (void)LLMTensor::Init(data_ptr, data_size, static_cast<ge::DataType>(data_type), dims, tensor);
+  // ASan UT aborts if this DSO throws. The build_tensor binding turns 0 into ValueError.
+  if (LLMTensor::Init(data_ptr, data_size, static_cast<ge::DataType>(data_type), dims, tensor) != ge::SUCCESS) {
+    return 0U;
+  }
   return AddTensor(tensor);
 }
 
@@ -168,6 +190,13 @@ std::pair<ge::Status, py::memoryview> LLMTensor::GetBuffer(uintptr_t tensor_id) 
   std::pair<ge::Status, py::memoryview> result{ge::FAILED, py::memoryview::from_memory(nullptr, 0, true)};
   LLM_LOGE_IF(tensor == nullptr, "Failed to find tensor, id = %lu", tensor_id);
   if (tensor != nullptr) {
+    const auto tensor_desc = tensor->GetTensorDesc();
+    const auto item_size = static_cast<ssize_t>(ge::GetSizeByDataType(tensor_desc.GetDataType()));
+    const auto validate_ret = ValidateHostMemoryView(*tensor, tensor_desc, item_size);
+    if (validate_ret != ge::SUCCESS) {
+      result.first = validate_ret;
+      return result;
+    }
     result.second = LLMTensor::ToReadonlyMemoryView(*tensor);
     result.first = ge::SUCCESS;
   }
@@ -178,14 +207,30 @@ std::vector<std::string> LLMTensor::GetStringTensor(uintptr_t tensor_id) {
   const auto tensor = GetTensor(tensor_id);
   LLM_ASSERT_NOTNULL(tensor, "Failed to find tensor, id = %lu", tensor_id);
   const auto tensor_desc = tensor->GetTensorDesc();
+  LLM_ASSERT_TRUE(tensor_desc.GetDataType() == ge::DT_STRING, "tensor is not string type, id = %lu", tensor_id);
   const int64_t shape_size = tensor_desc.GetShape().GetShapeSize();
-  const size_t ele_num = shape_size < 0L ? 1UL : static_cast<size_t>(shape_size);
+  LLM_ASSERT_TRUE(shape_size > 0, "string tensor shape must be > 0");
+  const size_t ele_num = static_cast<size_t>(shape_size);
+  const auto tensor_size = tensor->GetSize();
+  constexpr size_t kStringHeadSize = sizeof(ge::StringHead);
+  LLM_ASSERT_TRUE(tensor->GetData() != nullptr, "string tensor data is null");
+  LLM_ASSERT_TRUE(ele_num <= tensor_size / kStringHeadSize, "string element num out of range");
   std::vector<std::string> tensor_strs;
-  if (tensor->GetData() != nullptr) {
-    for (size_t i = 0UL; i < ele_num; ++i) {
-      auto head = reinterpret_cast<const ge::StringHead *>(tensor->GetData()) + i;
-      (void)tensor_strs.emplace_back(reinterpret_cast<const char *>(tensor->GetData() + head->addr));
+  const auto *data = tensor->GetData();
+  for (size_t i = 0UL; i < ele_num; ++i) {
+    const auto *head = reinterpret_cast<const ge::StringHead *>(data) + i;
+    LLM_ASSERT_TRUE((head->addr >= 0) && (static_cast<uint64_t>(head->addr) <= static_cast<uint64_t>(tensor_size)),
+                    "string head addr out of range");
+    const size_t max_read = static_cast<size_t>(static_cast<uint64_t>(tensor_size) - static_cast<uint64_t>(head->addr));
+    LLM_ASSERT_TRUE((head->len >= 0) && (static_cast<uint64_t>(head->len) <= static_cast<uint64_t>(max_read)),
+                    "string head len out of range");
+    if (head->len == 0) {
+      (void)tensor_strs.emplace_back("");
+      continue;
     }
+    const size_t actual_len = strnlen(reinterpret_cast<const char *>(data + head->addr), max_read);
+    const size_t safe_len = std::min(actual_len, static_cast<size_t>(head->len));
+    (void)tensor_strs.emplace_back(reinterpret_cast<const char *>(data + head->addr), safe_len);
   }
   return tensor_strs;
 }

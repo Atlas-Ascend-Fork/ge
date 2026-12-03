@@ -9,14 +9,25 @@
  */
 
 #include "llm_datadist_wrapper.h"
+#include <chrono>
+#include <thread>
 #include "common/llm_datadist_mem_utils.h"
+#include "common/llm_scope_guard.h"
 #include "llm_tensor.h"
 #include "common/llm_checker.h"
 
 namespace py = pybind11;
 
 namespace llm {
-std::unique_ptr<LLMDataDist> LLMDataDistWrapper::llm_data_dist;
+std::mutex LLMDataDistWrapper::wrapper_mutex_;
+std::condition_variable LLMDataDistWrapper::wrapper_cv_;
+bool LLMDataDistWrapper::finalizing_ = false;
+std::shared_ptr<LLMDataDist> LLMDataDistWrapper::llm_data_dist;
+
+std::shared_ptr<LLMDataDist> LLMDataDistWrapper::AcquireDistSnapshot() {
+  std::lock_guard<std::mutex> lk(wrapper_mutex_);
+  return llm_data_dist;
+}
 
 CopyCacheParam LLMDataDistWrapper::UnpackCopyCacheParam(CopyCacheParamTuple cache_param_tuple) {
   constexpr size_t kIndexDstCacheId = 0;
@@ -175,8 +186,10 @@ TransferBlockConfig LLMDataDistWrapper::UnpackTransferBlockConfig(
 }
 
 ge::Status LLMDataDistWrapper::Init(uint64_t cluster_id, const std::map<std::string, std::string> &options) {
+  std::lock_guard<std::mutex> lk(wrapper_mutex_);
+  LLM_CHK_BOOL_RET_STATUS(!finalizing_, ge::FAILED, "Finalize is in progress");
   LLM_CHK_BOOL_RET_STATUS(llm_data_dist == nullptr, ge::FAILED, "Repeat Init");
-  auto instance = llm::MakeUnique<LLMDataDist>(cluster_id);
+  auto instance = std::make_shared<LLMDataDist>(cluster_id);
   LLM_CHECK_NOTNULL(instance);
   std::map<ge::AscendString, ge::AscendString> engine_options;
   for (const auto &option : options) {
@@ -188,23 +201,43 @@ ge::Status LLMDataDistWrapper::Init(uint64_t cluster_id, const std::map<std::str
 }
 
 void LLMDataDistWrapper::Finalize() {
-  if (llm_data_dist != nullptr) {
-    llm_data_dist->LLMDataDistFinalize();
-    llm_data_dist.reset();
+  std::shared_ptr<LLMDataDist> dist;
+  {
+    std::unique_lock<std::mutex> lk(wrapper_mutex_);
+    wrapper_cv_.wait(lk, []() { return !finalizing_; });
+    if (llm_data_dist == nullptr) {
+      return;
+    }
+    finalizing_ = true;
+    dist = std::move(llm_data_dist);
   }
+  // Re-lock on every exit, including a throwing destructor, so a later Init cannot overlap the drain.
+  LLM_MAKE_GUARD(clear_finalizing, []() {
+    std::lock_guard<std::mutex> lk(wrapper_mutex_);
+    finalizing_ = false;
+    wrapper_cv_.notify_all();
+  });
+  // Drop the instance only after in-flight snapshots finish. ~Impl finalizes the engine.
+  while ((dist != nullptr) && (dist.use_count() > 1)) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  dist.reset();
 }
 
 ge::Status LLMDataDistWrapper::CheckLinkStatus(uint64_t remote_cluster_id) {
-  return llm_data_dist->CheckLinkStatus(remote_cluster_id);
+  const auto dist = AcquireDistSnapshot();
+  LLM_CHK_BOOL_RET_STATUS(dist != nullptr, ge::LLM_PARAM_INVALID, "LLMDataDist is not initialized");
+  return dist->CheckLinkStatus(remote_cluster_id);
 }
 
 std::pair<ge::Status, std::vector<ge::Status>> LLMDataDistWrapper::LinkClusters(
     const std::vector<ClusterInfoTuple> &clusters, int32_t timeout) {
   ge::Status ret = ge::FAILED;
   std::vector<ge::Status> rets;
-  if (llm_data_dist != nullptr) {
-    auto cluster_infos = UnpackClusterInfos(clusters);
-    ret = llm_data_dist->LinkClusters(cluster_infos, rets, timeout);
+  const auto dist = AcquireDistSnapshot();
+  if (dist != nullptr) {
+    const auto cluster_infos = UnpackClusterInfos(clusters);
+    ret = dist->LinkClusters(cluster_infos, rets, timeout);
   }
   return {ret, rets};
 }
@@ -213,9 +246,10 @@ std::pair<ge::Status, std::vector<ge::Status>> LLMDataDistWrapper::UnlinkCluster
     const std::vector<ClusterInfoTuple> &clusters, int32_t timeout, bool force_flag) {
   ge::Status ret = ge::FAILED;
   std::vector<ge::Status> rets;
-  if (llm_data_dist != nullptr) {
-    auto cluster_infos = UnpackClusterInfos(clusters);
-    ret = llm_data_dist->UnlinkClusters(cluster_infos, rets, timeout, force_flag);
+  const auto dist = AcquireDistSnapshot();
+  if (dist != nullptr) {
+    const auto cluster_infos = UnpackClusterInfos(clusters);
+    ret = dist->UnlinkClusters(cluster_infos, rets, timeout, force_flag);
   }
   return {ret, rets};
 }
@@ -224,63 +258,72 @@ std::pair<ge::Status, CacheTuple> LLMDataDistWrapper::AllocateCache(const CacheD
                                                                     const std::vector<CacheKeyTuple> &cache_keys) {
   ge::Status ret = ge::FAILED;
   CacheTuple result;
-  if (llm_data_dist != nullptr) {
+  const auto dist = AcquireDistSnapshot();
+  if (dist != nullptr) {
     Cache cache;
-    ret = llm_data_dist->AllocateCache(UnpackCacheDesc(cache_desc), cache, UnpackCacheKeys(cache_keys));
+    ret = dist->AllocateCache(UnpackCacheDesc(cache_desc), cache, UnpackCacheKeys(cache_keys));
     result = std::make_tuple(cache.cache_id, std::move(cache.per_device_tensor_addrs));
   }
   return {ret, result};
 }
 
 ge::Status LLMDataDistWrapper::DeallocateCache(int64_t cache_id) {
-  LLM_CHECK_NOTNULL(llm_data_dist);
-  return llm_data_dist->DeallocateCache(cache_id);
+  const auto dist = AcquireDistSnapshot();
+  LLM_CHK_BOOL_RET_STATUS(dist != nullptr, ge::LLM_PARAM_INVALID, "LLMDataDist is not initialized");
+  return dist->DeallocateCache(cache_id);
 }
 
 ge::Status LLMDataDistWrapper::PullCache(int64_t cache_id, const CacheKeyTuple &cache_key,
                                          const PullCacheParamTuple &pull_cache_param) {
-  LLM_CHECK_NOTNULL(llm_data_dist);
-  return llm_data_dist->PullCache(cache_id, UnpackCacheKey(cache_key), UnpackPullCacheParam(pull_cache_param));
+  const auto dist = AcquireDistSnapshot();
+  LLM_CHK_BOOL_RET_STATUS(dist != nullptr, ge::LLM_PARAM_INVALID, "LLMDataDist is not initialized");
+  return dist->PullCache(cache_id, UnpackCacheKey(cache_key), UnpackPullCacheParam(pull_cache_param));
 }
 
 ge::Status LLMDataDistWrapper::TransferCache(uint64_t task_id,
                                              const TransferCacheConfigTuple &transfer_cache_config_tuple,
                                              const TransferBlockConfigTuple &transfer_block_config_tuple) {
-  LLM_CHECK_NOTNULL(llm_data_dist);
+  const auto dist = AcquireDistSnapshot();
+  LLM_CHK_BOOL_RET_STATUS(dist != nullptr, ge::LLM_PARAM_INVALID, "LLMDataDist is not initialized");
   auto config = UnpackTransferCacheConfig(transfer_cache_config_tuple);
   config.type = 0U;
-  return llm_data_dist->TransferCache(task_id, config, UnpackTransferBlockConfig(transfer_block_config_tuple));
+  return dist->TransferCache(task_id, config, UnpackTransferBlockConfig(transfer_block_config_tuple));
 }
 
 ge::Status LLMDataDistWrapper::CopyCache(CopyCacheParamTuple copy_cache_param) {
-  LLM_CHECK_NOTNULL(llm_data_dist);
-  return llm_data_dist->CopyCache(UnpackCopyCacheParam(std::move(copy_cache_param)));
+  const auto dist = AcquireDistSnapshot();
+  LLM_CHK_BOOL_RET_STATUS(dist != nullptr, ge::LLM_PARAM_INVALID, "LLMDataDist is not initialized");
+  return dist->CopyCache(UnpackCopyCacheParam(std::move(copy_cache_param)));
 }
 
 ge::Status LLMDataDistWrapper::RemoveCacheKey(const CacheKeyTuple &cache_key_tuple) {
-  LLM_CHECK_NOTNULL(llm_data_dist);
-  return llm_data_dist->RemoveCacheKey(UnpackCacheKey(cache_key_tuple));
+  const auto dist = AcquireDistSnapshot();
+  LLM_CHK_BOOL_RET_STATUS(dist != nullptr, ge::LLM_PARAM_INVALID, "LLMDataDist is not initialized");
+  return dist->RemoveCacheKey(UnpackCacheKey(cache_key_tuple));
 }
 
 ge::Status LLMDataDistWrapper::SwapBlocks(const CacheTuple &src, const CacheTuple &dst, const uint64_t block_size,
                                           const uint32_t type,
                                           const std::vector<std::pair<int64_t, int64_t>> &block_mapping) {
-  LLM_CHECK_NOTNULL(llm_data_dist);
-  return llm_data_dist->SwapBlocks(UnpackCacheTuple(src), UnpackCacheTuple(dst), block_size, type, block_mapping);
+  const auto dist = AcquireDistSnapshot();
+  LLM_CHK_BOOL_RET_STATUS(dist != nullptr, ge::LLM_PARAM_INVALID, "LLMDataDist is not initialized");
+  return dist->SwapBlocks(UnpackCacheTuple(src), UnpackCacheTuple(dst), block_size, type, block_mapping);
 }
 
 ge::Status LLMDataDistWrapper::SwitchRole(const std::string &role, std::map<std::string, std::string> &options) {
-  LLM_CHECK_NOTNULL(llm_data_dist);
-  return llm_data_dist->SwitchRole(role, options);
+  const auto dist = AcquireDistSnapshot();
+  LLM_CHK_BOOL_RET_STATUS(dist != nullptr, ge::LLM_PARAM_INVALID, "LLMDataDist is not initialized");
+  return dist->SwitchRole(role, options);
 }
 
 std::pair<ge::Status, std::vector<TensorIdAndDesc>> LLMDataDistWrapper::GetCachedTensor(int64_t cache_id,
                                                                                         int32_t tensor_index) {
   ge::Status ret = ge::FAILED;
   std::vector<TensorIdAndDesc> results;
-  if (llm_data_dist != nullptr) {
+  const auto dist = AcquireDistSnapshot();
+  if (dist != nullptr) {
     std::vector<ge::Tensor> tensors;
-    ret = llm_data_dist->GetCacheTensors(cache_id, tensors, tensor_index);
+    ret = dist->GetCacheTensors(cache_id, tensors, tensor_index);
     if (ret == ge::SUCCESS) {
       for (auto &tensor : tensors) {
         auto tensor_id = LLMTensor::AddTensor(tensor);

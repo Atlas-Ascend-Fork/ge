@@ -29,6 +29,11 @@ ge::Status CacheEngine::Allocate(const CacheDesc &cache_desc, const std::vector<
   LLM_CHK_BOOL_RET_STATUS(!cache_desc.shape.empty() && (cache_desc.shape.size() < kMaxDimNum), ge::LLM_PARAM_INVALID,
                           "Invalid shape: %s, dim_num (%zu) must be in range [0, 33)",
                           llm::ToString(cache_desc.shape).c_str(), cache_desc.shape.size());
+  for (const auto dim : cache_desc.shape) {
+    LLM_CHK_BOOL_RET_STATUS(dim > 0, ge::LLM_PARAM_INVALID, "Invalid shape dim:%ld, each dim must be > 0", dim);
+  }
+  LLM_CHK_BOOL_RET_STATUS(cache_desc.shape.front() <= static_cast<int64_t>(UINT32_MAX), ge::LLM_PARAM_INVALID,
+                          "Invalid batch dim:%ld, must be <= UINT32_MAX", cache_desc.shape.front());
   cache.cache_id = cache_id;
   const auto ret = llm_flow_service_->Allocate(cache_desc, cache_keys, cache);
   LLM_CHK_STATUS(ret, "[cache_id:%ld][Allocate] failed, num_tensors = %u, shape = %s, dtype = %s", cache_id,
@@ -45,16 +50,24 @@ ge::Status CacheEngine::Allocate(const CacheDesc &cache_desc, const std::vector<
 }
 
 ge::Status CacheEngine::Deallocate(int64_t cache_id) {
-  std::lock_guard<std::mutex> lk(mu_);
-  const auto it = cache_id_to_desc_.find(cache_id);
-  LLM_CHK_BOOL_RET_STATUS(it != cache_id_to_desc_.cend(), ge::LLM_KV_CACHE_NOT_EXIST,
-                          "[cache_id:%ld][Deallocate] failed, cache_id not found", cache_id);
-  LLM_CHK_BOOL_RET_STATUS(it->second.placement == static_cast<uint32_t>(CachePlacement::DEVICE), ge::LLM_PARAM_INVALID,
-                          "[cache_id:%ld][Deallocate] failed, only support device cache", cache_id);
+  {
+    std::lock_guard<std::mutex> lk(mu_);
+    const auto it = cache_id_to_desc_.find(cache_id);
+    LLM_CHK_BOOL_RET_STATUS(it != cache_id_to_desc_.cend(), ge::LLM_KV_CACHE_NOT_EXIST,
+                            "[cache_id:%ld][Deallocate] failed, cache_id not found", cache_id);
+    LLM_CHK_BOOL_RET_STATUS(it->second.placement == static_cast<uint32_t>(CachePlacement::DEVICE),
+                            ge::LLM_PARAM_INVALID, "[cache_id:%ld][Deallocate] failed, only support device cache",
+                            cache_id);
+  }
+  // Release mu_ before the device-side deallocation, like the other interfaces: it may block for the
+  // wait timeout and would otherwise stall every cache operation that only needs a short map lookup.
   const auto ret = llm_flow_service_->Deallocate(cache_id);
   LLM_CHK_STATUS(ret, "[cache_id:%ld][Deallocate] failed", cache_id);
   LLM_CHK_STATUS_RET_NOLOG(ret);
-  (void)cache_id_to_desc_.erase(it);
+  {
+    std::lock_guard<std::mutex> lk(mu_);
+    (void)cache_id_to_desc_.erase(cache_id);
+  }
   LLMLOGI("[cache_id:%ld][Deallocate] success", cache_id);
   return ge::SUCCESS;
 }
@@ -67,7 +80,8 @@ ge::Status CacheEngine::RemoveCacheKey(const CacheKey &cache_key) const {
   return ge::SUCCESS;
 }
 
-ge::Status CacheEngine::PullCache(int64_t cache_id, const CacheKey &cache_key, const PullCacheParam &pull_cache_param) {
+ge::Status CacheEngine::PullCache(int64_t cache_id, const CacheKey &cache_key,
+                                  const PullCacheParam &pull_cache_param) const {
   uint32_t num_tensors;
   {
     std::lock_guard<std::mutex> lk(mu_);
@@ -95,13 +109,14 @@ ge::Status CacheEngine::PullCache(int64_t cache_id, const CacheKey &cache_key, c
 }
 
 ge::Status CacheEngine::TransferCache(uint64_t task_id, const TransferCacheConfig &transfer_cache_config,
-                                      const TransferBlockConfig &transfer_block_config) {
+                                      const TransferBlockConfig &transfer_block_config) const {
   if (transfer_cache_config.type == 0U) {
-    LLM_CHK_BOOL_RET_STATUS(transfer_cache_config.dst_addrs.size() == transfer_cache_config.tensor_num_per_layer,
+    LLM_CHK_BOOL_RET_STATUS((transfer_cache_config.dst_addrs.size() == transfer_cache_config.tensor_num_per_layer) &&
+                                (transfer_cache_config.dst_addrs.size() >= kValidCacheSizePerLayer),
                             ge::LLM_PARAM_INVALID,
-                            "[cache_id:%ld][Transfer] failed, addr size is not valid:%zu, expected:%zu.",
+                            "[cache_id:%ld][Transfer] failed, addr size is not valid:%zu, expected:%zu (>= %zu).",
                             transfer_cache_config.src_cache_id, transfer_cache_config.dst_addrs.size(),
-                            transfer_cache_config.tensor_num_per_layer);
+                            transfer_cache_config.tensor_num_per_layer, kValidCacheSizePerLayer);
   }
   LLM_CHK_BOOL_RET_STATUS(transfer_block_config.src_blocks.size() == transfer_block_config.dst_blocks.size(),
                           ge::LLM_PARAM_INVALID, "Param src_blocks and dst_blocks size should be same.");
@@ -138,7 +153,7 @@ ge::Status CacheEngine::TransferCache(uint64_t task_id, const TransferCacheConfi
   return ge::SUCCESS;
 }
 
-ge::Status CacheEngine::CopyCache(const CopyCacheParam &copy_cache_param) {
+ge::Status CacheEngine::CopyCache(const CopyCacheParam &copy_cache_param) const {
   const auto src_batch_index = copy_cache_param.src_batch_index;
   const auto dst_batch_index = copy_cache_param.dst_batch_index;
   const auto src_id = copy_cache_param.src_cache_id;
@@ -175,7 +190,8 @@ ge::Status CacheEngine::CopyCache(const CopyCacheParam &copy_cache_param) {
   return ge::SUCCESS;
 }
 
-ge::Status CacheEngine::GetCacheTensors(int64_t cache_id, std::vector<ge::Tensor> &outputs, int32_t tensor_index) {
+ge::Status CacheEngine::GetCacheTensors(int64_t cache_id, std::vector<ge::Tensor> &outputs,
+                                        int32_t tensor_index) const {
   {
     std::lock_guard<std::mutex> lk(mu_);
     auto it = cache_id_to_desc_.find(cache_id);

@@ -16,6 +16,7 @@
 #include <map>
 #include <string>
 #include <vector>
+#include "pybind11/eval.h"
 #include "pybind11/pybind11.h"
 #include "pybind11/stl.h"
 #include "acl/acl.h"
@@ -74,7 +75,17 @@ void BindStatusCodes(py::module &m) {
 void BindTensorFuncs(py::module &m) {
   (void)m.def("calc_tensor_size", &LLMTensor::CalcTensorSize);
   (void)m.def("build_npu_tensors", &LLMTensor::BuildNpuTensors);
-  (void)m.def("build_tensor", &LLMTensor::BuildTensor);
+  (void)m.def("_build_tensor", &LLMTensor::BuildTensor);
+  // Raise in Python so invalid parameters become ValueError without a C++ exception.
+  const py::dict scope = py::reinterpret_borrow<py::dict>(m.attr("__dict__"));
+  py::exec(
+      "def build_tensor(data_ptr, data_size, data_type, dims, _impl=_build_tensor):\n"
+      "    tensor_id = _impl(data_ptr, data_size, data_type, dims)\n"
+      "    if tensor_id == 0:\n"
+      "        raise ValueError('Failed to initialize LLMTensor: invalid parameters')\n"
+      "    return tensor_id\n"
+      "del _build_tensor\n",
+      scope, scope);
   (void)m.def("clone_tensor", &LLMTensor::CloneTensor);
   (void)m.def("destroy_tensor", &LLMTensor::DestroyTensor);
   (void)m.def("tensor_get_buffer", &LLMTensor::GetBuffer);
@@ -95,7 +106,7 @@ void BuildDataDistFuncs(py::module &m) {
   (void)m.def("get_tensor", &LLMDataDistWrapper::GetCachedTensor, py::call_guard<py::gil_scoped_release>());
   (void)m.def("switch_role", &LLMDataDistWrapper::SwitchRole, py::call_guard<py::gil_scoped_release>());
   (void)m.def("swap_blocks", &LLMDataDistWrapper::SwapBlocks, py::call_guard<py::gil_scoped_release>());
-  (void)m.def("dict_to_vector", &PyDictToVector, py::call_guard<py::gil_scoped_release>());
+  (void)m.def("dict_to_vector", &PyDictToVector);
   (void)m.def("transfer_cache", &LLMDataDistWrapper::TransferCache, py::call_guard<py::gil_scoped_release>());
 }
 
