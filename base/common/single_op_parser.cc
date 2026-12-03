@@ -140,7 +140,7 @@ bool CheckFileNameIsValid(const std::string &file_name) {
   if ((file_name == ".") || (file_name == "..")) {
     return false;
   }
-  const std::regex r("[a-zA-Z0-9\\._-]+");
+  static const std::regex r("[a-zA-Z0-9\\._-]+");
   return std::regex_match(file_name, r);
 }
 

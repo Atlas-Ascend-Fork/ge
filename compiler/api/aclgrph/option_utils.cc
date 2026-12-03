@@ -1866,7 +1866,7 @@ Status CheckModelFormatOptionValid(const std::map<std::string, std::string> &opt
 }
 
 Status CheckValidValueRange(const std::string &key, const std::string &value, const int64_t min, const int64_t max) {
-  std::regex remove_brackets("-?\\b[0-9]+\\b");
+  static const std::regex remove_brackets("-?\\b[0-9]+\\b");
   std::smatch match_result;
   if (value.empty() || !std::regex_match(value, match_result, remove_brackets)) {
     GELOGE(PARAM_INVALID, "[Check][Parameter] failed, option[%s] value[%s] is invalid", key.c_str(), value.c_str());
