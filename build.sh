@@ -108,7 +108,12 @@ parse_cmake_extra_args() {
 
         case "$key" in
             "ENABLE_BUILD_DEVICE")
-                ENABLE_BUILD_DEVICE="$value"
+                if [[ "${value^^}" =~ ^(0|OFF|NO|FALSE|N|IGNORE)?$ ||
+                      "$value" == NOTFOUND || "$value" == *-NOTFOUND ]]; then
+                    ENABLE_BUILD_DEVICE=OFF
+                else
+                    ENABLE_BUILD_DEVICE=ON
+                fi
                 echo "[MDC compile] Set ENABLE_BUILD_DEVICE to ${ENABLE_BUILD_DEVICE}."
                 ;;
             "USE_CXX11_ABI")
