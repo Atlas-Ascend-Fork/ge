@@ -21,14 +21,14 @@ class CacheEngine {
   ge::Status Allocate(const CacheDesc &cache_desc, const std::vector<CacheKey> &cache_keys, Cache &cache);
   ge::Status Deallocate(int64_t cache_id);
   ge::Status RemoveCacheKey(const CacheKey &cache_key) const;
-  ge::Status PullCache(int64_t cache_id, const CacheKey &cache_key, const PullCacheParam &pull_cache_param) const;
+  ge::Status PullCache(int64_t cache_id, const CacheKey &cache_key, const PullCacheParam &pull_cache_param);
   ge::Status TransferCache(uint64_t task_id, const TransferCacheConfig &transfer_cache_config,
-                           const TransferBlockConfig &transfer_block_config) const;
-  ge::Status CopyCache(const CopyCacheParam &copy_cache_param) const;
-  ge::Status GetCacheTensors(int64_t cache_id, std::vector<ge::Tensor> &outputs, int32_t tensor_index) const;
+                           const TransferBlockConfig &transfer_block_config);
+  ge::Status CopyCache(const CopyCacheParam &copy_cache_param);
+  ge::Status GetCacheTensors(int64_t cache_id, std::vector<ge::Tensor> &outputs, int32_t tensor_index);
 
  private:
-  mutable std::mutex mu_;  // guards cache_id_to_desc_ in const lookups
+  std::mutex mu_;
   std::atomic_int64_t cache_id_gen_{1};
   LlmFlowService *llm_flow_service_;
   std::map<int64_t, CacheDesc> cache_id_to_desc_;

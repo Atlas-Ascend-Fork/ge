@@ -132,9 +132,6 @@ class LlmFlowService {
 
  private:
   FlowNodeDef BuildFlowNodeDef(const std::string &role);
-  ge::Status ParseDeployOptions(const std::map<ge::AscendString, ge::AscendString> &options,
-                                DecoderWaitTimeInfo &wait_time_info);
-  ge::Status InitializeWorkers(const std::map<ge::AscendString, ge::AscendString> &options);
   ge::Status LoadDataFlow(const FlowNodeDef &flow_node_def,
                           const std::map<ge::AscendString, ge::AscendString> &options);
   void SetFunctionPpInitParam(const FlowNodeDef &flow_node_def, ge::dflow::FunctionPp &pp) const;

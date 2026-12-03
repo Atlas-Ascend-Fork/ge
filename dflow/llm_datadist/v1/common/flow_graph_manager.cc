@@ -11,6 +11,7 @@
 #include "flow_graph_manager.h"
 #include <numeric>
 #include <regex>
+#include <fstream>
 #include "mmpa/mmpa_api.h"
 #include "common/llm_thread_pool.h"
 #include "common/llm_utils.h"
@@ -19,7 +20,6 @@
 #include "common/llm_string_util.h"
 #include "common/llm_checker.h"
 #include "common/llm_scope_guard.h"
-#include "common/llm_file_saver.h"
 
 namespace llm {
 namespace {
@@ -67,12 +67,19 @@ ge::Status GetDataFlowDeployInfoPath(const std::map<std::string, std::vector<std
     // Add the object to the batch_deploy_info array.
     batch_deploy_info[kBatchDeployInfo].emplace_back(json_flow_graph);
   }
-  std::string temp_dir;
-  LLM_CHK_STATUS_RET(LLMFileSaver::CreateSecureTempDir(temp_dir), "Failed to create secure temp dir for deploy info");
-  const std::string json_content = batch_deploy_info.dump();
-  LLM_CHK_STATUS_RET(
-      LLMFileSaver::WriteSecureTempFile(temp_dir, file_name, json_content.data(), json_content.size(), output_path),
-      "Failed to write deploy info json");
+  // Serialize the JSON data to a file.
+  output_path = kPrefixPath + file_name;
+  std::ofstream output_file(output_path);
+  if (!output_file.is_open()) {
+    LLMLOGE(ge::FAILED, "cannot open %s to write json data.", output_path.c_str());
+    return ge::FAILED;
+  }
+  try {
+    output_file << batch_deploy_info;
+  } catch (const std::exception &e) {
+    LLMLOGE(ge::FAILED, "write json data to %s failed.", output_path.c_str());
+    return ge::FAILED;
+  }
   LLMLOGI("[GetDataFlowDeployInfoPath] write json data to file:%s", output_path.c_str());
   return ge::SUCCESS;
 }
@@ -95,7 +102,6 @@ ge::Status DeployInfo::ParserDeployInfo(const std::map<ge::AscendString, ge::Asc
     LLM_CHK_BOOL_RET_STATUS(logical_device_id.is_string(), ge::LLM_PARAM_INVALID, "logical_device_id must be string");
     logical_device_ids_.emplace_back(logical_device_id);
   }
-  LLM_CHK_BOOL_RET_STATUS(!logical_device_ids_.empty(), ge::LLM_PARAM_INVALID, "logic_device_id must not be empty");
 
   iter = options.find(LLM_OPTION_ROLE);
   LLM_ASSERT_TRUE(iter != options.end(), "[DeployInfo] %s is not found.", LLM_OPTION_ROLE);
@@ -125,7 +131,7 @@ ge::Status DeployInfo::ParseDeviceToRankId() {
   for (size_t i = 0U; i < logical_device_ids_.size(); ++i) {
     const auto &logical_device_id = logical_device_ids_[i];
     logical_device_id_to_flow_nodes_[logical_device_ids_[i]] = {};
-    LLMLOGI("logical device id = %s, rank id = %zu.", logical_device_id.c_str(), i);
+    LLMLOGI("logical device id = %s, rank id = %u.", logical_device_id.c_str());
   }
 
   return ge::SUCCESS;
@@ -158,34 +164,30 @@ void DeployInfo::SetCacheEngineMode(bool cache_engine_mode) {
 }
 
 ge::Status ProcessPointCompileConfig::CreateFuncPpCompileConfig(const std::string &compile_config_file) {
-  LLM_CHK_STATUS_RET_NOLOG(CheckFuncIoNum());
-  return WriteCompileConfig(compile_config_file, BuildInvokeDocument());
-}
+  nlohmann::ordered_json invoke_document;
+  invoke_document[kCompileConfigFuncList] = nlohmann::ordered_json::array();
+  invoke_document[kCompileConfigInputNum] = input_num_;
+  invoke_document[kCompileConfigOutputNum] = output_num_;
+  invoke_document[kCompileConfigBuiltInFlowFunc] = true;
 
-ge::Status ProcessPointCompileConfig::CheckFuncIoNum() const {
   uint32_t func_in_num = 0U;
   uint32_t func_out_num = 0U;
   for (const auto &func : udf_func_info_) {
     func_in_num += func.input_indices.size();
     func_out_num += func.output_indices.size();
   }
-  LLM_CHK_BOOL_RET_STATUS((func_in_num == input_num_) && (func_out_num == output_num_), ge::LLM_PARAM_INVALID,
-                          "in/out num between functions and invoke_json setting is different! fun_in_num:%u, "
-                          "fun_out_num:%u, input_num:%u, output_num:%u",
-                          func_in_num, func_out_num, input_num_, output_num_);
-  return ge::SUCCESS;
-}
-
-nlohmann::ordered_json ProcessPointCompileConfig::BuildInvokeDocument() const {
-  nlohmann::ordered_json invoke_document;
-  invoke_document[kCompileConfigFuncList] = nlohmann::ordered_json::array();
-  invoke_document[kCompileConfigInputNum] = input_num_;
-  invoke_document[kCompileConfigOutputNum] = output_num_;
-  invoke_document[kCompileConfigBuiltInFlowFunc] = true;
+  if ((func_in_num != input_num_) || (func_out_num != output_num_)) {
+    LLMLOGE(ge::LLM_PARAM_INVALID,
+            "in/out num between functions and invoke_json setting is different! fun_in_num:%u, fun_out_num:%u, "
+            "input_num:%u, output_num:%u",
+            func_in_num, func_out_num, input_num_, output_num_);
+    return ge::LLM_PARAM_INVALID;
+  }
   // Iterate through each function object, convert it to a JSON object, and add it to the func_list.
   for (const auto &function : udf_func_info_) {
     nlohmann::ordered_json func_json;
     func_json[kCompileConfigFuncName] = function.func_name;
+
     // Add output_index only when it is not empty.
     if (!function.input_indices.empty()) {
       func_json[kCompileConfigInputsIndex] = function.input_indices;
@@ -206,22 +208,15 @@ nlohmann::ordered_json ProcessPointCompileConfig::BuildInvokeDocument() const {
       invoke_document[kFuncPpBufCfg].push_back(cfg_json);
     }
   }
-  return invoke_document;
-}
-
-ge::Status ProcessPointCompileConfig::WriteCompileConfig(const std::string &compile_config_file,
-                                                         const nlohmann::ordered_json &invoke_document) {
-  const auto slash_pos = compile_config_file.rfind('/');
-  LLM_CHK_BOOL_RET_STATUS(slash_pos != std::string::npos, ge::LLM_PARAM_INVALID, "invalid compile config path: %s",
-                          compile_config_file.c_str());
-  const std::string dir_path = compile_config_file.substr(0U, slash_pos);
-  const std::string file_name = compile_config_file.substr(slash_pos + 1U);
-  const std::string json_content = invoke_document.dump();
-  std::string out_path;
-  LLM_CHK_STATUS_RET(
-      LLMFileSaver::WriteSecureTempFile(dir_path, file_name, json_content.data(), json_content.size(), out_path),
-      "Failed to write compile config json");
-  LLMLOGI("json data already write to %s success.", out_path.c_str());
+  std::ofstream file(compile_config_file);
+  if (file.is_open()) {
+    file << invoke_document;
+    file.close();
+    LLMLOGI("json data already write to %s success.", compile_config_file.c_str());
+  } else {
+    LLMLOGE(ge::LLM_PARAM_INVALID, "cannot open file:%s to write json data.", compile_config_file.c_str());
+    return ge::LLM_PARAM_INVALID;
+  }
   return ge::SUCCESS;
 }
 
@@ -275,21 +270,12 @@ ge::Status ProcessPointCompileConfig::CheckAndConstructBufCfg(
     uint32_t last_max_buf_size = 0U;
     for (const auto &cfg_item : json_buf_cfg) {
       LLM_CHK_STATUS_RET(CheckBufPoolCfgJson(cfg_item), "Check buf cfg option json is invalid.");
-      const auto total_size_u64 = cfg_item[kFuncPpBufCfgTotalSize].get<uint64_t>();
-      const auto blk_size_u64 = cfg_item[kFuncPpBufCfgBlkSize].get<uint64_t>();
-      const auto max_buf_size_u64 = cfg_item[kFuncPpBufCfgMaxBufSize].get<uint64_t>();
-      LLM_CHK_BOOL_RET_STATUS(total_size_u64 > 0U && total_size_u64 <= UINT32_MAX, ge::LLM_PARAM_INVALID,
-                              "buf_pool total_size out of range: %lu", total_size_u64);
-      LLM_CHK_BOOL_RET_STATUS(blk_size_u64 > 0U && blk_size_u64 <= UINT32_MAX, ge::LLM_PARAM_INVALID,
-                              "buf_pool blk_size out of range: %lu", blk_size_u64);
-      LLM_CHK_BOOL_RET_STATUS(max_buf_size_u64 > 0U && max_buf_size_u64 <= UINT32_MAX, ge::LLM_PARAM_INVALID,
-                              "buf_pool max_buf_size out of range: %lu", max_buf_size_u64);
-      BufCfg buf_cfg = {static_cast<uint32_t>(total_size_u64), static_cast<uint32_t>(blk_size_u64),
-                        static_cast<uint32_t>(max_buf_size_u64), kNormalPageType};
+      BufCfg buf_cfg = {cfg_item[kFuncPpBufCfgTotalSize], cfg_item[kFuncPpBufCfgBlkSize],
+                        cfg_item[kFuncPpBufCfgMaxBufSize], kNormalPageType};
       LLM_CHK_STATUS_RET(CheckBufCfgValue(buf_cfg), "Check buffer config value failed.");
       LLM_ASSERT_TRUE(buf_cfg.max_buf_size > last_max_buf_size,
                       "Normal page type should be sorted. "
-                      "But current size[%u] is less or equal to last gear[%u].",
+                      "But current size[%zu] is less or equal to last gear[%zu].",
                       buf_cfg.max_buf_size, last_max_buf_size);
       last_max_buf_size = buf_cfg.max_buf_size;
       buf_pool_cfg_.emplace_back(buf_cfg);
@@ -321,7 +307,7 @@ void FlowGraphManager::CreateFlowDataInfo(const std::string &prefix, const std::
                                           std::vector<FlowDataInfo> &flow_data_infos) const {
   for (size_t i = 0U; i < indices.size(); ++i) {
     const uint32_t input_index = indices[i];
-    LLMLOGD("Begin to create model execute input flow data, prefix = %s, index:%u", prefix.c_str(), input_index);
+    LLMLOGD("Begin to create model execute input flow data, prefix = %s, index:%zu", prefix.c_str(), input_index);
     std::string flow_data_name = prefix + std::to_string(input_index);
     ge::TensorDesc input_tensor_desc;
     flow_data_infos.emplace_back(FlowDataInfo{flow_data_name, input_index, input_tensor_desc});
@@ -379,9 +365,7 @@ ge::Status FlowGraphManager::ConstructFlowGraph(const FlowNodeDef &flow_node_def
   std::map<std::string, ge::dflow::FlowOperator> flow_nodes;
   std::vector<ge::dflow::FlowOperator> outputs_operator;
   LLM_CHK_STATUS_RET(GenerateUniquePathStr(flow_node_def, device_ids));
-  std::string secure_temp_dir;
-  LLM_CHK_STATUS_RET(LLMFileSaver::CreateSecureTempDir(secure_temp_dir), "Failed to create secure temp dir");
-  const std::string compile_config_file = secure_temp_dir + "/invoke_func" + unique_path_str_ + ".json";
+  const std::string &compile_config_file = std::string("/tmp/invoke_func") + unique_path_str_ + ".json";
   ProcessPointCompileConfig process_point_compile_config =
       ProcessPointCompileConfig(flow_node_def.NumInputs(), flow_node_def.NumOutputs());
   for (const auto &flow_func_def : flow_node_def.flow_func_defs) {

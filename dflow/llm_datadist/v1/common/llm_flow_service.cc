@@ -99,48 +99,6 @@ ge::Status FillPullKvReqInfo(const PullCacheParam &pull_cache_param, const Cache
       pull_cache_param.dst_cache_offset > 0 ? static_cast<uint64_t>(pull_cache_param.dst_cache_offset) : 0UL;
   return ge::SUCCESS;
 }
-
-ge::Status BuildTransferReqTensor(const llm::TransferCacheConfig &transfer_cache_config,
-                                  const llm::TransferBlockConfig &transfer_block_config,
-                                  const uint64_t timeout_in_micros, ge::Tensor &input_tensor) {
-  const uint64_t tensor_size = sizeof(TransferKvReqInfo) + transfer_block_config.src_blocks.size() * sizeof(uint64_t) +
-                               transfer_block_config.dst_blocks.size() * sizeof(uint64_t);
-  std::vector<uint8_t> tensor_data(tensor_size);
-  auto *req_info = llm::PtrToPtr<uint8_t, TransferKvReqInfo>(tensor_data.data());
-  req_info->cache_id = transfer_cache_config.src_cache_id;
-  req_info->src_batch_index = transfer_cache_config.batch_index;
-  req_info->src_layer_index = transfer_cache_config.layer_index;
-  req_info->dst_cluster_id = transfer_cache_config.cluster_id;
-  req_info->timeout = timeout_in_micros;
-  req_info->block_len = transfer_block_config.dst_blocks.empty() ? 0U : transfer_block_config.block_mem_size;
-  req_info->block_count = static_cast<uint32_t>(transfer_block_config.dst_blocks.size());
-  req_info->prompt_block_count = static_cast<uint32_t>(transfer_block_config.src_blocks.size());
-  req_info->dst_cache_id = transfer_cache_config.dst_cache_id;
-  req_info->dst_batch_index = transfer_cache_config.dst_batch_index;
-  req_info->dst_layer_index = transfer_cache_config.dst_layer_index;
-  req_info->tensor_num_per_layer = transfer_cache_config.tensor_num_per_layer;
-  if (transfer_cache_config.type == 0U) {
-    LLM_CHK_BOOL_RET_STATUS(transfer_cache_config.dst_addrs.size() >= kDefaultCacheSizePerLayer, ge::LLM_PARAM_INVALID,
-                            "[Transfer] dst_addrs size (%zu) must be at least %lu",
-                            transfer_cache_config.dst_addrs.size(), kDefaultCacheSizePerLayer);
-    req_info->dst_key_addr = transfer_cache_config.dst_addrs[0U];
-    req_info->dst_value_addr = transfer_cache_config.dst_addrs[1U];
-    req_info->tensor_num_per_layer = kDefaultCacheSizePerLayer;
-    req_info->dst_cache_id = kDefaultDstCacheId;
-  }
-  LLMLOGI("Transfer cache with tensor num per layer:%lu.", req_info->tensor_num_per_layer);
-  for (uint32_t i = 0U; i < req_info->block_count; ++i) {
-    req_info->block_indices[i] = transfer_block_config.dst_blocks[i];
-  }
-  for (uint32_t i = 0U; i < req_info->prompt_block_count; ++i) {
-    req_info->block_indices[req_info->block_count + i] = transfer_block_config.src_blocks[i];
-  }
-  ge::TensorDesc req_tensor_desc(ge::Shape(std::vector<int64_t>{static_cast<int64_t>(tensor_size)}), ge::FORMAT_ND,
-                                 ge::DT_UINT8);
-  input_tensor = ge::Tensor(req_tensor_desc);
-  (void)input_tensor.SetData(std::move(tensor_data));
-  return ge::SUCCESS;
-}
 }  // namespace
 
 ge::Status LlmWorker::Initialize(const std::map<ge::AscendString, ge::AscendString> &options) {
@@ -259,71 +217,54 @@ LlmFlowService::LlmFlowService(const std::string &role, bool enable_switch_role,
 ge::Status LlmFlowService::Initialize(const std::map<ge::AscendString, ge::AscendString> &options,
                                       const std::vector<int32_t> &device_ids) {
   device_ids_ = device_ids;
+  deploy_info_.SetCacheEngineMode(true);
+  LLM_CHK_STATUS_RET(deploy_info_.ParserDeployInfo(options), "Failed to parse deploy info");
   DecoderWaitTimeInfo wait_time_info{};
-  LLM_CHK_STATUS_RET_NOLOG(ParseDeployOptions(options, wait_time_info));
-  LLM_CHK_STATUS_RET_NOLOG(InitializeWorkers(options));
-  const auto flow_node_def = BuildFlowNodeDef(role_);
+  LLM_CHK_STATUS_RET(LLMUtils::ParserWaitTimeInfo(options, wait_time_info), "parser wait time info failed");
+  sync_kv_wait_time_ = wait_time_info.sync_kv_wait_time;
+  device_indices_ = deploy_info_.GetDeviceIndices();
+  const auto &logical_device_ids = deploy_info_.GetLogicalDeviceIds();
+  LLM_CHK_BOOL_RET_STATUS(!device_ids_.empty(), ge::LLM_PARAM_INVALID, "device_ids is empty");
+  is_spmd_ = device_indices_.size() == 1U;
+  LLMLOGI("device_num in numa config = %zu, deploy to device_indices = %s", logical_device_ids.size(),
+          llm::ToString(device_indices_).c_str());
+  const auto main_ge_options = BuildGeOptions(options, device_ids_.front());
+  auto ret =
+      main_pool_.commit([main_ge_options]() -> ge::Status { return GeApi::GetInstance().Initialize(main_ge_options); })
+          .get();  // 异步执行，防止在主线程SetDevice，否则可能会影响torch_npu场景
+  LLM_CHK_STATUS_RET(ret, "Failed to initialize GE");
+
+  worker_pool_ = llm::MakeUnique<llm::LLMThreadPool>("ge_llm_wker", device_indices_.size());
+  LLM_CHECK_NOTNULL(worker_pool_);
+  std::vector<GeApi *> all_ge_apis;
+  for (const size_t device_index : device_indices_) {
+    LlmWorker worker(cluster_id_, device_index, logical_device_ids[device_index]);
+    ret = worker_pool_
+              ->commit([device_index, this, &worker, &options]() -> ge::Status {
+                if (device_index < device_ids_.size()) {
+                  LLM_CHK_BOOL_RET_STATUS(aclrtSetDevice(device_ids_[device_index]) == ACL_SUCCESS, ge::FAILED,
+                                          "Failed to set device, device id = %d", device_ids_[device_index]);
+                }
+                return worker.Initialize(options);
+              })
+              .get();
+    LLM_CHK_STATUS_RET(ret, "Failed to init worker");
+    worker.SetTimeout(kInitializeTimeoutInMillis);
+    all_ge_apis.emplace_back(worker.GetGeApi());
+    workers_.emplace_back(std::move(worker));
+  }
+
+  auto flow_node_def = BuildFlowNodeDef(role_);
   LLM_CHK_STATUS_RET(LoadDataFlow(flow_node_def, options));
   flow_func_defs_ = flow_node_def.flow_func_defs;
   SetLinkManagerIo(role_);
-  link_manager_.SetAllGeApis(all_ge_apis_);
+  link_manager_.SetAllGeApis(all_ge_apis);
 
   LLM_CHK_STATUS_RET(InitializeUdf());
   for (auto &worker : workers_) {
     worker.SetTimeout(wait_time_info.sync_kv_wait_time);
   }
   cache_manager_.InitCopyStreams(device_ids_.size());
-  return ge::SUCCESS;
-}
-
-ge::Status LlmFlowService::ParseDeployOptions(const std::map<ge::AscendString, ge::AscendString> &options,
-                                              DecoderWaitTimeInfo &wait_time_info) {
-  deploy_info_.SetCacheEngineMode(true);
-  LLM_CHK_STATUS_RET(deploy_info_.ParserDeployInfo(options), "Failed to parse deploy info");
-  LLM_CHK_STATUS_RET(LLMUtils::ParserWaitTimeInfo(options, wait_time_info), "parser wait time info failed");
-  sync_kv_wait_time_ = wait_time_info.sync_kv_wait_time;
-  device_indices_ = deploy_info_.GetDeviceIndices();
-  const auto &logical_device_ids = deploy_info_.GetLogicalDeviceIds();
-  LLM_CHK_BOOL_RET_STATUS(!device_ids_.empty(), ge::LLM_PARAM_INVALID, "device_ids is empty");
-  LLM_CHK_BOOL_RET_STATUS(!device_indices_.empty(), ge::LLM_PARAM_INVALID, "device_indices is empty");
-  for (const auto device_index : device_indices_) {
-    LLM_CHK_BOOL_RET_STATUS(device_index < logical_device_ids.size(), ge::LLM_PARAM_INVALID,
-                            "device_index (%zu) out of range [0, %zu)", device_index, logical_device_ids.size());
-  }
-  is_spmd_ = device_indices_.size() == 1U;
-  LLMLOGI("device_num in numa config = %zu, deploy to device_indices = %s", logical_device_ids.size(),
-          llm::ToString(device_indices_).c_str());
-  return ge::SUCCESS;
-}
-
-ge::Status LlmFlowService::InitializeWorkers(const std::map<ge::AscendString, ge::AscendString> &options) {
-  const auto &logical_device_ids = deploy_info_.GetLogicalDeviceIds();
-  const auto main_ge_options = BuildGeOptions(options, device_ids_.front());
-  // 异步执行，防止在主线程SetDevice，否则可能会影响torch_npu场景
-  const auto ge_init_ret =
-      main_pool_.commit([main_ge_options]() -> ge::Status { return GeApi::GetInstance().Initialize(main_ge_options); })
-          .get();
-  LLM_CHK_STATUS_RET(ge_init_ret, "Failed to initialize GE");
-
-  worker_pool_ = llm::MakeUnique<llm::LLMThreadPool>("ge_llm_wker", device_indices_.size());
-  LLM_CHECK_NOTNULL(worker_pool_);
-  for (const size_t device_index : device_indices_) {
-    LlmWorker worker(cluster_id_, device_index, logical_device_ids[device_index]);
-    const auto worker_init_ret =
-        worker_pool_
-            ->commit([device_index, this, &worker, &options]() -> ge::Status {
-              if (device_index < device_ids_.size()) {
-                LLM_CHK_BOOL_RET_STATUS(aclrtSetDevice(device_ids_[device_index]) == ACL_SUCCESS, ge::FAILED,
-                                        "Failed to set device, device id = %d", device_ids_[device_index]);
-              }
-              return worker.Initialize(options);
-            })
-            .get();
-    LLM_CHK_STATUS_RET(worker_init_ret, "Failed to init worker");
-    worker.SetTimeout(kInitializeTimeoutInMillis);
-    all_ge_apis_.emplace_back(worker.GetGeApi());
-    workers_.emplace_back(std::move(worker));
-  }
   return ge::SUCCESS;
 }
 
@@ -388,11 +329,6 @@ void LlmFlowService::SetFunctionPpInitParam(const FlowNodeDef &flow_node_def, ge
   pp.SetInitParam("output_indices", output_indices);
   const auto &listen_ips_info = deploy_info_.GetListenIpsInfo();
   if (!listen_ips_info.empty()) {
-    if (flow_node_def.logical_device_index >= listen_ips_info.size()) {
-      LLMLOGE(ge::LLM_PARAM_INVALID, "logical_device_index (%zu) out of range [0, %zu)",
-              flow_node_def.logical_device_index, listen_ips_info.size());
-      return;
-    }
     const auto &ip_and_port = listen_ips_info[flow_node_def.logical_device_index];
     pp.SetInitParam("ip", ip_and_port.first);
     pp.SetInitParam("port", ip_and_port.second);
@@ -434,14 +370,6 @@ ge::Status LlmFlowService::GetAndCheckFutures(std::vector<std::future<ge::Status
   ge::Status status = ge::SUCCESS;
   for (size_t i = 0U; i < futures.size(); ++i) {
     auto &fut = futures[i];
-    if (!fut.valid()) {
-      // commit() returns an invalid future when the task is not queued; get() would throw std::future_error.
-      LLMLOGE(ge::FAILED, "execute failed, device index = %zu, task was not committed", i);
-      if (status == ge::SUCCESS) {
-        status = ge::FAILED;
-      }
-      continue;
-    }
     auto ret = fut.get();
     LLM_CHK_STATUS(ret, "execute failed, device index = %zu", i);
     if (ret == ge::SUCCESS) {
@@ -572,11 +500,7 @@ ge::Tensor LlmFlowService::BuildTensor(const T &req_info, const size_t req_size)
 
 ge::Status LlmFlowService::ConvertToStatus(size_t device_index, const std::vector<ge::Tensor> &output_tensors,
                                            ge::Status &status) {
-  LLM_CHK_BOOL_RET_STATUS(!output_tensors.empty(), ge::FAILED, "output_tensors is empty, device_index = %zu",
-                          device_index);
   const auto &output_tensor = output_tensors[0];
-  LLM_CHK_BOOL_RET_STATUS(output_tensor.GetData() != nullptr, ge::FAILED,
-                          "output tensor data is null, device_index = %zu", device_index);
   LLM_CHK_BOOL_RET_STATUS(output_tensor.GetSize() >= sizeof(uint32_t), ge::FAILED,
                           "expect at least 4 bytes, but got %zu, device_index = %zu", output_tensor.GetSize(),
                           device_index);
@@ -590,22 +514,15 @@ ge::Status LlmFlowService::ConvertToStatus(size_t device_index, const std::vecto
 
 ge::Status LlmFlowService::ConvertToTensor(size_t device_index, const std::vector<ge::Tensor> &output_tensors,
                                            ge::Tensor &tensor) {
-  LLM_CHK_BOOL_RET_STATUS(!output_tensors.empty(), ge::FAILED, "output_tensors is empty, device_index = %zu",
-                          device_index);
+  (void)device_index;
   tensor = output_tensors.front();
-  LLM_CHK_BOOL_RET_STATUS(tensor.GetData() != nullptr, ge::FAILED, "output tensor data is null, device_index = %zu",
-                          device_index);
   return ge::SUCCESS;
 }
 
 ge::Status LlmFlowService::ConvertToTensorSummary(size_t device_index, const std::vector<ge::Tensor> &output_tensors,
                                                   int32_t &num_tensors) {
-  LLM_CHK_BOOL_RET_STATUS(!output_tensors.empty(), ge::FAILED, "output_tensors is empty, device_index = %zu",
-                          device_index);
   constexpr size_t kExpectedTensorSize = 8U;
   const auto &output_tensor = output_tensors.front();
-  LLM_CHK_BOOL_RET_STATUS(output_tensor.GetData() != nullptr, ge::FAILED,
-                          "output tensor data is null, device_index = %zu", device_index);
   const auto tensor_size = output_tensor.GetSize();
   if (tensor_size < kExpectedTensorSize) {
     ge::Status unused;
@@ -689,11 +606,7 @@ ge::Status LlmFlowService::Allocate(const CacheDesc &cache_desc, const std::vect
 
 ge::Status LlmFlowService::ConvertAllocateResult(size_t device_index, const std::vector<ge::Tensor> &output_tensors,
                                                  CacheAllocateResult &result) {
-  LLM_CHK_BOOL_RET_STATUS(!output_tensors.empty(), ge::FAILED, "output_tensors is empty, device_index = %zu",
-                          device_index);
   const auto &output_tensor = output_tensors[0];
-  LLM_CHK_BOOL_RET_STATUS(output_tensor.GetData() != nullptr, ge::FAILED,
-                          "output tensor data is null, device_index = %zu", device_index);
   const auto output_size = output_tensor.GetSize();
   LLM_CHECK_GE(output_size, sizeof(int32_t));
   const auto flow_func_ret = *llm::PtrToPtr<uint8_t, int32_t>(output_tensor.GetData());
@@ -773,9 +686,40 @@ ge::Status LlmFlowService::PullCache(int64_t cache_id, const CacheKey &cache_key
 
 ge::Status LlmFlowService::TransferCache(const llm::TransferCacheConfig &transfer_cache_config,
                                          const llm::TransferBlockConfig &transfer_block_config) const {
-  ge::Tensor input_tensor;
-  LLM_CHK_STATUS_RET(BuildTransferReqTensor(transfer_cache_config, transfer_block_config,
-                                            sync_kv_wait_time_ * kMillsToMicros, input_tensor));
+  uint64_t tensor_size = sizeof(TransferKvReqInfo) + transfer_block_config.src_blocks.size() * sizeof(uint64_t) +
+                         transfer_block_config.dst_blocks.size() * sizeof(uint64_t);
+  std::vector<uint8_t> tensor_data(tensor_size);
+  TransferKvReqInfo *req_info = llm::PtrToPtr<uint8_t, TransferKvReqInfo>(tensor_data.data());
+  req_info->cache_id = transfer_cache_config.src_cache_id;
+  req_info->src_batch_index = transfer_cache_config.batch_index;
+  req_info->src_layer_index = transfer_cache_config.layer_index;
+  req_info->dst_cluster_id = transfer_cache_config.cluster_id;
+  req_info->timeout = sync_kv_wait_time_ * kMillsToMicros;
+  req_info->block_len = transfer_block_config.dst_blocks.empty() ? 0U : transfer_block_config.block_mem_size;
+  req_info->block_count = static_cast<uint32_t>(transfer_block_config.dst_blocks.size());
+  req_info->prompt_block_count = static_cast<uint32_t>(transfer_block_config.src_blocks.size());
+  req_info->dst_cache_id = transfer_cache_config.dst_cache_id;
+  req_info->dst_batch_index = transfer_cache_config.dst_batch_index;
+  req_info->dst_layer_index = transfer_cache_config.dst_layer_index;
+  req_info->tensor_num_per_layer = transfer_cache_config.tensor_num_per_layer;
+  // already valid dst_addrs size before.
+  if (transfer_cache_config.type == 0U) {
+    req_info->dst_key_addr = transfer_cache_config.dst_addrs[0U];
+    req_info->dst_value_addr = transfer_cache_config.dst_addrs[1U];
+    req_info->tensor_num_per_layer = kDefaultCacheSizePerLayer;
+    req_info->dst_cache_id = kDefaultDstCacheId;
+  }
+  LLMLOGI("Transfer cache with tensor num per layer:%lu.", req_info->tensor_num_per_layer);
+  for (uint32_t i = 0U; i < req_info->block_count; ++i) {
+    req_info->block_indices[i] = transfer_block_config.dst_blocks[i];
+  }
+  for (uint32_t i = 0U; i < req_info->prompt_block_count; ++i) {
+    req_info->block_indices[req_info->block_count + i] = transfer_block_config.src_blocks[i];
+  }
+  ge::TensorDesc req_tensor_desc(ge::Shape(std::vector<int64_t>{static_cast<int64_t>(tensor_size)}), ge::FORMAT_ND,
+                                 ge::DT_UINT8);
+  ge::Tensor input_tensor(req_tensor_desc);
+  (void)input_tensor.SetData(std::move(tensor_data));
   std::vector<ge::Tensor> input_tensors{input_tensor};
   std::vector<TaskContext<ge::Status>> per_device_task_context;
   const auto tp_start = std::chrono::steady_clock::now();
@@ -999,7 +943,6 @@ ge::Status SpmdLinkManager::FeedInputs(const uint32_t graph_id, const std::vecto
 
 ge::Status SpmdLinkManager::FetchOutputs(const uint32_t graph_id, const std::vector<uint32_t> &indices,
                                          std::vector<ge::Tensor> &outputs, int64_t timeout, uint64_t transaction_id) {
-  LLM_CHK_BOOL_RET_STATUS(!indices.empty(), ge::FAILED, "Fetch output indices is empty");
   auto last_time = std::chrono::steady_clock::now();
   std::vector<ge::Tensor> output_tensors;
   for (size_t i = 0U; i < all_ge_apis_.size(); ++i) {
@@ -1008,11 +951,7 @@ ge::Status SpmdLinkManager::FetchOutputs(const uint32_t graph_id, const std::vec
     while (true) {
       ge::DataFlowInfo flow_info;
       std::vector<ge::Tensor> one_outputs;
-      int64_t timeout_millis = fetch_timeout / static_cast<int64_t>(kMillsToMicros);
-      if (timeout_millis > INT32_MAX) {
-        timeout_millis = INT32_MAX;
-      }
-      auto timeout_in_millis = static_cast<int32_t>(timeout_millis);
+      auto timeout_in_millis = static_cast<int32_t>(fetch_timeout / kMillsToMicros);
       LLM_CHK_BOOL_RET_STATUS(timeout_in_millis >= 1, ge::LLM_WAIT_PROC_TIMEOUT, "Fetch timeout.");
       auto ret = all_ge_apis_[i]->FetchDataFlowGraph(graph_id, indices, one_outputs, flow_info, timeout_in_millis);
       LLM_CHK_BOOL_RET_STATUS(ret != llm::ConvertAclError2Ge(ACL_ERROR_GE_MODEL_EXECUTE_TIMEOUT),

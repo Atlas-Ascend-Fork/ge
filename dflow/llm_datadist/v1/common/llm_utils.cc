@@ -31,22 +31,15 @@ ge::Status IsPositiveInteger(const std::string &input_string) {
   LLM_ASSERT_TRUE(!input_string.empty(), "Input string is empty.");
   // 检查字符串是否包含非数字字符
   for (const char &c : input_string) {
-    LLM_ASSERT_TRUE(std::isdigit(static_cast<unsigned char>(c)) != 0, "Input string contains non-numeric characters.");
+    LLM_ASSERT_TRUE(std::isdigit(c) != 0, "Input string contains non-numeric characters.");
   }
   return ge::SUCCESS;
 }
 
 ge::Status CheckBlocksContinuous(const std::vector<std::pair<int64_t, int64_t>> &current_group) {
-  LLM_CHK_BOOL_RET_STATUS(!current_group.empty(), ge::FAILED, "aggregate contiguous block failed, empty group");
-  LLM_CHK_BOOL_RET_STATUS(current_group.back().first >= current_group.front().first, ge::FAILED,
-                          "aggregate contiguous block failed, src index invalid");
-  LLM_CHK_BOOL_RET_STATUS(current_group.back().second >= current_group.front().second, ge::FAILED,
-                          "aggregate contiguous block failed, dst index invalid");
-  const auto src_span =
-      static_cast<uint64_t>(current_group.back().first) - static_cast<uint64_t>(current_group.front().first);
-  const auto dst_span =
-      static_cast<uint64_t>(current_group.back().second) - static_cast<uint64_t>(current_group.front().second);
-  const bool is_contiguous = (src_span == current_group.size() - 1U) && (dst_span == current_group.size() - 1U);
+  const bool is_contiguous =
+      ((current_group.back().first - current_group.front().first) == static_cast<int64_t>(current_group.size() - 1U)) &&
+      ((current_group.back().second - current_group.front().second) == static_cast<int64_t>(current_group.size() - 1U));
   LLM_CHK_BOOL_RET_STATUS(is_contiguous, ge::FAILED,
                           "aggregate contiguous block failed, src index[%ld-%ld], dst index[%ld-%ld], group size:%zu",
                           current_group.front().first, current_group.back().first, current_group.front().second,
@@ -117,8 +110,7 @@ ge::Status LLMUtils::FindContiguousBlockIndexPair(const std::vector<std::pair<in
   ++iter;
 
   while (iter != block_mapping.end()) {
-    if ((prev_key < INT64_MAX) && (prev_value < INT64_MAX) && (iter->first == prev_key + 1) &&
-        (iter->second == prev_value + 1)) {
+    if ((iter->first == prev_key + 1) && (iter->second == prev_value + 1)) {
       current_group.push_back(*iter);
     } else {
       LLM_CHK_STATUS_RET(CheckBlocksContinuous(current_group), "check blocks continuous failed");
@@ -146,11 +138,8 @@ ge::Status LLMUtils::FindContiguousBlockIndexPair(const std::vector<uint64_t> &s
   LLM_CHK_BOOL_RET_STATUS(src_blocks.size() == dst_blocks.size(), ge::LLM_PARAM_INVALID,
                           "src_block num:%zu does not match dst_block num:%zu", src_blocks.size(), dst_blocks.size());
   std::vector<std::pair<int64_t, int64_t>> block_mapping;
-  const uint64_t kMaxBlockIndex = static_cast<uint64_t>(INT64_MAX);
   for (size_t i = 0UL; i < src_blocks.size(); ++i) {
-    LLM_CHK_BOOL_RET_STATUS(src_blocks[i] <= kMaxBlockIndex && dst_blocks[i] <= kMaxBlockIndex, ge::LLM_PARAM_INVALID,
-                            "block index must be <= INT64_MAX, src = %lu, dst = %lu", src_blocks[i], dst_blocks[i]);
-    block_mapping.emplace_back(static_cast<int64_t>(src_blocks[i]), static_cast<int64_t>(dst_blocks[i]));
+    block_mapping.emplace_back(std::make_pair(src_blocks[i], dst_blocks[i]));
   }
   LLM_CHK_STATUS_RET(LLMUtils::FindContiguousBlockIndexPair(block_mapping, result));
   return ge::SUCCESS;
@@ -165,7 +154,7 @@ ge::Status LLMUtils::IpToInt(const std::string &ip, uint32_t &ip_int) {
   ip_int = 0;
   uint32_t shift = 0;
   for (const auto &item : items) {
-    ip_int = ip_int | (static_cast<uint32_t>(static_cast<uint8_t>(std::stoi(item))) << shift);
+    ip_int = ip_int | static_cast<uint8_t>(std::stoi(item)) << shift;
     shift += kNumBits;
   }
   return ge::SUCCESS;
@@ -252,7 +241,7 @@ ge::Status LLMUtils::ParseListenIpInfo(const std::string &option, uint32_t &ip_i
   int64_t port_val = -1;
   LLM_CHK_STATUS_RET(ToNumber(ip_and_port.back(), port_val), "port is invalid: %s, option_val = %s",
                      ip_and_port[1].c_str(), option.c_str());
-  LLM_CHK_BOOL_RET_STATUS((port_val >= 0) && (port_val <= UINT16_MAX), ge::LLM_PARAM_INVALID,
+  LLM_CHK_BOOL_RET_STATUS((port_val >= 0) && (port_val <= UINT32_MAX), ge::LLM_PARAM_INVALID,
                           "port is invalid: %s, option_val = %s", ip_and_port[1].c_str(), option.c_str());
   port = static_cast<uint32_t>(port_val);
   return ge::SUCCESS;

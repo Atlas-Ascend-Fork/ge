@@ -27,12 +27,30 @@ class BlockingQueue {
   ~BlockingQueue() = default;
 
   bool Pop(T &item, const int32_t time_out = INT32_MAX) {
-    bool is_stuck = false;
-    return Pop(item, time_out, is_stuck);
+    std::unique_lock<std::mutex> lock(mutex_);
+
+    while (!empty_cond_.wait_for(lock, std::chrono::seconds(time_out),
+                                 [this]() -> bool { return (!queue_.empty()) || (is_stoped_); })) {
+      is_stuck_ = true;
+      return false;
+    }
+
+    if (is_stoped_) {
+      return false;
+    }
+
+    item = std::move(queue_.front());
+    queue_.pop_front();
+
+    full_cond_.notify_one();
+
+    return true;
   }
 
   bool Pop(T &item, bool &is_stuck) {
-    return Pop(item, kDefaultWaitTimeoutInSec, is_stuck);
+    const auto ret = Pop(item, kDefaultWaitTimeoutInSec);
+    is_stuck = is_stuck_;
+    return ret;
   }
 
   bool Push(const T &item, const bool is_wait = true) {
@@ -128,28 +146,6 @@ class BlockingQueue {
   }
 
  private:
-  // is_stuck is an out parameter of this call only, so a timeout never leaks into other Pop callers.
-  bool Pop(T &item, const int32_t time_out, bool &is_stuck) {
-    std::unique_lock<std::mutex> lock(mutex_);
-    is_stuck = false;
-    while (!empty_cond_.wait_for(lock, std::chrono::seconds(time_out),
-                                 [this]() -> bool { return (!queue_.empty()) || (is_stoped_); })) {
-      is_stuck = true;
-      return false;
-    }
-
-    if (is_stoped_) {
-      return false;
-    }
-
-    item = std::move(queue_.front());
-    queue_.pop_front();
-
-    full_cond_.notify_one();
-
-    return true;
-  }
-
   std::list<T> queue_;
   std::mutex mutex_;
   std::condition_variable empty_cond_;
@@ -157,6 +153,7 @@ class BlockingQueue {
   uint32_t max_size_;
 
   bool is_stoped_{false};
+  bool is_stuck_{false};
 };
 }  // namespace ge
 

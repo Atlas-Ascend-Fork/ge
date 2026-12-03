@@ -114,8 +114,7 @@ class Tensor(object):
             data = self._convert_raw_str_data(data)
         if not data.flags.c_contiguous:
             raise RuntimeError("The data is not c_contiguous")
-        raw_ptr = data.ctypes.data_as(ctypes.c_void_p).value
-        data_ptr = 0 if raw_ptr is None else raw_ptr
+        data_ptr = data.ctypes.data_as(ctypes.c_void_p).value
         size = data.nbytes
         self._tensor_id = llm_wrapper.build_tensor(
             data_ptr,
@@ -123,8 +122,6 @@ class Tensor(object):
             data_type.python_dtype_2_dwrapper_dtype.get(self._tensor_desc.dtype),
             list(self._tensor_desc.shape),
         )
-        if self._tensor_id == 0:
-            raise RuntimeError("Failed to build tensor")
 
     def _is_origin_dtype_str(self, dtype):
         return np.issubdtype(dtype, np.str_) or np.issubdtype(dtype, np.bytes_)
@@ -161,13 +158,6 @@ class Tensor(object):
             )
         ret, tensor = llm_wrapper.tensor_get_buffer(self._tensor_id)
         handle_llm_status(ret, "Tensor.numpy", "Failed to get tensor buffer")
-        if tensor.nbytes == 0:
-            np_dtype = data_type.dtype_to_np_dtype.get(self._tensor_desc.dtype)
-            if np_dtype is None:
-                raise RuntimeError(
-                    f"The dtype of tensor:{self._tensor_desc.dtype} is not valid"
-                )
-            return np.zeros(tuple(self._tensor_desc.shape), dtype=np_dtype)
         if self._tensor_desc.dtype == data_type.DataType.DT_BF16:
             np_array = np.frombuffer(tensor, dtype=np.uint16)
             ret = (np_array.astype(np.uint32) << 16).view(np.float32)

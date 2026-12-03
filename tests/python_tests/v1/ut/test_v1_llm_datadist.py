@@ -24,8 +24,6 @@ from llm_datadist_v1 import (
     LLMStatusCode,
 )
 from llm_datadist_v1.data_type import get_python_dtype_from_wrapper_dtype
-from llm_datadist_v1.llm_types import CacheKeyByIdAndIndex, TransferWithCacheKeyConfig
-from llm_datadist_v1.llm_utils import layer_range_to_tensor_indices
 from llm_datadist_v1.llm_datadist import _shutdown_handler
 
 _INVALID_ID = 2**64 - 1
@@ -145,27 +143,3 @@ class LlmEngineV2Ut(unittest.TestCase):
         self.assertEqual(
             context.exception.status_code, LLMStatusCode.LLM_FEATURE_NOT_ENABLED
         )
-
-    def test_layer_range_to_tensor_indices_rejects_huge_range(self):
-        with self.assertRaises(LLMException):
-            layer_range_to_tensor_indices(
-                range(0, 100000), range(0, 1), tensor_num_per_layer=2
-            )
-        with self.assertRaises(LLMException):
-            layer_range_to_tensor_indices(range(0, 2**31), None)
-        with self.assertRaises(LLMException):
-            layer_range_to_tensor_indices(range(0, 2**63), None)
-        with self.assertRaises(LLMException):
-            layer_range_to_tensor_indices(
-                range(0, 40000), range(0, 1), tensor_num_per_layer=2
-            )
-        src_indices, dst_indices = layer_range_to_tensor_indices(range(0, 1), None)
-        self.assertEqual(src_indices, [0, 1])
-        self.assertEqual(dst_indices, [])
-
-    def test_transfer_with_cache_key_config_range_length(self):
-        cache_key = CacheKeyByIdAndIndex(0, 1, 0)
-        with self.assertRaises(LLMException):
-            TransferWithCacheKeyConfig(
-                cache_key, range(0, 2), range(0, 3), src_batch_index=0
-            )

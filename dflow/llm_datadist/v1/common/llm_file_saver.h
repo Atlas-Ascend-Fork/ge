@@ -26,13 +26,6 @@ class LLMFileSaver {
   static ge::Status SaveToFile(const std::string &file_path, const void *const data, const uint64_t len,
                                const bool append = false);
 
-  /// Create a private 0700 directory under /tmp via mkdtemp (llm_datadist_XXXXXX).
-  static ge::Status CreateSecureTempDir(std::string &dir_path);
-
-  /// Write a new file with O_CREAT|O_EXCL|O_NOFOLLOW and mode 0600 inside dir_path.
-  static ge::Status WriteSecureTempFile(const std::string &dir_path, const std::string &file_name,
-                                        const void *const data, uint64_t len, std::string &out_path);
-
  protected:
   /// @ingroup domi_common
   /// @brief Check validity of the file path

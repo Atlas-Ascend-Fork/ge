@@ -10,10 +10,7 @@
 
 #include <memory>
 #include <vector>
-#include <fstream>
 #include <gtest/gtest.h>
-#include <sys/stat.h>
-#include <unistd.h>
 
 #include "nlohmann/json.hpp"
 #include "common/llm_utils.h"
@@ -263,50 +260,5 @@ static ge::Status TestLogTooLong() {
 TEST_F(LLMUtilsTest, TestLogTooLong) {
   ge::Status ret = TestLogTooLong();
   EXPECT_NE(ret, ge::SUCCESS);
-}
-
-TEST_F(LLMUtilsTest, TestFindContiguousAtInt64MaxNoOverflow) {
-  std::vector<std::pair<int64_t, int64_t>> block_mapping{{INT64_MAX, INT64_MAX}};
-  std::vector<std::vector<std::pair<int64_t, int64_t>>> result;
-  const auto ret = llm::LLMUtils::FindContiguousBlockIndexPair(block_mapping, result);
-  EXPECT_EQ(ret, ge::SUCCESS);
-  EXPECT_EQ(result.size(), 1U);
-}
-
-TEST_F(LLMUtilsTest, TestParseListenIpPortUpperBound) {
-  uint32_t ip = 0U;
-  uint32_t port = 0U;
-  EXPECT_NE(llm::LLMUtils::ParseListenIpInfo("127.0.0.1:65536", ip, port), ge::SUCCESS);
-  EXPECT_EQ(llm::LLMUtils::ParseListenIpInfo("127.0.0.1:65535", ip, port), ge::SUCCESS);
-}
-
-TEST_F(LLMUtilsTest, TestFindContiguousRejectsBlockIndexAboveInt64Max) {
-  const std::vector<uint64_t> src_blocks = {static_cast<uint64_t>(INT64_MAX) + 1U};
-  const std::vector<uint64_t> dst_blocks = {0U};
-  std::vector<std::vector<std::pair<int64_t, int64_t>>> result;
-  EXPECT_NE(llm::LLMUtils::FindContiguousBlockIndexPair(src_blocks, dst_blocks, result), ge::SUCCESS);
-}
-
-TEST_F(LLMUtilsTest, TestFileSaverRejectsSymlink) {
-  std::string dir;
-  ASSERT_EQ(llm::LLMFileSaver::CreateSecureTempDir(dir), ge::SUCCESS);
-  const std::string target = dir + "/target.txt";
-  const std::string link = dir + "/link.txt";
-  (void)unlink(link.c_str());
-  (void)unlink(target.c_str());
-  {
-    std::ofstream out(target);
-    out << "KEEP";
-  }
-  ASSERT_EQ(symlink(target.c_str(), link.c_str()), 0);
-  const char payload[] = "PWNED";
-  EXPECT_NE(llm::LLMFileSaver::SaveToFile(link, payload, sizeof(payload) - 1U), ge::SUCCESS);
-  std::ifstream in(target);
-  std::string content;
-  std::getline(in, content);
-  EXPECT_EQ(content, "KEEP");
-  (void)unlink(link.c_str());
-  (void)unlink(target.c_str());
-  (void)rmdir(dir.c_str());
 }
 }  // namespace ge

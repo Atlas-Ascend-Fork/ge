@@ -13,7 +13,6 @@
 
 import json
 import os
-import tempfile
 from typing import Dict
 
 from .configs import LlmConfig, LLMRole, trans_str_ip
@@ -225,15 +224,8 @@ class EngineConfig:
             )
             deploy_res_path = engine_options.get("llm.deployResPath", None)
             numa_config_str = EngineConfig.gen_numa_config(device_id, deploy_res_path)
-            temp_dir = tempfile.mkdtemp(prefix="llm_datadist_")
-            file_name = f"stub_numa_config_{role.name.lower()}_{'_'.join(device_id.split(';'))}.json"
-            numa_config_path = os.path.join(temp_dir, file_name)
-            fd = os.open(
-                numa_config_path,
-                os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
-                0o600,
-            )
-            with os.fdopen(fd, "w") as f:
+            numa_config_path = f"/tmp/stub_numa_config_{role.name.lower()}_{'_'.join(device_id.split(';'))}.json"
+            with open(numa_config_path, "w") as f:
                 f.write(numa_config_str)
         engine_options["ge.resourceConfigPath"] = numa_config_path
         log.info("using numa config: %s", numa_config_path)

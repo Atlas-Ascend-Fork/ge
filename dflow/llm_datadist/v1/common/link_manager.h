@@ -52,15 +52,15 @@ class LinkManager {
   ge::Status ParseOutputRetStatus(const ge::Tensor &output, std::vector<ge::Status> &result) const;
   ge::Status CheckClusterInfo(const std::vector<ClusterInfo> &clusters, const size_t sliced_num) const;
 
-  size_t cluster_num_ = 0U;
+  size_t cluster_num_;
   std::vector<ge::Tensor> link_inputs_;
   std::vector<uint32_t> link_input_indices_;
   std::vector<uint32_t> link_output_indices_;
   std::vector<uint32_t> unlink_input_indices_;
   std::vector<uint32_t> unlink_output_indices_;
   std::timed_mutex link_mtx_;
-  size_t device_num_ = 0U;
-  uint64_t cluster_id_ = 0U;
+  size_t device_num_;
+  uint64_t cluster_id_;
   bool need_extra_host_timeout_ = true;
 };
 }  // namespace llm

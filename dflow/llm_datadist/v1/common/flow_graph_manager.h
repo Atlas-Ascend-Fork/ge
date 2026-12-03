@@ -107,10 +107,6 @@ class ProcessPointCompileConfig {
  private:
   ge::Status CheckBufCfgValue(const BufCfg &buf_cfg) const;
   ge::Status CheckBufPoolCfgJson(nlohmann::json buf_cfg_json) const;
-  ge::Status CheckFuncIoNum() const;
-  nlohmann::ordered_json BuildInvokeDocument() const;
-  static ge::Status WriteCompileConfig(const std::string &compile_config_file,
-                                       const nlohmann::ordered_json &invoke_document);
 
   uint32_t input_num_;
   uint32_t output_num_;
