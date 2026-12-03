@@ -1400,6 +1400,29 @@ graphStatus TryLowerMatMulToVector(const NodePtr &node, const MatMulAttr &matmul
   return GRAPH_SUCCESS;
 }
 
+constexpr int64_t kMatMulFp32VectorMode = 0x20;
+
+int64_t GetMatMulImplMode(const OpDescPtr &op_desc, int64_t mode) {
+  if (AttrUtils::GetInt(op_desc, "opImplMode", mode)) {
+    return mode;
+  }
+  // The original MatMul carries its mode in graph attributes.
+  (void)AttrUtils::GetInt(op_desc, "_op_impl_mode_enum", mode);
+  std::string npu_arch;
+  if (ge::GetAutofusePlatform(npu_arch) != GRAPH_SUCCESS ||
+      (npu_arch != "3510" && npu_arch != "9201" && npu_arch != "9202")) {
+    return mode;
+  }
+  constexpr int64_t kMatMulHf32Mode = 0x40;
+  constexpr int64_t kMatMulFp32CubeMode = 0x2;
+  if ((mode & kMatMulHf32Mode) != 0) {
+    return kMatMulHf32Mode;
+  }
+  bool fp32_high_precision = mode == kMatMulFp32VectorMode;
+  (void)AttrUtils::GetBool(op_desc, "_op_fp32_high_precision", fp32_high_precision);
+  return fp32_high_precision ? kMatMulFp32VectorMode : kMatMulFp32CubeMode;
+}
+
 graphStatus InnerLowerMatMul(const NodePtr &node, bool is_batch) {
   MatMulAttr matmul_attr;
   matmul_attr.is_batch = is_batch;
@@ -1418,8 +1441,10 @@ graphStatus InnerLowerMatMul(const NodePtr &node, bool is_batch) {
       return GRAPH_SUCCESS;
     }
   } else {
-    (void)AttrUtils::GetInt(node->GetOpDesc(), "opImplMode", matmul_attr.enable_hf32);
-    if (TryLowerMatMulToVector(node, matmul_attr) == GRAPH_SUCCESS) {
+    matmul_attr.enable_hf32 = GetMatMulImplMode(node->GetOpDesc(), matmul_attr.enable_hf32);
+    // Keep explicit FP32 vector mode on native tiling, including unit-N MatMul.
+    if (matmul_attr.enable_hf32 != kMatMulFp32VectorMode &&
+        TryLowerMatMulToVector(node, matmul_attr) == GRAPH_SUCCESS) {
       GELOGI("matmul lowering to elemwise.");
       return GRAPH_SUCCESS;
     }
