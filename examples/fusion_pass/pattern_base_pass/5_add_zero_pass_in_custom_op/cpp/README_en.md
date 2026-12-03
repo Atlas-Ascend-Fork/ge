@@ -31,7 +31,7 @@ Provides two verification methods: online inference and ATC offline model compil
 ## Preparation
 
 1. Create custom operator project: prerequisite for writing custom pass for custom operators is user has created custom operator project, refer to [Custom Operator Graph Integration](https://www.hiascend.com/document/detail/zh/Pytorch/730/modthirdparty/torchairuseguide/torchair_00055.html). During this phase, users need to complete: custom operator implementation, custom operator package compilation and deployment, custom operator adaptation development.
-2. Obtain operator prototype: After successful compilation, copy custom operator prototype definitions from build_out/autogen path in custom operator project to proto directory in current project. This sample already has AddCustom custom operator prototype in proto directory, users can replace or add as needed.
+2. Obtain operator prototype: Copy custom operator prototype definitions from the op_graph/include directory in the custom operator project to the proto directory in the current project (legacy projects can also use the build_out/autogen path). This sample already has AddCustom custom operator prototype in proto directory, users can replace or add as needed.
 
 ## Program Compilation
 
