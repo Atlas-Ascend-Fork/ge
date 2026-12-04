@@ -63,7 +63,7 @@ ge::graphStatus ParseModelBufferDataConst(const ge::FastNode &node, const ge::Bu
     return ge::GRAPH_PARAM_INVALID;
   }
   ge::ModelBufferData *model_buffer = nullptr;
-  GE_ASSERT_EOK(memcpy_s(&model_buffer, sizeof(model_buffer), buffer.data(), sizeof(model_buffer)));
+  GE_ASSERT_EOK(memcpy_s(&model_buffer, sizeof(ge::ModelBufferData *), buffer.data(), sizeof(ge::ModelBufferData *)));
   if (model_buffer == nullptr || model_buffer->length > static_cast<uint64_t>(std::numeric_limits<size_t>::max())) {
     GELOGE(ge::GRAPH_PARAM_INVALID, "Custom ModelBufferData Const %s has invalid buffer metadata", node.GetNamePtr());
     return ge::GRAPH_PARAM_INVALID;

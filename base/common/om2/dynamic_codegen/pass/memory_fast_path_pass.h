@@ -11,6 +11,7 @@
 #ifndef AIR_COMMON_OM2_DYNAMIC_CODEGEN_PASS_MEMORY_FAST_PATH_PASS_H_
 #define AIR_COMMON_OM2_DYNAMIC_CODEGEN_PASS_MEMORY_FAST_PATH_PASS_H_
 
+#include "ge_common/ge_common_api_types.h"
 #include "program_pass.h"
 
 namespace gert {

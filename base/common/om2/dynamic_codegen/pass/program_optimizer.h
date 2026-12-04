@@ -14,6 +14,7 @@
 #include <memory>
 #include <vector>
 
+#include "ge_common/ge_common_api_types.h"
 #include "program_pass.h"
 
 namespace gert {

@@ -70,7 +70,7 @@ bool IsLocalizable(uint32_t chain, const ChainLocalizationStats &stats) {
 void PlanRegionFusedGroups(const ProgramBlock &main, uint32_t region_index, std::vector<SerialFusedGroupPlan> &groups) {
   constexpr size_t kMaxFusedGroupMembers = 16U;
   const auto &region = main.regions[region_index];
-  const auto is_kernel_step = [&](const size_t step) {
+  const auto is_kernel_step = [&region, &main](const size_t step) {
     return (region.steps[step].kind == ProgramStepKind::kKernel) &&
            (region.steps[step].kernel_index < main.kernels.size());
   };
@@ -167,7 +167,8 @@ ge::Status FuseCodegenGroupPass::Run(ProgramInfo &program_info, const ProgramOpt
     const auto &region = program_info.main.regions[group.region_index];
     for (size_t step = group.step_begin; step < group.step_end; ++step) {
       fused_members +=
-          program_info.main.kernels[region.steps[step].kernel_index].impl_type == KernelImplType::kCodegenImpl;
+          (program_info.main.kernels[region.steps[step].kernel_index].impl_type == KernelImplType::kCodegenImpl) ? 1U
+                                                                                                                 : 0U;
     }
   }
   GELOGI("[OM2][Pass][FuseCodegenGroup] Planned serial fused groups=%zu fused_members=%zu",

@@ -41,7 +41,7 @@ class DumpOp {
 
  private:
   Status SubmitSerializedPayload(const std::string &op_name);
-  Status LaunchDumpKernel(const std::string &op_name, aclrtStream stream);
+  Status LaunchDumpKernel(const std::string &op_name, aclrtStream stream) const;
   Status FillTlvInputTensors(DumpTransTaskInfo *task, const GertModelTaskDesc &task_desc, const std::string &model_name,
                              const std::string &root_graph_name) const;
   Status FillTlvOutputTensors(DumpTransTaskInfo *task, const GertModelTaskDesc &task_desc,

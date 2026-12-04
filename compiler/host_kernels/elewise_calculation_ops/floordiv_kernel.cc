@@ -107,7 +107,7 @@ void FloorDivKernel::ShapeCal(const std::vector<ge::ConstGeTensorPtr> &input, Ge
 }
 
 template <typename T>
-Status FloorDivKernel::DivCal(const T &x_i, const T &y_i, T &result) {
+Status FloorDivKernel::DivCal(const T &x_i, const T &y_i, T &result) const {
   if constexpr (std::is_floating_point<T>::value) {
     result = std::floor(x_i / y_i);
   } else {

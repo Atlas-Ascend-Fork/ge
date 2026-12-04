@@ -18,6 +18,7 @@
 #define INC_FRAMEWORK_COMMON_GERT_MODEL_DATA_SERIALIZE_H_
 
 #include <string>
+#include "ge_common/ge_common_api_types.h"
 #include "common/ge_common/ge_types.h"
 #include "ge/ge_ir_build.h"
 #include "framework/om2/model_data/gert_model_data.h"

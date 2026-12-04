@@ -10,9 +10,12 @@
 
 #ifndef AIR_CXX_BASE_COMMON_OM2_CODEGEN_OM2_TASK_NODE_MAP_H_
 #define AIR_CXX_BASE_COMMON_OM2_CODEGEN_OM2_TASK_NODE_MAP_H_
+#include <cstddef>
 #include <cstdint>
+#include <map>
+#include <vector>
+#include "ge_common/ge_common_api_types.h"
 #include "graph/node.h"
-#include "ge_common/ge_api_error_codes.h"
 
 namespace ge {
 namespace om2 {

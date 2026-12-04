@@ -17,6 +17,9 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include "graph/error_codes.h"
+#include "exe_graph/runtime/runtime_tensor.h"
+#include "ge_common/ge_common_api_types.h"
 #include "common/ge_visibility.h"
 #include "common/ge_common/ge_types.h"
 #include "common/dynamic_aipp.h"

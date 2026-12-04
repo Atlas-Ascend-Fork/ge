@@ -20,6 +20,7 @@
 #include <cstdint>
 #include <map>
 #include <string>
+#include "ge_common/ge_common_api_types.h"
 #include "common/ge_common/ge_types.h"
 #include "framework/om2/model_data/gert_model_data.h"
 

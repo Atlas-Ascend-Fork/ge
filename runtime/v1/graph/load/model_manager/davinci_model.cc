@@ -859,8 +859,8 @@ Status DavinciModel::CreateHcclGroupOrderedEvent() {
 }
 
 // 弱引用：仅新版本 runtime 提供，老版本无此符号时判空跳过
-extern "C" __attribute__((weak)) rtError_t rtModelGetHcclStream(rtModel_t model, rtStream_t *streams,
-                                                                uint32_t *num_streams);
+extern "C" __attribute__((weak)) rtError_t rtModelGetHcclStream(rtModel_t mdl, rtStream_t *streams,
+                                                                uint32_t *numStreams);
 
 Status DavinciModel::AppendExternalHcclStreams() {
   if (rtModelGetHcclStream == nullptr) {

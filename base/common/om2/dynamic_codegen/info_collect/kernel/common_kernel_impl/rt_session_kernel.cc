@@ -11,7 +11,6 @@
 #include "common/om2/dynamic_codegen/info_collect/kernel_code_builder.h"
 
 #include <sstream>
-#include <utility>
 
 #include "common/checker.h"
 #include "common/om2/dynamic_codegen/info_collect/common_collector_utils.h"
@@ -20,7 +19,6 @@
 #include "framework/common/taskdown_common.h"
 #include "graph/def_types.h"
 #include "graph/op_kernel_bin.h"
-#include "graph/utils/attr_utils.h"
 #include "graph/utils/math_util.h"
 #include "graph/utils/type_utils.h"
 
