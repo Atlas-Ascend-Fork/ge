@@ -29,7 +29,7 @@ CMAKE_TOOLCHAIN_PREFIX="${BASEPATH}/../cmake/toolchain"
 # print usage message
 usage() {
   echo "Usage:"
-  echo "bash build.sh [-h | --help] [-v | --verbose] [-j<N>]"
+  echo "bash build.sh [-h | --help] [-v | --verbose] [-j<N>] [-f <FILE>]"
   echo "              [--ge_compiler] [--ge_executor]  [--dflow]"
   echo "              [--build-type=<TYPE>]"
   echo "              [--output_path=<PATH>] [--cann_3rd_lib_path=<PATH>]"
@@ -41,6 +41,7 @@ usage() {
   echo "    -h, --help        Print usage"
   echo "    -v, --verbose     Show detailed build commands during the build process"
   echo "    -j<N>             Set the number of threads used for building GE, default is the number of logical processors in /proc/cpuinfo"
+  echo "    -f <FILE>         Read changed paths, one path per line; spaces within paths are preserved"
   echo "    --ge_compiler   Build ge-compiler package with kernel bin"
   echo "    --ge_executor   Build ge-executor package with kernel bin"
   echo "    --dflow         Build dflow-executor package with kernel bin"
@@ -322,7 +323,7 @@ checkopts() {
 }
 
 # check if changed files only include docs/, examples/ or README.md
-# usage: check_changed_files "file1 file2 file3"
+# Pass the newline-delimited contents of the -f file as one argument.
 check_changed_files() {
   local changed_files="$1"
   local skip_build=true
@@ -333,9 +334,12 @@ check_changed_files() {
   fi
 
   # check each changed file
-  for file in $changed_files; do
+  local file
+  while IFS= read -r file; do
     # remove leading/trailing spaces and quotes
     file=$(echo "$file" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//;s/^"//;s/"$//')
+
+    [ -n "$file" ] || continue
 
     # Root project guides and their English translations are documentation-only.
     if echo "$file" | grep -Eqi '^(README|CONTRIBUTING|AGENTS)(_en)?\.md$'; then
@@ -370,7 +374,7 @@ check_changed_files() {
     # if any file doesn't match the above patterns, don't skip build
     skip_build=false
     break
-  done
+  done <<< "$changed_files"
 
   if [ "$skip_build" = true ]; then
     echo "[INFO] Changed files only contain docs/, examples/, .gitcode/, .claude/, .opencode/, root README, CONTRIBUTING or AGENTS guides, skipping build."
