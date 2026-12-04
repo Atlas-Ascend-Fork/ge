@@ -104,6 +104,10 @@ parse_cmake_extra_args() {
             continue
         fi
 
+        if [[ "$kv_pair" != *=* ]]; then
+            echo "invalid key=value parameter: $kv_pair" >&2
+            return 1
+        fi
         local key="${kv_pair%%=*}"
         local value="${kv_pair#*=}"
 
@@ -131,7 +135,8 @@ parse_cmake_extra_args() {
                 echo "[MDC compile] Set CMAKE_TOOLCHAIN_FILE to ${CMAKE_TOOLCHAIN_FILE}."
                 ;;
             *)
-                echo "invalid parameter key: $key"
+                echo "invalid parameter key: $key" >&2
+                return 1
                 ;;
         esac
     done
