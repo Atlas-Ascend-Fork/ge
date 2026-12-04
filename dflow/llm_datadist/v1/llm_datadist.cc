@@ -145,9 +145,6 @@ ge::Status LLMDataDist::Impl::UnlinkClusters(const std::vector<ClusterInfo> &clu
                                              const int32_t timeout, bool force_flag) {
   LLM_CHK_BOOL_RET_STATUS(is_initialized_.load(std::memory_order::memory_order_relaxed), ge::FAILED,
                           "Llm datadist of cluster:%lu is not initialized.", cluster_id_);
-  LLM_CHK_BOOL_RET_STATUS(role_ != kMix, ge::LLM_PARAM_INVALID,
-                          "[LLMDataDist] UnlinkClusters is not supported for Mix role, current_role is %s",
-                          role_.c_str());
   rets.clear();
   LLM_CHK_STATUS_RET(llm_flow_service_->UnlinkClusters(clusters, rets, timeout, force_flag), "Unlink clusters failed");
   return ge::SUCCESS;

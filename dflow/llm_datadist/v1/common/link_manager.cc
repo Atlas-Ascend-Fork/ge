@@ -66,10 +66,10 @@ ge::Status LinkManager::CheckClusterInfo(const std::vector<ClusterInfo> &cluster
     LLM_CHK_BOOL_RET_STATUS(cluster.local_ip_infos == local_ip_infos, ge::LLM_PARAM_INVALID,
                             "local_ip_infos should be same");
     for (const auto &remote_ip : cluster.remote_ip_infos) {
-      LLMLOGI("Link remote ip:%s", ToDesc(remote_ip).c_str());
+      LLMLOGI("Link remote ip:%u", ToDesc(remote_ip).c_str());
     }
     for (const auto &local_ip : cluster.local_ip_infos) {
-      LLMLOGI("Link local ip:%s", ToDesc(local_ip).c_str());
+      LLMLOGI("Link local ip:%u", ToDesc(local_ip).c_str());
     }
   }
   return ge::SUCCESS;
@@ -180,12 +180,8 @@ ge::Status LinkManager::FetchOutputs(const uint32_t graph_id, const std::vector<
                                      std::vector<ge::Tensor> &outputs, int64_t timeout, uint64_t transaction_id) {
   (void)transaction_id;
   ge::DataFlowInfo flow_info;
-  int64_t timeout_millis = timeout / static_cast<int64_t>(kMillsToMicros);
-  if (timeout_millis > INT32_MAX) {
-    timeout_millis = INT32_MAX;
-  }
   auto ret = GeApi::GetInstance().FetchDataFlowGraph(graph_id, indices, outputs, flow_info,
-                                                     static_cast<int32_t>(timeout_millis));
+                                                     static_cast<int32_t>(timeout / kMillsToMicros));
   LLM_CHK_BOOL_RET_STATUS(ret == ge::SUCCESS, ge::FAILED, "Fetch failed.");
   return ret;
 }
@@ -259,8 +255,7 @@ ge::Status LinkManager::GetUnLinkResult(int64_t left_timeout, std::vector<ge::St
 ge::Status LinkManager::LinkClusters(const std::vector<ClusterInfo> &clusters, std::vector<ge::Status> &rets,
                                      const int32_t timeout) {
   std::unique_lock<std::timed_mutex> lock(link_mtx_, std::defer_lock);
-  // timeout is in milliseconds; keep the lock wait in the same unit as the Feed/Fetch timeouts below.
-  if (!lock.try_lock_for(std::chrono::milliseconds(timeout))) {
+  if (!lock.try_lock_for(std::chrono::microseconds(timeout))) {
     LLMEVENT("Link is currently processing. Try again later.");
     return ge::LLM_PROCESSING_LINK;
   }
@@ -270,21 +265,16 @@ ge::Status LinkManager::LinkClusters(const std::vector<ClusterInfo> &clusters, s
   const auto prepare_input_end = std::chrono::steady_clock::now();
   auto cost_in_us = std::chrono::duration_cast<std::chrono::microseconds>(prepare_input_end - link_start);
   LLMEVENT("[LlmPerf] prepare link input tensor end, elapsed_us = %ld", cost_in_us.count());
-  int64_t link_timeout = timeout < 0 ? kDefaultTimeout : static_cast<int64_t>(timeout);
-  if (need_extra_host_timeout_) {
-    link_timeout += kHostExtraTimeout;
-  }
-  if (link_timeout > INT32_MAX) {
-    link_timeout = INT32_MAX;
-  }
+  auto link_timeout = timeout < 0 ? kDefaultTimeout : timeout;
+  link_timeout = need_extra_host_timeout_ ? (link_timeout + kHostExtraTimeout) : link_timeout;
   auto transaction_id = link_transaction_id_;
-  ret = LinkOrUnlinkAsync(static_cast<int32_t>(link_timeout), true);
+  ret = LinkOrUnlinkAsync(link_timeout, true);
   LLM_CHK_BOOL_RET_STATUS(ret == ge::SUCCESS, ret, "link feed input failed");
   const auto feed_end = std::chrono::steady_clock::now();
   cost_in_us = std::chrono::duration_cast<std::chrono::microseconds>(feed_end - prepare_input_end);
   LLMEVENT("[LlmPerf] feed link input tensor end, elapsed_us = %ld", cost_in_us.count());
   auto feed_time_cost = std::chrono::duration_cast<std::chrono::microseconds>(feed_end - link_start).count();
-  const int64_t timeout_in_micros = link_timeout * static_cast<int64_t>(kMillsToMicros);
+  auto timeout_in_micros = static_cast<int64_t>(link_timeout * kMillsToMicros);
   LLM_CHK_BOOL_RET_STATUS(feed_time_cost < timeout_in_micros, ge::LLM_WAIT_PROC_TIMEOUT,
                           "Feed timeout, cost:%ld us, left:%ld us.", feed_time_cost, timeout_in_micros);
 
@@ -313,8 +303,7 @@ ge::Status LinkManager::LinkClusters(const std::vector<ClusterInfo> &clusters, s
 ge::Status LinkManager::UnlinkClusters(const std::vector<ClusterInfo> &clusters, const LinkOperator operator_type,
                                        std::vector<ge::Status> &rets, const int32_t timeout, bool force_flag) {
   std::unique_lock<std::timed_mutex> lock(link_mtx_, std::defer_lock);
-  // timeout is in milliseconds; keep the lock wait in the same unit as the Feed/Fetch timeouts below.
-  if (!lock.try_lock_for(std::chrono::milliseconds(timeout))) {
+  if (!lock.try_lock_for(std::chrono::microseconds(timeout))) {
     LLMEVENT("Link is currently processing. Try again later.");
     return ge::LLM_PROCESSING_LINK;
   }
@@ -324,22 +313,17 @@ ge::Status LinkManager::UnlinkClusters(const std::vector<ClusterInfo> &clusters,
   const auto prepare_input_end = std::chrono::steady_clock::now();
   auto cost_in_us = std::chrono::duration_cast<std::chrono::microseconds>(prepare_input_end - unlink_start);
   LLMEVENT("[LlmPerf] prepare unlink input tensor end, elapsed_us = %ld", cost_in_us.count());
-  int64_t unlink_timeout = timeout < 0 ? kDefaultTimeout : static_cast<int64_t>(timeout);
-  if (need_extra_host_timeout_) {
-    unlink_timeout += kHostExtraTimeout;
-  }
-  if (unlink_timeout > INT32_MAX) {
-    unlink_timeout = INT32_MAX;
-  }
+  auto unlink_timeout = timeout < 0 ? kDefaultTimeout : timeout;
+  unlink_timeout = need_extra_host_timeout_ ? (unlink_timeout + kHostExtraTimeout) : unlink_timeout;
 
   auto transaction_id = unlink_transaction_id_;
-  ret = LinkOrUnlinkAsync(static_cast<int32_t>(unlink_timeout), false);
+  ret = LinkOrUnlinkAsync(unlink_timeout, false);
   LLM_CHK_BOOL_RET_STATUS(ret == ge::SUCCESS, ret, "Unlink feed input failed");
   const auto feed_end = std::chrono::steady_clock::now();
   cost_in_us = std::chrono::duration_cast<std::chrono::microseconds>(feed_end - prepare_input_end);
   LLMEVENT("[LlmPerf] feed unlink input tensor end, elapsed_us = %ld", cost_in_us.count());
   auto feed_time_cost = std::chrono::duration_cast<std::chrono::microseconds>(feed_end - unlink_start).count();
-  const int64_t time_out_in_micros = unlink_timeout * static_cast<int64_t>(kMillsToMicros);
+  auto time_out_in_micros = static_cast<int64_t>(unlink_timeout * kMillsToMicros);
   LLM_CHK_BOOL_RET_STATUS(feed_time_cost < time_out_in_micros, ge::LLM_WAIT_PROC_TIMEOUT,
                           "Feed timeout, cost:%ld us, left:%ld us.", feed_time_cost, time_out_in_micros);
 
