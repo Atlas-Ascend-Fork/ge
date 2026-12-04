@@ -31,6 +31,7 @@ class GePythonRuntimeManager {
 
   Status EnsureReadyLocked();
   void AttachExistingLocked();
+  void PatchPythonSysPathLocked();
   void ReleaseInitThreadGilLocked();
   void ResetStateLocked();
   Status FinalizeOwnedInterpreterLocked();

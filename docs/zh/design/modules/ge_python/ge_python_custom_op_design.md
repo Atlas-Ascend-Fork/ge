@@ -121,7 +121,7 @@ V1 功能包括：
 
 ### 2.5 假设和依赖关系
 
-- GE / ATC / Executor 入口在 `LoadCustomOps()` 前调用 `GePythonRuntimeManager::EnsureReady()`，解释器初始化失败按现有入口策略告警继续。
+- GE / ATC / Executor 入口在 `LoadCustomOps()` 前调用 `GePythonRuntimeManager::EnsureReady()`，解释器初始化失败按现有入口策略告警继续。`EnsureReady()` 无论附着宿主已初始化的解释器还是自行 `Py_Initialize`，都会用该解释器自身的 `sysconfig` 把 `DESTSHARED`（lib-dynload）、`platstdlib/lib-dynload` 和 purelib/platlib 补进 `sys.path`（只追加不插入，已存在则跳过；脚本失败只告警），避免宿主裁剪过的搜索路径使标准库 C 扩展在 bridge 导入期 `ModuleNotFoundError`。
 - `ASCEND_CUSTOM_OPP_PATH` 中的 Python 入口是 `.py` 文件，或目录下一层非 `_` 开头 `.py` 文件，或带 `__init__.py` 的包目录。
 - 对未使用 Python `register_op` 的算子，V1 兼容路径中的算子原型和 shape/dtype 推导仍由用户按现有 C++ / OPP 方式提供；Python `register_op` 算子使用本 V2 的 `infer_meta` 路径。
 - Python custom op 样例依赖 ACL Python runtime 和与 run 包匹配的 Python 环境。
@@ -483,6 +483,8 @@ def deserialize(self, data: bytes) -> None: ...
 
 - 没有 Python custom op 入口时跳过加载，不影响既有 C++ custom op。
 - 存在 Python custom op 入口但解释器未加载或未初始化时，loader 返回失败，避免在半初始化状态继续执行。
+- `_scope` / `context` 的 `ContextVar` 统一经 `_context_var_compat` 获取：优先标准库 `contextvars`，`ImportError`（嵌入式解释器缺 `_contextvars` 扩展）时退化为 `threading.local`。GE 回调同步执行且加载期恢复由 C++ 侧 `offline_custom_op_registry_load_mutex` 串行化，两者语义等价；只提供 `get`/`set`/`reset`（token 语义），不提供 `copy_context`。
+- bridge 导入期（任何 embedded source 执行之前）的 `ImportError` 单独识别为"嵌入式 Python 运行时环境不完整"，并在成功/失败日志中打印 `sys.executable`、`sys.prefix`、`DESTSHARED` 是否在 `sys.path` 及完整 `sys.path`，与算子源码执行失败区分开。
 - borrowed view 统一在 `execute` 或 `declare_launch_args` 结束后失效，schema-bound context 绑定在正常返回和异常路径均被清理，减少跨回调悬挂引用风险。
 
 #### 3.3.5 平台化要求
@@ -645,7 +647,7 @@ native binding 保存 `gert::AnnotatedArgsContext *` 和独立 validity 标记�
 - **回调签名校验**：bridge 加载 descriptor 时调用 `validate_op_impl_descriptor` 一次性校验 schema-bound 签名，并在创建 holder 和业务 callback 之前完成。`execute` 校验总参数数量、输入的位置形式及已提供的类型注解，以及属性的 keyword-only 形式、名称和已提供的类型注解；`compile` 和 `declare_launch_args` 额外校验输出参数，三个 callback 都校验返回注解为 `None`。runtime callback 不再校验签名，但会检查实际返回值必须为`None`，校验状态也不进入 holder 生命周期。Portable 签名校验在 `register_op_impl` 装饰阶段由独立 validator `_portable.py` 完成，严格校验 `serialize(self) -> bytes` 和 `deserialize(self, data: bytes) -> None` 的参数数量、kind、注解和无参构造签名，不执行构造器。
 - **Portable bytes 边界**：bridge `call_serialize` 校验返回值为非空 `bytes` 且长度不超过 `UINT32_MAX` 后复制到 C++ vector；`call_deserialize` 将 C++ buffer 复制为拥有自身存储的 Python `bytes` 后调用用户方法。每个方向只发生一次 Python/C++ `bytes` 复制，不使用 borrowed buffer 或 memoryview。长度上限校验抽取为独立 helper `_validate_portable_payload_length`，以避免在 UT 中分配 4 GiB 内存。
 - **holder 生命周期**：C++ adapter 拥有 `PythonCustomOpImplHolder`，Python 侧 `_OP_IMPL_HOLDERS` 以 `instance_id` 保存实例；adapter 析构时销毁 Python holder。Portable 编译侧 `compile` 与 `serialize` 复用同一 holder；恢复侧新 holder 先 `cls()` 再 `deserialize()`，恢复后其他 capability 继续复用该实例。
-- **上下文绑定**：schema-bound 回调使用 `ContextVar` 建立动态作用域，`get_execute_ctx()`、`get_compile_ctx()` / `get_compile_platform_info()` 和 `get_declare_launch_args_ctx()` 读取对应绑定；token reset 支持嵌套调用后恢复外层 context。
+- **上下文绑定**：schema-bound 回调使用 `ContextVar`（经 `_context_var_compat` 获取，见 3.3.4）建立动态作用域，`get_execute_ctx()`、`get_compile_ctx()` / `get_compile_platform_info()` 和 `get_declare_launch_args_ctx()` 读取对应绑定；token reset 支持嵌套调用后恢复外层 context。
 - **上下文失效**：bridge 的 execute/compile/declare 调用都使用 `finally` 确保 context 失效，不依赖用户正常返回。
 
 ### 6.3 流程设计

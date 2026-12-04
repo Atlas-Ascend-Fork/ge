@@ -80,6 +80,19 @@ extern "C" int PyGILState_Check() {
   return 1;
 }
 
+extern "C" int PyRun_SimpleString(const char *command) {
+  (void)command;
+  return 0;
+}
+
+extern "C" int PyGILState_Ensure() {
+  return 1;
+}
+
+extern "C" void PyGILState_Release(int gil_state) {
+  (void)gil_state;
+}
+
 namespace ge {
 namespace custom_op {
 namespace {
