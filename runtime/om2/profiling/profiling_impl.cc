@@ -385,13 +385,13 @@ Status ProfilingImpl::ReportContextIdInfo(const TaskDescInfo &task_desc_info, ui
 
 Status ProfilingImpl::ReportRunInfoPreprocessImpl(uint64_t model_id, uint64_t step_id, aclrtStream stream) const {
   if (!ProfilingConfig::Instance().IsTaskTimeEnabled()) {
-    GELOGD("[OM2][Prof] Skip preprocess, task time disabled, model_id=%u", model_id);
+    GELOGD("[OM2][Prof] Skip preprocess, task time disabled, model_id=%lu", model_id);
     return SUCCESS;
   }
 
   const uint64_t begin_time = MsprofSysCycleTime();
   const uint32_t tid = static_cast<uint32_t>(mmGetTid());
-  GELOGD("[OM2][Prof] Preprocess: model_id=%u, step_id=%lu, begin=%lu", model_id, step_id, begin_time);
+  GELOGD("[OM2][Prof] Preprocess: model_id=%lu, step_id=%lu, begin=%lu", model_id, step_id, begin_time);
 
   MsprofEvent event{};
   event.level = MSPROF_REPORT_MODEL_LEVEL;
@@ -421,13 +421,13 @@ Status ProfilingImpl::ReportRunInfoPreprocessImpl(uint64_t model_id, uint64_t st
 
 Status ProfilingImpl::ReportRunInfoPostprocessImpl(uint64_t model_id, uint64_t step_id, aclrtStream stream) const {
   if (!ProfilingConfig::Instance().IsTaskTimeEnabled()) {
-    GELOGD("[OM2][Prof] Skip postprocess, task time disabled, model_id=%u", model_id);
+    GELOGD("[OM2][Prof] Skip postprocess, task time disabled, model_id=%lu", model_id);
     return SUCCESS;
   }
 
   const uint64_t end_time = MsprofSysCycleTime();
   const uint32_t tid = static_cast<uint32_t>(mmGetTid());
-  GELOGD("[OM2][Prof] Postprocess: model_id=%u, step_id=%lu, end=%lu", model_id, step_id, end_time);
+  GELOGD("[OM2][Prof] Postprocess: model_id=%lu, step_id=%lu, end=%lu", model_id, step_id, end_time);
 
   MsprofEvent event{};
   event.level = MSPROF_REPORT_MODEL_LEVEL;

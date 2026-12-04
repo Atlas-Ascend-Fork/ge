@@ -67,7 +67,7 @@ class TaskCodeBuilderFactory {
   void RegisterCreator(const ModelTaskType type, const TaskCodeBuilderCreatorFun &func) {
     const auto iter = creator_map_.find(type);
     if (iter != creator_map_.end()) {
-      GELOGD("TaskCodeBuilderFactory::RegisterCreator: %d creator already exist", static_cast<int32_t>(type));
+      GELOGD("TaskCodeBuilderFactory::RegisterCreator: %d creator already exists", static_cast<int32_t>(type));
       return;
     }
 

@@ -496,8 +496,8 @@ Status KernelTaskCodeBuilder::ConstructDfxInfo(const ge::OpDescPtr &op_desc, con
     GE_ASSERT_SUCCESS(
         optiling::TilingDfx::GetArgsSizeWithArgsFormat(op_desc, arg_descs, args_size_vec, args_idx_to_io_idx_vec));
   } else {
-    GELOGI("OP [%s] not has formatted args_format. input desc size [%zu], out desc size [%zu]", op_desc->GetNamePtr(),
-           input_descs.size(), op_desc->GetOutputsSize());
+    GELOGI("OP [%s] does not have formatted args_format. input desc size [%zu], out desc size [%zu]",
+           op_desc->GetNamePtr(), input_descs.size(), op_desc->GetOutputsSize());
     GE_ASSERT_SUCCESS(optiling::TilingDfx::GetArgsSizeWithoutArgsFormat(input_descs.size(), op_desc->GetOutputsSize(),
                                                                         args_size_vec, args_idx_to_io_idx_vec));
   }
@@ -599,7 +599,7 @@ ge::Status KernelTaskCodeBuilder::GetMemCheckStartSize(const ge::OpDescPtr &op_d
   } else {
     ori_param_size = static_cast<int64_t>(
         ((static_cast<uint64_t>(origin_tiling_data_size) + sizeof(int64_t) - 1UL) / sizeof(int64_t)) * sizeof(int64_t));
-    GELOGI("Current tiling data size: %zu, set ori_param_size to %lld by aligned by %zu, op_name: %s",
+    GELOGI("Current tiling data size: %zu, set ori_param_size to %lld aligned by %zu, op_name: %s",
            origin_tiling_data_size, ori_param_size, sizeof(int64_t), op_desc->GetNamePtr());
   }
   memcheck_start_size = ori_param_size - origin_tiling_data_size;
@@ -1021,11 +1021,11 @@ Status KernelTaskCodeBuilder::ParseExtInfo(uint8_t *ext_info, const size_t ext_i
 
   GE_IF_BOOL_EXEC(offset != ext_info_len, REPORT_INNER_ERR_MSG("E19999",
                                                                "Node[%s] ext_info format error, parse not reach end,"
-                                                               "offset=%zu, ext_info_len=%zu.",
+                                                               " offset=%zu, ext_info_len=%zu.",
                                                                node_name.c_str(), offset, ext_info_len);
                   GELOGE(ACL_ERROR_GE_PARAM_INVALID,
                          "[OM2][Check][Size]Node[%s] ext_info format error,"
-                         "parse not reach end, offset=%zu, ext_info_len=%zu.",
+                         " parse not reach end, offset=%zu, ext_info_len=%zu.",
                          node_name.c_str(), offset, ext_info_len);
                   return ACL_ERROR_GE_PARAM_INVALID;);
   return SUCCESS;
@@ -1397,7 +1397,7 @@ Status KernelTaskCodeBuilder::BuildOrderedArgValuesForAicore(const TaskSemanticC
     return SUCCESS;
   }
   GE_ASSERT_SUCCESS(ArgsFormatDesc::Parse(context.op_desc, kernel_context.args_format(), args_format_holder.arg_descs),
-                    "[OM2] Formatted args [%s] parsed failed.", kernel_context.args_format().c_str());
+                    "[OM2] Failed to parse formatted args [%s].", kernel_context.args_format().c_str());
 
   GE_ASSERT_SUCCESS(ParseArgsFormat(context.op_desc, args_format_holder), "[OM2] ParseArgsFormat failed, op:[%s].",
                     context.op_desc->GetNamePtr());
@@ -2160,7 +2160,7 @@ Status KernelTaskCodeBuilder::ParseTaskRunParam(const domi::TaskDef &task_def, c
   }
   if (!context.args_format().empty()) {
     GE_ASSERT_SUCCESS(ArgsFormatDesc::Parse(op_desc_, context.args_format(), args_format_holder_.arg_descs),
-                      "[OM2]Formatted args [%s] parsed failed.", context.args_format().c_str());
+                      "[OM2]Failed to parse formatted args [%s].", context.args_format().c_str());
     GE_ASSERT_SUCCESS(ParseArgsFormat(op_desc_, args_format_holder_), "[OM2]ParseArgsFormat failed, op:[%s].",
                       op_desc_->GetNamePtr());
     constexpr size_t extra_name_size = 0U;

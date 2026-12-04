@@ -99,11 +99,11 @@ Status Om2AicpuExtInfoHandler::Parse(const std::string &ext_info) {
   GE_IF_BOOL_EXEC(offset != ext_info_len_,
                   REPORT_INNER_ERR_MSG("E19999",
                                        "[OM2] Node[%s] ext_info format error, parse not reach end,"
-                                       "offset=%zu, ext_info_len=%zu.",
+                                       " offset=%zu, ext_info_len=%zu.",
                                        node_name_.c_str(), offset, ext_info_len_);
                   GELOGE(ACL_ERROR_GE_PARAM_INVALID,
                          "[OM2] [Check][Size]Node[%s] ext_info format error,"
-                         "parse not reach end, offset=%zu, ext_info_len=%zu.",
+                         " parse not reach end, offset=%zu, ext_info_len=%zu.",
                          node_name_.c_str(), offset, ext_info_len_);
                   return ACL_ERROR_GE_PARAM_INVALID;);
   GELOGI("[OM2] Node[%s] parse ext info end.", node_name_.c_str());
@@ -298,7 +298,7 @@ Status Om2AicpuExtInfoHandler::ParseExtTopicType(AicpuExtInfo &aicpu_ext_info) {
     return ACL_ERROR_GE_PARAM_INVALID;
   }
   qos_level_flag_ = (static_cast<uint32_t>(type) & 0xF00U);
-  GELOGI("[OM2] Node[%s] parse ext topic type info success infoLen=%u, topic_type=%d, rts_flag=%d, qos_flag=%u.",
+  GELOGI("[OM2] Node[%s] parse ext topic type info success infoLen=%u bytes, topic_type=%d, rts_flag=%d, qos_flag=%u.",
          node_name_.c_str(), aicpu_ext_info.infoLen, type, deploy_type_flag_, qos_level_flag_);
   return SUCCESS;
 }

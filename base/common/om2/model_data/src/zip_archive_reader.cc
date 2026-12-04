@@ -418,7 +418,7 @@ ge::ReadonlyByteBuffer ZipArchiveReader::ExtractToMem(const std::string &entry_n
 
   GE_ASSERT_TRUE(total_read == buff_size, "Failed to extract file [%s], expected = %zu bytes, actual = %zu bytes",
                  entry_name.c_str(), buff_size, total_read);
-  GELOGI("Successfully extract file [%s], total_read = %d bytes", entry_name.c_str(), total_read);
+  GELOGI("Successfully extracted file [%s], total_read = %zu bytes", entry_name.c_str(), total_read);
 
   return ge::ReadonlyByteBuffer(mutable_buffer.release(), ge::ConditionalDeleter{true});
 }

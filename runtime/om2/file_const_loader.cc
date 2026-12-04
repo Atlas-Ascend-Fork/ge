@@ -105,8 +105,14 @@ ge::Status ReadFileSlice(const std::string &file_path, size_t offset, size_t siz
   const auto end_pos = ifs.tellg();
   GE_ASSERT_TRUE(end_pos >= 0, "[OM2][Check] Failed to get file const file size.");
   const auto file_size = static_cast<size_t>(end_pos);
-  GE_ASSERT_TRUE(offset <= file_size, "[OM2][Check] Invalid file const offset or size.");
-  GE_ASSERT_TRUE(size <= (file_size - offset), "[OM2][Check] Invalid file const offset or size.");
+  GE_ASSERT_TRUE(offset <= file_size,
+                 "[OM2][Check] Invalid file const offset or size: offset=%zu, size=%zu, file_size=%zu, expect "
+                 "offset+size<=file_size.",
+                 offset, size, file_size);
+  GE_ASSERT_TRUE(size <= (file_size - offset),
+                 "[OM2][Check] Invalid file const offset or size: offset=%zu, size=%zu, file_size=%zu, expect "
+                 "offset+size<=file_size.",
+                 offset, size, file_size);
   (void)ifs.seekg(static_cast<std::streamoff>(offset), std::ifstream::beg);
   buffer.resize(size);
   ifs.read(reinterpret_cast<char *>(buffer.data()), static_cast<std::streamsize>(size));
@@ -180,10 +186,16 @@ ge::Status LoadCombinedConstBase(const std::string &file_name, const FileConstCo
 
 ge::Status MapCombinedConstItem(const Om2ConstItem &const_item, void *base_addr, size_t file_size,
                                 std::vector<void *> &constants) {
-  GE_ASSERT_TRUE(const_item.index < constants.size(), "[OM2][Check] Invalid combined const index.");
-  GE_ASSERT_TRUE(const_item.offset <= file_size, "[OM2][Check] Invalid combined const offset or size.");
-  GE_ASSERT_TRUE(const_item.size <= (file_size - const_item.offset),
-                 "[OM2][Check] Invalid combined const offset or size.");
+  GE_ASSERT_TRUE(const_item.index < constants.size(),
+                 "[OM2][Check] Invalid combined const index=%zu, constants.size=%zu.", const_item.index,
+                 constants.size());
+  GE_ASSERT_TRUE(const_item.offset <= file_size,
+                 "[OM2][Check] Invalid combined const offset=%zu, size=%zu, file_size=%zu, expect offset<=file_size.",
+                 const_item.offset, const_item.size, file_size);
+  GE_ASSERT_TRUE(
+      const_item.size <= (file_size - const_item.offset),
+      "[OM2][Check] Invalid combined const offset=%zu, size=%zu, file_size=%zu, expect offset+size<=file_size.",
+      const_item.offset, const_item.size, file_size);
   constants[const_item.index] =
       (base_addr == nullptr) ? nullptr : (static_cast<uint8_t *>(base_addr) + const_item.offset);
   return ge::SUCCESS;
@@ -266,9 +278,11 @@ ge::Status PrepareIndividualConst(const Om2ConstItem &const_item, const FileCons
     GE_ASSERT_TRUE(iter != ctx.user_file_const_mems->end(), "[OM2][Check] User file const memory not found.");
     GE_ASSERT_TRUE(iter->second.device_mem != nullptr, "[OM2][Check] User file const device memory is nullptr.");
     GE_ASSERT_TRUE(const_item.offset <= iter->second.mem_size,
-                   "[OM2][Check] User file const device memory size is invalid.");
+                   "[OM2][Check] User file const device memory size=%zu is less than required offset(%zu)+size(%zu).",
+                   iter->second.mem_size, const_item.offset, const_item.size);
     GE_ASSERT_TRUE(const_item.size <= (iter->second.mem_size - const_item.offset),
-                   "[OM2][Check] User file const device memory size is invalid.");
+                   "[OM2][Check] User file const device memory size=%zu is less than required offset(%zu)+size(%zu).",
+                   iter->second.mem_size, const_item.offset, const_item.size);
     const_addr = static_cast<uint8_t *>(const_cast<void *>(iter->second.device_mem)) + const_item.offset;
     return ge::SUCCESS;
   }

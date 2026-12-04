@@ -32,8 +32,9 @@ int32_t CheckAndMkdir(const ge::char_t *tmp_dir_path, mmMode_t mode) {
           "Directory creation failed. [Errno " + std::to_string(mmGetErrorCode()) + "] " + err_msg + ".";
       (void)REPORT_PREDEFINED_ERR_MSG("E10001", std::vector<const ge::char_t *>({"parameter", "value", "reason"}),
                                       std::vector<const ge::char_t *>({"filepath", tmp_dir_path, reason.c_str()}));
-      GELOGW("[OM2][Util][Mkdir] Create directory %s failed, reason:%s. Make sure the directory exists and writable.",
-             tmp_dir_path, strerror(errno));
+      GELOGW(
+          "[OM2][Util][Mkdir] Create directory %s failed, reason:%s. Make sure the directory exists and is writable.",
+          tmp_dir_path, strerror(errno));
       return ret;
     }
   }

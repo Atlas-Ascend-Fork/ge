@@ -533,17 +533,20 @@ Status DSATaskCodeBuilder::ParseTaskRunParam(const domi::TaskDef &task_def, cons
   support_refresh_ = true;
   std::vector<uint64_t> input_addr_mem_types;
   input_data_addrs_ = om2::ModelUtils::GetInputDataAddrsValue(rts_param, op_desc, input_addr_mem_types);
-  GE_ASSERT_TRUE((input_data_addrs_.size() >= kDSAInputAddrSize), "[OM2]Node %s input addr size %zu is wrong",
-                 op_desc->GetName().c_str(), input_data_addrs_.size());
+  GE_ASSERT_TRUE((input_data_addrs_.size() >= kDSAInputAddrSize),
+                 "[OM2]Node %s input addr size %zu is wrong, expect >= %zu", op_desc->GetName().c_str(),
+                 input_data_addrs_.size(), kDSAInputAddrSize);
   std::vector<uint64_t> output_addr_mem_types;
   output_data_addrs_ = om2::ModelUtils::GetOutputDataAddrsValue(rts_param, op_desc, output_addr_mem_types);
-  GE_ASSERT_TRUE((output_data_addrs_.size() == kDSAOutputAddrSize), "[OM2]Node %s output addr size %zu is wrong",
-                 op_desc->GetName().c_str(), output_data_addrs_.size());
+  GE_ASSERT_TRUE((output_data_addrs_.size() == kDSAOutputAddrSize),
+                 "[OM2]Node %s output addr size %zu is wrong, expect %zu", op_desc->GetName().c_str(),
+                 output_data_addrs_.size(), kDSAOutputAddrSize);
   std::vector<uint64_t> wkspace_addr_mem_types;
   workspace_data_addrs_ =
       om2::ModelUtils::ModelUtils::GetWorkspaceDataAddrsValue(rts_param, op_desc, wkspace_addr_mem_types);
-  GE_ASSERT_TRUE((!workspace_data_addrs_.empty()), "[OM2]Node %s workspace addr size %zu is wrong",
-                 op_desc->GetName().c_str(), workspace_data_addrs_.size());
+  GE_ASSERT_TRUE((!workspace_data_addrs_.empty()),
+                 "[OM2]Node %s workspace addr size %zu is wrong, expect non-empty (>= 1)", op_desc->GetName().c_str(),
+                 workspace_data_addrs_.size());
   for (size_t i = 0U; i < input_data_addrs_.size(); i++) {
     task_run_param.parsed_input_addrs.push_back({input_data_addrs_[i], input_addr_mem_types[i], support_refresh_, {0}});
   }

@@ -497,7 +497,10 @@ bool DumpConfig::CheckDumpSceneSwitch(const nlohmann::json &jsDumpConfig, std::s
                                                 GE_DUMP_SCENE_WATCHER};
 
   if (std::find(validScenes.begin(), validScenes.end(), dumpScene) == validScenes.end()) {
-    GELOGE(ACL_GE_INVALID_DUMP_CONFIG, "[Check][DumpConfig]dump_scene value[%s] is invalid", dumpScene.c_str());
+    GELOGE(ACL_GE_INVALID_DUMP_CONFIG,
+           "[Check][DumpConfig]dump_scene value[%s] is invalid, valid values: "
+           "lite_exception/aic_err_brief_dump/aic_err_norm_dump/aic_err_detail_dump/watcher",
+           dumpScene.c_str());
     return false;
   }
 

@@ -155,6 +155,7 @@ ge::Status TransFormatFromNdToFracZz(const TransArgs &args, TransResult &result,
            TypeUtilsInner::FormatToSerialString(args.dst_format).c_str());
     REPORT_INNER_ERR_MSG("E19999",
                          "Failed to allocate memory for dst buf %" PRId64
+                         " bytes"
                          " "
                          "when trans format from %s to %s",
                          dst_size, TypeUtilsInner::FormatToSerialString(args.src_format).c_str(),
@@ -253,11 +254,12 @@ ge::Status TransFormatFromFracZzToNd(const TransArgs &args, TransResult &result,
   if (dst == nullptr) {
     GELOGE(ACL_ERROR_GE_MEMORY_ALLOCATION,
            "[Allocate][DSTMemory]Failed to allocate memory "
-           "for dst buf %" PRId64 " when trans format from %s to %s",
+           "for dst buf %" PRId64 " bytes when trans format from %s to %s",
            dst_size, TypeUtilsInner::FormatToSerialString(args.src_format).c_str(),
            TypeUtilsInner::FormatToSerialString(args.dst_format).c_str());
     REPORT_INNER_ERR_MSG("E19999",
                          "Failed to allocate memory for dst buf %" PRId64
+                         " bytes"
                          " "
                          "when trans format from %s to %s",
                          dst_size, TypeUtilsInner::FormatToSerialString(args.src_format).c_str(),
