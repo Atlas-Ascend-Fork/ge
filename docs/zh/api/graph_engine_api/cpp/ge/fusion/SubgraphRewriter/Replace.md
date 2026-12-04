@@ -32,7 +32,7 @@ static Status Replace(const SubgraphBoundary &subgraph, const Graph &replacement
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | Status | 是否替换成功。 |
 

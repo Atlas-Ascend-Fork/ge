@@ -42,13 +42,13 @@ AnnotatedLaunchToken AddLaunch(const AnnotatedKernelLaunchInfo &launch_info, Ann
 
 - 第一个原型：
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | ge::graphStatus | `GRAPH_SUCCESS(0)`：添加成功；其他值：参数或Context状态异常，添加失败。 |
 
 - 第二个原型：
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | AnnotatedLaunchToken | 成功时返回本次launch的新token（`uint32_t`，从0递增），供后续launch声明依赖；失败时返回UINT32\_MAX，且不发布launch。 |
 

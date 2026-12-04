@@ -27,7 +27,7 @@ virtual graphStatus DeclareLaunchArgs(gert::AnnotatedArgsContext &ctx) = 0
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | graphStatus | `GRAPH_SUCCESS(0)`：声明成功；其他值：声明失败，GE将终止当前自定义算子的任务生成。 |
 

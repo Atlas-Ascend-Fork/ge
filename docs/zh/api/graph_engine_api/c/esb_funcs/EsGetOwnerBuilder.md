@@ -27,7 +27,7 @@ EsCGraphBuilder *EsGetOwnerBuilder(EsCTensorHolder *tensor)
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | EsCGraphBuilder * | 返回图构建器指针，失败返回nullptr。 |
 

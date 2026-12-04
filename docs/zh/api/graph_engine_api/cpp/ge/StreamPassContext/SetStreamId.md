@@ -28,7 +28,7 @@ graphStatus SetStreamId(const GNode &node, int64_t stream_id)
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | Status | SUCCESS：设置成功。<br>FAILED：设置失败。 |
 

@@ -34,7 +34,7 @@ EsCTensorHolder *EsCreateGraphInputWithDetails(EsCGraphBuilder *graph, int64_t i
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | EsCTensorHolder * | 返回的Tensor资源被图构建器管理。 |
 

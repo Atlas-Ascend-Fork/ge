@@ -32,7 +32,7 @@ std::unique_ptr<Tensor> CreateTensorFromFile(const char *data_file_path, const s
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | std::unique_ptr\<Tensor> | 返回创建的张量智能指针，失败时返回nullptr。 |
 

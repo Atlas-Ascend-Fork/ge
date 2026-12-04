@@ -37,7 +37,7 @@
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | std::array<EsTensorHolder, inputs_num> | 返回创建的输入张量持有者数组。 |
 | - | std::vector\<EsTensorHolder> | 返回创建的输入张量持有者容器。 |

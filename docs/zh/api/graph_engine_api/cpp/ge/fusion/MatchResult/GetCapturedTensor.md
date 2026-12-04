@@ -28,7 +28,7 @@ Status GetCapturedTensor(size_t capture_idx, NodeIo &node_output) const
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | Status | SUCCESS：成功。<br>FAILED：失败 。 |
 

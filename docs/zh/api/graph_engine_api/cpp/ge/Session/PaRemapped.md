@@ -25,7 +25,7 @@ Status PaRemapped(const uint64_t va, const uint64_t new_pa, const uint64_t len)
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | Status | SUCCESS：对应的va内存段可快速恢复。<br>FAILED：对应的VA内存段存在不可恢复的地址。<br>PARAM_INVALID：存在未识别到VA地址段。 |
 

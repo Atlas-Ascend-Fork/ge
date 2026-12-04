@@ -27,7 +27,7 @@ ge::AscendString GenerateNodeName(const ge::char_t *node_type)
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | ge::AscendString | 生成的节点名称字符串。 |
 

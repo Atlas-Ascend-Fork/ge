@@ -27,7 +27,7 @@ EsCNode *EsGetProducer(EsCTensorHolder *tensor)
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | EsCNode * | 成功返回节点指针，失败返回nullptr |
 

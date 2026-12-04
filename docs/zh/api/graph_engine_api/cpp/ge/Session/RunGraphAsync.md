@@ -36,7 +36,7 @@ using RunAsyncCallback = std::function<void(Status, std::vector<ge::Tensor> &)>;
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | Status | GE_CLI_GE_NOT_INITIALIZED：GE未初始化。<br>SUCCESS：异步运行图成功。<br>FAILED：异步运行图失败。 |
 

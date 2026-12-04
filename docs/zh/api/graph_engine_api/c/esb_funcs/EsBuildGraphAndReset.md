@@ -27,7 +27,7 @@ EsCGraph *EsBuildGraphAndReset(EsCGraphBuilder *graph)
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | EsCGraph * | 成功返回图指针，失败返回nullptr。所有权转移给调用方，调用后图构建器将不再可用。 |
 

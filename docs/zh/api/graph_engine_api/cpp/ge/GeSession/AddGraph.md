@@ -26,7 +26,7 @@ Status AddGraph(uint32_t graph_id, const Graph &graph, const std::map<AscendStri
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | Status | GE_CLI_GE_NOT_INITIALIZED：GE未初始化。<br>SUCCESS：图添加成功。<br>FAILED：图添加失败。 |
 

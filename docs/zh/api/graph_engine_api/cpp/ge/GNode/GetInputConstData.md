@@ -30,7 +30,7 @@ graphStatus GetInputConstData(const int32_t index, Tensor &data) const
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | graphStatus | GRAPH_SUCCESS表示成功，GRAPH_NODE_WITHOUT_CONST_INPUT输入非Const，其他表示失败。 |
 

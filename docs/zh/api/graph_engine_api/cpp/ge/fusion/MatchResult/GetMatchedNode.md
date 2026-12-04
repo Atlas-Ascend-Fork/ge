@@ -28,7 +28,7 @@ Status GetMatchedNode(const GNode &pattern_node, GNode &matched_node) const
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | Status | SUCCESS：匹配成功。<br>FAILED：匹配失败 。 |
 

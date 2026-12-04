@@ -44,7 +44,7 @@ ge::Status GeSessionGraphDebugJSONPrint(ge::Session &session, uint32_t graph_id,
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | Status | GE_RTI_MODEL_NOT_LOADED：图未加载。<br>SUCCESS：信息导出成功。<br>FAILED：信息导出失败。 |
 

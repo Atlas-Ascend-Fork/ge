@@ -27,7 +27,7 @@ graphStatus SetAttrs(const std::map<AscendString, AttrValue> &attr_values) const
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | graphStatus | GRAPH_SUCCESS(0)：成功。<br>GRAPH_PARAM_INVALID：属性名为空。<br>其他值：失败。 |
 

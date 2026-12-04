@@ -27,7 +27,7 @@ GNode AddNodeByOp(const Operator &op)
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | GNode | 返回新增的节点。 |
 

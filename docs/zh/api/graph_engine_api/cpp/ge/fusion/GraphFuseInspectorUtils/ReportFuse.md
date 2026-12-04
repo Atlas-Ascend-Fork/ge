@@ -35,7 +35,7 @@ static Status ReportFuse(const std::vector<GNode> &nodes_before_fuse, const std:
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | Status | SUCCESS：上报成功<br>FAILED：上报失败 |
 

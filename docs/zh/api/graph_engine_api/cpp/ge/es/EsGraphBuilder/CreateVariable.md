@@ -28,7 +28,7 @@ EsTensorHolder CreateVariable(int32_t index, const char *name)
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | EsTensorHolder | 返回创建的变量张量持有者，失败时返回无效的EsTensorHolder。 |
 

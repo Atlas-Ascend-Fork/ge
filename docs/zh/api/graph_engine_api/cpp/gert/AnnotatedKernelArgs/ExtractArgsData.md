@@ -31,7 +31,7 @@ ge::graphStatus ExtractArgsData(std::vector<uint8_t> &args_data,
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | `ge::graphStatus` | `GRAPH_SUCCESS(0)`：提取成功；其他值：对象为空或状态无效、此前追加失败、没有参数，或参数数据与描述数量不一致。 |
 

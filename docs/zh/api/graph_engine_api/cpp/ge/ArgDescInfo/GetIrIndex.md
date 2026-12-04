@@ -42,7 +42,7 @@ graphStatus Mc2GenTaskCallback(const gert::ExeResGenerationContext *context,
       "libccl_kernel.so", "RunAicpuKfcSrvLaunch");
   std::vector<ArgDescInfo> aicpu_args_format;
   aicpu_args_format.emplace_back(ArgDescInfo(ArgDescType::kIrOutput, 0));
-  // 获取kIrOutput类型的ArgDescInfo的IR索引,此时获取到的值为0
+  // 获取kIrOutput类型的ArgDescInfo的IR索引，此时获取到的值为0
   auto ir_index = aicpu_args_format.back().GetIrIndex();
 ...
 }

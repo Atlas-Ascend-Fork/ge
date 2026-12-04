@@ -27,7 +27,7 @@ virtual graphStatus DeclareResourceUsage(gert::ResourceUsageContext &ctx) = 0
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | graphStatus | `GRAPH_SUCCESS(0)`：申报成功；其他值：申报失败。 |
 

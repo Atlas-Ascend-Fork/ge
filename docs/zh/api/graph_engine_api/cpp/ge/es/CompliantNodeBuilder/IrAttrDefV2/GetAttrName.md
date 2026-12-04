@@ -25,7 +25,7 @@ const char_t *GetAttrName() const
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | const char_t * | 返回通过[AttrName](AttrName.md)设置的属性名称字符串指针。 |
 

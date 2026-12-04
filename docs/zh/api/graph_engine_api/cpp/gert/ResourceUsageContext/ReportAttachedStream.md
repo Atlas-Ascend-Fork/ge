@@ -27,7 +27,7 @@ ge::graphStatus ReportAttachedStream(const std::vector<ge::AscendString> &keys)
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | graphStatus | `GRAPH_SUCCESS(0)`：上报成功；`GRAPH_FAILED`：存在空key或内部错误。|
 

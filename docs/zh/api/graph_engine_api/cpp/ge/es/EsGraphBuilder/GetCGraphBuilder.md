@@ -25,7 +25,7 @@ EsCGraphBuilder *GetCGraphBuilder() const
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | EsCGraphBuilder * | 返回C语言图构建器指针，返回值的生命周期由EsGraphBuilder管理。 |
 

@@ -23,7 +23,7 @@ Status RemoveGraph(uint32_t graph_id)
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | Status | GE_CLI_SESS_REMOVE_FAILED：删除图时序列化转换失败。<br>SUCCESS：删除图成功。<br>FAILED：删除图失败。 |
 

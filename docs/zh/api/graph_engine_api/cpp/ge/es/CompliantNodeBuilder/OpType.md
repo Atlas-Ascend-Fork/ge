@@ -27,7 +27,7 @@ CompliantNodeBuilder &OpType(const char_t *type)
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | CompliantNodeBuilder & | 当前构建器对象的引用，支持链式调用。 |
 

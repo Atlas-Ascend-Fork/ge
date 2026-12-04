@@ -18,7 +18,7 @@
     1. 开源框架网络模型经过Parser解析后，转换为中间态IR Graph。
     2. 中间态IR经过图准备、图拆分、图优化、图编译等一系列操作后，转成适配AI处理器的离线模型（此处图指网络模型拓扑图）。
     3. 转换后的离线模型上传到板端环境，通过**模型加载接口加载模型文件，再调用模型执行接口**实现推理过程，详细流程请参见《[应用开发](https://gitcode.com/cann/docs/blob/master/docs/zh/app-dev/c/00_acl_cpp_dev.md)》中的“模型推理”章节。
-    .om2模型在模型加载阶段与模型执行阶段，调用接口与om模型保持一致，详细说明请参见[OM2模型介绍](../references/om2.md)。
+    .om2模型在模型加载阶段与模型执行阶段，调用接口与.om模型保持一致，详细说明请参见[OM2模型介绍](../references/om2.md)。
 
 - 单算子描述文件场景：
 
@@ -53,19 +53,19 @@
 
     如下图所示，以一张格式为RGB的图片为例，NCHW中，C排列在外层，每个通道内，像素紧挨在一起，实际存储的是“RRRRRRGGGGGGBBBBBB”，即同一通道的所有像素值顺序存储在一起；而NHWC中C排列在最内层，每个通道内，像素间隔挨在一起，实际存储的则是“RGBRGBRGBRGBRGBRGB”，即多个通道的同一位置的像素值顺序存储在一起。
 
-    ![](../figures/nchw_and_nhwc.png "NCHW和NHWC")
+    ![NCHW和NHWC示意图](../figures/nchw_and_nhwc.png)
 
 - **NC1HWC0**
 
     AI处理器中，为了提高通用矩阵乘法（GEMM）运算数据块的访问效率，所有张量数据统一采用NC1HWC0的五维数据格式。
 
-    其中C0与微架构强相关，是一个矩阵单元处理单边数据量，一个矩阵单元处理32B\*32B的数据，单边是32B；例如数据类型为float16（2字节）时，C0=32/2=16，数据类型为float32（4字节）时，C0=32/4=8。
+    其中C0与微架构强相关，是矩阵单元单边处理的数据量，一个矩阵单元处理32B\*32B的数据，单边是32B；例如数据类型为float16（2字节）时，C0=32/2=16，数据类型为float32（4字节）时，C0=32/4=8。
 
     C1=\(C+C0-1\)/C0，如果结果不整除，向下取整。
 
     NHWC/NCHW -\> NC1HWC0的转换过程为：将数据在C维度进行分割，变成C1份NHWC0/NC0HW，再将C1份NHWC0/NC0HW在内存中连续排列成NC1HWC0，其格式转换示意图如下图所示。
 
-    ![格式转换图示](../figures/nc1hwc0.png "NC1HWC0")
+    ![NC1HWC0格式转换图示](../figures/nc1hwc0.png)
 
   - NHWC -\> NC1HWC0的转换公式如下：
 
@@ -85,7 +85,7 @@
 
     数据有两层Tiling，如下图所示：
 
-    ![](../figures/fractal_z_image.png)
+    ![FRACTAL_Z格式示意图](../figures/fractal_z_image.png)
 
     第一层与Cube的Size相关，数据按照列的方向连续（小n）；第二层与矩阵的Size相关，数据按照行的方向连续（大Z）。
 
@@ -105,9 +105,9 @@
 
 - **FRACTAL\_NZ**
 
-    FRACTAL\_NZ是分形格式，如Feature Map的数据存储，在cube单元计算时，输出矩阵的数据格式为NW1H1H0W0。整个矩阵被分为（H1\*W1）个分形，按照column major排布，形状如N字形；每个分形内部有（H0\*W0）个元素，按照row major排布，形状如z字形。考虑到数据排布格式，将NW1H1H0W0数据格式称为Nz（大N小z）格式。其中，H0,W0表示一个分形的大小，示意图如下所示：
+    FRACTAL\_NZ是分形格式，如Feature Map的数据存储，在Cube单元计算时，输出矩阵的数据格式为NW1H1H0W0。整个矩阵被分为（H1\*W1）个分形，按照column major排布，形状如N字形；每个分形内部有（H0\*W0）个元素，按照row major排布，形状如z字形。考虑到数据排布格式，将NW1H1H0W0数据格式称为Nz（大N小z）格式。其中，H0,W0表示一个分形的大小，示意图如下所示：
 
-    ![](../figures/nz_convert.png)
+    ![FRACTAL_NZ分形格式示意图](../figures/nz_convert.png)
 
     ND –\> FRACTAL\_NZ的变换过程为：
 
@@ -117,13 +117,13 @@
 
 ## 调用流程
 
-ATC工具运行前需要准备环境和模型，本节给出ATC工具的运行流程以及和各组件的交互流程。
+ATC工具运行前需要准备环境和模型，本节给出ATC工具的运行流程以及与各组件的交互流程。
 
 ### 运行流程
 
 运行流程如下图所示：
 
-![](../figures/runtime_flow.png "运行流程")
+![ATC工具运行流程](../figures/runtime_flow.png)
 
 1. 使用ATC工具之前，请先在开发环境安装CANN软件包，获取相关路径下的ATC工具，然后设置环境变量，详细说明请参见[准备环境](environment_setup.md)。
 2. 准备要进行转换的模型或单算子描述文件，并上传到开发环境。单算子描述文件相关配置请参见[单算子模型转换](../singleop_model_convert/singleop_model_convert.md)。
@@ -143,7 +143,7 @@ ATC工具运行前需要准备环境和模型，本节给出ATC工具的运行�
 
 - AI Core算子模型转换交互流程
 
-    ![](../figures/ai_core_op_model_conv_flow.png "AI-Core算子模型转换交互流程")
+    ![AI-Core算子模型转换交互流程](../figures/ai_core_op_model_conv_flow.png )
 
     1. 调用框架Parser功能，将主流框架的模型格式转换成CANN模型格式。
     2. 图准备阶段：该阶段会完成原图优化以及Infershape推导（设置算子输出的shape和dtype）等功能。
@@ -162,14 +162,14 @@ ATC工具运行前需要准备环境和模型，本节给出ATC工具的运行�
     **IPV350不支持AI CPU相关特性。**
     <!-- end id2 -->
 
-    ![](../figures/ai_cpu_op_model_conv_flow.png "AI-CPU算子模型转换交互流程")
+    ![AI-CPU算子模型转换交互流程](../figures/ai_cpu_op_model_conv_flow.png)
 
     1. 调用框架Parser功能，将主流框架的模型格式转换成CANN模型格式。
     2. 图准备阶段：该阶段会完成算子基本参数校验以及Infershape推导（设置算子输出的shape和dtype）等功能。
 
         另外，GE将整图下发给AI CPU Engine，AI CPU Engine读取算子信息库，匹配算子支持的format，并将format返回给GE。
 
-    3. 图拆分阶段：GE根据引擎拆分多个子图。
+    3. 图拆分阶段：GE根据引擎拆分为多个子图。
     4. 图优化阶段：GE将拆分后的子图下发给AI CPU Engine，AI CPU Engine进行子图优化，并将优化后子图返回给GE。优化后的子图合并为整图，再进行整图优化。
 
     5. 图编译阶段：GE进行图编译，包含内存分配、流资源分配等，并向AI CPU Engine发送genTask请求，AI CPU Engine返回算子的taskinfo信息给GE，图编译完成之后生成适配AI处理器的离线模型文件（\*.om）。

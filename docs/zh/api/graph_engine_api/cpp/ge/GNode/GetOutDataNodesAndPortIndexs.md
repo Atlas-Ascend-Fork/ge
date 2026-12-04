@@ -27,7 +27,7 @@ std::vector<std::pair<GNodePtr, int32_t>> GetOutDataNodesAndPortIndexs(const int
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | vector<std::pair<GNodePtr, int32_t >> | 获取算子指定输出端口对应的对端算子以及对端算子的输入端口号 |
 

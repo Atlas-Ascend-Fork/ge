@@ -33,7 +33,7 @@
     - --output：生成的离线模型路径。
     - --soc\_version：AI处理器的型号。
 
-    关于参数的详细解释请参见[参数说明](../CLI_options/README.md)，请使用与芯片名相对应的_<soc\_version\>_取值进行模型转换，然后再进行推理，具体使用芯片查询方法请参见[--soc\_version](../CLI_options/--soc_version.md)。
+    关于参数的详细解释请参见[参数说明](../CLI_options/README.md)，请使用与芯片名相对应的`<soc_version>`取值进行模型转换，然后再进行推理。具体芯片查询方法请参见[--soc\_version](../CLI_options/--soc_version.md)。
 
 3. 若提示如下信息，则说明模型转换成功。
 
@@ -63,7 +63,7 @@
     - --output：生成的离线模型路径。
     - --soc\_version：AI处理器的型号。
 
-    关于参数的详细解释请参见[参数说明](../CLI_options/README.md)，请使用与芯片名相对应的_<soc\_version\>_取值进行模型转换，然后再进行推理，具体使用芯片查询方法请参见[--soc\_version](../CLI_options/--soc_version.md)。
+    关于参数的详细解释请参见[参数说明](../CLI_options/README.md)，请使用与芯片名相对应的_<soc\_version\>_取值进行模型转换，然后再进行推理，具体芯片查询方法请参见[--soc\_version](../CLI_options/--soc_version.md)。
 
 3. 若提示如下信息，则说明模型转换成功。
 
@@ -97,7 +97,7 @@
     - --output：生成的离线模型路径。
     - --soc\_version：AI处理器的型号。
 
-    关于参数的详细解释请参见[参数说明](../CLI_options/README.md)，请使用与芯片名相对应的_<soc\_version\>_取值进行模型转换，然后再进行推理，具体使用芯片查询方法请参见[--soc\_version](../CLI_options/--soc_version.md)。
+    关于参数的详细解释请参见[参数说明](../CLI_options/README.md)，请使用与芯片名相对应的_<soc\_version\>_取值进行模型转换，然后再进行推理，具体芯片查询方法请参见[--soc\_version](../CLI_options/--soc_version.md)。
 
 3. 若提示如下信息，则说明模型转换成功。
 
@@ -127,7 +127,7 @@
     - --output：生成的离线模型路径。
     - --soc\_version：AI处理器的型号。
 
-    关于参数的详细解释请参见[参数说明](../CLI_options/README.md)，请使用与芯片名相对应的_<soc\_version\>_取值进行模型转换，然后再进行推理，具体使用芯片查询方法请参见[--soc\_version](../CLI_options/--soc_version.md)。
+    关于参数的详细解释请参见[参数说明](../CLI_options/README.md)，请使用与芯片名相对应的_<soc\_version\>_取值进行模型转换，然后再进行推理，具体芯片查询方法请参见[--soc\_version](../CLI_options/--soc_version.md)。
 
 3. 若提示如下信息，则说明模型转换成功。
 

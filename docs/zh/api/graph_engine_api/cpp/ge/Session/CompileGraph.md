@@ -30,7 +30,7 @@ Status CompileGraph(uint32_t graph_id)
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | Status | SUCCESS：图编译成功。<br>FAILED：图编译失败。<br>PARAM_INVALID：编译图时，输入graph信息异常。 |
 

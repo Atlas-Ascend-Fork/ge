@@ -24,7 +24,7 @@ graphStatus aclgrphSetOpAttr(Graph &graph, aclgrphAttrType attr_type, const char
 | 参数名 | 输入/输出 | 说明 |
 | --- | --- | --- |
 | graph | 输入/输出 | 作为输入时，代表要通过属性方式修改的图；<br>作为输出时表示已经修改后的图。 |
-| attr_type | 输入 | attr_type的枚举类型定义：<br>enum aclgrphAttrType { ATTR_TYPE_KEEP_DTYPE = 0, ATTR_TYPE_WEIGHT_COMPRESS };<br>ATTR_TYPE_KEEP_DTYPE：保持模型编译时个别算子的计算精度不变。<br>ATTR_TYPE_WEIGHT_COMPRESS ：模型编译时对个别算子进行weight压缩。 |
+| attr_type | 输入 | attr_type的枚举类型定义：<br>enum aclgrphAttrType { ATTR_TYPE_KEEP_DTYPE = 0, ATTR_TYPE_WEIGHT_COMPRESS };<br>ATTR_TYPE_KEEP_DTYPE：保持模型编译时个别算子的计算精度不变。<br>ATTR_TYPE_WEIGHT_COMPRESS：模型编译时对个别算子进行权重压缩。 |
 | cfg_path | 输入 | 配置文件路径。配置文件举例如下所示。 |
 
 配置文件举例：
@@ -45,7 +45,7 @@ Opname1;Opname2
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | graphStatus | GRAPH_SUCCESS(0)：成功。<br>其他值：失败。 |
 

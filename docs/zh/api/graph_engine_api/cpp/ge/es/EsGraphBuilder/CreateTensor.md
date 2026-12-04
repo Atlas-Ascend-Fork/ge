@@ -36,7 +36,7 @@ std::unique_ptr<Tensor> CreateTensor(const T *value, const int64_t *dims, int64_
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | std::unique_ptr\<Tensor> | 返回创建的张量智能指针，失败时返回nullptr。 |
 

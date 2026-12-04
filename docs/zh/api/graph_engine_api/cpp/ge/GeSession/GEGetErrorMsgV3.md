@@ -23,7 +23,7 @@ ge::AscendString GEGetErrorMsgV3()
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | ge::AscendString | 执行过程中的报错信息。 |
 

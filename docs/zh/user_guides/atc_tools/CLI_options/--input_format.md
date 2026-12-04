@@ -18,11 +18,11 @@
 
 - 当原始框架为Caffe时，支持NCHW、ND（表示支持任意维度格式，N<=4）两种格式，默认为NCHW。
 - 当原始框架为ONNX时，支持NCHW、NCDHW、ND（表示支持任意维度格式，N<=4）三种格式，默认为NCHW。
-- 当原始框架是TensorFlow时，支持NCHW、NHWC、ND、NCDHW、NDHWC五种输入格式，默认为NHWC。
+- 当原始框架为TensorFlow时，支持NCHW、NHWC、ND、NCDHW、NDHWC五种输入格式，默认为NHWC。
   - 如果TensorFlow模型是通过ONNX模型转换工具输出的，则该参数必填，且值为NCHW。
-  - 如果原始模型中含有带data\_format入参的算子，则该参数必填，推荐取值为ND，模型转换过程中会根据data\_format属性的算子，推导出具体的format。若用户无法确定输入数据格式，则推荐指定为ND。
+  - 如果原始模型中含有带data\_format入参的算子，则该参数必填，推荐取值为ND，模型转换过程中会根据算子的data\_format属性，推导出具体的format。若用户无法确定输入数据格式，则推荐指定为ND。
 
-- 当原始框架为MindSpore时，只支持配置为NCHW，设置为其它值无效，但模型转换成功。
+- 当原始框架为MindSpore时，只支持配置为NCHW，设置为其他值无效，但模型转换成功。
 
 **参数默认值：**
 Caffe、MindSpore、ONNX默认为NCHW；TensorFlow默认为NHWC。

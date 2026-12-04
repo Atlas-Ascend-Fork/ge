@@ -35,7 +35,7 @@ ge::graphStatus AppendArg(uint64_t value)
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | `ge::graphStatus` | `GRAPH_SUCCESS(0)`：追加成功；其他值：对象无效、IR index超出范围、`CustomDataBlock` 的 `reserved` 非0或内部参数存储失败。 |
 

@@ -27,7 +27,7 @@ GraphPtr GetSubGraph(const char *name) const
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | GraphPtr | 返回子图指针。 |
 

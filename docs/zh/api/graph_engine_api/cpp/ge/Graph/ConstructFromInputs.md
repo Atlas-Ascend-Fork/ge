@@ -30,7 +30,7 @@ static GraphPtr ConstructFromInputs(const std::vector<Operator> &inputs, const A
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | GraphPtr | 图指针，返回新构造的图。 |
 

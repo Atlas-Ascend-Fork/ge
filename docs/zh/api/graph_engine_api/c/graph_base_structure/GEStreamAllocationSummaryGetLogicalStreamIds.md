@@ -28,7 +28,7 @@ ge::Status GEStreamAllocationSummaryGetLogicalStreamIds(const ge::CompiledGraphS
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | ge::Status | - SUCCESS：接口调用成功。<br>  - FAILED：接口调用失败 |
 

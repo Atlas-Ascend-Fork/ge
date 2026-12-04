@@ -4,11 +4,11 @@
 
 ### 场景介绍
 
-如果用户不方便查看原始模型或离线模型的参数信息时，可以将原始模型或离线模型转成JSON文件进行查看。
+当用户不方便查看原始模型或离线模型的参数信息时，可以将原始模型或离线模型转成JSON文件进行查看。
 
 ### 转换方法
 
-本章节以TensorFlow框架ResNet50网络模型为例进行演示，单击[Link](https://gitee.com/ascend/ModelZoo-TensorFlow/tree/master/TensorFlow/contrib/cv/resnet50_for_TensorFlow)，根据页面提示获取ResNet50网络模型文件（\*.pb）。
+本章节以[TensorFlow框架ResNet50网络模型](https://gitee.com/ascend/ModelZoo-TensorFlow/tree/master/TensorFlow/contrib/cv/resnet50_for_TensorFlow)为例进行演示，根据页面提示获取ResNet50网络模型文件（\*.pb）。
 
 - 原始模型文件转JSON文件
 
@@ -25,7 +25,7 @@
 
 - 离线模型转JSON文件
 
-    该场景的前提是用户根据[开源框架的TensorFlow网络模型转换成离线模型](../overview/quick_start.md#开源框架的tensorflow网络模型转换成离线模型)已经得到了om离线模型文件，命令示例如下：
+    该场景的前提是用户已按照“[开源框架的TensorFlow网络模型转换成离线模型](../overview/quick_start.md#开源框架的tensorflow网络模型转换成离线模型)”章节的介绍得到om离线模型文件，命令示例如下：
 
     ```bash
     atc --mode=1 --om=$HOME/module/out/tf_resnet50.om  --json=$HOME/module/out/tf_resnet50.json
@@ -101,7 +101,7 @@ ATC run success, welcome to the next use.
 
 ### 转换方法
 
-如下转换示例以TensorFlow框架ResNet50网络模型为例进行演示，单击[Link](https://gitee.com/ascend/ModelZoo-TensorFlow/tree/master/TensorFlow/contrib/cv/resnet50_for_TensorFlow)，根据页面提示获取ResNet50网络的模型文件（\*.pb）。
+如下转换示例以[TensorFlow框架ResNet50网络模型](https://gitee.com/ascend/ModelZoo-TensorFlow/tree/master/TensorFlow/contrib/cv/resnet50_for_TensorFlow)为例进行演示，根据页面提示获取ResNet50网络的模型文件（\*.pb）。
 
 1. 以CANN软件包运行用户登录开发环境，将模型文件（\*.pb）上传到开发环境任意路径，例如上传到$HOME/module/目录下。
 2. 执行如下命令生成离线模型。（如下命令中使用的目录以及文件均为样例，请以实际为准）
@@ -137,20 +137,19 @@ ATC run success, welcome to the next use.
 
     成功执行命令后，在--output参数指定的路径下，可查看离线模型（如：tf\_resnet50.om）。
 
-    模型转换完成后，在生成的om离线模型中，会新增一个输入（如[图1](#fig1)中红框中的Data输入），在模型推理时通过该新增的输入提供具体的batch\_size值（或分辨率值）。例如，a输入的batch\_size是动态的（或分辨率是动态的），在om离线模型中，会有与a对应的b输入来描述a的batch\_size（或分辨率取值）。
+    模型转换完成后，在生成的om离线模型中，会新增一个输入（如下图中红框中的Data输入），在模型推理时通过该新增的输入提供具体的batch\_size值（或分辨率值）。例如，a输入的batch\_size是动态的（或分辨率是动态的），在om离线模型中，会有与a对应的b输入来描述a的batch\_size（或分辨率取值）。
 
-    **图 1**  包含动态batch\_size功能的离线模型<a id="fig1"></a>
-    ![](../figures/offline_model_with_dynamic_batch_size.png "包含动态batch_size功能的离线模型")
+    ![包含动态batch_size功能的离线模型](../figures/offline_model_with_dynamic_batch_size.png)
 
 ## 离线模型支持动态维度
 
 ### 场景介绍
 
-为支持Transformer等网络模型在输入Tensor维度不确定的场景，ATC工具提供了[--dynamic\_dims](../CLI_options/--dynamic_dims.md)参数实现ND格式下任意维度的档位设置。ND表示支持任意格式。
+为支持Transformer等网络模型在输入Tensor维度不确定的场景，ATC工具提供了[--dynamic\_dims](../CLI_options/--dynamic_dims.md)参数实现ND格式下任意维度的档位设置。ND表示支持任意维度格式。
 
 ### 转换方法
 
-本章节以TensorFlow框架ResNet50网络模型为例进行演示，单击[Link](https://gitee.com/ascend/ModelZoo-TensorFlow/tree/master/TensorFlow/contrib/cv/resnet50_for_TensorFlow)，根据页面提示获取ResNet50网络模型文件（\*.pb）。
+本章节以[TensorFlow框架ResNet50网络模型](https://gitee.com/ascend/ModelZoo-TensorFlow/tree/master/TensorFlow/contrib/cv/resnet50_for_TensorFlow)为例进行演示，根据页面提示获取ResNet50网络模型文件（\*.pb）。
 
 1. 以CANN软件包运行用户登录开发环境，将模型文件上传到开发环境任意路径，例如上传到$HOME/module/目录下。
 2. 执行如下命令生成离线模型。（如下命令中使用的目录以及文件均为样例，请以实际为准）
@@ -178,22 +177,21 @@ ATC run success, welcome to the next use.
 
     成功执行命令后，在--output参数指定的路径下，可查看离线模型。
 
-    模型转换完成后，在生成的om离线模型中，会新增一个输入（如[图1](#fig2)中红框中的Data输入），在模型推理时通过该新增的输入提供具体的维度值。例如，a输入的维度为动态的，在om离线模型中，会有与a对应的b输入来描述a的维度值。
+    模型转换完成后，在生成的om离线模型中，会新增一个输入（如下图中红框中的Data输入），在模型推理时通过该新增的输入提供具体的维度值。例如，a输入的维度为动态的，在om离线模型中，会有与a对应的b输入来描述a的维度值。
 
-    **图 1**  包含动态维度的离线模型<a id="fig2"></a>
-    ![](../figures/offline_model_with_dynamic_dims.png "包含动态维度的离线模型")
+    ![包含动态维度的离线模型](../figures/offline_model_with_dynamic_dims.png)
 
 ## 自定义离线模型的输入输出数据类型
 
 ### 场景介绍
 
-模型转换时支持指定网络的输入节点、输出节点的DataType、Format、模型转换支持精度选择等关键参数。
+模型转换时支持指定网络的输入节点、输出节点的DataType、Format、以及转换精度选择等关键参数。
 
-假如，针对TensorFlow框架ResNet-50网络模型，要求转换后离线模型的输入数据为Float16类型，指定MaxPoolWithArgmax算子作为输出算子（对应的节点名称为fp32\_vars/MaxPoolWithArgmax），并且指定该输出节点的数据类型为FP16。该场景下就需要分别使用[--input\_fp16\_nodes](../CLI_options/--input_fp16_nodes.md)、[--out\_nodes](../CLI_options/--out_nodes.md)、[--output\_type](../CLI_options/--output_type.md)等参数来实现上述功能。
+假如，针对TensorFlow框架ResNet50网络模型，要求转换后离线模型的输入数据为Float16类型，指定MaxPoolWithArgmax算子作为输出算子（对应的节点名称为fp32\_vars/MaxPoolWithArgmax），并且指定该输出节点的数据类型为Float16。该场景下就需要分别使用[--input\_fp16\_nodes](../CLI_options/--input_fp16_nodes.md)、[--out\_nodes](../CLI_options/--out_nodes.md)、[--output\_type](../CLI_options/--output_type.md)等参数来实现上述功能。
 
 ### 转换方法
 
-本章节以TensorFlow框架ResNet50网络模型为例进行演示，单击[Link](https://gitee.com/ascend/ModelZoo-TensorFlow/tree/master/TensorFlow/contrib/cv/resnet50_for_TensorFlow)，根据页面提示获取ResNet50网络模型文件（\*.pb）。
+本章节以[TensorFlow框架ResNet50网络模型](https://gitee.com/ascend/ModelZoo-TensorFlow/tree/master/TensorFlow/contrib/cv/resnet50_for_TensorFlow)为例进行演示，根据页面提示获取ResNet50网络模型文件（\*.pb）。
 
 1. 以CANN软件包运行用户登录开发环境，将模型文件（\*.pb）上传到开发环境任意路径，例如上传到$HOME/module/目录下。
 2. 执行如下命令生成离线模型。（如下命令中使用的目录以及文件均为样例，请以实际为准）
@@ -219,16 +217,15 @@ ATC run success, welcome to the next use.
     ATC run success, welcome to the next use.
     ```
 
-    成功执行命令后，在output参数指定的路径下，可查看离线模型（如：tf\_resnet50.om）。[图1](#fig3)为MaxPoolWithArgmax算子作为模型输出算子的示意图（下图使用Netron可视化软件打开）。
+    成功执行命令后，在`--output`参数指定的路径下，可查看离线模型（如：tf\_resnet50.om）。下图为MaxPoolWithArgmax算子作为模型输出算子的示意图（下图使用Netron可视化软件打开）。
 
-    **图 1**  指定某个算子为离线模型输出<a id="fig3"></a>
-    ![](../figures/specify_op_as_offline_model_output.png "指定某个算子为离线模型输出")
+    ![指定某个算子为离线模型输出](../figures/specify_op_as_offline_model_output.png)
 
 ## 借助离线模型查看软件基础版本号
 
 ### 场景介绍
 
-不同CANN软件包版本，由于软件功能差异，所转换出的离线模型功能也有差异，该场景下建议用户使用匹配CANN软件版本的ATC工具重新进行模型转换。假如用户已有转换好的离线模型，想查看使用的CANN软件包基础版本号，则可以参见本章节完成。
+不同CANN软件包版本，由于软件功能差异，所转换出的离线模型功能也有差异，该场景下建议用户使用匹配CANN软件版本的ATC工具重新进行模型转换。假如用户已有转换好的离线模型，想查看使用的CANN软件包基础版本号，则可以参见本章节的操作说明。
 
 ### 查看方法
 

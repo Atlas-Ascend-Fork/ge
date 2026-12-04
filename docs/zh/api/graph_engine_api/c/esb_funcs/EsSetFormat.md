@@ -28,7 +28,7 @@ uint32_t EsSetFormat(EsCTensorHolder *tensor, C_Format format)
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | uint32_t | 成功为0，失败返回非0值。 |
 

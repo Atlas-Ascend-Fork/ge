@@ -25,7 +25,7 @@ IrAttrType GetAttrType() const
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | IrAttrType | 返回通过[AttrType](AttrType.md)设置的属性类型枚举值。 |
 

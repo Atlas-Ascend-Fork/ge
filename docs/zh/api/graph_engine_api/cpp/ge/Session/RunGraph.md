@@ -27,7 +27,7 @@ Status RunGraph(uint32_t graph_id, const std::vector<Tensor>& inputs, std::vecto
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | Status | - SUCCESS：运行成功。<br>  - FAILED：运行失败。 |
 

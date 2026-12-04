@@ -31,7 +31,7 @@ const char *GetSoName() const
 
 ## 约束说明
 
-只有AI Cpu任务可以获取到so名称。
+只有AI CPU任务可以获取到so名称。
 
 ## 调用示例
 

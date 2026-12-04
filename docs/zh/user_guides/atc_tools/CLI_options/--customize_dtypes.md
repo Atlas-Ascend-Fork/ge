@@ -10,7 +10,7 @@
 
 ## 关联参数
 
-- 若本参数与[--precision\_mode](--precision_mode.md)或[--precision\_mode\_v2](--precision_mode_v2.md)配合使用时，除本参数指定的算子外，模型中其它算子按[--precision\_mode](--precision_mode.md)或[--precision\_mode\_v2](--precision_mode_v2.md)参数配置的精度模式来编译。
+- 若本参数与[--precision\_mode](--precision_mode.md)或[--precision\_mode\_v2](--precision_mode_v2.md)配合使用时，除本参数指定的算子外，模型中其他算子按[--precision\_mode](--precision_mode.md)或[--precision\_mode\_v2](--precision_mode_v2.md)参数配置的精度模式来编译。
 - [--customize\_dtypes](--customize_dtypes.md)参数与[--keep\_dtype](--keep_dtype.md)参数都用于设置算子的计算精度，若涉及需提升模型推理精度的场景，建议先使用[--keep\_dtype](--keep_dtype.md)参数保持原图精度，若精度依然得不到提升，可以尝试使用[--customize\_dtypes](--customize_dtypes.md)参数自定义某个或某些算子的计算精度。
 
     但需注意，使用[--customize\_dtypes](--customize_dtypes.md)参数且通过配置算子名称的方式，可能会由于内部模型优化过程中的融合、拆分等操作导致算子名称发生变化，进而导致配置不生效，未达到提升精度的目的，可进一步获取日志定位问题，关于日志的详细说明请参见《日志参考》。
@@ -38,14 +38,14 @@
 
 ## 示例
 
-- 若配置文件中为算子名称，则配置样例为（文件名举例为_customize\_dtypes.cfg_）：
+- 若配置文件中为算子名称，则配置样例如下（文件名举例为_customize\_dtypes.cfg_）：
 
     ```text
     Opname1::InputDtype:dtype1,dtype2,...,OutputDtype:dtype1,...
     Opname2::InputDtype:dtype1,dtype2,...,OutputDtype:dtype1,...
     ```
 
-- 若配置文件中为算子类型，则配置样例为（文件名举例为_customize\_dtypes.cfg_）：
+- 若配置文件中为算子类型，则配置样例如下（文件名举例为_customize\_dtypes.cfg_）：
 
     ```text
     OpType::TypeName1:InputDtype:dtype1,dtype2,...,OutputDtype:dtype1,...
@@ -74,9 +74,9 @@
 atc --customize_dtypes=$HOME/customize_dtypes.cfg --precision_mode=force_fp16 ...
 ```
 
-模型编译时，_customize\_dtypes.cfg_文件中的算子，使用指定的计算精度，其余网络模型中的算子以[--precision\_mode](--precision_mode.md)或[--precision\_mode\_v2](--precision_mode_v2.md)参数指定的精度模式进行编译。
+模型编译时，_customize\_dtypes.cfg_文件中的算子，使用指定的计算精度，网络模型中其余算子以[--precision\_mode](--precision_mode.md)或[--precision\_mode\_v2](--precision_mode_v2.md)参数指定的精度模式进行编译。
 
 ## 使用约束
 
 1. 使用该参数指定算子的计算精度，由于其优先级高于[--precision\_mode](--precision_mode.md)或[--precision\_mode\_v2](--precision_mode_v2.md)、[--keep\_dtype](--keep_dtype.md)参数，可能会导致后续推理精度或者性能的下降。
-2. 使用该参数指定算子的计算精度，如果指定的精度算子本身不支持，则会导致模型编译失败。
+2. 使用该参数指定算子的计算精度，如果算子本身不支持所指定的精度，则会导致模型编译失败。

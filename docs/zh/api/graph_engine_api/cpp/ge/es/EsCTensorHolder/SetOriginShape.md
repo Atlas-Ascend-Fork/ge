@@ -27,7 +27,7 @@ ge::Status SetOriginShape(const ge::Shape &shape)
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | ge::Status | 操作状态。<br><br>  - 0：成功<br>  - 1：失败 |
 

@@ -25,7 +25,7 @@ std::vector<GNodePtr> GetOutControlNodes() const
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | vector\<GNodePtr> | 算子的控制输出节点列表，空表示没有控制算子。 |
 

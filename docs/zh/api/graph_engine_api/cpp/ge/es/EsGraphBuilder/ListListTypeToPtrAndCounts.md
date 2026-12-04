@@ -29,7 +29,7 @@ std::pair<std::vector<const T *>, std::vector<int64_t>> ListListTypeToPtrAndCoun
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | std::pair<std::vector<const T *>, std::vector<int64_t>> | 包含List of Ptrs和List inner size的pair。 |
 

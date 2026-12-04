@@ -27,7 +27,7 @@ EsTensorHolder &SetDataType(const ge::DataType data_type)
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | EsTensorHolder & | 返回当前对象的引用，支持链式调用。 |
 

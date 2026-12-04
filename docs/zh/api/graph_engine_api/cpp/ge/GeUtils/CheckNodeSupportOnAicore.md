@@ -29,7 +29,7 @@ static Status CheckNodeSupportOnAicore(const GNode &node, bool &is_supported, As
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | graphStatus | SUCCESS：校验成功<br>FAILED：校验失败 |
 

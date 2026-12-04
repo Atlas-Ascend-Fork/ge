@@ -8,7 +8,7 @@
 
 - 取值场景1（成对写法）："整数1|整数2"形式，直接按配置分配，不做派生；整数1和整数2要满足1:1或者1:2关系。
 
-- 取值场景2（单值）："整数1"，只显示配置AI Core核数，Vector Core核数由GE按AI处理器的Cube:Vector核数比例自动派生：
+- 取值场景2（单值）："整数1"，只显式配置AI Core核数，Vector Core核数由GE按AI处理器的Cube:Vector核数比例自动派生：
   - Cube:Vector比例为1:2时，Vector Core核数=2*整数1。
   - Cube:Vector比例为1:1时，Vector Core核数=整数1。
 
@@ -23,7 +23,7 @@ AI处理器的Cube:Vector核数比例可从`${INSTALL_DIR}/<arch>-linux/data/pla
     cube_core_cnt=24
     vector_core_cnt=48
     ```
-如上所示，说明AI处理器上最大存在24个Cube Core，48个Vector Core，Cube:Vector核数比例为1:2，按照取值场景2，"整数1"配置为12时，派生24个Vector Core核数，若未配置`cube_core_cnt`，则以`ai_core_cnt`作为Cube Core数量计算比例。
+如上所示，说明AI处理器上最多存在24个Cube Core，48个Vector Core，Cube:Vector核数比例为1:2，按照取值场景2，"整数1"配置为12时，派生24个Vector Core核数，若未配置`cube_core_cnt`，则以`ai_core_cnt`作为Cube Core数量计算比例。
 
 **使用约束**:
 
@@ -42,7 +42,7 @@ AI处理器的Cube:Vector核数比例可从`${INSTALL_DIR}/<arch>-linux/data/pla
     {ge::ir_option::AICORE_NUM, "24|48"}
     ```
 
-- 场景2配置示例
+- 场景2配置示：
 
     ```c++
     {ge::ir_option::AICORE_NUM, "10|"}

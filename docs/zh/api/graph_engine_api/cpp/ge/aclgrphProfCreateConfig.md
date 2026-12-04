@@ -52,7 +52,7 @@ aclgrphProfConfig *aclgrphProfCreateConfig(uint32_t *deviceid_list, uint32_t dev
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | aclgrphProfConfig | aclgrphProfConfig * | Profiling配置信息结构体指针。 |
 

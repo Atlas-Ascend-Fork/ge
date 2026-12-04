@@ -30,3 +30,5 @@ enum class OpRegistrationPriority : uint32_t {
 | kBottom | 1 | 低优先级：仅在高优先级注册器均不匹配时命中。 |
 
 ## 约束说明
+
+无

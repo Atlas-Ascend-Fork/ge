@@ -23,7 +23,7 @@ Status GEInitializeV2(const std::map<AscendString, AscendString> &options)
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | Status | 0：初始化成功。<br>其他：初始化失败。 |
 

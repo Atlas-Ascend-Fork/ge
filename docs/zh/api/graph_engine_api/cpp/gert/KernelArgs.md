@@ -18,7 +18,7 @@ struct KernelArgs {
 ```
 
 - args\_data：参数数据指针，指向host或device上的参数buffer。
-- args\_size：参数数据大小（字节）
+- args\_size：参数数据大小（字节）。
 - reserved\[4\]：预留字段，用于未来扩展。
 - placement：内存位置标识，枚举类型。
   - ge::kPlacementHost：Host内存（主机侧）。

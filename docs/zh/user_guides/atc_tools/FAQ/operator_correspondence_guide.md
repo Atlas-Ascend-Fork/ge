@@ -2,9 +2,9 @@
 
 ## 问题现象描述
 
-用户使用精度比对工具或者性能比对工具进行算子精度或者性能分析时，若发现某些算子精度或者性能有问题，可能会考虑使用ATC工具中的某些参数调整算子的计算精度后，重新进行模型转换然后推理，比如通过[--modify\_mixlist](../CLI_options/--modify_mixlist.md)参数将有问题的算子配置为黑名单等，该场景下，ATC中的参数要求配置的必须为基于Ascend IR定义的算子的OpType。
+用户使用精度比对工具或者性能比对工具进行算子精度或者性能分析时，若发现某些算子精度或者性能有问题，可能会考虑使用ATC工具中的某些参数调整算子的计算精度后，重新进行模型转换然后推理，比如通过[--modify\_mixlist](../CLI_options/--modify_mixlist.md)参数将有问题的算子配置为黑名单等，该场景下，ATC中相关参数要求所配置的必须为基于Ascend IR定义的算子的OpType。
 
-那如何获取此类算子的OpType？或者如何通过原始框架网络模型中的算子，来获取我们AI处理器对应支持的算子的OpType呢？
+那如何获取此类算子的OpType？或者如何通过原始框架网络模型中的算子，来获取AI处理器对应支持的算子的OpType呢？
 
 ## 原因分析
 
@@ -15,13 +15,13 @@
 下面就给出如何获取Ascend IR算子OpType的方法：
 
 - 如果用户正在使用Profiling工具进行算子性能分析，该场景下直接获取AI处理器支持的算子类型即可，参见《性能调优工具》手册：
-    1. 导出summary数据中的“AI Core和AI CPU算子数据”，文件名为“op\_summary\_\*.csv”格式。
+    1. 导出summary数据中的“AI Core和AI CPU算子数据”， 导出的文件为“op\_summary\_\*.csv”格式。
     2. 该文件中的“OP Type”列即为AI处理器支持的算子的OpType，从该列中找到有问题的算子即可。
 
 - 如果用户正在使用精度比对工具进行算子精度分析：
-  - 参见《精度调试工具》手册获取精度比对结果文件result\_\*.csv。
+  - 参见《[精度调试工具](https://www.hiascend.com/document/detail/zh/CANNCommunityEdition/latest/devaids/ModelAccuracyAnalyzer/atlasaccuracy_16_0001.html)》获取精度比对结果文件result\_\*.csv。
   - 根据该文件中的“NPUDump”列找到有问题的算子名，然后到对应dump数据文件中检索对应的OpType。
 
     dump数据的第一段即为AI处理器支持的算子的OpType，例如下图dump数据中标红部分的算子信息：
 
-    ![图示](../figures/faq_op_correspondence.png)
+    ![精度比对结果](../figures/faq_op_correspondence.png)

@@ -30,7 +30,7 @@ static Status InferShape(const Graph &graph, const std::vector<Shape> &input_sha
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | graphStatus | SUCCESS：推导成功。<br>FAILED：推导失败。 |
 
