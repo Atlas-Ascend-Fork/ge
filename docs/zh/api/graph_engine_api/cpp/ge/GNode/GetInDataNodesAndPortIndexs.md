@@ -27,7 +27,7 @@ std::pair<GNodePtr, int32_t> GetInDataNodesAndPortIndexs(const int32_t index) co
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | std::pair<GNodePtr, int32_t > | 对端输入算子以及对端输入算子的输出端口号，空表示没有对端算子。 |
 

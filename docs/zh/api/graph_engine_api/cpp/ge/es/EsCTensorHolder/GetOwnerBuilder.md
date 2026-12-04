@@ -25,7 +25,7 @@ EsCGraphBuilder &GetOwnerBuilder()
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | EsCGraphBuilder & | 获取所属的图构建器引用。 |
 

@@ -32,7 +32,7 @@ ge::Status GetRegisteredIrDef(const char *op_type, std::vector<std::pair<ge::Asc
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | Status | SUCCESS：查询成功。<br>FAILED：查询失败。 |
 

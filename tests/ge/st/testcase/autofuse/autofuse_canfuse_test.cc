@@ -52,7 +52,7 @@ ComputeGraphPtr GetJitCompiledGraph(const ge::Session &session, uint32_t graph_i
   if (inner_session == nullptr) {
     return nullptr;
   }
-  auto *user_graph_ctrl = inner_session->user_graphs_manager_->GetUserGraphControl(graph_id);
+  auto user_graph_ctrl = inner_session->user_graphs_manager_->GetUserGraphControl(graph_id);
   if (user_graph_ctrl == nullptr) {
     return nullptr;
   }

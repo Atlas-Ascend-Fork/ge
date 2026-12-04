@@ -27,7 +27,7 @@ inline std::vector<EsCGraph *> GeGraphsToEsCGraphs(std::vector<std::unique_ptr<g
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | std::vector<EsCGraph *> | 匿名指针类型的子图容器。 |
 

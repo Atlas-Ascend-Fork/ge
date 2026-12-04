@@ -61,10 +61,10 @@ REGISTER_CUSTOM_PASS("pass_name").CustomPassFn(CustomPassFunc).Stage(CustomPassS
     // 新增算子头文件
     #include "all_ops.h"
     // 如果使用Ascend C自定义了算子，需要包含如下头文件(如果不支持Ascend C自定义算子，则请忽略如下头文件)：
-    #include "<CANN软件安装目录>/cann/opp/vendors/<customize>/op_proto/inc/op_proto.h"
+    #include "<自定义算子包目录>/op_graph/include/<op>.h"
     ```
 
-    其中：<CANN软件安装目录\>：请修改为CANN软件包的实际安装路径，<customize\>：请修改为Ascend C自定义算子实际工程名。
+    其中：<自定义算子包目录\>：请修改为自定义算子包根目录（对应`ASCEND_CUSTOM_OPP_PATH`中的路径）；旧版本自定义算子工程也可使用`<CANN软件安装目录>/cann/opp/vendors/<customize>/op_proto/inc/op_proto.h`。
 
 2. 使用自定义Pass修改Graph。（如下代码仅为示例，不可执行；修改Graph时，只能使用[CustomPassContext](../../../api/graph_engine_api/cpp/ge/CustomPassContext/CustomPassContext.md)、[Graph](../../../api/graph_engine_api/cpp/ge/Graph/Graph.md)、[GNode](../../../api/graph_engine_api/cpp/ge/GNode/GNode.md)、[PassReceiver](../../../api/graph_engine_api/cpp/ge/PassReceiver/PassReceiver.md)、[PassRegistrationData](../../../api/graph_engine_api/cpp/ge/PassRegistrationData/PassRegistrationData.md)、[REGISTER\_CUSTOM\_PASS](../../../api/graph_engine_api/cpp/ge/REGISTER_CUSTOM_PASS.md)、[StreamPassContext](../../../api/graph_engine_api/cpp/ge/StreamPassContext/overview.md)中的接口）
 

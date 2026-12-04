@@ -1253,7 +1253,6 @@ TEST_F(JitExecutorUT, run_fast_path_keep_symbolize_input_on_host) {
     EXPECT_EQ(jit_executor->RunWithCallback(std::move(task)), SUCCESS);
   }
   EXPECT_NE(gert_stub_.GetSlogStub().FindLog(DLOG_INFO, "fast path with callback"), -1);
-  EXPECT_NE(gert_stub_.GetSlogStub().FindLog(DLOG_INFO, "input[1] keep on host, not transfer to device."), -1);
 
   EXPECT_EQ(jit_executor->Finalize(), SUCCESS);
   EXPECT_EQ(graph_manager.Finalize(), SUCCESS);

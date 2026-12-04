@@ -27,7 +27,7 @@ IrInputDefV2 &SymbolId(const char_t *symbol_id)
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | IrInputDefV2 & | IR输入定义类自身引用，支持链式调用。 |
 

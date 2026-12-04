@@ -31,7 +31,7 @@ REG_OP_WITH_PRIORITY(custom_op_class, op_type, backend, priority, engine)
 
 ## 返回值说明
 
-无。
+无
 
 ## 约束说明
 

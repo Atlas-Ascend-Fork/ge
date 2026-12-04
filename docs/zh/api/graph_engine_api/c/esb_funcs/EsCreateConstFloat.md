@@ -30,7 +30,7 @@ EsCTensorHolder *EsCreateConstFloat(EsCGraphBuilder *graph, const float *value, 
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | EsCTensorHolder * | 成功返回创建的tensor持有者指针，失败返回nullptr。 |
 

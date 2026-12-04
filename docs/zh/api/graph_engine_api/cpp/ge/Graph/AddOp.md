@@ -27,7 +27,7 @@ graphStatus AddOp(const ge::Operator &op)
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | graphStatus | SUCCESS：操作成功<br>FAILED：操作失败 |
 

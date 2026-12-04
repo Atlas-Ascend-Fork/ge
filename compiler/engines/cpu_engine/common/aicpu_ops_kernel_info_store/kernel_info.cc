@@ -173,7 +173,7 @@ Status KernelInfo::CompileOp(ge::NodePtr &node) {
   bool optional_input_placeholder = op_full_info.optionalInputPlaceholder;
   if (optional_input_placeholder) {
     (void)ge::AttrUtils::SetBool(op_desc_ptr, kOptionalInputPlaceholder, optional_input_placeholder);
-    AICPUE_LOGI("Success to set attr[%s] for node[%s] to true.", kOptionalInputPlaceholder.c_str(),
+    AICPUE_LOGI("Successfully set attr[%s] for node[%s] to true.", kOptionalInputPlaceholder.c_str(),
                 op_desc_ptr->GetName().c_str());
   }
   if (kernel_lib_name != kHostCpuKernelInfoChoice) {

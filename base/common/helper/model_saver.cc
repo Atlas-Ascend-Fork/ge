@@ -90,7 +90,7 @@ Status ModelSaver::SaveJsonToFile(const char_t *const file_path, const Json &mod
     const auto err_msg = mmGetErrorFormatMessage(mmGetErrorCode(), &err_buf[0], kMaxErrStrLength);
     const std::string reason = FormatErrnoReason(mmGetErrorCode(), err_msg);
     GELOGE(FAILED, "[Close][File]Failed, file %s, errmsg %s", file_path, err_msg);
-    REPORT_INNER_ERR_MSG("E19999", "Close file %s failed, reason:%s", file_path, reason.c_str());
+    REPORT_INNER_ERR_MSG("E19999", "Failed to close file %s. Reason: %s.", file_path, reason.c_str());
     ret = FAILED;
   }
   return ret;

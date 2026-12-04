@@ -11,7 +11,7 @@
 
 ## 功能说明
 
-添加边并更新对向Tensor的描述信息。
+添加边并更新对端Tensor的描述信息。
 
 ## 函数原型
 
@@ -31,7 +31,7 @@ graphStatus AddEdgeAndUpdatePeerDesc(Graph &graph, GNode &src_node, int32_t src_
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | graphStatus | GRAPH_SUCCESS(0)：成功<br>其他值：失败 |
 

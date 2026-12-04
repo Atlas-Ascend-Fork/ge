@@ -32,9 +32,10 @@ rejected, so a buggy caller can not alias two models onto one scope.
 
 import sys
 import threading
-from contextvars import ContextVar
 from types import ModuleType
 from typing import Dict, List, Mapping, Optional, Set
+
+from ._context_var_compat import ContextVar
 
 _SCOPE_LOCK = threading.RLock()
 # scope_id -> live scope.  Closed scopes are removed; their ids stay in

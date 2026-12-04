@@ -18,7 +18,7 @@ namespace ge {
 class ProxyDynamicModelExecutor : public DynamicModelExecutor {
  public:
   ProxyDynamicModelExecutor();
-  ~ProxyDynamicModelExecutor() override = default;
+  ~ProxyDynamicModelExecutor() override;
   Status Initialize() override;
   void Finalize() override;
   Status ClearModel(const int32_t clear_type) override;

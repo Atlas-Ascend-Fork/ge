@@ -23,7 +23,7 @@ bool IsGraphNeedRebuild(uint32_t graph_id)
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | bool | - False：图可以正常调用[RunGraphAsync](RunGraphAsync.md)。<br>  - True：需要[RemoveGraph](RemoveGraph.md)后，重新[AddGraph](AddGraph.md)和[BuildGraph](BuildGraph.md)。 |
 

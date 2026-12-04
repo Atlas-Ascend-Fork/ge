@@ -27,7 +27,7 @@ bool HasAttr(const AscendString &name)
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | bool | True表示存在，False表示不存在。 |
 

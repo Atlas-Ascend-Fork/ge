@@ -31,7 +31,7 @@ EsCTensor *EsCreateEsCTensorFromFile(const char *data_file_path, const int64_t *
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | EsCTensor * | 张量的匿名指针，失败时返回nullptr。 |
 

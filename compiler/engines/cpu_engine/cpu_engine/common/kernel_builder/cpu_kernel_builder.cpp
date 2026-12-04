@@ -167,7 +167,7 @@ ge::Status CpuKernelBuilder::BuildMemCopyInfo(const ge::OpDescPtr &op_desc_ptr,
   context->set_kernel_type(kAiCpuKernelType);
 
   AICPUE_LOGI(
-      "GenerateMemCopyTask Task_args length is [%zu] param_len is [%u], "
+      "GenerateMemCopyTask Task_args length is [%zu] bytes, param_len is [%u] bytes, "
       "kernel_so_name is [%s], func_name is [%s]",
       task_args.length(), param_len, kDefaultKernelSo.c_str(), kDefaultFunctionName.c_str());
   return ge::SUCCESS;
@@ -709,7 +709,7 @@ uint32_t CpuKernelBuilder::GetOpBlockDimForFftsPlus(const ge::OpDescPtr &op_desc
   AICPUE_LOGD("op[%s], thread_index[%u].", op_desc_ptr->GetName().c_str(), thread_index);
 
   if (thread_index >= ffts_info.thread_input_shape.size()) {
-    AICPUE_LOGW("op[%s] failed to get dim, thread_index[%d]", op_desc_ptr->GetName().c_str(), thread_index);
+    AICPUE_LOGW("op[%s] failed to get dim, thread_index[%u]", op_desc_ptr->GetName().c_str(), thread_index);
     return kDefaultAicpuBlockDim;
   }
   vector<int64_t> input_0 = ffts_info.thread_input_shape[thread_index][0];

@@ -78,6 +78,7 @@ class DynamicModelExecutor {
   virtual Status UpdateOutputs(std::vector<DataBuffer> &model_outputs);
   static Status GetTensorSize(const GeTensorDesc &tensor_desc, int64_t &tensor_size);
   static Status CopyMbufHead(rtMbufPtr_t src, rtMbufPtr_t dst);
+  Status CopyInputMbufHead(rtMbufPtr_t output_mbuf) const;
   Status CheckAndGetAlignAttr(uint32_t &align_interval, std::vector<uint32_t> &align_offsets);
   virtual Status CheckInputs();
   virtual Status PublishOutputWithoutExecute();

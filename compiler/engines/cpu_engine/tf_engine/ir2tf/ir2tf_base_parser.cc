@@ -326,8 +326,9 @@ ge::Status Ir2tfBaseParser::SetTfAttrType(const ge::OpDescPtr &op_desc_ptr, domi
   }
 
   if (index < 0) {
-    AICPU_REPORT_INNER_ERR_MSG("invalid index of expression[%s], op[%s], op type[%s].", expression.c_str(),
-                               op_desc_ptr->GetName().c_str(), op_desc_ptr->GetType().c_str());
+    AICPU_REPORT_INNER_ERR_MSG(
+        "invalid index[%d] of expression[%s], expected a non-negative value, op[%s], op type[%s].", index,
+        expression.c_str(), op_desc_ptr->GetName().c_str(), op_desc_ptr->GetType().c_str());
     return ErrorCode::IR2TF_CONFIG_INVALID;
   }
 
@@ -346,8 +347,8 @@ ge::Status Ir2tfBaseParser::SetTfAttrType(const ge::OpDescPtr &op_desc_ptr, domi
     }
 
     if (index_dynamic < 0) {
-      AICPU_REPORT_INNER_ERR_MSG("invalid dynamic index[%s], op[%s], op type[%s].", dynamic_attr.index.c_str(),
-                                 op_desc_ptr->GetName().c_str(), op_type.c_str());
+      AICPU_REPORT_INNER_ERR_MSG("invalid dynamic index[%s], expected a non-negative integer, op[%s], op type[%s].",
+                                 dynamic_attr.index.c_str(), op_desc_ptr->GetName().c_str(), op_type.c_str());
       return ErrorCode::IR2TF_CONFIG_INVALID;
     }
     if (dynamic_attr.type == src_anchor) {

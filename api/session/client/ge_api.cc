@@ -201,16 +201,19 @@ size_t SessionUtils::NumSessions() {
 // Initialize GE, prepare for execution, call GELib::Initialize
 Status GEInitialize(const std::map<std::string, std::string> &options) {
   std::map<AscendString, AscendString> str_options;
+  size_t option_index = 0U;
   for (const auto &option_item : options) {
     if (option_item.first.length() == 0) {
       GELOGE(FAILED, "[Check][Param] GEInitialize failed, option key is empty.");
+      const std::string reason = "an option key is empty (index " + std::to_string(option_index) + ")";
       (void)REPORT_PREDEFINED_ERR_MSG("E10059", std::vector<const char *>({"stage", "reason"}),
-                                      std::vector<const char *>({"GEInitialize", "an option key is empty"}));
+                                      std::vector<const char *>({"GEInitialize", reason.c_str()}));
       return FAILED;
     }
     const AscendString &key = AscendString(option_item.first.c_str(), option_item.first.length());
     const AscendString &val = AscendString(option_item.second.c_str(), option_item.second.length());
     str_options[key] = val;
+    ++option_index;
   }
   return GEInitialize(str_options);
 }
@@ -219,14 +222,14 @@ Status GEInitialize(const std::map<AscendString, AscendString> &options) {
   auto ret = GEInitializeV2(options);
   if (ret != SUCCESS) {
     GELOGE(ret, "[Init][GEInitializeV2] initialize failed.");
-    REPORT_INNER_ERR_MSG("E19999", "GEInitializeV2 initialize failed.");
+    REPORT_INNER_ERR_MSG("E19999", "GEInitializeV2 initialization failed.");
     return ret;
   }
   if (ExecutionRuntimeUtils::IsHeterogeneous()) {
     ret = DFlowInitializeInner(options);
     if (ret != SUCCESS) {
       GELOGE(ret, "[Init][DFlowInitializeInner] initialize failed.");
-      REPORT_INNER_ERR_MSG("E19999", "DFlowInitializeInner initialize failed.");
+      REPORT_INNER_ERR_MSG("E19999", "Failed to initialize the data flow execution runtime.");
       return ret;
     }
   }
@@ -278,16 +281,19 @@ Session::Session(const std::map<std::string, std::string> &options) {
 
 Session::Session(const std::map<AscendString, AscendString> &options) {
   std::map<std::string, std::string> str_options;
+  size_t option_index = 0U;
   for (auto &option_item : options) {
     if (option_item.first.GetLength() == 0) {
       GELOGE(FAILED, "Construct session failed, option key is empty.");
+      const std::string reason = "an option key is empty (index " + std::to_string(option_index) + ")";
       (void)REPORT_PREDEFINED_ERR_MSG("E10059", std::vector<const char *>({"stage", "reason"}),
-                                      std::vector<const char *>({"Session Initialization", "an option key is empty"}));
+                                      std::vector<const char *>({"Session Initialization", reason.c_str()}));
       return;
     }
     const std::string &key = option_item.first.GetString();
     const std::string &val = option_item.second.GetString();
     str_options[key] = val;
+    ++option_index;
   }
   ConstructSession(str_options, sessionId_);
 }
@@ -321,9 +327,8 @@ Session::~Session() {
     GELOGT(TRACE_RUNNING, "Session id is %" PRIu64 "", session_id);
     ret = g_session_manager->DestroySession(session_id);
   } catch (std::exception &e) {
-    (void)e;
     GELOGE(GE_CLI_SESS_DESTROY_FAILED, "[Destructor][Session]Failed: an exception occurred");
-    REPORT_INNER_ERR_MSG("E19999", "Failed to destroy session: an exception occurred.");
+    REPORT_INNER_ERR_MSG("E19999", "Failed to destroy session: %s.", e.what());
   }
 
   // check return status, return, update session id if success
@@ -404,17 +409,20 @@ Status Session::AddGraph(uint32_t graph_id, const Graph &graph, const std::map<A
          graph_name.GetString(), sessionId_);
 
   std::map<std::string, std::string> str_options;
+  size_t option_index = 0U;
   for (auto &option_item : options) {
     if (option_item.first.GetLength() == 0) {
       GELOGE(FAILED, "Add graph failed, option key is empty.");
+      const std::string reason = "an option key is empty (index " + std::to_string(option_index) + ")";
       REPORT_PREDEFINED_ERR_MSG("E10059", std::vector<const char *>({"stage", "reason"}),
-                                std::vector<const char *>({"AddGraph", "an option key is empty"}));
+                                std::vector<const char *>({"AddGraph", reason.c_str()}));
       return FAILED;
     }
 
     const std::string &key = option_item.first.GetString();
     const std::string &val = option_item.second.GetString();
     str_options[key] = val;
+    ++option_index;
   }
 
   if (GEAPICheckSupportedGraphOptions(str_options) != SUCCESS) {
@@ -1279,7 +1287,7 @@ Status Session::UpdateGraphFeatureMemoryBase(uint32_t graph_id, const void *cons
            sessionId_, graph_id, memory, size);
     REPORT_INNER_ERR_MSG("E19999",
                          "UpdateGraphFeatureMemoryBase does not support slice schedule currently, session_id:%" PRIu64
-                         ", graph_id:%u, memory:%p, size:%zu",
+                         ", graph_id:%u, memory:%p, size:%zu bytes",
                          sessionId_, graph_id, memory, size);
     return UNSUPPORTED;
   }
@@ -1324,12 +1332,12 @@ Status Session::SetGraphFixedFeatureMemoryBaseWithType(uint32_t graph_id, Memory
   if (EnableSliceSchedule()) {
     GELOGE(UNSUPPORTED,
            "[Construct][Session]SetGraphFixedFeatureMemoryBaseWithType does not support slice schedule currently, "
-           "session_id:%" PRIu64 ", graph_id:%u, type:%d, memory:%p, size:%zu",
-           sessionId_, graph_id, type, memory, size);
+           "session_id:%" PRIu64 ", graph_id:%u, type:%" PRId64 ", memory:%p, size:%zu bytes",
+           sessionId_, graph_id, static_cast<int64_t>(type), memory, size);
     REPORT_INNER_ERR_MSG(
         "E19999",
         "SetGraphFixedFeatureMemoryBaseWithType does not support slice schedule currently, session_id:%" PRIu64
-        ", graph_id:%u, memory:%p, size:%zu",
+        ", graph_id:%u, memory:%p, size:%zu bytes",
         sessionId_, graph_id, memory, size);
     return UNSUPPORTED;
   }
@@ -1371,12 +1379,12 @@ Status Session::UpdateGraphRefreshableFeatureMemoryBase(uint32_t graph_id, const
   if (EnableSliceSchedule()) {
     GELOGE(UNSUPPORTED,
            "[Construct][Session]UpdateGraphRefreshableFeatureMemoryBase does not support slice schedule "
-           "currently, session_id:%" PRIu64 ", graph_id:%u, memory:%p, size:%zu",
+           "currently, session_id:%" PRIu64 ", graph_id:%u, memory:%p, size:%zu bytes",
            sessionId_, graph_id, memory, size);
     REPORT_INNER_ERR_MSG(
         "E19999",
         "UpdateGraphRefreshableFeatureMemoryBase does not support slice schedule currently, session_id:%" PRIu64
-        ", graph_id:%u, memory:%p, size:%zu",
+        ", graph_id:%u, memory:%p, size:%zu bytes",
         sessionId_, graph_id, memory, size);
     return UNSUPPORTED;
   }

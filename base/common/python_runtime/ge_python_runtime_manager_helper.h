@@ -29,6 +29,10 @@ using PyEvalThreadsInitializedFn = int (*)();
 using PyEvalSaveThreadFn = void *(*)();
 using PyEvalRestoreThreadFn = void (*)(void *);
 using PyGILStateCheckFn = int (*)();
+using PyRunSimpleStringFn = int (*)(const char *);
+// PyGILState_STATE 按枚举底层 int 传递，与 PyEval_SaveThread 以 void* 传递 PyThreadState* 同一口径
+using PyGILStateEnsureFn = int (*)();
+using PyGILStateReleaseFn = void (*)(int);
 
 struct PythonCApi {
   PyIsInitializedFn py_is_initialized{nullptr};
@@ -40,6 +44,9 @@ struct PythonCApi {
   PyEvalSaveThreadFn py_eval_save_thread{nullptr};
   PyEvalRestoreThreadFn py_eval_restore_thread{nullptr};
   PyGILStateCheckFn py_gil_state_check{nullptr};
+  PyRunSimpleStringFn py_run_simple_string{nullptr};
+  PyGILStateEnsureFn py_gil_state_ensure{nullptr};
+  PyGILStateReleaseFn py_gil_state_release{nullptr};
 };
 
 struct PythonProbeResult {
@@ -59,6 +66,9 @@ constexpr const char *kPyEvalThreadsInitializedSymbol = "PyEval_ThreadsInitializ
 constexpr const char *kPyEvalSaveThreadSymbol = "PyEval_SaveThread";
 constexpr const char *kPyEvalRestoreThreadSymbol = "PyEval_RestoreThread";
 constexpr const char *kPyGILStateCheckSymbol = "PyGILState_Check";
+constexpr const char *kPyRunSimpleStringSymbol = "PyRun_SimpleString";
+constexpr const char *kPyGILStateEnsureSymbol = "PyGILState_Ensure";
+constexpr const char *kPyGILStateReleaseSymbol = "PyGILState_Release";
 constexpr const char *kPythonRuntimeProbeScript =
     " -c \"import sys; print('cp%d%d' % sys.version_info[:2])\" 2>/dev/null";
 constexpr const char *kLibpythonProbeScript =
@@ -186,7 +196,10 @@ inline bool ResolvePythonCApi(void *libpython_handle, const bool log_failure) {
       !bind_symbol(kPyEvalThreadsInitializedSymbol, resolved.py_eval_threads_initialized) ||
       !bind_symbol(kPyEvalSaveThreadSymbol, resolved.py_eval_save_thread) ||
       !bind_symbol(kPyEvalRestoreThreadSymbol, resolved.py_eval_restore_thread) ||
-      !bind_symbol(kPyGILStateCheckSymbol, resolved.py_gil_state_check)) {
+      !bind_symbol(kPyGILStateCheckSymbol, resolved.py_gil_state_check) ||
+      !bind_symbol(kPyRunSimpleStringSymbol, resolved.py_run_simple_string) ||
+      !bind_symbol(kPyGILStateEnsureSymbol, resolved.py_gil_state_ensure) ||
+      !bind_symbol(kPyGILStateReleaseSymbol, resolved.py_gil_state_release)) {
     return false;
   }
   g_python_api = resolved;

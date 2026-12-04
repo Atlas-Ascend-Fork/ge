@@ -27,7 +27,7 @@ inline std::vector<EsCTensorHolder *> TensorsToEsCTensorHolders(const std::vecto
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | std::vector<EsCTensorHolder *> | 返回EsCTensorHolder指针向量。 |
 

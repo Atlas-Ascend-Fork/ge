@@ -27,7 +27,7 @@ bool IsIrRepSupport(const char *rep)
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | bool | true：查询成功。<br>false：查询失败。 |
 

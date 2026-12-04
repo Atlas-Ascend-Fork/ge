@@ -32,7 +32,7 @@ static bool CanFuse(const std::vector<GNode> &nodes_before_fuse, AscendString &f
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | bool | - true：可融合。<br>  - false：不可融合（failed_reason填充具体原因）。 |
 

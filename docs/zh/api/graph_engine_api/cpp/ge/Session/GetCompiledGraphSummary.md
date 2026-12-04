@@ -31,7 +31,7 @@ CompiledGraphSummaryPtr GetCompiledGraphSummary(uint32_t graph_id)
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | CompiledGraphSummaryPtr | 图编译结果的概要信息[CompiledGraphSummary](../CompiledGraphSummary/overview.md)的shared_ptr。 |
 

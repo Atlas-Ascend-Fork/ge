@@ -14,7 +14,7 @@ GE图引擎接口头文件在如下目录：
   - `${INSTALL_DIR}/include/acl/`
   - `${INSTALL_DIR}/include/register/`
   - `${INSTALL_DIR}/include/transformer/`
-  - `${INSTALL_DIR}/pkg_inc/register`
+  - `${INSTALL_DIR}/pkg_inc/register/`
 
 库文件在`${INSTALL_DIR}/lib64/`目录下，`${INSTALL_DIR}`请替换为CANN软件安装后文件存储路径。以root用户安装为例，安装后文件默认存储路径为：/usr/local/Ascend/cann。
 
@@ -38,8 +38,8 @@ GE图引擎接口头文件在如下目录：
 | ge/fusion/pass/fusion_base_pass.h | 自定义融合Pass纯抽象基类。 | Header-only接口；具体Pass框架消费libge_compiler.so |
 | ge/fusion/pass/fusion_pass_reg.h | 融合Pass注册数据和注册器。 | libge_compiler.so |
 | ge/fusion/pass/pattern_fusion_pass.h | Pattern融合Pass基类和替换流程。 | libge_compiler.so |
-| parser/caffe_parser.h | Caffe 模型解析为GE Graph。 | libfmk_parser.so |
-| parser/onnx_parser.h | ONNX 模型解析为GE Graph。 | libfmk_onnx_parser.so |
+| parser/caffe_parser.h | Caffe模型解析为GE Graph。 | libfmk_parser.so |
+| parser/onnx_parser.h | ONNX模型解析为GE Graph。 | libfmk_onnx_parser.so |
 | parser/tensorflow_parser.h | TensorFlow模型解析为GE Graph。 | libfmk_parser.so |
 | ge/ge_api.h | GE初始化、Session、Graph添加/编译/执行等V1 API。 | libge_runner.so |
 | ge/ge_api_v2.h | GESession、V2图加载与执行接口。 | libge_runner_v2.so |
@@ -63,10 +63,10 @@ GE图引擎接口头文件在如下目录：
 | ge/ge_external_weight_desc.h | 外置权重位置、长度和属性描述接口。 | libge_common_base.so |
 | external/ge_common/ge_api_types.h | 兼容旧路径的GE API类型聚合入口。 | Header-only兼容头；按实际接口链接对应库 |
 | external/ge_common/ge_common_api_types.h | GE公共枚举、结构体和基础API类型定义。 | Header-only定义头 |
-| acl/acl_mdl.h | ACL模型加载、执行、动态Shape和模型配置接口。 | libacl_mdl.so（公开门面；运行时内部还会依赖模型执行实现库） |
-| acl/acl_base_mdl.h | ACL模型基础类型、数据集和描述接口。 | libacl_mdl.so（公开门面） |
-| acl/acl_op.h | ACL单算子描述、执行及算子属性接口。 | libacl_op_executor.so（公开门面；内部实现依赖不作为应用直链接口） |
-| acl/ops/acl_cblas.h | ACL CBLAS/矩阵计算接口。 | libacl_cblas.so |
+| acl/acl_mdl.h | acl模型加载、执行、动态Shape和模型配置接口。 | libacl_mdl.so（公开门面；运行时内部还会依赖模型执行实现库） |
+| acl/acl_base_mdl.h | acl模型基础类型、数据集和描述接口。 | libacl_mdl.so（公开门面） |
+| acl/acl_op.h | acl单算子描述、执行及算子属性接口。 | libacl_op_executor.so（公开门面；内部实现依赖不作为应用直链接口） |
+| acl/ops/acl_cblas.h | acl CBLAS/矩阵计算接口。 | libacl_cblas.so |
 | exe_graph/runtime/eager_op_execution_context.h | Eager算子执行时的输入、输出、Stream和Workspace上下文。 | liblowering.so |
 | exe_graph/runtime/host_cpu_op_execution_context.h | Host CPU算子执行时的输入、输出和Host内存管理上下文。 | liblowering.so |
 | exe_graph/runtime/op_compile_context.h | 算子编译、Tiling和Shape推导上下文。 | liblowering.so |

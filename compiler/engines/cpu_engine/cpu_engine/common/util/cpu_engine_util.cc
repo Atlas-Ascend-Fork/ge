@@ -406,7 +406,7 @@ ge::Status GetAicpuFftsPlusInfo(const ge::OpDescPtr &op_desc_ptr, FftsPlusInfo &
     AICPU_REPORT_INNER_ERR_MSG("The Node[%s] has no _sgt_struct_info", op_desc_ptr->GetName().c_str());
     return ge::FAILED;
   }
-  AICPUE_LOGD("Node[%s] ffts thread mode[%u]slicenum[%u]", op_desc_ptr->GetName().c_str(), slice_info_ptr->thread_mode,
+  AICPUE_LOGD("Node[%s] ffts thread mode[%u] slicenum[%u]", op_desc_ptr->GetName().c_str(), slice_info_ptr->thread_mode,
               slice_info_ptr->slice_instance_num);
   if (!slice_info_ptr->thread_mode) {
     return ge::FAILED;

@@ -25,7 +25,7 @@ std::vector<GNodePtr> GetInControlNodes() const
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | vector\<GNodePtr> | 算子的控制输入节点列表，空表示没有控制算子，算子的控制输入可能有多个。 |
 

@@ -7,14 +7,14 @@ export DUMP_GE_GRAPH=1      #控制dump图的内容多少
 export DUMP_GRAPH_LEVEL=1   #控制dump图的个数
 ```
 
-在执行atc命令的当前路径会生成如下文件，关于环境变量的详细介绍请参见[2](../overview/environment_setup.md)。
+在执行atc命令的当前路径会生成如下文件，关于环境变量的详细介绍请参见《[环境变量参考](https://gitcode.com/cann/docs/blob/master/docs/zh/env-vars/README.md)》。
 
 - ge\_onnx\*.pbtxt：基于ONNX的模型描述结构，可以使用Netron等可视化软件打开。
 - ge\_proto\*.txt：protobuf格式存储的文本文件，该文件可以转成JSON格式文件方便用户定位问题。该文件与ge\_onnx\*.pbtxt一般成对出现，但是ge\_proto\*.txt比ge\_onnx\*.pbtxt文件会多string类型的属性信息，因此ge\_proto\*.txt显示得更完整，用户选择其中一种文件打开。
 
     由于ge\_proto\*.txt文件结构相比ge\_onnx\*.pbtxt已经做了文件大小的优化，因此DUMP\_GE\_GRAPH环境变量设置为2或3，对ge\_proto\*.txt文件效果相同，都显示为不含有权重等数据的基本版dump。
 
-- ge\_readable\*.txt：（可选）类似Dynamo fx图风格的高可读性文本文件。该类型的文件只在设置了DUMP\_GRAPH\_FORMAT环境变量，且取值中包括“readable”才会生成。
+- ge\_readable\*.txt：（可选）类似Dynamo fx图风格的高可读性文本文件。该类型的文件只在设置了DUMP\_GRAPH\_FORMAT环境变量且取值中包括“readable”时才会生成。
 
 上述每个文件对应模型编译过程中的一个步骤，比如以ge\_onnx\_xxxx\_PreRunBegin.pbtxt开始，以ge\_onnx\_xxxx\_PreRunAfterBuild.pbtxt结尾。每个文件中包括完成该步骤所涉及的所有算子，关于dump图每个阶段的子图详细作用请参见下表（每个模型生成的dump子图可能不一致，但是主流程基本一致）。
 

@@ -41,6 +41,7 @@
 #include "common/ge_types.h"
 #include "graph/load/model_manager/task_info/aicpu/kernel_ex_task_info.h"
 #include "common/opskernel/ops_kernel_info_types.h"
+#include "register/op_tiling_registry.h"
 
 using namespace ge;
 using namespace std;
@@ -995,6 +996,91 @@ TEST_F(InferAndFoldingTest, test_update_output_from_subgraphs_get_unknown_rank) 
     EXPECT_EQ(ge_tensor_desc1_ptr_shape_range.empty(), true);
   };
 }
+
+namespace {
+graphStatus SqueezeInferForIfRankChanged(Operator &op) {
+  auto op_desc = OpDescUtils::GetOpDescFromOperator(op);
+  auto in_td = op_desc->GetInputDescPtr(0);
+  auto td = op_desc->MutableOutputDesc(0);
+  std::vector<int64_t> output_shape;
+  for (const auto dim : in_td->GetShape().GetDims()) {
+    if (dim != 1) {
+      output_shape.emplace_back(dim);
+    }
+  }
+  td->SetShape(GeShape(output_shape));
+  td->SetOriginShape(GeShape(output_shape));
+  td->SetDataType(in_td->GetDataType());
+  td->SetOriginDataType(in_td->GetOriginDataType());
+  return GRAPH_SUCCESS;
+}
+
+Status MockAicoreGenTaskForIfRankChanged(const ge::Node &node, RunContext &context, std::vector<domi::TaskDef> &tasks) {
+  auto op_desc = node.GetOpDesc();
+  op_desc->SetOpKernelLibName("AIcoreEngine");
+  ge::AttrUtils::SetStr(op_desc, ge::TVM_ATTR_NAME_MAGIC, "RT_DEV_BINARY_MAGIC_ELF");
+  ge::AttrUtils::SetStr(op_desc, ge::ATTR_NAME_KERNEL_BIN_ID, op_desc->GetName() + "_fake_id");
+  const char kernel_bin[] = "kernel_bin";
+  vector<char> buffer(kernel_bin, kernel_bin + strlen(kernel_bin));
+  ge::OpKernelBinPtr kernel_bin_ptr = std::make_shared<ge::OpKernelBin>("test", std::move(buffer));
+  op_desc->SetExtAttr(ge::OP_EXTATTR_NAME_TBE_KERNEL, kernel_bin_ptr);
+  size_t arg_size = 100;
+  std::vector<uint8_t> args(arg_size, 0);
+  domi::TaskDef task_def;
+  task_def.set_type(static_cast<uint32_t>(ModelTaskType::MODEL_TASK_KERNEL));
+  auto kernel_info = task_def.mutable_kernel();
+  kernel_info->set_args(args.data(), args.size());
+  kernel_info->set_args_size(arg_size);
+  kernel_info->mutable_context()->set_kernel_type(static_cast<uint32_t>(ccKernelType::TE));
+  kernel_info->set_kernel_name(node.GetName());
+  kernel_info->set_block_dim(1);
+  uint16_t args_offset[2] = {0};
+  kernel_info->mutable_context()->set_args_offset(args_offset, 2 * sizeof(uint16_t));
+  kernel_info->mutable_context()->set_op_index(node.GetOpDesc()->GetId());
+
+  tasks.emplace_back(task_def);
+  return SUCCESS;
+}
+
+void InstallIfRankChangedStubs(size_t &relu_main_call_infer_count) {
+  const auto SingleIOForwardInfer = [&relu_main_call_infer_count](Operator &op) {
+    auto op_desc = OpDescUtils::GetOpDescFromOperator(op);
+    auto in_td = op_desc->GetInputDescPtr(0);
+    if (op_desc->GetName() == "relu_main") {
+      relu_main_call_infer_count++;
+      // runtime call infer func, input shape should be [2,3,3]
+      if (relu_main_call_infer_count == 2) {
+        EXPECT_EQ(in_td->GetShape().GetDimNum(), 3);
+        EXPECT_EQ(in_td->GetShape().GetDim(0), 2);
+        EXPECT_EQ(in_td->GetShape().GetDim(1), 3);
+        EXPECT_EQ(in_td->GetShape().GetDim(2), 3);
+      }
+    }
+
+    auto td = op_desc->MutableOutputDesc(0);
+    td->SetShape(in_td->GetShape());
+    td->SetOriginShape(in_td->GetOriginShape());
+    td->SetDataType(in_td->GetDataType());
+    td->SetOriginDataType(in_td->GetOriginDataType());
+    return GRAPH_SUCCESS;
+  };
+  GeRunningEnvFaker()
+      .Reset()
+      .Install(FakeEngine("DNN_VM_GE_LOCAL").KernelInfoStore("DNN_VM_GE_LOCAL_OP_STORE"))
+      .Install(FakeEngine("AIcoreEngine").KernelInfoStore("AIcoreEngine"))
+      .Install(FakeEngine("DNN_VM_RTS").KernelInfoStore("DNN_VM_RTS_OP_STORE"))
+      .Install(FakeOp(IF).InfoStoreAndBuilder("DNN_VM_GE_LOCAL_OP_STORE"))
+      .Install(FakeOp(NETOUTPUT).InfoStoreAndBuilder("DNN_VM_GE_LOCAL_OP_STORE"))
+      .Install(FakeOp(CONSTANT).InfoStoreAndBuilder("DNN_VM_GE_LOCAL_OP_STORE"))
+      .Install(FakeOp(DATA).InfoStoreAndBuilder("DNN_VM_GE_LOCAL_OP_STORE"))
+      .Install(FakeOp(PARTITIONEDCALL).InfoStoreAndBuilder("DNN_VM_GE_LOCAL_OP_STORE"))
+      .Install(FakeOp(RESHAPE).InfoStoreAndBuilder("DNN_VM_GE_LOCAL_OP_STORE"))
+      .Install(FakeOp(SQUEEZE).InfoStoreAndBuilder("DNN_VM_GE_LOCAL_OP_STORE").InferShape(SqueezeInferForIfRankChanged))
+      .Install(FakeOp(RELU).InfoStoreAndBuilder("AIcoreEngine").InferShape(SingleIOForwardInfer));
+  // gen task stub
+  MockForGenerateTask("AIcoreEngine", MockAicoreGenTaskForIfRankChanged);
+}
+}  // namespace
 /**
  * 这是一个编译+执行的端到端用例
  * 测试背景： 动态静态的hybrid
@@ -1037,86 +1123,9 @@ TEST_F(InferAndFoldingTest, test_update_output_from_subgraphs_get_unknown_rank) 
  */
 TEST_F(InferAndFoldingTest, test_If_InferShape_change_rank_in_branch) {
   // engine & infershape stub
+  (void)optiling::OpTilingFuncRegistry::RegisteredOpFuncInfo().erase(RELU);
   size_t relu_main_call_infer_count = 0;
-  const auto SingleIOForwardInfer = [&relu_main_call_infer_count](Operator &op) {
-    auto op_desc = OpDescUtils::GetOpDescFromOperator(op);
-    auto in_td = op_desc->GetInputDescPtr(0);
-    if (op_desc->GetName() == "relu_main") {
-      relu_main_call_infer_count++;
-      // runtime call infer func, input shape should be [2,3,3]
-      if (relu_main_call_infer_count == 2) {
-        EXPECT_EQ(in_td->GetShape().GetDimNum(), 3);
-        EXPECT_EQ(in_td->GetShape().GetDim(0), 2);
-        EXPECT_EQ(in_td->GetShape().GetDim(1), 3);
-        EXPECT_EQ(in_td->GetShape().GetDim(2), 3);
-      }
-    }
-
-    auto td = op_desc->MutableOutputDesc(0);
-    td->SetShape(in_td->GetShape());
-    td->SetOriginShape(in_td->GetOriginShape());
-    td->SetDataType(in_td->GetDataType());
-    td->SetOriginDataType(in_td->GetOriginDataType());
-    return GRAPH_SUCCESS;
-  };
-  const auto SqueezeInfer = [](Operator &op) {
-    auto op_desc = OpDescUtils::GetOpDescFromOperator(op);
-    auto in_td = op_desc->GetInputDescPtr(0);
-    auto td = op_desc->MutableOutputDesc(0);
-    std::vector<int64_t> output_shape;
-    for (const auto dim : in_td->GetShape().GetDims()) {
-      if (dim != 1) {
-        output_shape.emplace_back(dim);
-      }
-    }
-    td->SetShape(GeShape(output_shape));
-    td->SetOriginShape(GeShape(output_shape));
-    td->SetDataType(in_td->GetDataType());
-    td->SetOriginDataType(in_td->GetOriginDataType());
-    return GRAPH_SUCCESS;
-  };
-  GeRunningEnvFaker()
-      .Reset()
-      .Install(FakeEngine("DNN_VM_GE_LOCAL").KernelInfoStore("DNN_VM_GE_LOCAL_OP_STORE"))
-      .Install(FakeEngine("AIcoreEngine").KernelInfoStore("AIcoreEngine"))
-      .Install(FakeEngine("DNN_VM_RTS").KernelInfoStore("DNN_VM_RTS_OP_STORE"))
-      .Install(FakeOp(IF).InfoStoreAndBuilder("DNN_VM_GE_LOCAL_OP_STORE"))
-      .Install(FakeOp(NETOUTPUT).InfoStoreAndBuilder("DNN_VM_GE_LOCAL_OP_STORE"))
-      .Install(FakeOp(CONSTANT).InfoStoreAndBuilder("DNN_VM_GE_LOCAL_OP_STORE"))
-      .Install(FakeOp(DATA).InfoStoreAndBuilder("DNN_VM_GE_LOCAL_OP_STORE"))
-      .Install(FakeOp(PARTITIONEDCALL).InfoStoreAndBuilder("DNN_VM_GE_LOCAL_OP_STORE"))
-      .Install(FakeOp(RESHAPE).InfoStoreAndBuilder("DNN_VM_GE_LOCAL_OP_STORE"))
-      .Install(FakeOp(SQUEEZE).InfoStoreAndBuilder("DNN_VM_GE_LOCAL_OP_STORE").InferShape(SqueezeInfer))
-      .Install(FakeOp(RELU).InfoStoreAndBuilder("AIcoreEngine").InferShape(SingleIOForwardInfer));
-
-  // gen task stub
-  auto aicore_func = [](const ge::Node &node, RunContext &context, std::vector<domi::TaskDef> &tasks) -> Status {
-    auto op_desc = node.GetOpDesc();
-    op_desc->SetOpKernelLibName("AIcoreEngine");
-    ge::AttrUtils::SetStr(op_desc, ge::TVM_ATTR_NAME_MAGIC, "RT_DEV_BINARY_MAGIC_ELF");
-    ge::AttrUtils::SetStr(op_desc, ge::ATTR_NAME_KERNEL_BIN_ID, op_desc->GetName() + "_fake_id");
-    const char kernel_bin[] = "kernel_bin";
-    vector<char> buffer(kernel_bin, kernel_bin + strlen(kernel_bin));
-    ge::OpKernelBinPtr kernel_bin_ptr = std::make_shared<ge::OpKernelBin>("test", std::move(buffer));
-    op_desc->SetExtAttr(ge::OP_EXTATTR_NAME_TBE_KERNEL, kernel_bin_ptr);
-    size_t arg_size = 100;
-    std::vector<uint8_t> args(arg_size, 0);
-    domi::TaskDef task_def;
-    task_def.set_type(static_cast<uint32_t>(ModelTaskType::MODEL_TASK_KERNEL));
-    auto kernel_info = task_def.mutable_kernel();
-    kernel_info->set_args(args.data(), args.size());
-    kernel_info->set_args_size(arg_size);
-    kernel_info->mutable_context()->set_kernel_type(static_cast<uint32_t>(ccKernelType::TE));
-    kernel_info->set_kernel_name(node.GetName());
-    kernel_info->set_block_dim(1);
-    uint16_t args_offset[2] = {0};
-    kernel_info->mutable_context()->set_args_offset(args_offset, 2 * sizeof(uint16_t));
-    kernel_info->mutable_context()->set_op_index(node.GetOpDesc()->GetId());
-
-    tasks.emplace_back(task_def);
-    return SUCCESS;
-  };
-  MockForGenerateTask("AIcoreEngine", aicore_func);
+  InstallIfRankChangedStubs(relu_main_call_infer_count);
   // build graph
   auto compute_graph = gert::ShareGraph::IfGraphRankChangedOneBranch();
   auto graph = GraphUtilsEx::CreateGraphFromComputeGraph(compute_graph);

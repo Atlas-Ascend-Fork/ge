@@ -488,8 +488,11 @@ bool OpsJsonFile::CheckAndGetSlicePattern(const nlohmann::json &buff, const std:
   if (!buff.empty()) {
     slice_pattern = buff.get<string>();
     if (patternSet.count(slice_pattern) == 0) {
-      AICPU_REPORT_INNER_ERR_MSG("Read kernel json file, opName:[%s], slice_pattern:[%s] is invalid.", op_name.c_str(),
-                                 slice_pattern.c_str());
+      AICPU_REPORT_INNER_ERR_MSG(
+          "Read kernel json file, opName:[%s], slice_pattern:[%s] is invalid, expected one of [elemwise, "
+          "elemwiseBroadcast, broadcast, slidingWindow, slidingWindowDeconv, cubeMatmul, reduce, resize, scatter, "
+          "segment].",
+          op_name.c_str(), slice_pattern.c_str());
       return false;
     }
   }

@@ -28,7 +28,7 @@ Status GetOutput(int64_t index, SubgraphOutput &subgraph_output) const
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | Status | SUCCESS：获取成功<br>FAILED：获取失败 |
 

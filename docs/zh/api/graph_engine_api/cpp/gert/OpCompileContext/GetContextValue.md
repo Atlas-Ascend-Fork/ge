@@ -37,7 +37,7 @@ bool GetContextValue(ContextParam key, uint64_t &value) const
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | bool | 查询成功返回true；key未定义、参数未配置、编译期不可确定或当前上下文不可用时返回false（不写出value）。 |
 

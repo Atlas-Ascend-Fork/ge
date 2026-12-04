@@ -1097,4 +1097,88 @@ TEST_F(DynamicModelExecutorTest, TestCreateFakeAicpuModelAndStreamSuccess) {
   executor.Finalize();
   RuntimeStub::Reset();
 }
+
+TEST_F(DynamicModelExecutorTest, UpdateBufferDataAddr_ReturnCorrectAddr_FusionInputsWithDifferentSizes) {
+  DynamicModelExecutor executor(false);
+  executor.input_fusion_offsets_ = {2};
+  const uint64_t data_size0 = 8U;
+  const uint64_t data_size1 = 16U;
+  std::vector<uint8_t> buffer(3 * sizeof(RuntimeTensorDesc) + data_size0 + data_size1 + 4U, 0U);
+  auto *buffer_base = buffer.data();
+  RuntimeTensorDesc desc0{};
+  desc0.data_size = data_size0;
+  ASSERT_EQ(memcpy_s(buffer_base, buffer.size(), &desc0, sizeof(desc0)), EOK);
+  RuntimeTensorDesc desc1{};
+  desc1.data_size = data_size1;
+  ASSERT_EQ(memcpy_s(buffer_base + sizeof(RuntimeTensorDesc) + data_size0, buffer.size(), &desc1, sizeof(desc1)), EOK);
+
+  void *buffer_data = buffer_base;
+  EXPECT_EQ(executor.UpdateBufferDataAddr(0U, buffer_data, buffer.size()), SUCCESS);
+  EXPECT_EQ(buffer_data, buffer_base + 2 * sizeof(RuntimeTensorDesc) + data_size0 + data_size1);
+}
+
+TEST_F(DynamicModelExecutorTest, UpdateTensorDesc_SetOriginShape_OriginDimNumDiffersFromShapeDimNum) {
+  DynamicModelExecutor executor(false);
+  RuntimeTensorDesc runtime_tensor_desc{};
+  runtime_tensor_desc.shape[0] = 2;
+  runtime_tensor_desc.shape[1] = 3;
+  runtime_tensor_desc.shape[2] = 4;
+  runtime_tensor_desc.original_shape[0] = 3;
+  runtime_tensor_desc.original_shape[1] = 3;
+  runtime_tensor_desc.original_shape[2] = 4;
+  runtime_tensor_desc.original_shape[3] = 1;
+
+  GeTensorDesc tensor_desc;
+  EXPECT_EQ(executor.UpdateTensorDesc(runtime_tensor_desc, tensor_desc), SUCCESS);
+  EXPECT_EQ(tensor_desc.GetShape().GetDims(), std::vector<int64_t>({3, 4}));
+  EXPECT_EQ(tensor_desc.GetOriginShape().GetDims(), std::vector<int64_t>({3, 4, 1}));
+}
+
+TEST_F(DynamicModelExecutorTest, LoadModel_ReturnParamInvalid_OutputIndexExceedsNumOutputs) {
+  MmpaStub::GetInstance().SetImpl(std::make_shared<MockMmpa>());
+  auto data1 = OP_CFG(DATA).InCnt(1).OutCnt(1).TensorDesc(FORMAT_ND, DT_INT32, {-1}).Attr(ATTR_NAME_INDEX, 0);
+  auto data2 = OP_CFG(DATA).InCnt(1).OutCnt(1).TensorDesc(FORMAT_ND, DT_INT32, {-1}).Attr(ATTR_NAME_INDEX, 1);
+  auto netoutput = OP_CFG(NETOUTPUT).InCnt(2).OutCnt(1).TensorDesc(FORMAT_NCHW, DT_INT32, {-1});
+  DEF_GRAPH(g1) {
+    CHAIN(NODE("data_1", data1)->EDGE(0, 0)->NODE("Node_Output", netoutput));
+    CHAIN(NODE("data_2", data2)->EDGE(0, 1)->NODE("Node_Output", netoutput));
+  };
+
+  auto root_model = std::make_shared<GeRootModel>();
+  auto root_graph = ToComputeGraph(g1);
+  root_model->SetRootGraph(root_graph);
+  ModelData model_data{};
+  ModelBufferData model_buffer_data;
+  StubModels::SaveGeRootModelToModelData(root_model, model_data, model_buffer_data);
+  ModelQueueParam model_queue_param{};
+  model_queue_param.input_queues = {1, 1};
+  model_queue_param.output_queues = {2};
+  QueueAttrs in_queue_0 = {.queue_id = 1, .device_type = NPU, .device_id = 0};
+  QueueAttrs out_queue_0 = {.queue_id = 2, .device_type = NPU, .device_id = 0};
+  model_queue_param.input_queues_attrs = {in_queue_0, in_queue_0};
+  model_queue_param.output_queues_attrs = {out_queue_0};
+  MockDynamicModelExecutor executor(false);
+  executor.Initialize();
+
+  EXPECT_EQ(executor.LoadModel(model_data, root_graph, model_queue_param), PARAM_INVALID);
+  executor.Finalize();
+  MmpaStub::GetInstance().Reset();
+}
+
+TEST_F(DynamicModelExecutorTest, UpdateOutputs_ReturnSuccess_WithoutInputQueues) {
+  DynamicModelExecutor executor(false);
+  executor.num_outputs_ = 2;
+  executor.is_output_dynamic_ = {false, true};
+  executor.output_tensor_descs_.resize(2);
+  executor.output_mbuf_addresses_.resize(2);
+  executor.output_runtime_tensor_descs_.resize(2);
+  std::vector<DataBuffer> model_outputs;
+  model_outputs.resize(2);
+  model_outputs[1].data = nullptr;
+  model_outputs[1].length = 0;
+
+  EXPECT_EQ(executor.UpdateOutputs(model_outputs), SUCCESS);
+  executor.FreeOutputs();
+  executor.ClearOutputs();
+}
 }  // namespace ge

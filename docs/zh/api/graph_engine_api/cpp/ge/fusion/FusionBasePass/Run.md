@@ -28,7 +28,7 @@ virtual Status Run(GraphPtr &graph, CustomPassContext &pass_context) = 0
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | Status | SUCCESS：执行成功<br>FAILED：执行失败 |
 

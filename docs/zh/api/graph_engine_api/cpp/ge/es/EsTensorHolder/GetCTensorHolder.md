@@ -21,7 +21,7 @@ EsCTensorHolder *GetCTensorHolder() const
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | EsCTensorHolder * | 返回C语言张量持有者指针。 |
 

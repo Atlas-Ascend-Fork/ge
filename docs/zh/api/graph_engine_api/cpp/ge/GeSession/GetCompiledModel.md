@@ -42,7 +42,7 @@ Status GetCompiledModel(uint32_t graph_id, ModelBufferData &model_buffer)
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | Status | SUCCESS：成功<br>FAILED：失败 |
 

@@ -34,7 +34,7 @@ EsCTensorHolder *EsCreateConstV2(EsCGraphBuilder *graph, const T *value, const i
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | EsCTensorHolder * | 返回创建的Const的张量持有者算子，失败时返回nullptr。 |
 

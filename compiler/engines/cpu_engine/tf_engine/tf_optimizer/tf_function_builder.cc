@@ -524,7 +524,7 @@ ge::Status TfFunctionBuilder::GetTfNodeDef(const ge::NodePtr &node, NodeDef &tf_
   // TF_NODE_DEF already exists.
   if (ge::AttrUtils::GetBytes(node->GetOpDesc(), kTfNodeDef, node_def_bytes)) {
     AICPU_IF_BOOL_EXEC(node_def_bytes.GetSize() == 0,
-                       AICPU_REPORT_INNER_ERR_MSG("Size of [%s] is out of range.", node->GetName().c_str());
+                       AICPU_REPORT_INNER_ERR_MSG("Node def bytes are empty, op[%s].", node->GetName().c_str());
                        return ErrorCode::PARSE_NODE_DEF_FAILED)
     AICPU_CHECK_FALSE_EXEC(tf_node_def.ParseFromArray(node_def_bytes.GetData(), node_def_bytes.GetSize()),
                            AICPU_REPORT_INNER_ERR_MSG("Parse node def failed, op[%s], op type[%s].", node_name.c_str(),
@@ -600,7 +600,7 @@ ge::Status TfFunctionBuilder::NameRangesForFunc(const ge::NodePtr &node, NodeDef
                                      node->GetType().c_str());
                          return ErrorCode::FUNC_DEF_NOT_EXIST)
   AICPU_IF_BOOL_EXEC(func_def_bytes.GetSize() == 0,
-                     AICPU_REPORT_INNER_ERR_MSG("Size of [%s] is out of range.", node->GetName().c_str());
+                     AICPU_REPORT_INNER_ERR_MSG("Function def bytes are empty, op[%s].", node->GetName().c_str());
                      return ErrorCode::PARSE_FUNC_DEF_FAILED)
 
   FunctionDefLibrary func_def_lib;

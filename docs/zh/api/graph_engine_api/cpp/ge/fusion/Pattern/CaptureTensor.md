@@ -29,7 +29,7 @@ Pattern &CaptureTensor(const NodeIo &node_output)
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | Pattern & | Pattern的引用，便于级联调用。 |
 

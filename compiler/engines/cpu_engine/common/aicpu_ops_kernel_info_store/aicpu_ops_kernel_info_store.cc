@@ -83,12 +83,12 @@ Status AicpuOpsKernelInfoStore::LoadKernelLibs(const map<string, string> &option
   for (const string &name : kernel_lib_names_) {
     FACTORY_KERNELINFO::FactoryType kernel_info_ptr = FACTORY_KERNELINFO::Produce(name);
     if (kernel_info_ptr == nullptr) {
-      AICPU_REPORT_INNER_ERR_MSG("create kernel in for store[%s] failed", name.c_str());
+      AICPU_REPORT_INNER_ERR_MSG("Failed to create kernel info for store[%s].", name.c_str());
       return KERNELINFOSTORE_INSTANCE_FAILED;
     }
     Status flag = kernel_info_ptr->Initialize(options);
     if (flag != SUCCESS) {
-      AICPU_REPORT_INNER_ERR_MSG("kernel in for store[%s] initialize failed", name.c_str());
+      AICPU_REPORT_INNER_ERR_MSG("Failed to initialize kernel info for store[%s].", name.c_str());
       return KERNELINFOSTORE_INITIALIZE_FAILED;
     }
     kernel_libs_[name] = kernel_info_ptr;

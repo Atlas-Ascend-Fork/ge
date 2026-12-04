@@ -28,7 +28,7 @@ EsCGraphBuilder *EsCreateGraphBuilderWithKind(const char *name, int32_t kind)
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | EsCGraphBuilder * | 返回图构建器指针，`kind`为非法取值时返回nullptr。 |
 

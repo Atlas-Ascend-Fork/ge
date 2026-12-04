@@ -25,7 +25,7 @@ const char_t *GetSymbolId() const
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | const char_t * | 返回输出tensor的符号标识字符串指针，字符串内容与[SymbolId](./SymbolId.md)设置的值相同。 |
 

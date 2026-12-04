@@ -32,7 +32,7 @@ ge::Status GeSessionLoadGraph(ge::Session &session, uint32_t graph_id, const std
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | Status | GE_CLI_SESS_RUN_FAILED：执行子图时序列化转换失败。<br>SUCCESS：执行子图成功。<br>FAILED：执行子图失败。 |
 

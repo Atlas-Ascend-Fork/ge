@@ -28,7 +28,7 @@ EsCTensorHolder *GetTensorHolderFromNode(const ge::GNode &node, int32_t output_i
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | EsCTensorHolder * | 张量持有者指针。 |
 

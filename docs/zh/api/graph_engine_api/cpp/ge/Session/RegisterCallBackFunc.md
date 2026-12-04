@@ -35,7 +35,7 @@ typedef uint32_t (*pCallBackFunc)(uint32_t graph_id, const std::map<AscendString
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | Status | GE_SESSION_MANAGER_NOT_INIT：Session管理未初始化。<br>SUCCESS：注册回调函数成功。<br>FAILED：注册回调函数失败。 |
 

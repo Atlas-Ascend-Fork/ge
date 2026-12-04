@@ -48,7 +48,7 @@ aclError aclmdlExecuteV2(uint32_t modelId, const aclmdlDataset *input, aclmdlDat
 | --- | --- | --- |
 | modelId | 输入 | 指定需要执行推理的模型的ID。<br>调用模型加载接口（例如[aclmdlLoadFromFile](aclmdlLoadFromFile.md)接口、[aclmdlLoadFromMem](aclmdlLoadFromMem.md)等）成功后，会返回模型ID，该ID作为本接口的输入。 |
 | input | 输入 | 模型推理的输入数据的指针。类型定义请参见[aclmdlDataset](aclmdlDataset.md)。 |
-| output | 输出 | 模型推理的输出数据的指针。类型定义请参见[aclmdlDataset](aclmdlDataset.md)。<br>调用aclCreateDataBuffer接口创建存放对应index输出数据的aclDataBuffer类型时，支持在data参数处传入nullptr，同时size需设置为0，表示创建一个空的aclDataBuffer类型，然后在模型执行过程中，系统内部自行计算并申请该index输出的内存。使用该方式可节省内存，但内存数据使用结束后，需由用户释放内存并重置aclDataBuffer，同时，系统内部申请内存时涉及内存拷贝，可能涉及性能损耗。 |
+| output | 输出 | 模型推理的输出数据的指针。类型定义请参见[aclmdlDataset](aclmdlDataset.md)。<br>调用aclCreateDataBuffer接口创建存放对应index输出数据的aclDataBuffer类型时，支持在data参数处传入nullptr，同时size需设置为0，表示创建一个空的aclDataBuffer类型，然后在模型执行过程中，系统内部自行计算并申请该index输出的内存。使用该方式可节省内存，但内存数据使用结束后，需由用户释放内存并重置aclDataBuffer（示例代码请参见下文），同时，系统内部申请内存时涉及内存拷贝，可能涉及性能损耗。 |
 | stream | 输入 | 指定Stream。类型定义请参见aclrtStream。 |
 | handle | 输入 | 模型执行的配置对象的指针。类型定义请参见[aclmdlExecConfigHandle](aclmdlExecConfigHandle.md)。<br>与[aclmdlSetExecConfigOpt](aclmdlSetExecConfigOpt.md)中的handle保持一致。 |
 
@@ -59,18 +59,16 @@ aclError aclmdlExecuteV2(uint32_t modelId, const aclmdlDataset *input, aclmdlDat
 ## 约束说明
 
 <!-- npu="950,A3,910b,910,310p,310b" id1 -->
-若此处传NULL，则通过[aclmdlSetExecConfigOpt](aclmdlSetExecConfigOpt.md)接口配置的属性值不生效。
+若stream传NULL，则通过[aclmdlSetExecConfigOpt](aclmdlSetExecConfigOpt.md)接口配置的属性值不生效。
 <!-- end id1 -->
 
 <!-- npu="IPV350" id2 -->
-不支持传NULL，否则返回报错。
+不支持stream传NULL，否则返回报错。
 <!-- end id2 -->
 
 其它约束与[aclmdlExecute](aclmdlExecute.md)一致。
 
-## 示例代码
-
-释放内存并重置aclDataBuffer的示例代码如下：
+## 释放内存并重置aclDataBuffer的示例代码
 
 ```c
 aclDataBuffer *dataBuffer = aclmdlGetDatasetBuffer(output, 0); // 根据index获取对应的dataBuffer

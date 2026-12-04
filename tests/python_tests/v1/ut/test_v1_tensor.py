@@ -13,9 +13,11 @@
 
 # content of test_sample.py
 import unittest
+from unittest.mock import patch
 
 import numpy as np
-from llm_datadist_v1 import DataType, Tensor, TensorDesc
+from llm_datadist_v1 import DataType, Tensor, TensorDesc, llm_wrapper
+from llm_datadist_v1.data_type import python_dtype_2_dwrapper_dtype
 
 
 class TensorUt(unittest.TestCase):
@@ -97,3 +99,38 @@ class TensorUt(unittest.TestCase):
         view = fp16.numpy()
         copied = fp16.numpy(copy=True)
         self.assertFalse(np.shares_memory(view, copied))
+
+    def test_build_tensor_invalid_ptr_raises(self):
+        with self.assertRaises(ValueError):
+            llm_wrapper.build_tensor(
+                0, 16, python_dtype_2_dwrapper_dtype[DataType.DT_FLOAT], [4]
+            )
+
+    def test_empty_string_tensor_roundtrip(self):
+        arr = np.array(["", "abc", ""])
+        tensor = Tensor(arr)
+        out = tensor.numpy(True)
+        self.assertEqual(out.shape, (3,))
+        self.assertEqual(out.tolist(), ["", "abc", ""])
+
+    def test_zero_element_tensor_numpy(self):
+        arr = np.zeros((0, 4), dtype=np.float32)
+        tensor = Tensor(arr)
+        out = tensor.numpy()
+        self.assertEqual(out.shape, (0, 4))
+        self.assertEqual(out.dtype, np.float32)
+        self.assertEqual(out.size, 0)
+        copied = tensor.numpy(copy=True)
+        self.assertEqual(copied.shape, (0, 4))
+        self.assertEqual(copied.dtype, np.float32)
+
+    def test_zero_element_unknown_dtype_raises(self):
+        tensor = Tensor(np.zeros((0, 4), dtype=np.float32))
+        tensor._tensor_desc._dtype = None
+        with self.assertRaises(RuntimeError):
+            tensor.numpy()
+
+    def test_build_tensor_zero_id_raises(self):
+        with patch("llm_datadist_v1.tensor.llm_wrapper.build_tensor", return_value=0):
+            with self.assertRaises(RuntimeError):
+                Tensor(np.zeros((1, 4), dtype=np.float32))

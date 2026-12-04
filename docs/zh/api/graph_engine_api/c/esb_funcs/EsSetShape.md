@@ -29,7 +29,7 @@ uint32_t EsSetShape(EsCTensorHolder *tensor, const int64_t *shape, int64_t dim_n
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | uint32_t | 成功为0，失败返回非0值。 |
 

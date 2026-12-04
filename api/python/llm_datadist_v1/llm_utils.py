@@ -539,8 +539,44 @@ def layer_range_to_tensor_indices(
         (dst_layer_range is not None) and (dst_layer_range.step != 1),
         "param check failed, dst_layer_range step must be 1.",
     )
-    src_layer_indices = [] if src_layer_range is None else list(src_layer_range)
-    dst_layer_indices = [] if dst_layer_range is None else list(dst_layer_range)
+    k_max_tensor_indices_num = 65536
+    raise_if_false(
+        tensor_num_per_layer > 0,
+        "param check failed, tensor_num_per_layer ({0}) must be > 0.",
+        tensor_num_per_layer,
+    )
+
+    def _checked_layer_indices(name, layer_range):
+        if layer_range is None:
+            return []
+        raise_if_true(
+            layer_range.stop < layer_range.start,
+            "{0} is invalid, stop must be >= start",
+            name,
+        )
+        try:
+            count = len(layer_range)
+        except (OverflowError, MemoryError):
+            raise LLMException("{0} is too large to expand".format(name))
+        raise_if_true(
+            count > k_max_tensor_indices_num,
+            "{0} length ({1}) exceeds max ({2})",
+            name,
+            count,
+            k_max_tensor_indices_num,
+        )
+        total_indices = count * tensor_num_per_layer
+        raise_if_true(
+            total_indices > k_max_tensor_indices_num,
+            "{0} tensor index count ({1}) exceeds max ({2})",
+            name,
+            total_indices,
+            k_max_tensor_indices_num,
+        )
+        return list(layer_range)
+
+    src_layer_indices = _checked_layer_indices("src_layer_range", src_layer_range)
+    dst_layer_indices = _checked_layer_indices("dst_layer_range", dst_layer_range)
 
     # 默认一层有两个tensor
     one_layer_tensor_num = tensor_num_per_layer

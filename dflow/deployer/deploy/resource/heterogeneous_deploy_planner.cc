@@ -233,7 +233,7 @@ Status HeterogeneousDeployPlanner::ParseLogicalDeviceIds(const std::string &logi
     return SUCCESS;
   }
 
-  std::regex remove_brackets(R"(\[?([0-9:,-]+)\]?)");
+  static const std::regex remove_brackets(R"(\[?([0-9:,-]+)\]?)");
   std::smatch match_result;
   GE_CHK_BOOL_RET_STATUS(std::regex_match(normalized, match_result, remove_brackets), PARAM_INVALID,
                          "Invalid logical_device_id: %s", logical_device_id_str.c_str());

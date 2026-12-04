@@ -27,7 +27,7 @@ Status GetExternalWeightPaths(std::vector<ExternalWeightDescPtr> &paths) const
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | Status | - SUCCESS：接口调用成功。<br>  - FAILED：接口调用失败 |
 

@@ -23,6 +23,7 @@
 #include "exe_points/execution_order.h"
 #include "cache/compiled_model_cache.h"
 #include "compile_context.h"
+#include "common/memory/tensor_trans_utils.h"
 #include "graph/utils/tensor_adapter.h"
 #include "graph/utils/type_utils.h"
 
@@ -112,6 +113,8 @@ class JitExecutor {
   Status ProcessAndExecuteGraphAsync(UserGraphExecution &task, aclrtStream const stream,
                                      const std::vector<gert::Tensor> &inputs, std::vector<gert::Tensor> &outputs,
                                      ExecutionPoint *ep, bool need_malloc_output = false);
+  Status CopyHostInputsToDevice(UserGraphExecution &execution_task, std::vector<gert::Tensor> &device_gert_tensors,
+                                const std::set<size_t> &keep_on_host_idxs = {});
   Status TryExecuteWithoutProcess(UserGraphExecution &task);
   Status TryExecuteWithoutProcessWithCallback(UserGraphExecution &task);
   Status MallocOutputsForStatic(uint32_t guarded_ep_instance_id, const GuardedExecutionPoint *gep,
@@ -128,6 +131,7 @@ class JitExecutor {
   std::map<const GuardedExecutionPoint *, uint32_t> geps_to_inner_ge_graph_id_;
   aclrtStream stream_{nullptr};
   std::shared_ptr<ge::Allocator> device_allocator_;
+  InputMergeCopyContext input_merge_copy_context_;
   int32_t device_id_{-1};
   std::vector<uint32_t> compiled_ge_graph_id_;
   std::shared_ptr<ge::Allocator> external_allocator_{nullptr};

@@ -27,7 +27,7 @@
 
 ## 功能说明
 
-在动态Batch场景下，在om或om2模型执行前调用本接口设置每次模型推理时处理图片的数量。
+动态Batch场景下，在om或om2模型执行前调用本接口设置每次模型推理时处理图片的数量。
 
 ## 函数原型
 
@@ -42,7 +42,7 @@ aclError aclmdlSetDynamicBatchSize(uint32_t modelId, aclmdlDataset *dataset, siz
 | modelId | 输入 | 模型ID。<br>调用[aclmdlLoadFromFile](aclmdlLoadFromFile.md)接口/[aclmdlLoadFromMem](aclmdlLoadFromMem.md)接口/[aclmdlLoadFromFileWithMem](aclmdlLoadFromFileWithMem.md)接口/[aclmdlLoadFromMemWithMem](aclmdlLoadFromMemWithMem.md)接口加载模型成功后，会返回模型ID。 |
 | dataset | 输入&输出 | 模型推理的输入数据的指针。类型定义请参见[aclmdlDataset](aclmdlDataset.md)。<br>使用aclmdlDataset类型的数据描述模型推理时的输入数据，输入的内存地址、内存大小用aclDataBuffer类型的数据来描述。 |
 | index | 输入 | 标识动态Batch输入的输入index，需调用[aclmdlGetInputIndexByName](aclmdlGetInputIndexByName.md)接口获取，输入名称固定为ACL_DYNAMIC_TENSOR_NAME。 |
-| batchSize | 输入 | 每次模型推理时处理图片的数量。<br>此处设置的batch size只能是模型编译时设置的BatchSize档位中的某一档。<br>如果不清楚模型编译时的Batch档位设置，也可以调用[aclmdlGetDynamicBatch](aclmdlGetDynamicBatch.md)接口获取指定模型支持的Batch档位数以及每一档中的batch size。 |
+| batchSize | 输入 | 每次模型推理时处理图片的数量。<br>此处设置的batchSize只能是模型编译时设置的BatchSize档位中的某一档。<br>如果不清楚模型编译时的Batch档位设置，也可以调用[aclmdlGetDynamicBatch](aclmdlGetDynamicBatch.md)接口获取指定模型支持的Batch档位数以及每一档中的batch size。 |
 
 ## 返回值说明
 

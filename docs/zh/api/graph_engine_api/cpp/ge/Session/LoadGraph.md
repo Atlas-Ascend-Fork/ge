@@ -27,7 +27,7 @@ Status LoadGraph(const uint32_t graph_id, const std::map<AscendString, AscendStr
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | Status | GE_CLI_SESS_RUN_FAILED：图执行时序列化转换失败。<br>SUCCESS：图执行成功。<br>FAILED：图执行失败。 |
 

@@ -78,6 +78,9 @@ class RegisterOpTilingRT2UT : public testing::Test {
   }
 
   void TearDown() {
+    // 每个用例结束时拆除mock hook, 防止活跃hook跨用例泄漏:
+    // 后续用例重新MOCKER同一函数时会静默复用旧桩, 或真实路径踩到残留跳板, 污染后续用例。
+    GlobalMockObject::reset();
     expected_deterministic = -1;
     expected_deterministic_level = -1;
     check_extend_conv_attrs = false;

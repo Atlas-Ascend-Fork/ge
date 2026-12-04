@@ -287,10 +287,9 @@ layer {
 
 Proposal算子根据rpn\_cls\_prob的foreground，rpn\_bbox\_pred中的bounding box regression修正anchors获得精确的proposals。
 
-具体可以分为3个算子decoded\_bbox、topk和nms，实现如[图2](#fig2)所示。
+具体可以分为3个算子decoded\_bbox、topk和nms，实现如下图所示。
 
-**图 2**  Proposal算子实现<a id="fig2"></a>
-![](../figures/proposal_op.png "Proposal算子实现")
+![Proposal算子实现](../figures/proposal_op.png)
 
 算子定义如下：
 
@@ -349,11 +348,11 @@ top: "actual_rois_num"        // 增加的算子输出
 > [!NOTE]说明
 >
 >如果用户的网络模型中存在“Proposal+ROIAlign+业务算子”相关的网络结构，由于Proposal算子的输出为3维，而ROIAlign算子的rois是2维，因此需要在Proposal算子后面增加Reshape算子，用来改变Tensor shape，然后作为ROIAlign的输入。但该场景下输入给ROIAlign算子的rois框数据，坐标排序混乱，不符合ROIAlign算子的要求。
->基于上述问题，需要在Reshape算子后再增加Permute算子，进行转置之后，再次输出的数据符合ROIAlign算子的要求。
+>针对上述问题，需要在Reshape算子后再增加Permute算子，进行转置之后，再次输出的数据符合ROIAlign算子的要求。
 
 修改后的网络结构样例如下：
 
-![](../figures/extended_op_proposal.png)
+![Proposal算子修改后的网络结构示例](../figures/extended_op_proposal.png)
 
 对应修改后的prototxt中代码样例如下：
 
@@ -414,12 +413,11 @@ layer {
 
 ## ROIAlign
 
-ROIAlign是在Mask-RCNN论文里提出的一种区域特征聚集方式，与ROIPooling算法进行改进：用双线性插值替换ROIPooling操作中两次量化，以解决ROIPooling造成的区域不匹配的问题，提高检测准确性。
+ROIAlign是在Mask-RCNN论文里提出的一种区域特征聚集方式，是对ROIPooling算法的改进：用双线性插值替换ROIPooling操作中两次量化，以解决ROIPooling造成的区域不匹配的问题，提高检测准确性。
 
-ROIAlign算子是从feature map中获取ROI（range of interest），分为pooled\_w x pooled\_h个单元格，每个单元格均分为sampling\_ratio\*sampling\_ratio个小方格，每个小方格的中心点就是采样点。如[图3](#fig3)所示，虚线部分表示feature map，实线表示ROI，这里将ROI切分成2x2的单元格。如果采样点数是4，则首先将每个单元格均分成四个小方格（如红色线所示），每个小方格中心就是采样点。由于采样点的坐标通常是浮点数，所以需要对采样点像素进行双线性插值（如[图3](#fig3)中的四个箭头所示），就可以得到该像素点的值了。然后对每个单元格内的四个采样点取均值，就可以得到最终的ROIAlign的结果。
+ROIAlign算子是从feature map中获取ROI（Range of Interest），分为pooled\_w x pooled\_h个单元格，每个单元格均分为sampling\_ratio\*sampling\_ratio个小方格，每个小方格的中心点就是采样点。如下图所示，虚线部分表示feature map，实线表示ROI，这里将ROI切分成2x2的单元格。如果采样点数是4，则首先将每个单元格均分成四个小方格（如红色线所示），每个小方格中心就是采样点。由于采样点的坐标通常是浮点数，所以需要对采样点像素进行双线性插值（如下图中的四个箭头所示），就可以得到该像素点的值了。然后对每个单元格内的四个采样点取均值，就可以得到最终的ROIAlign的结果。
 
-**图 3**  ROIAlign原理图<a id="fig3"></a>
-![](../figures/roialign_principle.png "ROIAlign原理图")
+![ROIAlign原理图](../figures/roialign_principle.png)
 
 算子定义如下：
 

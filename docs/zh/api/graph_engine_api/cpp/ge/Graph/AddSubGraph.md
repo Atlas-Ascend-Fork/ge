@@ -29,7 +29,7 @@ graphStatus AddSubGraph(const Graph &subgraph)
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | graphStatus | GRAPH_SUCCESS：子图添加成功<br>其他：子图添加失败 |
 

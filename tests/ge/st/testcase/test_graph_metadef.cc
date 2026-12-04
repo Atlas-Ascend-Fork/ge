@@ -1260,6 +1260,16 @@ TEST_F(IncCovLogSTest, IncCovSt_SymDtype_LegacyEval) {
   (void)sym->Eval(op, out);
 }
 
+// 覆盖 sym_dtype.cc:295 —— 未绑定输入、缺属性且候选 dtype 不唯一时的告警分支
+TEST_F(IncCovLogSTest, IncCovSt_SymDtype_NoAttrMultiDtypeRange) {
+  IRDataTypeSymbolStore store;
+  auto sym = store.DeclareSymbol("incov_multi_sym", TensorType({DT_FLOAT, DT_DOUBLE}));
+  ASSERT_NE(sym, nullptr);
+  OpDesc op("sym_multi_op", "Relu");
+  TypeOrTypes out;
+  EXPECT_NE(sym->Eval(op, out), GRAPH_SUCCESS);
+}
+
 // 覆盖 fast_node.cc:252/254/270/271 —— 边索引越界
 TEST_F(IncCovLogSTest, IncCovSt_FastNode_MoveEdgeInvalidIndex) {
   FastNode fast_node;

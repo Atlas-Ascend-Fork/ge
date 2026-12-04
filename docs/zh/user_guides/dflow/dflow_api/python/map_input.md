@@ -16,7 +16,7 @@
 ## 函数原型
 
 ```python
-map_input(node_input_index, pp, pp_input_index, input_attrs=[])
+map_input(node_input_index, pp, pp_input_index, input_attrs=None)
 ```
 
 ## 参数说明
@@ -26,7 +26,7 @@ map_input(node_input_index, pp, pp_input_index, input_attrs=[])
 | node_input_index | int | FlowNode节点输入index，小于等于输入个数。 |
 | pp | Union[GraphProcessPoint, FuncProcessPoint] | FlowNode节点映射的pp。可以是[GraphProcessPoint](dataflow-GraphProcessPoint.md)或者[FuncProcessPoint](dataflow-FuncProcessPoint.md)。 |
 | pp_input_index | int | pp的输入index。 |
-| input_attrs | List[Union[TimeBatch, CountBatch]] | 属性集，当前支持[TimeBatch](dataflow-TimeBatch.md)和[CountBatch](dataflow-CountBatch.md)。 |
+| input_attrs | Optional[List[Union[TimeBatch, CountBatch]]] | 属性集，当前支持[TimeBatch](dataflow-TimeBatch.md)和[CountBatch](dataflow-CountBatch.md)。省略该参数或传入 `None` 时，按空列表处理。 |
 
 ## 返回值说明
 

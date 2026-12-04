@@ -29,7 +29,7 @@ std::vector<EsCTensorHolder *> *CreateDynamicTensorHolderFromNode(const ge::GNod
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | std::vector<EsCTensorHolder *>* | 动态输出容器持有者指针。 |
 

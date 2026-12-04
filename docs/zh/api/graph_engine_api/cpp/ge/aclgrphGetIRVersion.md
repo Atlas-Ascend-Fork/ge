@@ -29,10 +29,10 @@ graphStatus aclgrphGetIRVersion(int32_t *major_version, int32_t *minor_version, 
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | graphStatus | GRAPH_SUCCESS(0)：成功。<br>其他值：失败。 |
 
 ## 约束说明
 
-入参建议采用整型引用的方式调用接口，如传入整型空指针，则会验空返回失败。
+入参建议采用整型引用的方式调用接口，如传入整型空指针，接口校验到空指针后会返回失败。

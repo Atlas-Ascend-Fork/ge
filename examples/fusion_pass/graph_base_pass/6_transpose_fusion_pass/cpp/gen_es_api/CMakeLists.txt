@@ -1,3 +1,12 @@
+# -----------------------------------------------------------------------------------------------------------
+# Copyright (c) 2026 Huawei Technologies Co., Ltd.
+# This program is free software, you can redistribute it and/or modify it under the terms and conditions of
+# CANN Open Software License Agreement Version 2.0 (the "License").
+# Please refer to the License for details. You may not use this file except in compliance with the License.
+# THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
+# INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
+# See LICENSE in the root of the software repository for the full text of the License.
+# -----------------------------------------------------------------------------------------------------------
 message(STATUS "ASCEND_PATH: ${ASCEND_PATH}")
 message(STATUS "PROJECT_SOURCE_DIR: ${PROJECT_SOURCE_DIR}")
 
@@ -26,10 +35,8 @@ include_directories(
     ${ASCEND_PATH}/include/graph/
 )
 
-add_library(opgraph_all INTERFACE)
-set_target_properties(opgraph_all PROPERTIES
-    INTERFACE_LIBRARY_OUTPUT_DIRECTORY "${ASCEND_PATH}/opp/built-in/op_proto"
-)
+include("${CMAKE_CURRENT_LIST_DIR}/../../../../cmake/fusion_pass_op_proto.cmake")
+add_fusion_pass_op_proto_target(opgraph_all "${ASCEND_PATH}")
 add_es_library_and_whl(
     ES_LINKABLE_AND_ALL_TARGET es_all
     OPP_PROTO_TARGET opgraph_all

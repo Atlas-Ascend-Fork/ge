@@ -18,6 +18,7 @@
 #include "easy_graph/builder/graph_dsl.h"
 #include "ge_graph_dsl/graph_dsl.h"
 #include "session/session_manager.h"
+#include "graph/ge_local_context.h"
 #include "init_ge.h"
 #include "graph/utils/graph_utils_ex.h"
 #include "graph/load/graph_loader.h"
@@ -48,6 +49,8 @@
 #include "register/op_lib_register_impl.h"
 
 using namespace gert;
+// ge_api.cc 中的全局 SessionManager 访问入口，用于构造会话管理器未初始化的场景
+ge::SessionManager *GetSessionManager();
 namespace ge {
 namespace {
 static FakeOpsKernelInfoStore g_fake_hccl_ops_kernel_info_store;
@@ -2346,5 +2349,67 @@ TEST_F(GeApiTest, hybrid_graph_inner_id_skips_user_graph) {
     EXPECT_EQ(session.RemoveGraph(42U), SUCCESS);
     EXPECT_EQ(session.RemoveGraph(0U), SUCCESS);
   }
+}
+
+/**
+ * 用例描述：GEInitialize(std::map<std::string, std::string>) 入参存在空 key 时直接失败，错误信息带上空 key 的下标
+ * 预置条件：无
+ * 测试步骤：
+ *   1. 以 {{"", "value"}} 为入参调用 GEInitialize
+ * 预期结果：
+ *   1. 返回 FAILED
+ */
+TEST_F(GeApiTest, ge_init_with_empty_option_key_failed) {
+  const std::map<std::string, std::string> options = {{"", "value"}};
+  EXPECT_EQ(GEInitialize(options), FAILED);
+}
+
+/**
+ * 用例描述：SessionManager 已 Finalize 但 GE 仍处于初始化态时，创建 Session 走到 CreateSession 的未初始化保护分支
+ * 预置条件：
+ *   1. GEInitialize 成功
+ *   2. 单独 Finalize SessionManager，模拟会话管理器未初始化
+ * 测试步骤：
+ *   1. 构造 Session 对象
+ *   2. Session 析构
+ * 预期结果：
+ *   1. Session 构造不崩溃，session id 保持为 0
+ *   2. GEFinalize 成功
+ */
+TEST_F(GeApiTest, session_construct_after_session_manager_finalized) {
+  std::map<std::string, std::string> options;
+  ASSERT_EQ(GEInitialize(options), SUCCESS);
+  ASSERT_NE(GetSessionManager(), nullptr);
+  ASSERT_EQ(GetSessionManager()->Finalize(), SUCCESS);
+  {
+    Session session(options);
+    EXPECT_EQ(session.GetSessionId(), 0U);
+  }
+  EXPECT_EQ(GEFinalize(), SUCCESS);
+  ReInitGe();
+}
+
+/**
+ * 用例描述：RESOURCE_CONFIG_PATH 指向不存在的配置文件时，GEInitialize 进入异构分支并初始化失败
+ * 预置条件：
+ *   1. GE 处于 Finalize 状态
+ *   2. 设置 RESOURCE_CONFIG_PATH 环境变量指向不存在的文件
+ * 测试步骤：
+ *   1. 以空选项调用 GEInitialize(std::map<AscendString, AscendString>)
+ * 预期结果：
+ *   1. 返回非 SUCCESS
+ *   2. 清理环境变量后 GE 可正常初始化
+ */
+TEST_F(GeApiTest, ge_init_heterogeneous_resource_config_not_exist_failed) {
+  // IsHeterogeneous 会把 RESOURCE_CONFIG_PATH 写入线程局部图选项并持久化，用例结束必须恢复，避免影响后续用例
+  const auto old_context = GetThreadLocalContext();
+  (void)GEFinalize();
+  setenv("RESOURCE_CONFIG_PATH", "/tmp/st_not_exist_resource_config.json", 1);
+  std::map<AscendString, AscendString> options;
+  const Status ret = GEInitialize(options);
+  unsetenv("RESOURCE_CONFIG_PATH");
+  GetThreadLocalContext() = old_context;
+  EXPECT_NE(ret, SUCCESS);
+  ReInitGe();
 }
 }  // namespace ge

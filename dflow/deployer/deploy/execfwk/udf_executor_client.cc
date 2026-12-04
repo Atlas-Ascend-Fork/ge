@@ -688,8 +688,8 @@ Status UdfExecutorClient::PreprocessUdfTarPackage(const std::set<std::string> &l
     return SUCCESS;
   }
   std::string source_tar_list;
+  static const std::regex dir_pattern(R"([A-Za-z0-9./+\-_]+)");
   for (const auto &saved_file : local_udf_saved_path) {
-    std::regex dir_pattern(R"([A-Za-z0-9./+\-_]+)");
     std::smatch match_result;
     GE_CHK_BOOL_RET_STATUS(std::regex_match(saved_file, match_result, dir_pattern), PARAM_INVALID,
                            "Invalid source tar file path: %s", saved_file.c_str());

@@ -31,7 +31,7 @@ rtStream RequestAttachedStream(const ge::AscendString &key, uint32_t flags)
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | rtStream | 成功返回框架托管的辅流句柄；key为空、当前执行链路不支持辅流申请、或物理流创建/绑定失败时返回nullptr。 |
 

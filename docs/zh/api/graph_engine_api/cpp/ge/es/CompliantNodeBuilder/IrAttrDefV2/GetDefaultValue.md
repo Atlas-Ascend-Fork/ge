@@ -25,7 +25,7 @@ const AttrValue &GetDefaultValue() const
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | const AttrValue & | 返回通过[DefaultValue](DefaultValue.md)设置的属性默认值的常量引用。 |
 

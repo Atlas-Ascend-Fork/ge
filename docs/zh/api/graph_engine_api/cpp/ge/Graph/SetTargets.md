@@ -29,7 +29,7 @@ Graph &SetTargets(const std::vector<Operator> &targets)
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | [Graph](Graph.md)& | 返回调用者本身。 |
 

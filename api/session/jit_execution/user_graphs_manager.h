@@ -58,14 +58,14 @@ class UserGraphsManager {
   bool IsGraphIdRegistered(uint32_t graph_id) const;
 
  private:
-  UserGraphControl *GetUserGraphControl(uint32_t user_graph_id);
+  std::shared_ptr<UserGraphControl> GetUserGraphControl(uint32_t user_graph_id);
 
  private:
   CompileContext compile_context_;
   GraphManager &graph_manager_;
 
   mutable std::mutex user_graph_ctrl_mutex_;
-  std::map<uint32_t, std::unique_ptr<UserGraphControl>> ids_to_user_graph_ctrl_;
+  std::map<uint32_t, std::shared_ptr<UserGraphControl>> ids_to_user_graph_ctrl_;
 };
 using UserGraphsManagerPtr = std::shared_ptr<UserGraphsManager>;
 }  // namespace ge

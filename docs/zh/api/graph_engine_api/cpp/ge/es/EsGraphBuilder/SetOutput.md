@@ -28,7 +28,7 @@ static int64_t SetOutput(const EsTensorHolder &tensor, int64_t index);
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | int64_t | 返回操作结果，成功为0，失败返回非0值。 |
 

@@ -32,7 +32,7 @@ graphStatus FindOpByName(const char_t *name, ge::Operator &op) const
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | graphStatus | SUCCESS：成功获取算子实例。<br>FAILED：此名字没有在Graph中注册op对象。 |
 

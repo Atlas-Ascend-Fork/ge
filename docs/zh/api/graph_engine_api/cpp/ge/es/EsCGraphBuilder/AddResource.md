@@ -28,7 +28,7 @@ T *AddResource(std::unique_ptr<T> value, std::function<void(void*)> deleter = De
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | T *（将被转移的资源类型） | 资源持有者指针。 |
 

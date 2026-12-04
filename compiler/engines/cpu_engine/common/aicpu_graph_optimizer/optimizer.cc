@@ -209,7 +209,7 @@ void Optimizer::UpdateTensorDesc(GeTensorDesc &tensor_desc, const ge::Format &sr
     tensor_desc.SetFormat(dst_format);
     vector<int64_t> dims = tensor_desc.GetShape().GetDims();
     if (dims.size() != kShape4d) {
-      AICPUE_LOGW("Input tensor is not 4D, but its format is 4D.");
+      AICPUE_LOGW("Input tensor dims size[%zu] is invalid, expected 4 for 4D format.", dims.size());
       return;
     }
     vector<int64_t> newDims(dims);

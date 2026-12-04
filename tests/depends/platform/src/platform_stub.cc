@@ -20,6 +20,17 @@ bool g_pcie_through_partial_support = false;
 std::string g_npu_arch = "2201";
 }  // namespace
 
+#if defined(__aarch64__)
+// mockcpp aarch64 跳板固定 32 字节(8 条指令, 末字为 ret)。若被 MOCKER 的 stub 函数体
+// 不足 32 字节, 跳板写入会越界覆盖相邻函数首指令: 实测 LoadFromBuffer 与 GetCoreNumByType
+// 在 .text 中相邻(间距 28 字节), 跳板第 8 个字(ret)恰好覆盖 GetCoreNumByType 的 stp,
+// 使其入口直接返回垃圾值, 表现为 arm 上 UT 不稳定失败; x64 跳板仅 14 字节故无此问题。
+// 8 条 nop(32 字节)填充保证函数体不小于跳板长度, 供被 MOCKER 的极简 stub 函数使用。
+#define STUB_JMP_PAD() asm volatile("nop\n\tnop\n\tnop\n\tnop\n\tnop\n\tnop\n\tnop\n\tnop")
+#else
+#define STUB_JMP_PAD()
+#endif
+
 void SetPcieThroughPartialSupport(bool supported) {
   g_pcie_through_partial_support = supported;
 }
@@ -130,6 +141,7 @@ void fe::PlatFormInfos::SetCoreNum(const uint32_t &core_num) {
 }
 
 std::string fe::PlatFormInfos::SaveToBuffer() {
+  STUB_JMP_PAD();
   return "";
 }
 
@@ -181,7 +193,9 @@ bool fe::PlatFormInfos::GetPlatformResWithLock(const string &label, const string
 
 void fe::PlatFormInfos::SetPlatformResWithLock(
     std::string const &, std::map<std::string, std::string, std::less<std::string>,
-                                  std::allocator<std::pair<std::string const, std::string> > > &) {}
+                                  std::allocator<std::pair<std::string const, std::string> > > &) {
+  STUB_JMP_PAD();
+}
 
 uint32_t fe::PlatFormInfos::GetCoreNumWithLock() const {
   return 8U;
@@ -196,10 +210,12 @@ bool fe::PlatFormInfos::Init() {
 }
 
 bool fe::PlatFormInfos::LoadFromBuffer(const char *buf_ptr, const size_t buf_len) {
+  STUB_JMP_PAD();
   return true;
 }
 
 uint32_t fe::PlatFormInfos::GetCoreNumByType(const std::string &core_type) {
+  STUB_JMP_PAD();
   return 8U;
 }
 

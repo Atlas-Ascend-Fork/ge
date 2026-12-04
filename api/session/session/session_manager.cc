@@ -56,7 +56,7 @@ Status SessionManager::SetRtContext(SessionId session_id, aclrtContext rt_contex
 Status SessionManager::CreateSession(const std::map<std::string, std::string> &options, SessionId &session_id) {
   if (!init_flag_) {
     GELOGE(GE_SESSION_MANAGER_NOT_INIT, "[Create][Session]fail for Session manager is not initialized.");
-    REPORT_INNER_ERR_MSG("E19999", "CreateSession fail for Session manager is not initialized.");
+    REPORT_INNER_ERR_MSG("E19999", "CreateSession failed because the session manager is not initialized.");
     return GE_SESSION_MANAGER_NOT_INIT;
   }
 
@@ -134,7 +134,7 @@ SessionPtr SessionManager::GetSession(SessionId session_id) {
   const auto it = session_manager_map_.find(session_id);
   if (it == session_manager_map_.end()) {
     GELOGE(GE_SESSION_NOT_EXIST, "[Find][InnerSession] fail for %" PRIu64 " does not exist", session_id);
-    REPORT_INNER_ERR_MSG("E19999", "GetSession fail for InnerSession does not exist, session_id:%" PRIu64 ".",
+    REPORT_INNER_ERR_MSG("E19999", "GetSession failed because the InnerSession does not exist, session_id:%" PRIu64 ".",
                          session_id);
     return nullptr;
   }
@@ -144,7 +144,7 @@ SessionPtr SessionManager::GetSession(SessionId session_id) {
 Status SessionManager::GetNextSessionId(SessionId &next_session_id) const {
   if (!init_flag_) {
     GELOGE(GE_SESSION_MANAGER_NOT_INIT, "[Get][NextSessionId]fail for Session manager is not initialized.");
-    REPORT_INNER_ERR_MSG("E19999", "GetNextSessionId fail for Session manager is not initialized.");
+    REPORT_INNER_ERR_MSG("E19999", "GetNextSessionId failed because the session manager is not initialized.");
     return GE_SESSION_MANAGER_NOT_INIT;
   }
 

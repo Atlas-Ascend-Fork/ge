@@ -111,7 +111,7 @@ void AicpuGraphOptimizer::GetGetOpsParallelOoLevel() {
   AICPUE_LOGI("Get option[%s], opt_value[%s], status[%u].", kOpsParallel.c_str(), opt_value.c_str(), status);
   // 注册时未指定对应级别value或者获取到与注册不相等Value
   if (opt_value == "false") {
-    AICPUE_LOGI("ops parallel disable in current level.");
+    AICPUE_LOGI("Ops parallel is disabled at the current level.");
     is_op_parallel_oo_enable_ = false;
   } else {
     is_op_parallel_oo_enable_ = true;

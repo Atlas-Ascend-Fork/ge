@@ -34,6 +34,14 @@ const std::string kPostProcessV2 = "postprocessDynamicOutputV2";
 
 ProxyDynamicModelExecutor::ProxyDynamicModelExecutor() : DynamicModelExecutor(false) {}
 
+ProxyDynamicModelExecutor::~ProxyDynamicModelExecutor() {
+  Stop();
+  dispatcher_running_flag_ = false;
+  if (dispatcher_thread_.joinable()) {
+    dispatcher_thread_.join();
+  }
+}
+
 Status ProxyDynamicModelExecutor::Initialize() {
   HeterogeneousProfiler::Instance().InitHeterogeneousPoriler();
   return SUCCESS;
@@ -336,7 +344,9 @@ Status ProxyDynamicModelExecutor::PublishOutputWithoutExecute() {
   void *resp_head_buff = nullptr;
   uint64_t resp_head_size = 0UL;
   GE_CHK_RT_RET(rtMbufGetPrivInfo(model_execute_param_.resp_mbuf, &resp_head_buff, &resp_head_size));
-  // resp_head_buff/resp_head_size have been checked in CopyMbufHead
+  GE_CHK_BOOL_RET_STATUS((resp_head_buff != nullptr) && (resp_head_size >= sizeof(ExchangeService::MsgInfo)), FAILED,
+                         "Invalid resp mbuf head, head_buff = %p, head_size = %lu bytes, size of MsgInfo = %zu bytes.",
+                         resp_head_buff, resp_head_size, sizeof(ExchangeService::MsgInfo));
   ExchangeService::MsgInfo *msg_info = reinterpret_cast<ExchangeService::MsgInfo *>(
       static_cast<char_t *>(resp_head_buff) + resp_head_size - sizeof(ExchangeService::MsgInfo));
   msg_info->ret_code = data_ret_code_;
@@ -345,7 +355,8 @@ Status ProxyDynamicModelExecutor::PublishOutputWithoutExecute() {
   GE_CHK_STATUS_RET(rtMbufGetBuffAddr(model_execute_param_.resp_mbuf, &buffer_addr));
   GE_CHECK_NOTNULL(buffer_addr);
   for (size_t i = 0UL; i < dynamic_output_num; i++) {
-    RuntimeTensorDesc *runtime_tensor_desc = reinterpret_cast<RuntimeTensorDesc *>(buffer_addr);
+    RuntimeTensorDesc *runtime_tensor_desc =
+        reinterpret_cast<RuntimeTensorDesc *>(static_cast<uint8_t *>(buffer_addr) + i * sizeof(RuntimeTensorDesc));
     // empty tensor shape: dim_num = 1; dim_value = 0;
     runtime_tensor_desc->shape[0] = 1L;
     runtime_tensor_desc->shape[1] = 0L;

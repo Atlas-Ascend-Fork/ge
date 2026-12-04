@@ -25,7 +25,7 @@ std::vector<NodeIo> GetAllInputs() const
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | std::vector\<NodeIo> | NodeIo表示一个Node的某个输入索引。 |
 

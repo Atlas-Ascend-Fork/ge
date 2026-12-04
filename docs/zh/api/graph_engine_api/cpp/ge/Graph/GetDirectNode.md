@@ -25,7 +25,7 @@ std::vector<GNode> GetDirectNode() const
 
 ## 返回值
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | std::vector\<GNode> | 图中的所有节点，按照系统拓扑排序的结果顺序进行输出。 |
 

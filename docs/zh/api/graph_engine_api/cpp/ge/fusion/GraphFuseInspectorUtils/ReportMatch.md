@@ -30,7 +30,7 @@ static Status ReportMatch(const std::vector<GNode> &matched_nodes, CustomPassCon
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | Status | SUCCESS：上报成功<br>FAILED：上报失败 |
 

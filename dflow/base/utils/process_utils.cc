@@ -157,7 +157,7 @@ Status ProcessUtils::CreateDir(const std::string &directory_path, uint32_t mode)
 Status ProcessUtils::IsValidPath(const std::string &path) {
   GE_CHK_BOOL_RET_STATUS((path.find("..") == std::string::npos), FAILED,
                          "File path[%s] is invalid, include relative path.", path.c_str());
-  std::regex e(kValidChars);
+  static const std::regex e(kValidChars);
   std::smatch sm;
   GE_CHK_BOOL_RET_STATUS(std::regex_match(path, sm, e), FAILED,
                          "Path[%s] is invalid, please use a-z, A-Z, 0-9, _, - and /", path.c_str());
@@ -165,7 +165,7 @@ Status ProcessUtils::IsValidPath(const std::string &path) {
 }
 
 std::string ProcessUtils::NormalizePath(const std::string &path) {
-  std::regex e(kInvalidChars);
+  static const std::regex e(kInvalidChars);
   return std::regex_replace(path, e, "_");
 }
 }  // namespace ge

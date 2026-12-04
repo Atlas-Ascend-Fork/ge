@@ -14,6 +14,11 @@
 #include <vector>
 #include <iostream>
 #include <array>
+#include <algorithm>
+#include <iterator>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include "common/llm_file_saver.h"
 #include "def_types.h"
@@ -140,12 +145,21 @@ ge::Status LLMFileSaver::OpenFile(int32_t &fd, const std::string &file_path, con
     return ge::FAILED;
   }
 
+  struct stat path_stat{};
+  if (lstat(file_path.c_str(), &path_stat) == 0) {
+    if (S_ISLNK(path_stat.st_mode)) {
+      LLMLOGE(ge::FAILED, "[Open][File]Refuse to open symlink, file_path:%s.", file_path.c_str());
+      return ge::FAILED;
+    }
+  }
+
   std::array<char_t, MMPA_MAX_PATH> real_path = {};
   LLM_IF_BOOL_EXEC(mmRealPath(file_path.c_str(), &real_path[0], MMPA_MAX_PATH) != EN_OK,
                    LLMLOGI("File %s does not exist, it will be created.", file_path.c_str()));
   // Open file
   constexpr mmMode_t mode = static_cast<mmMode_t>(static_cast<uint32_t>(M_IRUSR) | static_cast<uint32_t>(M_IWUSR));
-  uint32_t open_flag = static_cast<uint32_t>(M_RDWR) | static_cast<uint32_t>(M_CREAT);
+  uint32_t open_flag =
+      static_cast<uint32_t>(M_RDWR) | static_cast<uint32_t>(M_CREAT) | static_cast<uint32_t>(O_NOFOLLOW);
   if (append) {
     open_flag |= static_cast<uint32_t>(O_APPEND);
   } else {
@@ -179,8 +193,8 @@ ge::Status LLMFileSaver::WriteData(const void *const data, uint64_t size, const 
     LLM_ASSERT_TRUE(((write_count != EN_INVALID_PARAM) && (write_count != EN_ERROR)), "Write data failed, errno: %lld",
                     write_count);
     seek = PtrAdd<uint8_t>(seek, static_cast<size_t>(size), write_count);
-    LLM_ASSERT_TRUE(size >= static_cast<uint64_t>(write_count), "Write data failed, errno: %lld, size: %u", write_count,
-                    size);
+    LLM_ASSERT_TRUE(size >= static_cast<uint64_t>(write_count), "Write data failed, errno: %lld, size: %" PRIu64,
+                    write_count, size);
     size -= write_count;
   }
 
@@ -223,5 +237,74 @@ ge::Status LLMFileSaver::SaveToFile(const std::string &file_path, const void *co
     ret = ge::FAILED;
   }
   return ret;
+}
+
+ge::Status LLMFileSaver::CreateSecureTempDir(std::string &dir_path) {
+  // mkdtemp rewrites the trailing "XXXXXX" in place, so it needs a writable NUL-terminated char buffer;
+  // neither a std::string (read-only data()) nor a C-style char* is used for the template.
+  constexpr char kTemplate[] = "/tmp/llm_datadist_XXXXXX";
+  std::array<char, sizeof(kTemplate)> tmpl{};
+  std::copy(std::begin(kTemplate), std::end(kTemplate), tmpl.begin());
+  LLM_CHK_BOOL_RET_STATUS(mkdtemp(tmpl.data()) != nullptr, ge::FAILED, "mkdtemp failed for llm_datadist temp dir");
+  constexpr mode_t kDirMode = static_cast<mode_t>(S_IRWXU);
+  if (chmod(tmpl.data(), kDirMode) != 0) {
+    LLMLOGE(ge::FAILED, "chmod 0700 failed on temp dir: %s", tmpl.data());
+    (void)rmdir(tmpl.data());
+    return ge::FAILED;
+  }
+  dir_path = tmpl.data();
+  return ge::SUCCESS;
+}
+
+ge::Status LLMFileSaver::WriteSecureTempFile(const std::string &dir_path, const std::string &file_name,
+                                             const void *const data, const uint64_t len, std::string &out_path) {
+  LLM_CHK_BOOL_RET_STATUS(!dir_path.empty() && !file_name.empty(), ge::LLM_PARAM_INVALID, "invalid temp file path");
+  LLM_CHK_BOOL_RET_STATUS((file_name.find('/') == std::string::npos) && (file_name.find('\\') == std::string::npos) &&
+                              (file_name != ".") && (file_name != ".."),
+                          ge::LLM_PARAM_INVALID, "invalid temp file name: %s", file_name.c_str());
+  LLM_CHK_BOOL_RET_STATUS((data != nullptr) && (len > 0U), ge::LLM_PARAM_INVALID, "invalid data to write");
+  const std::string full_path = dir_path + "/" + file_name;
+  struct stat path_stat{};
+  if (lstat(full_path.c_str(), &path_stat) == 0) {
+    if (S_ISLNK(path_stat.st_mode)) {
+      LLMLOGE(ge::FAILED, "refuse to write symlink target: %s", full_path.c_str());
+      return ge::FAILED;
+    }
+    LLMLOGE(ge::FAILED, "refuse to overwrite existing file: %s", full_path.c_str());
+    return ge::FAILED;
+  }
+  constexpr int32_t kOpenFlags = O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW;
+  const int32_t fd = open(full_path.c_str(), kOpenFlags, static_cast<mode_t>(S_IRUSR | S_IWUSR));
+  if (fd < 0) {
+    LLMLOGE(ge::FAILED, "open secure temp file failed: %s", full_path.c_str());
+    return ge::FAILED;
+  }
+  const auto *bytes = static_cast<const uint8_t *>(data);
+  uint64_t total_written = 0U;
+  while (total_written < len) {
+    const ssize_t written = write(fd, bytes + total_written, static_cast<size_t>(len - total_written));
+    if (written < 0) {
+      if (errno == EINTR) {
+        continue;
+      }
+      (void)close(fd);
+      (void)unlink(full_path.c_str());
+      LLMLOGE(ge::FAILED, "write secure temp file failed: %s", full_path.c_str());
+      return ge::FAILED;
+    }
+    if (written == 0) {
+      (void)close(fd);
+      (void)unlink(full_path.c_str());
+      LLMLOGE(ge::FAILED, "write secure temp file made no progress: %s", full_path.c_str());
+      return ge::FAILED;
+    }
+    total_written += static_cast<uint64_t>(written);
+  }
+  if (close(fd) != 0) {
+    LLMLOGE(ge::FAILED, "close secure temp file failed: %s", full_path.c_str());
+    return ge::FAILED;
+  }
+  out_path = full_path;
+  return ge::SUCCESS;
 }
 }  // namespace llm

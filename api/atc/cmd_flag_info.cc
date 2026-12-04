@@ -328,7 +328,7 @@ static std::vector<mmStructOption> &GetOptionsVec() {
 }
 
 static std::string GetFlagMsg(const std::string &flag_name) {
-  const std::regex r("^-+");
+  static const std::regex r("^-+");
   const std::string &name = std::regex_replace(flag_name, r, "");
   const CmdFlagInfoMap &info_map = GetCmdFlagInfoMap();
   for (const auto &info : info_map) {
@@ -340,12 +340,12 @@ static std::string GetFlagMsg(const std::string &flag_name) {
 }
 
 static void ReplaceFlagPrefixSingleMinus(std::string &str) {
-  const std::regex r("^-(?=[[:alpha:]]{2,})");
+  static const std::regex r("^-(?=[[:alpha:]]{2,})");
   str = std::regex_replace(str, r, "--");
 }
 
 static void ReplaceFlagNameMinus(std::string &str) {
-  const std::regex r("^--(?=[[:alpha:]]{2,})");
+  static const std::regex r("^--(?=[[:alpha:]]{2,})");
   const int prefix_len = 4;
   if (!std::regex_search(str, r)) {
     return;
@@ -378,7 +378,7 @@ static char **FormatArgv(int32_t argc, char *argv[]) {
 }
 
 static std::string GetFlagName(const std::string &flag_name) {
-  const std::regex r("^-+|=.*");
+  static const std::regex r("^-+|=.*");
   return std::regex_replace(flag_name, r, "");
 }
 }  // namespace

@@ -41,8 +41,6 @@ aclError aclmdlRISpecScopeBegin(aclrtStream stream)
 
 ## 参数说明
 
-**表1**  接口参数说明
-
 | 参数名 | 输入/输出 | 描述 |
 | :--- | :---: | :--- |
 | stream | 输入 | 下发起始标记的Stream句柄。不能为空。 |

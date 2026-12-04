@@ -27,7 +27,7 @@ inline std::vector<C_DataType> DataTypesToEsCDataTypes(const std::vector<ge::Dat
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | std::vector<C_DataType> | C_DataType类型容器。 |
 

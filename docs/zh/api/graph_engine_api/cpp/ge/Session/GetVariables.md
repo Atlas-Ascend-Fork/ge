@@ -28,7 +28,7 @@ Status GetVariables(const std::vector<AscendString> &var_names, std::vector<Tens
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | Status | SUCCESS：成功<br>其他：不存在该name的variable算子；variable未执行初始化等场景。 |
 

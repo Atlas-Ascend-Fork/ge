@@ -25,7 +25,7 @@ const Graph &GetGraph() const
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | const Graph & | Pattern Graph的Const引用。 |
 

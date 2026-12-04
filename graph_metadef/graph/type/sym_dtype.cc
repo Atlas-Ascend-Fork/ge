@@ -293,7 +293,7 @@ graphStatus SymDtype::Eval(const OpDesc &op, DataType &dtype) const {
       return GRAPH_SUCCESS;
     }
     GE_WARN_ASSERT(tensor_type_.tensor_type_impl_->GetMutableDateTypeSet().size() == 1,
-                   "Op %s has no attr %s and sym %s allowed dtypes range is not one", op.GetType().c_str(),
+                   "Op %s has no attr %s and sym %s allowed dtypes range is not one", op.GetType().c_str(), id_.c_str(),
                    id_.c_str());
     dtype = *tensor_type_.tensor_type_impl_->GetMutableDateTypeSet().begin();
     return GRAPH_SUCCESS;

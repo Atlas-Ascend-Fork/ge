@@ -49,7 +49,7 @@ Status aclgrphProfInit(const char *profiler_path, uint32_t length)
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | Status | SUCCESS：成功。<br>FAILED：失败。<br>ACL_ERROR_FEATURE_UNSUPPORTED：动态Profiling场景下不支持调用aclgrphProfInit接口。 |
 

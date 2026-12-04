@@ -1305,9 +1305,10 @@ ge::Status VarManager::RenewCurVarDesc(const std::string &var_name, ge::OpDescPt
   GELOGD("VarManager::RenewCurVarDesc var_name = %s.", var_name.c_str());
 
   if (var_resource_ == nullptr) {
-    REPORT_INNER_ERR_MSG("E19999", "VarManager has not been init, op:%s(%s), session_id:%" PRIu64 ", check invalid",
+    REPORT_INNER_ERR_MSG("E19999",
+                         "VarManager has not been initialized, op:%s(%s), session_id:%" PRIu64 ", check invalid",
                          op_desc->GetName().c_str(), op_desc->GetType().c_str(), session_id_);
-    GELOGE(ge::INTERNAL_ERROR, "[Check][Param] VarManager has not been init, op:%s(%s), session_id:%" PRIu64 "",
+    GELOGE(ge::INTERNAL_ERROR, "[Check][Param] VarManager has not been initialized, op:%s(%s), session_id:%" PRIu64 "",
            op_desc->GetName().c_str(), op_desc->GetType().c_str(), session_id_);
     return ge::INTERNAL_ERROR;
   }
@@ -1382,8 +1383,8 @@ uint8_t *VarManager::GetVarMemoryAddr(const std::string &graph_name, const uint8
                                       const rtMemType_t memory_type, const uint32_t device_id) {
   const std::lock_guard<std::recursive_mutex> lock(mutex_);
   if (mem_manager_ == nullptr) {
-    GELOGE(FAILED, "[Check][Param] MemManager has not been init.");
-    REPORT_INNER_ERR_MSG("E19999", "MemManager has not been init, session_id: %" PRIu64 "", session_id_);
+    GELOGE(FAILED, "[Check][Param] MemManager has not been initialized.");
+    REPORT_INNER_ERR_MSG("E19999", "MemManager has not been initialized, session_id: %" PRIu64 "", session_id_);
     return nullptr;
   }
 
@@ -1477,7 +1478,7 @@ uint8_t *VarManager::GetAutoMallocVarAddr(const std::string &graph_name, const u
     var_dev_addr = mem_manager_->MallocMemory(memory_type, purpose, static_cast<size_t>(variable_size), device_id);
   }
   if (var_dev_addr == nullptr) {
-    REPORT_INNER_ERR_MSG("E19999", "[Malloc] Malloc var caching mem failed. size:%" PRId64 "", variable_size);
+    REPORT_INNER_ERR_MSG("E19999", "[Malloc] Malloc var caching mem failed. size:%" PRId64 " bytes", variable_size);
     GELOGE(FAILED, "[Malloc] Malloc var caching mem failed. size:%ld bytes", variable_size);
     return nullptr;
   }
@@ -1641,7 +1642,8 @@ Status VarManager::SetAllMemoryMaxValue(const std::map<std::string, std::string>
   use_max_mem_size_ = graph_mem_max_size_ + var_mem_max_size_;
   if (use_max_mem_size_ > kMaxMemorySize) {
     REPORT_INNER_ERR_MSG("E19999",
-                         "all mem_use size:%" PRIu64 " can not exceed limit:%" PRIu64
+                         "all mem_use size:%" PRIu64 " bytes can not exceed limit:%" PRIu64
+                         " bytes"
                          ", "
                          "session_id:%" PRIu64 ", check invalid",
                          use_max_mem_size_, kMaxMemorySize, session_id_);
@@ -1769,7 +1771,7 @@ std::shared_ptr<VarManager> VarManagerPool::GetVarManager(const uint64_t session
 
   const std::shared_ptr<VarManager> var_manager = MakeShared<VarManager>(session_id);
   if (var_manager == nullptr) {
-    REPORT_INNER_ERR_MSG("E19999", "New VarManager fail, session_id:%" PRIu64 "", session_id);
+    REPORT_INNER_ERR_MSG("E19999", "New VarManager failed, session_id:%" PRIu64 "", session_id);
     GELOGE(INTERNAL_ERROR, "[New][VarManager] fail, session_id:%" PRIu64 "", session_id);
     return nullptr;
   }

@@ -25,7 +25,7 @@ IrOutputType GetOutputType() const
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | IrOutputType | 支持的枚举类型取值请参见[OutputType](OutputType.md)。 |
 

@@ -33,7 +33,7 @@ graphStatus aclgrphGenerateForOp(const AscendString &json_path, std::vector<Grap
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | graphStatus | GRAPH_SUCCESS(0)：成功。<br>其他值：失败。 |
 

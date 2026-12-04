@@ -62,6 +62,9 @@ extern "C" int PyEval_ThreadsInitialized();
 extern "C" void *PyEval_SaveThread();
 extern "C" void PyEval_RestoreThread(void *thread_state);
 extern "C" int PyGILState_Check();
+extern "C" int PyRun_SimpleString(const char *command);
+extern "C" int PyGILState_Ensure();
+extern "C" void PyGILState_Release(int gil_state);
 
 namespace {
 bool g_fake_python_initialized = false;
@@ -103,6 +106,19 @@ extern "C" void PyEval_RestoreThread(void *thread_state) {
 
 extern "C" int PyGILState_Check() {
   return 1;
+}
+
+extern "C" int PyRun_SimpleString(const char *command) {
+  (void)command;
+  return 0;
+}
+
+extern "C" int PyGILState_Ensure() {
+  return 1;
+}
+
+extern "C" void PyGILState_Release(int gil_state) {
+  (void)gil_state;
 }
 
 namespace ge {

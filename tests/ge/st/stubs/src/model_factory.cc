@@ -417,6 +417,27 @@ const std::string &ge::ModelFactory::GenerateModel_data_to_netoutput(bool is_dyn
   return SaveAsModel(name, ToGeGraph(dynamic_op), with_fusion);
 }
 
+// Data 节点不带 input desc 的 MindSpore 模型：ATC 以 --input_shape 命名该节点时，构造推理输入取 input desc 失败
+const std::string &ge::ModelFactory::GenerateModel_data_without_input_desc(const bool with_fusion) {
+  const std::string name = "ms_data_without_input_desc";
+  RETURN_WHEN_FOUND(name);
+
+  DEF_GRAPH(data_without_input) {
+    auto data1 = OP_CFG(DATA)
+                     .Attr(ATTR_NAME_INDEX, 0)
+                     .InCnt(0)
+                     .OutCnt(1)
+                     .TensorDesc(FORMAT_NCHW, DT_FLOAT, {1, 1, 1, 1})
+                     .Build("data1");
+
+    auto netoutput1 = OP_CFG(NETOUTPUT).InCnt(1).OutCnt(1).Build("netoutput1");
+
+    CHAIN(NODE(data1)->NODE(netoutput1));
+  };
+
+  return SaveAsModel(name, ToGeGraph(data_without_input), with_fusion);
+}
+
 const std::string &ge::ModelFactory::GenerateModel_refdata(bool is_dynamic, const bool with_fusion) {
   (void)is_dynamic;
   (void)with_fusion;

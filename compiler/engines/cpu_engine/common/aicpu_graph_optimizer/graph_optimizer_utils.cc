@@ -159,7 +159,7 @@ ge::Status CacheGraph::CreateAndInsertCacheUpdate(const OutDataAnchorPtr &src_an
                            "Call GraphUtils::AddEdge failed to add edge between op[%s] and CacheUpdate.",
                            src_op->GetName().c_str())
   AICPU_CHECK_RES_WITH_LOG(GraphUtils::AddEdge(output_anchor, dst_anchor),
-                           "Call GraphUtils::AddEdge failed to add edge CacheUpdate and op[%s].",
+                           "Call GraphUtils::AddEdge failed to add edge between CacheUpdate and op[%s].",
                            dst_op->GetName().c_str())
   return ge::SUCCESS;
 }

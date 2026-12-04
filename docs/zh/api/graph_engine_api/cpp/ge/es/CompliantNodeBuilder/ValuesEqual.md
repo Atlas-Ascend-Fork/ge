@@ -30,7 +30,7 @@ bool ValuesEqual(const std::vector<T> &a, const std::vector<T> &b)
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | bool | 如果相等返回true，否则返回false。 |
 

@@ -27,7 +27,7 @@ Status SetGraphConstMemoryBase(uint32_t graph_id, const void *const memory, size
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | Status | SUCCESS：设置成功。<br>FAILED：设置失败。 |
 

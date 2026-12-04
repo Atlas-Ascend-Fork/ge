@@ -25,7 +25,7 @@ const char_t *GetAttrDataType() const
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | const char_t * | 返回通过[AttrDataType](AttrDataType.md)设置的属性数据类型字符串指针。 |
 

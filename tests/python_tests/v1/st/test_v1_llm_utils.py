@@ -12,7 +12,7 @@
 
 import unittest
 
-from llm_datadist_v1 import DataType
+from llm_datadist_v1 import DataType, LLMException
 from llm_datadist_v1.llm_utils import (
     CacheDescParser,
     layer_range_to_tensor_indices,
@@ -33,6 +33,10 @@ class LlmUtilsSt(unittest.TestCase):
         result = layer_range_to_tensor_indices(src_layer_range, dst_layer_range)
         self.assertEqual(result[0], [2, 3])
         self.assertEqual(result[1], [2, 3])
+
+    def test_layer_range_too_large_to_expand(self):
+        with self.assertRaises(LLMException):
+            layer_range_to_tensor_indices(range(0, 2**63), None)
 
     def testParseListenIpInfo(self):
         listen_ip_info = "22:33"

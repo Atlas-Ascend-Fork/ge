@@ -18,17 +18,15 @@ Adds a GraphProcessPoint or FlowGraphProcessPoint called by FuncProcessPoint.
 ## Prototype
 
 ```python
-add_invoked_closure(graph_key, graph_pp)
-add_invoked_closure(graph_key, flow_graph_pp)
+add_invoked_closure(graph_key, pp)
 ```
 
 ## Parameters
 
 | Parameter | Data Type | Value Description |
 | --- | --- | --- |
-| graph_key | str | Unique identifier of the invoked GraphProcessPoint, which must be unique across the entire graph. |
-| graph_pp | [GraphProcessPoint](dataflow-GraphProcessPoint.md) | Invoked GraphProcessPoint. For details, see [dataflow.GraphProcessPoint](dataflow-GraphProcessPoint.md). |
-| flow_graph_pp | [FlowGraphProcessPoint](dataflow-FlowGraphProcessPoint.md) | Invoked FlowGraphProcessPoint. For details, see [dataflow.FlowGraphProcessPoint](dataflow-FlowGraphProcessPoint.md). |
+| graph_key | str | Unique identifier of the invoked GraphProcessPoint or FlowGraphProcessPoint, which must be unique across the entire graph. |
+| pp | Union[[GraphProcessPoint](dataflow-GraphProcessPoint.md), [FlowGraphProcessPoint](dataflow-FlowGraphProcessPoint.md)] | Invoked GraphProcessPoint or FlowGraphProcessPoint. For details, see [dataflow.GraphProcessPoint](dataflow-GraphProcessPoint.md) and [dataflow.FlowGraphProcessPoint](dataflow-FlowGraphProcessPoint.md). |
 
 ## Return Value
 

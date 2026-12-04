@@ -28,7 +28,7 @@ ge::graphStatus GetOption(const ge::AscendString &option_key, ge::AscendString &
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | ge::graphStatus | 查询成功返回`GRAPH_SUCCESS`；选项未配置或当前上下文不可用时返回失败状态码（不写出value）。 |
 

@@ -25,7 +25,7 @@ std::unique_ptr<SubgraphBoundary> ToSubgraphBoundary() const
 
 ## 返回值说明
 
-| 参数名 | 类型 | 说明 |
+| 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | std::unique_ptr\<SubgraphBoundary> | 一个子图边界定义，详见[SubgraphBoundary](../SubgraphBoundary/SubgraphBoundary.md)。 |
 
