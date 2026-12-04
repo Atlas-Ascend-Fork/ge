@@ -21,6 +21,7 @@
 #include "register/op_impl_registry.h"
 #include "attribute_group/attr_group_shape_env.h"
 #include "graph/optimize/symbolic/shape_env_guarder.h"
+#include "graph/optimize/symbolic/symbolic_kernel_factory.h"
 #include "graph/optimize/symbolic/infer_symbolic_shape/symbolic_shape_symbolizer.h"
 #include <common_error_codes.h>
 #include "graph_metadef/graph/debug/ge_util.h"
@@ -3542,7 +3543,7 @@ TEST_F(SymbolicShapeInferFuncUT, InferSymbolicShapeForReshape) {
   ASSERT_EQ(func(infer_context), ge::UNSUPPORTED);
   auto out_shape = infer_context->GetOutputSymbolShape(0);
   ASSERT_EQ(out_shape->GetDimNum(), 0);
-  // 5. 正常场景：含有-1
+  // 5. 输入总元素数为符号表达式时保留符号商，并登记整除 guard
   builder.Destroy();
   op_desc = builder.GetOrCreateOpDescPtr();
   op_desc->AddInputDesc(GeTensorDesc());
@@ -3554,12 +3555,11 @@ TEST_F(SymbolicShapeInferFuncUT, InferSymbolicShapeForReshape) {
                       .Build();
   ASSERT_EQ(func(infer_context), ge::GRAPH_SUCCESS);
   out_shape = infer_context->GetOutputSymbolShape(0);
-
   ASSERT_EQ(out_shape->GetDimNum(), 3);
-  ASSERT_EQ(out_shape->GetDim(0), Symbol(1));
-  // -1 维度按 hint 整除求解为常量（3*4*5/3=20），不再产生符号除法分数表达式
-  ASSERT_EQ(out_shape->GetDim(1), Symbol(20));
-  ASSERT_EQ(out_shape->GetDim(2), Symbol(3));
+  EXPECT_EQ(out_shape->GetDim(0), Symbol(1));
+  EXPECT_EQ(out_shape->GetDim(1), (s0 * s1 * s2) / Symbol(3));
+  EXPECT_EQ(out_shape->GetDim(2), Symbol(3));
+  EXPECT_TRUE(shape_env.HasSymbolAssertInfo(sym::Eq(sym::Mod(s0 * s1 * s2, Symbol(3)), kSymbolZero)));
   // 6. 正常场景：不含-1
   builder.Destroy();
   op_desc = builder.GetOrCreateOpDescPtr();
@@ -3597,6 +3597,74 @@ TEST_F(SymbolicShapeInferFuncUT, InferSymbolicShapeForReshape) {
   ASSERT_EQ(out_shape->GetDim(0), Symbol(1));
   ASSERT_EQ(out_shape->GetDim(1), s4);
   ASSERT_EQ(out_shape->GetDim(2), Symbol(3));
+}
+
+TEST_F(SymbolicShapeInferFuncUT, InferSymbolicShapeForReshapeUnknownDim) {
+  const auto infer = GetInferFunc("Reshape");
+  const auto compute = SymbolicKernelFactory::GetInstance().Create("Reshape");
+  ASSERT_NE(infer, nullptr);
+  ASSERT_NE(compute, nullptr);
+  ShapeEnvAttr shape_env;
+  ShapeEnvGuarder guarder(&shape_env);
+
+  const auto length = shape_env.CreateSymbol(5575, MakeShared<InputShapeSource>(0, 0));
+  const auto dynamic_one = shape_env.CreateSymbol(1, MakeShared<InputShapeSource>(1, 0));
+  auto desc = ComGraphMakeShared<OpDesc>("reshape", "Reshape");
+  ASSERT_NE(desc, nullptr);
+  desc->AddInputDesc(GeTensorDesc());
+  desc->AddInputDesc(GeTensorDesc(GeShape(), FORMAT_ND, DT_INT64));
+  desc->AddOutputDesc(GeTensorDesc());
+  auto check = [&](const char *name, const Expression &total, const std::vector<Expression> &target, graphStatus status,
+                   const gert::SymbolShape &expected = {}, const Expression *expected_assert = nullptr,
+                   const Expression *expected_check = nullptr) {
+    SCOPED_TRACE(name);
+    gert::SymbolTensor data, shape;
+    data.SetOriginSymbolShape(gert::SymbolShape({total}));
+    shape.SetOriginSymbolShape(gert::SymbolShape({Symbol(static_cast<int64_t>(target.size()))}));
+    SymbolicInferUtil::SetSymbolicValues(shape, target);
+    ASSERT_FALSE(data.HasValue());
+    for (bool use_kernel : {false, true}) {
+      SCOPED_TRACE(use_kernel ? "kernel" : "callback");
+      const size_t assert_num_before = shape_env.GetAllSymbolAssertInfos().size();
+      const size_t check_num_before = shape_env.GetAllSymbolCheckInfos().size();
+      const bool assert_existed = expected_assert != nullptr && shape_env.HasSymbolAssertInfo(*expected_assert);
+      const bool check_existed = expected_check != nullptr && shape_env.HasSymbolCheckInfo(*expected_check);
+      gert::SymbolTensor output;
+      auto holder = gert::KernelRunContextBuilder()
+                        .Inputs(std::vector<void *>{&data, &shape})
+                        .Outputs(std::vector<void *>{&output})
+                        .Build(desc);
+      ASSERT_NE(holder.context_, nullptr);
+      auto context = reinterpret_cast<gert::InferSymbolComputeContext *>(holder.context_);
+      ASSERT_EQ(use_kernel ? compute(context) : infer(context), status);
+      if (status == GRAPH_SUCCESS) {
+        EXPECT_EQ(output.GetOriginSymbolShape(), expected);
+        EXPECT_FALSE(output.HasValue());
+      }
+      if (expected_assert != nullptr) {
+        EXPECT_TRUE(shape_env.HasSymbolAssertInfo(*expected_assert));
+      }
+      if (expected_check != nullptr) {
+        EXPECT_TRUE(shape_env.HasSymbolCheckInfo(*expected_check));
+      }
+      EXPECT_EQ(shape_env.GetAllSymbolAssertInfos().size(),
+                assert_num_before + ((expected_assert != nullptr && !assert_existed) ? 1UL : 0UL));
+      EXPECT_EQ(shape_env.GetAllSymbolCheckInfos().size(),
+                check_num_before + ((expected_check != nullptr && !check_existed) ? 1UL : 0UL));
+    }
+  };
+  check("flatten dynamic input", length, {Symbol(-1)}, GRAPH_SUCCESS, {length});
+  check("unit denominator", length, {Symbol(1), Symbol(-1)}, GRAPH_SUCCESS, {Symbol(1), length});
+  const Expression dynamic_div_assert = sym::Eq(sym::Mod(Symbol(36), dynamic_one), kSymbolZero);
+  const Expression dynamic_div_check = sym::Gt(dynamic_one, kSymbolZero);
+  check("dynamic denominator with unit hint", Symbol(36), {dynamic_one, Symbol(-1)}, GRAPH_SUCCESS,
+        {dynamic_one, Symbol(36) / dynamic_one}, &dynamic_div_assert, &dynamic_div_check);
+  const Expression divisible_assert = sym::Eq(sym::Mod(length, Symbol(5)), kSymbolZero);
+  check("divisible hint only", length, {Symbol(5), Symbol(-1)}, GRAPH_SUCCESS, {Symbol(5), length / Symbol(5)},
+        &divisible_assert);
+  check("integer quotient", Symbol(36), {Symbol(2), Symbol(-1)}, GRAPH_SUCCESS, {Symbol(2), Symbol(18)});
+  check("nonintegral quotient", Symbol(15), {Symbol(4), Symbol(-1)}, UNSUPPORTED);
+  check("target without hint", Symbol(36), {Symbol("target_without_hint"), Symbol(3)}, UNSUPPORTED);
 }
 
 TEST_F(SymbolicShapeInferFuncUT, InferSymbolicShapeForSqueeze) {
@@ -9256,10 +9324,8 @@ TEST_F(SymbolicShapeInferFuncUT, InferSymbolicShapeForStridedSliceSymbolicIndexA
   EXPECT_TRUE(has_above_upper_guard);
 }
 
-// Reshape 的 -1 维度来自 hint 时登记 Eq(dim, -1) guard：
-// 运行时 shape 变为等元素量排列（如 [-1,3] 变 [2,6]）时，总元素量约束仍成立，
-// 仅靠它无法拦截，Eq(dim,-1) 是唯一能拦截的假设校验
-TEST_F(SymbolicShapeInferFuncUT, InferSymbolicShapeForReshapeMinusOneHintGuardRegistered) {
+// Reshape 的 -1 维度来自 hint 时保留符号商，并分别登记整除与 -1 分类 guard。
+TEST_F(SymbolicShapeInferFuncUT, InferSymbolicShapeForReshapeMinusOneHintSymbolicQuotient) {
   auto func = GetInferFunc("Reshape");
   ASSERT_NE(func, nullptr);
   ShapeEnvAttr shape_env;
@@ -9278,14 +9344,10 @@ TEST_F(SymbolicShapeInferFuncUT, InferSymbolicShapeForReshapeMinusOneHintGuardRe
                            .OutputNum(1)
                            .Build();
   ASSERT_EQ(func(infer_context), ge::GRAPH_SUCCESS);
-  // hint 整除求解：(4*3)/(2*1) = 6
-  ASSERT_EQ(SymbolicInferUtil::GetSymbolDims(*infer_context->GetOutputSymbolShape(0)),
-            (std::vector<Expression>{Symbol(2), Symbol(6)}));
-  // -1 假设登记为 guard
-  const auto guards = shape_env.GetAllSymbolCheckInfos();
-  ASSERT_EQ(guards.size(), 1UL);
-  const std::string guard_str(guards.front().expr.Str().get());
-  EXPECT_NE(guard_str.find(minus_one.Str().get()), std::string::npos);
+  EXPECT_EQ(SymbolicInferUtil::GetSymbolDims(*infer_context->GetOutputSymbolShape(0)),
+            (std::vector<Expression>{Symbol(2), (s0 * s1) / Symbol(2)}));
+  EXPECT_TRUE(shape_env.HasSymbolAssertInfo(sym::Eq(sym::Mod(s0 * s1, Symbol(2)), kSymbolZero)));
+  EXPECT_TRUE(shape_env.HasSymbolCheckInfo(sym::Eq(minus_one, Symbol(-1))));
 }
 
 // Reshape 含 -1 但总元素量不能被已知维度整除：回退 UNSUPPORTED（不产生分数维度）
@@ -9309,6 +9371,8 @@ TEST_F(SymbolicShapeInferFuncUT, InferSymbolicShapeForReshapeNonDivisibleUnknown
                            .Build();
   // 5*3=15 不能被 4 整除，无整数解，回退
   ASSERT_EQ(func(infer_context), ge::UNSUPPORTED);
+  EXPECT_TRUE(shape_env.GetAllSymbolAssertInfos().empty());
+  EXPECT_TRUE(shape_env.GetAllSymbolCheckInfos().empty());
 }
 
 // PadV2 与 Pad 的 paddings 布局一致（恒 contiguous，constant_values 不影响 shape），复用 Pad 推导
