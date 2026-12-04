@@ -110,27 +110,6 @@ Autofuser::Autofuser(AutofuserOptions &options, CounterPtr counter) {
   counter_ = counter;
 }
 
-namespace {
-constexpr const char *kDisableLoweringPassNpuArch = "2201";
-
-void ForceDisableLoweringPasses() {
-  std::string npu_arch;
-  if (ge::GetAutofusePlatform(npu_arch) != ge::SUCCESS) {
-    return;
-  }
-  if (npu_arch != kDisableLoweringPassNpuArch) {
-    return;
-  }
-  auto &lowering_config = AutoFuseConfig::MutableLoweringConfig();
-  GELOGI("npu_arch [%s], force disable transpose/gather/slice/split lowering even if enabled by env.",
-         npu_arch.c_str());
-  lowering_config.experimental_lowering_transpose = false;
-  lowering_config.experimental_lowering_gather = false;
-  lowering_config.experimental_lowering_slice = false;
-  lowering_config.experimental_lowering_split = false;
-}
-}  // namespace
-
 ge::Status UpdateAutoFuseConfigByChipType() {
   // 先初始化platform信息
   std::string soc_version;
@@ -143,7 +122,6 @@ ge::Status UpdateAutoFuseConfigByChipType() {
     GE_ASSERT_TRUE(plat_form_infos.GetPlatformRes("version", "NpuArch", npu_arch));
     GE_ASSERT_SUCCESS(ge::SetAutofusePlatform(npu_arch));
   }
-  ForceDisableLoweringPasses();
 
   const auto backend_spec = ge::GetAutofuseBackendSpec();
   if (backend_spec != nullptr) {
