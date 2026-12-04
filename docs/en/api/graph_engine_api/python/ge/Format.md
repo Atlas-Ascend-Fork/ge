@@ -58,5 +58,8 @@ Enumerates all supported data formats.
 | FORMAT_C1HWC0 | 49 | C1HWC0 |
 | FORMAT_FRACTAL_NZ_C0_16 | 50 | FRACTAL_NZ_C0_16 |
 | FORMAT_FRACTAL_NZ_C0_32 | 51 | FRACTAL_NZ_C0_32 |
-| FORMAT_END | 52 | END |
-| FORMAT_MAX | 53 | MAX |
+| FORMAT_FRACTAL_NZ_C0_2 | 52 | FRACTAL_NZ_C0_2 |
+| FORMAT_FRACTAL_NZ_C0_4 | 53 | FRACTAL_NZ_C0_4 |
+| FORMAT_FRACTAL_NZ_C0_8 | 54 | FRACTAL_NZ_C0_8 |
+| FORMAT_END | 55 | End marker for the defined formats |
+| FORMAT_MAX | 255 | Maximum value of the format enumeration |

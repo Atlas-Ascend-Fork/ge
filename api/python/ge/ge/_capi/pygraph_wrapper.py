@@ -33,6 +33,7 @@ c_int32 = ctypes.c_int32
 c_int64 = ctypes.c_int64
 c_float = ctypes.c_float
 c_bool = ctypes.c_bool
+c_uint8 = ctypes.c_uint8
 c_uint32 = ctypes.c_uint32
 c_size_t = ctypes.c_size_t
 
@@ -516,8 +517,20 @@ graph_lib.GeApiWrapper_Tensor_GetShape.argtypes = [
 graph_lib.GeApiWrapper_Tensor_FreeDimsArray.restype = None
 graph_lib.GeApiWrapper_Tensor_FreeDimsArray.argtypes = [ctypes.POINTER(c_int64)]
 
-graph_lib.GeApiWrapper_Tensor_GetData.restype = c_char_ptr
-graph_lib.GeApiWrapper_Tensor_GetData.argtypes = [c_void_p]
+graph_lib.GeApiWrapper_Tensor_GetDataInfo.restype = c_int
+graph_lib.GeApiWrapper_Tensor_GetDataInfo.argtypes = [
+    c_void_p,
+    ctypes.POINTER(c_int),
+    ctypes.POINTER(c_size_t),
+]
+
+graph_lib.GeApiWrapper_Tensor_CopyData.restype = c_int
+graph_lib.GeApiWrapper_Tensor_CopyData.argtypes = [
+    c_void_p,
+    c_int,
+    ctypes.POINTER(c_uint8),
+    c_size_t,
+]
 
 graph_lib.GeApiWrapper_Tensor_GetPlacement.restype = c_int32
 graph_lib.GeApiWrapper_Tensor_GetPlacement.argtypes = [c_void_p]

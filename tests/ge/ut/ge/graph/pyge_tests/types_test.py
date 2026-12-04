@@ -20,7 +20,7 @@ import pytest
 
 # 添加 ge 到 Python 路径
 try:
-    from ge.graph.types import AttrValueType, DataType, Placement
+    from ge.graph.types import AttrValueType, DataType, Format, Placement
 except ImportError as e:
     pytest.skip(f"无法导入 ge 模块: {e}", allow_module_level=True)
 
@@ -113,6 +113,18 @@ class TestDataType:
         assert repr(DataType.DT_FLOAT) == "<DataType.DT_FLOAT: 0>"
         assert repr(DataType.DT_INT32) == "<DataType.DT_INT32: 3>"
         assert repr(DataType.DT_STRING) == "<DataType.DT_STRING: 13>"
+
+
+class TestFormat:
+    """Format 功能测试类"""
+
+    def test_format_enum_values(self):
+        """测试 Format 枚举值"""
+        assert Format.FORMAT_FRACTAL_NZ_C0_2 == 52
+        assert Format.FORMAT_FRACTAL_NZ_C0_4 == 53
+        assert Format.FORMAT_FRACTAL_NZ_C0_8 == 54
+        assert Format.FORMAT_END == 55
+        assert Format.FORMAT_MAX == 255
 
 
 class TestAttrValueType:
