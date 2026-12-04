@@ -12,7 +12,7 @@
 ## 函数原型
 
 ```c++
-Status PaRemapped(const uint64_t va, const uint64_t new_pa, const uint64_t len)
+Status PaRemapped(const uint64_t va, const uint64_t new_pa, const uint64_t len) const
 ```
 
 ## 参数说明
