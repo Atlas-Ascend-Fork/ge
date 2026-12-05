@@ -316,6 +316,8 @@ bool IsSkipLifting(const NodePtr &node, size_t min_compute_nodes) {
   }
   auto origin_nodes = fuse_attrs->GetOriginNodes();
   vector<const Node *> compute_nodes = AutofuseUtils::GetComputeOps(origin_nodes);
+  const bool is_single_reshape =
+      origin_nodes.size() == kNumOne && origin_nodes.at(0) != nullptr && origin_nodes.at(0)->GetType() == "Reshape";
   // slice 只融合了视图算子时不构成有效盒，按 step4 的计算节点数判定（否则视图算子会被落成真实搬运）
   if ((origin_nodes.size() > kNumOne) && (fuse_attrs->HasFuseType(loop::FuseType::kSliceSplit)) &&
       (compute_nodes.size() >= min_compute_nodes)) {
@@ -336,7 +338,8 @@ bool IsSkipLifting(const NodePtr &node, size_t min_compute_nodes) {
     return true;
   }
 
-  if (!fuse_attrs->GetOptimizedInputBuffers().empty()) {
+  // 单个 Reshape 只是 view，不能因输入 buffer 优化而将其保留为真实搬运 kernel。
+  if (!is_single_reshape && !fuse_attrs->GetOptimizedInputBuffers().empty()) {
     auto optimized_input_buffers = fuse_attrs->GetOptimizedInputBuffers();
     for (auto optimized_input_buffer : optimized_input_buffers) {
       GE_ASSERT_NOTNULL(optimized_input_buffer);

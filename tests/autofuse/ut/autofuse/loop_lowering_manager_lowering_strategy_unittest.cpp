@@ -818,6 +818,55 @@ tmp2 = ge.NetOutput(NetOutput, [tmp1])
 )");
 }
 
+TEST_F(LoopGraphLoweringStrategyUT, LiftingSingleReshapeWithOptimizedInput) {
+  [this]() {
+    auto x = es_graph_->CreateInput(0, "x", nullptr);
+    x.SetSymbolShape({"s0", "1", "s1", "1"});
+    auto shape = es_graph_->CreateInput(1, "shape", nullptr);
+    shape.SetSymbolShape({"2"});
+    auto reshape = es::Reshape(x, shape);
+    reshape.SetSymbolShape({"s0", "s1"});
+    es_graph_->SetOutput(reshape, 0);
+  }();
+
+  auto graph = es_graph_->Build();
+  auto cg = GraphUtilsEx::GetComputeGraph(*graph);
+  const auto x_node = cg->FindNode("x");
+  const auto shape_node = cg->FindNode("shape");
+  const auto reshape = cg->FindNode("Reshape_0");
+  ASSERT_NE(x_node, nullptr);
+  ASSERT_NE(shape_node, nullptr);
+  ASSERT_NE(reshape, nullptr);
+
+  ASSERT_EQ(LoweringManager::LoweringGraph(cg), GRAPH_SUCCESS);
+  ASSERT_EQ(LoweringManager::FusedLoopToAscBackendOp(cg), GRAPH_SUCCESS);
+  const auto backend = cg->FindFirstNodeMatchType("AscBackend");
+  ASSERT_NE(backend, nullptr);
+  auto *attrs = backend->GetOpDesc()->GetAttrsGroup<AutoFuseAttrs>();
+  ASSERT_NE(attrs, nullptr);
+  ASSERT_EQ(attrs->GetOriginNodes().size(), 1U);
+  EXPECT_EQ(attrs->GetOriginNodes()[0], reshape.get());
+  ASSERT_EQ(attrs->GetOriginOutputBuffers().size(), 1U);
+  EXPECT_EQ(attrs->GetOriginOutputBuffers()[0], reshape->GetOutDataAnchor(0).get());
+  EXPECT_EQ(attrs->GetOptimizedInputBuffers().count(shape_node->GetOutDataAnchor(0).get()), 1U);
+  EXPECT_TRUE(GetInterAttrs(attrs).is_fuse_from_lowering);
+  const auto &edges = attrs->GetConcreteEdges();
+  const auto edge_it = edges.find(0U);
+  ASSERT_NE(edge_it, edges.end());
+  EXPECT_EQ(edge_it->second.count(reshape->GetInDataAnchor(0).get()), 1U);
+
+  const auto net_output = cg->FindFirstNodeMatchType(NETOUTPUT);
+  ASSERT_NE(net_output, nullptr);
+  ASSERT_EQ(net_output->GetInDataAnchor(0)->GetPeerOutAnchor(), backend->GetOutDataAnchor(0));
+  ASSERT_EQ(LiftingManager::LiftingGraph(cg), GRAPH_SUCCESS);
+
+  EXPECT_EQ(net_output->GetInDataAnchor(0)->GetPeerOutAnchor(), reshape->GetOutDataAnchor(0));
+  EXPECT_TRUE(backend->GetOutDataAnchor(0)->GetPeerInDataAnchorsPtr().empty());
+  EXPECT_EQ(reshape->GetInDataAnchor(0)->GetPeerOutAnchor(), x_node->GetOutDataAnchor(0));
+  EXPECT_EQ(reshape->GetInDataAnchor(1)->GetPeerOutAnchor(), shape_node->GetOutDataAnchor(0));
+  EXPECT_EQ(ReadableComputeGraph(cg).find("AscBackend"), std::string::npos);
+}
+
 // 盒内除视图算子外只有 1 个计算算子时不应落盒：{SplitV, SqueezeV3} 这类盒会让 SqueezeV3 从零成本
 // 视图算子变成一次真实搬运 kernel（m004/m007 各 72 盒/step，实装后两网 E2E 退化）
 TEST_F(LoopGraphLoweringStrategyUT, LiftingBoxWhoseOnlyOtherNodeIsViewSqueezeV3) {
