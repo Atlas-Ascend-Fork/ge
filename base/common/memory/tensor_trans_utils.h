@@ -10,6 +10,7 @@
 
 #ifndef CANN_GRAPH_ENGINE_TENSOR_TRANS_UTILS_H
 #define CANN_GRAPH_ENGINE_TENSOR_TRANS_UTILS_H
+#include <memory>
 #include "ge_common/ge_common_api_types.h"
 #include "ge/ge_allocator.h"
 #include "exe_graph/runtime/runtime_tensor.h"
@@ -37,6 +38,42 @@ struct MemcpyParam {
   size_t idx;
 };
 
+// JIT执行器私有的合并输入拷贝上下文。非线程安全，由所属执行器串行调用。
+// host/device缓冲按需扩容并复用；任务只借用device地址，不拥有合并块。
+class InputMergeCopyContext {
+ public:
+  explicit InputMergeCopyContext(size_t max_bytes = 64UL * 1024UL * 1024UL) : max_bytes_(max_bytes) {}
+  ~InputMergeCopyContext();
+  InputMergeCopyContext(const InputMergeCopyContext &) = delete;
+  InputMergeCopyContext &operator=(const InputMergeCopyContext &) = delete;
+
+  void SetStream(aclrtStream stream);
+  bool Copy(Allocator &allocator, const std::vector<gert::Tensor> &src_tensors, std::vector<gert::Tensor> &dst_tensors);
+  void NotifyStreamSynchronized(aclrtStream stream);
+  bool Synchronize();
+  Status Reset();
+
+ private:
+  struct HostDeleter {
+    void operator()(uint8_t *ptr) const;
+  };
+  struct DeviceBlockDeleter {
+    void operator()(MemBlock *block) const;
+  };
+  using HostPtr = std::unique_ptr<uint8_t, HostDeleter>;
+  using DeviceBlockPtr = std::unique_ptr<MemBlock, DeviceBlockDeleter>;
+
+  bool EnsureCapacity(Allocator &allocator, size_t total_size);
+
+  size_t max_bytes_;
+  HostPtr host_buffer_{nullptr};
+  DeviceBlockPtr device_block_{nullptr};
+  size_t host_capacity_{0U};
+  size_t device_capacity_{0U};
+  aclrtStream stream_{nullptr};
+  bool needs_sync_{false};
+};
+
 class TensorTransUtils {
  public:
   static GeShape ContructGeShapeFromRtShape(const gert::Shape &rt_shape);
@@ -45,9 +82,10 @@ class TensorTransUtils {
   static gert::Shape ContructRtShapeFromVector(const std::vector<int64_t> &dims);
   static std::vector<int64_t> GetDimsFromGertShape(const gert::Shape &gert_shape);
 
-  static Status TransHostGertTensorsToDevice(Allocator *allocator, const std::vector<gert::Tensor> &src_tensors,
+  static Status TransHostGertTensorsToDevice(Allocator &allocator, const std::vector<gert::Tensor> &src_tensors,
                                              std::vector<gert::Tensor> &dst_tensors,
-                                             std::vector<MemBlock *> &inputs_memblocks, bool enable_input_batch_cpy);
+                                             std::vector<MemBlock *> &inputs_memblocks,
+                                             InputMergeCopyContext &merge_context);
   static Status HostTensorToDeviceGertTensor(ge::Allocator *allocator, const void *src_tensor_addr,
                                              uint64_t src_tensor_length, gert::Tensor &dst_tensor,
                                              MemBlock *&mem_block_to_keep);

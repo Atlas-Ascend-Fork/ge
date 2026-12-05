@@ -13,12 +13,15 @@
 #include <gtest/gtest.h>
 #include <cstring>
 #include <memory>
+#define private public
 #include "common/memory/tensor_trans_utils.h"
+#undef private
 #include "../../../graph_metadef/depends/checker/tensor_check_utils.h"
 #include "ge/ge_api_error_codes.h"
 #include "graph_metadef/graph/utils/tensor_adapter.h"
 #include "graph/utils/attr_utils.h"
 #include "runtime/gert_api.h"
+#include "depends/ascendcl/src/ascendcl_stub.h"
 namespace ge {
 namespace {
 bool IsEqualWith(const gert::Shape &rt_shape, const ge::Shape &ge_shape) {
@@ -53,6 +56,75 @@ class UtTestAllocator : public Allocator {
   std::vector<std::unique_ptr<uint8_t[]>> bufs_;
   std::vector<std::unique_ptr<MemBlock>> blocks_;
 };
+
+class FailFirstAllocator : public UtTestAllocator {
+ public:
+  MemBlock *Malloc(size_t size) override {
+    if (fail_) {
+      fail_ = false;
+      return nullptr;
+    }
+    return UtTestAllocator::Malloc(size);
+  }
+
+ private:
+  bool fail_{true};
+};
+
+class SyncRuntimeMock : public AclRuntimeStub {
+ public:
+  aclError aclrtSynchronizeStream(aclrtStream stream) override {
+    ++sync_calls_;
+    return (stream == fail_stream_) ? ACL_ERROR_RT_INTERNAL_ERROR : ACL_SUCCESS;
+  }
+
+  aclrtStream fail_stream_{nullptr};
+  size_t sync_calls_{0U};
+};
+
+struct HostInputFixture {
+  std::vector<std::vector<uint8_t>> buffers;
+  std::vector<gert::Tensor> tensors;
+};
+
+HostInputFixture MakeHostInputs(const std::vector<size_t> &sizes, uint8_t seed = 0U) {
+  HostInputFixture fixture;
+  for (size_t i = 0U; i < sizes.size(); ++i) {
+    const size_t size = sizes[i];
+    fixture.buffers.emplace_back(size);
+    auto &buffer = fixture.buffers.back();
+    for (size_t j = 0U; j < size; ++j) {
+      buffer[j] = static_cast<uint8_t>((seed + i + j) % 251U);
+    }
+    gert::Shape shape;
+    shape.SetDimNum(1U);
+    shape.SetDim(0U, static_cast<int64_t>(size));
+    gert::Tensor src;
+    src.MutableOriginShape() = shape;
+    src.MutableStorageShape() = shape;
+    src.SetDataType(ge::DT_UINT8);
+    src.SetPlacement(gert::kOnHost);
+    src.SetData(gert::TensorData(buffer.data(), nullptr, size, gert::kOnHost));
+    fixture.tensors.emplace_back(std::move(src));
+  }
+  return fixture;
+}
+
+void ExpectMergedInputs(const std::vector<gert::Tensor> &dst_tensors, const HostInputFixture &inputs) {
+  ASSERT_EQ(dst_tensors.size(), inputs.tensors.size());
+  ASSERT_FALSE(dst_tensors.empty());
+  const auto *base = static_cast<const uint8_t *>(dst_tensors[0].GetAddr());
+  size_t offset = 0U;
+  for (size_t i = 0U; i < dst_tensors.size(); ++i) {
+    const size_t size = inputs.buffers[i].size();
+    EXPECT_EQ(dst_tensors[i].GetAddr(), base + offset);
+    EXPECT_EQ(dst_tensors[i].GetPlacement(), gert::kOnDeviceHbm);
+    if (size > 0U) {
+      EXPECT_EQ(std::memcmp(dst_tensors[i].GetAddr(), inputs.buffers[i].data(), size), 0);
+    }
+    offset += (size == 0U) ? 512U : (size + 511U) / 512U * 512U;
+  }
+}
 }  // namespace
 class UtestTensorTransUtils : public testing::Test {
  protected:
@@ -717,6 +789,7 @@ TEST_F(UtestTensorTransUtils, TransHostGertTensorsToDevice_MergeSmallInputs) {
   constexpr size_t kInputNum = 10U;
   constexpr size_t kInputBytes = 100U;
   UtTestAllocator allocator;
+  InputMergeCopyContext context;
   std::vector<std::vector<uint8_t>> host_data(kInputNum, std::vector<uint8_t>(kInputBytes, 0U));
   std::vector<gert::Tensor> src_tensors;
   gert::Shape shape;
@@ -738,14 +811,13 @@ TEST_F(UtestTensorTransUtils, TransHostGertTensorsToDevice_MergeSmallInputs) {
   std::vector<gert::Tensor> dst_tensors;
   std::vector<MemBlock *> inputs_memblocks(kInputNum, nullptr);
   ASSERT_EQ(
-      TensorTransUtils::TransHostGertTensorsToDevice(&allocator, src_tensors, dst_tensors, inputs_memblocks, true),
+      TensorTransUtils::TransHostGertTensorsToDevice(allocator, src_tensors, dst_tensors, inputs_memblocks, context),
       GRAPH_SUCCESS);
-  // 合并成一块 device 内存，只保留首块的 memblock
+  // 合并块由上下文持有，不进入任务级Free列表
   ASSERT_EQ(allocator.blocks_.size(), 1U);
   ASSERT_EQ(dst_tensors.size(), kInputNum);
-  EXPECT_EQ(inputs_memblocks[0], allocator.blocks_[0].get());
-  for (size_t i = 1U; i < kInputNum; ++i) {
-    EXPECT_EQ(inputs_memblocks[i], nullptr);
+  for (const auto *block : inputs_memblocks) {
+    EXPECT_EQ(block, nullptr);
   }
   const auto *base = static_cast<const uint8_t *>(dst_tensors[0].GetAddr());
   for (size_t i = 0U; i < kInputNum; ++i) {
@@ -756,12 +828,14 @@ TEST_F(UtestTensorTransUtils, TransHostGertTensorsToDevice_MergeSmallInputs) {
     EXPECT_EQ(dst_tensors[i].GetAddr(), base + i * 512U);
     EXPECT_EQ(std::memcmp(dst_tensors[i].GetAddr(), host_data[i].data(), kInputBytes), 0);
   }
+  context.Reset();
 }
 
 TEST_F(UtestTensorTransUtils, TransHostGertTensorsToDevice_MergeWithEmptyTensor) {
   constexpr size_t kInputNum = 10U;
   constexpr size_t kInputBytes = 100U;
   UtTestAllocator allocator;
+  InputMergeCopyContext context;
   std::vector<std::vector<uint8_t>> host_data(kInputNum, std::vector<uint8_t>(kInputBytes, 0U));
   std::vector<gert::Tensor> src_tensors;
   gert::Shape shape;
@@ -795,7 +869,7 @@ TEST_F(UtestTensorTransUtils, TransHostGertTensorsToDevice_MergeWithEmptyTensor)
   std::vector<gert::Tensor> dst_tensors;
   std::vector<MemBlock *> inputs_memblocks(kInputNum, nullptr);
   ASSERT_EQ(
-      TensorTransUtils::TransHostGertTensorsToDevice(&allocator, src_tensors, dst_tensors, inputs_memblocks, false),
+      TensorTransUtils::TransHostGertTensorsToDevice(allocator, src_tensors, dst_tensors, inputs_memblocks, context),
       GRAPH_SUCCESS);
   ASSERT_EQ(allocator.blocks_.size(), 1U);
   ASSERT_EQ(dst_tensors.size(), kInputNum);
@@ -808,12 +882,14 @@ TEST_F(UtestTensorTransUtils, TransHostGertTensorsToDevice_MergeWithEmptyTensor)
   for (size_t i = 1U; i < kInputNum; ++i) {
     EXPECT_EQ(std::memcmp(dst_tensors[i].GetAddr(), host_data[i].data(), kInputBytes), 0);
   }
+  context.Reset();
 }
 
-TEST_F(UtestTensorTransUtils, TransHostGertTensorsToDevice_NoMergeWhenTooLarge) {
+TEST_F(UtestTensorTransUtils, TransHostGertTensorsToDevice_MergeLargeInputs) {
   constexpr size_t kInputNum = 8U;
-  constexpr size_t kInputBytes = 200U * 1024U;  // 合计超过合并上限
+  constexpr size_t kInputBytes = 200U * 1024U;  // 合计超过旧实现的1MiB上限
   UtTestAllocator allocator;
+  InputMergeCopyContext context;
   std::vector<std::vector<uint8_t>> host_data(kInputNum, std::vector<uint8_t>(kInputBytes, 7U));
   std::vector<gert::Tensor> src_tensors;
   gert::Shape shape;
@@ -832,20 +908,23 @@ TEST_F(UtestTensorTransUtils, TransHostGertTensorsToDevice_NoMergeWhenTooLarge) 
   std::vector<gert::Tensor> dst_tensors;
   std::vector<MemBlock *> inputs_memblocks(kInputNum, nullptr);
   ASSERT_EQ(
-      TensorTransUtils::TransHostGertTensorsToDevice(&allocator, src_tensors, dst_tensors, inputs_memblocks, false),
+      TensorTransUtils::TransHostGertTensorsToDevice(allocator, src_tensors, dst_tensors, inputs_memblocks, context),
       GRAPH_SUCCESS);
-  // 不满足合并条件时保持逐条分配
-  EXPECT_EQ(allocator.blocks_.size(), kInputNum);
+  ASSERT_EQ(allocator.blocks_.size(), 1U);
+  for (const auto *block : inputs_memblocks) {
+    EXPECT_EQ(block, nullptr);
+  }
   for (size_t i = 0U; i < kInputNum; ++i) {
-    ASSERT_NE(inputs_memblocks[i], nullptr);
     EXPECT_EQ(std::memcmp(dst_tensors[i].GetAddr(), host_data[i].data(), kInputBytes), 0);
   }
+  context.Reset();
 }
 
 TEST_F(UtestTensorTransUtils, TransHostGertTensorsToDevice_NoMergeWhenFewInputs) {
   constexpr size_t kInputNum = 3U;
   constexpr size_t kInputBytes = 32U;
   UtTestAllocator allocator;
+  InputMergeCopyContext context;
   std::vector<std::vector<uint8_t>> host_data(kInputNum, std::vector<uint8_t>(kInputBytes, 3U));
   std::vector<gert::Tensor> src_tensors;
   gert::Shape shape;
@@ -864,7 +943,7 @@ TEST_F(UtestTensorTransUtils, TransHostGertTensorsToDevice_NoMergeWhenFewInputs)
   std::vector<gert::Tensor> dst_tensors;
   std::vector<MemBlock *> inputs_memblocks(kInputNum, nullptr);
   ASSERT_EQ(
-      TensorTransUtils::TransHostGertTensorsToDevice(&allocator, src_tensors, dst_tensors, inputs_memblocks, false),
+      TensorTransUtils::TransHostGertTensorsToDevice(allocator, src_tensors, dst_tensors, inputs_memblocks, context),
       GRAPH_SUCCESS);
   EXPECT_EQ(allocator.blocks_.size(), kInputNum);
   for (size_t i = 0U; i < kInputNum; ++i) {
@@ -878,5 +957,177 @@ TEST_F(UtestTensorTransUtils, TransGertTensorToHost_EmptyShape_ZeroOutputSize) {
   gert::Tensor dst_tensor;
   EXPECT_EQ(TensorTransUtils::TransGertTensorToHost(src_tensor, dst_tensor), SUCCESS);
   EXPECT_EQ(dst_tensor.GetSize(), 0U);
+}
+
+TEST_F(UtestTensorTransUtils, InputMergeCopyContext_ReuseGrowAndReset) {
+  UtTestAllocator allocator;
+  InputMergeCopyContext context;
+  auto inputs = MakeHostInputs(std::vector<size_t>(10U, 100U), 1U);
+  std::vector<gert::Tensor> dst_tensors;
+  std::vector<MemBlock *> input_blocks(inputs.tensors.size(), nullptr);
+  ASSERT_EQ(
+      TensorTransUtils::TransHostGertTensorsToDevice(allocator, inputs.tensors, dst_tensors, input_blocks, context),
+      SUCCESS);
+  ExpectMergedInputs(dst_tensors, inputs);
+  ASSERT_EQ(allocator.blocks_.size(), 1U);
+  for (const auto *block : input_blocks) {
+    EXPECT_EQ(block, nullptr);
+  }
+  auto *host_buffer = context.host_buffer_.get();
+  auto *device_block = context.device_block_.get();
+  ASSERT_NE(host_buffer, nullptr);
+  ASSERT_NE(device_block, nullptr);
+  const size_t small_host_capacity = context.host_capacity_;
+  const size_t small_device_capacity = context.device_capacity_;
+  context.NotifyStreamSynchronized(nullptr);
+
+  inputs = MakeHostInputs(std::vector<size_t>(8U, 200U * 1024U), 2U);
+  dst_tensors.clear();
+  input_blocks.assign(inputs.tensors.size(), nullptr);
+  ASSERT_EQ(
+      TensorTransUtils::TransHostGertTensorsToDevice(allocator, inputs.tensors, dst_tensors, input_blocks, context),
+      SUCCESS);
+  ExpectMergedInputs(dst_tensors, inputs);
+  EXPECT_GT(context.host_capacity_, small_host_capacity);
+  EXPECT_GT(context.device_capacity_, small_device_capacity);
+  EXPECT_EQ(allocator.blocks_.size(), 1U);
+  host_buffer = context.host_buffer_.get();
+  device_block = context.device_block_.get();
+  const size_t expanded_device_capacity = context.device_capacity_;
+  context.NotifyStreamSynchronized(nullptr);
+
+  inputs = MakeHostInputs(std::vector<size_t>(8U, 160U * 1024U), 3U);
+  dst_tensors.clear();
+  input_blocks.assign(inputs.tensors.size(), nullptr);
+  ASSERT_EQ(
+      TensorTransUtils::TransHostGertTensorsToDevice(allocator, inputs.tensors, dst_tensors, input_blocks, context),
+      SUCCESS);
+  ExpectMergedInputs(dst_tensors, inputs);
+  EXPECT_EQ(context.host_buffer_.get(), host_buffer);
+  EXPECT_EQ(context.device_block_.get(), device_block);
+  EXPECT_EQ(context.device_capacity_, expanded_device_capacity);
+  context.NotifyStreamSynchronized(nullptr);
+
+  const size_t large_input_size = 300U * 1024U;
+  inputs = MakeHostInputs({0U, large_input_size, large_input_size, large_input_size, large_input_size, large_input_size,
+                           large_input_size, large_input_size},
+                          4U);
+  dst_tensors.clear();
+  input_blocks.assign(inputs.tensors.size(), nullptr);
+  ASSERT_EQ(
+      TensorTransUtils::TransHostGertTensorsToDevice(allocator, inputs.tensors, dst_tensors, input_blocks, context),
+      SUCCESS);
+  ExpectMergedInputs(dst_tensors, inputs);
+  EXPECT_NE(context.host_buffer_.get(), host_buffer);
+  EXPECT_NE(context.device_block_.get(), device_block);
+  EXPECT_GT(context.device_capacity_, expanded_device_capacity);
+  EXPECT_EQ(allocator.blocks_.size(), 1U);
+  context.NotifyStreamSynchronized(nullptr);
+
+  context.Reset();
+  EXPECT_EQ(context.host_buffer_.get(), nullptr);
+  EXPECT_EQ(context.device_block_.get(), nullptr);
+  EXPECT_EQ(context.host_capacity_, 0U);
+  EXPECT_EQ(context.device_capacity_, 0U);
+  EXPECT_TRUE(allocator.blocks_.empty());
+}
+
+TEST_F(UtestTensorTransUtils, InputMergeCopyContext_DeviceAllocationFailureFallsBack) {
+  FailFirstAllocator allocator;
+  InputMergeCopyContext context;
+  auto inputs = MakeHostInputs(std::vector<size_t>(8U, 200U * 1024U));
+  std::vector<gert::Tensor> dst_tensors;
+  std::vector<MemBlock *> input_blocks(inputs.tensors.size(), nullptr);
+  ASSERT_EQ(
+      TensorTransUtils::TransHostGertTensorsToDevice(allocator, inputs.tensors, dst_tensors, input_blocks, context),
+      SUCCESS);
+  ASSERT_EQ(allocator.blocks_.size(), inputs.tensors.size());
+  EXPECT_EQ(context.device_block_.get(), nullptr);
+  for (size_t i = 0U; i < dst_tensors.size(); ++i) {
+    ASSERT_NE(input_blocks[i], nullptr);
+    EXPECT_EQ(std::memcmp(dst_tensors[i].GetAddr(), inputs.buffers[i].data(), inputs.buffers[i].size()), 0);
+  }
+}
+
+TEST_F(UtestTensorTransUtils, InputMergeCopyContext_RejectsBeyondCapacity) {
+  UtTestAllocator allocator;
+  InputMergeCopyContext context(1UL << 20);
+  auto inputs = MakeHostInputs(std::vector<size_t>(8U, 200U * 1024U));
+  std::vector<gert::Tensor> dst_tensors;
+  EXPECT_FALSE(context.Copy(allocator, inputs.tensors, dst_tensors));
+  EXPECT_TRUE(allocator.blocks_.empty());
+  EXPECT_EQ(context.host_buffer_.get(), nullptr);
+  EXPECT_EQ(context.device_block_.get(), nullptr);
+}
+
+TEST_F(UtestTensorTransUtils, InputMergeCopyContext_RejectsSizeOverflow) {
+  UtTestAllocator allocator;
+  InputMergeCopyContext context;
+  std::vector<gert::Tensor> inputs;
+  for (size_t i = 0U; i < 8U; ++i) {
+    gert::Tensor src;
+    src.SetData(
+        gert::TensorData(reinterpret_cast<void *>(1), nullptr, std::numeric_limits<uint64_t>::max(), gert::kOnHost));
+    inputs.emplace_back(std::move(src));
+  }
+  std::vector<gert::Tensor> dst_tensors;
+  EXPECT_FALSE(context.Copy(allocator, inputs, dst_tensors));
+  EXPECT_TRUE(allocator.blocks_.empty());
+}
+
+TEST_F(UtestTensorTransUtils, InputMergeCopyContext_InstancesAreIndependent) {
+  UtTestAllocator first_allocator;
+  UtTestAllocator second_allocator;
+  InputMergeCopyContext first_context;
+  InputMergeCopyContext second_context;
+  auto first_inputs = MakeHostInputs(std::vector<size_t>(8U, 200U * 1024U), 1U);
+  auto second_inputs = MakeHostInputs(std::vector<size_t>(8U, 200U * 1024U), 200U);
+  std::vector<gert::Tensor> first_dst;
+  std::vector<gert::Tensor> second_dst;
+  ASSERT_TRUE(first_context.Copy(first_allocator, first_inputs.tensors, first_dst));
+  ASSERT_TRUE(second_context.Copy(second_allocator, second_inputs.tensors, second_dst));
+  EXPECT_NE(first_context.host_buffer_.get(), second_context.host_buffer_.get());
+  EXPECT_NE(first_context.device_block_.get(), second_context.device_block_.get());
+  ExpectMergedInputs(first_dst, first_inputs);
+  ExpectMergedInputs(second_dst, second_inputs);
+  first_context.NotifyStreamSynchronized(nullptr);
+  second_context.NotifyStreamSynchronized(nullptr);
+  first_context.Reset();
+  second_context.Reset();
+  EXPECT_TRUE(first_allocator.blocks_.empty());
+  EXPECT_TRUE(second_allocator.blocks_.empty());
+}
+
+TEST_F(UtestTensorTransUtils, InputMergeCopyContext_StreamCompletionIsBoundToPendingStream) {
+  UtTestAllocator allocator;
+  InputMergeCopyContext context;
+  SyncRuntimeMock runtime;
+  AclRuntimeStub::Install(&runtime);
+  GE_MAKE_GUARD(uninstall_runtime, [&runtime]() { AclRuntimeStub::UnInstall(&runtime); });
+  const aclrtStream first_stream = reinterpret_cast<aclrtStream>(1);
+  const aclrtStream second_stream = reinterpret_cast<aclrtStream>(2);
+  auto inputs = MakeHostInputs(std::vector<size_t>(8U, 200U * 1024U));
+  std::vector<gert::Tensor> dst_tensors;
+  context.SetStream(first_stream);
+  ASSERT_TRUE(context.Copy(allocator, inputs.tensors, dst_tensors));
+  ASSERT_TRUE(context.needs_sync_);
+
+  runtime.fail_stream_ = first_stream;
+  EXPECT_FALSE(context.Synchronize());
+  context.SetStream(second_stream);
+  EXPECT_EQ(context.stream_, first_stream);
+  context.NotifyStreamSynchronized(second_stream);
+  EXPECT_TRUE(context.needs_sync_);
+
+  runtime.fail_stream_ = nullptr;
+  EXPECT_TRUE(context.Synchronize());
+  EXPECT_FALSE(context.needs_sync_);
+  context.SetStream(second_stream);
+  EXPECT_EQ(context.stream_, second_stream);
+  EXPECT_TRUE(context.Copy(allocator, inputs.tensors, dst_tensors));
+  context.NotifyStreamSynchronized(second_stream);
+  EXPECT_FALSE(context.needs_sync_);
+  context.Reset();
+  EXPECT_TRUE(allocator.blocks_.empty());
 }
 }  // namespace ge

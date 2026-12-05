@@ -16,9 +16,11 @@
 #include "graph_metadef/common/ge_common/util.h"
 #include "common/util/mem_utils.h"
 #include "graph/utils/tensor_utils.h"
+#include "graph/ge_local_context.h"
 #include "graph/utils/tensor_adapter.h"
 #include "acl/acl_rt.h"
 #include "formats/utils/formats_trans_utils.h"
+#include "common/aclrt_malloc_helper.h"
 #include "graph/utils/type_utils.h"
 #include "rt_error_codes.h"
 #include "runtime/rt_external_base.h"
@@ -27,10 +29,8 @@ namespace ge {
 namespace {
 constexpr size_t kValAlignment = 64U;
 constexpr uint64_t kMemAlignSize = 32U;
-// 小输入合并 H2D：输入很多但总量很小时，描述符开销远大于数据本身
-// （A5 上 122 个 1x50 的输入走 aclrtMemcpyBatch 约 1.4ms/iter，合并后一次拷贝约 4us/iter）
+// 小输入合并 H2D：输入较多时可减少描述符开销，输入太少时合并收益不足以抵消额外开销
 constexpr size_t kMergeInputMinNum = 8U;
-constexpr size_t kMergeMaxBytes = 1UL << 20;
 // 合并后每个输入的起始地址按 512B 对齐，避免破坏对地址对齐有要求的算子
 constexpr size_t kMergeInputAlignSize = 512U;
 
@@ -43,75 +43,165 @@ void SetDeviceTensorDesc(const gert::Tensor &src, gert::Tensor &dst) {
   dst.SetPlacement(gert::TensorPlacement::kOnDeviceHbm);
 }
 
-// 把多个小 host 输入合并到同一块 device 内存，用一次 H2D 完成搬运。
-// 不满足条件（输入偏少/总量过大/分配或拷贝失败）时返回 false，由调用方回退到逐条或批量拷贝。
-bool MergeHostTensorsToDevice(Allocator *allocator, const std::vector<gert::Tensor> &src_tensors,
-                              std::vector<gert::Tensor> &dst_tensors, std::vector<MemBlock *> &inputs_memblocks) {
+struct ReusableMergeLayout {
+  std::vector<size_t> offsets;
+  std::vector<size_t> slices;
+  size_t total_size{0U};
+};
+
+bool BuildReusableMergeLayout(const std::vector<gert::Tensor> &src_tensors, ReusableMergeLayout &layout) {
   const size_t input_num = src_tensors.size();
   if (input_num < kMergeInputMinNum) {
     return false;
   }
-  std::vector<size_t> offsets(input_num, 0U);
-  std::vector<size_t> slices(input_num, 0U);
-  size_t total_size = 0U;
+  layout.offsets.resize(input_num);
+  layout.slices.resize(input_num);
   for (size_t i = 0U; i < input_num; ++i) {
-    const uint64_t size = src_tensors[i].GetSize();
-    if (size > std::numeric_limits<uint64_t>::max() - kMergeInputAlignSize) {
-      return false;  // 对齐上取整溢出，回退逐条路径
-    }
-    // 空 tensor 也占一个完整对齐单元，保证其后输入的起始地址仍按 512B 对齐
-    const size_t slice = (size == 0U)
-                             ? kMergeInputAlignSize
-                             : (size + kMergeInputAlignSize - 1U) / kMergeInputAlignSize * kMergeInputAlignSize;
-    total_size += slice;
-    if (total_size > kMergeMaxBytes) {
+    if (!gert::TensorPlacementUtils::IsOnHost(src_tensors[i].GetPlacement())) {
       return false;
     }
-    offsets[i] = total_size - slice;
-    slices[i] = slice;
+    const uint64_t size = src_tensors[i].GetSize();
+    if (size > std::numeric_limits<size_t>::max() - kMergeInputAlignSize) {
+      return false;
+    }
+    if (size > 0U && src_tensors[i].GetAddr() == nullptr) {
+      return false;
+    }
+    const size_t slice = (size == 0U) ? kMergeInputAlignSize
+                                      : (static_cast<size_t>(size) + kMergeInputAlignSize - 1U) / kMergeInputAlignSize *
+                                            kMergeInputAlignSize;
+    if (slice > std::numeric_limits<size_t>::max() - layout.total_size) {
+      return false;
+    }
+    layout.offsets[i] = layout.total_size;
+    layout.slices[i] = slice;
+    layout.total_size += slice;
   }
+  return true;
+}
+}  // namespace
 
-  auto *mem_block = allocator->Malloc(total_size);
-  if (mem_block == nullptr || mem_block->GetAddr() == nullptr) {
-    if (mem_block != nullptr) {
-      mem_block->Free();
-    }
-    GELOGW("[InputMergeCopy] merge H2D allocation failed, fallback, size:%zu", total_size);
-    return false;
+void InputMergeCopyContext::HostDeleter::operator()(uint8_t *ptr) const {
+  if (ptr != nullptr) {
+    (void)aclrtFreeHost(ptr);
   }
-  auto *device_base = static_cast<uint8_t *>(mem_block->GetAddr());
-  // 复用线程内 staging，避免每次调用都重新分配；只拷有效字节，padding 不参与拷贝内容
-  thread_local std::vector<uint8_t> host_staging;
-  if (host_staging.size() < total_size) {
-    host_staging.resize(total_size);
+}
+
+void InputMergeCopyContext::DeviceBlockDeleter::operator()(MemBlock *block) const {
+  if (block != nullptr) {
+    block->Free();
   }
-  for (size_t i = 0U; i < input_num; ++i) {
-    const uint64_t size = src_tensors[i].GetSize();
-    const void *host_addr = src_tensors[i].GetAddr();
-    if (size > 0U && host_addr == nullptr) {
-      GELOGW("[InputMergeCopy] input[%zu] has null host addr, fallback", i);
-      mem_block->Free();
-      return false;
-    }
-    if (size > 0U) {
-      // 源/目的 size 一致且地址均有效(host_addr 已判非空)，memcpy_s 不会因越界失败
-      (void)memcpy_s(host_staging.data() + offsets[i], size, host_addr, size);
-    }
-    SetDeviceTensorDesc(src_tensors[i], dst_tensors[i]);
-    dst_tensors[i].SetData(gert::TensorData(device_base + offsets[i], nullptr, slices[i], gert::kOnDeviceHbm));
+}
+
+InputMergeCopyContext::~InputMergeCopyContext() {
+  (void)Reset();
+}
+
+void InputMergeCopyContext::SetStream(aclrtStream stream) {
+  if (stream == stream_) {
+    return;
   }
-  const aclError ret = aclrtMemcpy(device_base, total_size, host_staging.data(), total_size, ACL_MEMCPY_HOST_TO_DEVICE);
+  if (!Synchronize()) {
+    return;
+  }
+  stream_ = stream;
+}
+
+bool InputMergeCopyContext::Synchronize() {
+  if (!needs_sync_) {
+    return true;
+  }
+  const aclError ret = aclrtSynchronizeStream(stream_);
   if (ret != ACL_SUCCESS) {
-    GELOGW("[InputMergeCopy] merged H2D failed, fallback, size:%zu, ret:%d", total_size, static_cast<int32_t>(ret));
-    mem_block->Free();
+    GELOGW("[InputMergeCopy] synchronize before buffer reuse failed, ret:%d", static_cast<int32_t>(ret));
     return false;
   }
-  std::fill_n(inputs_memblocks.begin(), input_num, nullptr);
-  inputs_memblocks[0] = mem_block;
-  GELOGD("[InputMergeCopy] merged %zu host inputs into one H2D, total size %zu", input_num, total_size);
+  needs_sync_ = false;
   return true;
 }
 
+void InputMergeCopyContext::NotifyStreamSynchronized(aclrtStream stream) {
+  if (stream == stream_) {
+    needs_sync_ = false;
+  }
+}
+
+Status InputMergeCopyContext::Reset() {
+  if (!Synchronize()) {
+    return FAILED;
+  }
+  device_block_.reset();
+  host_buffer_.reset();
+  host_capacity_ = 0U;
+  device_capacity_ = 0U;
+  stream_ = nullptr;
+  return SUCCESS;
+}
+
+bool InputMergeCopyContext::EnsureCapacity(Allocator &allocator, size_t total_size) {
+  HostPtr new_host{nullptr};
+  if (total_size > host_capacity_) {
+    void *host_addr = nullptr;
+    if (AclrtMallocHost(&host_addr, total_size, GE_MODULE_NAME_U16) != ACL_SUCCESS || host_addr == nullptr) {
+      return false;
+    }
+    new_host.reset(static_cast<uint8_t *>(host_addr));
+  }
+  DeviceBlockPtr new_device{nullptr};
+  if (total_size > device_capacity_) {
+    auto *block = allocator.Malloc(total_size);
+    if (block == nullptr || block->GetAddr() == nullptr) {
+      if (block != nullptr) {
+        block->Free();
+      }
+      return false;
+    }
+    new_device.reset(block);
+  }
+  if (new_host != nullptr) {
+    host_buffer_ = std::move(new_host);
+    host_capacity_ = total_size;
+  }
+  if (new_device != nullptr) {
+    device_block_ = std::move(new_device);
+    device_capacity_ = total_size;
+  }
+  return true;
+}
+
+bool InputMergeCopyContext::Copy(Allocator &allocator, const std::vector<gert::Tensor> &src_tensors,
+                                 std::vector<gert::Tensor> &dst_tensors) {
+  ReusableMergeLayout layout;
+  if (!BuildReusableMergeLayout(src_tensors, layout) || layout.total_size > max_bytes_) {
+    return false;
+  }
+  if (!Synchronize() || !EnsureCapacity(allocator, layout.total_size)) {
+    return false;
+  }
+  auto *device_base = static_cast<uint8_t *>(device_block_->GetAddr());
+  dst_tensors.resize(src_tensors.size());
+  for (size_t i = 0U; i < src_tensors.size(); ++i) {
+    const size_t size = src_tensors[i].GetSize();
+    if (size > 0U && memcpy_s(host_buffer_.get() + layout.offsets[i], layout.total_size - layout.offsets[i],
+                              src_tensors[i].GetAddr(), size) != 0) {
+      return false;
+    }
+    SetDeviceTensorDesc(src_tensors[i], dst_tensors[i]);
+    dst_tensors[i].SetData(
+        gert::TensorData(device_base + layout.offsets[i], nullptr, layout.slices[i], gert::kOnDeviceHbm));
+  }
+  const aclError ret =
+      aclrtMemcpy(device_base, layout.total_size, host_buffer_.get(), layout.total_size, ACL_MEMCPY_HOST_TO_DEVICE);
+  if (ret != ACL_SUCCESS) {
+    GELOGW("[InputMergeCopy] reusable merged H2D failed, fallback, size:%zu, ret:%d", layout.total_size,
+           static_cast<int32_t>(ret));
+    return false;
+  }
+  needs_sync_ = true;
+  return true;
+}
+
+namespace {
 std::string RtTensorDescToString(const gert::Tensor &rt_tensor) {
   std::stringstream ss;
   ss << " [";
@@ -301,28 +391,28 @@ std::vector<int64_t> TensorTransUtils::GetDimsFromGertShape(const gert::Shape &g
   return dims;
 }
 
-Status TensorTransUtils::TransHostGertTensorsToDevice(Allocator *allocator,
+Status TensorTransUtils::TransHostGertTensorsToDevice(Allocator &allocator,
                                                       const std::vector<gert::Tensor> &src_tensors,
                                                       std::vector<gert::Tensor> &dst_tensors,
                                                       std::vector<MemBlock *> &inputs_memblocks,
-                                                      bool enable_input_batch_cpy) {
+                                                      InputMergeCopyContext &merge_context) {
   MemcpyBatchParam memcpy_batch_param;
-  int32_t device_id = -1;
-  (void)aclrtGetDevice(&device_id);
-  memcpy_batch_param.device_id = device_id;
+  GE_ASSERT_RT_OK(aclrtGetDevice(&memcpy_batch_param.device_id));
+  std::string input_batch_cpy_str;
+  (void)GetThreadLocalContext().GetOption(configure_option::INPUT_BATCH_CPY, input_batch_cpy_str);
+  const bool enable_input_batch_cpy = input_batch_cpy_str == "1" && src_tensors.size() > 1U;
   size_t attr_idx = 0;
   GE_ASSERT_TRUE(dst_tensors.empty(), "dst_tensors is not empty");
   dst_tensors.resize(src_tensors.size());
-  // 小输入优先合并成一次 H2D：描述符/调用开销远大于数据量，且与经典执行路径的
-  // CopyInputDataWithMergeH2D 行为保持一致，避免 JIT 路径比整图执行多付一份输入搬运
-  if (!src_tensors.empty() && inputs_memblocks.size() >= src_tensors.size() &&
-      MergeHostTensorsToDevice(allocator, src_tensors, dst_tensors, inputs_memblocks)) {
+  // 复用块由上下文持有，任务级Free列表只管理回退路径分配的块
+  if (inputs_memblocks.size() >= src_tensors.size() && merge_context.Copy(allocator, src_tensors, dst_tensors)) {
+    std::fill_n(inputs_memblocks.begin(), src_tensors.size(), nullptr);
     return SUCCESS;
   }
   for (size_t i = 0U; i < src_tensors.size(); ++i) {
     size_t aligned_size = 0U;
     SetDeviceTensorDesc(src_tensors[i], dst_tensors[i]);
-    GE_ASSERT_SUCCESS(TensorTransUtils::AllocDeviceMemory(allocator, src_tensors[i].GetSize(), dst_tensors[i],
+    GE_ASSERT_SUCCESS(TensorTransUtils::AllocDeviceMemory(&allocator, src_tensors[i].GetSize(), dst_tensors[i],
                                                           inputs_memblocks[i], aligned_size));
 
     const size_t src_size = src_tensors[i].GetSize();
