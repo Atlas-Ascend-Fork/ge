@@ -19,6 +19,7 @@
 #include <string>
 #include <vector>
 
+#include "ge_common/ge_common_api_types.h"
 #include "ge/ge_api_error_codes.h"
 #include "graph/custom_op/artifact_provider.h"
 

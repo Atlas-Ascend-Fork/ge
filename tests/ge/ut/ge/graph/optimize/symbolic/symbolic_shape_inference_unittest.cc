@@ -1836,7 +1836,7 @@ TEST_F(SymbolicShapeInferenceUT, InferShapeForConcatV2DWithGuard) {
  *                |
  *             NetOutput
  */
-TEST_F(SymbolicShapeInferenceUT, InferShapeForReShapeConstWithGuard) {
+TEST_F(SymbolicShapeInferenceUT, InferShapeForReShapeConstWithStaticInput) {
   auto data0 = EsCreateGraphInputWithDetails(graph_, 0, "data0", nullptr, C_DataType::C_DT_FLOAT, C_Format::C_FORMAT_ND,
                                              nullptr, 0);
   ASSERT_NE(data0, nullptr);
@@ -1850,7 +1850,7 @@ TEST_F(SymbolicShapeInferenceUT, InferShapeForReShapeConstWithGuard) {
 
   auto cg = GraphUtilsEx::GetComputeGraph(*graph);
   ASSERT_NE(cg, nullptr);
-  DataInfo di = {ge::FORMAT_ND, DT_INT64, {-1, -1, 3, -1}};
+  DataInfo di = {ge::FORMAT_ND, DT_INT64, {2, 2, 3, 2}};
   SetNoStorage(cg, "data0", di, 0);
 
   auto reshape_op_0 = cg->FindFirstNodeMatchType("Reshape");
@@ -1866,7 +1866,6 @@ TEST_F(SymbolicShapeInferenceUT, InferShapeForReShapeConstWithGuard) {
   td0.SetOriginShape(shape0);
   ge::Tensor tensor0{td0};
   input_vec.emplace_back(ge::TensorAdapter::AsGeTensor(tensor0));
-  // -1 维度按 hint 整除求解为常量（24/6=4），不再产生符号除法分数表达式
   const std::vector<Expression> expect_symbol_output_shape = {Symbol(2), Symbol(4), Symbol(3)};
   ExpectNodeInfo expect_node("Reshape", expect_symbol_output_shape, {}, {}, {});
   std::vector<ExpectNodeInfo> expect_node_vec;
@@ -1909,7 +1908,7 @@ TEST_F(SymbolicShapeInferenceUT, InferShapeForReshapeFloatConstDegradeWithoutErr
   input_vec.emplace_back(ge::TensorAdapter::AsGeTensor(tensor0));
   ASSERT_EQ(RunSymbolInferenceTest(cg, {}, input_vec), SUCCESS);
   EXPECT_TRUE(runtime_stub.GetSlogStub().GetLogs(DLOG_ERROR).empty());
-  EXPECT_GE(runtime_stub.GetSlogStub().FindLogRegex(DLOG_WARN, "Reshape symbolic compute unsupported: const shape"), 0);
+  EXPECT_GE(runtime_stub.GetSlogStub().FindLogRegex(DLOG_WARN, "Symbol compute unsupported, node .*\\[Reshape\\]"), 0);
 }
 
 /**

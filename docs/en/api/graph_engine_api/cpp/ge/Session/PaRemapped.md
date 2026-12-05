@@ -14,7 +14,7 @@ Determines whether a memory segment can be quickly recovered when a UCE (Uncorre
 ## Prototype
 
 ```c++
-Status PaRemapped(const uint64_t va, const uint64_t new_pa, const uint64_t len)
+Status PaRemapped(const uint64_t va, const uint64_t new_pa, const uint64_t len) const
 ```
 
 ## Parameters

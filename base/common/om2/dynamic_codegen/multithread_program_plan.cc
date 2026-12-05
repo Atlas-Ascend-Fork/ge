@@ -592,7 +592,7 @@ bool BuildMultiThreadProgramPlan(const ProgramBlock &program, const std::vector<
     }
   }
   result.removed_launch_free_edges = branch_deferred.size() + deferred.size();
-  const auto add_root_wait = [&](size_t predecessor, size_t successor) {
+  const auto add_root_wait = [&unit_locations, &units](size_t predecessor, size_t successor) {
     AddWait(unit_locations[predecessor], unit_locations[successor], units[successor]);
   };
   std::set<std::pair<size_t, uint32_t>> dispatch_launch_dependencies;

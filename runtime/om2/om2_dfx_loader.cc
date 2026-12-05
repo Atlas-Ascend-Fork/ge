@@ -65,13 +65,13 @@ T Sym(void *lib, const char *name) {
     }                                                                                         \
   } while (false)
 
-#define RESOLVE_SYMBOL(VAR, LIB, SYM)                                    \
-  do {                                                                   \
-    VAR = Sym<decltype(VAR)>((LIB), (SYM));                              \
-    if ((VAR) == nullptr) {                                              \
-      GELOGE(ge::FAILED, "[OM2][Dump]Resolve symbol %s failed.", (SYM)); \
-      return false;                                                      \
-    }                                                                    \
+#define RESOLVE_SYMBOL(VAR, LIB, SYM)                                     \
+  do {                                                                    \
+    VAR = Sym<decltype(VAR)>((LIB), (SYM));                               \
+    if ((VAR) == nullptr) {                                               \
+      GELOGE(ge::FAILED, "[OM2][Dump] Resolve symbol %s failed.", (SYM)); \
+      return false;                                                       \
+    }                                                                     \
   } while (false)
 
 // 解析 libom2_dump.so 中全部 C API 符号并做完整性校验，全部命中则填入 tmp 并返回 true

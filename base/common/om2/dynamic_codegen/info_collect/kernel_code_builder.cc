@@ -24,7 +24,8 @@ std::vector<uint32_t> KernelCodeBuilder::GetRestoreConstInputIndices() const {
   return {};
 }
 
-bool KernelCodeBuilder::IsConstInputOptional(uint32_t) const {
+bool KernelCodeBuilder::IsConstInputOptional(uint32_t input_index) const {
+  (void)input_index;
   return false;
 }
 

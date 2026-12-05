@@ -66,7 +66,7 @@ AclrtPointerGetAttributesFunc LoadAclrtPointerGetAttributesFunc() {
   const void *symbol = dlsym(RTLD_DEFAULT, "aclrtPointerGetAttributes");
   AclrtPointerGetAttributesFunc func = nullptr;
   if (symbol != nullptr) {
-    const errno_t memcpy_ret = memcpy_s(&func, sizeof(func), &symbol, sizeof(symbol));
+    const errno_t memcpy_ret = memcpy_s(&func, sizeof(func), &symbol, sizeof(const void *));
     if (memcpy_ret != EOK) {
       func = nullptr;
     }

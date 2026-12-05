@@ -1842,7 +1842,7 @@ std::string EmitDirectImpls(const DynamicProgramModel &model) {
   std::ostringstream out;
   std::ostringstream entries;
   size_t count = 0U;
-  const auto append = [&](char phase, size_t ordinal, uint32_t dispatch_index) {
+  const auto append = [&out, &entries, &count](char phase, size_t ordinal, uint32_t dispatch_index) {
     out << "  static ge::graphStatus DirectThunk" << phase << ordinal
         << "(gert::KernelContext *ctx) { auto *self = reinterpret_cast<Om2DynamicProgramBody *>(ctx); "
         << "return self->DirectImplStatus(self->RunKernelImpl" << phase << ordinal << "()); }\n";
@@ -2624,10 +2624,11 @@ std::string EmitMultiThreadProgramSupport(const DynamicProgramModel &program_mod
   std::vector<size_t> worker_offsets;
   std::unordered_set<uint32_t> island_cases;
   std::unordered_set<uint32_t> kernel_impl_cases;
-  const auto published_progress = [&](size_t lane, uint32_t progress) {
+  const auto published_progress = [&program_model](size_t lane, uint32_t progress) {
     return program_model.observed_progress.count({lane, progress}) != 0U ? progress : 0U;
   };
-  const auto append_kernel = [&](size_t lane, const PlannedExecutionUnit &unit) {
+  const auto append_kernel = [&program_model, &kernel_impl_cases, &rows, &published_progress](
+                                 size_t lane, const PlannedExecutionUnit &unit) {
     if (unit.kernel_index >= program_model.main.size()) {
       return false;
     }
@@ -2642,7 +2643,7 @@ std::string EmitMultiThreadProgramSupport(const DynamicProgramModel &program_mod
     rows.push_back({op, unit.kernel_index, unit.required_launch_progress, published_progress(lane, unit.progress)});
     return true;
   };
-  const auto append_waits = [&](const PlannedExecutionUnit &unit, uint32_t unit_id) {
+  const auto append_waits = [&rows](const PlannedExecutionUnit &unit, uint32_t unit_id) {
     for (const auto &wait : unit.waits) {
       rows.push_back({MtRowOp::kWait, static_cast<uint32_t>(wait.worker_index), wait.progress, unit_id});
     }

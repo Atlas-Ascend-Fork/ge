@@ -41,7 +41,8 @@ bool AppendTensorAttr(const ge::AnyValue &attr, std::vector<std::vector<uint8_t>
   GE_ASSERT_NOTNULL(val);
   const auto &tensor_desc = val->GetTensorDesc();
   const auto shape_size = tensor_desc.GetShape().GetShapeSize();
-  GE_ASSERT_TRUE(shape_size >= 0, "Failed to append tensor attr, shape size less than 0");
+  GE_ASSERT_TRUE(shape_size >= 0, "Failed to append tensor attr, shape size %lld is invalid, expect >= 0",
+                 static_cast<long long>(shape_size));
   size_t total_size = 0U;
   const auto data_type = tensor_desc.GetDataType();
   const size_t tensor_size = (data_type == ge::DT_STRING)

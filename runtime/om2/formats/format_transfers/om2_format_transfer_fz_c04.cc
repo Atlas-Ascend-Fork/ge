@@ -371,7 +371,7 @@ ge::Status TransFormatFzC04ToHwcn(const TransArgs &args, TransResult &result) {
           auto ret = memcpy_s(ge::PtrAdd(dst.get(), dst_size, idx_4d * dtype_size), protected_size,
                               ge::PtrAdd(args.data, src_size, idx_fz * dtype_size), dtype_size);
           GE_ASSERT_EOK(ret, "[Set][Memcpy]Failed, stride %zu, protect_size %" PRId64 ", error_code %d", dtype_size,
-                        protected_size);
+                        protected_size, ret);
           protected_size -= dtype_size;
         }
       }
@@ -520,7 +520,7 @@ ge::Status FormatTransferFZC04To4D::TransFormat(const TransArgs &args, TransResu
   GE_ASSERT_SUCCESS(hwcn_fzc04_transfer.TransShape(args.dst_format, args.dst_shape, args.src_data_type, args.src_format,
                                                    expect_fzc04_shape));
   if (expect_fzc04_shape != args.src_shape) {
-    GELOGE(ACL_ERROR_GE_SHAPE_INVALID, "Src format %s, dts format %s. Shape not equivalent.",
+    GELOGE(ACL_ERROR_GE_SHAPE_INVALID, "Src format %s, dst format %s. Shape not equivalent.",
            TypeUtilsInner::FormatToSerialString(args.src_format).c_str(),
            TypeUtilsInner::FormatToSerialString(args.dst_format).c_str());
     return ACL_ERROR_GE_SHAPE_INVALID;

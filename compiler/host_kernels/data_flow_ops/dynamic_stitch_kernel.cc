@@ -157,6 +157,10 @@ Status DynamicStitchKernel::GenData(const std::vector<ConstGeTensorPtr> &input, 
 
   // 1.calc output data size
   int64_t data_unit = GetSizeByDataType(data_type);
+  if (data_unit <= 0) {
+    GELOGW("Data type %d is invalid.", static_cast<int32_t>(data_type));
+    return NOT_CHANGED;
+  }
   for (size_t i = kMergedShapeSecondDim; i < merged_shape.GetDimNum(); ++i) {
     if (CheckInt64MulOverflow(data_unit, merged_shape.GetDim(i)) != SUCCESS) {
       return NOT_CHANGED;

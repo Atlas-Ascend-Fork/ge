@@ -68,7 +68,7 @@ Status DumpOp::SubmitSerializedPayload(const std::string &op_name) {
 }
 
 // 组装 AicpuParamHead + 载荷/长度两个设备指针，拉起 AICPU dump kernel
-Status DumpOp::LaunchDumpKernel(const std::string &op_name, aclrtStream stream) {
+Status DumpOp::LaunchDumpKernel(const std::string &op_name, aclrtStream stream) const {
   void *data_dev_mem = payload_dev_mem_;
   void *size_dev_mem = payload_size_dev_mem_;
 

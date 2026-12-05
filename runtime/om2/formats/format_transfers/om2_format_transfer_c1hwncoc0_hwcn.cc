@@ -78,6 +78,7 @@ ge::Status GetDstDataAfterTransForC1hwncoc0ToHwcn(const TransArgs &args, TransRe
   if (dst == nullptr) {
     GELOGE(ACL_ERROR_GE_MEMORY_ALLOCATION,
            "[Allocate][DSTMemory]Failed to allocate memory for dst buf %" PRId64
+           " bytes"
            ", "
            "shape %s when trans format from %s to %s",
            total_size, ShapeToString(args.dst_shape).c_str(),
@@ -85,6 +86,7 @@ ge::Status GetDstDataAfterTransForC1hwncoc0ToHwcn(const TransArgs &args, TransRe
            TypeUtilsInner::FormatToSerialString(args.dst_format).c_str());
     REPORT_INNER_ERR_MSG("E19999",
                          "Failed to allocate memory for dst buf %" PRId64
+                         " bytes"
                          ", "
                          "shape %s when trans format from %s to %s",
                          total_size, ShapeToString(args.dst_shape).c_str(),
@@ -176,28 +178,29 @@ ge::Status FormatTransferC1hwncoc0Hwcn::TransFormat(const TransArgs &args, Trans
     }
     GELOGE(ACL_ERROR_GE_SHAPE_INVALID,
            "[Get][Shape]Failed, total size %" PRId64
+           " bytes"
            " from dst shape %s, "
            "src shape %s.",
            total_size, ShapeToString(args.dst_shape).c_str(), ShapeToString(args.src_shape).c_str());
-    REPORT_INNER_ERR_MSG("E19999", "Get shape failed, total size %" PRId64 " from dst shape %s, src shape %s.",
+    REPORT_INNER_ERR_MSG("E19999", "Get shape failed, total size %" PRId64 " bytes from dst shape %s, src shape %s.",
                          total_size, ShapeToString(args.dst_shape).c_str(), ShapeToString(args.src_shape).c_str());
     return ACL_ERROR_GE_SHAPE_INVALID;
   }
   GELOGD(
       "Begin to trans format from C1HWNCoC0 to HWCN, src shape %s, data type %s, dst shape %s, "
-      "memory size %" PRId64 ".",
+      "memory size %" PRId64 " bytes.",
       ShapeToString(args.src_shape).c_str(), TypeUtilsInner::DataTypeToSerialString(args.src_data_type).c_str(),
       ShapeToString(args.dst_shape).c_str(), total_size);
   ret = GetDstDataAfterTransForC1hwncoc0ToHwcn(args, result, size, total_size);
   if (ret != ge::SUCCESS) {
     GELOGE(ret,
            "[Get][Data]Failed when after trans, src shape %s, data type %s, dst shape %s, "
-           "memory size %" PRId64 ", error_code %u",
+           "memory size %" PRId64 " bytes, error_code %u",
            ShapeToString(args.src_shape).c_str(), TypeUtilsInner::DataTypeToSerialString(args.src_data_type).c_str(),
            ShapeToString(args.dst_shape).c_str(), total_size, ret);
     REPORT_INNER_ERR_MSG("E19999",
                          "Failed to get data after trans, src shape %s, data type %s, "
-                         "dst shape %s, memory size %" PRId64 ", error_code %u",
+                         "dst shape %s, memory size %" PRId64 " bytes, error_code %u",
                          ShapeToString(args.src_shape).c_str(),
                          TypeUtilsInner::DataTypeToSerialString(args.src_data_type).c_str(),
                          ShapeToString(args.dst_shape).c_str(), total_size, ret);

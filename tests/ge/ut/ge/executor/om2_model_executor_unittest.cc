@@ -12,13 +12,17 @@
 #include <gtest/gtest.h>
 #include "mockcpp/mockcpp.hpp"
 
+#include <cstring>
 #include <cstdlib>
+#include <dirent.h>
 #include <fstream>
 #include <memory>
 #include <mutex>
 #include <sstream>
 #include <string>
 #include <vector>
+
+#include <unistd.h>
 
 #include "framework/runtime/dump/model_dump_manager.h"
 #include "framework/runtime/dump/dump_config.h"
@@ -957,6 +961,30 @@ set_target_properties(g1_om2 PROPERTIES
   LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
 )
 )";
+}
+
+// 统计当前进程中指向 memfd 且名称含 name 的 fd 数量（memfd 的链接目标形如 "/memfd:xxx.so (deleted)"）。
+// 只统计 memfd，不受日志文件等其它 fd 活动影响，用于精确断言 SO memfd 是否被释放。
+size_t CountMemFds(const std::string &name) {
+  size_t count = 0U;
+  DIR *dir = opendir("/proc/self/fd");
+  if (dir == nullptr) {
+    return 0U;
+  }
+  while (const dirent *entry = readdir(dir)) {
+    const std::string name_str(entry->d_name);
+    if ((name_str == ".") || (name_str == "..")) {
+      continue;
+    }
+    std::vector<char> target(1024U, '\0');
+    const ssize_t len = readlink((std::string("/proc/self/fd/") + name_str).c_str(), target.data(), target.size() - 1U);
+    if ((len > 0) && (std::strstr(target.data(), "/memfd:") != nullptr) &&
+        (std::strstr(target.data(), name.c_str()) != nullptr)) {
+      ++count;
+    }
+  }
+  (void)closedir(dir);
+  return count;
 }
 
 std::string MakeConstantsConfigJson() {
@@ -1968,6 +1996,38 @@ class Om2ModelExecutorUt : public testing::Test {
     return holder;
   }
 
+  // 在常量模型基础上追加一个自定义算子共享库条目（data/custom_ops/shared_libs/*.so），
+  // 用于覆盖自定义算子 SO 的 memfd/dlopen 生命周期管理
+  static ModelDataHolder MakeCustomOpLibArchiveModelData() {
+    PrepareOm2File();
+    gert::GertBuffer model_buf;
+    const auto om_path = PathUtils::Join({test_work_dir_, "custom_op_lib.om2"});
+    const auto so_path = PathUtils::Join({test_work_dir_, "fake_runtime", "libg1_om2.so"});
+    gert::ZipArchiveWriter zip_writer(om_path);
+    EXPECT_TRUE(zip_writer.IsMemFileOpened());
+    const auto model_meta = MakeModelMetaJson();
+    EXPECT_TRUE(zip_writer.WriteBytes("data/model_0/model_meta.json", model_meta.data(), model_meta.size(), false));
+    const auto op_attr = MakeEmptyOpAttrJson();
+    EXPECT_TRUE(zip_writer.WriteBytes("data/model_0/op_attr.json", op_attr.data(), op_attr.size(), false));
+    EXPECT_TRUE(WriteFileToZip(zip_writer, "data/model_0/runtime/libg1_om2.so", so_path, false));
+    EXPECT_TRUE(WriteFileToZip(zip_writer, "data/custom_ops/shared_libs/libcust_op.so", so_path, false));
+    const auto manifest = MakeManifestJson();
+    EXPECT_TRUE(zip_writer.WriteBytes("manifest.json", manifest.data(), manifest.size(), false));
+    const auto constants_config = MakeConstantsConfigJson();
+    EXPECT_TRUE(zip_writer.WriteBytes("data/model_0/constants_config.json", constants_config.data(),
+                                      constants_config.size(), false));
+    const std::vector<uint8_t> constant_blob{1U, 2U, 3U, 4U, 5U, 6U, 7U, 8U, 9U, 10U, 11U, 12U, 13U, 14U, 15U, 16U};
+    EXPECT_TRUE(zip_writer.WriteBytes("data/constants/constant_0", constant_blob.data(), constant_blob.size(), false));
+    EXPECT_TRUE(zip_writer.SaveModelData(model_buf, false));
+
+    ModelDataHolder holder;
+    holder.model_data.model_data = model_buf.data.get();
+    holder.model_data.model_len = model_buf.length;
+    holder.model_data.om_path = om_path;
+    holder.shared_buffer = model_buf.data;
+    return holder;
+  }
+
   static ModelDataHolder LoadStreamDescModelData() {
     PrepareStreamDescOm2File();
     uint32_t model_buf_size = 0U;
@@ -2617,6 +2677,67 @@ TEST_F(Om2ModelExecutorUt, load_ok_with_boundary_internal_const_offset_size) {
   ASSERT_EQ(setenv("OM2_EXPECT_CONST0_MODE", "NON_NULL", 1), 0);
   ASSERT_EQ(setenv("OM2_EXPECT_CONST0_FIRST_BYTE", "9", 1), 0);
   EXPECT_EQ(executor.Load(model_data_holder.model_data, load_arg, 1U), SUCCESS);
+}
+
+// 归档路径下 DeserializeWeight 已交叉校验 internal_weight_size 与 constant_0 字节数；
+// 此处直接篡改已反序列化的 GertModelData，验证 executor 自身不信任元数据长度（纵深防御）。
+TEST_F(Om2ModelExecutorUt, load_rejects_internal_weight_size_exceeding_actual_file_size) {
+  auto holder = LoadValidModelData();
+  gert::GertModelData data;
+  ASSERT_EQ(gert::DeserializeGertModelData(static_cast<const uint8_t *>(holder.model_data.model_data),
+                                           holder.model_data.model_len, &data),
+            SUCCESS);
+  ASSERT_EQ(data.models[0]->constants_config->internal_weight_size, 16U);
+  ASSERT_NE(data.constants->constants_data[0], nullptr);
+  ASSERT_EQ(data.constants->constants_data[0]->data_size, 16U);
+  data.models[0]->constants_config->internal_weight_size = 1024U;
+  gert::Om2ModelExecutor executor;
+  EXPECT_EQ(executor.Load(data, MakeOm2LoadArg(), 1U), ge::PARAM_INVALID);
+}
+
+TEST_F(Om2ModelExecutorUt, load_rejects_null_const_meta_entry) {
+  auto holder = LoadValidModelData();
+  gert::GertModelData data;
+  ASSERT_EQ(gert::DeserializeGertModelData(static_cast<const uint8_t *>(holder.model_data.model_data),
+                                           holder.model_data.model_len, &data),
+            SUCCESS);
+  ASSERT_EQ(data.models[0]->constants_config->consts.size(), 1U);
+  data.models[0]->constants_config->consts[0].reset();
+  gert::Om2ModelExecutor executor;
+  EXPECT_EQ(executor.Load(data, MakeOm2LoadArg(), 1U), ge::PARAM_INVALID);
+}
+
+TEST_F(Om2ModelExecutorUt, load_rejects_null_variables_container_when_var_weight_required) {
+  auto holder = LoadValidModelData();
+  gert::GertModelData data;
+  ASSERT_EQ(gert::DeserializeGertModelData(static_cast<const uint8_t *>(holder.model_data.model_data),
+                                           holder.model_data.model_len, &data),
+            SUCCESS);
+  data.models[0]->model_meta->var_weight_file_name = gert::GertMakeStr("var_weight_data_0");
+  data.variables.reset();
+  gert::Om2ModelExecutor executor;
+  EXPECT_EQ(executor.Load(data, MakeOm2LoadArg(), 1U), ge::PARAM_INVALID);
+}
+
+TEST_F(Om2ModelExecutorUt, destructor_releases_custom_op_shared_lib_memfd) {
+  auto holder = MakeCustomOpLibArchiveModelData();
+  gert::GertModelData data;
+  ASSERT_EQ(gert::DeserializeGertModelData(static_cast<const uint8_t *>(holder.model_data.model_data),
+                                           holder.model_data.model_len, &data),
+            SUCCESS);
+  ASSERT_EQ(data.custom_ops->libraries.size(), 1U);
+  const auto main_so_fd_before = CountMemFds("libg1_om2.so");
+  const auto cust_so_fd_before = CountMemFds("libcust_op.so");
+  {
+    gert::Om2ModelExecutor executor;
+    ASSERT_EQ(executor.Load(data, MakeOm2LoadArg(), 1U), SUCCESS);
+    // 自定义算子 SO 与模型 SO 各通过一个 memfd 承载
+    EXPECT_EQ(CountMemFds("libcust_op.so"), cust_so_fd_before + 1U);
+    EXPECT_GE(CountMemFds("libg1_om2.so"), main_so_fd_before + 1U);
+  }
+  // 析构（Cleanup）后不得残留自定义算子 SO 与模型 SO 的 memfd
+  EXPECT_EQ(CountMemFds("libcust_op.so"), cust_so_fd_before);
+  EXPECT_EQ(CountMemFds("libg1_om2.so"), main_so_fd_before);
 }
 
 namespace {
@@ -4242,6 +4363,30 @@ TEST_F(Om2ModelExecutorUt, GetAippType_StaticAipp_ReturnsCorrectType) {
   EXPECT_EQ(aipp_data_index, 0xFFFFFFFFU);
 }
 
+// 同一 executor 重载不含 AIPP 的模型后，AIPP getter 不得读到上一模型的残留条目
+TEST_F(Om2ModelExecutorUt, ReloadWithNonAippModel_ClearsStaleAippInfos) {
+  gert::Om2ModelExecutor executor;
+  ASSERT_TRUE(LoadAippModel(test_work_dir_, false, 1, executor));
+  ge::InputAippType aipp_type = ge::DATA_WITHOUT_AIPP;
+  size_t aipp_data_index = 0U;
+  ASSERT_EQ(executor.GetAippType(0U, aipp_type, aipp_data_index), SUCCESS);
+  ASSERT_EQ(aipp_type, ge::DATA_WITH_STATIC_AIPP);
+
+  auto holder = LoadValidModelData();
+  gert::GertModelData data;
+  ASSERT_EQ(gert::DeserializeGertModelData(static_cast<const uint8_t *>(holder.model_data.model_data),
+                                           holder.model_data.model_len, &data),
+            SUCCESS);
+  ASSERT_TRUE(data.models[0]->model_meta->aipp_infos.empty());
+  // 重载使用不同 model_id，避免与首次加载的 dump/profiling 注册相互影响
+  auto reload_arg = MakeOm2LoadArg();
+  ++reload_arg.model_id;
+  ASSERT_EQ(executor.Load(data, reload_arg, 1U), SUCCESS);
+  aipp_type = ge::DATA_WITH_STATIC_AIPP;
+  EXPECT_EQ(executor.GetAippType(0U, aipp_type, aipp_data_index), SUCCESS);
+  EXPECT_EQ(aipp_type, ge::DATA_WITHOUT_AIPP);
+}
+
 TEST_F(Om2ModelExecutorUt, GetAippType_DynamicAipp_ReturnsCorrectType) {
   gert::Om2ModelExecutor executor;
   // aipp_type=2 → DATA_WITH_DYNAMIC_AIPP
@@ -5654,6 +5799,45 @@ TEST_F(Om2ModelExecutorUt, dynamic_context_created_before_pbody_and_destroyed_af
   EXPECT_EQ(dynamic_api.destroy_count, 1U);
   EXPECT_EQ(ReadTraceFile(dynamic_api.trace_file), std::vector<std::string>({"dynamic_create", "dynamic_prepare_load",
                                                                              "create", "unload", "dynamic_destroy"}));
+}
+
+// 同一 executor 连续加载两个动态模型：第二次加载只销毁旧的动态 context，新 context 保留至卸载。
+// 回归防护：重载前的 Cleanup 若位于创建本次动态 context 之后，会误销毁新 context 并泄漏旧 context。
+TEST_F(Om2ModelExecutorUt, reload_dynamic_model_destroys_only_stale_dynamic_context) {
+  DynamicApiMock dynamic_api;
+  dynamic_api.trace_file = PathUtils::Join({test_work_dir_, "dynamic_reload.txt"});
+  (void)std::remove(dynamic_api.trace_file.c_str());
+  ASSERT_EQ(setenv("OM2_CALL_TRACE", dynamic_api.trace_file.c_str(), 1), 0);
+  auto holder = LoadValidModelData();
+  gert::GertModelData data;
+  ASSERT_EQ(gert::DeserializeGertModelData(static_cast<const uint8_t *>(holder.model_data.model_data),
+                                           holder.model_data.model_len, &data),
+            SUCCESS);
+  data.models[0]->execution_type = gert::GertModelExecutionType::kDynamic;
+  data.so_bins = std::make_unique<gert::GertModelDataSoBins>();
+  uint64_t session_storage = 0U;
+  uint64_t allocator_storage = 0U;
+  auto load_arg = MakeOm2LoadArg();
+  load_arg.rt_session = reinterpret_cast<gert::RtSession *>(&session_storage);
+  load_arg.external_allocator = reinterpret_cast<gert::Allocators *>(&allocator_storage);
+  {
+    gert::Om2ModelExecutor executor;
+    ASSERT_EQ(executor.Load(data, load_arg, 1U), SUCCESS);
+    EXPECT_TRUE(executor.IsDynamicModel());
+    ASSERT_EQ(dynamic_api.create_count, 1U);
+    ASSERT_EQ(dynamic_api.destroy_count, 0U);
+
+    // 第二次加载动态模型：卸载旧模型时只销毁旧 context，新 context 保留给新模型
+    ASSERT_EQ(executor.Load(data, load_arg, 1U), SUCCESS);
+    EXPECT_TRUE(executor.IsDynamicModel());
+    EXPECT_EQ(dynamic_api.create_count, 2U);
+    EXPECT_EQ(dynamic_api.destroy_count, 1U);
+    EXPECT_EQ(ReadTraceFile(dynamic_api.trace_file),
+              std::vector<std::string>({"dynamic_create", "dynamic_prepare_load", "create", "unload", "dynamic_destroy",
+                                        "dynamic_create", "dynamic_prepare_load", "create"}));
+  }
+  // executor 析构时销毁第二个 context
+  EXPECT_EQ(dynamic_api.destroy_count, 2U);
 }
 
 TEST_F(Om2ModelExecutorUt, dynamic_prepare_load_failure_destroys_context_without_calling_pbody) {

@@ -252,7 +252,8 @@ Status MemcpyAsyncTaskCodeBuilder::ParseTaskRunParam(const domi::TaskDef &task_d
   std::vector<int64_t> memory_type_list;
   (void)AttrUtils::GetListInt(op_desc_, ATTR_NAME_OUTPUT_MEM_TYPE_LIST, memory_type_list);
   if ((!memory_type_list.empty()) && (memory_type_list[0U] == static_cast<int64_t>(RT_MEMORY_TS))) {
-    GELOGE(FAILED, "[OM2] Unsupported output_memory_type attr");
+    GELOGE(FAILED, "[OM2] Op:%s unsupported output_memory_type:%" PRId64 ", expected not RT_MEMORY_TS",
+           op_desc_->GetName().c_str(), memory_type_list[0U]);
     return FAILED;
   }
   task_run_param.parsed_output_addrs.push_back({PtrToValue(dst), logical_dst_mem_type_, true, {0}});

@@ -10,7 +10,7 @@
 #include "graph/tensor.h"
 #include "common/checker.h"
 #include "ge_api_c_wrapper_utils.h"
-#include "graph/utils/tensor_value_utils.h"
+#include "graph/utils/math_util.h"
 
 #ifdef __cplusplus
 
@@ -78,13 +78,27 @@ void GeApiWrapper_Tensor_FreeDimsArray(int64_t *dims) {
   delete[] dims;
 }
 
-const char *GeApiWrapper_Tensor_GetData(EsCTensor *tensor) {
+graphStatus GeApiWrapper_Tensor_GetDataInfo(const EsCTensor *tensor, ge::DataType *dtype, size_t *size) {
   GE_ASSERT_NOTNULL(tensor);
-  auto *ts = static_cast<Tensor *>(static_cast<void *>(tensor));
-  auto data_type = ts->GetDataType();
-  auto str_val = TensorValueUtils::ConvertTensorValue(*ts, data_type, ",", false);
-  AscendString asc(str_val.c_str());
-  return AscendStringToChar(asc);
+  GE_ASSERT_NOTNULL(dtype);
+  GE_ASSERT_NOTNULL(size);
+  const auto *ts = static_cast<const Tensor *>(static_cast<const void *>(tensor));
+  *dtype = ts->GetDataType();
+  *size = ts->GetSize();
+  return GRAPH_SUCCESS;
+}
+
+graphStatus GeApiWrapper_Tensor_CopyData(const EsCTensor *tensor, ge::DataType dtype, uint8_t *data, size_t size) {
+  GE_ASSERT_NOTNULL(tensor);
+  const auto *ts = static_cast<const Tensor *>(static_cast<const void *>(tensor));
+  GE_ASSERT_TRUE(ts->GetDataType() == dtype && ts->GetSize() == size);
+  if (size == 0U) {
+    return GRAPH_SUCCESS;
+  }
+  GE_ASSERT_NOTNULL(data);
+  const auto *src = ts->GetData();
+  GE_ASSERT_NOTNULL(src);
+  return ge::GeMemcpy(data, size, src, size);
 }
 #ifdef __cplusplus
 }

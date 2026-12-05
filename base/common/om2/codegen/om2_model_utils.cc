@@ -688,8 +688,15 @@ Status Om2ModelUtils::GetRtUnknownAddress(const TaskSemanticContributeContext &c
                                      : static_cast<uint64_t>(mem_info.logic_memory_base);
     GE_ASSERT_TRUE(mem_info.memory_size >= 0);
     if ((logic_begin <= logic_addr) && (logic_addr < logic_begin + static_cast<uint64_t>(mem_info.memory_size))) {
-      REPORT_INNER_ERR_MSG("E19999", "mem_type %" PRIu64 " is not supported.", mem_info.memory_type);
-      GELOGE(PARAM_INVALID, "mem_type %" PRIu64 " is not supported.", mem_info.memory_type);
+      const uint64_t mem_end = logic_begin + static_cast<uint64_t>(mem_info.memory_size);
+      REPORT_INNER_ERR_MSG("E19999",
+                           "mem_type %" PRIu64 " is not supported, logic_addr:0x%" PRIx64 ", memory range:[0x%" PRIx64
+                           ", 0x%" PRIx64 ")",
+                           mem_info.memory_type, static_cast<uint64_t>(logic_addr), logic_begin, mem_end);
+      GELOGE(PARAM_INVALID,
+             "mem_type %" PRIu64 " is not supported, logic_addr:0x%" PRIx64 ", memory range:[0x%" PRIx64 ", 0x%" PRIx64
+             ")",
+             mem_info.memory_type, static_cast<uint64_t>(logic_addr), logic_begin, mem_end);
       return PARAM_INVALID;
     }
   }

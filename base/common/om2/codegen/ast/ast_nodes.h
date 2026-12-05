@@ -18,6 +18,7 @@
 
 #include "ast_context.h"
 #include "common/checker.h"
+#include "ge_common/ge_common_api_types.h"
 #include "common/om2/codegen/emitter/code_emitter.h"
 
 namespace ge {

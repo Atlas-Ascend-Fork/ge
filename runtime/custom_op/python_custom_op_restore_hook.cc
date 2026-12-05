@@ -119,7 +119,7 @@ class PythonCustomOpModelScope : public CustomOpModelScope {
  public:
   explicit PythonCustomOpModelScope(uint64_t scope_id) : scope_id_(scope_id) {}
   ~PythonCustomOpModelScope() override {
-    Close();
+    PythonCustomOpModelScope::Close();
   }
 
   PythonCustomOpModelScope(const PythonCustomOpModelScope &) = delete;

@@ -79,7 +79,8 @@ size_t RewriteCacheableResolvers(ProgramInfo &program_info, const ResolveKernelS
 }
 }  // namespace
 
-ge::Status CacheableFuncHandlePass::Run(ProgramInfo &program_info, const ProgramOptimizeOption &, bool &changed) {
+ge::Status CacheableFuncHandlePass::Run(ProgramInfo &program_info, const ProgramOptimizeOption &option, bool &changed) {
+  (void)option;
   changed = false;
 
   // 1. Count kernel references and identify constant inputs.

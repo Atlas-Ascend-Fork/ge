@@ -16,6 +16,7 @@
 #include <map>
 #include <string>
 #include <vector>
+#include "ge_common/ge_common_api_types.h"
 #include "ge/ge_api_error_codes.h"
 #include "graph/op_desc.h"
 #include "graph/ge_tensor.h"

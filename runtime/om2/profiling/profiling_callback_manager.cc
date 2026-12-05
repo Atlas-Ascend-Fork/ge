@@ -40,7 +40,8 @@ std::string BuildDeviceIdList(const MsprofCommandHandle &command) {
 
 bool BuildProfilingOptions(const MsprofCommandHandle &command, ProfilingOptions &options) {
   if (command.devNums > kMaxDevNum) {
-    GELOGE(PARAM_INVALID, "[Check][DeviceNums]Invalid profiling device num: %u", command.devNums);
+    GELOGE(PARAM_INVALID, "[Check][DeviceNums]Invalid profiling device num: %u, should be in [0, %u]", command.devNums,
+           kMaxDevNum);
     return false;
   }
 

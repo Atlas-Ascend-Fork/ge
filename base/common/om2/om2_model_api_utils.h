@@ -68,8 +68,8 @@ inline void *GetRtSession(const GertModelLoadConfig &value) {
 
 inline const void *GetExecConstData(const GertModelLoadConfig &value) {
   const auto *dynamic = GetDynamicConfig(value);
-  if (dynamic == nullptr ||
-      dynamic->struct_size < offsetof(GertModelDynamicLoadConfig, exec_const_data) + sizeof(dynamic->exec_const_data)) {
+  if (dynamic == nullptr || dynamic->struct_size < offsetof(GertModelDynamicLoadConfig, exec_const_data) +
+                                                       sizeof(GertModelDynamicLoadConfig::exec_const_data)) {
     return nullptr;
   }
   return dynamic->exec_const_data;

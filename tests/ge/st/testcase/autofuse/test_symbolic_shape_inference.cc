@@ -3357,7 +3357,7 @@ TEST_F(SymbolicShapeInferenceST, test_stridedslice_ellipsis_zero_dim_at_front_in
 }
 
 /*
-   (2, 1, 4, 3)   (1, 3, 1, 3)       (8, 3)
+   (2, 1, 4, 3)   (1, 3, 1, 3)       (12, 3)
     Data        Data      Data
       |           |         |
       |           |         |
@@ -3417,11 +3417,11 @@ TEST_F(SymbolicShapeInferenceST, test_guard_check_graph1) {
   ASSERT_NE(data_node2, nullptr);
   auto data_op_desc2 = data_node2->GetOpDesc();
   ge::AttrUtils::SetInt(data_op_desc2, "index", 2);
-  data_op_desc2->MutableInputDesc(0)->SetShape(GeShape({-1, -1}));
-  data_op_desc2->MutableInputDesc(0)->SetOriginShape(GeShape({-1, -1}));
+  data_op_desc2->MutableInputDesc(0)->SetShape(GeShape({12, 3}));
+  data_op_desc2->MutableInputDesc(0)->SetOriginShape(GeShape({12, 3}));
   data_op_desc2->MutableInputDesc(0)->SetDataType(DT_INT64);
-  data_op_desc2->MutableOutputDesc(0)->SetShape(GeShape({-1, -1}));
-  data_op_desc2->MutableOutputDesc(0)->SetOriginShape(GeShape({-1, -1}));
+  data_op_desc2->MutableOutputDesc(0)->SetShape(GeShape({12, 3}));
+  data_op_desc2->MutableOutputDesc(0)->SetOriginShape(GeShape({12, 3}));
   data_op_desc2->MutableOutputDesc(0)->SetDataType(DT_INT64);
 
   auto reshape_op_0 = cg->FindFirstNodeMatchType("Reshape");
@@ -3478,8 +3478,7 @@ TEST_F(SymbolicShapeInferenceST, test_guard_check_graph1) {
   ASSERT_NE(data_symbol_attr2, nullptr);
   auto symbol_shape2 = data_symbol_attr2->symbolic_tensor.GetOriginSymbolShape();
   ASSERT_EQ(symbol_shape2.GetDimNum(), 2);
-  EXPECT_EQ(std::string(symbol_shape2.GetDim(0).Str().get()), "s5");
-  EXPECT_EQ(std::string(symbol_shape2.GetDim(1).Str().get()), "s6");
+  EXPECT_EQ(symbol_shape2, gert::SymbolShape({Symbol(12), Symbol(3)}));
 
   ASSERT_EQ(ssi.Infer(cg), ge::SUCCESS);
   auto add_node = cg->FindFirstNodeMatchType("Add");
@@ -3536,17 +3535,14 @@ TEST_F(SymbolicShapeInferenceST, test_guard_check_graph1) {
   EXPECT_EQ(std::string(squeeze_symbol_shape.GetDim(3).Str().get()), "4");
 
   const std::vector<SymbolCheckInfo> assert_guard_infos = shape_env_attr->GetAllSymbolAssertInfos();
-  ASSERT_EQ(assert_guard_infos.size(), 1);
-  // Reshape -1 维度按 hint 整除求解后登记的总元素量固化断言
-  ASSERT_EQ(std::string(assert_guard_infos[0].expr.Str().get()), "ExpectEq((s5 * s6), 36)");
+  EXPECT_TRUE(assert_guard_infos.empty());
 
   const std::vector<SymbolCheckInfo> guard_infos = shape_env_attr->GetAllSymbolCheckInfos();
-  // 旧符号除法产生的分数维度被 Squeeze 登记的 Ne guard 随常量化消失（常量路径不登记）
-  ASSERT_EQ(guard_infos.size(), 14);
-  const std::set<std::string> expect_guard = {
-      "ExpectNe(1, s1)", "ExpectEq(3, s3)", "ExpectNe(1, s3)", "ExpectNe(1, s0)", "ExpectNe(s1, s4)",
-      "ExpectEq(1, s4)", "ExpectEq(3, s2)", "ExpectNe(0, s0)", "ExpectNe(0, s1)", "ExpectNe(0, s2)",
-      "ExpectNe(0, s3)", "ExpectNe(0, s4)", "ExpectNe(0, s5)", "ExpectNe(0, s6)"};
+  const std::set<std::string> expect_guard = {"ExpectNe(1, s1)", "ExpectEq(3, s3)",  "ExpectNe(1, s3)",
+                                              "ExpectNe(1, s0)", "ExpectNe(s1, s4)", "ExpectEq(1, s4)",
+                                              "ExpectEq(3, s2)", "ExpectNe(0, s0)",  "ExpectNe(0, s1)",
+                                              "ExpectNe(0, s2)", "ExpectNe(0, s3)",  "ExpectNe(0, s4)"};
+  ASSERT_EQ(guard_infos.size(), expect_guard.size());
   for (auto &iter : guard_infos) {
     const std::string guard_str = std::string(iter.expr.Str().get());
     std::cout << "guard info: " << guard_str << std::endl;

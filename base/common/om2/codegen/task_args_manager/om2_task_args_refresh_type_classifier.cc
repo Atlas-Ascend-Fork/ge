@@ -131,7 +131,7 @@ class FixedAddrInferrer {
           GELOGE(
               FAILED,
               "[OM2] The fixed addr from task %zu %s %d not satisfied with peer node %s(%s) id %lld, because the peer "
-              "node does have a task",
+              "node does not have a task",
               fixed_addr.task_index, TaskArgsRefreshTypeClassifier::GetIndexTypeStr(fixed_addr.iow_index_type),
               fixed_addr.iow_index, peer.node->GetName().c_str(), peer.node->GetType().c_str(),
               peer.node->GetOpDesc()->GetId());

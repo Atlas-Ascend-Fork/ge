@@ -2144,7 +2144,7 @@ Status ModelHelper::PackSoToModelDataForBundle(const ModelData &model_data, cons
 }
 
 Status ModelHelper::PackSoToModelDataImpl(const ModelData &model_data, const std::string &output_file,
-                                          ModelBufferData &model_buffer, const bool save_to_file,
+                                          ModelBufferData &model_buffer, bool save_to_file,
                                           std::map<std::string, std::string> *bundle_relocations) {
   GE_ASSERT_NOTNULL(root_model_);
   const auto &compute_graph = root_model_->GetRootGraph();

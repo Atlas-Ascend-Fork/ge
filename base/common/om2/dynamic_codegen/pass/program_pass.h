@@ -14,6 +14,7 @@
 #include <cstddef>
 
 #include "common/om2/dynamic_codegen/info_collect/program_info.h"
+#include "ge_common/ge_common_api_types.h"
 #include "framework/common/ge_types.h"
 
 namespace gert {

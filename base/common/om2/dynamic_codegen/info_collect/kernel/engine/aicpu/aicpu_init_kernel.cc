@@ -11,7 +11,6 @@
 #include "common/om2/dynamic_codegen/info_collect/kernel_code_builder.h"
 
 #include <sstream>
-#include <utility>
 
 #include "common/checker.h"
 #include "common/om2/dynamic_codegen/info_collect/common_collector_utils.h"

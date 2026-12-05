@@ -79,8 +79,10 @@ ge::Status Om2CodegenUtils::GetMagic(const OpDescPtr &op_desc, std::string &magi
     magic =
         (rt_to_acl_magic.find(json_string) == rt_to_acl_magic.end()) ? json_string : rt_to_acl_magic.at(json_string);
   } else {
-    GELOGE(PARAM_INVALID, "[OM2][Check][JsonStr]Attr:%s in op:%s(%s), value:%s check invalid", tvm_magic_attr.c_str(),
-           op_desc->GetName().c_str(), op_desc->GetType().c_str(), json_string.c_str());
+    GELOGE(PARAM_INVALID,
+           "[OM2][Check][JsonStr]Attr:%s in op:%s(%s), value:%s check invalid, expect one of "
+           "RT_DEV_BINARY_MAGIC_ELF/AICPU/AIVEC/AICUBE",
+           tvm_magic_attr.c_str(), op_desc->GetName().c_str(), op_desc->GetType().c_str(), json_string.c_str());
     REPORT_INNER_ERR_MSG("E19999", "Attr:%s in op:%s(%s), value:%s check invalid", tvm_magic_attr.c_str(),
                          op_desc->GetName().c_str(), op_desc->GetType().c_str(), json_string.c_str());
     return PARAM_INVALID;

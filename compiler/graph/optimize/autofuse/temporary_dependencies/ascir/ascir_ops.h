@@ -12310,6 +12310,7 @@ struct Expm1 : public Operator {
   }
 
   inline Expm1 &operator=(const Expm1 &) = delete;
+  inline Expm1 &operator=(Expm1 &&) = delete;
   inline Expm1(Expm1 &&) = delete;
   inline Expm1(const Expm1 &other) : af::Operator(other), attr(other.attr), x(this), y(this, 0) {
     y.TryInitTensorAttr();
