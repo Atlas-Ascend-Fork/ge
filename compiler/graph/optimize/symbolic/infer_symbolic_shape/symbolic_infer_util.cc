@@ -11,6 +11,7 @@
 #include "symbolic_infer_util.h"
 
 #include <algorithm>
+#include <limits>
 #include <vector>
 #include "graph/symbolizer/symbolic.h"
 #include "graph/utils/node_utils.h"
@@ -272,16 +273,92 @@ Status SymbolicInferUtil::GetNeedSymbolizeValueInputIdxs(const ComputeGraphPtr &
   return SUCCESS;
 }
 
-graphStatus ResolveIntegralDim(const Expression &total, const Expression &known, Expression &dynamic_dim) {
-  int64_t total_value = 0L;
-  int64_t known_value = 0L;
-  if (!total.GetHint(total_value) || !known.GetHint(known_value) || known_value <= 0L || total_value < 0L ||
-      (total_value % known_value) != 0L) {
+graphStatus InferReshapeDims(const gert::SymbolShape &input_shape, const gert::SymbolTensor &shape_tensor,
+                             std::vector<Expression> &dims) {
+  if (!shape_tensor.HasValue() || shape_tensor.GetValueCount() == 0U) {
     return UNSUPPORTED;
   }
-  dynamic_dim = Symbol(total_value / known_value);
-  ASSERT_SYMBOL_EQ(total, known * dynamic_dim);
-  return SUCCESS;
+  dims.clear();
+  size_t unknown_dim_idx = std::numeric_limits<size_t>::max();
+  Expression known = kSymbolOne;
+  std::vector<std::pair<Expression, int64_t>> guards;
+  bool has_symbol_without_hint = false;
+  for (size_t i = 0U; i < shape_tensor.GetValueCount(); ++i) {
+    const auto dim_expr = shape_tensor.GetValue(i);
+    int64_t dim = 0L;
+    if (dim_expr.IsConstExpr()) {
+      if (SymbolicInferUtil::TryGetConstInt(dim_expr, dim) != GRAPH_SUCCESS) {
+        return UNSUPPORTED;
+      }
+    } else if (dim_expr.GetHint(dim)) {
+      guards.emplace_back(dim_expr, dim);
+    } else {
+      has_symbol_without_hint = true;
+      dims.emplace_back(dim_expr);
+      known = known * dim_expr;
+      continue;
+    }
+    if (dim == 0L) {
+      GE_ASSERT_TRUE(i < input_shape.GetDimNum(), "Reshape dimension index[%zu] is out of range.", i);
+      dims.emplace_back(input_shape.GetDim(i));
+      known = known * input_shape.GetDim(i);
+    } else if (dim > 0L) {
+      dims.emplace_back(dim_expr);
+      known = known * dim_expr;
+    } else if (dim == -1L && unknown_dim_idx == std::numeric_limits<size_t>::max()) {
+      unknown_dim_idx = i;
+      dims.emplace_back(Symbol(1));
+    } else {
+      GE_ASSERT_TRUE(false, "Reshape dimension[%zu] has invalid value[%ld].", i, dim);
+    }
+  }
+  const Expression output_size = known;
+  const Expression input_size = input_shape.GetSymbolShapeSize();
+  if (unknown_dim_idx == std::numeric_limits<size_t>::max()) {
+    if (has_symbol_without_hint) {
+      const Expression size_equal = sym::Eq(input_size, output_size).Simplify();
+      if (!size_equal.IsConstExpr()) {
+        return UNSUPPORTED;
+      }
+    }
+    ASSERT_SYMBOL_EQ(input_size, output_size);
+  } else {
+    int64_t known_value = 0L;
+    int64_t total_value = 0L;
+    Expression dynamic_dim;
+    const bool known_is_const = SymbolicInferUtil::TryGetConstInt(output_size, known_value) == GRAPH_SUCCESS;
+    if (known_is_const && known_value == 1L) {
+      dynamic_dim = input_size;
+    } else {
+      const bool total_is_const = SymbolicInferUtil::TryGetConstInt(input_size, total_value) == GRAPH_SUCCESS;
+      if (total_is_const && known_is_const) {
+        if (known_value <= 0L || total_value < 0L || (total_value % known_value) != 0L) {
+          return UNSUPPORTED;
+        }
+        dynamic_dim = Symbol(total_value / known_value);
+      } else {
+        int64_t total_hint = 0L;
+        int64_t known_hint = 0L;
+        if (!input_size.GetHint(total_hint) || !output_size.GetHint(known_hint) || known_hint <= 0L ||
+            total_hint < 0L || (total_hint % known_hint) != 0L) {
+          return UNSUPPORTED;
+        }
+        dynamic_dim = input_size / output_size;
+        ASSERT_SYMBOL_EQ(sym::Mod(input_size, output_size), kSymbolZero);
+      }
+    }
+    dims[unknown_dim_idx] = dynamic_dim;
+  }
+  for (const auto &guard : guards) {
+    if (guard.second == 0L) {
+      (void)EXPECT_SYMBOL_EQ(guard.first, kSymbolZero);
+    } else if (guard.second == -1L) {
+      (void)EXPECT_SYMBOL_EQ(guard.first, Symbol(-1));
+    } else {
+      (void)EXPECT_SYMBOL_GT(guard.first, kSymbolZero);
+    }
+  }
+  return GRAPH_SUCCESS;
 }
 
 }  // namespace ge
