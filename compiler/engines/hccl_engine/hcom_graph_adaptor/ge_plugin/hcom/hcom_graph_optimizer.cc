@@ -534,27 +534,32 @@ HcclResult HcomGraphOptimizer::SetUnknownShapeAttr(ge::ComputeGraph &graph, bool
       CHK_RET(HcomOpUtils::GetAllInputsTensorMemSize(opDescPtr, memSize));
     }
 
-    HcomOpParam hcomOpParam;
-    HcomResResponse hcomResResponse;
-    std::string sCollectiveType;
-    std::string sGroup;
-    std::string socVersion;
-    std::vector<int64_t> sendCountMatrix;
-    std::vector<int64_t> sendCounts;
-    std::vector<int64_t> sendDispls;
-    std::vector<int64_t> recvCounts;
-    std::vector<int64_t> recvDispls;
-    std::vector<u32> curRanks;
-    std::string rankTableStr;
-    std::string rankTableM;
-
-    CHK_RET(SetHcomOpParam(*nodePtr, &hcomOpParam, sCollectiveType, sGroup, socVersion, sendCountMatrix, sendCounts,
-                           sendDispls, recvCounts, recvDispls, curRanks, rankTableStr, rankTableM));
-
-    CHK_RET(HcomCalcOpOnline(&hcomOpParam, &hcomResResponse));
     u64 maxSize = 0;
     CHK_RET(GetCCLBufferAvailableSize(maxSize));
-    u64 opMemSize = hcomResResponse.opMemSize;
+    u64 opMemSize = 0;
+    std::string socVersion;
+    // opMemSize 仅 ATVC 的 force-unknown 判定消费 (streamNum/taskNum 无消费方) —
+    // 仅 ATVC 才需要在线资源计算, 其余算子跳过参数准备与调用
+    if (opDescPtr->GetType() == HCCL_KERNEL_OP_TYPE_ALLTOALLVC) {
+      HcomOpParam hcomOpParam;
+      HcomResResponse hcomResResponse;
+      std::string sCollectiveType;
+      std::string sGroup;
+      std::vector<int64_t> sendCountMatrix;
+      std::vector<int64_t> sendCounts;
+      std::vector<int64_t> sendDispls;
+      std::vector<int64_t> recvCounts;
+      std::vector<int64_t> recvDispls;
+      std::vector<u32> curRanks;
+      std::string rankTableStr;
+      std::string rankTableM;
+
+      CHK_RET(SetHcomOpParam(*nodePtr, &hcomOpParam, sCollectiveType, sGroup, socVersion, sendCountMatrix, sendCounts,
+                             sendDispls, recvCounts, recvDispls, curRanks, rankTableStr, rankTableM));
+
+      CHK_RET(HcomCalcOpOnline(&hcomOpParam, &hcomResResponse));
+      opMemSize = hcomResResponse.opMemSize;
+    }
 
     // 适配1,2包，RTS不支持二级地址偏移拷贝
     if (ge::GetThreadLocalContext().GetOption(ge::SOC_VERSION, socVersion) != ge::GRAPH_SUCCESS) {
