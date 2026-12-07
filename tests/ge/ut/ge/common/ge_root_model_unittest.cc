@@ -10,15 +10,19 @@
 
 #include <gtest/gtest.h>
 #include <gmock/gmock.h>
+#include <set>
 #include <vector>
 #include <fstream>
 #include <cstdio>
 #include "graph/utils/graph_utils.h"
 #include "graph/ge_tensor.h"
 #include "graph/op_desc.h"
+#include "graph/op_so_bin.h"
 #include "graph/ge_context.h"
 #include "mmpa/mmpa_api.h"
 #include "framework/common/helper/model_helper.h"
+#include "common/opskernel/ops_kernel_info_types.h"
+#include "common/op_so_store/op_so_store_utils.h"
 
 #include "macro_utils/dt_public_scope.h"
 #include "common/model/ge_root_model.h"
@@ -150,6 +154,155 @@ TEST_F(UtestGeRootModel, CheckSoInSuccsessRetFalse) {
   NodePtr dy_node = root_graph->AddNode(dy_op);
 
   EXPECT_EQ(root_model->CheckAndSetNeedSoInOM(), false);
+}
+
+TEST_F(UtestGeRootModel, OmitAutofuseSoOnlyForMaterializedStaticTasks) {
+  auto graph = std::make_shared<ComputeGraph>("static_autofuse");
+  auto op = std::make_shared<OpDesc>("fused", "AscBackend");
+  ASSERT_NE(graph->AddNode(op), nullptr);
+  op->SetId(1);
+  ASSERT_TRUE(AttrUtils::SetStr(op, "bin_file_path", "/tmp/libfused.so"));
+  ASSERT_TRUE(AttrUtils::SetStr(op, "_kernelname", "fused"));
+
+  auto model = std::make_shared<GeModel>();
+  model->SetGraph(graph);
+  auto tasks = std::make_shared<domi::ModelTaskDef>();
+  auto *task = tasks->add_task();
+  task->set_type(static_cast<uint32_t>(ModelTaskType::MODEL_TASK_VECTOR_ALL_KERNEL));
+  task->mutable_kernel_with_handle()->mutable_context()->set_op_index(1U);
+  model->SetModelTaskDef(tasks);
+  model->GetTBEKernelStore().AddTBEKernel(std::make_shared<OpKernelBin>("fused", std::vector<char>{'a'}));
+  auto tiling = std::make_shared<optiling::utils::OpRunInfo>(1, false, 0);
+  tiling->AddTilingData("data");
+  ASSERT_TRUE(op->SetExtAttr(ATTR_NAME_OP_RUN_INFO, tiling));
+
+  GeRootModel root_model;
+  root_model.SetSubgraphInstanceNameToModel(graph->GetName(), model);
+  ASSERT_EQ(root_model.Initialize(graph), SUCCESS);
+  root_model.SetCustomOpRegistry(CustomOpFactory::GetGlobalRegistryPtr());
+  ASSERT_EQ(root_model.CheckAndSetNeedSoInOM(false), SUCCESS);
+  EXPECT_EQ(root_model.GetAutofuseSoSet().count("/tmp/libfused.so"), 1U);
+
+  ASSERT_EQ(root_model.CheckAndSetNeedSoInOM(true), SUCCESS);
+  EXPECT_TRUE(root_model.GetAutofuseSoSet().empty());
+  EXPECT_EQ(root_model.GetSoInOmFlag(), 0U);
+  bool omitted = false;
+  EXPECT_TRUE(AttrUtils::GetBool(op, "_autofuse_so_omitted", omitted));
+  EXPECT_TRUE(omitted);
+
+  ASSERT_EQ(root_model.CheckAndSetNeedSoInOM(false), SUCCESS);
+  EXPECT_TRUE(AttrUtils::GetBool(op, "_autofuse_so_omitted", omitted));
+  EXPECT_FALSE(omitted);
+}
+
+TEST_F(UtestGeRootModel, KeepAutofuseSoForDynamicAndSharedPaths) {
+  auto graph = std::make_shared<ComputeGraph>("static_autofuse");
+  auto op = std::make_shared<OpDesc>("fused", "AscBackend");
+  ASSERT_NE(graph->AddNode(op), nullptr);
+  op->SetId(1);
+  ASSERT_TRUE(AttrUtils::SetStr(op, "bin_file_path", "/tmp/libfused.so"));
+  ASSERT_TRUE(AttrUtils::SetStr(op, "_kernelname", "fused"));
+
+  auto model = std::make_shared<GeModel>();
+  model->SetGraph(graph);
+  auto tasks = std::make_shared<domi::ModelTaskDef>();
+  auto *task = tasks->add_task();
+  task->set_type(static_cast<uint32_t>(ModelTaskType::MODEL_TASK_VECTOR_ALL_KERNEL));
+  task->mutable_kernel_with_handle()->mutable_context()->set_op_index(1U);
+  model->SetModelTaskDef(tasks);
+  model->GetTBEKernelStore().AddTBEKernel(std::make_shared<OpKernelBin>("fused", std::vector<char>{'a'}));
+  auto tiling = std::make_shared<optiling::utils::OpRunInfo>(1, false, 0);
+  tiling->AddTilingData("data");
+  ASSERT_TRUE(op->SetExtAttr(ATTR_NAME_OP_RUN_INFO, tiling));
+
+  GeRootModel root_model;
+  root_model.SetSubgraphInstanceNameToModel(graph->GetName(), model);
+  ASSERT_EQ(root_model.Initialize(graph), SUCCESS);
+  root_model.SetCustomOpRegistry(CustomOpFactory::GetGlobalRegistryPtr());
+  bool omitted = false;
+  root_model.SetOmitStaticAutofuseSo(true);
+  ASSERT_EQ(root_model.CheckAndSetNeedSoInOM(), SUCCESS);
+  EXPECT_TRUE(root_model.GetAutofuseSoSet().empty());
+  ASSERT_TRUE(AttrUtils::SetStr(graph, "_guard_check_so_data", "guard"));
+  ASSERT_EQ(root_model.CheckAndSetNeedSoInOM(), SUCCESS);
+  EXPECT_TRUE(OpSoStoreUtils::IsSoBinType(root_model.GetSoInOmFlag(), SoBinType::kAutofuse));
+  ASSERT_TRUE(AttrUtils::SetStr(graph, "_guard_check_so_data", ""));
+
+  ASSERT_TRUE(AttrUtils::SetBool(op, ATTR_NAME_STATIC_TO_DYNAMIC_SOFT_SYNC_OP, true));
+  ASSERT_EQ(root_model.CheckAndSetNeedSoInOM(true), SUCCESS);
+  EXPECT_EQ(root_model.GetAutofuseSoSet().count("/tmp/libfused.so"), 1U);
+  ASSERT_TRUE(AttrUtils::SetBool(op, ATTR_NAME_STATIC_TO_DYNAMIC_SOFT_SYNC_OP, false));
+  ASSERT_TRUE(AttrUtils::SetBool(op, ATTR_NAME_DYNAMIC_TILING_DEPEND_OP, true));
+  ASSERT_EQ(root_model.CheckAndSetNeedSoInOM(true), SUCCESS);
+  EXPECT_EQ(root_model.GetAutofuseSoSet().count("/tmp/libfused.so"), 1U);
+  ASSERT_TRUE(AttrUtils::SetBool(op, ATTR_NAME_DYNAMIC_TILING_DEPEND_OP, false));
+
+  ASSERT_TRUE(AttrUtils::SetBool(graph, ATTR_NAME_DYNAMIC_SHAPE_PARTITIONED, true));
+  ASSERT_EQ(root_model.CheckAndSetNeedSoInOM(true), SUCCESS);
+  EXPECT_EQ(root_model.GetAutofuseSoSet().count("/tmp/libfused.so"), 1U);
+
+  ASSERT_TRUE(AttrUtils::SetBool(graph, ATTR_NAME_DYNAMIC_SHAPE_PARTITIONED, false));
+  auto shared = std::make_shared<OpDesc>("other", "HcomAllReduce");
+  ASSERT_NE(graph->AddNode(shared), nullptr);
+  ASSERT_TRUE(AttrUtils::SetStr(shared, "bin_file_path", "/tmp/libfused.so"));
+  ASSERT_EQ(root_model.CheckAndSetNeedSoInOM(true), SUCCESS);
+  EXPECT_EQ(root_model.GetAutofuseSoSet().count("/tmp/libfused.so"), 1U);
+  EXPECT_TRUE(AttrUtils::GetBool(op, "_autofuse_so_omitted", omitted));
+  EXPECT_FALSE(omitted);
+}
+
+TEST_F(UtestGeRootModel, EmptyTilingDataKeepsAutofuseSo) {
+  auto graph = std::make_shared<ComputeGraph>("empty_tiling");
+  auto op = std::make_shared<OpDesc>("fused", "AscBackend");
+  ASSERT_NE(graph->AddNode(op), nullptr);
+  op->SetId(1);
+  ASSERT_TRUE(AttrUtils::SetStr(op, "bin_file_path", "/tmp/libfused.so"));
+  ASSERT_TRUE(AttrUtils::SetStr(op, "_kernelname", "fused"));
+  auto tiling = std::make_shared<optiling::utils::OpRunInfo>(1, false, 0);
+  ASSERT_TRUE(op->SetExtAttr(ATTR_NAME_OP_RUN_INFO, tiling));
+  auto model = std::make_shared<GeModel>();
+  model->SetGraph(graph);
+  auto tasks = std::make_shared<domi::ModelTaskDef>();
+  auto *task = tasks->add_task();
+  task->set_type(static_cast<uint32_t>(ModelTaskType::MODEL_TASK_VECTOR_ALL_KERNEL));
+  task->mutable_kernel_with_handle()->mutable_context()->set_op_index(1U);
+  model->SetModelTaskDef(tasks);
+  model->GetTBEKernelStore().AddTBEKernel(std::make_shared<OpKernelBin>("fused", std::vector<char>{'a'}));
+  GeRootModel root_model;
+  root_model.SetSubgraphInstanceNameToModel(graph->GetName(), model);
+  ASSERT_EQ(root_model.Initialize(graph), SUCCESS);
+  root_model.SetCustomOpRegistry(CustomOpFactory::GetGlobalRegistryPtr());
+  ASSERT_EQ(root_model.CheckAndSetNeedSoInOM(true), SUCCESS);
+  EXPECT_EQ(root_model.GetAutofuseSoSet().count("/tmp/libfused.so"), 1U);
+}
+
+TEST_F(UtestGeRootModel, RepackFiltersAutofuseSoButPreservesGuard) {
+  auto graph = std::make_shared<ComputeGraph>("repack_filtered");
+  auto root = std::make_shared<GeRootModel>();
+  ASSERT_EQ(root->Initialize(graph), SUCCESS);
+  root->SetOmitStaticAutofuseSo(true);
+  root->autofuse_so_set_.insert("/kept.so");
+  auto make_bin = [](const std::string &name) {
+    auto data = std::make_unique<char_t[]>(1U);
+    data[0] = 'a';
+    return std::make_shared<OpSoBin>(name, "", std::move(data), 1U, SoBinType::kAutofuse);
+  };
+  std::map<std::string, OpSoBinPtr> buffer;
+  buffer["/kept.so"] = make_bin("kept.so");
+  buffer["/omitted.so"] = make_bin("omitted.so");
+  buffer["guard_check.so"] = make_bin("guard_check.so");
+  ASSERT_TRUE(graph->SetExtAttr("bin_file_buffer", buffer));
+  ModelHelper helper;
+  ASSERT_EQ(helper.SaveAutofuseSoBin(root), SUCCESS);
+  const auto bins = helper.op_so_store_.GetSoBin();
+  ASSERT_EQ(bins.size(), 2U);
+  std::set<std::string> names;
+  for (const auto &bin : bins) {
+    names.insert(bin->GetSoName());
+  }
+  EXPECT_EQ(names.count("kept.so"), 1U);
+  EXPECT_EQ(names.count("guard_check.so"), 1U);
+  EXPECT_EQ(names.count("omitted.so"), 0U);
 }
 
 TEST_F(UtestGeRootModel, IsNeedMallocFixedFeatureMemByType_ReturnTrue_IfNotSetFixedMem) {

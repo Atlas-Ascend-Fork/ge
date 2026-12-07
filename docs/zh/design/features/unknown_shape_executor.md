@@ -282,6 +282,8 @@ flowchart LR
 
 Lowering 是 RT2.0 的核心转换机制，定义在 `runtime/v2/lowering/` 目录下。
 
+静态 ATC OM 若裁剪了 Autofuse Host SO，对应节点会记录裁剪标记。该节点进入 v2 lowering 且内存和文件中均没有 SO 时，转换器报告该 OM 需使用静态模型加载路径；静态 device kernel 与 tiling 数据仍由原静态加载路径使用。
+
 #### 5.1.1 转换流程
 
 `GraphConverter::ConvertComputeGraphToExecuteGraph` 完成以下核心步骤：

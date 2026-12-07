@@ -152,6 +152,13 @@ class GeRootModel : public std::enable_shared_from_this<GeRootModel> {
   std::vector<OpSoBinPtr> GetAllSoBin() const;
 
   Status CheckAndSetNeedSoInOM();
+  Status CheckAndSetNeedSoInOM(bool omit_static_autofuse_so);
+  void SetOmitStaticAutofuseSo(bool omit) {
+    omit_static_autofuse_so_ = omit;
+  }
+  bool GetOmitStaticAutofuseSo() const {
+    return omit_static_autofuse_so_;
+  }
   Status CheckAndSetNeedOpMasterDeviceSo();
 
   uint16_t GetSoInOmFlag() const;
@@ -236,7 +243,7 @@ class GeRootModel : public std::enable_shared_from_this<GeRootModel> {
  private:
   Status CheckAndSetSpaceRegistry();
   Status CheckAndSetOpMasterDevice();
-  Status CheckAndSetAutofuseSo();
+  Status CheckAndSetAutofuseSo(bool omit_static_autofuse_so);
   Status CheckAndSetCustomOpSo();
   Status CollectCustomOpTypesForRootModel(std::set<std::string> &used_custom_op_types) const;
   Status CollectCustomOpSo(const std::set<std::string> &used_custom_op_types, const bool is_cross_compile,
@@ -247,6 +254,7 @@ class GeRootModel : public std::enable_shared_from_this<GeRootModel> {
   Status CheckSoArchMatchesTarget(const std::string &so_path, const std::string &target_cpu) const;
   Status CollectCustomOpSoFromCustomOppPath(const std::string &target_os, const std::string &target_cpu);
 
+  bool omit_static_autofuse_so_ = false;
   ComputeGraphPtr root_graph_ = nullptr;
   std::map<std::string, GeModelPtr> subgraph_instance_name_to_model_;
   // In multithread online scenario, same graph can own different davinci_model for concurrency

@@ -346,6 +346,8 @@ Python 层会自动创建 ES `GraphBuilder`、图输入、图输出和 pattern c
 
 ### 3.4 自动融合（AutofuseOptimize）
 
+静态 ATC 保存 OM 时可选择裁剪不再需要的 Autofuse Host SO，保留 device kernel 和 tiling 数据；具体条件及回退路径见 [SO in OM](../../features/so_in_om.md)。
+
 自动融合在精度调整后、格式调整前执行，时机选择很关键：精度已经确定（不会再插入 Cast），但格式尚未固定（还有变换的空间）。
 
 融合准入通过 GE 自带的 `temporary_dependencies/ascir/ascir_ops.h` 校验 AscIR 数据类型，需与后端实现的能力保持一致。

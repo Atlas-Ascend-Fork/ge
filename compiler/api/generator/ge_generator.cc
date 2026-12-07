@@ -25,6 +25,7 @@
 #include "common/op_so_store/op_so_store_utils.h"
 #include "base/err_msg.h"
 #include "graph/def_types.h"
+#include "graph/op_so_bin.h"
 #include "framework/common/debug/ge_log.h"
 #include "framework/common/debug/log.h"
 #include "framework/common/helper/model_helper.h"
@@ -1673,8 +1674,37 @@ Status GeGenerator::Impl::SaveRootModel(const std::string &file_name_prefix, con
   }
   SetOmSystemInfo(*model_root.get());
   SetHcomGroupRanks(*(model_root.get()));
+  const bool omit = is_offline_ && (om_format == OfflineModelFormat::OM_FORMAT_DEFAULT) &&
+                    (fallback_root_model == nullptr) && !is_unknown_shape && !GetContext().GetHostExecFlag();
+  ge_root_model->SetOmitStaticAutofuseSo(omit);
   GE_ASSERT_SUCCESS(ge_root_model->CheckAndSetNeedSoInOM(), "Check so in om failed, model id:%u.",
                     ge_root_model->GetModelId());
+  std::set<std::string> omitted_paths;
+  const auto root_graph = ge_root_model->GetRootGraph();
+  GE_ASSERT_NOTNULL(root_graph);
+  for (const auto &node : root_graph->GetAllNodesPtr()) {
+    bool node_omitted = false;
+    (void)AttrUtils::GetBool(node->GetOpDesc(), "_autofuse_so_omitted", node_omitted);
+    if (node_omitted) {
+      const auto *path = AttrUtils::GetStr(node->GetOpDesc(), "bin_file_path");
+      if (path != nullptr) {
+        omitted_paths.insert(*path);
+      }
+    }
+  }
+  const auto *guard_data = AttrUtils::GetStr(root_graph, "_guard_check_so_data");
+  bool guard_so = (guard_data != nullptr) && !guard_data->empty();
+  const auto *so_buffer = root_graph->GetExtAttr<std::map<std::string, OpSoBinPtr>>("bin_file_buffer");
+  if (so_buffer != nullptr) {
+    for (const auto &entry : *so_buffer) {
+      if ((entry.second != nullptr) && (entry.second->GetSoBinType() == SoBinType::kAutofuse) &&
+          (entry.second->GetSoName() == "guard_check.so")) {
+        guard_so = true;
+        break;
+      }
+    }
+  }
+  GELOGI("[AutofuseSo] omit=%d, omitted_so=%zu, guard_so=%d.", omit, omitted_paths.size(), guard_so);
   SetHostEnvOsCpuInfo(ge_root_model, *(model_root.get()));
   const auto model_save_helper = ModelSaveHelperFactory::Instance().Create(om_format);
   GE_CHECK_NOTNULL(model_save_helper);

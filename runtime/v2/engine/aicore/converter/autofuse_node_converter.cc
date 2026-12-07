@@ -115,6 +115,14 @@ ge::Status CreateSoPathHolder(const ge::NodePtr &node, bg::ValueHolderPtr &so_pa
   auto graph = ge::NodeUtils::FindRootGraph(*node);
   GE_ASSERT_NOTNULL(graph);
   auto bin_file_buffer = graph->GetExtAttr<std::map<std::string, ge::OpSoBinPtr>>("bin_file_buffer");
+  bool so_omitted = false;
+  (void)ge::AttrUtils::GetBool(node->GetOpDesc(), "_autofuse_so_omitted", so_omitted);
+  if (so_omitted && ((bin_file_buffer == nullptr) || (bin_file_buffer->find(so_path) == bin_file_buffer->end())) &&
+      (mmAccess(so_path.c_str()) != EN_OK)) {
+    GELOGE(ge::FAILED, "Autofuse SO for node %s was omitted when compiling this OM; use the static model loading path.",
+           node->GetName().c_str());
+    return ge::FAILED;
+  }
   if (bin_file_buffer == nullptr) {
     // bin_file_buffer不存在，走so_path流程
     GELOGD("Does not exist bin_file_buffer.");

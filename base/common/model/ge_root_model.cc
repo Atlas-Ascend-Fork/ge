@@ -19,6 +19,8 @@
 #include <fstream>
 #include <unistd.h>
 #include <set>
+#include "framework/common/host_resource_center/tiling_resource_manager.h"
+#include "graph/utils/op_type_utils.h"
 #include "common/op_so_store/op_so_store_utils.h"
 #include "common/plugin/plugin_manager.h"
 #include "common/ge_common/string_util.h"
@@ -312,9 +314,13 @@ void GeRootModel::SetSoInOmInfo(const SoInOmInfo &so_info) {
 }
 
 Status GeRootModel::CheckAndSetNeedSoInOM() {
+  return CheckAndSetNeedSoInOM(omit_static_autofuse_so_);
+}
+
+Status GeRootModel::CheckAndSetNeedSoInOM(bool omit_static_autofuse_so) {
   GE_ASSERT_SUCCESS(CheckAndSetSpaceRegistry(), "Check space registry failed.");
   GE_ASSERT_SUCCESS(CheckAndSetOpMasterDevice(), "Check op master device failed.");
-  GE_ASSERT_SUCCESS(CheckAndSetAutofuseSo(), "Check autofuse so failed.");
+  GE_ASSERT_SUCCESS(CheckAndSetAutofuseSo(omit_static_autofuse_so), "Check autofuse so failed.");
   GE_ASSERT_SUCCESS(CheckAndSetCustomOpSo(), "Check custom op so failed.");
   GELOGI("so in om flag:0x%x", so_in_om_);
   return SUCCESS;
@@ -594,23 +600,79 @@ Status GeRootModel::CheckAndSetSpaceRegistry() {
   return SUCCESS;
 }
 
-Status GeRootModel::CheckAndSetAutofuseSo() {
-  auto nodes = root_graph_->GetAllNodesPtr();
-  for (auto node : nodes) {
-    const std::string *so_path_ptr = ge::AttrUtils::GetStr(node->GetOpDesc(), "bin_file_path");
-    if (so_path_ptr != nullptr) {
-      auto result = autofuse_so_set_.insert(*so_path_ptr);
-      if (result.second) {
-        GELOGD("Added autofuse so %s.", (*so_path_ptr).c_str());
+Status GeRootModel::CheckAndSetAutofuseSo(bool omit_static_autofuse_so) {
+  autofuse_so_set_.clear();
+  OpSoStoreUtils::ClearSoBinType(SoBinType::kAutofuse, so_in_om_);
+  bool is_dynamic = false;
+  GE_ASSERT_SUCCESS(CheckIsUnknownShape(is_dynamic));
+  GeModelPtr static_model;
+  std::unordered_set<int64_t> static_task_ops;
+  std::vector<std::pair<OpDescPtr, std::string>> omitted_candidates;
+  if (omit_static_autofuse_so && !is_dynamic && (subgraph_instance_name_to_model_.size() == 1U)) {
+    static_model = subgraph_instance_name_to_model_.begin()->second;
+    GE_ASSERT_NOTNULL(static_model);
+    const auto task_def = static_model->GetModelTaskDefPtr();
+    if (task_def != nullptr) {
+      for (const auto &task : task_def->task()) {
+        const auto type = static_cast<ModelTaskType>(task.type());
+        if (((type == ModelTaskType::MODEL_TASK_KERNEL) || (type == ModelTaskType::MODEL_TASK_VECTOR_KERNEL)) &&
+            task.has_kernel()) {
+          static_task_ops.insert(task.kernel().context().op_index());
+        } else if (((type == ModelTaskType::MODEL_TASK_ALL_KERNEL) ||
+                    (type == ModelTaskType::MODEL_TASK_VECTOR_ALL_KERNEL)) &&
+                   task.has_kernel_with_handle()) {
+          static_task_ops.insert(task.kernel_with_handle().context().op_index());
+        } else if ((type == ModelTaskType::MODEL_TASK_FFTS_PLUS) && task.has_ffts_plus_task()) {
+          for (const auto &context : task.ffts_plus_task().ffts_plus_ctx()) {
+            if ((context.op_type() == domi::FftsPlusCtxDef::NORMAL) &&
+                (context.has_aic_aiv_ctx() || context.has_mix_aic_aiv_ctx())) {
+              static_task_ops.insert(context.op_index());
+            }
+          }
+        }
       }
     }
+  }
+  for (const auto &node : root_graph_->GetAllNodesPtr()) {
+    const auto op_desc = node->GetOpDesc();
+    const auto *bin_path = AttrUtils::GetStr(op_desc, "bin_file_path");
+    if (bin_path == nullptr) {
+      continue;
+    }
+    const bool is_autofuse = OpTypeUtils::IsAutofuseNode(op_desc);
+    if (is_autofuse && AttrUtils::HasAttr(op_desc, "_autofuse_so_omitted")) {
+      GE_ASSERT_TRUE(AttrUtils::SetBool(op_desc, "_autofuse_so_omitted", false));
+    }
+    if (omit_static_autofuse_so && is_autofuse) {
+      bool soft_sync = false;
+      bool tiling_depends_on_runtime_data = false;
+      (void)AttrUtils::GetBool(op_desc, ATTR_NAME_STATIC_TO_DYNAMIC_SOFT_SYNC_OP, soft_sync);
+      (void)AttrUtils::GetBool(op_desc, ATTR_NAME_DYNAMIC_TILING_DEPEND_OP, tiling_depends_on_runtime_data);
+      const auto *kernel_name = AttrUtils::GetStr(op_desc, "_kernelname");
+      const auto *tiling_manager = host_resource_center_->GetHostResourceMgr(HostResourceType::kTilingData);
+      const auto *tiling = dynamic_cast<const TilingResource *>(
+          tiling_manager->GetResource(op_desc, static_cast<int64_t>(TilingResourceType::kAiCore)));
+      const auto run_info = (tiling == nullptr) ? nullptr : tiling->GetOpRunInfo();
+      const bool has_static_artifacts = !soft_sync && !tiling_depends_on_runtime_data && (static_model != nullptr) &&
+                                        (static_model->GetGraph() == node->GetOwnerComputeGraph()) &&
+                                        (static_task_ops.count(op_desc->GetId()) != 0U) && (kernel_name != nullptr) &&
+                                        (static_model->GetTBEKernelStore().FindKernel(*kernel_name) != nullptr) &&
+                                        (run_info != nullptr) && !run_info->GetAllTilingData().str().empty();
+      if (has_static_artifacts) {
+        omitted_candidates.emplace_back(op_desc, *bin_path);
+        GELOGD("[AutofuseSo] Candidate SO for static task [%s].", op_desc->GetNamePtr());
+        continue;
+      }
+    }
+    (void)autofuse_so_set_.insert(*bin_path);
+  }
+  for (const auto &candidate : omitted_candidates) {
+    GE_ASSERT_TRUE(
+        AttrUtils::SetBool(candidate.first, "_autofuse_so_omitted", autofuse_so_set_.count(candidate.second) == 0U));
   }
   const std::string *guard_so_data = AttrUtils::GetStr(root_graph_, "_guard_check_so_data");
   if (!autofuse_so_set_.empty() || ((guard_so_data != nullptr) && !guard_so_data->empty())) {
     OpSoStoreUtils::SetSoBinType(SoBinType::kAutofuse, so_in_om_);
-    const auto guard_so_size = (guard_so_data != nullptr) ? guard_so_data->size() : 0UL;
-    GELOGD("Set kAutofuse so_in_om_ bit, autofuse_so_count=%zu, guard_so_size=%zu.", autofuse_so_set_.size(),
-           guard_so_size);
   }
   GELOGI("[AutofuseSo]The num of so is %zu.", autofuse_so_set_.size());
   return SUCCESS;
