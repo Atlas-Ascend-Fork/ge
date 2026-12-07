@@ -51,7 +51,7 @@ static bool CheckOutCutInfoVaild(size_t index, OpDescPtr op_desc, const CutInfo 
 static bool CheckOutDataSlice(OpDescPtr op_desc, const std::vector<CutInfo> &output_cutinfo,
                               const DataSliceType &out_data_slice) {
   if (output_cutinfo.size() != out_data_slice.size()) {
-    GELOGE(FAILED, "The op[%s] output data slice info size[%u] is not equal to cut info size[%u].",
+    GELOGE(FAILED, "The op[%s] output data slice info size[%zu] is not equal to cut info size[%zu].",
            op_desc->GetName().c_str(), output_cutinfo.size(), out_data_slice.size());
     return false;
   }

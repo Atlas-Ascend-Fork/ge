@@ -73,12 +73,14 @@ Status GetDstDataAfterTransForC1hwncoc0ToHwcn(const TransArgs &args, TransResult
   if (dst == nullptr) {
     GELOGE(ACL_ERROR_GE_MEMORY_ALLOCATION,
            "[Allocate][DSTMemory]Failed to allocate memory for dst buf %" PRId64
+           " bytes"
            ", "
            "shape %s when trans format from %s to %s",
            total_size, ShapeToString(args.dst_shape).c_str(), TypeUtils::FormatToSerialString(args.src_format).c_str(),
            TypeUtils::FormatToSerialString(args.dst_format).c_str());
     REPORT_INNER_ERR_MSG("E19999",
                          "Failed to allocate memory for dst buf %" PRId64
+                         " bytes"
                          ", "
                          "shape %s when trans format from %s to %s",
                          total_size, ShapeToString(args.dst_shape).c_str(),

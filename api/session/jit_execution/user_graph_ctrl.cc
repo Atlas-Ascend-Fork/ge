@@ -124,11 +124,11 @@ bool JitExecutorPool::IsGraphNeedRebuild() {
 }
 
 Status UserGraphControl::Finalize() {
-  GELOGD("Start to finalize user graph ctrl of %d", user_graph_id_);
+  GELOGD("Start to finalize user graph ctrl of %u", user_graph_id_);
   {
     std::unique_lock<std::mutex> lock(jit_futures_mutex_);
     while (!jit_futures_.empty()) {
-      GELOGI("Wait jit thread to finish.");
+      GELOGD("Wait jit thread to finish.");
       const Status ret_status = jit_futures_.front().get();
       if (ret_status != SUCCESS) {
         REPORT_INNER_ERR_MSG("E19999", "UserGraph %u run failed.", user_graph_id_);

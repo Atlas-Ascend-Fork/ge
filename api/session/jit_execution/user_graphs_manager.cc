@@ -305,7 +305,7 @@ bool UserGraphsManager::IsGraphNeedRebuild(uint32_t user_graph_id) {
   auto iter = ids_to_user_graph_ctrl_.find(user_graph_id);
   if (iter == ids_to_user_graph_ctrl_.end()) {
     REPORT_INNER_ERR_MSG("E19999", "Graph:%u does not exist, check rebuild invalid", user_graph_id);
-    GELOGE(PARAM_INVALID, "Graph %u need rebuild when does not exist.", user_graph_id);
+    GELOGE(PARAM_INVALID, "Graph %u needs rebuild when it does not exist.", user_graph_id);
     return true;
   }
   return iter->second->IsUserGraphNeedRebuild();

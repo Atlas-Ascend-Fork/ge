@@ -50,12 +50,12 @@ Status DataSliceHelper::InferAxisSlice(OpDescPtr &op, const AxisTypeInfo &slice_
     const graphStatus ret =
         static_cast<graphStatus>(node_slice_infer_ptr(op_proxy, slice_info, output_slice, input_slice));
     if (ret != GRAPH_SUCCESS) {
-      GELOGE(FAILED, "[DataSlice][Status]special node %s infer axis slice failed", op->GetName().c_str());
+      GELOGE(FAILED, "[DataSlice][Status] special node %s infer axis slice failed", op->GetName().c_str());
       return FAILED;
     }
     op_proxy.BreakConnect();
     if (SetInputSlice(op, slice_info, input_slice) != SUCCESS) {
-      GELOGE(FAILED, "[DataSlice][Status]special node %s set axis slice failed", op->GetName().c_str());
+      GELOGE(FAILED, "[DataSlice][Status] special node %s set axis slice failed", op->GetName().c_str());
       return FAILED;
     }
     return SUCCESS;
@@ -137,7 +137,7 @@ Status DataSliceHelper::InferDavinciSpecialOpSlice(OpDescPtr &op, const AxisType
         static_cast<graphStatus>(node_slice_infer_ptr(op_proxy, tmp_axis_type_info, ori_output_slice, ori_input_slice));
     DataSliceAdapter::SetCurOpInfo(op, cache_input_info, cache_output_info);
     if (ret != GRAPH_SUCCESS) {
-      GELOGE(FAILED, "[DataSlice][Status]special node %s infer axis slice failed", op->GetName().c_str());
+      GELOGE(FAILED, "[DataSlice][Status] special node %s infer axis slice failed", op->GetName().c_str());
       return FAILED;
     }
   } else {
@@ -151,7 +151,7 @@ Status DataSliceHelper::InferDavinciSpecialOpSlice(OpDescPtr &op, const AxisType
     return FAILED;
   }
   if (SetInputSlice(op, slice_info, cur_input_slice) != SUCCESS) {
-    GELOGE(FAILED, "[DataSlice][Status]special node %s set axis slice failed", op->GetName().c_str());
+    GELOGE(FAILED, "[DataSlice][Status] special node %s set axis slice failed", op->GetName().c_str());
     return FAILED;
   }
   return SUCCESS;

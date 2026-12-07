@@ -356,8 +356,10 @@ graphStatus InferValueRangePass::ConstructData(const GeTensorDesc &tensor_desc, 
 
   unique_ptr<T[]> buf(new (std::nothrow) T[value_range_data_num]());
   if (buf == nullptr) {
-    REPORT_INNER_ERR_MSG("E19999", "New buf failed");
-    GELOGE(MEMALLOC_FAILED, "New buf failed");
+    REPORT_INNER_ERR_MSG("E19999", "New buf failed, tensor %s, size %zu", tensor_desc.GetName().c_str(),
+                         value_range_data_num);
+    GELOGE(MEMALLOC_FAILED, "[Allocate][Memory]Failed to allocate buf for tensor %s, size %zu",
+           tensor_desc.GetName().c_str(), value_range_data_num);
     return GRAPH_FAILED;
   }
   for (size_t j = 0; j < value_range_data_num; ++j) {

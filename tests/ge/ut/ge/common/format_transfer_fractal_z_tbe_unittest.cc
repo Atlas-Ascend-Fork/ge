@@ -211,5 +211,72 @@ TEST_F(UtestFormatTransferFractalZTbe, invalid_dst_shape) {
   FormatTransferFractalZTbe transfer;
   EXPECT_EQ(transfer.TransFormat(args, result), ACL_ERROR_GE_FORMAT_INVALID);
 }
+// 测试场景：ND->FRACTAL_Z 形状推导传入非 2 维 src_shape（3 维）。
+// 预期结果：CheckShapeValid 失败，返回 FAILED。
+TEST_F(UtestFormatTransferFractalZTbe, trans_shape_invalid_src_dims) {
+  const Format src_format = static_cast<Format>(GetFormatFromSubAndC0(FORMAT_ND, FORMAT_RESERVED, 5));
+  const Format dst_format = static_cast<Format>(GetFormatFromSubAndC0(FORMAT_FRACTAL_Z, FORMAT_RESERVED, 5));
+  std::vector<int64_t> dst_shape;
+  FormatTransferFractalZTbe transfer;
+  EXPECT_EQ(transfer.TransShape(src_format, {1, 4, 4}, DT_FLOAT16, dst_format, dst_shape), FAILED);
+}
+
+// 测试场景：ND->FRACTAL_Z 形状推导中 src_shape 合法，但推导出的 dst_shape 乘积超限。
+// 预期结果：IsShapeValid(dst_shape) 失败，返回 FAILED。
+TEST_F(UtestFormatTransferFractalZTbe, trans_shape_dst_shape_overflow) {
+  const Format src_format = static_cast<Format>(GetFormatFromSubAndC0(FORMAT_ND, FORMAT_RESERVED, 5));
+  const Format dst_format = static_cast<Format>(GetFormatFromSubAndC0(FORMAT_FRACTAL_Z, FORMAT_RESERVED, 5));
+  const int64_t huge_c = 1000000000000LL;  // within kShapeItemNumMAX, but converted shape overflows
+  std::vector<int64_t> dst_shape;
+  FormatTransferFractalZTbe transfer;
+  EXPECT_EQ(transfer.TransShape(src_format, {huge_c, 1}, DT_FLOAT16, dst_format, dst_shape), FAILED);
+}
+
+// 测试场景：TransFormat 传入非空但与期望不一致的 dst_shape。
+// 预期结果：返回 ACL_ERROR_GE_SHAPE_INVALID。
+TEST_F(UtestFormatTransferFractalZTbe, trans_format_dst_shape_mismatch) {
+  uint16_t data[8] = {0};
+  const Format src_format = static_cast<Format>(GetFormatFromSubAndC0(FORMAT_ND, FORMAT_RESERVED, 5));
+  const Format dst_format = static_cast<Format>(GetFormatFromSubAndC0(FORMAT_FRACTAL_Z, FORMAT_RESERVED, 5));
+  TransArgs args{reinterpret_cast<uint8_t *>(data),
+                 src_format,
+                 dst_format,
+                 FORMAT_ND,
+                 FORMAT_FRACTAL_Z,
+                 FORMAT_RESERVED,
+                 FORMAT_RESERVED,
+                 16,
+                 16,
+                 {17, 4},
+                 {2, 1, 16, 8},
+                 DT_FLOAT16};
+  TransResult result;
+  FormatTransferFractalZTbe transfer;
+  EXPECT_EQ(transfer.TransFormat(args, result), ACL_ERROR_GE_SHAPE_INVALID);
+}
+
+// 测试场景：TransFormat 传入空 dst_shape，按 src 形状写入时目标缓冲不足。
+// 预期结果：内存写入失败，返回 FAILED。
+TEST_F(UtestFormatTransferFractalZTbe, trans_format_empty_dst_shape_write_failed) {
+  uint16_t data[17 * 4] = {0};
+  const Format src_format = static_cast<Format>(GetFormatFromSubAndC0(FORMAT_ND, FORMAT_RESERVED, 5));
+  const Format dst_format = static_cast<Format>(GetFormatFromSubAndC0(FORMAT_FRACTAL_Z, FORMAT_RESERVED, 5));
+  TransArgs args{reinterpret_cast<uint8_t *>(data),
+                 src_format,
+                 dst_format,
+                 FORMAT_ND,
+                 FORMAT_FRACTAL_Z,
+                 FORMAT_RESERVED,
+                 FORMAT_RESERVED,
+                 16,
+                 16,
+                 {17, 4},
+                 std::vector<int64_t>(),
+                 DT_FLOAT16};
+  TransResult result;
+  FormatTransferFractalZTbe transfer;
+  EXPECT_EQ(transfer.TransFormat(args, result), FAILED);
+}
+
 }  // namespace formats
 }  // namespace ge

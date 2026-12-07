@@ -59,7 +59,7 @@ void TransOpWithoutReshapeFusionPass::SetRemainNode(
     if (op_desc == nullptr) {
       continue;
     }
-    GELOGI("SetRemainNode node is %s", op_desc->GetName().c_str());
+    GELOGD("SetRemainNode node is %s", op_desc->GetName().c_str());
     GE_IF_BOOL_EXEC(!op_desc->SetExtAttr(kRemainNode, true),
                     REPORT_INNER_ERR_MSG("E19999", "Set Attr:%s to op:%s(%s) failed", kRemainNode,
                                          op_desc->GetName().c_str(), op_desc->GetType().c_str());

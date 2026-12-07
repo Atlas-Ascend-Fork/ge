@@ -64,20 +64,20 @@ Status GetTotalDataSize(const std::vector<int64_t> &shape_4d, const int64_t dtyp
   int64_t t1, t2 = 0;
   GE_ASSERT_TRUE(!MulOverflow(h_o, w_o, t1),
                  "[Check][Shape]Failed, "
-                 "int64 mul overflow.A[%" PRId64 "], B[%" PRId64 "]",
+                 "int64 mul overflow. A[%" PRId64 "], B[%" PRId64 "]",
                  h_o, w_o);
   GE_ASSERT_TRUE(!MulOverflow(n_o, c_o, t2),
                  "[Check][Shape]Failed, "
-                 "int64 mul overflow.A[%" PRId64 "], B[%" PRId64 "]",
+                 "int64 mul overflow. A[%" PRId64 "], B[%" PRId64 "]",
                  n_o, c_o);
   int64_t total_ele_cnt = 0;
   GE_ASSERT_TRUE(!MulOverflow(t1, t2, total_ele_cnt),
                  "[Check][Shape]Failed, "
-                 "int64 mul overflow.A[%" PRId64 "], B[%" PRId64 "]",
+                 "int64 mul overflow. A[%" PRId64 "], B[%" PRId64 "]",
                  t1, t2);
   GE_ASSERT_TRUE(!MulOverflow(total_ele_cnt, static_cast<int64_t>(dtype_size), total_size),
                  "[Check][Shape]Failed, "
-                 "int64 mul overflow.A[%" PRId64 "], B[%d]",
+                 "int64 mul overflow. A[%" PRId64 "], B[%d]",
                  total_ele_cnt, dtype_size);
   return SUCCESS;
 }
@@ -174,12 +174,14 @@ Status TransFormatNchwToFzC04(const TransArgs &args, TransResult &result) {
   if (dst == nullptr) {
     GELOGE(ACL_ERROR_GE_MEMORY_ALLOCATION,
            "Failed to alloc the memory for dst buf %" PRId64
+           " bytes"
            " "
            "when trans format from %s to %s",
            dst_size, TypeUtils::FormatToSerialString(args.src_format).c_str(),
            TypeUtils::FormatToSerialString(args.dst_format).c_str());
     REPORT_INNER_ERR_MSG("E19999",
                          "Failed to alloc the memory for dst buf %" PRId64
+                         " bytes"
                          " "
                          "when trans format from %s to %s",
                          dst_size, TypeUtils::FormatToSerialString(args.src_format).c_str(),
@@ -188,9 +190,9 @@ Status TransFormatNchwToFzC04(const TransArgs &args, TransResult &result) {
   }
   const auto retMem = memset_s(dst.get(), static_cast<size_t>(dst_size), 0, static_cast<size_t>(dst_size));
   if (retMem != EOK) {
-    GELOGE(ACL_ERROR_GE_MEMORY_OPERATE_FAILED, "[Set][Memory]Failed, dst buf %" PRId64 ", error_code %d", dst_size,
-           retMem);
-    REPORT_INNER_ERR_MSG("E19999", "Set memory failed, dst buf %" PRId64 ", error_code %d", dst_size, retMem);
+    GELOGE(ACL_ERROR_GE_MEMORY_OPERATE_FAILED, "[Set][Memory]Failed, dst buf %" PRId64 " bytes, error_code %d",
+           dst_size, retMem);
+    REPORT_INNER_ERR_MSG("E19999", "Set memory failed, dst buf %" PRId64 " bytes, error_code %d", dst_size, retMem);
     return ACL_ERROR_GE_MEMORY_OPERATE_FAILED;
   }
   // copy data
@@ -205,14 +207,16 @@ Status TransFormatNchwToFzC04(const TransArgs &args, TransResult &result) {
                  static_cast<size_t>(protected_size), p_start + (k * block), static_cast<size_t>(block));
     if (cpy_ret != EOK) {
       GELOGE(ACL_ERROR_GE_MEMORY_OPERATE_FAILED,
-             "[Set][Memcpy]Failed, block %" PRId64 ", stride %" PRId64
+             "[Set][Memcpy]Failed, block %" PRId64 " bytes, stride %" PRId64
+             " bytes"
              ", "
-             "protect_size %" PRId64 ", error_code %d",
+             "protect_size %" PRId64 " bytes, error_code %d",
              block, stride, protected_size, cpy_ret);
       REPORT_INNER_ERR_MSG("E19999",
-                           "[Set][Memcpy]Failed, block %" PRId64 ", stride %" PRId64
+                           "[Set][Memcpy]Failed, block %" PRId64 " bytes, stride %" PRId64
+                           " bytes"
                            ", "
-                           "protect_size %" PRId64 ", error_code %d",
+                           "protect_size %" PRId64 " bytes, error_code %d",
                            block, stride, protected_size, cpy_ret);
       return ACL_ERROR_GE_MEMORY_OPERATE_FAILED;
     }
@@ -273,12 +277,13 @@ Status PaddingNC(const TransArgs &args, TransArgs &args_tmp, std::shared_ptr<uin
   dst.reset(new (std::nothrow) uint8_t[dst_size], std::default_delete<uint8_t[]>());
   GE_ASSERT_NOTNULL(dst,
                     "Failed to alloc the memory for dst buf %" PRId64
+                    " bytes"
                     " when "
                     "trans format from %s to %s",
                     dst_size, TypeUtils::FormatToSerialString(args.src_format).c_str(),
                     TypeUtils::FormatToSerialString(args.dst_format).c_str());
   auto ret = memset_s(dst.get(), static_cast<size_t>(dst_size), 0, static_cast<size_t>(dst_size));
-  GE_ASSERT_EOK(ret, "[Set][Memory]Failed, dst buf %" PRId64 ", error_code %d", dst_size, ret);
+  GE_ASSERT_EOK(ret, "[Set][Memory]Failed, dst buf %" PRId64 " bytes, error_code %d", dst_size, ret);
 
   // copy data from nchw to padded n'4hw
   const auto p_start = args.data;
@@ -295,11 +300,13 @@ Status PaddingNC(const TransArgs &args, TransArgs &args_tmp, std::shared_ptr<uin
       if (ret != EOK) {
         GELOGE(ACL_ERROR_GE_MEMORY_OPERATE_FAILED,
                "[Set][Memcpy]Failed, block %" PRId64
+               " bytes"
                ", "
-               "protect_size %" PRId64 ", error_code %d",
+               "protect_size %" PRId64 " bytes, error_code %d",
                block, protected_size, ret);
         REPORT_INNER_ERR_MSG("E19999",
-                             "[Set][Memcpy]Failed, block %" PRId64 ", protect_size %" PRId64
+                             "[Set][Memcpy]Failed, block %" PRId64 " bytes, protect_size %" PRId64
+                             " bytes"
                              ", "
                              "error_code %d",
                              block, protected_size, ret);
@@ -352,8 +359,8 @@ Status TransFormatFzC04ToHwcn(const TransArgs &args, TransResult &result) {
     return GRAPH_FAILED;
   }
   std::shared_ptr<uint8_t> dst(new (std::nothrow) uint8_t[dst_size], std::default_delete<uint8_t[]>());
-  GE_ASSERT_NOTNULL(dst, "Failed to allocate memory for dst buf [%lld] when trans format from [%s] to [%s]", dst_size,
-                    TypeUtils::FormatToSerialString(args.src_format).c_str(),
+  GE_ASSERT_NOTNULL(dst, "Failed to allocate memory for dst buf [%lld] bytes when trans format from [%s] to [%s]",
+                    dst_size, TypeUtils::FormatToSerialString(args.src_format).c_str(),
                     TypeUtils::FormatToSerialString(args.dst_format).c_str());
   GE_ASSERT_EOK(memset_s(dst.get(), static_cast<size_t>(dst_size), 0, static_cast<size_t>(dst_size)));
 
@@ -368,8 +375,8 @@ Status TransFormatFzC04ToHwcn(const TransArgs &args, TransResult &result) {
           int64_t idx_4d = (h * w_dim * c_dim * n_dim) + (w * c_dim * n_dim) + (c * n_dim) + n;
           auto ret = memcpy_s(PtrAdd(dst.get(), dst_size, idx_4d * dtype_size), protected_size,
                               PtrAdd(args.data, src_size, idx_fz * dtype_size), dtype_size);
-          GE_ASSERT_EOK(ret, "[Set][Memcpy]Failed, stride %zu, protect_size %" PRId64 ", error_code %d", dtype_size,
-                        protected_size);
+          GE_ASSERT_EOK(ret, "[Set][Memcpy]Failed, stride %zu bytes, protect_size %" PRId64 " bytes, error_code %d",
+                        dtype_size, protected_size);
           protected_size -= dtype_size;
         }
       }
@@ -518,9 +525,11 @@ Status FormatTransferFZC04To4D::TransFormat(const TransArgs &args, TransResult &
   GE_ASSERT_SUCCESS(hwcn_fzc04_transfer.TransShape(args.dst_format, args.dst_shape, args.src_data_type, args.src_format,
                                                    expect_fzc04_shape));
   if (expect_fzc04_shape != args.src_shape) {
-    GELOGE(ACL_ERROR_GE_SHAPE_INVALID, "Src format %s, dst format %s. Shape not equivalent.",
+    GELOGE(ACL_ERROR_GE_SHAPE_INVALID,
+           "Src format %s, dst format %s. Shape not equivalent. src shape %s, expect fzc04 shape %s",
            TypeUtils::FormatToSerialString(args.src_format).c_str(),
-           TypeUtils::FormatToSerialString(args.dst_format).c_str());
+           TypeUtils::FormatToSerialString(args.dst_format).c_str(), ShapeToString(args.src_shape).c_str(),
+           ShapeToString(expect_fzc04_shape).c_str());
     return ACL_ERROR_GE_SHAPE_INVALID;
   }
   return TransFormatFzC04ToHwcn(args, result);

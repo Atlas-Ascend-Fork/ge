@@ -26,7 +26,7 @@ CompiledModelCache::CompiledModelCache(uint32_t user_graph_id, CompileContext &c
 
   const std::string root_dir_origin = ModelCache::GetCacheDirFromContext();
   if (root_dir_origin.empty()) {  // if user does not set cache_dir in the option, cmc will not generate cache_dir
-    GELOGI("The cache_dir is not set in the options, cmc will not restore or save cache.");
+    GELOGI("The cache_dir is not set in the options, compiled model cache will not restore or save cache.");
   } else {
     root_dir_ = root_dir_origin + "/" + kCompiledModelCacheDirName + "/";
     CreateDirectory(root_dir_);  // create the cache_dir
@@ -59,8 +59,8 @@ Status CompiledModelCache::RestoreCache(ExecutionOrder &order) {
 
 Status CompiledModelCache::SaveCache(ExecutionOrder &order) {
   if (user_graph_key_.empty() || root_dir_.empty()) {
-    GELOGI("user_graph_key_ = %s and root_dir_ = %s, cmc will not save caches.", user_graph_key_.c_str(),
-           root_dir_.c_str());
+    GELOGI("user_graph_key_ = %s and root_dir_ = %s, compiled model cache will not save caches.",
+           user_graph_key_.c_str(), root_dir_.c_str());
     return SUCCESS;
   }
 

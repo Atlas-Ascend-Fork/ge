@@ -92,12 +92,14 @@ Status GetDstDataAfterTransOfNchw2Nc1hwc0(const TransArgs &args, TransResult &re
   if (dst == nullptr) {
     GELOGE(ACL_ERROR_GE_MEMORY_ALLOCATION,
            "[Allocate][Memory]Failed to alloc the memory for dst buf %" PRId64
+           " bytes"
            ", "
            "shape %s when trans format from %s to %s",
            total_size, ShapeToString(args.dst_shape).c_str(), TypeUtils::FormatToSerialString(args.src_format).c_str(),
            TypeUtils::FormatToSerialString(args.dst_format).c_str());
     REPORT_INNER_ERR_MSG("E19999",
                          "Failed to alloc the memory for dst buf %" PRId64
+                         " bytes"
                          ", "
                          "shape %s when trans format from %s to %s",
                          total_size, ShapeToString(args.dst_shape).c_str(),
@@ -172,12 +174,12 @@ Status GetDstDataAfterTransOfNchw2Nc1hwc0(const TransArgs &args, TransResult &re
                            static_cast<size_t>(protected_size), 0, static_cast<size_t>(size));
               if (ret != EOK) {
                 GELOGE(ACL_ERROR_GE_MEMORY_OPERATE_FAILED,
-                       "[Operate][Memory]Failed to set to 0 to NC1HWC0[%" PRId64 ", %" PRId64 ", %" PRId64
+                       "[Operate][Memory]Failed to set 0 to NC1HWC0[%" PRId64 ", %" PRId64 ", %" PRId64
                        ", "
                        "%" PRId64 ", %" PRId64 "] offset %" PRId64 ", err-code %d",
                        n_idx, c1_idx, h_idx, w_idx, c0_idx, dst_offset, ret);
                 REPORT_INNER_ERR_MSG("E19999",
-                                     "Failed to set to 0 to "
+                                     "Failed to set 0 to "
                                      "NC1HWC0[%" PRId64 ", %" PRId64 ", %" PRId64 ", %" PRId64 ", %" PRId64
                                      "] "
                                      "offset %" PRId64 ", err-code %d",

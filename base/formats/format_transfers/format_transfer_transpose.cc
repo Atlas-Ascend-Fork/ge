@@ -57,8 +57,8 @@ bool IsShapeArgValid(const std::vector<int64_t> &src_shape, const std::vector<in
     }
   }
   if (perm_arg.size() != src_shape.size()) {
-    const std::string error = "Failed to transpose, the size of src shape" + FmtToStr(src_shape.size()) +
-                              " and perm arg" + FmtToStr(perm_arg.size()) + " are different";
+    const std::string error = "Failed to transpose, the size of src shape " + FmtToStr(src_shape.size()) +
+                              " and perm arg " + FmtToStr(perm_arg.size()) + " are different";
     GE_ERRORLOG_AND_ERRORMSG(ACL_ERROR_GE_SHAPE_INVALID, error.c_str());
     return false;
   }

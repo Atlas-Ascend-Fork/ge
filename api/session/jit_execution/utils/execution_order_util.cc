@@ -52,7 +52,7 @@ static void from_json(const nlohmann::json &json_obj, SlicingResult &result) {
 static Status ReadSlicingResultFromFile(const std::string &slicing_result_file, SlicingResult &slicing_result) {
   nlohmann::json slicing_result_json_obj;
   GE_CHK_STATUS_RET(ModelCache::ReadJsonFile(slicing_result_file, slicing_result_json_obj),
-                    "Failed to read json file file[%s].", slicing_result_file.c_str());
+                    "Failed to read json file[%s].", slicing_result_file.c_str());
   try {
     from_json(slicing_result_json_obj, slicing_result);
   } catch (const nlohmann::json::exception &e) {

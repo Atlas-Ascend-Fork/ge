@@ -354,7 +354,7 @@ Status BinaryGraphBuilder::DebugIOMapping(const BinaryGraphIOLinkage &io_link) c
     info << "out_name:" << out_name << ", out_idx:" << out_idx << ", netout_idx:" << io_idx_pair.first
          << ", in_name:" << in_name << ", in_idx:" << in_idx << ", data_idx:" << io_idx_pair.second
          << ", data_idx_attr:" << in_idx_attr;
-    GELOGI("GetIOIdxMapping:%s", info.str().c_str());
+    GELOGD("GetIOIdxMapping:%s", info.str().c_str());
   }
   return GRAPH_SUCCESS;
 }

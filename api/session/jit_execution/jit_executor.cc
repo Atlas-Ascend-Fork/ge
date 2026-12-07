@@ -384,8 +384,8 @@ Status JitExecutor::LoadGraph(UserGraphExecution &task) {
     // 共享锁保护 GuardCheckCache 读与 geps 映射访问，与池线程执行路径互斥
     std::lock_guard<std::mutex> locker(mutex_);
     auto gep = ep->FindGuarded(*task.external_rt_inputs);
-    JIT_ASSERT(JIT_GEP_COMPILED(gep), task, "Guard does not exist or Compiled EP[%ld], USER_GRAPH[%u]", ep->GetId(),
-               task.user_graph_id);
+    JIT_ASSERT(JIT_GEP_COMPILED(gep), task, "Guard does not exist or is not compiled, EP[%ld], USER_GRAPH[%u]",
+               ep->GetId(), task.user_graph_id);
     GELOGD("Get GEP[compiled_graph_id:%u] [compiled? %d] of EP[%ld] USER_GRAPH[%u].", gep->GetCompiledGraphId(),
            gep->Compiled(), ep->GetId(), task.user_graph_id);
     auto iter = geps_to_inner_ge_graph_id_.find(gep);
@@ -779,7 +779,7 @@ Status JitExecutor::ApplyFixedFeatureMemory(uint32_t instance_id) const {
                                                                setting.second.second),
                       "Apply fixed feature memory base failed, instance_id:%u, type:%d", instance_id,
                       static_cast<int32_t>(setting.first));
-    GELOGI("Apply fixed feature memory base success, instance_id:%u, type:%d, memory:%p, size:%zu", instance_id,
+    GELOGI("Apply fixed feature memory base success, instance_id:%u, type:%d, memory:%p, size:%zu bytes", instance_id,
            static_cast<int32_t>(setting.first), setting.second.first, setting.second.second);
   }
   return SUCCESS;
@@ -788,7 +788,7 @@ Status JitExecutor::ApplyFixedFeatureMemory(uint32_t instance_id) const {
 bool JitExecutor::IsUserGraphNeedRebuild() {
   return std::any_of(compiled_ge_graph_id_.cbegin(), compiled_ge_graph_id_.cend(), [this](uint32_t graph_id) {
     const auto is_graph_need_rebuild = compile_context_.IsGraphNeedRebuild(graph_id);
-    GELOGI("Graph instance id %u need rebuild : %d", graph_id, is_graph_need_rebuild);
+    GELOGD("Graph instance id %u need rebuild : %d", graph_id, is_graph_need_rebuild);
     return is_graph_need_rebuild;
   });
 }
