@@ -9,6 +9,8 @@
  */
 
 #include "exe_graph/runtime/eager_op_execution_context.h"
+#include <cinttypes>
+#include "exe_graph/lowering/shape_utils.h"
 #include "exe_graph/runtime/kernel_args.h"
 #include "framework/runtime/args_handler.h"
 #include "framework/runtime/attached_stream_provider.h"
@@ -24,6 +26,7 @@
 namespace gert {
 namespace {
 constexpr size_t kMemAlignment = 512U;
+constexpr uint64_t kIsStaticModel = 1U;
 void SetTensorDesc(const StorageShape &shape, const StorageFormat &format, ge::DataType dtype, Tensor *dst) {
   auto &storage_shape = dst->MutableStorageShape();
   storage_shape = shape.GetStorageShape();
@@ -73,28 +76,41 @@ Tensor *EagerOpExecutionContext::MallocOutputTensor(size_t index, const StorageS
   GE_ASSERT_NOTNULL(output_tensor);
 
   SetTensorDesc(shape, format, dtype, output_tensor);
-  // 子字节类型（如 DT_INT4）按位宽 CeilDiv 换算 packed 字节数
-  const int64_t byte_size = ge::GetSizeInBytes(shape.GetStorageShape().GetShapeSize(), dtype);
-  GE_ASSERT_TRUE(byte_size >= 0, "Get tensor size in bytes failed, dtype: %d", static_cast<int>(dtype));
-  size_t aligned_tensor_size = 0U;
-  GE_ASSERT_TRUE(!ge::RoundUpOverflow(static_cast<size_t>(byte_size), kMemAlignment, aligned_tensor_size));
+  const auto &storage_shape = shape.GetStorageShape();
   const TensorData &tensor_data = output_tensor->GetTensorData();
+  uint64_t aligned_tensor_size = 0U;
+  GE_ASSERT_SUCCESS(CalcAlignedSizeByShape(storage_shape, dtype, aligned_tensor_size));
   // 静态场景下内存地址已赋值且尺寸足够, 不需要去Malloc
   // 注意：静态图逻辑地址可能是合法的0（偏移），不能用 GetAddr() != nullptr 判断
   // 动态 shape 场景下本接口每轮执行都会被调用，输出 Tensor 随节点 context 跨轮驻留，
   // 已有内存可能是上一轮按更小 shape 分配的；尺寸不足时必须重新分配，否则算子会按本轮
   // shape 向过小的缓冲区写出界，且输出拷贝阶段会因 buffer 不足失败。
-  // 比较基准用逻辑尺寸 byte_size 而非对齐后的 aligned_tensor_size：静态图预赋值的缓冲区
-  // 按本 shape 的逻辑尺寸给出，用对齐值比较会把静态场景误判为不足而重新分配。
+  // 复用时要求容量覆盖对齐后的尺寸（含设备 padding），仅覆盖逻辑字节数时仍需重新分配。
   // 已知限制：TensorData::Free() 不重置 size_，调用方主动释放过该输出内存时本判据无法识别。
-  if ((tensor_data.GetSize() > 0) && (tensor_data.GetSize() >= static_cast<size_t>(byte_size))) {
+  uint64_t is_static_model = 0U;
+  GE_ASSERT_TRUE(GetContextValue(ContextParam::kStaticModel, is_static_model),
+                 "[MallocOutputTensor] failed to get context value for kIsStaticModel");
+  if (is_static_model == kIsStaticModel) {
+    GELOGD(
+        "MallocOutputTensor: op=%s, output_index=%zu, static model, reuse existing tensor_data. existing_size=%zu "
+        "bytes, aligned_tensor_size=%" PRIu64 " bytes",
+        GetNodeName(), index, tensor_data.GetSize(), aligned_tensor_size);
     return output_tensor;
   }
-  // 外部未申请输出内存, 内部申请并将内存共享给output_tensor
+  if ((tensor_data.GetSize() > 0) && (tensor_data.GetSize() >= static_cast<size_t>(aligned_tensor_size))) {
+    GELOGD(
+        "MallocOutputTensor: op=%s, output_index=%zu, existing tensor_data is sufficient, reuse it. existing_size=%zu "
+        "bytes, aligned_tensor_size=%" PRIu64 " bytes",
+        GetNodeName(), index, tensor_data.GetSize(), aligned_tensor_size);
+    return output_tensor;
+  }
+  // 已有输出内存不可复用时，申请新内存并共享给 output_tensor。
   auto new_tensor_data = gert_allocator->MallocTensorDataFromL1(aligned_tensor_size);
   GE_ASSERT_TRUE((new_tensor_data.GetAddr() != nullptr) && (new_tensor_data.GetSize() > 0U),
-                 "Malloc output tensor data failed, size: %zu bytes", aligned_tensor_size);
+                 "Malloc output tensor data failed, size: %" PRIu64 " bytes", aligned_tensor_size);
   GE_ASSERT_SUCCESS(output_tensor->MutableTensorData().ShareFrom(new_tensor_data));
+  GELOGD("MallocOutputTensor: op=%s, output_index=%zu, aligned_tensor_size=%" PRIu64 ", size=%zu", GetNodeName(), index,
+         aligned_tensor_size, output_tensor->GetTensorData().GetSize());
   return output_tensor;
 }
 
