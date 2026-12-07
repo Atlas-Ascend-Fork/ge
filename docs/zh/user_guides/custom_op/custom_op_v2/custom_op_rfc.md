@@ -268,10 +268,10 @@ graph TB
 
 | 阶段 | 状态 | 说明 |
 |------|------|------|
-| 阶段 1（动态 shape host 调度） | ✅ 已完成 | 参见 `examples/custom_op/triton_add_custom` |
+| 阶段1（动态shape host调度） | ✅ 已完成 | 参见`examples/custom_op/frontend_integration/tensorflow_triton_add` |
 | 阶段 2.1（静态 shape 下沉 only） | ✅ 已完成 | 同上 sample 验证下沉效果 |
 | 阶段 2.2（下沉全量收益） | ✅ 已完成 | shape 推导、内存复用、在线编译已支持 |
-| 阶段 3（离线 OM 支持） | ✅ 已完成 | 参见 `examples/custom_op/compilable_add_custom` |
+| 阶段3（离线OM支持） | ✅ 已完成 | 参见`examples/custom_op/npu_ops/basic_examples/compilable_portable_add` |
 | 语言公共层 | 🔲 规划中 | 各语言 SDK 团队按需构建 |
 
 ## References

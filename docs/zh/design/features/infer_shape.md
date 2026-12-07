@@ -78,7 +78,7 @@ Storage 由 GE 编译器根据算子能力、格式亲和性、全图数据流�
 | Tiling 计算 | StorageShape | 硬件分块策略基于实际存储布局 |
 | atc dump infershape json | OriginShape | 面向用户的离线分析工具 |
 
-内置 Host `ShapeN` 与 `Shape` 一样，对每个输入返回 `OriginShape`。例如 NCHW 逻辑形状 `[1,3,2,3]`、NC1HWC0 存储形状 `[1,1,2,3,16]` 的输入，结果为长度 4 的向量 `[1,3,2,3]`。旧描述符未设置 OriginShape 时沿用其 Shape。已知描述中出现动态维度时跳过折叠。
+内置Host `ShapeN`与`Shape`一样，对每个输入返回`OriginShape`。例如NCHW逻辑形状`[1,3,2,3]`、NC1HWC0存储形状`[1,1,2,3,16]`的输入，结果为长度4的向量`[1,3,2,3]`。旧描述符未设置OriginShape时沿用其Shape。已知描述中出现动态维度时跳过折叠。
 
 ### 2.4 API 层面的统一封装
 
@@ -129,6 +129,8 @@ atc --model=model.onnx --dump_mode=1 --json=infershape.json
 ### 3.4 动态 Shape 场景下的运行时推导
 
 在动态 Shape 模型中，编译期只能确定 Shape 的范围（ShapeRange），具体的 Shape 值在运行时根据实际输入确定。运行时引擎在执行每个算子前，通过执行图中的 InferShape 节点完成实时 Shape 推导。
+
+自定义算子可参考[值依赖样例](../../../../examples/custom_op/npu_ops/shape_inference/value_dependent_shape_concat_v2/README.md)中的执行前推导，以及[数据依赖样例](../../../../examples/custom_op/npu_ops/shape_inference/data_dependent_shape_where_like/README.md)中的执行后形状回写。
 
 ## 4 对外接口
 

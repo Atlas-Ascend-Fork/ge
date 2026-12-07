@@ -91,7 +91,9 @@ export ASCEND_CUSTOM_OPP_PATH="<custom_opp_root>:$ASCEND_CUSTOM_OPP_PATH"
 
 ## 3. 快速开始
 
-以下 5 步实现一个最小自定义算子（以 Add 为例）：
+从 [C++原生Add](../../../../../examples/custom_op/npu_ops/basic_examples/getting_started_add/cpp/README.md) 或 [Python原生Add](../../../../../examples/custom_op/npu_ops/basic_examples/getting_started_add/python/README.md) 入门，在所选目录运行`bash run.sh`。两个入口都用预编译Ascend C kernel对两个连续的`[8192]` FP32 ND输入逐元素相加，不支持广播、其他长度、dtype或格式。跑通后，可继续学习下文的图编译与离线交付，也可对照下面的C++值依赖和数据依赖样例。完整路线见[样例导航](../../../../../examples/custom_op/README.md)。
+
+以下5步用C++片段说明最小自定义算子的实现流程（以Add为例，不是上述可运行样例的输入契约）：
 
 **Step 1: 定义算子 proto**
 
@@ -137,8 +139,6 @@ export ASCEND_CUSTOM_OPP_PATH="$(pwd)/build:$ASCEND_CUSTOM_OPP_PATH"
 # 运行你的构图/执行程序
 ```
 
-> 完整可运行代码参见 [`examples/custom_op/ascendc_add_custom/`](../../../../../examples/custom_op/ascendc_add_custom/README.md)。
-
 ---
 
 ## 4. 场景选择指南
@@ -147,14 +147,16 @@ export ASCEND_CUSTOM_OPP_PATH="$(pwd)/build:$ASCEND_CUSTOM_OPP_PATH"
 
 | 场景 | 推荐接口组合 | 典型链路 | 参考样例 |
 |------|-------------|---------|---------|
-| 动态图在线执行 | `EagerExecuteOp` + `ShapeInferOp`(可选) | 构图 → 直接执行 | [ascendc_add_custom](../../../../../examples/custom_op/ascendc_add_custom/README.md) |
-| 在线编译 + 在线执行 | `EagerExecuteOp` + `CompilableOp` + `ShapeInferOp`(可选) | 构图 → Compile → 执行 | — |
-| 离线 OM 模型下沉 | `EagerExecuteOp` + `CompilableOp` + `ShapeInferOp` + `PortableOp` | AIR → ATC → OM → ACL | [compilable_add_custom](../../../../../examples/custom_op/compilable_add_custom/README.md) |
-| 数据依赖 shape | `EagerExecuteOp` + `ShapeInferOp` | 构图 → 执行 + shape buffer 回写 | [data_dependent_shape_custom](../../../../../examples/custom_op/data_dependent_shape_custom/README.md) |
-| 值依赖 shape | `EagerExecuteOp` + `ShapeInferOp` | 构图 → 运行期 InferShape 重推 + 输出 shape 预填 | [value_dependent_shape_custom](../../../../../examples/custom_op/value_dependent_shape_custom/README.md) |
-| 动态Shape+自动融合 | `SymbolicInferOp`(可选) | 编译期符号传播 → 融合决策 | — |
+| 动态图在线执行 | `EagerExecuteOp` + `ShapeInferOp`（可选） | 构图 → 直接执行 | [getting_started_add](../../../../../examples/custom_op/npu_ops/basic_examples/getting_started_add/README.md) |
+| 在线编译+在线执行 | `EagerExecuteOp` + `CompilableOp` + `ShapeInferOp`（可选） | 构图 → 图编译期`Compile` → 运行期`Execute` | [C++在线编译Add](../../../../../examples/custom_op/npu_ops/basic_examples/compilable_portable_add/cpp/README.md#在线-session-编译与执行推荐先读) · `bash run_online.sh` |
+| 离线OM：算子状态恢复 | `EagerExecuteOp` + `CompilableOp` + `ShapeInferOp` + `PortableOp` | AIR → ATC → OM → ACL | [C++离线Add](../../../../../examples/custom_op/npu_ops/basic_examples/compilable_portable_add/cpp/README.md#离线-om-序列化与恢复) · `bash run.sh`；[Python离线Add](../../../../../examples/custom_op/npu_ops/basic_examples/compilable_portable_add/python/README.md#离线-om-序列化与恢复)（`execute` + `compile` + `serialize`/`deserialize`）· `bash run_offline.sh` |
+| 离线OM：声明式任务交付 | C++ `DeclareLaunchArgs` / Python `declare_launch_args` | 声明下发参数 → GE随OM保存 → 加载并下发 | [声明式地址刷新样例](../../../../../examples/custom_op/npu_ops/address_refresh/annotated_args_refresh_add/README.md) |
+| 描述依赖shape | C++ `InferShape` / Python `infer_meta` | 只读输入描述 → 执行前推导 | [入门Add（C++ / Python）](../../../../../examples/custom_op/npu_ops/basic_examples/getting_started_add/README.md) |
+| 数据依赖shape | `EagerExecuteOp` + `ShapeInferOp` | 构图 → 执行+ shape buffer回写 | [data_dependent_shape_custom](../../../../../examples/custom_op/npu_ops/shape_inference/data_dependent_shape_where_like/README.md) |
+| 值依赖shape | `EagerExecuteOp` + `ShapeInferOp` | 构图 → 运行期InferShape重推+输出shape预填 | [value_dependent_shape_custom](../../../../../examples/custom_op/npu_ops/shape_inference/value_dependent_shape_concat_v2/README.md) |
+| 动态Shape+自动融合 | `SymbolicInferOp`（可选） | 编译期符号传播 → 融合决策 | — |
 
-> 说明：未实现 `PortableOp` 的算子同样可用于生成离线 OM（实现 SO 会随模型打包）。但是其 kernel bin 等数据不会随 OM 保存和恢复，需自行管理。
+GE可以随OM打包算子实现库，这与是否实现`PortableOp`无关。声明式路径把kernel下发数据交给GE，可不实现`PortableOp`；它不同于算子自行序列化和恢复状态。
 
 ### 4.2 场景 A：动态图在线执行
 
@@ -171,9 +173,9 @@ export ASCEND_CUSTOM_OPP_PATH="$(pwd)/build:$ASCEND_CUSTOM_OPP_PATH"
 
 ### 4.3 场景 B：在线编译 + 在线执行
 
-kernel 源码需要在 GE 编译阶段通过 RTC（Runtime Compilation）编译为 device binary。
+在C++样例中，`Compile`是**图编译期**回调，通过RTC（Runtime Compilation）将kernel源码编译为device binary；在线入口由首次`RunGraph`触发图编译，不是在`Execute`回调中编译。Python有两种写法：[命令式在线编译Add](../../../../../examples/custom_op/npu_ops/basic_examples/compilable_portable_add/python/README.md#在线-session-编译与执行推荐先读)（`bash run_online.sh`）的`compile`调用BiSheng、`execute`经pyACL下发，与C++回调逐项对应；[声明式在线编译Add](../../../../../examples/custom_op/npu_ops/address_refresh/annotated_args_refresh_add/online/python/README.md)（`bash run.sh`）则在`compile`后通过`declare_launch_args`把下发信息交给GE，算子不实现`execute`。
 
-```
+```plaintext
 构图 → GE 回调 Compile（RTC 编译 kernel）
      → GE 回调 Execute（加载 binary，launch kernel）
 ```
@@ -185,9 +187,9 @@ kernel 源码需要在 GE 编译阶段通过 RTC（Runtime Compilation）编译�
 
 ### 4.4 场景 C：离线 OM 模型下沉
 
-在场景 B 基础上，需要将编译产物序列化到 OM 模型文件中，后续加载 OM 时反序列化恢复。
+本场景在场景B的基础上演示如何将编译产物保存到OM，并在加载OM时恢复。
 
-```
+```plaintext
 构图 → ATC 离线编译 → 回调 Compile（RTC 编译）
                     → 回调 Serialize（binary 写入 OM）
      → ACL 加载 OM → 回调 Deserialize（从 OM 恢复 binary）
@@ -195,9 +197,11 @@ kernel 源码需要在 GE 编译阶段通过 RTC（Runtime Compilation）编译�
 ```
 
 **关键点：**
-- 需要将编译产物随模型携带时必须实现 `PortableOp`，Serialize/Deserialize 的 buffer 格式由用户自定义，GE 只透传不解析；否则需自行管理编译产物的保存和恢复
+- 本场景使用`PortableOp`序列化和恢复由算子管理的编译产物。缓冲区格式由算子定义，GE负责保存，不解析内容。
 - ShapeInferOp 在 OM 编译阶段被调用，用于推导输出 shape/dtype
-- 支持多份 binary 的序列化（按 key 管理）
+- 样例只保存一份`[8192]` FP32 ND对应的binary；离线入口仍需要样例说明中的自定义算子实现库。
+- [Python命令式样例的离线入口](../../../../../examples/custom_op/npu_ops/basic_examples/compilable_portable_add/python/README.md#离线-om-序列化与恢复)（`bash run_offline.sh`）用成对的`serialize`/`deserialize`实现同一条跨进程恢复链路，回调与C++ `PortableOp`逐项对应。
+- [Python声明式样例的离线入口](../../../../../examples/custom_op/npu_ops/address_refresh/annotated_args_refresh_add/offline/python/README.md)（`bash run.sh`）展示的是声明式交付，不是Portable状态恢复。
 
 ### 4.5 场景 D：数据依赖 shape（三类算子）
 
@@ -216,7 +220,7 @@ Execute    → 按上界分配输出 + 分配 shape buffer
 - kernel 执行后需自行同步 stream 并读回 shape buffer
 - shape buffer 格式：`[ndim, d0, d1, ...]`（uint64_t 数组）
 
-> 完整代码参见 [`examples/custom_op/data_dependent_shape_custom/`](../../../../../examples/custom_op/data_dependent_shape_custom/README.md)。
+> 完整代码参见 [`examples/custom_op/npu_ops/shape_inference/data_dependent_shape_where_like/`](../../../../../examples/custom_op/npu_ops/shape_inference/data_dependent_shape_where_like/README.md)。
 
 ### 4.6 场景 E：值依赖 shape（值依赖算子）
 
@@ -238,7 +242,7 @@ Execute → 取预填 shape → 校验与输入 shape 一致 → 按精确 shape
 - 与三类算子不同：按精确 shape 调用 `MallocOutputTensor`，无需按上界申请、无需 shape buffer、无需执行后同步
 - 若值依赖输入为编译期常量，编译期即推导精确 shape（退化为静态 shape）
 
-> 完整代码参见 [`examples/custom_op/value_dependent_shape_custom/`](../../../../../examples/custom_op/value_dependent_shape_custom/README.md)（以 ConcatV2 为载体，实现与生产算子 ops-math ConcatV2 对齐）。
+> 完整代码参见 [`examples/custom_op/npu_ops/shape_inference/value_dependent_shape_concat_v2/`](../../../../../examples/custom_op/npu_ops/shape_inference/value_dependent_shape_concat_v2/README.md)（以ConcatV2为载体，实现与生产算子ops-math ConcatV2对齐）。
 
 ---
 
@@ -540,7 +544,7 @@ def convert_my_op(x, y, meta_outputs=None):
     return torchair.ge.custom_op("AddCustom", inputs={"x": x, "y": y}, outputs=["z"])
 ```
 
-> 完整代码参见 [`examples/custom_op/ascendc_add_custom/`](../../../../../examples/custom_op/ascendc_add_custom/README.md)。
+> 完整代码参见 [`examples/custom_op/frontend_integration/torchair_ascendc_add/`](../../../../../examples/custom_op/frontend_integration/torchair_ascendc_add/README.md)。
 
 ### 6.3 TensorFlow 入图
 
@@ -562,7 +566,7 @@ TensorFlow 侧                    GE 侧
 
 **与 GE 原生构图的区别**：TensorFlow 场景下，`REG_AUTO_MAPPING_OP` 可以从 TF 算子原型自动生成 GE 算子原型（输入、输出、属性），开发者无需额外编写 `REG_OP` 定义。这进一步降低了 TensorFlow 自定义算子的接入负担。
 
-> 完整代码参见 [`examples/custom_op/triton_add_custom/`](../../../../../examples/custom_op/triton_add_custom/README.md)。
+> 完整代码参见 [`examples/custom_op/frontend_integration/tensorflow_triton_add/`](../../../../../examples/custom_op/frontend_integration/tensorflow_triton_add/README.md)。
 
 ### 6.4 ONNX 入图
 
@@ -689,7 +693,7 @@ atc --model=model.air --framework=1 --output=model --soc_version=Ascend910B1
 ./model_exec_program model.om
 ```
 
-**前提：** `ASCEND_CUSTOM_OPP_PATH` 已指向包含交付件的 OPP 包根目录。ATC 编译时会自动加载 .so 并回调 Compile 和 Serialize。
+**前提：** `ASCEND_CUSTOM_OPP_PATH`已指向包含交付件的OPP包根目录。在上述C++ Portable样例中，ATC加载`.so`，在图编译阶段调用`Compile`，保存OM时调用`Serialize`。声明式路径由GE保存下发数据，不要求调用`Serialize`。
 
 ---
 
