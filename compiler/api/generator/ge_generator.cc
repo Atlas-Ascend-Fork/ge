@@ -1470,10 +1470,9 @@ Status GeGenerator::CheckEngineTypeSupport(const NodePtr &node, OpEngineType eng
     op_engine_name = iter->second;
     GELOGI("CheckEngineType: engine type: %d", static_cast<int32_t>(engine_type));
   } else {
-    const std::string engine_type_str = std::to_string(static_cast<int32_t>(engine_type));
     REPORT_PREDEFINED_ERR_MSG(
         "E14001", std::vector<const char *>({"opname", "optype", "value", "reason"}),
-        std::vector<const char *>({op_desc->GetName().c_str(), op_desc->GetType().c_str(), engine_type_str.c_str(),
+        std::vector<const char *>({op_desc->GetName().c_str(), op_desc->GetType().c_str(), "engine type",
                                    "It only supports default/AIcoreEngine/VectorEngine"}));
     GELOGE(FAILED,
            "[Check][Param] value:%d is not supported, "

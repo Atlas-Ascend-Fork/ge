@@ -8,8 +8,6 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 
-#include <cerrno>
-#include <cstring>
 #include <fstream>
 #include <iostream>
 #include <sstream>
@@ -81,11 +79,9 @@ graphStatus KeepDtypeFunc(const ComputeGraphPtr &graph, const std::string &cfg_p
   }
   std::ifstream ifs(real_path);
   if (!ifs.is_open()) {
-    const int32_t err_no = errno;
-    const std::string reason = FormatErrnoReason(err_no, strerror(err_no));
     GELOGE(GRAPH_FAILED, "[Open][File] %s failed.", cfg_path.c_str());
     REPORT_PREDEFINED_ERR_MSG("E13001", std::vector<const char_t *>({"file", "errmsg"}),
-                              std::vector<const char_t *>({cfg_path.c_str(), reason.c_str()}));
+                              std::vector<const char_t *>({cfg_path.c_str(), "Open file failed"}));
     return GRAPH_FAILED;
   }
 

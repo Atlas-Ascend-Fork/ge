@@ -2352,7 +2352,7 @@ TEST_F(GeApiTest, hybrid_graph_inner_id_skips_user_graph) {
 }
 
 /**
- * 用例描述：GEInitialize(std::map<std::string, std::string>) 入参存在空 key 时直接失败，错误信息带上空 key 的下标
+ * 用例描述：GEInitialize(std::map<std::string, std::string>) 入参存在空 key 时直接失败
  * 预置条件：无
  * 测试步骤：
  *   1. 以 {{"", "value"}} 为入参调用 GEInitialize

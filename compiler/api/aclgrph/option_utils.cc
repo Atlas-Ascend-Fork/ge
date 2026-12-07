@@ -67,7 +67,6 @@ const char *const kSplitError1 = "The shape must contain two parts: name and val
 const char *const kEmptyError = "The shape has a parameter name, whose value cannot be empty";
 const char *const kFloatNumError = "The float number is unsupported";
 const char *const kDigitError = "It is not a digit";
-const char *const kOutOfRangeError = "It is out of the valid integer range";
 const char *const kCompressWeightError =
     "Parameters --op_select_implmode and --optypelist_for_implmode must be set at the same time.";
 const char *const kSelectImplmodeError =
@@ -89,7 +88,7 @@ const char *const kModifyMixlistError =
     "'allow_mix_precision_fp16' or 'allow_mix_precision_bf16'(if available), "
     "precision_mode_v2 only can be assigned to 'mixed_float16' or "
     "'mixed_bfloat16' or 'mixed_hif8'(if available).";
-const char *const kInputFormatValidValues = "Supported values include NCHW, NHWC, ND, NCDHW and NDHWC.";
+const char *const kInValidValueRange = "The current value is not within the valid range.";
 
 // parser input_shape_range
 const size_t kSquareBracketsSize = 2;
@@ -286,29 +285,6 @@ std::string StringSetToString(const std::unordered_set<std::string> &allowed_set
   return "{" + debug + "}";
 }
 
-// 格式化 --input_shape 的节点/整图为 "name:d0,d1" / "name1:...;name2:..."，供错误上报的 shape 字段使用
-std::string ShapeToString(const std::string &name, const std::vector<int64_t> &shape) {
-  std::string str = name + ":";
-  for (size_t i = 0U; i < shape.size(); ++i) {
-    if (i != 0U) {
-      str += ",";
-    }
-    str += std::to_string(shape[i]);
-  }
-  return str;
-}
-
-std::string ShapeMapToString(const std::map<std::string, std::vector<int64_t>> &shape_map) {
-  std::string str;
-  for (const auto &item : shape_map) {
-    if (!str.empty()) {
-      str += ";";
-    }
-    str += ShapeToString(item.first, item.second);
-  }
-  return str;
-}
-
 std::string GetOptionValue(const std::map<std::string, std::string> &options, const std::string &option_name) {
   auto it = options.find(option_name);
   if (it != options.end()) {
@@ -324,9 +300,8 @@ Status CheckInputFormat(const std::string &input_format) {
     return ge::SUCCESS;
   }
   if (!ge::TypeUtilsInner::IsFormatValid(input_format.c_str())) {
-    REPORT_PREDEFINED_ERR_MSG(
-        "E10001", std::vector<const char *>({"parameter", "value", "reason"}),
-        std::vector<const char *>({"--input_format", input_format.c_str(), kInputFormatValidValues}));
+    REPORT_PREDEFINED_ERR_MSG("E10001", std::vector<const char *>({"parameter", "value", "reason"}),
+                              std::vector<const char *>({"--input_format", input_format.c_str(), kInValidValueRange}));
     GELOGE(ge::PARAM_INVALID,
            "[Check][InputFormat] --input_format[%s] is invalid, valid formats are such as NCHW, NHWC, ND, NCDHW, "
            "NDHWC, etc.",
@@ -342,12 +317,7 @@ bool CheckDynamicBatchSizeInputShapeValid(std::map<std::string, std::vector<int6
   for (auto iter = shape_map.begin(); iter != shape_map.end(); ++iter) {
     std::vector<int64_t> shape = iter->second;
     if (shape.empty()) {
-      const std::string shape_str = ShapeToString(iter->first, shape);
-      const std::string reason =
-          "the dimension count is less than 1 when --dynamic_batch_size is included; "
-          "set the dynamic axis to -1 or remove --dynamic_batch_size";
-      REPORT_PREDEFINED_ERR_MSG("E10002", std::vector<const char *>({"shape", "reason", "sample"}),
-                                std::vector<const char *>({shape_str.c_str(), reason.c_str(), kInputShapeSample2}));
+      REPORT_PREDEFINED_ERR_MSG("E10012", std::vector<const char *>({}), std::vector<const char *>({}));
       GELOGE(ge::PARAM_INVALID,
              "[Check][DynamicBatchSizeInputShape] shape size(%zu) cannot be less than 1 when set "
              "--dynamic_batch_size.",
@@ -366,12 +336,7 @@ bool CheckDynamicBatchSizeInputShapeValid(std::map<std::string, std::vector<int6
   }
 
   if (size == 0) {
-    const std::string shapes_str = ShapeMapToString(shape_map);
-    const std::string reason =
-        "no node has a batch size of -1 when --dynamic_batch_size is included; "
-        "set the batch axis of the dynamic node to -1 or remove --dynamic_batch_size";
-    REPORT_PREDEFINED_ERR_MSG("E10002", std::vector<const char *>({"shape", "reason", "sample"}),
-                              std::vector<const char *>({shapes_str.c_str(), reason.c_str(), kInputShapeSample2}));
+    REPORT_PREDEFINED_ERR_MSG("E10031", std::vector<const char *>({}), std::vector<const char *>({}));
     GELOGE(ge::PARAM_INVALID,
            "[Check][DynamicBatchSizeInputShape]At least one batch n must be equal to -1 when set dynamic_batch_size.");
     return false;
@@ -398,9 +363,9 @@ bool CheckDynamicImagesizeInputShapeValid(std::map<std::string, std::vector<int6
   if (!input_format.empty() && !ge::TypeUtilsInner::IsFormatValid(input_format.c_str())) {
     GELOGE(ge::PARAM_INVALID, "[Check][DynamicImagesizeInputShape] input_format [%s] invalid, cannot support now.",
            input_format.c_str());
-    const std::string reason = "This format is not supported. Only NCHW and NHWC are supported for dynamic image size.";
-    REPORT_PREDEFINED_ERR_MSG("E10003", std::vector<const char *>({"parameter", "value", "reason"}),
-                              std::vector<const char *>({"input_format", input_format.c_str(), reason.c_str()}));
+    REPORT_PREDEFINED_ERR_MSG(
+        "E10003", std::vector<const char *>({"parameter", "value", "reason"}),
+        std::vector<const char *>({"input_format", input_format.c_str(), "This format is not supported."}));
     return false;
   }
   int32_t size = 0;
@@ -409,12 +374,7 @@ bool CheckDynamicImagesizeInputShapeValid(std::map<std::string, std::vector<int6
     // only support four dim
     if (shape.size() != DIM_DEFAULT_SIZE) {
       if (std::count(shape.begin(), shape.end(), kDynamicInputDim) > 0) {
-        const std::string shape_str = ShapeToString(iter->first, shape);
-        const std::string reason =
-            "only the height and width axes can be -1 when --dynamic_image_size is included; "
-            "the input must be in 4-dimensional NHWC or NCHW format";
-        REPORT_PREDEFINED_ERR_MSG("E10002", std::vector<const char *>({"shape", "reason", "sample"}),
-                                  std::vector<const char *>({shape_str.c_str(), reason.c_str(), kInputShapeSample2}));
+        REPORT_PREDEFINED_ERR_MSG("E10019", std::vector<const char *>({}), std::vector<const char *>({}));
         GELOGE(ge::PARAM_INVALID,
                "[Check][DynamicImagesizeInputShape] --input_shape invalid,"
                " only height and width can be -1 when set --dynamic_image_size.");
@@ -434,12 +394,7 @@ bool CheckDynamicImagesizeInputShapeValid(std::map<std::string, std::vector<int6
     }
   }
   if (size == 0) {
-    const std::string shapes_str = ShapeMapToString(shape_map);
-    const std::string reason =
-        "no node has -1 on the height or width axes when --dynamic_image_size is included; "
-        "set the height or width axis to -1 or remove --dynamic_image_size";
-    REPORT_PREDEFINED_ERR_MSG("E10002", std::vector<const char *>({"shape", "reason", "sample"}),
-                              std::vector<const char *>({shapes_str.c_str(), reason.c_str(), kInputShapeSample2}));
+    REPORT_PREDEFINED_ERR_MSG("E10019", std::vector<const char *>({}), std::vector<const char *>({}));
     GELOGE(ge::PARAM_INVALID,
            "[Check][DynamicImagesizeInputShape]--input shape invalid, "
            "only height and width can be -1 when set --dynamic_image_size.");
@@ -945,8 +900,8 @@ bool ParseInputShape(const std::string &input_shape, std::map<std::string, std::
           }
         }
       } catch (const std::out_of_range &) {
-        REPORT_PREDEFINED_ERR_MSG("E10002", std::vector<const char *>({"shape", "reason", "sample"}),
-                                  std::vector<const char *>({shape.c_str(), kOutOfRangeError, kInputShapeSample2}));
+        REPORT_PREDEFINED_ERR_MSG("E10013", std::vector<const char *>({"parameter", "value"}),
+                                  std::vector<const char *>({"input_shape", shape_value_str.c_str()}));
         GELOGW("Input parameter[--input_shape]'s value[%s] cause out of range exception!", shape_value_str.c_str());
         return false;
       } catch (const std::invalid_argument &) {
@@ -1889,10 +1844,8 @@ Status CheckOptionValidValues(const std::map<std::string, std::string> &options,
   }
   if (valid_values.count(iter->second) == 0UL) {
     GELOGE(PARAM_INVALID, "[Check][Option]option %s=%s is invalid", key.c_str(), iter->second.c_str());
-    const std::string reason = "The current value is not within the valid range: " +
-                               ge::StringUtils::Join(valid_values.begin(), valid_values.end(), "/") + ".";
     REPORT_PREDEFINED_ERR_MSG("E10001", std::vector<const char *>({"parameter", "value", "reason"}),
-                              std::vector<const char *>({key.c_str(), iter->second.c_str(), reason.c_str()}));
+                              std::vector<const char *>({key.c_str(), iter->second.c_str(), kInValidValueRange}));
     return FAILED;
   }
   GELOGI("Get option key[%s] value[%s].", key.c_str(), iter->second.c_str());

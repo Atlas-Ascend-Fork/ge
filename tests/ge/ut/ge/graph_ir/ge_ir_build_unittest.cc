@@ -445,7 +445,7 @@ TEST(UtestIrCommon, check_dynamic_images_size_input_shape_succ) {
   EXPECT_EQ(ret, ge::SUCCESS);
 }
 
-// 动态分辩率下非 4 维且含 -1 的 shape 上报 E10002 并返回 false
+// 动态分辩率下非 4 维且含 -1 的 shape 上报 E10019 并返回 false
 TEST(UtestIrCommon, CheckDynamicImagesizeInputShapeValid_Fail_Non4DimWithMinus1) {
   map<string, vector<int64_t>> shape_map;
   shape_map.insert(std::pair<string, vector<int64_t>>("data", {8, -1, 224}));
@@ -455,7 +455,7 @@ TEST(UtestIrCommon, CheckDynamicImagesizeInputShapeValid_Fail_Non4DimWithMinus1)
   EXPECT_EQ(ret, false);
 }
 
-// --input_shape 的维度值超出整数范围（stol 抛 out_of_range）时上报 E10002 并返回 false
+// --input_shape 的维度值超出整数范围（stol 抛 out_of_range）时上报 E10013 并返回 false
 TEST(UtestIrCommon, ParseInputShape_Fail_DimValueOutOfRange) {
   map<string, vector<int64_t>> shape_map;
   vector<pair<string, vector<int64_t>>> user_shape_map;
