@@ -32,7 +32,7 @@
 ## 准备工作
 
 1. 创建自定义算子工程：编写自定义算子的自定义 pass 的前提是用户已创建自定义算子工程，可参考[自定义算子入图](https://www.hiascend.com/document/detail/zh/Pytorch/730/modthirdparty/torchairuseguide/torchair_00055.html)。在此阶段，用户需要完成：自定义算子实现、自定义算子包编译与部署、自定义算子适配开发。
-2. 获取算子原型：编译成功后将自定义算子工程中 build_out/autogen 路径下的自定义算子原型定义复制到当前工程的 proto 目录下。本样例中 proto 目录下已添加 AddCustom 自定义算子的原型，用户可按需替换或增加。
+2. 获取算子原型：将自定义算子工程 op_graph/include 目录下的自定义算子原型定义复制到当前工程的 proto 目录下（旧版本工程也可使用 build_out/autogen 路径）。本样例中 proto 目录下已添加 AddCustom 自定义算子的原型，用户可按需替换或增加。
 
 ## 程序编译
 

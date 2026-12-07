@@ -46,6 +46,7 @@ target_compile_definitions(${PROJECT_NAME} PRIVATE
 )
 
 target_include_directories(${PROJECT_NAME} PRIVATE
+    ${ASCEND_PATH}/opp/built-in/op_graph/inc
     ${ASCEND_PATH}/opp/built-in/op_proto/inc
     ${INCLUDE_DIR}/graph
     ${INCLUDE_DIR}/ge

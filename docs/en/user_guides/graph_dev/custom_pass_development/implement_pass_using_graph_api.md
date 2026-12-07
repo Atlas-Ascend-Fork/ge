@@ -63,10 +63,10 @@ The sample repository also provides the following two samples that use custom pa
     // Newly added operator header file
     #include "all_ops.h"
     // If you have customized an operator using Ascend C, include the following header file (ignore it if Ascend C custom operators are not supported):
-    #include "<CANN software installation directory>/cann/opp/vendors/<customize>/op_proto/inc/op_proto.h"
+    #include "<custom operator package directory>/op_graph/include/<op>.h"
     ```
 
-    Where, modify \<CANN software installation directory\> to the actual installation path of the CANN software package. <customize\>: modify it to the actual project name of the Ascend C custom operator.
+    Where, modify \<custom operator package directory\> to the root directory of the custom operator package (the path in `ASCEND_CUSTOM_OPP_PATH`). Legacy custom operator projects can also use `<CANN software installation directory>/cann/opp/vendors/<customize>/op_proto/inc/op_proto.h`.
 
 2. Use a custom Pass to modify the Graph. (The following code is only an example and cannot be executed. When modifying the Graph, you can only use the APIs in [CustomPassContext](../../../api/graph_engine_api/cpp/ge/CustomPassContext/CustomPassContext.md), [Graph](../../../api/graph_engine_api/cpp/ge/Graph/Graph.md), [GNode](../../../api/graph_engine_api/cpp/ge/GNode/GNode.md), [PassReceiver](../../../api/graph_engine_api/cpp/ge/PassReceiver/PassReceiver.md), [PassRegistrationData](../../../api/graph_engine_api/cpp/ge/PassRegistrationData/PassRegistrationData.md), [REGISTER\_CUSTOM\_PASS](../../../api/graph_engine_api/cpp/ge/REGISTER_CUSTOM_PASS.md), and [StreamPassContext](../../../api/graph_engine_api/cpp/ge/StreamPassContext/overview.md).)
 
