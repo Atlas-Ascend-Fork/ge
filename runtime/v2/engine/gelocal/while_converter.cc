@@ -58,7 +58,7 @@ bool IsNotAliasOrOrdered(const std::vector<T> &targets, const std::vector<T> &or
   for (const auto &target : targets) {
     for (size_t i = 0U; i < ordered.size(); i++) {
       if ((target != nullptr) && (target == ordered[i]) && (index != i)) {
-        GELOGI("While node input %zu flow to mismatch-ordered %zu", index, i);
+        GELOGI("While node input %zu flows to mismatch-ordered %zu", index, i);
         return false;
       }
     }
@@ -109,7 +109,8 @@ LowerResult LoweringWhileBodyOutput(const ge::NodePtr &node, const LowerInput &l
   auto &out_shapes = device_inputs.out_shapes;
   auto &out_addrs = device_inputs.out_addrs;
   if (!IsWhileBodyCanInplace(node, lower_input)) {
-    GELOGI("Add identity as barrier for update inputs for next loop as %s body can not inplace", node->GetNamePtr());
+    GELOGI("Add identity as barrier for updating inputs for next loop as %s body can not be updated in place",
+           node->GetNamePtr());
     out_shapes = bg::IdentityShape(out_shapes);
     out_addrs = bg::IdentityAddr(out_addrs, node->GetOpDescBarePtr()->GetStreamId());
     for (auto &out_addr : out_addrs) {

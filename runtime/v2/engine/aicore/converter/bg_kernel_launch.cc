@@ -52,7 +52,7 @@ bool GetResource(const ge::OpDescPtr op_desc, const CommonLaunchArg &launch_arg,
     GELOGW("Node[%s] get invalid notify size[%zu].", op_desc->GetNamePtr(), notify_id_v.size());
     return false;
   }
-  GELOGD("Get sub stream id [%ld], notify id [%ld][%ld].", sub_stream_id, notify_id_v[0], notify_id_v[1]);
+  GELOGD("Get sub stream id [%ld], notify id [%d][%d].", sub_stream_id, notify_id_v[0], notify_id_v[1]);
   auto notify_holder_1 = launch_arg.global_data->GetNotifyById(notify_id_v[0]);
   FE_ASSERT_NOTNULL(notify_holder_1);
   auto notify_holder_2 = launch_arg.global_data->GetNotifyById(notify_id_v[1]);

@@ -25,7 +25,7 @@ constexpr uint32_t kFlattenOffsetKey = 0U;
 constexpr uint32_t kFlattenSizeKey = 1U;
 void PrepareForWeightSink(LoweringGlobalData &global_data) {
   auto require_weight_size = global_data.GetModelWeightSize();
-  GELOGD("RequireSize[%zu]", require_weight_size);
+  GELOGD("RequireSize[%zu bytes]", require_weight_size);
   auto required_mem = [&require_weight_size]() -> std::vector<bg::ValueHolderPtr> {
     return bg::FrameSelector::OnInitRoot([&require_weight_size]() -> std::vector<bg::ValueHolderPtr> {
       auto required_size_holder = bg::ValueHolder::CreateConst(&require_weight_size, sizeof(require_weight_size));
@@ -101,8 +101,8 @@ ge::graphStatus SinkWeightData(const ge::Node *const_node, LoweringGlobalData &g
   TensorData weight_offset;
   weight_offset.SetAddr(ge::ValueToPtr(flatten_weight[kFlattenOffsetKey]), nullptr);
   weight_offset.SetSize(static_cast<size_t>(flatten_weight[kFlattenSizeKey]));
-  GELOGI("get const[%s], offset[%ld],size[%ld]", const_node->GetNamePtr(), flatten_weight[kFlattenOffsetKey],
-         flatten_weight[kFlattenSizeKey]);
+  GELOGI("get const[%s], offset[%ld bytes],size[%ld bytes]", const_node->GetNamePtr(),
+         flatten_weight[kFlattenOffsetKey], flatten_weight[kFlattenSizeKey]);
 
   auto weight_offset_holder = bg::ValueHolder::CreateConst(&weight_offset, sizeof(TensorData));
   auto get_or_create = AssignDeviceMem::GetOrCreateMemAssigner(global_data);

@@ -218,8 +218,8 @@ std::vector<std::string> SdmaCalcTracer(const KernelContext *context) {
   if (data_len_holder == nullptr) {
     return {"SdmaDataLenHolder is nullptr"};
   }
-  ss << "slice_flag:" << slice_flag << "thread_dim:" << thread_dim << "non_tail_len:" << data_len_holder->non_tail_len
-     << data_len_holder->tail_len;
+  ss << "slice_flag:" << slice_flag << ", thread_dim:" << thread_dim
+     << ", non_tail_len:" << data_len_holder->non_tail_len << ", tail_len:" << data_len_holder->tail_len;
   return {ss.str()};
 }
 

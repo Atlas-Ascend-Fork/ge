@@ -623,7 +623,7 @@ void CheckThirdClassOp(const ge::NodePtr &node, std::vector<int64_t> &out_args_s
     return;
   }
   const size_t shape_buffer_size = node->GetOpDesc()->GetOutputsSize() * (kShapeBufferNum * sizeof(uint64_t));
-  GELOGI("OP [%s] is third class op, shape buf size:%zu.", op_desc->GetNamePtr(), shape_buffer_size);
+  GELOGI("OP [%s] is third class op, shape buf size: %zu bytes.", op_desc->GetNamePtr(), shape_buffer_size);
   if (shape_buffer_size != 0) {
     out_args_sizes.push_back(static_cast<int64_t>(shape_buffer_size));
   }
@@ -690,7 +690,7 @@ ge::Status BuildTilingAppendDfxInfo(const ge::NodePtr &node, std::vector<ValueHo
     GE_ASSERT_SUCCESS(
         optiling::TilingDfx::GetArgsSizeWithArgsFormat(op_desc_ptr, args_descs, args_size_list, args_idx_to_io_idx));
   } else {
-    GELOGI("OP [%s] not has formatted args_format. input_shapes size [%zu], out_shape size [%zu]",
+    GELOGI("OP [%s] does not have formatted args_format. input_shapes size [%zu], out_shape size [%zu]",
            op_desc->GetNamePtr(), dfx_inputs.input_shapes.size(), dfx_inputs.output_shapes.size());
     GE_ASSERT_SUCCESS(optiling::TilingDfx::GetArgsSizeWithoutArgsFormat(
         dfx_inputs.input_shapes.size(), dfx_inputs.output_shapes.size(), args_size_list, args_idx_to_io_idx));
@@ -728,7 +728,7 @@ std::vector<ValueHolderPtr> Tiling(const ge::NodePtr &node, const std::vector<Va
   }
   // do symbol tiling
   if (NeedSymbolTiling(node)) {
-    GELOGD("Node %s type %s only support symbol tiling. Try turns to tiling on symbol.", node->GetNamePtr(),
+    GELOGD("Node %s type %s only supports symbol tiling. Try to turn to tiling on symbol.", node->GetNamePtr(),
            node->GetTypePtr());
     auto inputs_holders = BuildCommonSymbolTilingInputs(node, lower_inputs, input_shapes);
     GE_ASSERT_TRUE(!inputs_holders.empty());
@@ -746,7 +746,7 @@ std::vector<ValueHolderPtr> Tiling(const ge::NodePtr &node, const std::vector<Va
   // To compatible with old version tiling_fun, build different exe graph for tiling
   if (NeedTilingCompatible(node, lower_inputs.global_data.GetSpaceRegistryV2(
                                      static_cast<gert::OppImplVersionTag>(node->GetOpDesc()->GetOppImplVersion())))) {
-    GELOGD("Node %s type %s only support compatible tiling. Try turns to tiling on compatible version.",
+    GELOGD("Node %s type %s only supports compatible tiling. Try to turn to tiling on compatible version.",
            node->GetNamePtr(), node->GetTypePtr());
     const auto tiling_func_ret = BuildFindCompatibleTilingFunc(node);
     const auto kTilingFuncIndex = static_cast<size_t>(kernel::FindCompatibleTilingFuncOutputIndex::kTilingFunc);
@@ -803,7 +803,7 @@ std::vector<ValueHolderPtr> FallibleTiling(const ge::NodePtr &node, const std::v
   ge::OppImplVersion opp_impl_version = node->GetOpDesc()->GetOppImplVersion();
   if (NeedTilingCompatible(
           node, lower_inputs.global_data.GetSpaceRegistryV2(static_cast<gert::OppImplVersionTag>(opp_impl_version)))) {
-    GELOGD("Node %s type %s only support compatible tiling. Try turns to tiling on compatible version.",
+    GELOGD("Node %s type %s only supports compatible tiling. Try to turn to tiling on compatible version.",
            node->GetNamePtr(), node->GetTypePtr());
     const auto tiling_func_ret = BuildFindCompatibleTilingFunc(node);
     const auto kTilingFuncIndex = static_cast<size_t>(kernel::FindCompatibleTilingFuncOutputIndex::kTilingFunc);
@@ -875,7 +875,7 @@ std::vector<ValueHolderPtr> TilingLegacy(const ge::NodePtr &node, const std::vec
   // To compatible with old version tiling_fun, build different exe graph for tiling
   if (NeedTilingCompatible(node, global_data.GetSpaceRegistryV2(
                                      static_cast<gert::OppImplVersionTag>(node->GetOpDesc()->GetOppImplVersion())))) {
-    GELOGD("Node %s type %s only support compatible tiling. Try turns to tiling on compatible version.",
+    GELOGD("Node %s type %s only supports compatible tiling. Try to turn to tiling on compatible version.",
            node->GetNamePtr(), node->GetTypePtr());
     const auto tiling_func_ret = BuildFindCompatibleTilingFunc(node);
     const auto kTilingFuncIndex = static_cast<size_t>(kernel::FindCompatibleTilingFuncOutputIndex::kTilingFunc);

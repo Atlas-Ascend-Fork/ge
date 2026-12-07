@@ -574,7 +574,7 @@ ge::graphStatus TensorToOut(const StorageShape &shape, GertTensorData &tensor_da
   // 零拷贝生效，不需要拷贝了
   auto src_address = tensor_data.GetAddr();
   if (src_address == dst_address) {
-    GELOGI("Zero copy takes effect, output addr:%lx", src_address);
+    GELOGI("Zero copy takes effect, output addr:%p", src_address);
     return ge::GRAPH_SUCCESS;
   }
 

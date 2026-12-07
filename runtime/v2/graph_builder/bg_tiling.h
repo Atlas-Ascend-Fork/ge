@@ -177,7 +177,7 @@ ValueHolderPtr CreateArgsInfoDesc(const ge::NodePtr &compute_node, const T &kern
   auto args_info_desc = reinterpret_cast<ArgsInfosDesc *>(args_info_desc_holder.get());
   args_info_desc->Init(input_args_info_num, output_args_info_num, input_valid_num, output_valid_num);
   if (args_info_size > 0U) {
-    GELOGD("Copy args info, copy num:%zu, mem size:%zu", args_infos.size(), args_info_size);
+    GELOGD("Copy args info, copy num:%zu, mem size:%zu bytes", args_infos.size(), args_info_size);
     GE_ASSERT_EOK(memcpy_s(args_info_desc->MutableArgsInfoBase(), args_info_desc->GetArgsInfoSize(), args_infos.data(),
                            args_info_size));
   }

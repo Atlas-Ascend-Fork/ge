@@ -69,13 +69,13 @@ ge::graphStatus BuildOpTilingTensorDataInner(const void *input_addr, const uint3
   GE_ASSERT_NOTNULL(stream_id);
   if (input_addr == nullptr) {
     GELOGE(ge::GRAPH_PARAM_INVALID,
-           "Index:%u of input is a invalid nullptr of Optiling(0-data 1-key 2-blockdim 3-cond).", index);
+           "Index:%u of input is an invalid nullptr of Optiling(0-data 1-key 2-blockdim 3-cond).", index);
     return ge::GRAPH_PARAM_INVALID;
   }
   auto out_tensor_data = context->GetOutputPointer<GertTensorData>(index);
   if (out_tensor_data == nullptr) {
     GELOGE(ge::GRAPH_PARAM_INVALID,
-           "Index:%u of output is a invalid nullptr of Optiling(0-data 1-key 2-blockdim 3-cond).", index);
+           "Index:%u of output is an invalid nullptr of Optiling(0-data 1-key 2-blockdim 3-cond).", index);
     return ge::GRAPH_PARAM_INVALID;
   }
   *out_tensor_data = GertTensorData{const_cast<void *>(input_addr), out_tensor_data->GetSize(),

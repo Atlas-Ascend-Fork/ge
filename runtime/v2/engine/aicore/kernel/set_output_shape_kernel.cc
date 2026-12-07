@@ -120,7 +120,7 @@ ge::graphStatus SetOutputShape(KernelContext *context) {
           compute_node_info->GetNodeType());
     return ge::GRAPH_FAILED;
   }
-  KLOGD("The value of shapebuffer_size is %zu, shapebuffer_addr->GetAddr() is %zu", shapebuffer_size,
+  KLOGD("The value of shapebuffer_size is %zu bytes, shapebuffer_addr->GetSize() is %zu bytes", shapebuffer_size,
         shapebuffer_addr->GetSize());
   aclError ret =
       aclrtMemcpy(host_shapebuffer.get(), static_cast<uint64_t>(shapebuffer_size), shapebuffer_addr->GetAddr(),

@@ -114,7 +114,7 @@ ge::graphStatus GenIndexForCase(KernelContext *context) {
   auto branch_index = *tensor->GetData<int32_t>();
   if (branch_index < 0 || static_cast<uint32_t>(branch_index) >= branch_num) {
     *index = branch_num - 1U;
-    GELOGD("The branch index %d is less than 0 or reach the max num of branch num(%u), select the default branch %u",
+    GELOGD("The branch index %d is less than 0 or reaches the max num of branch num(%u), selects the default branch %u",
            branch_index, branch_num, *index);
   } else {
     *index = static_cast<uint32_t>(branch_index);
@@ -154,11 +154,11 @@ ge::graphStatus CreateSwitchNotifyOutputs(const ge::FastNode *node, KernelContex
   Watcher *watcher = nullptr;
   int64_t address_buffer = 0;
   if (!ge::AttrUtils::GetInt(node->GetOpDescBarePtr(), ge::kWatcherAddress, address_buffer)) {
-    GELOGE(ge::FAILED, "Failed get attr '%s' from node %s", ge::kWatcherAddress, node->GetName().c_str());
+    GELOGE(ge::FAILED, "Failed to get attr '%s' from node %s", ge::kWatcherAddress, node->GetName().c_str());
     return ge::GRAPH_FAILED;
   }
   if (memcpy_s(&watcher, sizeof(Watcher *), &address_buffer, sizeof(Watcher *)) != EOK) {
-    GELOGE(ge::FAILED, "Failed copy watcher address from src buffer");
+    GELOGE(ge::FAILED, "Failed to copy watcher address from src buffer");
     return ge::GRAPH_FAILED;
   }
   GE_ASSERT_EQ(watcher->watch_num, node->GetAllOutEdgesSize());
@@ -186,7 +186,7 @@ ge::graphStatus CreateSwitchNotifyOutputs(const ge::FastNode *node, KernelContex
   GE_ASSERT_NOTNULL(chain);
   auto signal = new (std::nothrow) NotifySignal(*watcher->node_ids, data_watchers, outputs_num - 1U);
   if (signal == nullptr) {
-    GELOGE(ge::FAILED, "Failed create outputs for node %s", node->GetName().c_str());
+    GELOGE(ge::FAILED, "Failed to create outputs for node %s", node->GetName().c_str());
     return ge::GRAPH_FAILED;
   }
   chain->SetWithDefaultDeleter(signal);

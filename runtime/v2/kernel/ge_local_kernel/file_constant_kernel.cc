@@ -136,7 +136,7 @@ ge::graphStatus CopyWeightFromFileAsync(const void *const curr_dev_ptr, const Fi
     return ge::GRAPH_FAILED;
   }
   const auto clear_ret = ClearDeviceTailAsync(curr_dev_ptr, used_memory, total_size, real_path, stream);
-  GELOGI("used memory is %zu.", used_memory);
+  GELOGI("used memory is %zu bytes.", used_memory);
   return clear_ret;
 }
 

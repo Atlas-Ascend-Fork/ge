@@ -168,7 +168,7 @@ ge::graphStatus FFTSUpdateStaAICoreArgs(KernelContext *context) {
   auto rt_args = reinterpret_cast<RtFFTSKernelLaunchArgs *>(args_para->host_addr);
   size_t real_size = flush_data->param_ptr_offset * sizeof(uintptr_t);
   FE_ASSERT_TRUE(real_size <= rt_args->GetArgsCap(RtFFTSKernelLaunchArgs::kArgsHostAddr));
-  GELOGD("Host real size is [%zu], with a maximum size of [%zu].", real_size, args_para->size);
+  GELOGD("Host real size is [%zu bytes], with a maximum size of [%zu bytes].", real_size, args_para->size);
   uintptr_t *args_base_addr = static_cast<uintptr_t *>(rt_args->GetArgBase());
   FE_ASSERT_NOTNULL(args_base_addr);
   size_t args_pos = rt_args->GetArgsPos();
@@ -263,7 +263,7 @@ ge::graphStatus StaticManualUpdateGeExceptionDumpInfo(const KernelContext *conte
     FE_ASSERT_NOTNULL(workspace_addrs_data[i]);
     uintptr_t workspace_addr = static_cast<uintptr_t>(ge::PtrToValue(workspace_addrs_data[i]->GetAddr()));
     int64_t addr_size = static_cast<int64_t>(workspace_addrs_data[i]->GetSize());
-    GELOGD("Add workspace, index: %zu, workspace address: %lu, address size: %ld, work size: %zu.", i,
+    GELOGD("Add workspace, index: %zu, workspace address: %lu, address size: %ld bytes, work size: %zu.", i,
            static_cast<uint64_t>(workspace_addr), addr_size, work_size);
     wrapper.AddWorkspace(workspace_addr, addr_size);
   }
@@ -276,7 +276,7 @@ ge::graphStatus StaticManualUpdateGeExceptionDumpInfo(const KernelContext *conte
   uintptr_t args_addr = static_cast<uintptr_t>(
       ge::PtrToValue(rt_args_host_addr->GetArgsPointer<uint8_t>(RtFFTSKernelLaunchArgs::kArgsHostAddr)));
   size_t args_size = rt_args_host_addr->GetArgsCap(RtFFTSKernelLaunchArgs::kArgsHostAddr);
-  GELOGD("Add host arguments, args_addr: %lu, args_size: %zu.", static_cast<uint64_t>(args_addr), args_size);
+  GELOGD("Add host arguments, args_addr: %lu, args_size: %zu bytes.", static_cast<uint64_t>(args_addr), args_size);
   wrapper.SetHostArgs(args_addr, args_size);
 
   return ge::GRAPH_SUCCESS;
@@ -391,7 +391,7 @@ ge::graphStatus FFTSUpdateAutoAICoreArgs(KernelContext *context) {
   auto rt_args = reinterpret_cast<RtFFTSKernelLaunchArgs *>(args_para->host_addr);
   size_t real_size = flush_data->param_ptr_offset * thread_dim * sizeof(uintptr_t);
   FE_ASSERT_TRUE(real_size <= rt_args->GetArgsCap(RtFFTSKernelLaunchArgs::kArgsHostAddr));
-  GELOGD("Host real size is [%zu], with a maximum size of [%zu].", real_size, args_para->size);
+  GELOGD("Host real size is [%zu bytes], with a maximum size of [%zu bytes].", real_size, args_para->size);
   uintptr_t *args_base_addr = static_cast<uintptr_t *>(rt_args->GetArgBase());
   FE_ASSERT_NOTNULL(args_base_addr);
   size_t args_pos = rt_args->GetArgsPos();

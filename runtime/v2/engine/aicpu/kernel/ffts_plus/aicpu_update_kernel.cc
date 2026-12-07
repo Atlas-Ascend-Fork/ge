@@ -224,7 +224,7 @@ ge::graphStatus AICpuUpdateContext(gert::KernelContext *context) {
       GELOGE(ge::FAILED, "Context Id(%d) overflow.", ctx_id_vec[idx]);
       return ge::GRAPH_FAILED;
     }
-    GELOGI("ctx_num is %d, ctx[%d] is %d", ctx_num, idx, ctx_id_vec[idx]);
+    GELOGI("ctx_num is %zu, ctx[%zu] is %d", ctx_num, idx, ctx_id_vec[idx]);
     auto ctx = reinterpret_cast<rtFftsPlusAiCpuCtx_t *>(ctx_head + ctx_id_vec[idx]);
     ctx->threadDim = static_cast<uint16_t>(thread_dim);
     ctx->usrData[kArgsAddrLIndex] = static_cast<uint32_t>(parse_base & k32BitsMask);

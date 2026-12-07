@@ -201,7 +201,7 @@ UINT32 SinkFFTSStaManualNodeBin(KernelContext *context) {
   void *addr = nullptr;
   GE_CHK_RT_RET(
       rtKernelGetAddrAndPrefCnt(bin_handle, 0U, kernel_unique_ids_addr, RT_STATIC_SHAPE_KERNEL, &addr, &prefetch_cnt));
-  GELOGD("Get static pc addr:%lx pre_cnt:%u.", addr, prefetch_cnt);
+  GELOGD("Get static pc addr:%p pre_cnt:%u.", addr, prefetch_cnt);
   sink_ret->aic_icache_prefetch_cnt = prefetch_cnt;
   sink_ret->aic_non_tail_task_start_pc = reinterpret_cast<uintptr_t>(addr);
   sink_ret->aic_tail_task_start_pc = reinterpret_cast<uintptr_t>(addr);
@@ -244,7 +244,7 @@ UINT32 SinkFFTSStaAutoNodeBin(KernelContext *context) {
     void *addr = nullptr;
     GE_CHK_RT_RET(rtKernelGetAddrAndPrefCnt(bin_handle, 0U, kernel_unique_ids_addr, RT_STATIC_SHAPE_KERNEL, &addr,
                                             &prefetch_cnt));
-    GELOGD("Get [%zu] kernel[%s] pc addr:%lx pre_cnt:%u.", i, kernel_name, addr, prefetch_cnt);
+    GELOGD("Get [%zu] kernel[%s] pc addr:%p pre_cnt:%u.", i, kernel_name, addr, prefetch_cnt);
     if (i == 0U) {
       sink_ret->aic_icache_prefetch_cnt = prefetch_cnt;
       sink_ret->aic_non_tail_task_start_pc = reinterpret_cast<uintptr_t>(addr);
@@ -408,7 +408,7 @@ UINT32 GetMixAddrAndPrefCnt(KernelContext *context) {
   auto kernel_type = context->GetInputValue<size_t>(static_cast<size_t>(MIXDyInKey::KERNEL_TYPE));
   auto tiling_key = context->GetInputValue<size_t>(static_cast<size_t>(MIXDyInKey::TILING_KEY));
   auto tail_tiling_key = context->GetInputValue<size_t>(static_cast<size_t>(MIXDyInKey::TAIL_TILING_KEY));
-  GELOGD("Get Mix pc with num %u, task_type %u, key:%u/%u", kernel_num, kernel_type, tiling_key, tail_tiling_key);
+  GELOGD("Get Mix pc with num %zu, task_type %zu, key:%zu/%zu", kernel_num, kernel_type, tiling_key, tail_tiling_key);
   size_t input_num = static_cast<size_t>(MIXDyInKey::PREFIX_START);
   for (size_t i = 0U; i < kernel_num; ++i) {
     auto prefix = context->GetInputValue<char *>(input_num++);

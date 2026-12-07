@@ -58,7 +58,7 @@ ge::graphStatus ConstOutputCreator(const ge::FastNode *org_node, KernelContext *
     av->SetWithDefaultDeleter<uint8_t[]>(const_data.release());
   } else {
     if (memcpy_s(av->GetPointer<void *>(), sizeof(void *), buffer.data(), buffer.size()) != EOK) {
-      GELOGE(ge::GRAPH_FAILED, "Failed to memory copy, dest addr %u, src addr %u, buffer size %zu",
+      GELOGE(ge::GRAPH_FAILED, "Failed to memory copy, dest addr %p, src addr %p, buffer size %zu",
              av->GetPointer<void *>(), buffer.data(), buffer.size());
       return ge::GRAPH_FAILED;
     }

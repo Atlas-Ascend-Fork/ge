@@ -65,7 +65,7 @@ ge::graphStatus SequenceAtDoComputeExtend(KernelContext *context, const uint64_t
   output_tensor->MutableOriginShape() = tensor_ref->tensor_shape_;
 
   auto output_tensor_data_type = output_tensor->GetDataType();
-  GELOGD("SequenceAt output tensor data type is %u, tensor size is %u", output_tensor_data_type,
+  GELOGD("SequenceAt output tensor data type is %u, tensor size is %zu bytes", output_tensor_data_type,
          output_tensor->GetSize());
   GELOGD("SequenceAtDoCompute end");
   return ge::GRAPH_SUCCESS;

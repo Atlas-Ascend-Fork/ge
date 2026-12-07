@@ -185,7 +185,9 @@ ge::graphStatus ModelV2Executor::OccupyStreamResource(const ModelExecuteArg &arg
     event_allocator = &builtin_event_allocator_;
     notifyAllocator = &builtin_notify_allocator_;
   } else {
-    GELOGE(ge::PARAM_INVALID, "external_stream_allocator and external_event_allocator not allow only set one.");
+    GELOGE(ge::PARAM_INVALID,
+           "external_stream_allocator, external_event_allocator and external_notify_allocator must be all set or all "
+           "not set.");
     return ge::PARAM_INVALID;
   }
 
@@ -308,7 +310,7 @@ ge::graphStatus ModelV2Executor::UnLoad() {
 ge::graphStatus ModelV2Executor::Execute(const ModelExecuteArg &arg, Tensor **inputs, size_t input_num,
                                          Tensor **outputs, size_t output_num) {
   if (state_ != ExecutorState::kLoaded) {
-    GELOGE(ge::PARAM_INVALID, "Failed to execute model, you may need load model first");
+    GELOGE(ge::PARAM_INVALID, "Failed to execute model, you may need to load model first");
     return ge::PARAM_INVALID;
   }
 

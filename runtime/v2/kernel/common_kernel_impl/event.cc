@@ -145,7 +145,7 @@ ge::graphStatus WaitEvent(KernelContext *context, GertEvent &event, aclrtEvent r
        * WaitEventOnS2: block version与发送时的version不匹配，说明该block已经进入下一个阶段，该消息为过时消息，跳过
        * WaitEventOnS3: 同上，跳过
        */
-      GELOGD("Ignore block %p in waited event space from stream %" PRId64 "to %" PRId64, version_block.block,
+      GELOGD("Ignore block %p in waited event space from stream %" PRId64 " to %" PRId64, version_block.block,
              event.compile_time_event_info.logic_src_stream, event.compile_time_event_info.logic_dst_stream);
       continue;
     }

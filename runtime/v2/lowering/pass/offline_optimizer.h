@@ -69,7 +69,7 @@ class OfflineOptimizer {
 
   void AddOncePass(const char *name, std::unique_ptr<Pass> pass) {
     if (pass == nullptr) {
-      GELOGW("The pass %s initialized failed, skip it", name);
+      GELOGW("Failed to initialize the pass %s, skip it", name);
       return;
     }
     pass->SetLoweringOption(optimize_option_);

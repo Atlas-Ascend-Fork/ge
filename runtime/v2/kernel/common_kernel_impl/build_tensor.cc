@@ -261,7 +261,8 @@ ge::graphStatus SplitTensorForOutputData(KernelContext *context) {
   const auto storage_shape_size = ge::GetSizeInBytes(shape_size, tensor->GetDataType());
   if (tensor->GetSize() < static_cast<size_t>(storage_shape_size)) {
     GELOGE(ge::PARAM_INVALID,
-           "The output tensor memory size[%zu] is smaller than the actual size[%" PRId64 "] required by tensor.",
+           "The output tensor memory size[%zu bytes] is smaller than the actual size[%" PRId64
+           " bytes] required by tensor.",
            tensor->GetSize(), storage_shape_size);
     const std::string reason = "The output tensor memory size " + std::to_string(tensor->GetSize()) +
                                " is smaller than the actual size " + std::to_string(storage_shape_size) +

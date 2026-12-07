@@ -52,7 +52,7 @@ template <class T>
 static inline void DvppRtKernelLoadFunc(void *const handle, T &funPtr, const std::string &funName) {
   funPtr = reinterpret_cast<T>(dlsym(handle, funName.c_str()));
   if (funPtr == nullptr) {
-    GELOGE(ge::FAILED, "rtKernel function %s not load.", funName.c_str());
+    GELOGE(ge::FAILED, "rtKernel function %s is not loaded.", funName.c_str());
   }
 
   return;
@@ -62,7 +62,7 @@ static void LoadDvppRtKernelFunc() {
   dvppHandle = dlopen("libdvpp_rtkernel.so", RTLD_NOW);
   if (dvppHandle == nullptr) {
     const auto errMsg = dlerror();
-    GELOGE(ge::FAILED, "dlopen libdvpp_rtkernel.so fail [%s].", (errMsg != nullptr) ? errMsg : "unknown");
+    GELOGE(ge::FAILED, "dlopen libdvpp_rtkernel.so failed [%s].", (errMsg != nullptr) ? errMsg : "unknown");
     return;
   }
 
@@ -306,7 +306,7 @@ ge::graphStatus CalcOpWorkSpaceSize(KernelContext *context) {
     return ge::FAILED;
   }
 
-  GELOGD("The needed workspace mem size is %zu", memSize);
+  GELOGD("The needed workspace mem size is %zu bytes", memSize);
 
   if (memSize == 0UL) {
     (void)workspaceSizes->SetSize(0);

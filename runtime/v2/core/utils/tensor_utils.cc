@@ -78,7 +78,7 @@ ge::Status TensorUtils::CheckShapeByShapeRange(const Shape &shape, const ShapeRa
     const auto upper_bound =
         shape_range.GetMax()[idx] == ge::UNKNOWN_DIM ? std::numeric_limits<int64_t>::max() : shape_range.GetMax()[idx];
     if ((lower_bound == 1) && (upper_bound == std::numeric_limits<int64_t>::max())) {
-      GELOGD("[Check][InputShape]All range does not check");
+      GELOGD("[Check][InputShape]Range is unlimited, no need to check");
       continue;
     }
     GE_ASSERT_SUCCESS(CheckDimInRange(cur_dim, lower_bound, upper_bound));

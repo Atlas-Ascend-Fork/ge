@@ -216,4 +216,21 @@ TEST_F(ModelOutpusUT, AllocModelOutTensor_Failed_AllocOutputTensorButNotEnough) 
             0);
 }
 #endif
+
+TEST_F(ModelOutpusUT, CreateOutputForKernelAllocModelOutTensor_Success_WhenNodeIsNull) {
+  GertRuntimeStub stub;
+  GertTensorData data;
+  auto run_context = KernelRunContextFaker().Outputs({&data}).Build();
+  auto context = run_context.GetContext<KernelContext>();
+  auto funcs = KernelRegistry::GetInstance().FindKernelFuncs(kernel::kAllocModelOut);
+  ASSERT_NE(funcs, nullptr);
+  ASSERT_NE(funcs->outputs_creator, nullptr);
+
+  // the compute node is optional for the outputs creator of AllocModelOutTensor
+  ASSERT_EQ(funcs->outputs_creator(nullptr, context), ge::GRAPH_SUCCESS);
+  // a tensor data is created and set to the first output
+  ASSERT_NE(context->GetOutput(static_cast<size_t>(kernel::AllocModelOutTensorOutputs::kTensorData))
+                ->GetPointer<GertTensorData>(),
+            nullptr);
+}
 }  // namespace gert
