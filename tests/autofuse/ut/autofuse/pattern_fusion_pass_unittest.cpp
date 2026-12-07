@@ -1271,4 +1271,34 @@ TEST_F(PatternFusionPassTest, SliceForwardMultiInputFromSameSource) {
   EXPECT_NE(cg->FindFirstNodeMatchType("Transpose"), nullptr);
 }
 
+TEST_F(PatternFusionPassTest, CastRemovePreservesBoolRoundTrip) {
+  for (const auto dtype : {DT_FLOAT, DT_INT32}) {
+    auto data = OP_CFG("Data").TensorDesc(FORMAT_ND, dtype, {2, 3}).InCnt(0).OutCnt(1).Build("data");
+    auto cast1 = OP_CFG("Cast").TensorDesc(FORMAT_ND, DT_BOOL, {2, 3}).InCnt(1).OutCnt(1).Build("cast1");
+    auto cast2 = OP_CFG("Cast").TensorDesc(FORMAT_ND, dtype, {2, 3}).InCnt(1).OutCnt(1).Build("cast2");
+    auto relu = OP_CFG("ReLU").TensorDesc(FORMAT_ND, dtype, {2, 3}).InCnt(1).OutCnt(1).Build("relu");
+    DEF_GRAPH(test_graph) {
+      CHAIN(NODE(data)->NODE(cast1)->NODE(cast2)->NODE(relu)->NODE("output_0", NETOUTPUT));
+    };
+    auto graph = ToComputeGraph(test_graph);
+    auto cast1_node = graph->FindNode("cast1");
+    auto cast2_node = graph->FindNode("cast2");
+    ASSERT_NE(cast1_node, nullptr);
+    ASSERT_NE(cast2_node, nullptr);
+    cast1_node->GetOpDesc()->MutableInputDesc(0)->SetDataType(dtype);
+    cast1_node->GetOpDesc()->MutableOutputDesc(0)->SetDataType(DT_BOOL);
+    cast2_node->GetOpDesc()->MutableInputDesc(0)->SetDataType(DT_BOOL);
+    cast2_node->GetOpDesc()->MutableOutputDesc(0)->SetDataType(dtype);
+
+    bool changed = false;
+    ASSERT_EQ(CastRemovePass().Run(graph, changed), GRAPH_SUCCESS);
+    EXPECT_FALSE(changed);
+    EXPECT_EQ(graph->FindNode("cast1"), cast1_node);
+    EXPECT_EQ(graph->FindNode("cast2"), cast2_node);
+    EXPECT_EQ(cast1_node->GetInDataNodes().at(0)->GetName(), "data");
+    EXPECT_EQ(cast2_node->GetInDataNodes().at(0)->GetName(), "cast1");
+    EXPECT_EQ(graph->FindNode("relu")->GetInDataNodes().at(0)->GetName(), "cast2");
+  }
+}
+
 }  // namespace ge
