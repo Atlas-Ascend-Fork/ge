@@ -277,6 +277,13 @@ class MockAclApiStubFail : public AclApiStub {
     return ACL_SUCCESS;
   }
 };
+
+class MockAclRuntimeStubCreateContextFail : public AclRuntimeStub {
+ public:
+  aclError aclrtCreateContext(aclrtContext *context, int32_t deviceId) override {
+    return ACL_ERROR_INVALID_PARAM;
+  }
+};
 }  // namespace
 class EngineDaemonTest : public testing::Test {
  protected:
@@ -442,6 +449,25 @@ TEST_F(EngineDaemonTest, TestEngineDaemonAclInitFailed) {
   engine_daemon.Finalize();
   EXPECT_FALSE(mock_acl->acl_finalize_called);
   AclApiStub::Reset();
+  MmpaStub::GetInstance().Reset();
+}
+
+TEST_F(EngineDaemonTest, InitializeWithArgs_ReturnFailed_AclrtCreateContextFailed) {
+  MmpaStub::GetInstance().SetImpl(std::make_shared<MockMmpa>());
+  RuntimeStub::SetInstance(std::make_shared<MockRuntime2>());
+  AclRuntimeStub::SetInstance(std::make_shared<MockAclRuntimeStubCreateContextFail>());
+  EngineDaemon engine_daemon;
+  auto device_id = std::to_string(0);
+  auto queue_id = std::to_string(0);
+  auto event_group_id = std::to_string(1);
+  const std::string process_name = "npu_executor";
+  const char_t *argv[] = {
+      process_name.c_str(),   "BufferGroupName", queue_id.c_str(), device_id.c_str(),
+      event_group_id.c_str(), "--base_dir=./",   "--device_id=0",  "--msg_queue_device_id=0",
+  };
+  EXPECT_NE(engine_daemon.InitializeWithArgs(8, (char **)argv), SUCCESS);
+  engine_daemon.Finalize();
+  AclRuntimeStub::Reset();
   MmpaStub::GetInstance().Reset();
 }
 }  // namespace ge

@@ -22,10 +22,18 @@
 #include "common/llm_checker.h"
 #include "common/llm_scope_guard.h"
 #include "common/def_types.h"
+#include <chrono>
+#include <condition_variable>
+#include <limits>
+#include <memory>
+#include <mutex>
+#include <thread>
+#include <vector>
 
 namespace llm_datadist {
 namespace {
 constexpr std::pair<int32_t, int32_t> kDefaultLayerRange{-1, -1};
+constexpr uint32_t kMaxTensorIndicesNum = 65536U;
 const char *const RESOURCE_CONFIG_PATH = "ge.resourceConfigPath";
 
 std::string RoleToString(LlmRole role) {
@@ -76,8 +84,6 @@ llm::CacheKey ToCacheKey(const CacheIndex &src_cache_index, bool dst_is_cache) {
 }
 
 Status ToCacheEntry(const Cache &cache, llm::CacheEntry &cache_entry, size_t device_num) {
-  cache_entry.batch_size = cache.cache_desc.shape.empty() ? 1U : cache.cache_desc.shape.front();
-  cache_entry.num_blocks = cache_entry.batch_size;
   int64_t tensor_size = -1;
   const auto ret = llm::LLMUtils::CalcTensorMemSize(cache.cache_desc.shape,
                                                     static_cast<ge::DataType>(cache.cache_desc.data_type), tensor_size);
@@ -87,13 +93,26 @@ Status ToCacheEntry(const Cache &cache, llm::CacheEntry &cache_entry, size_t dev
                           llm::ToString(cache.cache_desc.shape).c_str());
   LLM_CHK_BOOL_RET_STATUS(tensor_size > 0, LLM_PARAM_INVALID, "empty tensor is not supported, shape = %s",
                           llm::ToString(cache.cache_desc.shape).c_str());
-  auto expect_num = cache.cache_desc.num_tensors * device_num;
+  uint32_t batch_size = 1U;
+  if (!cache.cache_desc.shape.empty()) {
+    LLM_CHK_BOOL_RET_STATUS(
+        cache.cache_desc.shape.front() > 0 && cache.cache_desc.shape.front() <= static_cast<int64_t>(UINT32_MAX),
+        LLM_PARAM_INVALID, "Invalid batch dim:%ld in shape", cache.cache_desc.shape.front());
+    batch_size = static_cast<uint32_t>(cache.cache_desc.shape.front());
+  }
+  cache_entry.batch_size = batch_size;
+  cache_entry.num_blocks = cache_entry.batch_size;
+  const auto expect_num = static_cast<size_t>(cache.cache_desc.num_tensors) * device_num;
   LLM_CHK_BOOL_RET_STATUS(
       cache.tensor_addrs.size() == expect_num, LLM_PARAM_INVALID,
       "cache.tensor_addrs.size():%zu should be equal to cache.cache_desc.num_tensors:%u multiplied by device num:%zu",
       cache.tensor_addrs.size(), cache.cache_desc.num_tensors, device_num);
+  for (size_t i = 0U; i < cache.tensor_addrs.size(); ++i) {
+    LLM_CHK_BOOL_RET_STATUS(cache.tensor_addrs[i] != 0U, LLM_PARAM_INVALID, "cache.tensor_addrs[%zu] must not be zero",
+                            i);
+  }
   cache_entry.tensor_size = static_cast<uint64_t>(tensor_size);
-  cache_entry.stride = cache_entry.tensor_size / cache_entry.batch_size;  // non-empty tensor checked
+  cache_entry.stride = cache_entry.tensor_size / cache_entry.batch_size;
   cache_entry.placement = static_cast<llm::CachePlacement>(cache.cache_desc.placement);
   cache_entry.cache_addrs.reserve(expect_num);
   for (uint32_t i = 0U; i < expect_num; ++i) {
@@ -117,7 +136,34 @@ llm::Cache ToLlmCache(const Cache &cache, size_t device_num) {
   return llm_cache;
 }
 
+Status CheckAppointedIndexBudget(const std::pair<int32_t, int32_t> &layer_range, uint32_t tensor_num_per_layer) {
+  if (layer_range.first < 0) {
+    return LLM_SUCCESS;
+  }
+  const int64_t span = static_cast<int64_t>(layer_range.second) - static_cast<int64_t>(layer_range.first) + 1;
+  LLM_CHK_BOOL_RET_STATUS(span > 0, LLM_PARAM_INVALID, "Invalid layer range span");
+  LLM_CHK_BOOL_RET_STATUS(tensor_num_per_layer > 0U, LLM_PARAM_INVALID, "tensor_num_per_layer must be > 0");
+  const uint64_t span_u64 = static_cast<uint64_t>(span);
+  const uint64_t tensor_num = tensor_num_per_layer;
+  LLM_CHK_BOOL_RET_STATUS(span_u64 <= std::numeric_limits<uint64_t>::max() / tensor_num, LLM_PARAM_INVALID,
+                          "layer index count overflow");
+  const uint64_t indices = span_u64 * tensor_num;
+  LLM_CHK_BOOL_RET_STATUS(indices <= kMaxTensorIndicesNum, LLM_PARAM_INVALID,
+                          "layer range expands to %lu indices, exceeds max %u", indices, kMaxTensorIndicesNum);
+  return LLM_SUCCESS;
+}
+
 Status CheckKvCacheExtParam(const KvCacheExtParam &ext_param, bool check_range_same = false) {
+  if (ext_param.src_layer_range.first == -1) {
+    LLM_CHK_BOOL_RET_STATUS(ext_param.src_layer_range.second == -1, ge::LLM_PARAM_INVALID,
+                            "Invalid src layer:[%d,%d], when first is -1, second must be -1.",
+                            ext_param.src_layer_range.first, ext_param.src_layer_range.second);
+  }
+  if (ext_param.dst_layer_range.first == -1) {
+    LLM_CHK_BOOL_RET_STATUS(ext_param.dst_layer_range.second == -1, ge::LLM_PARAM_INVALID,
+                            "Invalid dst layer:[%d,%d], when first is -1, second must be -1.",
+                            ext_param.dst_layer_range.first, ext_param.dst_layer_range.second);
+  }
   LLM_CHK_BOOL_RET_STATUS((ext_param.src_layer_range.first >= -1 && ext_param.src_layer_range.second >= -1 &&
                            ext_param.src_layer_range.first <= ext_param.src_layer_range.second),
                           ge::LLM_PARAM_INVALID, "Invalid src layer:[%d,%d], layer need >= -1, and first <= second.",
@@ -130,48 +176,86 @@ Status CheckKvCacheExtParam(const KvCacheExtParam &ext_param, bool check_range_s
                           "Invalid tensor_num_per_layer:[%u], tensor_num_per_layer need > 0.",
                           static_cast<uint32_t>(ext_param.tensor_num_per_layer));
   if (check_range_same) {
-    LLM_CHK_BOOL_RET_STATUS((ext_param.src_layer_range.second - ext_param.src_layer_range.first) ==
-                                (ext_param.dst_layer_range.second - ext_param.dst_layer_range.first),
-                            ge::LLM_PARAM_INVALID, "src_layer_range should keep the same size as dst_layer_range.");
+    LLM_CHK_BOOL_RET_STATUS((ext_param.src_layer_range.first == -1) == (ext_param.dst_layer_range.first == -1),
+                            ge::LLM_PARAM_INVALID,
+                            "src_layer_range and dst_layer_range must both be default or both be appointed.");
+    if (ext_param.src_layer_range.first >= 0) {
+      const int64_t src_span = static_cast<int64_t>(ext_param.src_layer_range.second) -
+                               static_cast<int64_t>(ext_param.src_layer_range.first);
+      const int64_t dst_span = static_cast<int64_t>(ext_param.dst_layer_range.second) -
+                               static_cast<int64_t>(ext_param.dst_layer_range.first);
+      LLM_CHK_BOOL_RET_STATUS(src_span == dst_span, ge::LLM_PARAM_INVALID,
+                              "src_layer_range should keep the same size as dst_layer_range.");
+    }
   }
+  LLM_CHK_STATUS_RET(CheckAppointedIndexBudget(ext_param.src_layer_range, ext_param.tensor_num_per_layer));
+  LLM_CHK_STATUS_RET(CheckAppointedIndexBudget(ext_param.dst_layer_range, ext_param.tensor_num_per_layer));
   return LLM_SUCCESS;
 }
 
-static int32_t GetCacheMaxLayer(const Cache &cache, const KvCacheExtParam &ext_param) {
-  // the range is [a, b], including a and b
-  int32_t max_layer = 0;
-  // when num_tensors < tensor_num_per_layer, all treat as one layer, for history default input error case
+static uint64_t GetCacheMaxLayer(const Cache &cache, const KvCacheExtParam &ext_param) {
+  uint64_t max_layer = 0U;
   if (cache.cache_desc.num_tensors >= ext_param.tensor_num_per_layer) {
     if (cache.cache_desc.num_tensors % ext_param.tensor_num_per_layer == 0) {
-      max_layer = static_cast<int32_t>(cache.cache_desc.num_tensors / ext_param.tensor_num_per_layer) - 1;
+      max_layer = static_cast<uint64_t>(cache.cache_desc.num_tensors / ext_param.tensor_num_per_layer) - 1U;
     } else {
-      // treat last part as one layer, for history default input error case
-      max_layer = static_cast<int32_t>(cache.cache_desc.num_tensors / ext_param.tensor_num_per_layer);
+      max_layer = static_cast<uint64_t>(cache.cache_desc.num_tensors / ext_param.tensor_num_per_layer);
     }
   }
   return max_layer;
 }
 
-// not calc default layer ranges
-void CalcIndicesWithValidRanges(const KvCacheExtParam &ext_param, llm::PullCacheParam &pull_cache_param) {
+Status CalcIndicesWithValidRanges(const KvCacheExtParam &ext_param, llm::PullCacheParam &pull_cache_param) {
   if (ext_param.src_layer_range.first < 0 || ext_param.dst_layer_range.first < 0) {
-    return;
+    return LLM_SUCCESS;
   }
+  const int64_t src_layer_span =
+      static_cast<int64_t>(ext_param.src_layer_range.second) - ext_param.src_layer_range.first + 1;
+  const int64_t dst_layer_span =
+      static_cast<int64_t>(ext_param.dst_layer_range.second) - ext_param.dst_layer_range.first + 1;
+  LLM_CHK_BOOL_RET_STATUS(src_layer_span > 0 && dst_layer_span > 0, LLM_PARAM_INVALID, "Invalid layer range span");
 
-  uint64_t indices_beg = static_cast<uint64_t>(ext_param.src_layer_range.first * ext_param.tensor_num_per_layer);
-  uint64_t range = static_cast<uint64_t>((ext_param.src_layer_range.second - ext_param.src_layer_range.first + 1) *
-                                         ext_param.tensor_num_per_layer);
-  for (uint64_t i = 0; i < range; i++) {
+  const uint64_t tensor_num = ext_param.tensor_num_per_layer;
+  LLM_CHK_BOOL_RET_STATUS(tensor_num > 0U, LLM_PARAM_INVALID, "tensor_num_per_layer must be > 0");
+  LLM_CHK_BOOL_RET_STATUS(static_cast<uint64_t>(src_layer_span) <= std::numeric_limits<uint64_t>::max() / tensor_num,
+                          LLM_PARAM_INVALID, "src index count overflow");
+  LLM_CHK_BOOL_RET_STATUS(
+      static_cast<uint64_t>(ext_param.src_layer_range.first) <= std::numeric_limits<uint64_t>::max() / tensor_num,
+      LLM_PARAM_INVALID, "src index begin overflow");
+  uint64_t indices_beg = static_cast<uint64_t>(ext_param.src_layer_range.first) * tensor_num;
+  uint64_t range = static_cast<uint64_t>(src_layer_span) * tensor_num;
+  LLM_CHK_BOOL_RET_STATUS(range <= kMaxTensorIndicesNum, LLM_PARAM_INVALID,
+                          "src_tensor_indices count (%lu) exceeds max (%u)", range, kMaxTensorIndicesNum);
+  LLM_CHK_BOOL_RET_STATUS(indices_beg <= std::numeric_limits<uint64_t>::max() - range, LLM_PARAM_INVALID,
+                          "src index end overflow");
+  pull_cache_param.src_tensor_indices.reserve(pull_cache_param.src_tensor_indices.size() + range);
+  for (uint64_t i = 0U; i < range; i++) {
     pull_cache_param.src_tensor_indices.push_back(indices_beg + i);
   }
 
-  indices_beg = static_cast<uint64_t>(ext_param.dst_layer_range.first * ext_param.tensor_num_per_layer);
-  range = static_cast<uint64_t>((ext_param.dst_layer_range.second - ext_param.dst_layer_range.first + 1) *
-                                ext_param.tensor_num_per_layer);
-  for (uint64_t i = 0; i < range; i++) {
+  LLM_CHK_BOOL_RET_STATUS(static_cast<uint64_t>(dst_layer_span) <= std::numeric_limits<uint64_t>::max() / tensor_num,
+                          LLM_PARAM_INVALID, "dst index count overflow");
+  LLM_CHK_BOOL_RET_STATUS(
+      static_cast<uint64_t>(ext_param.dst_layer_range.first) <= std::numeric_limits<uint64_t>::max() / tensor_num,
+      LLM_PARAM_INVALID, "dst index begin overflow");
+  indices_beg = static_cast<uint64_t>(ext_param.dst_layer_range.first) * tensor_num;
+  range = static_cast<uint64_t>(dst_layer_span) * tensor_num;
+  LLM_CHK_BOOL_RET_STATUS(range <= kMaxTensorIndicesNum, LLM_PARAM_INVALID,
+                          "dst_tensor_indices count (%lu) exceeds max (%u)", range, kMaxTensorIndicesNum);
+  LLM_CHK_BOOL_RET_STATUS(indices_beg <= std::numeric_limits<uint64_t>::max() - range, LLM_PARAM_INVALID,
+                          "dst index end overflow");
+  pull_cache_param.dst_tensor_indices.reserve(pull_cache_param.dst_tensor_indices.size() + range);
+  for (uint64_t i = 0U; i < range; i++) {
     pull_cache_param.dst_tensor_indices.push_back(indices_beg + i);
   }
+  return LLM_SUCCESS;
 }
+
+struct EngineSnapshot {
+  std::shared_ptr<llm::LLMDataDist> dist;
+  std::vector<int32_t> device_ids;
+  LlmRole role;
+};
 }  // namespace
 
 class LlmDataDist::LlmDataDistImpl {
@@ -185,26 +269,26 @@ class LlmDataDist::LlmDataDistImpl {
 
   Status SetRole(LlmRole role, const std::map<AscendString, AscendString> &options);
 
-  Status LinkLlmClusters(const std::vector<ClusterInfo> &clusters, std::vector<Status> &rets, int32_t timeout);
+  Status LinkLlmClusters(const std::vector<ClusterInfo> &clusters, std::vector<Status> &rets, int32_t timeout) const;
 
   Status UnlinkLlmClusters(const std::vector<ClusterInfo> &clusters, std::vector<Status> &rets, int32_t timeout,
-                           bool force_flag);
+                           bool force_flag) const;
 
-  Status AllocateCache(const CacheDesc &cache_desc, Cache &cache);
+  Status AllocateCache(const CacheDesc &cache_desc, Cache &cache) const;
 
-  Status DeallocateCache(int64_t cache_id);
+  Status DeallocateCache(int64_t cache_id) const;
 
   Status PullKvCache(const CacheIndex &src_cache_index, const Cache &dst_cache, uint32_t batch_index, int64_t size,
-                     const KvCacheExtParam &ext_param);
+                     const KvCacheExtParam &ext_param) const;
 
   Status PullKvBlocks(const CacheIndex &src_cache_index, const Cache &dst_cache,
                       const std::vector<uint64_t> &src_blocks, const std::vector<uint64_t> &dst_blocks,
-                      const KvCacheExtParam &dst_param);
+                      const KvCacheExtParam &dst_param) const;
 
   Status CopyKvCache(const Cache &src_cache, const Cache &dst_cache, uint32_t src_batch_index, uint32_t dst_batch_index,
-                     uint64_t offset, int64_t size);
+                     uint64_t offset, int64_t size) const;
   Status CopyKvBlocks(const Cache &src_cache, const Cache &dst_cache, const std::vector<uint64_t> &src_blocks,
-                      const std::vector<std::vector<uint64_t>> &dst_blocks_list);
+                      const std::vector<std::vector<uint64_t>> &dst_blocks_list) const;
 
   Status PushKvCache(const Cache &src_cache, const CacheIndex &dst_cache_index, uint32_t src_batch_index = 0U,
                      int64_t size = -1, const KvCacheExtParam &ext_param = {});
@@ -216,13 +300,22 @@ class LlmDataDist::LlmDataDistImpl {
  private:
   Status InitNumaConfig(std::map<AscendString, AscendString> &options);
   static Status ParseBufConfig(std::map<AscendString, AscendString> &options);
-  Status SwapKvBlocks(const Cache &src_cache, const Cache &dst_cache, const std::vector<uint64_t> &src_blocks,
-                      const std::vector<std::vector<uint64_t>> &dst_blocks_list, uint64_t block_size);
-  Status PushData(const Cache &src_cache, const KvCacheExtParam &ext_param,
-                  llm::TransferCacheConfig &transfer_cache_config, llm::TransferBlockConfig &transfer_block_config);
+  static Status SwapKvBlocks(const Cache &src_cache, const Cache &dst_cache, const std::vector<uint64_t> &src_blocks,
+                             const std::vector<std::vector<uint64_t>> &dst_blocks_list, uint64_t block_size,
+                             const EngineSnapshot &snapshot, uint64_t src_num_blocks, uint64_t dst_num_blocks);
+  static Status PushData(const std::shared_ptr<llm::LLMDataDist> &llm_data_dist, const Cache &src_cache,
+                         const KvCacheExtParam &ext_param, llm::TransferCacheConfig &transfer_cache_config,
+                         llm::TransferBlockConfig &transfer_block_config);
 
-  std::mutex mutex_;
-  std::unique_ptr<llm::LLMDataDist> llm_data_dist_;
+  EngineSnapshot AcquireSnapshot() const {
+    std::lock_guard<std::mutex> lk(mutex_);
+    return {llm_data_dist_, device_ids_, role_};
+  }
+
+  mutable std::mutex mutex_;
+  std::condition_variable cv_;
+  bool finalizing_ = false;
+  std::shared_ptr<llm::LLMDataDist> llm_data_dist_;
   LlmRole role_;
   uint64_t cluster_id_;
   std::vector<int32_t> device_ids_;
@@ -230,6 +323,7 @@ class LlmDataDist::LlmDataDistImpl {
 
 Status LlmDataDist::LlmDataDistImpl::Initialize(const std::map<AscendString, AscendString> &options) {
   std::lock_guard<std::mutex> lk(mutex_);
+  LLM_CHK_BOOL_RET_STATUS(!finalizing_, ge::FAILED, "Finalize is in progress");
   LLM_CHK_BOOL_RET_SPECIAL_STATUS((llm_data_dist_ != nullptr && llm_data_dist_->IsInitialized()), LLM_SUCCESS,
                                   "Already initialized");
   const auto &role_str = RoleToString(role_);
@@ -266,25 +360,44 @@ Status LlmDataDist::LlmDataDistImpl::Initialize(const std::map<AscendString, Asc
   }
   LLM_CHK_STATUS_RET(ParseBufConfig(init_options), "Failed to parse buf config");
 
-  llm_data_dist_ = llm::MakeUnique<llm::LLMDataDist>(cluster_id_);
-  LLM_CHECK_NOTNULL(llm_data_dist_);
-  LLM_CHK_STATUS_RET(llm_data_dist_->LLMDataDistInitialize(init_options), "Failed to initialize LLMDataDist.");
+  auto dist = std::make_shared<llm::LLMDataDist>(cluster_id_);
+  LLM_CHECK_NOTNULL(dist);
+  LLM_CHK_STATUS_RET(dist->LLMDataDistInitialize(init_options), "Failed to initialize LLMDataDist.");
+  llm_data_dist_ = std::move(dist);
   LLM_DISMISS_GUARD(clear_guard);
   return ge::SUCCESS;
 }
 
 void LlmDataDist::LlmDataDistImpl::Finalize() {
-  if (llm_data_dist_ != nullptr) {
-    llm_data_dist_->LLMDataDistFinalize();
-    llm_data_dist_.reset();
+  std::shared_ptr<llm::LLMDataDist> dist;
+  {
+    std::unique_lock<std::mutex> lk(mutex_);
+    cv_.wait(lk, [this]() { return !finalizing_; });
+    if (llm_data_dist_ == nullptr) {
+      return;
+    }
+    finalizing_ = true;
+    dist = std::move(llm_data_dist_);
+    device_ids_.clear();
   }
-  device_ids_.clear();
+  // Do not drain while holding mutex_: SetRole updates role_ under the same lock.
+  LLM_MAKE_GUARD(clear_finalizing, [this]() {
+    std::lock_guard<std::mutex> lk(mutex_);
+    finalizing_ = false;
+    cv_.notify_all();
+  });
+  // In-flight calls keep their own shared_ptr. Wait until they finish, then let ~Impl finalize.
+  // Calling LLMDataDistFinalize here would tear the engine down under those calls.
+  while ((dist != nullptr) && (dist.use_count() > 1)) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  dist.reset();
 }
 
 Status LlmDataDist::LlmDataDistImpl::InitNumaConfig(std::map<AscendString, AscendString> &options) {
   const auto numa_config_str = llm::LLMUtils::GenerateNumaConfig(device_ids_);
   std::stringstream ss;
-  ss << "/tmp/stub_numa_config_" << static_cast<int32_t>(role_) << "_";
+  ss << "stub_numa_config_" << static_cast<int32_t>(role_) << "_";
   for (size_t i = 0; i < device_ids_.size(); ++i) {
     ss << device_ids_[i];
     if (i != device_ids_.size() - 1U) {
@@ -292,9 +405,13 @@ Status LlmDataDist::LlmDataDistImpl::InitNumaConfig(std::map<AscendString, Ascen
     }
   }
   ss << ".json";
-  const auto path = ss.str();
-  LLM_CHK_STATUS_RET(llm::LLMFileSaver::SaveToFile(path, numa_config_str.data(), numa_config_str.size()),
-                     "Failed to write numa_config.json to path: %s", path.c_str());
+  const auto file_name = ss.str();
+  std::string temp_dir;
+  LLM_CHK_STATUS_RET(llm::LLMFileSaver::CreateSecureTempDir(temp_dir), "Failed to create secure temp dir for numa");
+  std::string path;
+  LLM_CHK_STATUS_RET(
+      llm::LLMFileSaver::WriteSecureTempFile(temp_dir, file_name, numa_config_str.data(), numa_config_str.size(), path),
+      "Failed to write numa_config.json");
   options[RESOURCE_CONFIG_PATH] = path.c_str();
   LLMLOGI("numa_config save to %s", path.c_str());
   return LLM_SUCCESS;
@@ -335,27 +452,31 @@ Status LlmDataDist::LlmDataDistImpl::ParseBufConfig(std::map<AscendString, Ascen
 }
 
 Status LlmDataDist::LlmDataDistImpl::LinkLlmClusters(const std::vector<ClusterInfo> &clusters,
-                                                     std::vector<Status> &rets, int32_t timeout) {
-  LLM_CHK_BOOL_RET_STATUS((llm_data_dist_ != nullptr && llm_data_dist_->IsInitialized()), ge::FAILED,
+                                                     std::vector<Status> &rets, int32_t timeout) const {
+  const auto snapshot = AcquireSnapshot();
+  LLM_CHK_BOOL_RET_STATUS((snapshot.dist != nullptr && snapshot.dist->IsInitialized()), ge::FAILED,
                           "LlmDataDist is not initialized");
   LLM_CHK_BOOL_RET_STATUS(timeout > 0, LLM_PARAM_INVALID, "Check timeout (%d) > 0 failed", timeout);
   std::vector<llm::ClusterInfo> cluster_infos;
   LLM_CHK_STATUS_RET(ConvertClusterInfos(clusters, cluster_infos), "Failed to parse cluster info");
-  return llm_data_dist_->LinkClusters(cluster_infos, rets, timeout);
+  return snapshot.dist->LinkClusters(cluster_infos, rets, timeout);
 }
 
 Status LlmDataDist::LlmDataDistImpl::UnlinkLlmClusters(const std::vector<ClusterInfo> &clusters,
-                                                       std::vector<Status> &rets, int32_t timeout, bool force_flag) {
-  LLM_CHK_BOOL_RET_STATUS((llm_data_dist_ != nullptr && llm_data_dist_->IsInitialized()), ge::FAILED,
+                                                       std::vector<Status> &rets, int32_t timeout,
+                                                       bool force_flag) const {
+  const auto snapshot = AcquireSnapshot();
+  LLM_CHK_BOOL_RET_STATUS((snapshot.dist != nullptr && snapshot.dist->IsInitialized()), ge::FAILED,
                           "LlmDataDist is not initialized");
   LLM_CHK_BOOL_RET_STATUS(timeout > 0, LLM_PARAM_INVALID, "Check timeout (%d) > 0 failed", timeout);
   std::vector<llm::ClusterInfo> cluster_infos;
   LLM_CHK_STATUS_RET(ConvertClusterInfos(clusters, cluster_infos), "Failed to unlink clusters");
-  return llm_data_dist_->UnlinkClusters(cluster_infos, rets, timeout, force_flag);
+  return snapshot.dist->UnlinkClusters(cluster_infos, rets, timeout, force_flag);
 }
 
-Status LlmDataDist::LlmDataDistImpl::AllocateCache(const CacheDesc &cache_desc, Cache &cache) {
-  LLM_CHK_BOOL_RET_STATUS((llm_data_dist_ != nullptr && llm_data_dist_->IsInitialized()), ge::FAILED,
+Status LlmDataDist::LlmDataDistImpl::AllocateCache(const CacheDesc &cache_desc, Cache &cache) const {
+  const auto snapshot = AcquireSnapshot();
+  LLM_CHK_BOOL_RET_STATUS((snapshot.dist != nullptr && snapshot.dist->IsInitialized()), ge::FAILED,
                           "LlmDataDist is not initialized");
   LLM_CHK_BOOL_RET_STATUS(cache_desc.num_tensors > 0, LLM_PARAM_INVALID, "num_tensors should be bigger than zero.");
   llm::CacheDesc internal_cache_desc{};
@@ -366,7 +487,7 @@ Status LlmDataDist::LlmDataDistImpl::AllocateCache(const CacheDesc &cache_desc, 
   internal_cache_desc.seq_len_dim_index = 0;
   // is_blocks is only used in cache_manager, not cache_engine
   llm::Cache internal_cache{};
-  LLM_CHK_STATUS_RET_NOLOG(llm_data_dist_->AllocateCache(internal_cache_desc, internal_cache));
+  LLM_CHK_STATUS_RET_NOLOG(snapshot.dist->AllocateCache(internal_cache_desc, internal_cache));
   cache.cache_id = internal_cache.cache_id;
   for (const auto &device_addrs : internal_cache.per_device_tensor_addrs) {
     cache.tensor_addrs.insert(cache.tensor_addrs.end(), device_addrs.begin(), device_addrs.end());
@@ -375,23 +496,31 @@ Status LlmDataDist::LlmDataDistImpl::AllocateCache(const CacheDesc &cache_desc, 
   return LLM_SUCCESS;
 }
 
-Status LlmDataDist::LlmDataDistImpl::DeallocateCache(int64_t cache_id) {
-  LLM_CHK_BOOL_RET_STATUS((llm_data_dist_ != nullptr && llm_data_dist_->IsInitialized()), ge::FAILED,
+Status LlmDataDist::LlmDataDistImpl::DeallocateCache(int64_t cache_id) const {
+  const auto snapshot = AcquireSnapshot();
+  LLM_CHK_BOOL_RET_STATUS((snapshot.dist != nullptr && snapshot.dist->IsInitialized()), ge::FAILED,
                           "LlmDataDist is not initialized");
-  return llm_data_dist_->DeallocateCache(cache_id);
+  return snapshot.dist->DeallocateCache(cache_id);
 }
 
 Status LlmDataDist::LlmDataDistImpl::CopyKvBlocks(const Cache &src_cache, const Cache &dst_cache,
                                                   const std::vector<uint64_t> &src_blocks,
-                                                  const std::vector<std::vector<uint64_t>> &dst_blocks_list) {
-  LLM_CHK_BOOL_RET_STATUS((llm_data_dist_ != nullptr && llm_data_dist_->IsInitialized()), ge::FAILED,
+                                                  const std::vector<std::vector<uint64_t>> &dst_blocks_list) const {
+  const auto snapshot = AcquireSnapshot();
+  LLM_CHK_BOOL_RET_STATUS((snapshot.dist != nullptr && snapshot.dist->IsInitialized()), ge::FAILED,
                           "LlmDataDist is not initialized");
+  LLM_CHK_BOOL_RET_STATUS(!snapshot.device_ids.empty(), ge::FAILED, "device_ids is empty");
   LLM_CHK_BOOL_RET_STATUS((!src_blocks.empty()), LLM_PARAM_INVALID, "src_blocks is empty");
   LLM_CHK_BOOL_RET_STATUS((!dst_blocks_list.empty()), LLM_PARAM_INVALID, "dst_blocks_list is empty");
+  LLM_CHK_BOOL_RET_STATUS(src_cache.cache_desc.num_tensors == dst_cache.cache_desc.num_tensors, LLM_PARAM_INVALID,
+                          "num_tensors mismatch, src = %u, dst = %u", src_cache.cache_desc.num_tensors,
+                          dst_cache.cache_desc.num_tensors);
   llm::CacheEntry src_cache_entry{};
   llm::CacheEntry dst_cache_entry{};
-  LLM_CHK_STATUS_RET(ToCacheEntry(src_cache, src_cache_entry, device_ids_.size()), "Failed to check src cache");
-  LLM_CHK_STATUS_RET(ToCacheEntry(dst_cache, dst_cache_entry, device_ids_.size()), "Failed to check dst cache");
+  LLM_CHK_STATUS_RET(ToCacheEntry(src_cache, src_cache_entry, snapshot.device_ids.size()), "Failed to check src cache");
+  LLM_CHK_STATUS_RET(ToCacheEntry(dst_cache, dst_cache_entry, snapshot.device_ids.size()), "Failed to check dst cache");
+  LLM_CHK_BOOL_RET_STATUS(src_cache_entry.cache_addrs.size() == dst_cache_entry.cache_addrs.size(), LLM_PARAM_INVALID,
+                          "cache_addrs size mismatch");
   LLM_CHK_BOOL_RET_STATUS(src_cache_entry.stride == dst_cache_entry.stride, LLM_PARAM_INVALID,
                           "block size mismatches, src = %lu, dst = %lu", src_cache_entry.stride,
                           dst_cache_entry.stride);
@@ -411,13 +540,15 @@ Status LlmDataDist::LlmDataDistImpl::CopyKvBlocks(const Cache &src_cache, const 
       for (size_t k = 0U; k < src_blocks.size(); ++k) {
         copy_cache_param.copy_block_infos.emplace_back(src_blocks[k], dst_blocks[k]);
       }
-      LLM_CHK_STATUS_RET(llm_data_dist_->CopyCache(src_cache_entry, dst_cache_entry, copy_cache_param, device_ids_),
-                         "[Copy][%ld->%ld] failed", src_cache.cache_id, dst_cache.cache_id);
+      LLM_CHK_STATUS_RET(
+          snapshot.dist->CopyCache(src_cache_entry, dst_cache_entry, copy_cache_param, snapshot.device_ids),
+          "[Copy][%ld->%ld] failed", src_cache.cache_id, dst_cache.cache_id);
       LLMLOGI("src_cache_id = %ld, dst_cache_id = %ld, dst_block_index = %zu copy blocks success", src_cache.cache_id,
               dst_cache.cache_id, i);
     }
   } else {
-    LLM_CHK_STATUS_RET(SwapKvBlocks(src_cache, dst_cache, src_blocks, dst_blocks_list, src_cache_entry.stride),
+    LLM_CHK_STATUS_RET(SwapKvBlocks(src_cache, dst_cache, src_blocks, dst_blocks_list, src_cache_entry.stride, snapshot,
+                                    src_cache_entry.num_blocks, dst_cache_entry.num_blocks),
                        "CopyKvBlocks by swap blocks failed");
   }
   return LLM_SUCCESS;
@@ -426,20 +557,16 @@ Status LlmDataDist::LlmDataDistImpl::CopyKvBlocks(const Cache &src_cache, const 
 Status LlmDataDist::LlmDataDistImpl::SwapKvBlocks(const Cache &src_cache, const Cache &dst_cache,
                                                   const std::vector<uint64_t> &src_blocks,
                                                   const std::vector<std::vector<uint64_t>> &dst_blocks_list,
-                                                  uint64_t block_size) {
-  LLM_CHK_BOOL_RET_STATUS((llm_data_dist_ != nullptr && llm_data_dist_->IsInitialized()), ge::FAILED,
-                          "LlmDataDist is not initialized");
+                                                  uint64_t block_size, const EngineSnapshot &snapshot,
+                                                  uint64_t src_num_blocks, uint64_t dst_num_blocks) {
   constexpr uint32_t kSwapIn = 0;
   constexpr uint32_t kSwapOut = 1;
   auto swap_type = src_cache.cache_desc.placement == CachePlacement::kHost ? kSwapIn : kSwapOut;
-  LLM_CHK_BOOL_RET_STATUS(src_cache.tensor_addrs.size() % device_ids_.size() == 0, ge::LLM_PARAM_INVALID,
-                          "Param invalid, tensor_addrs size:%zu of src cache should be a multiple of device num:%zu.",
-                          src_cache.tensor_addrs.size(), device_ids_.size());
-  LLM_CHK_BOOL_RET_STATUS(dst_cache.tensor_addrs.size() % device_ids_.size() == 0, ge::LLM_PARAM_INVALID,
-                          "Param invalid, tensor_addrs size:%zu of src cache should be a multiple of device num:%zu.",
-                          dst_cache.tensor_addrs.size(), device_ids_.size());
-  llm::Cache src_llm_cache = ToLlmCache(src_cache, device_ids_.size());
-  llm::Cache dst_llm_cache = ToLlmCache(dst_cache, device_ids_.size());
+  const uint64_t kMaxBlockIndex = static_cast<uint64_t>(INT64_MAX);
+  LLM_CHK_BOOL_RET_STATUS(dst_blocks_list.empty() || src_blocks.size() <= SIZE_MAX / dst_blocks_list.size(),
+                          LLM_PARAM_INVALID, "block mapping size overflow");
+  llm::Cache src_llm_cache = ToLlmCache(src_cache, snapshot.device_ids.size());
+  llm::Cache dst_llm_cache = ToLlmCache(dst_cache, snapshot.device_ids.size());
   std::vector<std::pair<int64_t, int64_t>> block_mapping;
   block_mapping.reserve(src_blocks.size() * dst_blocks_list.size());
   for (size_t i = 0U; i < dst_blocks_list.size(); ++i) {
@@ -449,26 +576,39 @@ Status LlmDataDist::LlmDataDistImpl::SwapKvBlocks(const Cache &src_cache, const 
                             "src = %zu, dst = %zu, dst_index = %zu",
                             src_blocks.size(), dst_blocks.size(), i);
     for (size_t k = 0U; k < src_blocks.size(); ++k) {
-      block_mapping.emplace_back(src_blocks[k], dst_blocks[k]);
+      LLM_CHK_BOOL_RET_STATUS(src_blocks[k] <= kMaxBlockIndex && dst_blocks[k] <= kMaxBlockIndex, LLM_PARAM_INVALID,
+                              "block index must be <= INT64_MAX");
+      LLM_CHK_BOOL_RET_STATUS(src_blocks[k] < src_num_blocks, LLM_PARAM_INVALID, "src_block %lu out of range [0, %lu)",
+                              src_blocks[k], src_num_blocks);
+      LLM_CHK_BOOL_RET_STATUS(dst_blocks[k] < dst_num_blocks, LLM_PARAM_INVALID, "dst_block %lu out of range [0, %lu)",
+                              dst_blocks[k], dst_num_blocks);
+      block_mapping.emplace_back(static_cast<int64_t>(src_blocks[k]), static_cast<int64_t>(dst_blocks[k]));
     }
   }
-  const auto ret = llm_data_dist_->SwapBlocks(src_llm_cache, dst_llm_cache, block_size, swap_type, block_mapping);
+  const auto ret = snapshot.dist->SwapBlocks(src_llm_cache, dst_llm_cache, block_size, swap_type, block_mapping);
   LLM_CHK_BOOL_RET_STATUS(ret == LLM_SUCCESS, ret, "invoke SwapBlocks failed");
   return LLM_SUCCESS;
 }
 
 Status LlmDataDist::LlmDataDistImpl::CopyKvCache(const Cache &src_cache, const Cache &dst_cache,
                                                  uint32_t src_batch_index, uint32_t dst_batch_index, uint64_t offset,
-                                                 int64_t size) {
-  LLM_CHK_BOOL_RET_STATUS((llm_data_dist_ != nullptr && llm_data_dist_->IsInitialized()), ge::FAILED,
+                                                 int64_t size) const {
+  const auto snapshot = AcquireSnapshot();
+  LLM_CHK_BOOL_RET_STATUS((snapshot.dist != nullptr && snapshot.dist->IsInitialized()), ge::FAILED,
                           "LlmDataDist is not initialized");
+  LLM_CHK_BOOL_RET_STATUS(!snapshot.device_ids.empty(), ge::FAILED, "device_ids is empty");
+  LLM_CHK_BOOL_RET_STATUS(src_cache.cache_desc.num_tensors == dst_cache.cache_desc.num_tensors, LLM_PARAM_INVALID,
+                          "num_tensors mismatch, src = %u, dst = %u", src_cache.cache_desc.num_tensors,
+                          dst_cache.cache_desc.num_tensors);
   llm::CacheEntry src_cache_entry{};
   llm::CacheEntry dst_cache_entry{};
   LLM_CHK_BOOL_RET_STATUS(src_cache.cache_desc.placement != CachePlacement::kHost, LLM_PARAM_INVALID,
                           "[Copy][%ld->%ld] failed, neither H2D nor H2H copy is supported", src_cache.cache_id,
                           dst_cache.cache_id);
-  LLM_CHK_STATUS_RET(ToCacheEntry(src_cache, src_cache_entry, device_ids_.size()), "Failed to check src cache");
-  LLM_CHK_STATUS_RET(ToCacheEntry(dst_cache, dst_cache_entry, device_ids_.size()), "Failed to check dst cache");
+  LLM_CHK_STATUS_RET(ToCacheEntry(src_cache, src_cache_entry, snapshot.device_ids.size()), "Failed to check src cache");
+  LLM_CHK_STATUS_RET(ToCacheEntry(dst_cache, dst_cache_entry, snapshot.device_ids.size()), "Failed to check dst cache");
+  LLM_CHK_BOOL_RET_STATUS(src_cache_entry.cache_addrs.size() == dst_cache_entry.cache_addrs.size(), LLM_PARAM_INVALID,
+                          "cache_addrs size mismatch");
   LLM_CHK_BOOL_RET_STATUS((size == -1) || (size > 0), LLM_PARAM_INVALID, "size must > 0 or == -1, but size = %ld",
                           size);
   llm::CopyCacheParam copy_cache_param{};
@@ -479,7 +619,7 @@ Status LlmDataDist::LlmDataDistImpl::CopyKvCache(const Cache &src_cache, const C
   copy_cache_param.offset = offset;
   copy_cache_param.size = size;
   copy_cache_param.mbuf_involved = true;
-  LLM_CHK_STATUS_RET(llm_data_dist_->CopyCache(src_cache_entry, dst_cache_entry, copy_cache_param, device_ids_),
+  LLM_CHK_STATUS_RET(snapshot.dist->CopyCache(src_cache_entry, dst_cache_entry, copy_cache_param, snapshot.device_ids),
                      "[Copy][%ld->%ld] failed", src_cache.cache_id, dst_cache.cache_id);
   LLMLOGI("[CopyKvBlocks][%ld->%ld] success", src_cache.cache_id, dst_cache.cache_id);
   return LLM_SUCCESS;
@@ -488,9 +628,12 @@ Status LlmDataDist::LlmDataDistImpl::CopyKvCache(const Cache &src_cache, const C
 Status LlmDataDist::LlmDataDistImpl::PullKvBlocks(const CacheIndex &src_cache_index, const Cache &dst_cache,
                                                   const std::vector<uint64_t> &src_blocks,
                                                   const std::vector<uint64_t> &dst_blocks,
-                                                  const KvCacheExtParam &dst_param) {
-  LLM_CHK_BOOL_RET_STATUS((llm_data_dist_ != nullptr && llm_data_dist_->IsInitialized()), ge::FAILED,
+                                                  const KvCacheExtParam &dst_param) const {
+  const auto snapshot = AcquireSnapshot();
+  LLM_CHK_BOOL_RET_STATUS((snapshot.dist != nullptr && snapshot.dist->IsInitialized()), ge::FAILED,
                           "LlmDataDist is not initialized");
+  LLM_CHK_BOOL_RET_STATUS(dst_cache.cache_desc.num_tensors <= kMaxTensorIndicesNum, LLM_PARAM_INVALID,
+                          "num_tensors (%u) exceeds max (%u)", dst_cache.cache_desc.num_tensors, kMaxTensorIndicesNum);
   llm::PullCacheParam pull_cache_param{};
   LLM_CHK_BOOL_RET_STATUS(src_cache_index.batch_index == 0U, LLM_PARAM_INVALID,
                           "invalid src_cache_index.batch_index (%u), only 0 is supported in pull block",
@@ -501,15 +644,19 @@ Status LlmDataDist::LlmDataDistImpl::PullKvBlocks(const CacheIndex &src_cache_in
   pull_cache_param.prompt_blocks = src_blocks;
   pull_cache_param.decoder_blocks = dst_blocks;
   pull_cache_param.tensor_num_per_layer = dst_param.tensor_num_per_layer;
-  CalcIndicesWithValidRanges(dst_param, pull_cache_param);
-  return llm_data_dist_->PullBlocks(dst_cache.cache_id, ToCacheKey(src_cache_index, dst_blocks.empty()),
-                                    pull_cache_param);
+  LLM_CHK_STATUS_RET(CalcIndicesWithValidRanges(dst_param, pull_cache_param));
+  return snapshot.dist->PullBlocks(dst_cache.cache_id, ToCacheKey(src_cache_index, dst_blocks.empty()),
+                                   pull_cache_param);
 }
 
 Status LlmDataDist::LlmDataDistImpl::PullKvCache(const CacheIndex &src_cache_index, const Cache &dst_cache,
-                                                 uint32_t batch_index, int64_t size, const KvCacheExtParam &ext_param) {
-  LLM_CHK_BOOL_RET_STATUS((llm_data_dist_ != nullptr && llm_data_dist_->IsInitialized()), ge::FAILED,
+                                                 uint32_t batch_index, int64_t size,
+                                                 const KvCacheExtParam &ext_param) const {
+  const auto snapshot = AcquireSnapshot();
+  LLM_CHK_BOOL_RET_STATUS((snapshot.dist != nullptr && snapshot.dist->IsInitialized()), ge::FAILED,
                           "LlmDataDist is not initialized");
+  LLM_CHK_BOOL_RET_STATUS(dst_cache.cache_desc.num_tensors <= kMaxTensorIndicesNum, LLM_PARAM_INVALID,
+                          "num_tensors (%u) exceeds max (%u)", dst_cache.cache_desc.num_tensors, kMaxTensorIndicesNum);
   LLM_CHK_BOOL_RET_STATUS((size == -1) || (size > 0), LLM_PARAM_INVALID, "Invalid size (%ld), size must = -1 or > 0",
                           size);
 
@@ -519,12 +666,13 @@ Status LlmDataDist::LlmDataDistImpl::PullKvCache(const CacheIndex &src_cache_ind
   pull_cache_param.batch_index = batch_index;
   pull_cache_param.size = size;
   pull_cache_param.tensor_num_per_layer = ext_param.tensor_num_per_layer;
-  CalcIndicesWithValidRanges(ext_param, pull_cache_param);
-  return llm_data_dist_->PullCache(dst_cache.cache_id, ToCacheKey(src_cache_index, true), pull_cache_param);
+  LLM_CHK_STATUS_RET(CalcIndicesWithValidRanges(ext_param, pull_cache_param));
+  return snapshot.dist->PullCache(dst_cache.cache_id, ToCacheKey(src_cache_index, true), pull_cache_param);
 }
 
 Status LlmDataDist::LlmDataDistImpl::SetRole(LlmRole role, const std::map<AscendString, AscendString> &options) {
-  LLM_CHK_BOOL_RET_STATUS((llm_data_dist_ != nullptr && llm_data_dist_->IsInitialized()), ge::FAILED,
+  const auto snapshot = AcquireSnapshot();
+  LLM_CHK_BOOL_RET_STATUS((snapshot.dist != nullptr && snapshot.dist->IsInitialized()), ge::FAILED,
                           "LlmDataDist is not initialized");
   const auto &role_str = RoleToString(role);
   LLM_CHK_BOOL_RET_STATUS((!role_str.empty()), LLM_PARAM_INVALID, "Invalid role: %d", static_cast<int32_t>(role));
@@ -542,42 +690,54 @@ Status LlmDataDist::LlmDataDistImpl::SetRole(LlmRole role, const std::map<Ascend
     switch_options[llm::kLlmOptionListenIp] = std::to_string(ip_int);
     switch_options[llm::kLlmOptionListenPort] = std::to_string(port);
   }
-  const auto ret = llm_data_dist_->SwitchRole(role_str, switch_options);
+  const auto ret = snapshot.dist->SwitchRole(role_str, switch_options);
+  const auto prev_role = RoleToString(snapshot.role);
   LLM_CHK_BOOL_RET_STATUS(ret == LLM_SUCCESS, ret, "[SetRole] failed, prev_role = %s, target_role = %s",
-                          RoleToString(role_).c_str(), role_str.c_str());
-  LLMLOGI("[SetRole] success, prev_role = %s, target_role = %s", RoleToString(role_).c_str(), role_str.c_str());
-  role_ = role;
+                          prev_role.c_str(), role_str.c_str());
+  LLMLOGI("[SetRole] success, prev_role = %s, target_role = %s", prev_role.c_str(), role_str.c_str());
+  {
+    std::lock_guard<std::mutex> lk(mutex_);
+    role_ = role;
+  }
   return LLM_SUCCESS;
 }
 
-Status LlmDataDist::LlmDataDistImpl::PushData(const Cache &src_cache, const KvCacheExtParam &ext_param,
+Status LlmDataDist::LlmDataDistImpl::PushData(const std::shared_ptr<llm::LLMDataDist> &llm_data_dist,
+                                              const Cache &src_cache, const KvCacheExtParam &ext_param,
                                               llm::TransferCacheConfig &transfer_cache_config,
                                               llm::TransferBlockConfig &transfer_block_config) {
-  auto src_layer_index = ext_param.src_layer_range.first;
-  auto dst_layer_index = ext_param.dst_layer_range.first;
-  // push one appointed layer
+  const int64_t src_layer_index = ext_param.src_layer_range.first;
+  const int64_t dst_layer_index = ext_param.dst_layer_range.first;
   if (src_layer_index >= 0 && (ext_param.src_layer_range.first == ext_param.src_layer_range.second)) {
     transfer_cache_config.layer_index = static_cast<uint64_t>(src_layer_index);
     transfer_cache_config.dst_layer_index = static_cast<uint64_t>(dst_layer_index);
-    return llm_data_dist_->TransferCache(0U, transfer_cache_config, transfer_block_config);
+    return llm_data_dist->TransferCache(0U, transfer_cache_config, transfer_block_config);
+  }
+  uint64_t cache_max_layer = 0U;
+  uint64_t src_layer_u64 = 0U;
+  uint64_t dst_layer_u64 = 0U;
+  if (src_layer_index < 0) {
+    src_layer_u64 = 0U;
+    dst_layer_u64 = 0U;
+    cache_max_layer = GetCacheMaxLayer(src_cache, ext_param);
   } else {
-    int32_t cache_max_layer;
-    // push all ranges without appointed layer
-    if (src_layer_index < 0) {
-      src_layer_index = 0;
-      dst_layer_index = 0;
-      cache_max_layer = GetCacheMaxLayer(src_cache, ext_param);
-      // push the appointed mult-layers
-    } else {
-      cache_max_layer = ext_param.src_layer_range.second;
-    }
-
-    for (; src_layer_index <= cache_max_layer; src_layer_index++, dst_layer_index++) {
-      transfer_cache_config.layer_index = static_cast<uint64_t>(src_layer_index);
-      transfer_cache_config.dst_layer_index = static_cast<uint64_t>(dst_layer_index);
-      const auto ret = llm_data_dist_->TransferCache(0U, transfer_cache_config, transfer_block_config);
-      LLM_CHK_STATUS_RET(ret, "[PushKvCache] failed, src_layer_index = %d.", src_layer_index);
-    }
+    src_layer_u64 = static_cast<uint64_t>(src_layer_index);
+    dst_layer_u64 = static_cast<uint64_t>(dst_layer_index);
+    cache_max_layer = static_cast<uint64_t>(ext_param.src_layer_range.second);
+  }
+  LLM_CHK_BOOL_RET_STATUS(src_layer_u64 <= cache_max_layer, LLM_PARAM_INVALID, "src layer %lu exceeds max layer %lu",
+                          src_layer_u64, cache_max_layer);
+  const uint64_t layer_count = cache_max_layer - src_layer_u64 + 1U;
+  const uint64_t tensor_num = ext_param.tensor_num_per_layer;
+  LLM_CHK_BOOL_RET_STATUS(
+      (tensor_num > 0U) && (layer_count <= static_cast<uint64_t>(kMaxTensorIndicesNum) / tensor_num), LLM_PARAM_INVALID,
+      "push layer count %lu with tensor_num_per_layer %lu exceeds max %u", layer_count, tensor_num,
+      kMaxTensorIndicesNum);
+  for (; src_layer_u64 <= cache_max_layer; ++src_layer_u64, ++dst_layer_u64) {
+    transfer_cache_config.layer_index = src_layer_u64;
+    transfer_cache_config.dst_layer_index = dst_layer_u64;
+    const auto ret = llm_data_dist->TransferCache(0U, transfer_cache_config, transfer_block_config);
+    LLM_CHK_STATUS_RET(ret, "[PushKvCache] failed, src_layer_index = %lu.", src_layer_u64);
   }
   return LLM_SUCCESS;
 }
@@ -585,8 +745,11 @@ Status LlmDataDist::LlmDataDistImpl::PushData(const Cache &src_cache, const KvCa
 Status LlmDataDist::LlmDataDistImpl::PushKvCache(const Cache &src_cache, const CacheIndex &dst_cache_index,
                                                  uint32_t src_batch_index, int64_t size,
                                                  const KvCacheExtParam &ext_param) {
-  LLM_CHK_BOOL_RET_STATUS((llm_data_dist_ != nullptr && llm_data_dist_->IsInitialized()), ge::FAILED,
+  const auto snapshot = AcquireSnapshot();
+  LLM_CHK_BOOL_RET_STATUS((snapshot.dist != nullptr && snapshot.dist->IsInitialized()), ge::FAILED,
                           "LlmDataDist is not initialized");
+  LLM_CHK_BOOL_RET_STATUS(src_cache.cache_desc.num_tensors <= kMaxTensorIndicesNum, LLM_PARAM_INVALID,
+                          "num_tensors (%u) exceeds max (%u)", src_cache.cache_desc.num_tensors, kMaxTensorIndicesNum);
   LLM_CHK_BOOL_RET_STATUS(src_cache.cache_desc.placement == CachePlacement::kDevice, LLM_PARAM_INVALID,
                           "Only support push to device cache");
   LLM_CHK_BOOL_RET_STATUS((size == -1), LLM_PARAM_INVALID, "Invalid size (%ld), size only support -1 currently.", size);
@@ -608,15 +771,18 @@ Status LlmDataDist::LlmDataDistImpl::PushKvCache(const Cache &src_cache, const C
   transfer_cache_config.type = kCacheKeyByIdType;
   transfer_cache_config.tensor_num_per_layer = ext_param.tensor_num_per_layer;
   llm::TransferBlockConfig transfer_block_config{};
-  return PushData(src_cache, ext_param, transfer_cache_config, transfer_block_config);
+  return PushData(snapshot.dist, src_cache, ext_param, transfer_cache_config, transfer_block_config);
 }
 
 Status LlmDataDist::LlmDataDistImpl::PushKvBlocks(const Cache &src_cache, const CacheIndex &dst_cache_index,
                                                   const std::vector<uint64_t> &src_blocks,
                                                   const std::vector<uint64_t> &dst_blocks,
                                                   const KvCacheExtParam &ext_param) {
-  LLM_CHK_BOOL_RET_STATUS((llm_data_dist_ != nullptr && llm_data_dist_->IsInitialized()), ge::FAILED,
+  const auto snapshot = AcquireSnapshot();
+  LLM_CHK_BOOL_RET_STATUS((snapshot.dist != nullptr && snapshot.dist->IsInitialized()), ge::FAILED,
                           "LlmDataDist is not initialized");
+  LLM_CHK_BOOL_RET_STATUS(src_cache.cache_desc.num_tensors <= kMaxTensorIndicesNum, LLM_PARAM_INVALID,
+                          "num_tensors (%u) exceeds max (%u)", src_cache.cache_desc.num_tensors, kMaxTensorIndicesNum);
   LLM_CHK_BOOL_RET_STATUS(src_cache.cache_desc.placement == CachePlacement::kDevice, LLM_PARAM_INVALID,
                           "Only support push to device cache");
 
@@ -647,7 +813,7 @@ Status LlmDataDist::LlmDataDistImpl::PushKvBlocks(const Cache &src_cache, const 
   transfer_block_config.src_blocks = src_blocks;
   transfer_block_config.dst_blocks = dst_blocks;
 
-  return PushData(src_cache, ext_param, transfer_cache_config, transfer_block_config);
+  return PushData(snapshot.dist, src_cache, ext_param, transfer_cache_config, transfer_block_config);
 }
 
 LlmDataDist::LlmDataDist(uint64_t cluster_id, LlmRole role) {

@@ -563,7 +563,7 @@ class TransferWithCacheKeyConfig:
         self._dst_layer_range = dst_layer_range
         raise_if_false(
             (src_layer_range.stop - src_layer_range.start)
-            == (dst_layer_range.stop - src_layer_range.start),
+            == (dst_layer_range.stop - dst_layer_range.start),
             "src_layer_range size shoulde be equal to dst_layer_range size",
         )
         check_uint32("src_batch_index", src_batch_index)

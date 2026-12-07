@@ -97,10 +97,20 @@ ge::Status CacheManager::CopyCacheForContinuous(const CacheEntry &src_cache_entr
   auto src_offset = src_cache_entry.stride * copy_cache_param.src_batch_index + copy_cache_param.offset;
   auto dst_offset = dst_cache_entry.stride * copy_cache_param.dst_batch_index + copy_cache_param.offset;
   LLMLOGI("[Copy][%ld->%ld] start", src_id, dst_id);
-  EnsureCopyStream(device_index);
+  LLM_CHK_BOOL_RET_STATUS(src_cache_entry.cache_addrs.size() == dst_cache_entry.cache_addrs.size(),
+                          ge::LLM_PARAM_INVALID, "[Copy][%ld->%ld] cache_addrs size mismatch, src = %zu, dst = %zu",
+                          src_id, dst_id, src_cache_entry.cache_addrs.size(), dst_cache_entry.cache_addrs.size());
+  LLM_CHK_BOOL_RET_STATUS(device_index < copy_streams_.size(), ge::LLM_PARAM_INVALID,
+                          "device_index (%zu) out of range [0, %zu)", device_index, copy_streams_.size());
+  LLM_CHK_STATUS_RET(EnsureCopyStream(device_index));
   const auto copy_kind = ResolveCopyKind(src_cache_entry.placement, dst_cache_entry.placement);
   CopyJob copy_job(copy_streams_[device_index], copy_cache_param.mbuf_involved);
   auto begin = device_index * per_device_addr_num;
+  LLM_CHK_BOOL_RET_STATUS(begin + per_device_addr_num <= src_cache_entry.cache_addrs.size(), ge::LLM_PARAM_INVALID,
+                          "[Copy][%ld->%ld] tensor addr index out of range, begin = %zu, per_device = %zu, size = %zu",
+                          src_id, dst_id, begin, per_device_addr_num, src_cache_entry.cache_addrs.size());
+  LLM_CHK_BOOL_RET_STATUS(begin + per_device_addr_num <= dst_cache_entry.cache_addrs.size(), ge::LLM_PARAM_INVALID,
+                          "[Copy][%ld->%ld] dst tensor addr index out of range", src_id, dst_id);
   for (size_t i = 0U; i < per_device_addr_num; ++i) {
     auto src_addr = llm::PtrToPtr<void, uint8_t>(src_cache_entry.cache_addrs[begin + i].get()) + src_offset;
     auto dst_max = dst_cache_entry.stride - copy_cache_param.offset;
@@ -127,10 +137,19 @@ ge::Status CacheManager::CopyCacheForBlocks(const CacheEntry &src_cache_entry, c
                           src_cache_entry.stride, dst_cache_entry.stride);
   const auto block_size = src_cache_entry.stride;
   LLMLOGI("[Copy][%ld->%ld] start", src_id, dst_id);
-  EnsureCopyStream(device_index);
+  LLM_CHK_BOOL_RET_STATUS(src_cache_entry.cache_addrs.size() == dst_cache_entry.cache_addrs.size(),
+                          ge::LLM_PARAM_INVALID, "[Copy][%ld->%ld] cache_addrs size mismatch, src = %zu, dst = %zu",
+                          src_id, dst_id, src_cache_entry.cache_addrs.size(), dst_cache_entry.cache_addrs.size());
+  LLM_CHK_BOOL_RET_STATUS(device_index < copy_streams_.size(), ge::LLM_PARAM_INVALID,
+                          "device_index (%zu) out of range [0, %zu)", device_index, copy_streams_.size());
+  LLM_CHK_STATUS_RET(EnsureCopyStream(device_index));
   CopyJob copy_job(copy_streams_[device_index], copy_cache_param.mbuf_involved);
   const auto copy_kind = ResolveCopyKind(src_cache_entry.placement, dst_cache_entry.placement);
   auto begin = device_index * per_device_addr_num;
+  LLM_CHK_BOOL_RET_STATUS(begin + per_device_addr_num <= src_cache_entry.cache_addrs.size(), ge::LLM_PARAM_INVALID,
+                          "[Copy][%ld->%ld] tensor addr index out of range", src_id, dst_id);
+  LLM_CHK_BOOL_RET_STATUS(begin + per_device_addr_num <= dst_cache_entry.cache_addrs.size(), ge::LLM_PARAM_INVALID,
+                          "[Copy][%ld->%ld] dst tensor addr index out of range", src_id, dst_id);
   for (size_t i = 0U; i < per_device_addr_num; ++i) {
     auto src_addr_base = llm::PtrToPtr<void, uint8_t>(src_cache_entry.cache_addrs[begin + i].get());
     auto dst_addr_base = llm::PtrToPtr<void, uint8_t>(dst_cache_entry.cache_addrs[begin + i].get());
@@ -140,7 +159,7 @@ ge::Status CacheManager::CopyCacheForBlocks(const CacheEntry &src_cache_entry, c
       LLM_CHK_BOOL_RET_STATUS(src_block_index < src_cache_entry.num_blocks, ge::LLM_PARAM_INVALID,
                               "src_block_index:%lu out of range [0, %lu)", src_block_index, src_cache_entry.num_blocks);
       LLM_CHK_BOOL_RET_STATUS(dst_block_index < dst_cache_entry.num_blocks, ge::LLM_PARAM_INVALID,
-                              "dst_block_index:%lu out of range [0, %lu)", dst_block_index, src_cache_entry.num_blocks);
+                              "dst_block_index:%lu out of range [0, %lu)", dst_block_index, dst_cache_entry.num_blocks);
       auto src_addr = src_addr_base + block_size * src_block_index;
       auto dst_addr = dst_addr_base + block_size * dst_block_index;
       LLM_CHK_STATUS_RET(copy_job.AddCopyTask(dst_addr, block_size, src_addr, block_size, copy_kind),
@@ -191,6 +210,8 @@ rtMemcpyKind_t CacheManager::ResolveCopyKind(CachePlacement src_placement, Cache
 }
 
 void CacheManager::DestroyCopyStream(size_t device_index) {
+  // EnsureCopyStream touches the same slot under copy_mu_; keep teardown symmetric with it.
+  std::lock_guard<std::mutex> lk(copy_mu_);
   if (device_index < copy_streams_.size() && (copy_streams_[device_index] != nullptr)) {
     LLM_CHK_ACL(aclrtDestroyStream(copy_streams_[device_index]));
     copy_streams_[device_index] = nullptr;

@@ -99,7 +99,7 @@ Status EngineDaemon::InitializeExecutor() {
   }
 
   GE_CHK_STATUS_RET_NOLOG(RtsApiUtils::SetDevice(device_id_));
-  DF_CHK_ACL(aclrtCreateContext(&rt_context_, device_id_));
+  DF_CHK_ACL_RET(aclrtCreateContext(&rt_context_, device_id_));
   GE_CHK_STATUS_RET_NOLOG(InitializeGeExecutor());
   const auto reg_ret = rtRegTaskFailCallbackByModule("NpuExe", [](rtExceptionInfo *excpt_info) {
     if (excpt_info != nullptr) {
@@ -259,15 +259,16 @@ Status EngineDaemon::LoopEvents() {
 Status EngineDaemon::FinalizeMaintenance() {
   const auto ret = MsprofFinalize();
   GE_CHK_STATUS_RET(ret, "MsprofFinalize failed, ret=%d.", ret);
+  Status dump_ret = SUCCESS;
   if (is_dump_inited_) {
     const int32_t adx_ret = AdxDataDumpServerUnInit();
     GE_CHK_STATUS_RET(adx_ret, "AdxDataDumpServerUnInit failed, ret=%d.", adx_ret);
     DumpConfig dump_cfg;
     dump_cfg.dump_status = kDumpoff;
     dump_cfg.dump_debug = kDumpoff;
-    const Status dump_ret = ge_executor_.SetDump(dump_cfg);
-    GE_CHK_STATUS_RET(ret, "Executor set dump failed, ret=%d.", dump_ret);
+    dump_ret = ge_executor_.SetDump(dump_cfg);
   }
+  GE_CHK_STATUS_RET(dump_ret, "Executor set dump failed, ret=%d.", dump_ret);
   is_dump_inited_ = false;
   return SUCCESS;
 }

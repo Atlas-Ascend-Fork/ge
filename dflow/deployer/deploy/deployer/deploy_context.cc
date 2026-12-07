@@ -259,13 +259,13 @@ Status DeployContext::ProcessSharedContent(const deployer::SharedContentDescRequ
 
 void DeployContext::AbnormalPidsToSubmodelInstance(deployer::DeployerResponse &response,
                                                    std::map<ExecutorManager::ExecutorKey, bool> &abnormal_pids) {
+  std::lock_guard<std::mutex> lk(abnormal_heartbeat_info_mu_);
   GELOGI(
       "Start change abnormal pids to submodel instance, abnormal_pids size=%zu,"
       " rootmodel_to_submodel list size=%zu",
       abnormal_pids.size(), local_rootmodel_to_submodel_descs_.size());
   auto abnormal_submodel_instance_name =
       response.mutable_heartbeat_response()->mutable_abnormal_submodel_instance_name();
-  std::lock_guard<std::mutex> lk(abnormal_heartbeat_info_mu_);
   for (auto &iter_rootmodel_to_submodel_descs_ : local_rootmodel_to_submodel_descs_) {
     auto root_model_id = iter_rootmodel_to_submodel_descs_.first;
     GELOGI("root_model_id=%u, submodel size=%zu,", root_model_id, iter_rootmodel_to_submodel_descs_.second.size());
@@ -413,7 +413,10 @@ Status DeployContext::VarManagerPreAlloc(DeployerVarManager &var_manager) const 
 }
 
 Status DeployContext::LoadLocalSubmodels(DeployState &deploy_state) {
-  local_rootmodel_to_submodel_descs_[deploy_state.GetRootModelId()] = deploy_state.local_submodel_descs_;
+  {
+    std::lock_guard<std::mutex> lk(abnormal_heartbeat_info_mu_);
+    local_rootmodel_to_submodel_descs_[deploy_state.GetRootModelId()] = deploy_state.local_submodel_descs_;
+  }
   GE_CHK_STATUS_RET(VarManagersPreAlloc(deploy_state), "Failed to pre alloc var managers");
   GE_CHK_STATUS_RET(PrepareExecutors(deploy_state), "Failed to prepare executors");
   auto parallel_num = deploy_state.local_submodel_descs_.size();

@@ -119,7 +119,7 @@ class RemoteDeployer : public Deployer {
   Status connected_status_ = FAILED;
   int64_t client_id_ = 0;
   Status dev_status_ = SUCCESS;
-  bool exception_{false};
+  std::atomic_bool exception_{false};
 };
 }  // namespace ge
 

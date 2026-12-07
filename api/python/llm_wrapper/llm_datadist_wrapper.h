@@ -11,6 +11,10 @@
 #ifndef AIR_PYTHON_LLM_WRAPPER_LLM_DATADIST_WRAPPER_H
 #define AIR_PYTHON_LLM_WRAPPER_LLM_DATADIST_WRAPPER_H
 
+#include <condition_variable>
+#include <memory>
+#include <mutex>
+
 #include "llm_datadist_internal.h"
 #include "llm_tensor.h"
 
@@ -86,7 +90,12 @@ class LLMDataDistWrapper {
   static std::vector<llm::ClusterInfo> UnpackClusterInfos(const std::vector<ClusterInfoTuple> &clusters);
 
  private:
-  static std::unique_ptr<LLMDataDist> llm_data_dist;
+  static std::shared_ptr<LLMDataDist> AcquireDistSnapshot();
+
+  static std::mutex wrapper_mutex_;
+  static std::condition_variable wrapper_cv_;
+  static bool finalizing_;
+  static std::shared_ptr<LLMDataDist> llm_data_dist;
 };
 }  // namespace llm
 

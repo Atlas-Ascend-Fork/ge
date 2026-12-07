@@ -40,4 +40,31 @@ TEST_F(DeployerTest, TestProcessFail) {
   deployer::DeployerResponse response;
   ASSERT_NE(remote_deployer.Process(request, response), SUCCESS);
 }
+
+TEST_F(DeployerTest, Process_ReturnFailed_ExceptionAndLoadModelRequest) {
+  NodeConfig node_config;
+  RemoteDeployer remote_deployer(node_config);
+  remote_deployer.exception_ = true;
+  deployer::DeployerRequest request;
+  deployer::DeployerResponse response;
+  request.set_type(deployer::kLoadModel);
+
+  EXPECT_EQ(remote_deployer.Process(request, response), FAILED);
+  EXPECT_EQ(response.error_code(), static_cast<uint32_t>(FAILED));
+}
+
+TEST_F(DeployerTest, Process_ReturnSuccess_ExceptionAndTeardownRequest) {
+  NodeConfig node_config;
+  RemoteDeployer remote_deployer(node_config);
+  remote_deployer.exception_ = true;
+  deployer::DeployerRequest request;
+  deployer::DeployerResponse response;
+
+  request.set_type(deployer::kUnloadModel);
+  EXPECT_EQ(remote_deployer.Process(request, response), SUCCESS);
+  request.set_type(deployer::kClearModelData);
+  EXPECT_EQ(remote_deployer.Process(request, response), SUCCESS);
+  request.set_type(deployer::kUpdateProfilingInfo);
+  EXPECT_EQ(remote_deployer.Process(request, response), SUCCESS);
+}
 }  // namespace ge

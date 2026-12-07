@@ -559,4 +559,34 @@ TEST_F(ProxyDynamicModelExecutorTest, ExceptionNotify) {
   // proxy dynamic model executor no need notify exception.
   EXPECT_EQ(executor.ExceptionNotify(0, 100), SUCCESS);
 }
+
+TEST_F(ProxyDynamicModelExecutorTest, PublishOutputWithoutExecute_InitEachDescAsEmptyTensor_MultiDynamicOutputs) {
+  MockProxyDynamicModelExecutor executor;
+  executor.is_output_dynamic_ = {true, true};
+  const size_t dynamic_output_num = 2U;
+  rtMbufPtr_t resp_msg_mbuf = nullptr;
+  const size_t resp_mbuf_size = dynamic_output_num * sizeof(RuntimeTensorDesc);
+  EXPECT_EQ(rtMbufAlloc(&resp_msg_mbuf, resp_mbuf_size), RT_ERROR_NONE);
+  void *buffer_addr = nullptr;
+  EXPECT_EQ(rtMbufGetBuffAddr(resp_msg_mbuf, &buffer_addr), RT_ERROR_NONE);
+  ASSERT_EQ(memset_s(buffer_addr, resp_mbuf_size, 0xFF, resp_mbuf_size), EOK);
+  executor.model_execute_param_.resp_mbuf = resp_msg_mbuf;
+
+  EXPECT_EQ(executor.PublishOutputWithoutExecute(), SUCCESS);
+  const auto *runtime_tensor_descs = reinterpret_cast<const RuntimeTensorDesc *>(buffer_addr);
+  for (size_t i = 0U; i < dynamic_output_num; ++i) {
+    EXPECT_EQ(runtime_tensor_descs[i].shape[0], 1);
+    EXPECT_EQ(runtime_tensor_descs[i].shape[1], 0);
+    EXPECT_EQ(runtime_tensor_descs[i].data_size, 0U);
+  }
+  rtMbufFree(resp_msg_mbuf);
+}
+
+TEST_F(ProxyDynamicModelExecutorTest, PublishOutputWithoutExecute_ReturnFailed_RespHeadInvalid) {
+  MockProxyDynamicModelExecutor executor;
+  executor.is_output_dynamic_ = {true};
+  executor.model_execute_param_.resp_mbuf = nullptr;
+
+  EXPECT_EQ(executor.PublishOutputWithoutExecute(), FAILED);
+}
 }  // namespace ge
