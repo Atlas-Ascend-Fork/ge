@@ -121,7 +121,10 @@ static void ExecutorWithKernelRunForLstmpExeGraph(benchmark::State &state) {
   auto model_executor = ModelV2Executor::Create(exe_graph);
   auto allocator = memory::CachingMemAllocator::GetAllocator();
   auto mem_block = allocator->Malloc(2048 * 2);
-  memset_s(const_cast<void *>(mem_block->GetAddr()), mem_block->GetSize(), 0, 2048 * 2);
+  if (memset_s(const_cast<void *>(mem_block->GetAddr()), mem_block->GetSize(), 0, 2048 * 2) != EOK) {
+    mem_block->Free();
+    return;
+  }
 
   model_executor->Load();
   auto outputs = FakeTensors({2048}, 3, const_cast<void *>(mem_block->GetAddr()));
@@ -181,7 +184,10 @@ static void ParallelExecutorWithKernelRunForLstmpExeGraph(benchmark::State &stat
 
   auto allocator = memory::CachingMemAllocator::GetAllocator();
   auto mem_block = allocator->Malloc(2048 * 2);
-  memset_s(const_cast<void *>(mem_block->GetAddr()), mem_block->GetSize(), 0, 2048 * 2);
+  if (memset_s(const_cast<void *>(mem_block->GetAddr()), mem_block->GetSize(), 0, 2048 * 2) != EOK) {
+    mem_block->Free();
+    return;
+  }
   model_executor->Load();
   auto outputs = FakeTensors({2048}, 3, const_cast<void *>(mem_block->GetAddr()));
 

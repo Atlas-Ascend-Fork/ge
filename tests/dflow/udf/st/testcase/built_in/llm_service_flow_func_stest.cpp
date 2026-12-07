@@ -102,7 +102,13 @@ int halMbufAllocExStub(uint64_t size, unsigned int align, unsigned long flag, in
     return 1;
   }
   MbufImpl *mbuf_impl = new (std::nothrow) MbufImpl();
-  memset_s(mbuf_impl, sizeof(MbufImpl), 0, sizeof(MbufImpl));
+  if (mbuf_impl == nullptr) {
+    return DRV_ERROR_OUT_OF_MEMORY;
+  }
+  if (memset_s(mbuf_impl, sizeof(MbufImpl), 0, sizeof(MbufImpl)) != EOK) {
+    delete mbuf_impl;
+    return DRV_ERROR_INNER_ERR;
+  }
   mbuf_impl->mbuf_size = size;
   *mbuf = reinterpret_cast<Mbuf *>(mbuf_impl);
   return DRV_ERROR_NONE;
@@ -110,6 +116,9 @@ int halMbufAllocExStub(uint64_t size, unsigned int align, unsigned long flag, in
 
 int halMbufAllocStub(uint64_t count, Mbuf **mbuf) {
   MbufImpl *mbuf_impl = new (std::nothrow) MbufImpl();
+  if (mbuf_impl == nullptr) {
+    return DRV_ERROR_OUT_OF_MEMORY;
+  }
   mbuf_impl->mbuf_size = count;
   *mbuf = reinterpret_cast<Mbuf *>(mbuf_impl);
   return DRV_ERROR_NONE;

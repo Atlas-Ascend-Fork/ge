@@ -617,7 +617,11 @@ aclError AclRuntimeStub::aclrtMalloc(void **devPtr, size_t size, aclrtMemMallocP
   (void)mmGetEnv(kEnvHybridProfiling, &record_path1[0], static_cast<uint32_t>(MMPA_MAX_PATH));
   if (std::string(&record_path1[0]).find("1") != std::string::npos) {
     *devPtr = new uint8_t[size];
-    memset_s(*devPtr, size, 0, size);
+    if (memset_s(*devPtr, size, 0, size) != EOK) {
+      delete[] (uint8_t *)*devPtr;
+      *devPtr = nullptr;
+      return ACL_ERROR_RT_INTERNAL_ERROR;
+    }
     return ACL_SUCCESS;
   }
   if (std::string(__FUNCTION__) == g_acl_stub_mock) {
@@ -631,7 +635,15 @@ aclError AclRuntimeStub::aclrtMalloc(void **devPtr, size_t size, aclrtMemMallocP
   int32_t ret = mmGetEnv(kEnvRecordPath_Huge, &record_path_Huge[0], static_cast<uint32_t>(MMPA_MAX_PATH));
   if ((ret == EN_OK) && (strlen(record_path_Huge) != 0)) {
     *devPtr = new uint8_t[size];
-    memset_s(*devPtr, size, 0, size);
+    for (size_t offset = 0U; offset < size;) {
+      const size_t memset_size = std::min(size - offset, static_cast<size_t>(SECUREC_MEM_MAX_LEN));
+      if (memset_s((uint8_t *)*devPtr + offset, memset_size, 0, memset_size) != EOK) {
+        delete[] (uint8_t *)*devPtr;
+        *devPtr = nullptr;
+        return ACL_ERROR_RT_INTERNAL_ERROR;
+      }
+      offset += memset_size;
+    }
     return ACL_SUCCESS;
   }
   if (size > INT32_MAX) {
@@ -639,7 +651,11 @@ aclError AclRuntimeStub::aclrtMalloc(void **devPtr, size_t size, aclrtMemMallocP
     return ACL_SUCCESS;
   }
   *devPtr = new uint8_t[size];
-  memset_s(*devPtr, size, 0, size);
+  if (memset_s(*devPtr, size, 0, size) != EOK) {
+    delete[] (uint8_t *)*devPtr;
+    *devPtr = nullptr;
+    return ACL_ERROR_RT_INTERNAL_ERROR;
+  }
   return ACL_SUCCESS;
 }
 
@@ -942,7 +958,11 @@ aclError AclRuntimeStub::aclrtMallocForTaskScheduler(void **dev_ptr, size_t size
   if (*dev_ptr == nullptr) {
     return ACL_ERROR_RT_INTERNAL_ERROR;
   }
-  memset_s(*dev_ptr, size, 0, size);
+  if (memset_s(*dev_ptr, size, 0, size) != EOK) {
+    delete[] (uint8_t *)*dev_ptr;
+    *dev_ptr = nullptr;
+    return ACL_ERROR_RT_INTERNAL_ERROR;
+  }
   return ACL_SUCCESS;
 }
 
@@ -954,7 +974,11 @@ aclError AclRuntimeStub::aclrtReserveMemAddress(void **virPtr, size_t size, size
   } else {
     *virPtr = new uint8_t[reserve_mem_size_];
   }
-  memset_s(*virPtr, reserve_mem_size_, 0, reserve_mem_size_);
+  if (memset_s(*virPtr, reserve_mem_size_, 0, reserve_mem_size_) != EOK) {
+    delete[] (uint8_t *)*virPtr;
+    *virPtr = nullptr;
+    return ACL_ERROR_RT_INTERNAL_ERROR;
+  }
   return ACL_SUCCESS;
 }
 

@@ -350,10 +350,10 @@ TEST_F(MultiInOutSTest, raw_data_basic_test) {
   const auto &mbuf_msg_mbuf_info2 = mbuf_msg2->GetMbufInfo();
   EXPECT_NE(mbuf_msg_mbuf_info1.mbuf_addr, nullptr);
   EXPECT_GE(mbuf_msg_mbuf_info1.mbuf_len, sizeof(data1));
-  memcpy_s(mbuf_msg_mbuf_info1.mbuf_addr, mbuf_msg_mbuf_info1.mbuf_len, data1, sizeof(data1));
+  EXPECT_EQ(memcpy_s(mbuf_msg_mbuf_info1.mbuf_addr, mbuf_msg_mbuf_info1.mbuf_len, data1, sizeof(data1)), EOK);
   EXPECT_NE(mbuf_msg_mbuf_info2.mbuf_addr, nullptr);
   EXPECT_GE(mbuf_msg_mbuf_info2.mbuf_len, sizeof(data2));
-  memcpy_s(mbuf_msg_mbuf_info2.mbuf_addr, mbuf_msg_mbuf_info2.mbuf_len, data2, sizeof(data2));
+  EXPECT_EQ(memcpy_s(mbuf_msg_mbuf_info2.mbuf_addr, mbuf_msg_mbuf_info2.mbuf_len, data2, sizeof(data2)), EOK);
 
   Mbuf *mbuf1_ref = nullptr;
   halMbufCopyRef(mbuf_msg1->GetMbuf(), &mbuf1_ref);

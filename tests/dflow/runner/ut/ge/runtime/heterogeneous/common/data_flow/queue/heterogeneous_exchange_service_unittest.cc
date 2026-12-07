@@ -406,7 +406,7 @@ TEST_F(HeterogeneousExchangeServiceTest, MultiThreadCopy_small_memory) {
   size_t size = 1024;
   std::unique_ptr<uint8_t[]> src = std::make_unique<uint8_t[]>(size);
   std::unique_ptr<uint8_t[]> dst = std::make_unique<uint8_t[]>(size);
-  memset_s(src.get(), size, 'A', size);
+  EXPECT_EQ(memset_s(src.get(), size, 'A', size), EOK);
   HeterogeneousExchangeService exchange_service;
   EXPECT_EQ(exchange_service.MultiThreadCopy(dst.get(), size, src.get(), size), SUCCESS);
   EXPECT_EQ(memcmp(src.get(), dst.get(), size), 0);
@@ -416,7 +416,7 @@ TEST_F(HeterogeneousExchangeServiceTest, MultiThreadCopy_big_memory) {
   size_t size = 50 * 1024 * 1024;
   std::unique_ptr<uint8_t[]> src = std::make_unique<uint8_t[]>(size);
   std::unique_ptr<uint8_t[]> dst = std::make_unique<uint8_t[]>(size);
-  memset_s(src.get(), size, 'A', size);
+  EXPECT_EQ(memset_s(src.get(), size, 'A', size), EOK);
   HeterogeneousExchangeService exchange_service;
   EXPECT_EQ(exchange_service.MultiThreadCopy(dst.get(), size, src.get(), size), SUCCESS);
   EXPECT_EQ(memcmp(src.get(), dst.get(), size), 0);

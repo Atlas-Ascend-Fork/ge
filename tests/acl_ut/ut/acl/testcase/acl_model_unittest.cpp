@@ -5043,7 +5043,10 @@ ge::graphStatus LoadDataFromFileV2Stub(const char *path, ge::ModelData &model_da
   auto model_p = ConstructBundleOm(3, size);
   // delete is outside
   auto p_new = new uint8_t[size];
-  memcpy_s(p_new, size, model_p.get(), size);
+  if (memcpy_s(p_new, size, model_p.get(), size) != EOK) {
+    delete[] p_new;
+    return GRAPH_FAILED;
+  }
   model_data.model_len = size;
   model_data.model_data = p_new;
   return GRAPH_SUCCESS;
@@ -5055,7 +5058,10 @@ ge::graphStatus LoadDataFromFileV3Stub(const char *path, ge::ModelData &model_da
   auto model_p = ConstructBundleOmWithVarWeight(3, size);
   // delete is outside
   auto p_new = new uint8_t[size];
-  memcpy_s(p_new, size, model_p.get(), size);
+  if (memcpy_s(p_new, size, model_p.get(), size) != EOK) {
+    delete[] p_new;
+    return GRAPH_FAILED;
+  }
   model_data.model_len = size;
   model_data.model_data = p_new;
   return GRAPH_SUCCESS;
