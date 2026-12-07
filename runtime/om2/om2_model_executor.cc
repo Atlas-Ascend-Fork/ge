@@ -282,6 +282,7 @@ ge::Status ParseConstItems(const gert::GertModelDataConstantsConfig &config, std
   const size_t const_num = config.consts.size();
   std::vector<char> seen_indices(const_num, 0);
   for (const auto &meta : config.consts) {
+    GE_ASSERT_NOTNULL(meta, "[OM2][Check] Constants config contains a null const meta entry.");
     Om2ConstItem const_item;
     const_item.index = meta->index;
     if ((const_item.index >= const_num) || (seen_indices[const_item.index] != 0)) {
@@ -340,10 +341,12 @@ ge::Status ClassifyConstItems(const std::vector<Om2ConstItem> &const_items, Clas
 // 按 INTERNAL 常量的 file_name 查找常量数据源（多个 INTERNAL 共享同一数据文件，如 constant_0）
 ge::Status FindInternalWeightBuf(const gert::GertModelData &om2_data,
                                  const gert::GertModelDataConstantsConfig &constants_config,
-                                 ge::ReadonlyByteBuffer &weight_buf) {
+                                 ge::ReadonlyByteBuffer &weight_buf, size_t &weight_data_size) {
+  weight_data_size = 0U;
   bool has_internal_const = false;
   std::string internal_file_name;
   for (const auto &const_meta : constants_config.consts) {
+    GE_ASSERT_NOTNULL(const_meta, "[OM2][Check] Constants config contains a null const meta entry.");
     if ((std::string(gert::GertGetStr(const_meta->type)) == "INTERNAL") &&
         (GetGertModelConstPlacement(*const_meta) != GertModelDataConstPlacement::kHost)) {
       has_internal_const = true;
@@ -370,6 +373,7 @@ ge::Status FindInternalWeightBuf(const gert::GertModelData &om2_data,
     return ACL_ERROR_GE_PARAM_INVALID;
   }
   weight_buf = ge::ReadonlyByteBuffer(data_it->get()->data.get(), ge::ConditionalDeleter{false});
+  weight_data_size = static_cast<size_t>(data_it->get()->data_size);
   return ge::SUCCESS;
 }
 
@@ -382,6 +386,7 @@ ge::Status FindVarWeightBuf(const gert::GertModelData &om2_data, const gert::Ger
   if (var_file_name.empty()) {
     return ge::SUCCESS;
   }
+  GE_ASSERT_NOTNULL(om2_data.variables, "[om2] variables is null");
   const auto &var_weight_data = om2_data.variables->var_weight_data;
   const auto data_it =
       std::find_if(var_weight_data.begin(), var_weight_data.end(),
@@ -482,9 +487,11 @@ class Om2ModelExecutor::Impl {
   ge::Status LoadFromOm2ModelData(const gert::GertModelData &om2_data, ge::ReadonlyByteBuffer &weight_buf,
                                   std::vector<KernelBinInfo> &kernel_bin_info) {
     has_model_ = false;
-    CloseMemFd(run_model_info_.so_fd);
+    ReleaseSharedLibs();
     run_model_info_ = RunModelInfo();
     model_meta_info_ = ModelMetaInfo();
+    aipp_infos_.clear();
+    internal_weight_data_size_ = 0U;
     weight_buf.reset(nullptr);
     kernel_bin_info.clear();
 
@@ -537,7 +544,8 @@ class Om2ModelExecutor::Impl {
       }
     }
 
-    GE_CHK_STATUS_RET_NOLOG(FindInternalWeightBuf(om2_data, *unit.constants_config, weight_buf));
+    GE_CHK_STATUS_RET_NOLOG(
+        FindInternalWeightBuf(om2_data, *unit.constants_config, weight_buf, internal_weight_data_size_));
 
     return ge::SUCCESS;
   }
@@ -580,6 +588,7 @@ class Om2ModelExecutor::Impl {
     model_meta_info_.origin_input_dims = meta.origin_input_dims;
     model_meta_info_.output_desc = DeepCopyGertTensorDescs(meta.output_desc);
     model_meta_info_.output_desc_v2 = DeepCopyGertTensorDescs(meta.output_desc_v2);
+    aipp_infos_.clear();
     aipp_infos_.reserve(meta.aipp_infos.size());
     for (const auto &aipp : meta.aipp_infos) {
       if (aipp != nullptr) {
@@ -1342,6 +1351,32 @@ class Om2ModelExecutor::Impl {
     return ge::SUCCESS;
   }
 
+  // 释放模型 SO 与自定义算子 SO 的 dlopen 引用及对应 memfd。须在 GertModelUnload 之后调用：
+  // 卸载期间模型 SO 仍可能执行自定义算子侧代码。先 dlclose 再关闭 memfd，与主 SO 原有释放顺序一致。
+  void ReleaseSharedLibs() {
+    if (run_model_info_.so_handle != nullptr) {
+      if (mmDlclose(run_model_info_.so_handle) != 0) {
+        const char_t *error = mmDlerror();
+        error = (error == nullptr) ? "" : error;
+        GELOGI("[OM2][Dlclose] path = %s, error = %s", run_model_info_.so_file.c_str(), error);
+      }
+      run_model_info_.so_handle = nullptr;
+    }
+    CloseMemFd(run_model_info_.so_fd);
+    for (auto &so_info : run_model_info_.cust_shared_libs) {
+      if (so_info.so_handle != nullptr) {
+        if (mmDlclose(so_info.so_handle) != 0) {
+          const char_t *error = mmDlerror();
+          error = (error == nullptr) ? "" : error;
+          GELOGI("[OM2][Dlclose] custom op so path = %s, error = %s", so_info.so_file.c_str(), error);
+        }
+        so_info.so_handle = nullptr;
+      }
+      CloseMemFd(so_info.so_fd);
+    }
+    run_model_info_.cust_shared_libs.clear();
+  }
+
   void Cleanup() {
     if (profiling_impl_ != nullptr) {
       (void)profiling_impl_->UnregisterModelFromProfilingRuntime(model_id_);
@@ -1383,15 +1418,8 @@ class Om2ModelExecutor::Impl {
       }
       run_model_info_.external_rt_model = nullptr;
     }
-    if (run_model_info_.so_handle != nullptr) {
-      if (mmDlclose(run_model_info_.so_handle) != 0) {
-        const char_t *error = mmDlerror();
-        error = (error == nullptr) ? "" : error;
-        GELOGI("[OM2][Dlclose] path = %s, error = %s", run_model_info_.so_file.c_str(), error);
-      }
-      run_model_info_.so_handle = nullptr;
-    }
-    CloseMemFd(run_model_info_.so_fd);
+    ReleaseSharedLibs();
+    aipp_infos_.clear();
     ReleaseOwnedMemory();
     if (owner_ != nullptr) {
       (void)gert::HcclHostFinalize(static_cast<void *>(owner_));
@@ -1416,6 +1444,11 @@ class Om2ModelExecutor::Impl {
              "[OM2][Check] Missing internal host weight buffer, the internal weight file is not found in OM2 file.");
       return ACL_ERROR_GE_PARAM_INVALID;
     }
+    // internal_weight_size 来自模型元数据：H2D 拷贝长度不得超过常量数据源的实际字节数，否则主机侧越界读
+    GE_ASSERT_TRUE(internal_weight_size <= internal_weight_data_size_,
+                   "[OM2][Check] internal_weight_size[%zu] in constants config exceeds the actual internal weight "
+                   "file size[%zu].",
+                   internal_weight_size, internal_weight_data_size_);
     const void *host_weight_base = weight_buf.get();
     void *device_weight_base = load_arg.weight_ptr;
     if (device_weight_base != nullptr) {
@@ -1495,6 +1528,8 @@ class Om2ModelExecutor::Impl {
   std::unique_ptr<ge::dump::ProfilingImpl> profiling_impl_ = std::make_unique<ge::dump::ProfilingImpl>();
   ge::dump::ModelDumpInfo model_dump_info_{};
   std::vector<void *> owned_buffers_;
+  // INTERNAL 常量数据源的实际字节数（FindInternalWeightBuf 输出），用于校验元数据 internal_weight_size
+  size_t internal_weight_data_size_ = 0U;
   uint32_t model_id_ = 0U;
   int32_t device_id_ = -1;
   uint64_t session_id_ = 0U;
@@ -1544,6 +1579,15 @@ ge::Status Om2ModelExecutor::Load(const gert::GertModelData &model_data, const O
   const auto execution_type = GetGertModelExecutionType(*model_data.models[0]);
   GE_ASSERT_TRUE(execution_type == GertModelExecutionType::kStatic ||
                  execution_type == GertModelExecutionType::kDynamic);
+  // 同一 executor 重复 Load：先完整卸载上一模型（模型句柄、设备内存、dump/profiling 注册、SO、memfd、
+  // 动态 context），否则旧模型资源会随 LoadFromOm2ModelData 的状态重置而泄漏（如未 Unload 的 model_handle）。
+  // 必须在创建本次动态 context 之前执行：Cleanup 会销毁 impl_->dynamic_context_，若放在其后的
+  // LoadFromOm2ModelData 内部，会误销毁刚写入的新 context 并泄漏已被覆盖的旧 context。
+  // Cleanup 后重建 profiling 实现，使重载后的 executor 与新构造实例状态一致。
+  if (impl_->has_model_) {
+    impl_->Cleanup();
+    impl_->profiling_impl_ = std::make_unique<ge::dump::ProfilingImpl>();
+  }
   Om2ModelLoadArg effective_load_arg = load_arg;
   Om2SessionContext dynamic_session;
   GE_DISMISSABLE_GUARD(dynamic_load_cleanup, [this]() {
@@ -1878,6 +1922,17 @@ ge::Status RejectBundleArchiveForSingleModelQuery(const gert::GertModelData &om2
   return ge::SUCCESS;
 }
 
+// 单模型查询接口公共判空：models 非空且 models[0]/model_meta 非空，与 Bundle 版 QuerySubModel* 判空口径一致。
+// 反序列化正常产出时不会触发，用于抵御结构体被外部构造或反序列化行为变更导致的空指针解引用。
+ge::Status GetSingleModelUnitForQuery(gert::GertModelData &om2_data, gert::GertModelDataModel *&unit) {
+  unit = nullptr;
+  GE_ASSERT_TRUE(!om2_data.models.empty(), "[OM2][Query] models are empty");
+  GE_ASSERT_NOTNULL(om2_data.models[0], "[OM2][Query] models[0] is null.");
+  GE_ASSERT_NOTNULL(om2_data.models[0]->model_meta, "[OM2][Query] model_meta is null.");
+  unit = om2_data.models[0].get();
+  return ge::SUCCESS;
+}
+
 // 通过按类别反序列化接口实现部分查询（原 GertQueryMemAndWeightSize 语义）
 ge::Status QueryMemAndWeightSizeFromData(const void *model_data, const size_t model_size, size_t &work_size,
                                          size_t &internal_weight_size) {
@@ -1886,15 +1941,18 @@ ge::Status QueryMemAndWeightSizeFromData(const void *model_data, const size_t mo
       gert::DeserializeGertModelMeta(static_cast<const uint8_t *>(model_data), model_size, &meta_data);
   GE_ASSERT_TRUE(meta_ret == 0U, "[OM2][Query] Deserialize model meta failed, ret = %u.", meta_ret);
   GE_CHK_STATUS_RET_NOLOG(RejectBundleArchiveForSingleModelQuery(meta_data));
-  GE_ASSERT_TRUE(!meta_data.models.empty(), "[OM2][Query] models are empty");
-  work_size = static_cast<size_t>(meta_data.models[0]->model_meta->work_size);
+  gert::GertModelDataModel *meta_unit = nullptr;
+  GE_CHK_STATUS_RET_NOLOG(GetSingleModelUnitForQuery(meta_data, meta_unit));
+  work_size = static_cast<size_t>(meta_unit->model_meta->work_size);
 
   gert::GertModelData config_data;
   const uint32_t config_ret =
       gert::DeserializeGertConstantsConfig(static_cast<const uint8_t *>(model_data), model_size, &config_data);
   GE_ASSERT_TRUE(config_ret == 0U, "[OM2][Query] Deserialize constants config failed, ret = %u.", config_ret);
-  GE_ASSERT_TRUE(!config_data.models.empty(), "[OM2][Query] models are empty");
-  internal_weight_size = static_cast<size_t>(config_data.models[0]->constants_config->internal_weight_size);
+  gert::GertModelDataModel *config_unit = nullptr;
+  GE_CHK_STATUS_RET_NOLOG(GetSingleModelUnitForQuery(config_data, config_unit));
+  GE_ASSERT_NOTNULL(config_unit->constants_config, "[OM2][Query] constants_config is null.");
+  internal_weight_size = static_cast<size_t>(config_unit->constants_config->internal_weight_size);
   return ge::SUCCESS;
 }
 
@@ -1906,9 +1964,10 @@ ge::Status QueryWorkspaceSizeFromData(const void *model_data, const size_t model
   const uint32_t ret = gert::DeserializeGertModelMeta(static_cast<const uint8_t *>(model_data), model_size, &om2_data);
   GE_ASSERT_TRUE(ret == 0U, "[OM2][Query] Deserialize model meta failed, ret = %u.", ret);
   GE_CHK_STATUS_RET_NOLOG(RejectBundleArchiveForSingleModelQuery(om2_data));
-  GE_ASSERT_TRUE(!om2_data.models.empty(), "[OM2][Query] models are empty");
-  work_size = static_cast<size_t>(om2_data.models[0]->model_meta->work_size);
-  zero_copy_size = query_zero_copy_size ? static_cast<size_t>(om2_data.models[0]->model_meta->zero_copy_size) : 0U;
+  gert::GertModelDataModel *unit = nullptr;
+  GE_CHK_STATUS_RET_NOLOG(GetSingleModelUnitForQuery(om2_data, unit));
+  work_size = static_cast<size_t>(unit->model_meta->work_size);
+  zero_copy_size = query_zero_copy_size ? static_cast<size_t>(unit->model_meta->zero_copy_size) : 0U;
   if (zero_copy_size > work_size) {
     GELOGE(ACL_ERROR_GE_PARAM_INVALID, "[OM2][Check] zero_copy_size[%zu] is larger than work_size[%zu].",
            zero_copy_size, work_size);
@@ -1927,11 +1986,12 @@ ge::Status QueryModelMetadataFromData(const void *model_data, const size_t model
   const uint32_t ret = gert::DeserializeGertModelMeta(static_cast<const uint8_t *>(model_data), model_size, &om2_data);
   GE_ASSERT_TRUE(ret == 0U, "[OM2][Query] Deserialize model meta failed, ret = %u.", ret);
   GE_CHK_STATUS_RET_NOLOG(RejectBundleArchiveForSingleModelQuery(om2_data));
-  GE_ASSERT_TRUE(!om2_data.models.empty(), "[OM2][Query] models are empty");
-  input_desc = std::move(om2_data.models[0]->model_meta->input_desc);
-  input_desc_v2 = std::move(om2_data.models[0]->model_meta->input_desc_v2);
-  output_desc = std::move(om2_data.models[0]->model_meta->output_desc);
-  output_desc_v2 = std::move(om2_data.models[0]->model_meta->output_desc_v2);
+  gert::GertModelDataModel *unit = nullptr;
+  GE_CHK_STATUS_RET_NOLOG(GetSingleModelUnitForQuery(om2_data, unit));
+  input_desc = std::move(unit->model_meta->input_desc);
+  input_desc_v2 = std::move(unit->model_meta->input_desc_v2);
+  output_desc = std::move(unit->model_meta->output_desc);
+  output_desc_v2 = std::move(unit->model_meta->output_desc_v2);
   return ge::SUCCESS;
 }
 
