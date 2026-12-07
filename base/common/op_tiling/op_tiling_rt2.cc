@@ -967,6 +967,16 @@ ge::graphStatus AicoreRtParseAndTiling(const ge::Operator &op, const fe::PlatFor
       }
       GELOGI("Get autofuse conv node end: %s", op_desc->GetName().c_str());
     }
+    std::array<char_t, static_cast<size_t>(kSocVersionLen)> soc_version{};
+    const char *soc_name = aclrtGetSocName();
+    GE_ASSERT_NOTNULL(soc_name);
+    const auto ret = strncpy_s(soc_version.data(), kSocVersionLen, soc_name, static_cast<uint32_t>(kSocVersionLen) - 1);
+    GE_ASSERT_TRUE(ret == 0, "strncpy_s soc version failed, ret = %d", ret);
+    fe::PlatformInfo platform_info;
+    GE_ASSERT_SUCCESS(ge::CoreNumUtils::GetGeDefaultPlatformInfo(soc_version.data(), platform_info));
+    bool is_op_core_num_set = false;
+    GE_ASSERT_SUCCESS(
+        ge::CoreNumUtils::UpdatePlatformInfosWithOpDesc(platform_info, op_desc, ge_platform_infos, is_op_core_num_set));
     return AutofuseNodeTiling(op, ge_platform_infos, callback);
   }
   return NormalAicoreNodeTiling(op, platform_infos, callback);

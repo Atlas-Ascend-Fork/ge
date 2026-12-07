@@ -590,6 +590,8 @@ GE 的内存规划是一种静态分析，需要处理多种内存类型（HBM�
 1. **引擎子图优化时**：融合引擎（FE）在 `OptimizeFusedGraph` 阶段调用算子编译器
 2. **ModelBuilder 阶段**：`CompileSingleOp` 为每个需要编译的算子调用 TBE/AscendC 编译器
 
+Autofuse 纯 pointwise 节点的 GE 二次 tiling 与普通算子采用一致的核数优先级：`_op_vectorcore_num` > `ge.vectorcoreNum` > 平台默认值。算子级覆盖只写入当前节点的 `PlatFormInfos` 副本，不修改全局平台信息；MatMul/Conv CV 融合仍使用生成代码提供的 Cube/Vector 预算，不走该覆盖分支。
+
 `opcompiler/` 目录下的 `opcompiler/op_compile_adapter/` 目录提供了算子编译的适配功能，其中包含 `PythonAdapterManager` 等适配类。算子编译的详细过程不在 GE 内部——GE 调用外部编译器（如 TBE 的 `op_tiling` + `op_build`）生成算子二进制。
 
 ### 6.2 TBE Kernel Store

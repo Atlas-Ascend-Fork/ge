@@ -629,6 +629,96 @@ TEST_F(RegisterOpTilingRT2UT, AutofuseNodeAicoreParseAndTilingSuccess) {
   EXPECT_EQ(workspace[0], 1024);
 }
 
+namespace {
+using PointwiseSocInfo = std::map<std::string, std::string>;
+thread_local std::map<const fe::PlatFormInfos *, PointwiseSocInfo> pointwise_soc_infos;
+
+class ScopedPointwiseCoreNumMock {
+ public:
+  ScopedPointwiseCoreNumMock() {
+    pointwise_soc_infos.clear();
+    using GetResources = bool (fe::PlatFormInfos::*)(const std::string &, PointwiseSocInfo &);
+    MOCKER_CPP(static_cast<GetResources>(&fe::PlatFormInfos::GetPlatformResWithLock))
+        .stubs()
+        .will(invoke(+[](fe::PlatFormInfos *platform, const std::string &label, PointwiseSocInfo &info) {
+          EXPECT_EQ(label, "SoCInfo");
+          const auto iter = pointwise_soc_infos.find(platform);
+          info = (iter == pointwise_soc_infos.end())
+                     ? PointwiseSocInfo{{"ai_core_cnt", "16"}, {"cube_core_cnt", "16"}, {"vector_core_cnt", "16"}}
+                     : iter->second;
+          return true;
+        }));
+    MOCKER_CPP(&fe::PlatFormInfos::SetPlatformResWithLock)
+        .stubs()
+        .will(invoke(+[](fe::PlatFormInfos *platform, const std::string &label, PointwiseSocInfo &info) {
+          EXPECT_EQ(label, "SoCInfo");
+          pointwise_soc_infos[platform] = info;
+        }));
+  }
+
+  ~ScopedPointwiseCoreNumMock() {
+    GlobalMockObject::reset();
+    pointwise_soc_infos.clear();
+  }
+};
+
+ge::graphStatus ParsePointwiseCoreNumForTest(gert::KernelContext *context) {
+  auto platform = context->GetInputValue<fe::PlatFormInfos *>(0U);
+  PointwiseSocInfo soc_info;
+  EXPECT_TRUE(platform->GetPlatformResWithLock("SoCInfo", soc_info));
+  auto data = new (std::nothrow) uint32_t(std::stoul(soc_info.at("vector_core_cnt")));
+  context->GetOutput(0U)->SetWithDefaultDeleter(data);
+  return ge::GRAPH_SUCCESS;
+}
+
+uint32_t TilingPointwiseCoreNumForTest(gert::KernelContext *context) {
+  const auto input_count = context->GetInputValue<size_t>(0U);
+  const auto core_num = context->GetInputValue<uint32_t *>(input_count + 1U);
+  auto tiling_context = reinterpret_cast<gert::TilingContext *>(context);
+  tiling_context->SetBlockDim(*core_num);
+  *tiling_context->GetWorkspaceSizes(1U) = 0U;
+  int64_t value = 0;
+  tiling_context->GetRawTilingData()->Append<int64_t>(value);
+  return ge::GRAPH_SUCCESS;
+}
+
+class MockMmpaForPointwiseCoreNum : public ge::MmpaStubApiGe {
+ public:
+  void *DlSym(void *handle, const char *name) override {
+    const std::string symbol(name);
+    if (symbol == "TilingParse") {
+      return reinterpret_cast<void *>(&ParsePointwiseCoreNumForTest);
+    }
+    if (symbol == "TilingFunc") {
+      return reinterpret_cast<void *>(&TilingPointwiseCoreNumForTest);
+    }
+    return MmpaStubApiGe::DlSym(handle, name);
+  }
+};
+}  // namespace
+
+TEST_F(RegisterOpTilingRT2UT, AutofusePointwiseOpCoreNumOverridesGlobalWithoutPersistence) {
+  ScopedPointwiseCoreNumMock platform_mock;
+  ge::MmpaStub::GetInstance().SetImpl(std::make_shared<MockMmpaForPointwiseCoreNum>());
+  const std::string autofuse_stub_so = std::string(CMAKE_BINARY_DIR) + "/tests/depends/op_stub/libautofuse_stub.so";
+  for (const uint32_t expected_core_num : {20U, 16U}) {
+    pointwise_soc_infos.clear();
+    auto graph = ShareGraph::AutoFuseNodeGraph();
+    auto autofuse_node = graph->FindNode("fused_graph");
+    ASSERT_NE(autofuse_node, nullptr);
+    const auto &op_desc = autofuse_node->GetOpDesc();
+    ASSERT_TRUE(ge::AttrUtils::SetStr(op_desc, "bin_file_path", autofuse_stub_so));
+    if (expected_core_num == 20U) {
+      ASSERT_TRUE(ge::AttrUtils::SetStr(op_desc, "_op_vectorcore_num", "20"));
+    }
+    auto op = ge::OpDescUtils::CreateOperatorFromNode(autofuse_node);
+    fe::PlatFormInfos platform_infos;
+    utils::OpRunInfo run_info;
+    ASSERT_EQ(AicoreRtParseAndTiling(op, platform_infos, run_info), GRAPH_SUCCESS);
+    EXPECT_EQ(run_info.GetBlockDim(), expected_core_num);
+  }
+}
+
 TEST_F(RegisterOpTilingRT2UT, AutofuseNodeWithMatmulTilingUseVecFuncSuccess) {
   auto op_impl_guard = RegisterCubeTiling("MatMulV3");
   auto graph = ShareGraph::AutoFuseNodeGraph();
