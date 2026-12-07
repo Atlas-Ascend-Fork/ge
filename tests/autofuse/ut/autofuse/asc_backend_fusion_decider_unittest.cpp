@@ -4210,13 +4210,13 @@ TEST_F(AscBackendFusionDeciderTest, AscBackendFusionDecider_FuseLoopMerge3_1_Ok)
   ASSERT_NE(fused_attr, nullptr);
   ASSERT_NE(af::AscGraphUtils::GetComputeGraph(*(fused_attr->GetAscGraph())), nullptr);
 
-  EXPECT_EQ(af::AscGraphUtils::GetComputeGraph(*(fused_attr->GetAscGraph()))->GetAllNodesSize(), 15);
+  EXPECT_EQ(af::AscGraphUtils::GetComputeGraph(*(fused_attr->GetAscGraph()))->GetAllNodesSize(), 16);
   auto output = af::AscGraphUtils::GetComputeGraph(*(fused_attr->GetAscGraph()))->FindNode("add_more_add");
   ASSERT_NE(output, nullptr);
 
   EXPECT_EQ(graph->GetAllNodesSize(), 7);
 
-  ASSERT_EQ(fused_node->GetInDataNodes().size(), 3);
+  ASSERT_EQ(fused_node->GetInDataNodes().size(), 4);
   ASSERT_EQ(fused_node->GetOutDataNodes().size(), 2);
   for (auto node : af::AscGraphUtils::GetComputeGraph(*(attr1->GetAscGraph()))->GetDirectNode()) {
     if (node->GetType() == kLoadType) {
@@ -4859,6 +4859,92 @@ TEST_F(AscBackendFusionDeciderTest, AscBackendFusionDecider_HorizontalFuse_Same_
   ASSERT_NE(shape_env_attr, nullptr);
   AscBackendPostProcessor post_processor;
   EXPECT_EQ(post_processor.Do(graph), SUCCESS);
+}
+
+static void CreateConflictingBroadcastAxes(AscGraph &asc1, AscGraph &asc2) {
+  asc1.CreateAxis("a0", Symbol(2));
+  asc1.CreateAxis("a1", Symbol(2));
+  auto &a3 = asc1.CreateAxis("a3", Symbol(1));
+  // Use the mapped axis IDs observed at the merge point.
+  a3.id = 3;
+  asc2.CreateAxis("a0", Symbol(2));
+  asc2.CreateAxis("a1", Symbol(2));
+  asc2.CreateAxis("a2", Symbol(1));
+  asc2.CreateAxis("a3", Symbol(1));
+}
+
+TEST_F(AscBackendFusionDeciderTest, DataMergeRejectsConflictingBroadcastAxes) {
+  auto backend1 = OP_CFG(kAscBackendType).TensorDesc(FORMAT_ND, DT_FLOAT, {2, 2}).InCnt(1).OutCnt(1).Build("b1");
+  auto backend2 = OP_CFG(kAscBackendType).TensorDesc(FORMAT_ND, DT_FLOAT, {2, 2}).InCnt(1).OutCnt(1).Build("b2");
+  DEF_GRAPH(g) {
+    CHAIN(NODE("input", "Data")->NODE(backend1));
+    CHAIN(NODE("input")->NODE(backend2));
+  };
+  auto graph = ToComputeGraph(g);
+  auto node1 = graph->FindNode("b1");
+  auto node2 = graph->FindNode("b2");
+  ASSERT_NE(node1, nullptr);
+  ASSERT_NE(node2, nullptr);
+  ASSERT_EQ(SetAttrsGroup(node1), SUCCESS);
+  ASSERT_EQ(SetAttrsGroup(node2), SUCCESS);
+
+  AscGraph asc1("axis0"), asc2("axis1");
+  CreateConflictingBroadcastAxes(asc1, asc2);
+  af::ascir_op::Data data1("data1", asc1);
+  af::ascir_op::Load load1("load1");
+  load1.x = data1.y;
+  *data1.y.axis = {0, 1, 3};
+  *data1.y.repeats = {Symbol(2), Symbol(1), Symbol(1)};
+  *data1.y.strides = {Symbol(1), Symbol(0), Symbol(0)};
+  *load1.y.axis = *data1.y.axis;
+  *load1.y.repeats = *data1.y.repeats;
+  *load1.y.strides = *data1.y.strides;
+  load1.attr.sched.axis = *load1.y.axis;
+  af::ascir_op::Data data2("data2", asc2);
+  af::ascir_op::Load load2("load2");
+  load2.x = data2.y;
+  *data2.y.axis = {0, 1, 2, 3};
+  *data2.y.repeats = {Symbol(1), Symbol(2), Symbol(1), Symbol(1)};
+  *data2.y.strides = {Symbol(0), Symbol(1), Symbol(0), Symbol(0)};
+  *load2.y.axis = *data2.y.axis;
+  *load2.y.repeats = *data2.y.repeats;
+  *load2.y.strides = *data2.y.strides;
+  load2.attr.sched.axis = *load2.y.axis;
+  auto data_node1 = asc1.FindNode("data1");
+  auto data_node2 = asc2.FindNode("data2");
+  ASSERT_NE(data_node1, nullptr);
+  ASSERT_NE(data_node2, nullptr);
+  EXPECT_FALSE(BackendUtils::TryAscDataNodeMerge(node1, node2, data_node1, data_node2));
+  EXPECT_TRUE(BackendUtils::IsEq((*load1.y.repeats)[0], Symbol(2)));
+  EXPECT_TRUE(BackendUtils::IsEq((*load1.y.repeats)[1], Symbol(1)));
+  EXPECT_TRUE(BackendUtils::IsEq((*load1.y.strides)[0], Symbol(1)));
+}
+
+TEST_F(AscBackendFusionDeciderTest, DataLayoutCompatibilityChecksMappedAxes) {
+  AscTensorAttr lhs, rhs;
+  lhs.axis = {0, 1, 3};
+  lhs.repeats = {Symbol(2), Symbol(1), Symbol(1)};
+  lhs.strides = {Symbol(1), Symbol(0), Symbol(0)};
+  rhs.axis = {0, 1, 2, 3};
+  rhs.repeats = {Symbol(2), Symbol(1), Symbol(1), Symbol(1)};
+  rhs.strides = {Symbol(1), Symbol(0), Symbol(0), Symbol(0)};
+  EXPECT_TRUE(BackendUtils::IsCompatibleDataLayout(lhs, rhs));
+  EXPECT_TRUE(BackendUtils::IsCompatibleDataLayout(rhs, lhs));
+  rhs.strides[0] = Symbol(2);
+  EXPECT_FALSE(BackendUtils::IsCompatibleDataLayout(lhs, rhs));
+  rhs.strides[0] = Symbol(1);
+  rhs.repeats[2] = Symbol(2);
+  EXPECT_FALSE(BackendUtils::IsCompatibleDataLayout(lhs, rhs));
+  rhs.repeats[2] = Symbol(1);
+  rhs.repeats[0] = Symbol(1);
+  rhs.repeats[1] = Symbol(2);
+  EXPECT_FALSE(BackendUtils::IsCompatibleDataLayout(lhs, rhs));
+  lhs.repeats[0] = Symbol("n");
+  rhs.repeats[0] = Symbol("n");
+  rhs.repeats[1] = Symbol(1);
+  EXPECT_TRUE(BackendUtils::IsCompatibleDataLayout(lhs, rhs));
+  rhs.repeats[0] = Symbol("m");
+  EXPECT_FALSE(BackendUtils::IsCompatibleDataLayout(lhs, rhs));
 }
 
 TEST_F(AscBackendFusionDeciderTest, BackendUtils_IsSameBroadCastInfo) {
