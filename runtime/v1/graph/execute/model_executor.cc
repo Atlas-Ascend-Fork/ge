@@ -831,7 +831,7 @@ Status ModelExecutor::CheckFreeMemory(const GeRootModelPtr &ge_root_model, const
       memory_size = 0;
     } else if (hbm_fixed_mem != nullptr) {
       std::vector<FeatureMemoryPtr> all_feature_mem;
-      size_t required_hbm_fixed_size;
+      size_t required_hbm_fixed_size = 0U;
       GE_ASSERT_SUCCESS(ge_root_model->GetSummaryFeatureMemory(all_feature_mem, required_hbm_fixed_size),
                         "get summary feature memory failed, model_name: %s", ge_root_model->GetModelName().c_str());
       (void)all_feature_mem;

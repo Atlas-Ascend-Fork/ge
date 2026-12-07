@@ -11,8 +11,10 @@
 #include "cann_profiler_v2.h"
 
 #include <nlohmann/json.hpp>
+#include "common/model/ge_root_model.h"
 #include "runtime/model_v2_executor.h"
 #include "core/builder/node_types.h"
+#include "graph/custom_op.h"
 #include "graph/def_types.h"
 #include "exe_graph/lowering/exe_graph_attrs.h"
 #include "exe_graph/lowering/lowering_definitions.h"
@@ -698,9 +700,21 @@ void CannProfilerV2::SetEngineType(NodeIdentity node_id, const std::string &kern
     info.engine_type = static_cast<uint32_t>(MSPROF_GE_TASK_TYPE_HCCL);
   } else if (IsHostAicpuCpuLaunchNode(kernel_type.c_str())) {
     info.engine_type = static_cast<uint32_t>(MSPROF_GE_TASK_TYPE_AI_CPU);
-  } else if (IsCustomOpFuncNode(kernel_type.c_str())) {
-    // 临时方案：当前自定义算子默认设置为aic，正式方案走runtime上报
+  } else if (IsCustomOpFuncNode(kernel_type.c_str()) || IsCustomOpWithInferShapeNode(kernel_type.c_str())) {
     info.engine_type = static_cast<uint32_t>(MSPROF_GE_TASK_TYPE_AI_CORE);
+    const auto *root_model = (extend_info_ != nullptr) ? extend_info_->root_model.get() : nullptr;
+    GELOGI("[Cann Profiling] node_id %zu, kernel_type: %s, root_model: %p.", node_id, kernel_type.c_str(), root_model);
+    if (root_model != nullptr) {
+      const auto &registry = root_model->GetCustomOpRegistry();
+      ge::OpEngine op_engine = ge::OpEngine::kCustom;
+      if ((registry != nullptr) &&
+          registry->GetOpEngine(GetOpType(node_id).c_str(), ge::OpBackend::kDevice, op_engine) &&
+          (op_engine == ge::OpEngine::kHccl)) {
+        info.engine_type = static_cast<uint32_t>(MSPROF_GE_TASK_TYPE_HCCL);
+      }
+      GELOGI("[Cann Profiling] node_id %zu, kernel_type: %s, registry: %p, op_engine: %u.", node_id,
+             kernel_type.c_str(), registry.get(), op_engine);
+    }
   } else {
     info.engine_type = std::numeric_limits<uint32_t>::max();
   }
