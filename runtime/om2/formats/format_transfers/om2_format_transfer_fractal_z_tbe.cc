@@ -30,13 +30,13 @@ enum class NdDimIndex { k2dC, k2dN, k2dDimsNum };
 ge::Status TransShapeNdToFz(const std::vector<int64_t> &src_shape, const ge::Format &dst_format,
                             std::vector<int64_t> &dst_shape) {
   if (!CheckShapeValid(src_shape, static_cast<int64_t>(NdDimIndex::k2dDimsNum))) {
-    GELOGE(ge::FAILED, "src_shape is valid");
+    GELOGE(ge::FAILED, "CheckShapeValid failed, src shape is invalid, shape:%s", ShapeToString(src_shape).c_str());
     return ge::FAILED;  // Only support 2D to fracz
   }
 
   const int64_t c0 = ge::GetC0Value(static_cast<int32_t>(dst_format));
   if (c0 <= 0) {
-    GELOGE(ge::FAILED, "data_type is valid");
+    GELOGE(ge::FAILED, "Check c0 failed, c0 must be greater than 0, current c0 is %lld", static_cast<long long>(c0));
     return ge::FAILED;
   }
 
@@ -53,7 +53,7 @@ ge::Status TransShapeNdToFz(const std::vector<int64_t> &src_shape, const ge::For
   dst_shape.push_back(kNiSize);
   dst_shape.push_back(c0);
   if (!IsShapeValid(dst_shape)) {
-    GELOGE(ge::FAILED, "dst_shape is valid");
+    GELOGE(ge::FAILED, "IsShapeValid failed, dst shape is invalid, shape:%s", ShapeToString(dst_shape).c_str());
     return ge::FAILED;
   }
   return ge::SUCCESS;
@@ -100,7 +100,7 @@ ge::Status TransFormatNdToFz(const TransArgs &args, TransResult &result) {
                          static_cast<size_t>(data_size));
         }
         if (ret != EOK) {
-          GELOGE(ge::FAILED, "ret != EOK");
+          GELOGE(ge::FAILED, "memset_s/memcpy_s failed, ret:%d, pad_zero:%d", ret, static_cast<int32_t>(pad_zero));
           return ge::FAILED;
         }
       }
@@ -120,7 +120,8 @@ ge::Status FormatTransferFractalZTbe::TransFormat(const TransArgs &args, TransRe
     return ret;
   }
   if ((!args.dst_shape.empty()) && (args.dst_shape != expect_shape)) {
-    GELOGE(ACL_ERROR_GE_SHAPE_INVALID, "dst_shape id empty or valid");
+    GELOGE(ACL_ERROR_GE_SHAPE_INVALID, "dst shape mismatch, dst shape:%s, expect shape:%s",
+           ShapeToString(args.dst_shape).c_str(), ShapeToString(expect_shape).c_str());
     return ACL_ERROR_GE_SHAPE_INVALID;
   }
 

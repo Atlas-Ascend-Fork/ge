@@ -741,7 +741,7 @@ Status Om2PackageHelper::ExtractVisualJson(const void *model_data, size_t model_
   }
 
   json_out = gert::GertGetStr(om2_data.models[0]->debug->visual_json);
-  GELOGI("[OM2] Extracted visual JSON, size:%zu", json_out.size());
+  GELOGI("[OM2] Extracted visual JSON, size:%zu bytes", json_out.size());
   return SUCCESS;
 }
 
@@ -799,7 +799,7 @@ Status Om2PackageHelper::ReadCustomOpSoToBuffer(
     kb->data_size = bin_len;
     (void)shared_lib_binaries.emplace_back(std::move(kb));
 
-    GELOGD("[OM2] Serialized custom op so '%s', bin size:%zu", so_name.c_str(), bin_len);
+    GELOGD("[OM2] Serialized custom op so '%s', bin size:%zu bytes", so_name.c_str(), bin_len);
   }
   return SUCCESS;
 }
@@ -931,7 +931,7 @@ Status Om2PackageHelper::BuildConstantsData(const GeModelPtr &ge_model, gert::Ge
     weight_slot->data = ge::ReadonlyByteBuffer(weight_ptr, ge::ConditionalDeleter{false});
   }
 
-  GELOGI("[OM2] Successfully built constants data, internal_weight_size=%zu, consts count=%zu",
+  GELOGI("[OM2] Successfully built constants data, internal_weight_size=%zu bytes, consts count=%zu",
          config.internal_weight_size, config.consts.size());
   return SUCCESS;
 }
@@ -1196,7 +1196,9 @@ Status MergeBundleKernels(gert::GertModelData &bundle_data, gert::GertModelData 
     const auto iter = merged_kernels.find(name);
     if (iter != merged_kernels.end()) {
       GE_CHK_BOOL_EXEC(iter->second.size == kernel->data_size, return PARAM_INVALID,
-                       "[OM2][Bundle] conflicting shared kernel size, entry %s.", name.c_str());
+                       "[OM2][Bundle] conflicting shared kernel size, entry %s, expect %" PRIu64 ", actual %" PRIu64
+                       ".",
+                       name.c_str(), iter->second.size, kernel->data_size);
       GE_CHK_BOOL_EXEC(
           (kernel->data_size == 0U) || (std::memcmp(iter->second.data, kernel->data.get(), kernel->data_size) == 0),
           return PARAM_INVALID, "[OM2][Bundle] conflicting shared kernel entry %s.", name.c_str());

@@ -39,8 +39,8 @@ ge::Status TransShapeHwcnToC1hwncoc0(const std::vector<int64_t> &src_shape, cons
   dst_shape.push_back(cube_size);
   dst_shape.push_back(cube_size);
   if (!CheckShapeValid(dst_shape, kC1hwncoc0DimsNum)) {
-    GELOGE(ACL_ERROR_GE_SHAPE_INVALID, "[Check][Shape]Value is invalid, dst shape %s",
-           ShapeToString(dst_shape).c_str());
+    GELOGE(ACL_ERROR_GE_SHAPE_INVALID, "[Check][Shape]Value is invalid, dst shape %s, expect dims num %d",
+           ShapeToString(dst_shape).c_str(), static_cast<int32_t>(kC1hwncoc0DimsNum));
     REPORT_PREDEFINED_ERR_MSG(
         "E10001", std::vector<const char *>({"parameter", "value", "reason"}),
         std::vector<const char *>({"shape", ShapeToString(dst_shape).c_str(), "Invalid destination shape check."}));
@@ -73,16 +73,16 @@ ge::Status CheckFormatAndDataTypeForHwcnToC1hwncoc0(const TransArgs &args) {
 
 ge::Status CheckShapeForHwcnToC1hwncoc0(const TransArgs &args) {
   if (!CheckShapeValid(args.src_shape, kHwcnDimsNum)) {
-    GELOGE(ACL_ERROR_GE_SHAPE_INVALID, "[Check][Shape]Value is invalid, src shape %s",
-           ShapeToString(args.src_shape).c_str());
+    GELOGE(ACL_ERROR_GE_SHAPE_INVALID, "[Check][Shape]Value is invalid, src shape %s, expect dims num %d",
+           ShapeToString(args.src_shape).c_str(), static_cast<int32_t>(kHwcnDimsNum));
     REPORT_PREDEFINED_ERR_MSG(
         "E10001", std::vector<const char *>({"parameter", "value", "reason"}),
         std::vector<const char *>({"shape", ShapeToString(args.src_shape).c_str(), "Invalid source shape check."}));
     return ACL_ERROR_GE_SHAPE_INVALID;
   }
   if (!CheckShapeValid(args.dst_shape, kC1hwncoc0DimsNum)) {
-    GELOGE(ACL_ERROR_GE_SHAPE_INVALID, "[Check][Shape]Value is invalid, dst shape %s",
-           ShapeToString(args.dst_shape).c_str());
+    GELOGE(ACL_ERROR_GE_SHAPE_INVALID, "[Check][Shape]Value is invalid, dst shape %s, expect dims num %d",
+           ShapeToString(args.dst_shape).c_str(), static_cast<int32_t>(kC1hwncoc0DimsNum));
     REPORT_PREDEFINED_ERR_MSG("E10001", std::vector<const char *>({"parameter", "value", "reason"}),
                               std::vector<const char *>({"shape", ShapeToString(args.dst_shape).c_str(),
                                                          "Invalid destination shape check."}));
@@ -136,12 +136,13 @@ ge::Status GetDstDataAfterTransForTransShapeHwcnToC1hwncoc0(const TransArgs &arg
   if (dst == nullptr) {
     GELOGE(ACL_ERROR_GE_MEMORY_ALLOCATION,
            "[Allocate][DSTMemory]Failed, "
-           "memory for dst buf %" PRId64 ", shape %s when trans format from %s to %s",
+           "memory for dst buf %" PRId64 " bytes, shape %s when trans format from %s to %s",
            total_size, ShapeToString(args.dst_shape).c_str(),
            TypeUtilsInner::FormatToSerialString(args.src_format).c_str(),
            TypeUtilsInner::FormatToSerialString(args.dst_format).c_str());
     REPORT_INNER_ERR_MSG("E19999",
                          "Failed to alloc the memory for dst buf %" PRId64
+                         " bytes"
                          ", "
                          "shape %s when trans format from %s to %s",
                          total_size, ShapeToString(args.dst_shape).c_str(),
@@ -257,16 +258,17 @@ ge::Status FormatTransferHwcnC1hwncoc0::TransFormat(const TransArgs &args, Trans
 
     GELOGE(ACL_ERROR_GE_SHAPE_INVALID,
            "[Get][ShapeSize]Failed, total size %" PRId64
+           " bytes"
            " from dst shape %s, "
            "src shape %s",
            total_size, ShapeToString(args.dst_shape).c_str(), ShapeToString(args.src_shape).c_str());
-    REPORT_INNER_ERR_MSG("E19999", "Failed to get total size %" PRId64 " from dst shape %s, src shape %s", total_size,
-                         ShapeToString(args.dst_shape).c_str(), ShapeToString(args.src_shape).c_str());
+    REPORT_INNER_ERR_MSG("E19999", "Failed to get total size %" PRId64 " bytes from dst shape %s, src shape %s",
+                         total_size, ShapeToString(args.dst_shape).c_str(), ShapeToString(args.src_shape).c_str());
     return ACL_ERROR_GE_SHAPE_INVALID;
   }
   GELOGD(
       "Begin to trans format from HWCN to C1HWNCoC0, src shape %s, data type %s, dst shape %s, "
-      "memory size %" PRId64 "",
+      "memory size %" PRId64 " bytes",
       ShapeToString(args.src_shape).c_str(), TypeUtilsInner::DataTypeToSerialString(args.src_data_type).c_str(),
       ShapeToString(args.dst_shape).c_str(), total_size);
 
@@ -274,12 +276,12 @@ ge::Status FormatTransferHwcnC1hwncoc0::TransFormat(const TransArgs &args, Trans
   if (ret != ge::SUCCESS) {
     GELOGE(ret,
            "[Get][Data]Failed, after trans, src shape %s, data type %s, "
-           "dst shape %s, memory size %" PRId64 ", error_code %u",
+           "dst shape %s, memory size %" PRId64 " bytes, error_code %u",
            ShapeToString(args.src_shape).c_str(), TypeUtilsInner::DataTypeToSerialString(args.src_data_type).c_str(),
            ShapeToString(args.dst_shape).c_str(), total_size, ret);
     REPORT_INNER_ERR_MSG("E19999",
                          "Failed to get data after trans, src shape %s, data type %s, "
-                         "dst shape %s, memory size %" PRId64 ", error_code %u",
+                         "dst shape %s, memory size %" PRId64 " bytes, error_code %u",
                          ShapeToString(args.src_shape).c_str(),
                          TypeUtilsInner::DataTypeToSerialString(args.src_data_type).c_str(),
                          ShapeToString(args.dst_shape).c_str(), total_size, ret);
@@ -295,8 +297,8 @@ ge::Status FormatTransferHwcnC1hwncoc0::TransShape(const ge::Format src_format, 
   const ge::Format src_primary_format = static_cast<ge::Format>(ge::GetPrimaryFormat(static_cast<int32_t>(src_format)));
   if ((src_primary_format == ge::FORMAT_HWCN) && CheckDataTypeSupportedForTransShapeHwcnToC1hwncoc0(data_type)) {
     if (!CheckShapeValid(src_shape, kHwcnDimsNum)) {
-      GELOGE(ACL_ERROR_GE_SHAPE_INVALID, "[Check][Shape]Value is invalid, src shape %s",
-             ShapeToString(src_shape).c_str());
+      GELOGE(ACL_ERROR_GE_SHAPE_INVALID, "[Check][Shape]Value is invalid, src shape %s, expect dims num %d",
+             ShapeToString(src_shape).c_str(), static_cast<int32_t>(kHwcnDimsNum));
       REPORT_PREDEFINED_ERR_MSG(
           "E10001", std::vector<const char *>({"parameter", "value", "reason"}),
           std::vector<const char *>({"shape", ShapeToString(src_shape).c_str(), "Invalid source shape check."}));

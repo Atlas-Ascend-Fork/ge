@@ -23,7 +23,8 @@ Status StreamSwitchTaskCodeBuilder::Contribute(TaskSemanticContributeContext &co
   GE_ASSERT_NOTNULL(context.op_desc);
   // input_ptr, value_ptr
   GE_ASSERT_SUCCESS(Om2ModelUtils::ResolveInputAddrs(context, input_addr_nodes_));
-  GE_ASSERT_TRUE(input_addr_nodes_.size() >= 2U, "[OM2][Check][Param] %s(%s) input addr size:%zu is invalid.",
+  GE_ASSERT_TRUE(input_addr_nodes_.size() >= 2U,
+                 "[OM2][Check][Param] %s(%s) input addr size:%zu is invalid, expected >= 2.",
                  context.op_desc->GetName().c_str(), context.op_desc->GetType().c_str(), input_addr_nodes_.size());
 
   // cond

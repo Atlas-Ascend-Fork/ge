@@ -1138,7 +1138,16 @@ class Om2ModelExecutor::Impl {
     }
 
     if (!gear_found) {
-      GELOGE(ge::FAILED, "[OM2][SetDynamicSize] Requested gear not found in dynamic_batch_info.");
+      std::string available_gears;
+      for (const auto &gear : dynamic_batch_info) {
+        if (!available_gears.empty()) {
+          available_gears += "; ";
+        }
+        available_gears += ge::ToString(gear);
+      }
+      GELOGE(ge::FAILED,
+             "[OM2][SetDynamicSize] Requested gear %s not found in dynamic_batch_info, available gears: %s.",
+             ge::ToString(requested_gear).c_str(), available_gears.c_str());
       return ge::FAILED;
     }
 
@@ -1830,7 +1839,7 @@ ge::Status LoadOm2DataFromFile(const std::string &model_path, ge::ModelData &mod
 
   auto *buffer = new (std::nothrow) char_t[static_cast<size_t>(len)];
   if (buffer == nullptr) {
-    GELOGE(ge::FAILED, "[Alloc][Mem] Failed to alloc memory for om2, size: %lld", len);
+    GELOGE(ge::FAILED, "[Alloc][Mem] Failed to alloc memory for om2, size: %lld bytes", len);
     return ge::FAILED;
   }
 

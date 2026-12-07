@@ -53,10 +53,15 @@ ge::Status TransShapeToFz(const int64_t n, const int64_t c, const int64_t h, con
   dst_shape.push_back(kNiSize);
   dst_shape.push_back(c0);
   if (!IsShapeValid(dst_shape)) {
-    GELOGE(ACL_ERROR_GE_SHAPE_INVALID, "[Check][Shape]Failed, dst shape %s", ShapeToString(dst_shape).c_str());
-    REPORT_PREDEFINED_ERR_MSG(
-        "E10001", std::vector<const char *>({"parameter", "value", "reason"}),
-        std::vector<const char *>({"shape", ShapeToString(dst_shape).c_str(), "Failed to check destination shape."}));
+    GELOGE(ACL_ERROR_GE_SHAPE_INVALID,
+           "[Check][Shape]Failed, dst shape %s is invalid, dims must be non-negative and total count must not exceed "
+           "%" PRId64,
+           ShapeToString(dst_shape).c_str(), kShapeItemNumMAX);
+    const std::string reason =
+        "Failed to check destination shape, dims must be non-negative and total count must not exceed " +
+        std::to_string(kShapeItemNumMAX) + ".";
+    REPORT_PREDEFINED_ERR_MSG("E10001", std::vector<const char *>({"parameter", "value", "reason"}),
+                              std::vector<const char *>({"shape", ShapeToString(dst_shape).c_str(), reason.c_str()}));
     return ACL_ERROR_GE_SHAPE_INVALID;
   }
   return ge::SUCCESS;
@@ -76,7 +81,7 @@ ge::Status TransShapeToFzWithGroups(const int64_t n, const int64_t c, const int6
            "and current cout_ori, groups are %" PRId64 " %" PRId64 "",
            cout_ori, groups);
     REPORT_INNER_ERR_MSG("E19999",
-                         "Check graph param failed, cout_ori must not be equal 0,"
+                         "Check graph param failed, cout_ori must not be equal 0, "
                          "and current cout_ori, groups are %" PRId64 " %" PRId64 "",
                          cout_ori, groups);
     return ge::FAILED;
@@ -300,7 +305,7 @@ ge::Status TransFormatHwcnToFzWithGroups(const TransArgs &args, TransResult &res
            "and current cin_ori, cout_ori, groups are %" PRId64 " %" PRId64 " %" PRId64 "",
            cin_ori, cout_ori, groups);
     REPORT_INNER_ERR_MSG("E19999",
-                         "Check graph param failed, cin_ori, cout_ori must not be equal 0,"
+                         "Check graph param failed, cin_ori, cout_ori must not be equal 0, "
                          "and current cin_ori, cout_ori, groups are %" PRId64 " %" PRId64 " %" PRId64 "",
                          cin_ori, cout_ori, groups);
     return ge::GRAPH_FAILED;

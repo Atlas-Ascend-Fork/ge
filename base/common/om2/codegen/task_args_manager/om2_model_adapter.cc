@@ -775,7 +775,7 @@ Status ModelAdapter::InitOutputTensorInfo(const OpDescPtr &op_desc) {
     const GeShape &shape = input_desc->GetShape();
     bool is_no_tiling = false;
     (void)AttrUtils::GetBool(input_desc, ATTR_NAME_TENSOR_NO_TILING_MEM_TYPE, is_no_tiling);
-    GELOGI("[OM2] Output size is %" PRId64 ", output shape is %s, no tiling is %d.", size,
+    GELOGI("[OM2] Output size is %" PRId64 " bytes, output shape is %s, no tiling is %d.", size,
            ToString(shape.GetDims()).c_str(), static_cast<int32_t>(is_no_tiling));
     (void)output_buffer_size_.emplace_back(size);
     (void)output_shape_info_.emplace_back(shape);
@@ -796,13 +796,15 @@ Status ModelAdapter::GetTotalMemSizeExcludeZeroCopy(int64_t &total_useful_size) 
   if (runtime_param_.mem_size < static_cast<uint64_t>(runtime_param_.zero_copy_size)) {
     REPORT_INNER_ERR_MSG("E19999",
                          "[OM2]total mem size[%" PRIu64
+                         " bytes"
                          "] is less than zero copy size["
-                         "%" PRId64 "] ",
+                         "%" PRId64 " bytes] ",
                          runtime_param_.mem_size, runtime_param_.zero_copy_size);
     GELOGE(FAILED,
            "[OM2][Check][TotalMemSizeExcludeZeroCopy] failed, total mem size[%" PRIu64
+           " bytes"
            "] is less than "
-           "zero copy size[%" PRId64 "]",
+           "zero copy size[%" PRId64 " bytes]",
            runtime_param_.mem_size, runtime_param_.zero_copy_size);
     return FAILED;
   }

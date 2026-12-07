@@ -94,11 +94,12 @@ ge::Status TransFormatDhwncToFz3DTranspose(const TransArgs &args, TransResult &r
   if (dst == nullptr) {
     GELOGE(ACL_ERROR_GE_MEMORY_ALLOCATION,
            "[Allocate][DSTMemory]Failed to allocate memory "
-           "for dst buf %" PRId64 " when trans format from %s to %s",
+           "for dst buf %" PRId64 " bytes when trans format from %s to %s",
            dst_size, TypeUtilsInner::FormatToSerialString(args.src_format).c_str(),
            TypeUtilsInner::FormatToSerialString(args.dst_format).c_str());
     REPORT_INNER_ERR_MSG("E19999",
                          "Failed to allocate memory for dst buf %" PRId64
+                         " bytes"
                          " "
                          "when trans format from %s to %s",
                          dst_size, TypeUtilsInner::FormatToSerialString(args.src_format).c_str(),

@@ -120,7 +120,8 @@ Status MemcpyAddrAsyncTaskCodeBuilder::CalcArgSizes(const TaskSemanticContribute
     size_t arg_size = 0U;
     GE_ASSERT_SUCCESS(ArgsFormatDesc::GetArgSize(context.op_desc, arg_desc, arg_size));
     if (build_data_.args_size > std::numeric_limits<uint32_t>::max() - static_cast<uint32_t>(arg_size)) {
-      GELOGE(FAILED, "Args size overflow: current=%u, adding=%zu", build_data_.args_size, arg_size);
+      GELOGE(FAILED, "Args size overflow: current=%u, adding=%zu, max=%u", build_data_.args_size, arg_size,
+             std::numeric_limits<uint32_t>::max());
       return FAILED;
     }
     build_data_.args_size += static_cast<uint32_t>(arg_size);

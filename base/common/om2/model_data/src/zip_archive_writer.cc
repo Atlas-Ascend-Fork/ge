@@ -180,7 +180,8 @@ uLong ZCALLBACK MemWriteFileFunc(voidpf opaque, voidpf stream, const void *buf, 
     return 0;
   }
   if (mem_file->position > std::numeric_limits<uint64_t>::max() - size) {
-    GELOGE(ge::FAILED, "[MEMZIP] Position overflow: position=%zu, size=%zu", mem_file->position, size);
+    GELOGE(ge::FAILED, "[MEMZIP] Position overflow: position=%zu, size=%zu, max_position=%llu", mem_file->position,
+           size, static_cast<unsigned long long>(std::numeric_limits<uint64_t>::max() - size));
     mem_file->error = kMemZipError;
     return 0;
   }

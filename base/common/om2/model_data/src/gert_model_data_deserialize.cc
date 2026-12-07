@@ -94,7 +94,8 @@ std::vector<std::string> SplitString(const std::string &str, const char delim) {
 ge::Status ParseAippDimInfo(const std::string &info_str, ge::InputOutputDims &dims_info) {
   const auto parts = SplitString(info_str, ':');
   if (parts.size() != kAippDimPartsNum) {
-    GELOGW("[OM2][AIPP] Invalid aipp dim info: %s, parts=%zu", info_str.c_str(), parts.size());
+    GELOGW("[OM2][AIPP] Invalid aipp dim info: %s, parts=%zu, expected parts=%zu", info_str.c_str(), parts.size(),
+           kAippDimPartsNum);
     return ge::FAILED;
   }
   dims_info.name = parts[kAippDimNameIdx];
@@ -597,12 +598,13 @@ ge::Status DeserializeWeight(const gert::ZipArchiveReader &archive, const std::s
   // file_name 取 entry 基名（如 "constant_0"），与 INTERNAL 常量 meta 的 file_name 对应，供按名查找数据源
   weight_slot->file_name = gert::GertMakeStr(ExtractParentDirAndFileName(full_path).second);
   if (weight_slot->data_size != unit.constants_config->internal_weight_size) {
-    REPORT_INNER_ERR_MSG(
-        "E19999", "[OM2] constant_0 size mismatch with constants config, file size %" PRIu64 ", json %" PRIu64 ".",
-        static_cast<uint64_t>(weight_slot->data_size),
-        static_cast<uint64_t>(unit.constants_config->internal_weight_size));
+    REPORT_INNER_ERR_MSG("E19999",
+                         "[OM2] constant_0 size mismatch with constants config, file size %" PRIu64
+                         " bytes, json %" PRIu64 " bytes.",
+                         static_cast<uint64_t>(weight_slot->data_size),
+                         static_cast<uint64_t>(unit.constants_config->internal_weight_size));
     GELOGE(ACL_ERROR_GE_PARAM_INVALID,
-           "[OM2] constant_0 size mismatch with constants config, file size %" PRIu64 ", json %" PRIu64 ".",
+           "[OM2] constant_0 size mismatch with constants config, file size %" PRIu64 " bytes, json %" PRIu64 " bytes.",
            static_cast<uint64_t>(weight_slot->data_size),
            static_cast<uint64_t>(unit.constants_config->internal_weight_size));
     return ACL_ERROR_GE_PARAM_INVALID;
