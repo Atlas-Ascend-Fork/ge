@@ -13,6 +13,7 @@
 
 import ctypes
 import re
+import struct
 
 import pytest
 
@@ -300,6 +301,54 @@ class TestTensor:
     def test_get_data_scalar_tensor():
         tensor = Tensor([7], data_type=DataType.DT_INT32, shape=[])
         assert tensor.get_data() == 7
+
+    @staticmethod
+    @pytest.mark.parametrize(
+        "data_type,expected",
+        [
+            (DataType.DT_FLOAT16, [1.1920928955078125e-07, 3.140625]),
+            (DataType.DT_FLOAT, [1.0000000116860974e-07, 3.1415927410125732]),
+        ],
+    )
+    def test_get_data_float_precision(data_type, expected):
+        values = [1e-7, 3.141592653589793, -0.0, 1.0]
+        tensor = Tensor(values, data_type=data_type, shape=[2, 2])
+        actual = tensor.get_data()
+        assert actual == [expected, [-0.0, 1.0]]
+        assert actual[1][0].hex() == (-0.0).hex()
+
+    @staticmethod
+    def test_get_data_double_precision():
+        values = [1e-7, 3.141592653589793, float.fromhex("0x1p-1074"), -0.0]
+        # The list constructor accepts uint64, so pass the double bit patterns unchanged.
+        bits = list(struct.unpack("=4Q", struct.pack("=4d", *values)))
+        tensor = Tensor(bits, data_type=DataType.DT_UINT64, shape=[4])
+        tensor.set_data_type(DataType.DT_DOUBLE)
+        assert [value.hex() for value in tensor.data] == [
+            value.hex() for value in values
+        ]
+
+    @staticmethod
+    @pytest.mark.parametrize("shape,expected", [([0, 2], []), ([2, 0, 3], [[], []])])
+    def test_get_data_empty_tensor(shape, expected):
+        assert Tensor([], shape=shape).get_data() == expected
+
+    @staticmethod
+    @pytest.mark.parametrize(
+        "dtype,value", [(DataType.DT_UINT64, 2**64 - 1), (DataType.DT_BOOL, True)]
+    )
+    def test_get_data_scalar_type(dtype, value):
+        actual = Tensor([value], data_type=dtype).get_data()
+        assert actual == value
+        assert type(actual) is type(value)
+
+    @staticmethod
+    def test_get_data_rejects_partial_element():
+        tensor = Tensor([1], data_type=DataType.DT_UINT8).set_data_type(
+            DataType.DT_FLOAT
+        )
+        with pytest.raises(RuntimeError, match="byte size"):
+            tensor.get_data()
 
     @staticmethod
     def test_get_data_error(tensor):

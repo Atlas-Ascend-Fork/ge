@@ -11,6 +11,7 @@
 # ----------------------------------------------------------------------------
 
 import ctypes
+import struct
 from typing import TYPE_CHECKING, Any, List, Optional, Union
 
 from ge._capi.pyes_graph_builder_wrapper import esb_lib
@@ -25,6 +26,21 @@ if TYPE_CHECKING:
     from ge.es.graph_builder import GraphBuilder
     from ge.es.tensor_like import TensorLike
 UnionTensorDataType = Union[List[int], List[float], List[bool]]
+
+_TENSOR_STRUCT_CODES = {
+    DataType.DT_FLOAT16: "e",
+    DataType.DT_FLOAT: "f",
+    DataType.DT_DOUBLE: "d",
+    DataType.DT_INT8: "b",
+    DataType.DT_UINT8: "B",
+    DataType.DT_INT16: "h",
+    DataType.DT_UINT16: "H",
+    DataType.DT_INT32: "i",
+    DataType.DT_UINT32: "I",
+    DataType.DT_INT64: "q",
+    DataType.DT_UINT64: "Q",
+    DataType.DT_BOOL: "?",
+}
 
 
 class Tensor:
@@ -294,15 +310,28 @@ class Tensor:
         Raises:
             RuntimeError: If data retrieval fails.
         """
-        c_str = graph_lib.GeApiWrapper_Tensor_GetData(self._handle)
-        if not c_str:
+        data_type = ctypes.c_int()
+        byte_size = ctypes.c_size_t()
+        ret = graph_lib.GeApiWrapper_Tensor_GetDataInfo(
+            self._handle, ctypes.byref(data_type), ctypes.byref(byte_size)
+        )
+        if ret != 0:  # GRAPH_SUCCESS
             raise RuntimeError("Failed to get Tensor data")
 
-        try:
-            data_str = ctypes.string_at(c_str).decode("utf-8")
-            return unflatten_tensor_data(data_str, self.shape)
-        finally:
-            graph_lib.GeApiWrapper_FreeString(c_str)
+        format_code = _TENSOR_STRUCT_CODES.get(data_type.value)
+        if format_code is None:
+            raise RuntimeError(f"Unsupported Tensor data type: {data_type.value}")
+        element = struct.Struct("=" + format_code)
+        if byte_size.value % element.size != 0:
+            raise RuntimeError("Tensor byte size is not a multiple of the element size")
+        c_data_array = (ctypes.c_uint8 * byte_size.value)()
+        ret = graph_lib.GeApiWrapper_Tensor_CopyData(
+            self._handle, data_type.value, c_data_array, byte_size.value
+        )
+        if ret != 0:  # GRAPH_SUCCESS
+            raise RuntimeError("Failed to get Tensor data from host memory")
+        values = [value for (value,) in element.iter_unpack(c_data_array)]
+        return unflatten_tensor_data(values, self.shape)
 
     @property
     def data(self) -> "TensorLike":
@@ -397,14 +426,17 @@ def _parse_str_list(list_str: str) -> List[Union[int, float]]:
     return result
 
 
-def unflatten_tensor_data(tensor_data: str, shape: List[int]) -> "TensorLike":
+def unflatten_tensor_data(
+    tensor_data: Union[str, List[Union[int, float]]], shape: List[int]
+) -> "TensorLike":
     from ge.es.tensor_like import _unflatten
 
-    tensor_data_list = _parse_str_list(tensor_data)
+    if isinstance(tensor_data, str):
+        tensor_data = _parse_str_list(tensor_data)
     if len(shape) == 0:
-        if len(tensor_data_list) != 1:
+        if len(tensor_data) != 1:
             raise ValueError(
-                f"Scalar tensor should contain exactly one element, got {len(tensor_data_list)}"
+                f"Scalar tensor should contain exactly one element, got {len(tensor_data)}"
             )
-        return tensor_data_list[0]
-    return _unflatten(tensor_data_list, shape)
+        return tensor_data[0]
+    return _unflatten(tensor_data, shape)

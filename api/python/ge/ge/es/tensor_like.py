@@ -161,7 +161,7 @@ def _unflatten(value: List["Number"], shape: List[int]) -> List["TensorLike"]:
             return flat_values[: shape[0]]
 
         size = shape[0]
-        step = int(len(flat_values) / size)
+        step = len(flat_values) // size if size else 0
         result = []
         index = 0
 
