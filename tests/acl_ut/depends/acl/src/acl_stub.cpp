@@ -270,6 +270,7 @@ void MockFunctionTest::ResetToDefaultMock() {
   // delegates the default actions of the RTS methods to aclStub
   ResetRtMocks();
   ResetDataBufferMocks();
+  ON_CALL(*this, IsOm2ModelDynamic).WillByDefault([]() { return false; });
 }
 
 void MockFunctionTest::ResetRtMocks() {

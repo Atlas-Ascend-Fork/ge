@@ -85,8 +85,7 @@ void AclResourceManager::DeleteBundleInfo(const uint32_t bundleId) {
 void AclResourceManager::AddExecutor(uint32_t &modelId, std::unique_ptr<gert::ModelV2Executor> &&executor,
                                      const std::shared_ptr<gert::RtSession> &rtSession) {
   const std::lock_guard<std::mutex> locker(mutex_);
-  ++modelIdGenerator_;
-  modelId = modelIdGenerator_.load();
+  modelId = acl::GenerateModelId();
   executorMap_[modelId] = std::move(executor);
   rtSessionMap_[modelId] = rtSession;
 }

@@ -18,6 +18,7 @@
 #include "acl/acl_rt.h"
 #include "common/log_inner.h"
 #include "model_desc_internal.h"
+#include "acl_resource_manager_om2.h"
 #include "framework/common/framework_types_internal.h"
 #include "securec.h"
 #include "rt_external_base.h"
@@ -822,6 +823,10 @@ ACL_FUNC_VISIBILITY aclError GetAndCheckMdlPriority(const aclmdlAttrValue_t *val
     return ACL_ERROR_INVALID_PARAM;
   }
   return ACL_SUCCESS;
+}
+
+ACL_FUNC_VISIBILITY uint32_t GenerateModelId() {
+  return AclResourceManagerOm2::GetInstance().GenerateModelId();
 }
 
 }  // namespace acl
