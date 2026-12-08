@@ -206,36 +206,31 @@ N表示该台Server上的可用AI处理器个数。
 - FP16
 - UINT8
 - INT8
-- UINT16
-- INT16
-- UINT32
-- INT32
-- UINT64
-- INT64
-- DOUBLE
 <!-- npu="950" id1 -->
 - HIF8：仅Ascend 950PR&950DT系列产品支持该类型。
 - FP8E5M2：仅Ascend 950PR&950DT系列产品支持该类型。
 - FP8E4M3FN：仅Ascend 950PR&950DT系列产品支持该类型。
 <!-- end id1 -->
+<!-- npu="960" id3 -->
+- HIF4：仅Ascend 960PR&960DT系列产品支持该类型。
+- HIF4SCALE：仅Ascend 960PR&960DT系列产品支持该类型。
+<!-- end id3 -->
+
 图编译后，在对应的子图文件中，上述数据类型分别呈现方式如下：
 
 - DT\_FLOAT
 - DT\_FLOAT16
 - DT\_UINT8
 - DT\_INT8
-- DT\_UINT16
-- DT\_INT16
-- DT\_UINT32
-- DT\_INT32
-- DT\_UINT64
-- DT\_INT64
-- DT\_DOUBLE
 <!-- npu="950" id8 -->
 - DT\_HIFLOAT8
 - DT\_FLOAT8\_E5M2
 - DT\_FLOAT8\_E4M3FN
 <!-- end id8 -->
+<!-- npu="960" id4 -->
+- DT\_HIFLOAT4
+- DT\_HIFLOAT4\_SCALE
+<!-- end id4 -->
 
 **参数值约束：**
 
