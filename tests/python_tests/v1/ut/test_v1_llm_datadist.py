@@ -11,9 +11,11 @@
 # See LICENSE in the root of the software repository for the full text of the License.
 # -----------------------------------------------------------------------------------------------------------
 
+import ctypes
 import json
 import os
 import unittest
+from unittest.mock import patch
 
 from llm_datadist_v1 import (
     LLMClusterInfo,
@@ -22,6 +24,7 @@ from llm_datadist_v1 import (
     LLMException,
     LLMRole,
     LLMStatusCode,
+    llm_wrapper,
 )
 from llm_datadist_v1.data_type import get_python_dtype_from_wrapper_dtype
 from llm_datadist_v1.llm_types import CacheKeyByIdAndIndex, TransferWithCacheKeyConfig
@@ -31,6 +34,20 @@ from llm_datadist_v1.llm_datadist import _shutdown_handler
 _INVALID_ID = 2**64 - 1
 
 _TEST_BASE_DIR = "../tests/dflow/llm_datadist/st/testcase/llm_datadist"
+_REQUIRE_LLT_STUB_REASON = (
+    "Requires GE LLT stub llm_wrapper.so; run via "
+    "'bash tests/run_test.sh --ut=python' or 'bash tests/run_test.sh --st=python'."
+)
+
+
+def _is_llt_stub_wrapper() -> bool:
+    wrapper_path = getattr(llm_wrapper, "__file__", None)
+    if not wrapper_path:
+        return False
+    try:
+        return hasattr(ctypes.CDLL(wrapper_path), "GeLlmDatadistIsLltStub")
+    except OSError:
+        return False
 
 
 class LlmEngineV2Ut(unittest.TestCase):
@@ -42,6 +59,10 @@ class LlmEngineV2Ut(unittest.TestCase):
         os.environ.pop("RESOURCE_CONFIG_PATH", None)
         _shutdown_handler()
         print("End ", self._testMethodName)
+
+    def _require_llt_stub(self) -> None:
+        if not _is_llt_stub_wrapper():
+            self.skipTest(_REQUIRE_LLT_STUB_REASON)
 
     @staticmethod
     def _engine_options(
@@ -66,6 +87,7 @@ class LlmEngineV2Ut(unittest.TestCase):
         return engine_options
 
     def test_simple_option(self):
+        self._require_llt_stub()
         cluster_id = 0
         prompt_engine = LLMDataDist(LLMRole.PROMPT, cluster_id)
         llm_config = LLMConfig()
@@ -94,6 +116,7 @@ class LlmEngineV2Ut(unittest.TestCase):
         self.assertEqual(has_err, True)
 
     def test_check_flow_graph_mem_max_size2(self):
+        self._require_llt_stub()
         cluster_id = 0
         llm_engine = LLMDataDist(LLMRole.PROMPT, cluster_id)
         llm_config = LLMConfig()
@@ -120,6 +143,7 @@ class LlmEngineV2Ut(unittest.TestCase):
             engine._cluster_config()
 
     def test_check_link_status(self):
+        self._require_llt_stub()
         cluster_id = 0
         llm_engine = LLMDataDist(LLMRole.DECODER, cluster_id)
         cluster_info = {"cluster_id": 1, "logic_device_id": ["0:0:0:0"]}
@@ -137,6 +161,7 @@ class LlmEngineV2Ut(unittest.TestCase):
         llm_engine.check_link_status(1)
 
     def test_switch_role_failed_option_not_set(self):
+        self._require_llt_stub()
         engine = LLMDataDist(LLMRole.MIX, 0)
         options = {"ge.exec.deviceId": "0"}
         engine.init(options)
@@ -169,3 +194,36 @@ class LlmEngineV2Ut(unittest.TestCase):
             TransferWithCacheKeyConfig(
                 cache_key, range(0, 2), range(0, 3), src_batch_index=0
             )
+
+    def test_require_llt_stub_skips_without_stub_marker(self):
+        class _DummyWrapperWithFile:
+            __file__ = "/fake/llm_wrapper.so"
+
+        class _DummyWrapperNoFile:
+            pass
+
+        class _FakeStubLib:
+            GeLlmDatadistIsLltStub = object()
+
+        class _FakeProdLib:
+            pass
+
+        with (
+            patch(__name__ + ".llm_wrapper", _DummyWrapperWithFile()),
+            patch(__name__ + ".ctypes.CDLL", return_value=_FakeStubLib()),
+        ):
+            self.assertTrue(_is_llt_stub_wrapper())
+            self._require_llt_stub()
+
+        with (
+            patch(__name__ + ".llm_wrapper", _DummyWrapperWithFile()),
+            patch(__name__ + ".ctypes.CDLL", return_value=_FakeProdLib()),
+        ):
+            self.assertFalse(_is_llt_stub_wrapper())
+            with self.assertRaises(unittest.SkipTest):
+                self._require_llt_stub()
+
+        with patch(__name__ + ".llm_wrapper", _DummyWrapperNoFile()):
+            self.assertFalse(_is_llt_stub_wrapper())
+            with self.assertRaises(unittest.SkipTest):
+                self._require_llt_stub()

@@ -39,6 +39,12 @@ target_compile_options(intf_llt_pub INTERFACE
         $<$<BOOL:${ENABLE_GCOV}>:--coverage -fprofile-arcs -ftest-coverage>
         )
 
+# aarch64 上 mockcpp 跳板固定 32 字节；将 LLT 目标函数入口按 64 字节对齐，
+# 避免 hook 极简桩函数时跳板越界覆写相邻函数入口。
+if (CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$")
+    target_compile_options(intf_llt_pub INTERFACE -falign-functions=64)
+endif()
+
 target_link_options(intf_llt_pub INTERFACE
         $<$<BOOL:${ENABLE_ASAN}>:-fsanitize=address -fsanitize=leak -fsanitize-recover=address>
         $<$<BOOL:${ENABLE_GCOV}>:--coverage -fprofile-arcs -ftest-coverage>
