@@ -344,7 +344,8 @@ graphStatus InferReshapeDims(const gert::SymbolShape &input_shape, const gert::S
           return UNSUPPORTED;
         }
         dynamic_dim = input_size / output_size;
-        ASSERT_SYMBOL_EQ(sym::Mod(input_size, output_size), kSymbolZero);
+        // 使用等价的 Floor 等式登记整除 guard，规避第三方 Mod 表达式序列化不稳定。
+        ASSERT_SYMBOL_EQ(input_size, output_size * sym::Floor(dynamic_dim));
       }
     }
     dims[unknown_dim_idx] = dynamic_dim;
