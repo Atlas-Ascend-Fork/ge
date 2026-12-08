@@ -10,12 +10,14 @@
 
 #include "exe_graph/runtime/eager_op_execution_context.h"
 #include "graph/error_codes.h"
+#include "graph/utils/tensor_utils_ex.h"
 #include <gtest/gtest.h>
 #include "faker/allocator_faker.h"
 #include "exe_graph/runtime/storage_shape.h"
 #include "register/kernel_registry.h"
 #include "rt_external.h"
 #include "faker/kernel_run_context_faker.h"
+#include "framework/runtime/custom_op_context_info.h"
 #include "operator_reg.h"
 
 namespace ge {
@@ -66,6 +68,7 @@ class EagerOpExecutionContextUT : public testing::Test {
     std::vector<gert::Tensor> output_tensors;
     std::shared_ptr<std::vector<gert::GertMemBlock *>> workspace_mems;
     int32_t stream_int;
+    CustomOpContextInfo context_info;
     FakeKernelContextHolder context_holder;
     void Finalize() {
       // release workspace
@@ -103,6 +106,7 @@ class EagerOpExecutionContextUT : public testing::Test {
     in_2_out_2_case_.stream_int = 1;
     in_2_out_2_case_.workspace_mems = std::make_shared<std::vector<gert::GertMemBlock *>>();
     in_2_out_2_case_.workspace_mems->reserve(1UL);
+    in_2_out_2_case_.context_info.SetStaticModel(false);
 
     in_2_out_2_case_.context_holder =
         EagerOpExecutionContextFaker()
@@ -116,6 +120,7 @@ class EagerOpExecutionContextUT : public testing::Test {
             .InputTensor({&in_2_out_2_case_.input_tensors[0], &in_2_out_2_case_.input_tensors[1]})
             .OutputTensor({&in_2_out_2_case_.output_tensors[0], &in_2_out_2_case_.output_tensors[1]})
             .OutputMem(in_2_out_2_case_.workspace_mems)
+            .ContextInfo(in_2_out_2_case_.context_info)
             .Allocator(&in_2_out_2_case_.gert_allocator)
             .Stream(static_cast<void *>(&in_2_out_2_case_.stream_int))
             .Build();
@@ -143,6 +148,7 @@ class EagerOpExecutionContextUT : public testing::Test {
     dynamic_input_case_.stream_int = 1;
     dynamic_input_case_.workspace_mems = std::make_shared<std::vector<gert::GertMemBlock *>>();
     dynamic_input_case_.workspace_mems->reserve(1UL);
+    dynamic_input_case_.context_info.SetStaticModel(false);
 
     dynamic_input_case_.context_holder =
         EagerOpExecutionContextFaker()
@@ -156,6 +162,7 @@ class EagerOpExecutionContextUT : public testing::Test {
             .InputTensor({&dynamic_input_case_.input_tensors[0], &dynamic_input_case_.input_tensors[1]})
             .OutputTensor({&dynamic_input_case_.output_tensors[0], &dynamic_input_case_.output_tensors[1]})
             .OutputMem(dynamic_input_case_.workspace_mems)
+            .ContextInfo(dynamic_input_case_.context_info)
             .Allocator(&dynamic_input_case_.gert_allocator)
             .Stream(static_cast<void *>(&dynamic_input_case_.stream_int))
             .Build();
@@ -227,8 +234,10 @@ TEST_F(EagerOpExecutionContextUT, MallocOutputTensorOk) {
   auto context = in_2_out_2_case_.context_holder.GetContext<EagerOpExecutionContext>();
 
   ASSERT_NE(context, nullptr);
-  std::initializer_list<int64_t> origin_shape = {2, 1, 3, 4};
+  // origin shape 占 24B，storage shape 占 48B，跨越不同的 32B 对齐档位。
+  std::initializer_list<int64_t> origin_shape = {2, 1, 3, 2};
   std::initializer_list<int64_t> storage_shape = {1, 2, 3, 4};
+  const auto expected_size = 64U + static_cast<size_t>(ge::TensorUtilsEx::GetPaddingSize());
   auto output_tensor0 = context->MallocOutputTensor(1, {origin_shape, storage_shape},
                                                     {ge::FORMAT_ND, ge::FORMAT_ND, ExpandDimsType()}, ge::DT_FLOAT16);
   ASSERT_NE(output_tensor0, nullptr);
@@ -237,7 +246,7 @@ TEST_F(EagerOpExecutionContextUT, MallocOutputTensorOk) {
   EXPECT_EQ(output_tensor0->GetOriginFormat(), ge::FORMAT_ND);
   EXPECT_EQ(output_tensor0->GetStorageFormat(), ge::FORMAT_ND);
   EXPECT_EQ(output_tensor0->GetDataType(), ge::DT_FLOAT16);
-  EXPECT_EQ(output_tensor0->GetSize(), 512);
+  EXPECT_EQ(output_tensor0->GetSize(), expected_size);
   EXPECT_NE(output_tensor0->GetAddr(), nullptr);
 
   auto output_tensor_0_in_context = context->GetOutputTensor(1);
@@ -247,7 +256,7 @@ TEST_F(EagerOpExecutionContextUT, MallocOutputTensorOk) {
   EXPECT_EQ(output_tensor_0_in_context->GetOriginFormat(), ge::FORMAT_ND);
   EXPECT_EQ(output_tensor_0_in_context->GetStorageFormat(), ge::FORMAT_ND);
   EXPECT_EQ(output_tensor_0_in_context->GetDataType(), ge::DT_FLOAT16);
-  EXPECT_EQ(output_tensor_0_in_context->GetSize(), 512);
+  EXPECT_EQ(output_tensor_0_in_context->GetSize(), expected_size);
   EXPECT_NE(output_tensor_0_in_context->GetAddr(), nullptr);
 }
 
@@ -272,7 +281,7 @@ TEST_F(EagerOpExecutionContextUT, MallocOutputTensorNotReuseWorkspaceAddr) {
   ASSERT_NE(output_tensor, nullptr);
   auto output_addr = output_tensor->GetAddr();
   ASSERT_NE(output_addr, nullptr);
-  EXPECT_EQ(output_tensor->GetSize(), 512UL);
+  EXPECT_EQ(output_tensor->GetSize(), 32U + static_cast<size_t>(ge::TensorUtilsEx::GetPaddingSize()));
   EXPECT_EQ(in_2_out_2_case_.workspace_mems->size(), 0UL);
 
   auto workspace_addr = context->MallocWorkSpace(512UL);
@@ -314,47 +323,77 @@ TEST_F(EagerOpExecutionContextUT, MakeOutputRefInputError) {
   ASSERT_EQ(output_tensor, nullptr);
 }
 
-// 静态图场景：输出 tensor 地址已由上层预赋值（可能为合法的逻辑地址0），size > 0，不应重新 Malloc
-TEST_F(EagerOpExecutionContextUT, MallocOutputTensorSkipMallocWhenSizeGtZero) {
-  // 模拟静态图：输出 tensor 地址为 0（合法逻辑偏移），但 size > 0
-  gert::Tensor static_output = {{{2, 1, 3, 4}, {1, 2, 3, 4}},
-                                {ge::FORMAT_ND, ge::FORMAT_ND, ExpandDimsType()},
-                                kOnDeviceHbm,
-                                ge::DT_FLOAT16,
-                                nullptr};
-  ASSERT_EQ(static_output.GetAddr(), nullptr);
-  ASSERT_GT(static_output.GetSize(), 0U);
-
-  CustomOpAllocatorFaker gert_allocator;
-  int32_t stream_int = 1;
-  auto workspace_mems = std::make_shared<std::vector<gert::GertMemBlock *>>();
-  workspace_mems->reserve(1UL);
-
-  auto context_holder = EagerOpExecutionContextFaker()
-                            .IrInstanceNum({1, 1})
-                            .NodeIoNum(2, 2)
-                            .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_NCHW, ge::FORMAT_NC1HWC0)
-                            .NodeInputTd(1, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_FRACTAL_NZ)
-                            .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
-                            .NodeOutputTd(1, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
-                            .InputTensor({&in_2_out_2_case_.input_tensors[0], &in_2_out_2_case_.input_tensors[1]})
-                            .OutputTensor({&in_2_out_2_case_.output_tensors[0], &static_output})
-                            .OutputMem(workspace_mems)
-                            .Allocator(&gert_allocator)
-                            .Stream(static_cast<void *>(&stream_int))
-                            .Build();
-
-  auto context = context_holder.GetContext<EagerOpExecutionContext>();
+TEST_F(EagerOpExecutionContextUT, MallocOutputTensorReusesStaticOutputAtZeroOffset) {
+  in_2_out_2_case_.context_info.SetStaticModel(true);
+  auto *context = in_2_out_2_case_.context_holder.GetContext<EagerOpExecutionContext>();
   ASSERT_NE(context, nullptr);
+  auto &existing_output = in_2_out_2_case_.output_tensors[1];
+  // 静态图预赋值的逻辑偏移 0 和 48B 逻辑容量在调用后均应保留。
+  constexpr size_t kLogicalSize = 48U;
+  ASSERT_EQ(existing_output.GetAddr(), nullptr);
+  existing_output.MutableTensorData().SetSize(kLogicalSize);
 
-  // output index 1（名字 "z" 与 input 无冲突），预赋值地址为 0（nullptr）但 size > 0
-  auto output_tensor = context->MallocOutputTensor(1, {{2, 1, 3, 4}, {1, 2, 3, 4}},
-                                                   {ge::FORMAT_ND, ge::FORMAT_ND, ExpandDimsType()}, ge::DT_FLOAT16);
-  ASSERT_NE(output_tensor, nullptr);
-  // 不应重新 Malloc：地址保持构造时的 nullptr（静态图逻辑地址 0 的模拟）
-  EXPECT_EQ(output_tensor->GetAddr(), nullptr);
-  // size 保持构造时由 shape 计算的值（48 = 24 elements * 2 bytes），未被 Malloc 的对齐值（512）覆盖
-  EXPECT_EQ(output_tensor->GetSize(), 48UL);
+  auto *output = context->MallocOutputTensor(1, {{2, 1, 3, 4}, {1, 2, 3, 4}},
+                                             {ge::FORMAT_ND, ge::FORMAT_ND, ExpandDimsType()}, ge::DT_FLOAT16);
+  ASSERT_EQ(output, &existing_output);
+  EXPECT_EQ(output->GetAddr(), nullptr);
+  EXPECT_EQ(output->GetSize(), kLogicalSize);
+}
+
+TEST_F(EagerOpExecutionContextUT, MallocOutputTensorReallocatesWhenOnlyLogicalSizeFits) {
+  auto *context = in_2_out_2_case_.context_holder.GetContext<EagerOpExecutionContext>();
+  ASSERT_NE(context, nullptr);
+  auto &existing_output = in_2_out_2_case_.output_tensors[1];
+  constexpr size_t kLogicalSize = 48U;
+  existing_output.MutableTensorData() = in_2_out_2_case_.gert_allocator.MallocTensorDataFromL1(kLogicalSize);
+  const auto *existing_addr = existing_output.GetAddr();
+  ASSERT_NE(existing_addr, nullptr);
+  ASSERT_EQ(existing_output.GetSize(), kLogicalSize);
+
+  auto *output = context->MallocOutputTensor(1, {{2, 1, 3, 4}, {1, 2, 3, 4}},
+                                             {ge::FORMAT_ND, ge::FORMAT_ND, ExpandDimsType()}, ge::DT_FLOAT16);
+  ASSERT_EQ(output, &existing_output);
+  EXPECT_NE(output->GetAddr(), nullptr);
+  EXPECT_NE(output->GetAddr(), existing_addr);
+  EXPECT_EQ(output->GetSize(), 64U + static_cast<size_t>(ge::TensorUtilsEx::GetPaddingSize()));
+}
+
+// 已有容量大于对齐后容量时同样复用，且地址、size 均保持不变
+TEST_F(EagerOpExecutionContextUT, MallocOutputTensorReuseWhenCapacityExceedsAlignedSize) {
+  auto *context = in_2_out_2_case_.context_holder.GetContext<EagerOpExecutionContext>();
+  ASSERT_NE(context, nullptr);
+  auto &existing_output = in_2_out_2_case_.output_tensors[1];
+  // 1024 个 float16 元素上一轮申请的 2048B + padding，本轮 24 个元素只需 64B + padding
+  const auto large_capacity = 2048U + static_cast<size_t>(ge::TensorUtilsEx::GetPaddingSize());
+  existing_output.MutableTensorData() = in_2_out_2_case_.gert_allocator.MallocTensorDataFromL1(large_capacity);
+  const auto *existing_addr = existing_output.GetAddr();
+  ASSERT_NE(existing_addr, nullptr);
+  ASSERT_EQ(existing_output.GetSize(), large_capacity);
+
+  auto *output = context->MallocOutputTensor(1, {{2, 1, 3, 4}, {1, 2, 3, 4}},
+                                             {ge::FORMAT_ND, ge::FORMAT_ND, ExpandDimsType()}, ge::DT_FLOAT16);
+  ASSERT_EQ(output, &existing_output);
+  EXPECT_EQ(output->GetAddr(), existing_addr);
+  EXPECT_EQ(output->GetSize(), large_capacity);
+}
+
+// 非零地址的预赋值缓冲区，容量恰好等于对齐后容量时也复用，不被 GetAddr() != nullptr 误导为需重新分配
+TEST_F(EagerOpExecutionContextUT, MallocOutputTensorReuseExactAlignedCapacityAtNonZeroOffset) {
+  in_2_out_2_case_.context_info.SetStaticModel(true);
+  auto *context = in_2_out_2_case_.context_holder.GetContext<EagerOpExecutionContext>();
+  ASSERT_NE(context, nullptr);
+  auto &existing_output = in_2_out_2_case_.output_tensors[1];
+  // 模拟静态图逻辑偏移 0x1000，容量恰好等于 48B 向上对齐再加 padding
+  auto *kStaticOffset = reinterpret_cast<void *>(0x1000ULL);
+  const auto aligned_capacity = 64U + static_cast<size_t>(ge::TensorUtilsEx::GetPaddingSize());
+  existing_output.MutableTensorData() = gert::TensorData(kStaticOffset, nullptr, aligned_capacity, gert::kOnDeviceHbm);
+  ASSERT_EQ(existing_output.GetAddr(), kStaticOffset);
+
+  auto *output = context->MallocOutputTensor(1, {{2, 1, 3, 4}, {1, 2, 3, 4}},
+                                             {ge::FORMAT_ND, ge::FORMAT_ND, ExpandDimsType()}, ge::DT_FLOAT16);
+  ASSERT_EQ(output, &existing_output);
+  EXPECT_EQ(output->GetAddr(), kStaticOffset);
+  EXPECT_EQ(output->GetSize(), aligned_capacity);
 }
 
 // 动态 shape 场景：本接口每轮执行都会被调用，shape 变大时必须重新分配输出内存。
@@ -364,20 +403,21 @@ TEST_F(EagerOpExecutionContextUT, MallocOutputTensorReallocWhenShapeGrows) {
   auto context = in_2_out_2_case_.context_holder.GetContext<EagerOpExecutionContext>();
   ASSERT_NE(context, nullptr);
 
-  // 第 1 轮：24 个 float16 元素（逻辑 48B，对齐后 512B）
+  const auto padding_size = static_cast<size_t>(ge::TensorUtilsEx::GetPaddingSize());
+  // 第 1 轮：24 个 float16 元素（逻辑 48B，向上对齐至 64B 后加 padding）
   auto *first = context->MallocOutputTensor(1, {{2, 1, 3, 4}, {1, 2, 3, 4}},
                                             {ge::FORMAT_ND, ge::FORMAT_ND, ExpandDimsType()}, ge::DT_FLOAT16);
   ASSERT_NE(first, nullptr);
   const auto *first_addr = first->GetAddr();
   ASSERT_NE(first_addr, nullptr);
-  EXPECT_EQ(first->GetSize(), 512UL);
+  EXPECT_EQ(first->GetSize(), 64U + padding_size);
 
-  // 第 2 轮：shape 增大到 1024 个元素（逻辑 2048B > 已有 512B），必须重新分配
+  // 第 2 轮：shape 增大到 1024 个元素（2048B + padding），必须重新分配
   auto *grown = context->MallocOutputTensor(1, {{1024}, {1024}}, {ge::FORMAT_ND, ge::FORMAT_ND, ExpandDimsType()},
                                             ge::DT_FLOAT16);
   ASSERT_NE(grown, nullptr);
   EXPECT_NE(grown->GetAddr(), first_addr);
-  EXPECT_GE(grown->GetSize(), 2048UL);
+  EXPECT_EQ(grown->GetSize(), 2048U + padding_size);
   EXPECT_EQ(grown->GetShapeSize(), 1024);
 
   // 第 3 轮：shape 变回小尺寸，已有内存足够，复用而不重新分配
@@ -386,7 +426,7 @@ TEST_F(EagerOpExecutionContextUT, MallocOutputTensorReallocWhenShapeGrows) {
                                              {ge::FORMAT_ND, ge::FORMAT_ND, ExpandDimsType()}, ge::DT_FLOAT16);
   ASSERT_NE(shrunk, nullptr);
   EXPECT_EQ(shrunk->GetAddr(), grown_addr);
-  EXPECT_GE(shrunk->GetSize(), 2048UL);
+  EXPECT_EQ(shrunk->GetSize(), 2048U + padding_size);
   EXPECT_EQ(shrunk->GetShapeSize(), 24);
 }
 
