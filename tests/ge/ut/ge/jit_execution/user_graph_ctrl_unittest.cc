@@ -285,6 +285,57 @@ TEST_F(UserGraphControlUT, AddGraphInstance_MultiThread_Success) {
   EXPECT_EQ(graph_manager.Finalize(), SUCCESS);
 }
 
+TEST_F(UserGraphControlUT, AddGraphInstance_IncreasesJitWorkersToExecutorLimit) {
+  ModelExecutor model_executor;
+  model_executor.Initialize({}, 0);
+  GraphManager graph_manager;
+  EXPECT_EQ(graph_manager.Initialize({}, &model_executor), SUCCESS);
+  auto graph = JitShareGraph::AllNormalNodes();
+  auto compute_graph = GraphUtilsEx::GetComputeGraph(*graph.get());
+  CompileContext compile_context(graph_manager);
+  auto ctrl = MakeUnique<UserGraphControl>(0U, compute_graph, compile_context, graph_manager,
+                                           std::map<std::string, std::string>{});
+  ASSERT_NE(ctrl, nullptr);
+
+  for (uint32_t i = 0U; i < kDefaultJitExeThreadPoolSize + 2U; ++i) {
+    ASSERT_EQ(ctrl->AddGraphInstance(), SUCCESS);
+    const uint32_t expected_workers = std::min(i + 1U, kDefaultJitExeThreadPoolSize);
+    EXPECT_EQ(ctrl->jit_exe_thread_pool_.GetThreadNum(), expected_workers);
+  }
+
+  EXPECT_EQ(ctrl->Finalize(), SUCCESS);
+  EXPECT_EQ(graph_manager.Finalize(), SUCCESS);
+}
+
+TEST_F(UserGraphControlUT, AddGraphInstance_ConcurrentGrowthHasNoDuplicateWorkers) {
+  ModelExecutor model_executor;
+  model_executor.Initialize({}, 0);
+  GraphManager graph_manager;
+  EXPECT_EQ(graph_manager.Initialize({}, &model_executor), SUCCESS);
+  auto graph = JitShareGraph::AllNormalNodes();
+  auto compute_graph = GraphUtilsEx::GetComputeGraph(*graph.get());
+  CompileContext compile_context(graph_manager);
+  auto ctrl = MakeUnique<UserGraphControl>(0U, compute_graph, compile_context, graph_manager,
+                                           std::map<std::string, std::string>{});
+  ASSERT_NE(ctrl, nullptr);
+
+  ThreadPool thread_pool("test", kDefaultJitExeThreadPoolSize);
+  std::vector<std::future<Status>> futures;
+  for (uint32_t i = 0U; i < kDefaultJitExeThreadPoolSize + 2U; ++i) {
+    futures.emplace_back(thread_pool.commit([&ctrl]() { return ctrl->AddGraphInstance(); }));
+  }
+  for (auto &future : futures) {
+    EXPECT_EQ(future.get(), SUCCESS);
+  }
+
+  EXPECT_EQ(ctrl->jit_executor_pool_.Size(), kDefaultJitExeThreadPoolSize + 2U);
+  EXPECT_EQ(ctrl->jit_exe_thread_pool_.GetThreadNum(), kDefaultJitExeThreadPoolSize);
+
+  thread_pool.Destroy();
+  EXPECT_EQ(ctrl->Finalize(), SUCCESS);
+  EXPECT_EQ(graph_manager.Finalize(), SUCCESS);
+}
+
 TEST_F(UserGraphControlUT, RunGraphAsync_Success) {
   ModelExecutor model_executor;
   model_executor.Initialize({}, 0);

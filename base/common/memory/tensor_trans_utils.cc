@@ -31,6 +31,7 @@ constexpr size_t kValAlignment = 64U;
 constexpr uint64_t kMemAlignSize = 32U;
 // 小输入合并 H2D：输入较多时可减少描述符开销，输入太少时合并收益不足以抵消额外开销
 constexpr size_t kMergeInputMinNum = 8U;
+constexpr size_t kDirectBatchMinBytes = 1UL << 20;
 // 合并后每个输入的起始地址按 512B 对齐，避免破坏对地址对齐有要求的算子
 constexpr size_t kMergeInputAlignSize = 512U;
 
@@ -43,11 +44,7 @@ void SetDeviceTensorDesc(const gert::Tensor &src, gert::Tensor &dst) {
   dst.SetPlacement(gert::TensorPlacement::kOnDeviceHbm);
 }
 
-struct ReusableMergeLayout {
-  std::vector<size_t> offsets;
-  std::vector<size_t> slices;
-  size_t total_size{0U};
-};
+using ReusableMergeLayout = InputMergeCopyContext::CopyPlan;
 
 bool BuildReusableMergeLayout(const std::vector<gert::Tensor> &src_tensors, ReusableMergeLayout &layout) {
   const size_t input_num = src_tensors.size();
@@ -76,9 +73,17 @@ bool BuildReusableMergeLayout(const std::vector<gert::Tensor> &src_tensors, Reus
     layout.offsets[i] = layout.total_size;
     layout.slices[i] = slice;
     layout.total_size += slice;
+    if (static_cast<size_t>(size) > std::numeric_limits<size_t>::max() - layout.effective_size) {
+      return false;
+    }
+    layout.effective_size += static_cast<size_t>(size);
+    if (size > 0U) {
+      ++layout.non_empty_count;
+    }
   }
   return true;
 }
+
 }  // namespace
 
 void InputMergeCopyContext::HostDeleter::operator()(uint8_t *ptr) const {
@@ -138,9 +143,9 @@ Status InputMergeCopyContext::Reset() {
   return SUCCESS;
 }
 
-bool InputMergeCopyContext::EnsureCapacity(Allocator &allocator, size_t total_size) {
+bool InputMergeCopyContext::EnsureCapacity(Allocator &allocator, size_t total_size, bool need_host_buffer) {
   HostPtr new_host{nullptr};
-  if (total_size > host_capacity_) {
+  if (need_host_buffer && total_size > host_capacity_) {
     void *host_addr = nullptr;
     if (AclrtMallocHost(&host_addr, total_size, GE_MODULE_NAME_U16) != ACL_SUCCESS || host_addr == nullptr) {
       return false;
@@ -169,36 +174,105 @@ bool InputMergeCopyContext::EnsureCapacity(Allocator &allocator, size_t total_si
   return true;
 }
 
-bool InputMergeCopyContext::Copy(Allocator &allocator, const std::vector<gert::Tensor> &src_tensors,
-                                 std::vector<gert::Tensor> &dst_tensors) {
-  ReusableMergeLayout layout;
-  if (!BuildReusableMergeLayout(src_tensors, layout) || layout.total_size > max_bytes_) {
-    return false;
+InputMergeCopyContext::CopyPlan InputMergeCopyContext::BuildCopyPlan(const std::vector<gert::Tensor> &src_tensors,
+                                                                     bool enable_batch) const {
+  CopyPlan plan;
+  plan.mode = enable_batch ? CopyMode::kIndividualBatch : CopyMode::kIndividualMemcpy;
+  if (!BuildReusableMergeLayout(src_tensors, plan) || plan.total_size > max_bytes_) {
+    return plan;
   }
-  if (!Synchronize() || !EnsureCapacity(allocator, layout.total_size)) {
-    return false;
+  plan.mode = enable_batch && plan.effective_size > kDirectBatchMinBytes && plan.non_empty_count >= kMergeInputMinNum
+                  ? CopyMode::kMergeDirectBatch
+                  : CopyMode::kMergeHostPack;
+  return plan;
+}
+
+Status CopyIndividualInputs(Allocator &allocator, const std::vector<gert::Tensor> &src_tensors,
+                            std::vector<gert::Tensor> &dst_tensors, std::vector<MemBlock *> &inputs_memblocks,
+                            bool enable_batch) {
+  MemcpyBatchParam batch;
+  GE_ASSERT_RT_OK(aclrtGetDevice(&batch.device_id));
+  size_t attr_idx = 0U;
+  for (size_t i = 0U; i < src_tensors.size(); ++i) {
+    size_t aligned_size = 0U;
+    SetDeviceTensorDesc(src_tensors[i], dst_tensors[i]);
+    GE_ASSERT_SUCCESS(TensorTransUtils::AllocDeviceMemory(&allocator, src_tensors[i].GetSize(), dst_tensors[i],
+                                                          inputs_memblocks[i], aligned_size));
+    const size_t src_size = src_tensors[i].GetSize();
+    if (src_size == 0U) {
+      continue;
+    }
+    const void *host_addr = src_tensors[i].GetAddr();
+    if (enable_batch) {
+      const MemcpyParam memcpy_param{dst_tensors[i].GetAddr(), aligned_size, const_cast<void *>(host_addr), src_size,
+                                     attr_idx++};
+      TensorTransUtils::AddMemcpyBatchParam(memcpy_param, batch);
+    } else {
+      GE_ASSERT_RT_OK(
+          aclrtMemcpy(dst_tensors[i].GetAddr(), aligned_size, host_addr, src_size, ACL_MEMCPY_HOST_TO_DEVICE));
+    }
   }
-  auto *device_base = static_cast<uint8_t *>(device_block_->GetAddr());
+  GE_ASSERT_SUCCESS(TensorTransUtils::TryBatchMemcpy(batch));
+  return SUCCESS;
+}
+
+InputMergeCopyContext::CopyResult InputMergeCopyContext::Copy(Allocator &allocator,
+                                                              const std::vector<gert::Tensor> &src_tensors,
+                                                              std::vector<gert::Tensor> &dst_tensors,
+                                                              const CopyPlan &plan) {
+  if (plan.mode != CopyMode::kMergeDirectBatch && plan.mode != CopyMode::kMergeHostPack) {
+    return CopyResult::kNotApplicable;
+  }
+  if (!Synchronize()) {
+    return CopyResult::kFailed;
+  }
+  const bool direct_batch = plan.mode == CopyMode::kMergeDirectBatch;
+  if (!EnsureCapacity(allocator, plan.total_size, !direct_batch)) {
+    return CopyResult::kNotApplicable;
+  }
+  uint8_t *device_base = static_cast<uint8_t *>(device_block_->GetAddr());
   dst_tensors.resize(src_tensors.size());
+  if (direct_batch) {
+    MemcpyBatchParam batch;
+    if (aclrtGetDevice(&batch.device_id) != ACL_SUCCESS) {
+      return CopyResult::kFailed;
+    }
+    for (size_t i = 0U; i < src_tensors.size(); ++i) {
+      SetDeviceTensorDesc(src_tensors[i], dst_tensors[i]);
+      dst_tensors[i].SetData(
+          gert::TensorData(device_base + plan.offsets[i], nullptr, plan.slices[i], gert::kOnDeviceHbm));
+      const size_t size = static_cast<size_t>(src_tensors[i].GetSize());
+      if (size == 0U) {
+        continue;
+      }
+      const MemcpyParam param{device_base + plan.offsets[i], plan.slices[i],
+                              const_cast<void *>(src_tensors[i].GetAddr()), size, batch.srcs.size()};
+      TensorTransUtils::AddMemcpyBatchParam(param, batch);
+    }
+    if (TensorTransUtils::TryBatchMemcpy(batch) != SUCCESS) {
+      return CopyResult::kFailed;
+    }
+    needs_sync_ = true;
+    return CopyResult::kSuccess;
+  }
   for (size_t i = 0U; i < src_tensors.size(); ++i) {
     const size_t size = src_tensors[i].GetSize();
-    if (size > 0U && memcpy_s(host_buffer_.get() + layout.offsets[i], layout.total_size - layout.offsets[i],
+    if (size > 0U && memcpy_s(host_buffer_.get() + plan.offsets[i], plan.total_size - plan.offsets[i],
                               src_tensors[i].GetAddr(), size) != 0) {
-      return false;
+      return CopyResult::kFailed;
     }
     SetDeviceTensorDesc(src_tensors[i], dst_tensors[i]);
     dst_tensors[i].SetData(
-        gert::TensorData(device_base + layout.offsets[i], nullptr, layout.slices[i], gert::kOnDeviceHbm));
+        gert::TensorData(device_base + plan.offsets[i], nullptr, plan.slices[i], gert::kOnDeviceHbm));
   }
   const aclError ret =
-      aclrtMemcpy(device_base, layout.total_size, host_buffer_.get(), layout.total_size, ACL_MEMCPY_HOST_TO_DEVICE);
+      aclrtMemcpy(device_base, plan.total_size, host_buffer_.get(), plan.total_size, ACL_MEMCPY_HOST_TO_DEVICE);
   if (ret != ACL_SUCCESS) {
-    GELOGW("[InputMergeCopy] reusable merged H2D failed, fallback, size:%zu, ret:%d", layout.total_size,
-           static_cast<int32_t>(ret));
-    return false;
+    GELOGW("[InputMergeCopy] reusable merged H2D failed, size:%zu, ret:%d", plan.total_size, static_cast<int32_t>(ret));
+    return CopyResult::kFailed;
   }
   needs_sync_ = true;
-  return true;
+  return CopyResult::kSuccess;
 }
 
 namespace {
@@ -396,46 +470,27 @@ Status TensorTransUtils::TransHostGertTensorsToDevice(Allocator &allocator,
                                                       std::vector<gert::Tensor> &dst_tensors,
                                                       std::vector<MemBlock *> &inputs_memblocks,
                                                       InputMergeCopyContext &merge_context) {
-  MemcpyBatchParam memcpy_batch_param;
-  GE_ASSERT_RT_OK(aclrtGetDevice(&memcpy_batch_param.device_id));
   std::string input_batch_cpy_str;
   (void)GetThreadLocalContext().GetOption(configure_option::INPUT_BATCH_CPY, input_batch_cpy_str);
   const bool enable_input_batch_cpy = input_batch_cpy_str == "1" && src_tensors.size() > 1U;
-  size_t attr_idx = 0;
   GE_ASSERT_TRUE(dst_tensors.empty(), "dst_tensors is not empty");
   dst_tensors.resize(src_tensors.size());
+  const InputMergeCopyContext::CopyPlan copy_plan = merge_context.BuildCopyPlan(src_tensors, enable_input_batch_cpy);
   // 复用块由上下文持有，任务级Free列表只管理回退路径分配的块
-  if (inputs_memblocks.size() >= src_tensors.size() && merge_context.Copy(allocator, src_tensors, dst_tensors)) {
-    std::fill_n(inputs_memblocks.begin(), src_tensors.size(), nullptr);
-    return SUCCESS;
-  }
-  for (size_t i = 0U; i < src_tensors.size(); ++i) {
-    size_t aligned_size = 0U;
-    SetDeviceTensorDesc(src_tensors[i], dst_tensors[i]);
-    GE_ASSERT_SUCCESS(TensorTransUtils::AllocDeviceMemory(&allocator, src_tensors[i].GetSize(), dst_tensors[i],
-                                                          inputs_memblocks[i], aligned_size));
-
-    const size_t src_size = src_tensors[i].GetSize();
-    const void *host_addr = src_tensors[i].GetAddr();
-    if (src_size <= 0U) {
-      continue;
+  const bool merge_mode = copy_plan.mode == InputMergeCopyContext::CopyMode::kMergeDirectBatch ||
+                          copy_plan.mode == InputMergeCopyContext::CopyMode::kMergeHostPack;
+  if (merge_mode && inputs_memblocks.size() >= src_tensors.size()) {
+    const InputMergeCopyContext::CopyResult merge_result =
+        merge_context.Copy(allocator, src_tensors, dst_tensors, copy_plan);
+    if (merge_result == InputMergeCopyContext::CopyResult::kFailed) {
+      return RT_FAILED;
     }
-
-    if (enable_input_batch_cpy) {
-      // rts 底层需要 void*, 不会修改，所以 const_cast 是安全的
-      MemcpyParam memcpy_param{dst_tensors[i].GetAddr(), aligned_size, const_cast<void *>(host_addr), src_size,
-                               attr_idx++};  // NOLINT(*)
-      AddMemcpyBatchParam(memcpy_param, memcpy_batch_param);
-    } else {
-      GE_ASSERT_RT_OK(
-          aclrtMemcpy(dst_tensors[i].GetAddr(), aligned_size, host_addr, src_size, ACL_MEMCPY_HOST_TO_DEVICE));
-      GELOGD("Call aclrtMemcpy success, rt_tensor %p, dst_aligned_size %zu, host_addr %p, src_size %zu",
-             dst_tensors[i].GetAddr(), aligned_size, host_addr, src_size);
+    if (merge_result == InputMergeCopyContext::CopyResult::kSuccess) {
+      std::fill_n(inputs_memblocks.begin(), src_tensors.size(), nullptr);
+      return SUCCESS;
     }
   }
-
-  GE_ASSERT_SUCCESS(TryBatchMemcpy(memcpy_batch_param));
-  return SUCCESS;
+  return CopyIndividualInputs(allocator, src_tensors, dst_tensors, inputs_memblocks, enable_input_batch_cpy);
 }
 
 Status TensorTransUtils::TransTensorToGertTensor(const Tensor &tensor, gert::Tensor &rt_tensor) {

@@ -20,6 +20,7 @@
 #include "ge/ge_api_error_codes.h"
 #include "graph_metadef/graph/utils/tensor_adapter.h"
 #include "graph/utils/attr_utils.h"
+#include "graph/ge_local_context.h"
 #include "runtime/gert_api.h"
 #include "depends/ascendcl/src/ascendcl_stub.h"
 namespace ge {
@@ -80,6 +81,27 @@ class SyncRuntimeMock : public AclRuntimeStub {
 
   aclrtStream fail_stream_{nullptr};
   size_t sync_calls_{0U};
+};
+
+class BatchCopyRuntimeMock : public AclRuntimeStub {
+ public:
+  aclError aclrtMemcpyBatch(void **dsts, size_t *dest_max, void **srcs, size_t *sizes, size_t num_batches,
+                            aclrtMemcpyBatchAttr *attrs, size_t *attrs_indexes, size_t num_attrs,
+                            size_t *fail_index) override {
+    (void)dsts;
+    (void)dest_max;
+    (void)srcs;
+    (void)sizes;
+    (void)attrs;
+    (void)attrs_indexes;
+    (void)num_attrs;
+    (void)fail_index;
+    batch_count_ = num_batches;
+    return result_;
+  }
+
+  aclError result_{ACL_SUCCESS};
+  size_t batch_count_{0U};
 };
 
 struct HostInputFixture {
@@ -1054,7 +1076,8 @@ TEST_F(UtestTensorTransUtils, InputMergeCopyContext_RejectsBeyondCapacity) {
   InputMergeCopyContext context(1UL << 20);
   auto inputs = MakeHostInputs(std::vector<size_t>(8U, 200U * 1024U));
   std::vector<gert::Tensor> dst_tensors;
-  EXPECT_FALSE(context.Copy(allocator, inputs.tensors, dst_tensors));
+  EXPECT_EQ(context.Copy(allocator, inputs.tensors, dst_tensors, context.BuildCopyPlan(inputs.tensors, false)),
+            InputMergeCopyContext::CopyResult::kNotApplicable);
   EXPECT_TRUE(allocator.blocks_.empty());
   EXPECT_EQ(context.host_buffer_.get(), nullptr);
   EXPECT_EQ(context.device_block_.get(), nullptr);
@@ -1071,7 +1094,8 @@ TEST_F(UtestTensorTransUtils, InputMergeCopyContext_RejectsSizeOverflow) {
     inputs.emplace_back(std::move(src));
   }
   std::vector<gert::Tensor> dst_tensors;
-  EXPECT_FALSE(context.Copy(allocator, inputs, dst_tensors));
+  EXPECT_EQ(context.Copy(allocator, inputs, dst_tensors, context.BuildCopyPlan(inputs, false)),
+            InputMergeCopyContext::CopyResult::kNotApplicable);
   EXPECT_TRUE(allocator.blocks_.empty());
 }
 
@@ -1084,8 +1108,12 @@ TEST_F(UtestTensorTransUtils, InputMergeCopyContext_InstancesAreIndependent) {
   auto second_inputs = MakeHostInputs(std::vector<size_t>(8U, 200U * 1024U), 200U);
   std::vector<gert::Tensor> first_dst;
   std::vector<gert::Tensor> second_dst;
-  ASSERT_TRUE(first_context.Copy(first_allocator, first_inputs.tensors, first_dst));
-  ASSERT_TRUE(second_context.Copy(second_allocator, second_inputs.tensors, second_dst));
+  ASSERT_EQ(first_context.Copy(first_allocator, first_inputs.tensors, first_dst,
+                               first_context.BuildCopyPlan(first_inputs.tensors, false)),
+            InputMergeCopyContext::CopyResult::kSuccess);
+  ASSERT_EQ(second_context.Copy(second_allocator, second_inputs.tensors, second_dst,
+                                second_context.BuildCopyPlan(second_inputs.tensors, false)),
+            InputMergeCopyContext::CopyResult::kSuccess);
   EXPECT_NE(first_context.host_buffer_.get(), second_context.host_buffer_.get());
   EXPECT_NE(first_context.device_block_.get(), second_context.device_block_.get());
   ExpectMergedInputs(first_dst, first_inputs);
@@ -1109,10 +1137,13 @@ TEST_F(UtestTensorTransUtils, InputMergeCopyContext_StreamCompletionIsBoundToPen
   auto inputs = MakeHostInputs(std::vector<size_t>(8U, 200U * 1024U));
   std::vector<gert::Tensor> dst_tensors;
   context.SetStream(first_stream);
-  ASSERT_TRUE(context.Copy(allocator, inputs.tensors, dst_tensors));
+  ASSERT_EQ(context.Copy(allocator, inputs.tensors, dst_tensors, context.BuildCopyPlan(inputs.tensors, false)),
+            InputMergeCopyContext::CopyResult::kSuccess);
   ASSERT_TRUE(context.needs_sync_);
 
   runtime.fail_stream_ = first_stream;
+  EXPECT_EQ(context.Copy(allocator, inputs.tensors, dst_tensors, context.BuildCopyPlan(inputs.tensors, false)),
+            InputMergeCopyContext::CopyResult::kFailed);
   EXPECT_FALSE(context.Synchronize());
   context.SetStream(second_stream);
   EXPECT_EQ(context.stream_, first_stream);
@@ -1124,10 +1155,87 @@ TEST_F(UtestTensorTransUtils, InputMergeCopyContext_StreamCompletionIsBoundToPen
   EXPECT_FALSE(context.needs_sync_);
   context.SetStream(second_stream);
   EXPECT_EQ(context.stream_, second_stream);
-  EXPECT_TRUE(context.Copy(allocator, inputs.tensors, dst_tensors));
+  EXPECT_EQ(context.Copy(allocator, inputs.tensors, dst_tensors, context.BuildCopyPlan(inputs.tensors, false)),
+            InputMergeCopyContext::CopyResult::kSuccess);
   context.NotifyStreamSynchronized(second_stream);
   EXPECT_FALSE(context.needs_sync_);
   context.Reset();
   EXPECT_TRUE(allocator.blocks_.empty());
+}
+
+TEST_F(UtestTensorTransUtils, InputMergeCopyContext_DirectBatchDoesNotAllocateHostBuffer) {
+  UtTestAllocator allocator;
+  InputMergeCopyContext context;
+  auto inputs = MakeHostInputs(std::vector<size_t>(8U, 200U * 1024U));
+  std::vector<gert::Tensor> dst_tensors;
+  AclRuntimeStub::GetInstance()->input_mem_copy_batch_count_ = 0U;
+
+  ASSERT_EQ(context.Copy(allocator, inputs.tensors, dst_tensors, context.BuildCopyPlan(inputs.tensors, true)),
+            InputMergeCopyContext::CopyResult::kSuccess);
+  EXPECT_EQ(context.host_buffer_.get(), nullptr);
+  EXPECT_EQ(AclRuntimeStub::GetInstance()->input_mem_copy_batch_count_, inputs.tensors.size());
+  EXPECT_EQ(allocator.blocks_.size(), 1U);
+  context.NotifyStreamSynchronized(nullptr);
+  EXPECT_EQ(context.Reset(), SUCCESS);
+}
+
+TEST_F(UtestTensorTransUtils, InputMergeCopyContext_BuildCopyPlanSelectsModes) {
+  InputMergeCopyContext context;
+  auto small_inputs = MakeHostInputs(std::vector<size_t>(8U, 200U * 1024U));
+  auto tiny_inputs = MakeHostInputs(std::vector<size_t>(8U, 100U));
+  auto few_inputs = MakeHostInputs(std::vector<size_t>(3U, 100U));
+
+  EXPECT_EQ(context.BuildCopyPlan(small_inputs.tensors, true).mode, InputMergeCopyContext::CopyMode::kMergeDirectBatch);
+  EXPECT_EQ(context.BuildCopyPlan(small_inputs.tensors, false).mode, InputMergeCopyContext::CopyMode::kMergeHostPack);
+  EXPECT_EQ(context.BuildCopyPlan(tiny_inputs.tensors, true).mode, InputMergeCopyContext::CopyMode::kMergeHostPack);
+  EXPECT_EQ(context.BuildCopyPlan(few_inputs.tensors, true).mode, InputMergeCopyContext::CopyMode::kIndividualBatch);
+  EXPECT_EQ(context.BuildCopyPlan(few_inputs.tensors, false).mode, InputMergeCopyContext::CopyMode::kIndividualMemcpy);
+}
+
+TEST_F(UtestTensorTransUtils, InputMergeCopyContext_UsesHostPackWhenNonEmptySegmentsAreFew) {
+  UtTestAllocator allocator;
+  InputMergeCopyContext context;
+  auto inputs = MakeHostInputs(
+      {0U, 200U * 1024U, 200U * 1024U, 200U * 1024U, 200U * 1024U, 200U * 1024U, 200U * 1024U, 200U * 1024U});
+  std::vector<gert::Tensor> dst_tensors;
+  AclRuntimeStub::GetInstance()->input_mem_copy_batch_count_ = 0U;
+
+  ASSERT_EQ(context.Copy(allocator, inputs.tensors, dst_tensors, context.BuildCopyPlan(inputs.tensors, true)),
+            InputMergeCopyContext::CopyResult::kSuccess);
+  EXPECT_NE(context.host_buffer_.get(), nullptr);
+  EXPECT_EQ(AclRuntimeStub::GetInstance()->input_mem_copy_batch_count_, 0U);
+  context.NotifyStreamSynchronized(nullptr);
+  EXPECT_EQ(context.Reset(), SUCCESS);
+}
+
+TEST_F(UtestTensorTransUtils, TransHostGertTensorsToDevice_DirectBatchErrorIsNotRetried) {
+  const auto options = GetThreadLocalContext().GetAllGraphOptions();
+  GE_MAKE_GUARD(restore_options, [&options]() { GetThreadLocalContext().SetGraphOption(options); });
+  GetThreadLocalContext().SetGraphOption({{"ge.inputBatchCpy", "1"}});
+  auto runtime = std::make_shared<BatchCopyRuntimeMock>();
+  runtime->result_ = ACL_ERROR_RT_INTERNAL_ERROR;
+  AclRuntimeStub::Install(runtime.get());
+  GE_MAKE_GUARD(uninstall_runtime, [runtime]() { AclRuntimeStub::UnInstall(runtime.get()); });
+
+  UtTestAllocator allocator;
+  InputMergeCopyContext context;
+  auto inputs = MakeHostInputs(std::vector<size_t>(8U, 200U * 1024U));
+  std::vector<gert::Tensor> dst_tensors;
+  std::vector<MemBlock *> input_blocks(inputs.tensors.size(), nullptr);
+
+  EXPECT_EQ(
+      TensorTransUtils::TransHostGertTensorsToDevice(allocator, inputs.tensors, dst_tensors, input_blocks, context),
+      RT_FAILED);
+  EXPECT_EQ(runtime->batch_count_, inputs.tensors.size());
+  for (const auto *block : input_blocks) {
+    EXPECT_EQ(block, nullptr);
+  }
+  runtime->result_ = ACL_ERROR_RT_FEATURE_NOT_SUPPORT;
+  dst_tensors.clear();
+  ASSERT_EQ(
+      TensorTransUtils::TransHostGertTensorsToDevice(allocator, inputs.tensors, dst_tensors, input_blocks, context),
+      SUCCESS);
+  ExpectMergedInputs(dst_tensors, inputs);
+  context.NotifyStreamSynchronized(nullptr);
 }
 }  // namespace ge

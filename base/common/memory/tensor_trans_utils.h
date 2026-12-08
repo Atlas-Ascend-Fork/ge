@@ -42,13 +42,27 @@ struct MemcpyParam {
 // host/device缓冲按需扩容并复用；任务只借用device地址，不拥有合并块。
 class InputMergeCopyContext {
  public:
+  enum class CopyMode { kMergeDirectBatch, kMergeHostPack, kIndividualBatch, kIndividualMemcpy };
+  struct CopyPlan {
+    CopyMode mode{CopyMode::kIndividualMemcpy};
+    std::vector<size_t> offsets;
+    std::vector<size_t> slices;
+    size_t total_size{0U};
+    size_t effective_size{0U};
+    size_t non_empty_count{0U};
+  };
+
   explicit InputMergeCopyContext(size_t max_bytes = 64UL * 1024UL * 1024UL) : max_bytes_(max_bytes) {}
   ~InputMergeCopyContext();
   InputMergeCopyContext(const InputMergeCopyContext &) = delete;
   InputMergeCopyContext &operator=(const InputMergeCopyContext &) = delete;
 
   void SetStream(aclrtStream stream);
-  bool Copy(Allocator &allocator, const std::vector<gert::Tensor> &src_tensors, std::vector<gert::Tensor> &dst_tensors);
+  enum class CopyResult { kSuccess, kNotApplicable, kFailed };
+
+  CopyPlan BuildCopyPlan(const std::vector<gert::Tensor> &src_tensors, bool enable_batch) const;
+  CopyResult Copy(Allocator &allocator, const std::vector<gert::Tensor> &src_tensors,
+                  std::vector<gert::Tensor> &dst_tensors, const CopyPlan &plan);
   void NotifyStreamSynchronized(aclrtStream stream);
   bool Synchronize();
   Status Reset();
@@ -63,7 +77,7 @@ class InputMergeCopyContext {
   using HostPtr = std::unique_ptr<uint8_t, HostDeleter>;
   using DeviceBlockPtr = std::unique_ptr<MemBlock, DeviceBlockDeleter>;
 
-  bool EnsureCapacity(Allocator &allocator, size_t total_size);
+  bool EnsureCapacity(Allocator &allocator, size_t total_size, bool need_host_buffer);
 
   size_t max_bytes_;
   HostPtr host_buffer_{nullptr};

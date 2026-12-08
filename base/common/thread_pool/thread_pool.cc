@@ -34,8 +34,8 @@ bool IsSingleThreadCompile() {
 }  // namespace
 
 ThreadPool::ThreadPool(std::string thread_name_prefix, const uint32_t size, const bool with_context)
-    : thread_name_prefix_(std::move(thread_name_prefix)), is_stoped_(false) {
-  idle_thrd_num_ = ((size < 1U) || IsSingleThreadCompile()) ? 1U : size;
+    : thread_name_prefix_(std::move(thread_name_prefix)), is_stoped_(false), single_thread_(IsSingleThreadCompile()) {
+  idle_thrd_num_ = ((size < 1U) || single_thread_) ? 1U : size;
 
   thread_local_context_ = nullptr;
   local_omg_context_ = nullptr;
@@ -76,6 +76,27 @@ void ThreadPool::Destroy() {
       }
     }
   }
+}
+
+void ThreadPool::GrowTo(const uint32_t target) {
+  const std::lock_guard<std::mutex> lock{m_lock_};
+  if (single_thread_ || is_stoped_.load()) {
+    return;
+  }
+  while (pool_.size() < target) {
+    try {
+      (void)pool_.emplace_back(&ThreadFunc, this, static_cast<uint32_t>(pool_.size()));
+    } catch (const std::exception &e) {
+      GELOGW("Cannot grow thread pool beyond %zu workers: %s", pool_.size(), e.what());
+      return;
+    }
+    ++idle_thrd_num_;
+  }
+}
+
+size_t ThreadPool::GetThreadNum() {
+  const std::lock_guard<std::mutex> lock{m_lock_};
+  return pool_.size();
 }
 
 void ThreadPool::ThreadFunc(ThreadPool *const thread_pool, uint32_t thread_idx) {
