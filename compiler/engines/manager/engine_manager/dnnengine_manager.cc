@@ -90,8 +90,8 @@ void SetHostCpuCustomOp(const OpDescPtr &op_desc, OpInfo &matched_op_info) {
 }
 
 void ReportOpNotSupportedByKernel(const OpDescPtr &op_desc, const std::string &kernel_name) {
-  GELOGI("DNNEngineManager: op does not support, kernel_name is %s, op type is %s, op name is %s", kernel_name.c_str(),
-         op_desc->GetType().c_str(), op_desc->GetName().c_str());
+  GELOGI("DNNEngineManager: op does not support, kernel_name is [%s], op type is %s, op name is %s",
+         kernel_name.c_str(), op_desc->GetType().c_str(), op_desc->GetName().c_str());
   if (!op_desc->HasAttr("_is_ge_op")) {
     REPORT_PREDEFINED_ERR_MSG("W11001", std::vector<const char *>({"opname"}),
                               std::vector<const char *>({op_desc->GetName().c_str()}));
@@ -179,7 +179,7 @@ Status DNNEngineManager::Initialize(const std::map<std::string, std::string> &op
       continue;
     }
 
-    GELOGI("DNNEngine name: %s.", (iter->first).c_str());
+    GELOGI("DNNEngine name: [%s].", (iter->first).c_str());
 
     const uint64_t start = ge::GetCurrentTimestamp();
     status = iter->second->Initialize(options);
@@ -235,7 +235,7 @@ Status DNNEngineManager::Finalize() {
 
   for (auto iter = engines_map_.cbegin(); iter != engines_map_.cend(); ++iter) {
     if (iter->second != nullptr) {
-      GELOGI("DNNEngine name: %s.", (iter->first).c_str());
+      GELOGI("DNNEngine name: [%s].", (iter->first).c_str());
       Status status = iter->second->Finalize();
       if (status != SUCCESS) {
         GELOGE(status, "[Finalize][Engine]Failed, engine %s", (iter->first).c_str());
@@ -427,7 +427,7 @@ std::string DNNEngineManager::ApplyEngineCheckSupport(const ge::NodePtr &node_pt
       // 值与custom_node_converter的注册名（kCustomOpKernelLibName）一致。
       (void)AttrUtils::SetStr(op_desc, kAttrLowingFunc, kCustomOpKernelLibName);
     }
-    GELOGD("DNNEngineManager:Set kernel_lib %s, atomic engine %s, to node %s", kernel_name.c_str(),
+    GELOGD("DNNEngineManager:Set kernel_lib [%s], atomic engine [%s], to node [%s]", kernel_name.c_str(),
            op_info.engine.c_str(), op_desc->GetName().c_str());
     return op_info.engine;
   }
@@ -670,6 +670,7 @@ std::string DNNEngineManager::GetCompositeEngineName(const std::string &atomic_e
 }
 
 std::string DNNEngineManager::GetCompositeEngineKernelLibName(const std::string &composite_engine_name) const {
+  GE_IF_BOOL_EXEC(composite_engine_name.empty(), return "");
   const auto &composite_engine_2_kernel_lib_name = OpsKernelManager::GetInstance().GetCompositeEngineKernelLibNames();
   const auto &iter = composite_engine_2_kernel_lib_name.find(composite_engine_name);
   if (iter == composite_engine_2_kernel_lib_name.end()) {
@@ -689,7 +690,7 @@ std::string DNNEngineManager::GetHostCpuEngineName(const std::vector<OpInfo> &op
     if ((it.engine == kHostCpuEngineName) && (it.opKernelLib == kHostCpuOpKernelLibName)) {
       op_desc->SetOpEngineName(kHostCpuEngineName);
       matched_op_info.opKernelLib = kHostCpuOpKernelLibName;
-      GELOGI("DNNEngineManager: Set OpKernelLibName %s and OpEngineName %s to %s", kHostCpuOpKernelLibName,
+      GELOGI("DNNEngineManager: Set OpKernelLibName [%s] and OpEngineName [%s] to [%s]", kHostCpuOpKernelLibName,
              kHostCpuEngineName, op_desc->GetName().c_str());
       return kHostCpuEngineName;
     }
