@@ -415,6 +415,12 @@ nn_engine/
 - **HostCpuEngine**（`cpu_engine/hostcpu_engine/`）：在主机 CPU 上执行算子，`runtime_type = HOST`，优先级最低
 - **TfEngine**（`tf_engine/`）：执行 TensorFlow 格式的 AI CPU 算子
 
+AI Core 部分支持节点的 AICPU 备用任务在任务生成阶段通过 CPU Engine
+`CompileOp` 准备，不会为此重新执行 CPU 子图优化。CUST 实现的 `CompileOp`
+复用 `SetCustKernelBinFile` 和 `LoadCpuKernelsInModel`，与正常 CPU 图优化
+使用相同的 SO 路径解析、打包策略和按 root graph ID 去重规则。打包或复用
+共享 SO 后重新序列化 NodeDef，使 SO 名和 custom flag 与 OpDesc 一致。
+
 #### 4.5.3 hccl_engine（HCCL 集合通信引擎）
 
 **目录**：`compiler/engines/hccl_engine/`

@@ -349,9 +349,12 @@ ge::graphStatus AicpuLaunchCCKernel(KernelContext *context) {
   uint32_t flag = RT_KERNEL_DEFAULT;
   uint32_t rt_kernel_type = static_cast<uint32_t>(rtKernelType_t::KERNEL_TYPE_AICPU);
   const auto &op_name = args_handler->GetNodeName();
-  if (kernel_type == ccKernelType::CUST_AI_CPU) {
-    GE_ASSERT_SUCCESS(AicpuLaunchCCKernelWithNewInterface(context));
-  } else if ((!OpJsonBinHandler::IsSupportBinHandle()) || (*bin_handle == nullptr)) {
+  const bool is_custom = kernel_type == ccKernelType::CUST_AI_CPU;
+  if ((*bin_handle == nullptr) || (!is_custom && !OpJsonBinHandler::IsSupportBinHandle())) {
+    if (is_custom) {
+      flag |= static_cast<uint32_t>(RT_KERNEL_CUSTOM_AICPU);
+      rt_kernel_type = static_cast<uint32_t>(rtKernelType_t::KERNEL_TYPE_AICPU_CUSTOM);
+    }
     GELOGI("launch cc kernel %s with compatible, kernel_type is %u.", op_name.c_str(), kernel_type);
     const auto &arg_ex = args_handler->GetArgsEx();
     GE_ASSERT_RT_OK(

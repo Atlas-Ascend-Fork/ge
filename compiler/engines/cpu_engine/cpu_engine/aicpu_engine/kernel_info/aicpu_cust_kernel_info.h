@@ -31,6 +31,8 @@ class AicpuCustKernelInfo : public KernelInfo {
    */
   AicpuCustKernelInfo() = default;
 
+  ge::Status CompileOp(ge::NodePtr &node) override;
+
   bool GetCustJsonFile(const std::string &path);
 
   bool GetBuiltInCustJsonFile(const std::string &path);

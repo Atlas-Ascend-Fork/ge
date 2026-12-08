@@ -62,7 +62,12 @@ class CpuOptimizer : public Optimizer {
    */
   ge::Status Initialize() override;
 
+  void InitLoadCpuKernelsType();
+
   std::map<std::string, std::string> cust_user_infos_;
+
+  ge::Status SetCustKernelBinFile(ge::OpDescPtr op_desc_ptr, const std::map<std::string, OpFullInfo> &all_op_info,
+                                  uint32_t graph_id, bool exist_graph_id) const;
 
  private:
   /**
@@ -92,11 +97,6 @@ class CpuOptimizer : public Optimizer {
   const std::string GetCpuKernelSoPath() const;
 
   /**
-   * Init load cpu kernels type
-   */
-  void InitLoadCpuKernelsType();
-
-  /**
    * Check so whether need load in model
    * @param op_full_info op full info
    * @param file_path file path
@@ -114,9 +114,6 @@ class CpuOptimizer : public Optimizer {
    */
   ge::Status GetBinFileName(const OpFullInfo &op_full_info, const std::string &bin_folder_path,
                             std::string &bin_file_name) const;
-
-  ge::Status SetCustKernelBinFile(ge::OpDescPtr op_desc_ptr, const std::map<std::string, OpFullInfo> &all_op_info,
-                                  uint32_t graph_id, bool exist_graph_id) const;
 
   void SetFusedOpInfoToOpDesc(const ge::OpDescPtr &op_desc_ptr, const std::string &op_type,
                               const OpFullInfo &op_full_info, const std::string &kernel_lib_name) const;
