@@ -175,6 +175,17 @@ void AddLastNodesToQueue(GEPass::GraphLevelState &graph_state) {
   graph_state.nodes_last.clear();
 }
 
+void CollectResumeNodes(const std::pair<std::string, BaseNodePass *> &name_to_pass,
+                        OrderedNodePassMap &resume_nodes_to_pass_names) {
+  for (const auto &resume_node : name_to_pass.second->GetNodesResume()) {
+    auto &pass_names = resume_nodes_to_pass_names[resume_node];
+    if (!pass_names.empty() && !name_to_pass.first.empty()) {
+      pass_names += ',';
+    }
+    pass_names += name_to_pass.first;
+  }
+}
+
 void AddResumeNodesToQueue(const OrderedNodePassMap &resume_node_2_pass_names, GEPass::GraphLevelState &graph_state) {
   // Now base pass doesnt record the order of suspend & resume, so we dont know which one come first in a node pass.
   // Here if one node pass suspend and resume a node ,consider it resume that node.
@@ -356,9 +367,7 @@ Status GEPass::HandleLeakedSuspendNodes(const NamesToPass &names_to_passes, Grap
       GELOGE(ret, "[Check][Param] Internal error with OnSuspendNodesLeaked on pass %s.", name_to_pass.first.c_str());
       return ret;
     }
-    for (const auto &resume_node : name_to_pass.second->GetNodesResume()) {
-      resume_nodes_to_pass_names[resume_node].append(name_to_pass.first + ",");
-    }
+    CollectResumeNodes(name_to_pass, resume_nodes_to_pass_names);
   }
   AddResumeNodesToQueue(resume_nodes_to_pass_names, graph_state);
   return SUCCESS;
@@ -584,9 +593,7 @@ Status GEPass::RunPassesOnNode(NodePtr &node, const NamesToPass &names_to_passes
     for (const auto &imm_node : name_to_pass.second->GetNodesNeedRePassImmediately()) {
       re_pass_imm_nodes_to_pass_names[imm_node].append(name_to_pass.first + ",");
     }
-    for (const auto &resume_node : name_to_pass.second->GetNodesResume()) {
-      resume_nodes_to_pass_names[resume_node].append(name_to_pass.first + ",");
-    }
+    CollectResumeNodes(name_to_pass, resume_nodes_to_pass_names);
     for (const auto &suspend_node : name_to_pass.second->GetNodesSuspend()) {
       GELOGD("The iteration suspend of node %s has been set by pass %s", suspend_node->GetName().c_str(),
              name_to_pass.first.c_str());

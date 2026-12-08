@@ -1165,6 +1165,7 @@ TEST_F(InferAndFoldingTest, test_operator_get_subgraph_names_null_impl) {
   EXPECT_EQ(valid_op.GetSubgraphNames(subgraph_names), GRAPH_SUCCESS);
   ASSERT_EQ(subgraph_names.size(), 1UL);
   EXPECT_STREQ(subgraph_names[0].GetString(), "then_branch");
+  EXPECT_EQ(valid_op.GetSubgraphBuilder("then_branch"), nullptr);
 }
 
 TEST_F(InferAndFoldingTest, test_refresh_origin_format_of_anchor_skip_null_desc) {

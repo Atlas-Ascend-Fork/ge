@@ -701,7 +701,7 @@ void GraphUtils::RecordOriginalNames(const std::vector<ge::NodePtr> original_nod
     std::vector<std::string> types_tmp;
     const ge::OpDescPtr opdesc_tmp = node_tmp->GetOpDesc();
     if (opdesc_tmp == nullptr) {
-      GELOGE(GRAPH_FAILED, "[Check][Param] Node %s get opdesc is nullptr", node_tmp->GetName().c_str());
+      GELOGW("Skipping an original node without an OpDesc when recording dump metadata.");
       continue;
     }
     auto ret = ge::AttrUtils::GetListStr(opdesc_tmp, ATTR_NAME_DATA_DUMP_ORIGIN_OP_NAMES, names_tmp);

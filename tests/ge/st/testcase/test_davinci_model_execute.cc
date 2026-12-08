@@ -3107,10 +3107,17 @@ TEST_F(DavinciModelTest, davinci_model_execute_no_tiling_without_q) {
   topo_info.rank_size = 8;
   topo_info.notify_handle = reinterpret_cast<void *>(0x800);
   topo_info.local_window_size = 209715200;
-  EXPECT_EQ(HcomTopoInfo::Instance().SetGroupTopoInfo("hccl_world_group", topo_info), GRAPH_SUCCESS);
+  auto &hcom = HcomTopoInfo::Instance();
+  EXPECT_EQ(hcom.SetGroupTopoInfo("hccl_world_group", topo_info), GRAPH_SUCCESS);
   uint64_t local_window_size = 0;
-  EXPECT_EQ(HcomTopoInfo::Instance().GetGroupLocalWindowSize("hccl_world_group", local_window_size), GRAPH_SUCCESS);
+  EXPECT_EQ(hcom.GetGroupLocalWindowSize("hccl_world_group", local_window_size), GRAPH_SUCCESS);
   EXPECT_EQ(local_window_size, static_cast<uint64_t>(209715200));
+
+  constexpr char kUnregisteredGroup[] = "st_unregistered_hcom_group";
+  void *notify_handle = nullptr;
+  EXPECT_EQ(hcom.GetGroupTopoDesc(kUnregisteredGroup), nullptr);
+  EXPECT_EQ(hcom.GetGroupNotifyHandle(kUnregisteredGroup, notify_handle), GRAPH_FAILED);
+  EXPECT_EQ(hcom.GetGroupLocalWindowSize(kUnregisteredGroup, local_window_size), GRAPH_FAILED);
   {
     GeRootModelPtr ge_root_model = MakeShared<GeRootModel>();
     ge_root_model->Initialize(graph);

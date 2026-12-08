@@ -782,9 +782,9 @@ Status PluginManager::LoadSoWithFlags(const std::string &path, const int32_t fla
         const char_t *error = mmDlerror();
         GE_IF_BOOL_EXEC(error == nullptr, error = "");
         REPORT_INNER_ERR_MSG("E19999", "[Check][So]%s is skipped since function %s does not exist! errmsg:%s",
-                             func_name.c_str(), func_name.c_str(), error);
-        GELOGE(PARAM_INVALID, "[Check][So]%s is skipped since function %s does not exist! errmsg:%s", func_name.c_str(),
-               func_name.c_str(), error);
+                             file_path_dlopen.c_str(), func_name.c_str(), error);
+        GELOGE(PARAM_INVALID, "[Check][So]%s is skipped since function %s does not exist! errmsg:%s",
+               file_path_dlopen.c_str(), func_name.c_str(), error);
         is_valid = false;
         break;
       }

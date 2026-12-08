@@ -19,10 +19,10 @@ class LogHelper {
  public:
   void AddRefresh(uint64_t refresh_type, TaskArgsRefreshTypeClassifier::IndexType it, size_t index) {
     if (static_cast<bool>(refresh_type & TaskArgsRefreshTypeClassifier::kRefreshByFm)) {
-      fm_ << GetIndexTypeStr(it) << index << ',';
+      fm_ << (fm_.tellp() > 0 ? "," : "") << GetIndexTypeStr(it) << index;
     }
     if (static_cast<bool>(refresh_type & TaskArgsRefreshTypeClassifier::kRefreshByModelIo)) {
-      mio_ << GetIndexTypeStr(it) << index << ',';
+      mio_ << (mio_.tellp() > 0 ? "," : "") << GetIndexTypeStr(it) << index;
     }
   }
   void AddFixedAddr(TaskArgsRefreshTypeClassifier::IndexType it, size_t index) {
@@ -34,11 +34,11 @@ class LogHelper {
 
     const auto fm = fm_.str();
     if (!fm.empty()) {
-      ss << "refresh by fm: " << fm << ", ";
+      ss << "refresh by fm: " << fm;
     }
     const auto mio = mio_.str();
     if (!mio.empty()) {
-      ss << "refresh by model io: " << mio;
+      ss << (fm.empty() ? "" : ", ") << "refresh by model io: " << mio;
     }
     return ss.str();
   }
