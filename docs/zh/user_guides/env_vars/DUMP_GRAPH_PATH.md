@@ -16,7 +16,7 @@
 
 DUMP图文件存储路径优先级为：
 
-环境变量“ASCEND\_DUMP\_PATH”\> 环境变量“DUMP\_GRAPH\_PATH” \> 环境变量“ASCEND\_WORK\_PATH” \> 默认存储路径（当前脚本执行路径）。
+环境变量“NPU\_COLLECT\_PATH”\> 环境变量“DUMP\_GRAPH\_PATH” \> 环境变量“ASCEND\_WORK\_PATH” \> 默认存储路径（当前脚本执行路径）。
 
 ## 配置示例
 
