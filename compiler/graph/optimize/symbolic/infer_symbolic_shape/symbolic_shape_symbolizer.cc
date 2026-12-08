@@ -166,8 +166,8 @@ CreateSymbolValueSum(ShapeEnvAttr *shape_env_attr, const GeTensor &tensor, int32
   GE_ASSERT_NOTNULL(value_source);
   auto symbol = shape_env_attr->CreateSymbol<T>(sum, value_source);
   result->emplace_back(symbol);
-  GELOGI("data_index %d, symbolize value %s success, hint %lld, source %s", data_index, symbol.Str().get(),
-         static_cast<int64_t>(sum), value_source->GetSourceStr().c_str());
+  GELOGI("data_index %d, symbolize value %s success, hint %lld.", data_index, symbol.Str().get(),
+         static_cast<int64_t>(sum));
   return result;
 }
 
@@ -215,10 +215,8 @@ std::vector<Expression> CreateSymbolValueElement(const GeTensor &tensor, int32_t
     auto source = MakeShared<InputValueElementSource>(data_index, i, dtype);
     auto symbol = shape_env_attr->CreateSymbol<int64_t>(static_cast<int64_t>(data[i]), source);
     result.emplace_back(symbol);
-    GELOGT(TRACE_RUNNING,
-           "symbolize value from data, data_index %d, elem_idx %zu, value %lld, symbol name %s, "
-           "source str is %s",
-           data_index, i, static_cast<int64_t>(data[i]), symbol.Str().get(), source->GetSourceStr().c_str());
+    GELOGT(TRACE_RUNNING, "symbolize value from data, data_index %d, elem_idx %zu, value %lld, symbol name %s.",
+           data_index, i, static_cast<int64_t>(data[i]), symbol.Str().get());
   }
   return result;
 }
@@ -264,8 +262,8 @@ std::vector<Expression> SymbolizeValueFromHint(const GeTensor &tensor, int32_t d
     auto source = MakeShared<InputValueElementSource>(data_index, elem_idx, tensor_desc.GetDataType());
     auto symbol = shape_env_attr->CreateSymbol<int64_t>(hint_values[elem_idx], source);
     result.emplace_back(symbol);
-    GELOGD("symbolize value from option, data_index %d, elem_idx %zu, value %lld, symbol name %s, source str is %s",
-           data_index, elem_idx, hint_values[elem_idx], symbol.Str().get(), source->GetSourceStr().c_str());
+    GELOGD("symbolize value from option, data_index %d, elem_idx %zu, value %lld, symbol name %s.", data_index,
+           elem_idx, hint_values[elem_idx], symbol.Str().get());
   }
   return result;
 }
@@ -430,8 +428,8 @@ Status HandleUnknownDimNum(const GeShape &input_origin_shape, const OpDesc *op_d
   const auto rank_symbol = shape_env_attr->CreateSymbol(rank, input_rank_source);
   EXPECT_SYMBOL_EQ(rank_symbol, Symbol(rank));  // 维度是否变化
   ge_shape.SetDimNum(rank);                     // SetDimNum可以初始化rank个-1
-  GELOGI("Symbolize data node %s, index %d, symbol name %s, rank source str is %s.", op_desc->GetName().c_str(),
-         data_index, SymbolicUtils::ToString(rank_symbol).c_str(), input_rank_source->GetSourceStr().c_str());
+  GELOGI("Symbolize data node %s, index %d, symbol name %s.", op_desc->GetName().c_str(), data_index,
+         SymbolicUtils::ToString(rank_symbol).c_str());
   return SUCCESS;
 }
 
@@ -460,8 +458,8 @@ Status SymbolizeShape(const DataSymbolizeInfo &info, const OpDesc *op_desc, Shap
     // 需要生成符号是否是0的guard，判断输入是否是空tensor
     EXPECT_SYMBOL_EQ(symbol, Symbol(0));
     origin_symbol_shape.AppendDim(symbol);
-    GELOGI("Symbolize data node %s, index %zu, value %lld, symbol name %s, source str is %s",
-           op_desc->GetName().c_str(), i, dim_value, symbol.Str().get(), input_source->GetSourceStr().c_str());
+    GELOGI("Symbolize data node %s, index %zu, value %lld, symbol name %s.", op_desc->GetName().c_str(), i, dim_value,
+           symbol.Str().get());
   }
   symbolic_desc_attr->symbolic_tensor.SetOriginSymbolShape(origin_symbol_shape);
   return SUCCESS;
