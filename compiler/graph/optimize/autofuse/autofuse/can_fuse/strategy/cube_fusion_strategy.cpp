@@ -9,6 +9,7 @@
  */
 
 #include "cube_fusion_strategy.h"
+#include <algorithm>
 #include "common/autofuse_backend_spec_api.h"
 #include "can_fuse/backend/backend_utils.h"
 #include "post_process/scheduler_adapter/adaption_complete_node_attrs.h"
@@ -103,6 +104,28 @@ bool IsDirectLinksWithInnerBroadcast(const NodePtr &node1, const NodePtr &node2,
       return false;
     }
     if (has_view) {
+      auto pointwise_graph = BackendUtils::GetNodeFusedAscGraph(node2);
+      GE_ASSERT_NOTNULL(pointwise_graph);
+      TensorAttrInfo pointwise_graph_attr;
+      GE_ASSERT_SUCCESS(BackendUtils::GetGraphAttrInfo(*pointwise_graph, pointwise_graph_attr));
+      GE_ASSERT_TRUE(pointwise_graph_attr.axis.size() >= 2U);
+      const auto m_index = pointwise_graph_attr.axis.size() - 2U;
+      const auto m_axis = pointwise_graph_attr.axis[m_index];
+      for (const auto &attr_info : attr_infos) {
+        if (std::find(attr_info.broadcast_info.begin(), attr_info.broadcast_info.end(), m_axis) ==
+            attr_info.broadcast_info.end()) {
+          continue;
+        }
+        int64_t full_m = 0;
+        if (!pointwise_graph_attr.repeats[m_index].GetConstValue(full_m) || full_m <= 0) {
+          GELOGI(
+              "node1 %s(%s) and node2 %s(%s) cannot fuse, the reason is[%s] [Cube output broadcasts on a "
+              "dynamic M axis].",
+              node1->GetNamePtr(), node1->GetType().c_str(), node2->GetNamePtr(), node2->GetType().c_str(),
+              ge::NotFuseReasonCode(ge::NotFuseReason::kCubeCanNotFuseWithViewElementwise));
+          return false;
+        }
+      }
       GELOGI("node1 %s(%s) and node2 %s(%s) can fuse, node2 input, which link to node1 has inner axis broadcast.",
              node1->GetNamePtr(), node1->GetType().c_str(), node2->GetNamePtr(), node2->GetType().c_str());
     }

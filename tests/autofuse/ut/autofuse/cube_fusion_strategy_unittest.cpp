@@ -50,10 +50,10 @@ struct CubePair {
   NodePtr pointwise;
 };
 
-AscAxes CreateAscAxes(AscGraph &graph) {
+AscAxes CreateAscAxes(AscGraph &graph, const Expression &m_size = Symbol(3), const Expression &n_size = Symbol(4)) {
   const auto a_size = Symbol(2);
-  const auto b_size = Symbol(3);
-  const auto c_size = Symbol(4);
+  const auto b_size = m_size;
+  const auto c_size = n_size;
   const auto a = graph.CreateAxis("A", a_size).id;
   const auto b = graph.CreateAxis("B", b_size).id;
   const auto c = graph.CreateAxis("C", c_size).id;
@@ -101,9 +101,10 @@ std::shared_ptr<AscGraph> CreateComputeAscGraph(const std::string &name) {
 }
 
 std::shared_ptr<AscGraph> CreateDirectExplicitBroadcastAscGraph(const std::string &name, bool batch_axis, bool m_axis,
-                                                                bool n_axis) {
+                                                                bool n_axis, const Expression &m_size = Symbol(3),
+                                                                const Expression &n_size = Symbol(4)) {
   AscGraph graph(name.c_str());
-  const auto axes = CreateAscAxes(graph);
+  const auto axes = CreateAscAxes(graph, m_size, n_size);
   // 模拟GeFallback后的真实形态：mm输出对应轴为1（Load属性压缩编码repeat=1/stride=0），
   // 且Load后挂显式Broadcast节点
   const auto broadcast_repeats =
@@ -234,9 +235,10 @@ std::shared_ptr<AscGraph> CreateBatchBroadcastAscGraph(const std::string &name, 
 }
 
 std::shared_ptr<AscGraph> CreateDirectImplicitBroadcastAscGraph(const std::string &name, bool batch_axis, bool m_axis,
-                                                                bool n_axis) {
+                                                                bool n_axis, const Expression &m_size = Symbol(3),
+                                                                const Expression &n_size = Symbol(4)) {
   AscGraph graph(name.c_str());
-  const auto axes = CreateAscAxes(graph);
+  const auto axes = CreateAscAxes(graph, m_size, n_size);
   // 模拟mm输出对应轴为1（repeat=1/stride=0），vector消费侧按满秩图轴广播
   const auto broadcast_repeats =
       std::vector<Expression>{batch_axis ? Symbol(1) : axes.repeats[0], m_axis ? Symbol(1) : axes.repeats[1],
@@ -526,5 +528,38 @@ TEST_F(CubeFusionStrategyUT, RejectsViewOnlyPointwiseFusion) {
   auto pair = CreateCubePair(PointwiseGraphType::kViewOnly);
   EXPECT_FALSE(CubeFusionStrategy().CanFuse(pair.cube, pair.pointwise));
 }
+TEST_F(CubeFusionStrategyUT, RequiresStaticMOnlyForCubeOutputMBroadcast) {
+  struct Case {
+    bool m_broadcast;
+    bool n_broadcast;
+    Expression m_size;
+    Expression n_size;
+    bool can_fuse;
+  };
+  const std::vector<Case> cases = {
+      {true, false, Symbol("dynamic_m"), Symbol(4), false},
+      {true, true, Symbol("dynamic_m"), Symbol("dynamic_n"), false},
+      {true, false, Symbol(3), Symbol("dynamic_n"), true},
+      {true, true, Symbol(3), Symbol("dynamic_n"), true},
+      {false, true, Symbol("dynamic_m"), Symbol("dynamic_n"), true},
+      {false, false, Symbol("dynamic_m"), Symbol(4), true},
+  };
+  for (const bool explicit_broadcast : {false, true}) {
+    for (size_t i = 0U; i < cases.size(); ++i) {
+      SCOPED_TRACE(::testing::Message() << explicit_broadcast << "," << i);
+      const auto &c = cases[i];
+      auto pair = CreateCubePair();
+      auto graph = explicit_broadcast ? CreateDirectExplicitBroadcastAscGraph("pointwise_graph", false, c.m_broadcast,
+                                                                              c.n_broadcast, c.m_size, c.n_size)
+                                      : CreateDirectImplicitBroadcastAscGraph("pointwise_graph", false, c.m_broadcast,
+                                                                              c.n_broadcast, c.m_size, c.n_size);
+      auto attr = GetOrCreateAutoFuseAttrs(pair.pointwise->GetOpDesc());
+      ASSERT_NE(attr, nullptr);
+      attr->SetAscGraph(graph, loop::FuseType::kPointwise);
+      EXPECT_EQ(CubeFusionStrategy().CanFuse(pair.cube, pair.pointwise), c.can_fuse);
+    }
+  }
+}
+
 }  // namespace
 }  // namespace ge
