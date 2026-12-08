@@ -2778,7 +2778,7 @@ void BlockMemAssigner::GetNodeWorkSpaceSize(const NodePtr &node, std::vector<int
     byte_size = (byte_size < 0) ? 0 : byte_size;
     workspace_memory.emplace_back(byte_size);
     total_size += byte_size;
-    GELOGI("node[%s] workspace_byte_nums:%zu, push back size:%" PRId64 "", node->GetOpDescBarePtr()->GetNamePtr(),
+    GELOGI("node[%s] workspace_byte_nums:%zu, push back size:%" PRId64 " bytes", node->GetOpDescBarePtr()->GetNamePtr(),
            workspace_byte_nums.size(), byte_size);
   }
 }

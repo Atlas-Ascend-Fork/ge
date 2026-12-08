@@ -285,7 +285,7 @@ GE_FUNC_DEV_VISIBILITY GE_FUNC_HOST_VISIBILITY graphStatus TensorUtils::CalcTens
     mem_size = ge::GetSizeInBytes(element_cnt, data_type);
   }
 
-  GELOGD("shape[%s], format=%d(%s), data_type=%d(%s), mem_size=%" PRId64, shape.ToString().c_str(), format,
+  GELOGD("shape[%s], format=%d(%s), data_type=%d(%s), mem_size=%" PRId64 " bytes", shape.ToString().c_str(), format,
          format_str.c_str(), data_type, type_str.c_str(), mem_size);
   return GRAPH_SUCCESS;
 }

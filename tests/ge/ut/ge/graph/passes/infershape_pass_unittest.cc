@@ -252,7 +252,9 @@ TEST_F(UtestGraphInfershapePass, stop_node_for_while_loop) {
   GEPass ge_passes(graph);
   NamesToPass names_to_passes;
   InferShapePass infer_shape_pass;
+  InferShapePass second_infer_shape_pass;
   names_to_passes.emplace_back("InferShapePass", &infer_shape_pass);
+  names_to_passes.emplace_back("SecondInferShapePass", &second_infer_shape_pass);
 
   EXPECT_EQ(infer_shape_pass.Run(switch1), SUCCESS);
   auto suspend_nodes = infer_shape_pass.GetNodesSuspend();
@@ -261,6 +263,8 @@ TEST_F(UtestGraphInfershapePass, stop_node_for_while_loop) {
   infer_shape_pass.OnSuspendNodesLeaked();
   auto resume_nodes = infer_shape_pass.GetNodesResume();
   EXPECT_EQ(resume_nodes.count(exit_node), 1);
+
+  EXPECT_EQ(ge_passes.Run(names_to_passes, /*with_filter=*/false), SUCCESS);
 }
 TEST_F(UtestGraphInfershapePass, update_tensordesc_when_changed) {
   GeTensorDesc src_ge_tensor_desc(GeShape({1, 2, 3, 4}), ge::FORMAT_NCHW, DT_FLOAT16);

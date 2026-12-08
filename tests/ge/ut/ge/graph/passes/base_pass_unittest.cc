@@ -751,7 +751,11 @@ TEST_F(UTESTGraphPassesBasePass, B_suspend_pre_node_A_then_C_resume_A) {
   // add1->reshape1->sum1
   test_pass->AddSuspendNodeName("reshape1", "add1");
   test_pass->AddResumeNodeName("sum1", "add1");
-  EXPECT_EQ(ge_pass.Run(names_to_pass_), SUCCESS);
+  UtestTestPass second_pass;
+  second_pass.AddResumeNodeName("sum1", "add1");
+  auto passes = names_to_pass_;
+  passes.emplace_back("SecondPass", &second_pass);
+  EXPECT_EQ(ge_pass.Run(passes, false), SUCCESS);
   EXPECT_EQ(test_pass->GetIterNodes().size(), 9);
   std::vector<std::unordered_set<std::string>> layers;
   layers.push_back({"data1", "const1", "const2"});

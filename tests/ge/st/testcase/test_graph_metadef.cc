@@ -194,12 +194,25 @@ TEST_F(IncCovLogSTest, IncCovSt_OperatorNullOpDesc_AllMethodsFailed) {
   EXPECT_EQ(op.VerifyAll(), ge::GRAPH_FAILED);
 }
 
-// 覆盖 hcom_topo_info.cc 空指针系列
+/**
+ * 用例描述：校验 HCOM 注册和查询对无效通信域的处理。
+ * 预置条件：st_unregistered_hcom_group 未注册。
+ * 测试步骤：用空指针注册拓扑和有序流，再查询未注册通信域的拓扑、通知句柄和本地窗口大小。
+ * 预期结果：两次注册失败，拓扑查询返回空，其余查询返回 GRAPH_FAILED。
+ */
 TEST_F(IncCovLogSTest, IncCovSt_HcomTopoInfo_NullArgs) {
+  auto &hcom = HcomTopoInfo::Instance();
   HcomTopoInfo::TopoInfo topo_info{};
-  EXPECT_NE(HcomTopoInfo::Instance().SetGroupTopoInfo(nullptr, topo_info), ge::SUCCESS);
+  EXPECT_NE(hcom.SetGroupTopoInfo(nullptr, topo_info), ge::SUCCESS);
   void *const stream = nullptr;
-  EXPECT_NE(HcomTopoInfo::Instance().SetGroupOrderedStream(0, nullptr, stream), ge::SUCCESS);
+  EXPECT_NE(hcom.SetGroupOrderedStream(0, nullptr, stream), ge::SUCCESS);
+
+  constexpr char kUnregisteredGroup[] = "st_unregistered_hcom_group";
+  void *notify_handle = nullptr;
+  uint64_t local_window_size = 0U;
+  EXPECT_EQ(hcom.GetGroupTopoDesc(kUnregisteredGroup), nullptr);
+  EXPECT_EQ(hcom.GetGroupNotifyHandle(kUnregisteredGroup, notify_handle), GRAPH_FAILED);
+  EXPECT_EQ(hcom.GetGroupLocalWindowSize(kUnregisteredGroup, local_window_size), GRAPH_FAILED);
 }
 
 // 覆盖 ge_tensor.cc value_range/shape_range/origin_shape_range 三元列表非法分支
@@ -1593,17 +1606,25 @@ TEST_F(IncCovLogSTest, IncCovSt_GraphUtils_LoadDumpedGraph) {
   }
 }
 
-// 覆盖 register.cpp:477 —— 自动映射时目标图已存在同名子图
+/**
+ * 用例描述：自动映射时目标算子已有同名子图，且未注册构建器。
+ * 预置条件：源算子和目标算子均在 OpDesc 中声明该子图。
+ * 测试步骤：执行自动映射，再按子图名称查询目标算子的构建器。
+ * 预期结果：映射成功，查询返回空。
+ */
 TEST_F(IncCovLogSTest, IncCovSt_AutoMappingByOpFn_SubgraphNameExists) {
+  constexpr char kSubgraphName[] = "st_dup_sub";
   ut::GraphBuilder builder("st_am_src");
   auto src_node = builder.AddNode("src_node", "If", 1, 1);
-  (void)src_node->GetOpDesc()->AddSubgraphName("st_dup_sub");
+  ASSERT_EQ(src_node->GetOpDesc()->AddSubgraphName(kSubgraphName), GRAPH_SUCCESS);
   ge::Operator op_src = OpDescUtils::CreateOperatorFromNode(src_node);
   ge::Operator op_dst("st_am_dst");
   auto op_desc_dst = OpDescUtils::GetOpDescFromOperator(op_dst);
   ASSERT_NE(op_desc_dst, nullptr);
-  (void)op_desc_dst->AddSubgraphName("st_dup_sub");
-  (void)domi::AutoMappingByOpFn(op_src, op_dst);
+  ASSERT_EQ(op_desc_dst->AddSubgraphName(kSubgraphName), GRAPH_SUCCESS);
+  ASSERT_EQ(domi::AutoMappingByOpFn(op_src, op_dst), SUCCESS);
+
+  EXPECT_EQ(op_dst.GetSubgraphBuilder(kSubgraphName), nullptr);
 }
 
 // 覆盖 graph_utils.cc:1175 —— 完整图 dump 后重新加载
