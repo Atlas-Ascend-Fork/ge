@@ -531,10 +531,10 @@ TEST_F(MemCopyKernelTest, EnsureTensorAtOutMemory_Failed_WhenCopySizeCheckFail) 
   gert::GertRuntimeStub runtime_stub;
   runtime_stub.GetSlogStub().Clear();
   ASSERT_EQ(kernel::EnsureTensorAtOutMemory(run_context), ge::GRAPH_FAILED);
-  EXPECT_EQ(
-      runtime_stub.GetSlogStub().FindErrorLogEndsWith("Failed to copy output tensor data to the given buffer, output "
-                                                      "tensor data size 128 is less than copy size size 384"),
-      0);
+  constexpr char kExpectedError[] =
+      R"(Failed to copy output tensor data to the given buffer\. The source tensor has 128 bytes )"
+      R"(and the copy requires 384 bytes \(source address 0x[0-9a-fA-F]+\)\.$)";
+  EXPECT_EQ(runtime_stub.GetSlogStub().FindLogRegex(DLOG_ERROR, kExpectedError), 0);
 }
 TEST_F(MemCopyKernelTest, EnsureTensorAtOutMemory_Failed_WhenZeroCopySizeCheckFail) {
   auto input_tensor_holder = TensorFaker().Placement(kOnDeviceHbm).Shape({2, 3, 4}).Build();

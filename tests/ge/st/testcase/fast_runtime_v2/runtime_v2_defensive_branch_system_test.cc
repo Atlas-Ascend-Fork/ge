@@ -8,6 +8,7 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 
+#include <gmock/gmock.h>
 #include <gtest/gtest.h>
 #include <optional>
 #include "faker/kernel_run_context_facker.h"
@@ -18,6 +19,7 @@
 #include "common/share_graph.h"
 #include "common/bg_test.h"
 #include "faker/global_data_faker.h"
+#include "faker/exe_graph_model_level_data_faker.h"
 #include "faker/model_data_faker.h"
 #include "stub/gert_runtime_stub.h"
 #include "register/kernel_registry.h"
@@ -182,6 +184,61 @@ class RuntimeV2DefensiveBranchSt : public bg::BgTest {};
 
 // lowering 类用例需要预先存在图帧
 class RuntimeV2DefensiveBranchFrameSt : public bg::BgTestAutoCreateFrame {};
+
+/**
+ * 用例描述：检查执行图的 PCIe 直通标志及查询失败时的回退。
+ * 预置条件：图中包含 CheckPcieThrough 节点，ACL 测试桩提供主机地址范围。
+ * 测试步骤：依次模拟命中起始地址、数量查询失败、范围为空、范围查询失败和输入等于结束地址。
+ * 预期结果：图均执行成功，只有命中起始地址时标志为 true。
+ */
+TEST_F(RuntimeV2DefensiveBranchFrameSt, CheckPcieThrough_UsesHostAddressRangesAndFallsBackOnQueryFailure) {
+  class PcieRangeStub : public AclRuntimeStubImpl {
+   public:
+    MOCK_METHOD(aclError, aclrtHostGetDevicePointerAddrRange, (aclrtAddrRange *, uint32_t *), (override));
+  };
+  uint8_t buffer[2] = {};
+  aclrtAddrRange range{buffer, buffer + 1};
+  auto acl_stub = std::make_unique<PcieRangeStub>();
+  const auto one_range = testing::DoAll(testing::SetArgPointee<1>(1U), testing::Return(ACL_SUCCESS));
+  const auto fill_range = testing::DoAll(testing::SetArgPointee<0>(range), testing::Return(ACL_SUCCESS));
+  EXPECT_CALL(*acl_stub, aclrtHostGetDevicePointerAddrRange(nullptr, testing::NotNull()))
+      .WillOnce(one_range)
+      .WillOnce(testing::Return(ACL_ERROR_RT_FEATURE_NOT_SUPPORT))
+      .WillOnce(testing::DoAll(testing::SetArgPointee<1>(0U), testing::Return(ACL_SUCCESS)))
+      .WillOnce(one_range)
+      .WillOnce(one_range);
+  EXPECT_CALL(*acl_stub, aclrtHostGetDevicePointerAddrRange(testing::NotNull(), testing::Pointee(1U)))
+      .WillOnce(fill_range)
+      .WillOnce(testing::Return(ACL_ERROR_RT_FEATURE_NOT_SUPPORT))
+      .WillOnce(fill_range);
+  GertRuntimeStub runtime_stub(std::make_unique<RuntimeStubImpl>(), false, std::move(acl_stub));
+
+  auto check = bg::ValueHolder::CreateSingleDataOutput("CheckPcieThrough", {bg::ValueHolder::CreateFeed(0)});
+  auto frame = bg::ValueHolder::PopGraphFrame({check}, {}, "NetOutput");
+  ASSERT_NE(frame, nullptr);
+  auto graph = frame->GetExecuteGraph();
+  auto model_data = ExeGraphModelLevelDataFaker(graph).Build();
+  ExeGraphExecutor executor;
+  ASSERT_EQ(GraphExecutorBuilder(model_data.GetModelLevelData(), graph, &model_data.symbols_to_value)
+                .Build(ExecutorType::kSequentialPriority, executor),
+            ge::GRAPH_SUCCESS);
+  ASSERT_EQ(executor.Load(), ge::GRAPH_SUCCESS);
+  const auto *data = static_cast<const SequentialExecutionData *>(executor.GetExecutionData());
+  ASSERT_EQ(data->output_num, 1U);
+  const auto *output = reinterpret_cast<const Chain *>(data->output_values[0]);
+
+  GertTensorData input(buffer, 1U, kOnDeviceHbm, 0);
+  ASSERT_EQ(executor.SpecifyInput(&input, 0U), ge::GRAPH_SUCCESS);
+  for (bool expected : {true, false, false, false}) {
+    ASSERT_EQ(executor.Execute(), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(output->GetValue<bool>(), expected);
+  }
+  GertTensorData end(buffer + 1, 1U, kOnDeviceHbm, 0);
+  ASSERT_EQ(executor.SpecifyInput(&end, 0U), ge::GRAPH_SUCCESS);
+  ASSERT_EQ(executor.Execute(), ge::GRAPH_SUCCESS);
+  EXPECT_FALSE(output->GetValue<bool>());
+  ASSERT_EQ(executor.UnLoad(), ge::GRAPH_SUCCESS);
+}
 
 /**
  * 用例描述：执行器占用流资源时，外部 stream/event/notify allocator 只设置了其中一部分，校验参数检查生效

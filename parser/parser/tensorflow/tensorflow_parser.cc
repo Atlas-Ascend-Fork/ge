@@ -403,8 +403,9 @@ Status MappingAndAddSubGraph(const NodePtr &node, const Graph &graph, const Comp
   for (const auto &sub_graph : compute_graph->GetAllSubgraphs()) {
     ret = root_graph->AddSubgraph(sub_graph);
     if (ret != GRAPH_SUCCESS) {
-      GELOGE(INTERNAL_ERROR, "[Add][Subgraph]Node:%s, sub graph name:%s, sub sub graph name:%s.",
-             node->GetName().c_str(), compute_graph->GetName().c_str(), sub_graph->GetName().c_str());
+      GELOGE(INTERNAL_ERROR,
+             "[Add][Subgraph] Failed to add nested subgraph %s from subgraph %s to the root graph for node %s.",
+             sub_graph->GetName().c_str(), compute_graph->GetName().c_str(), node->GetName().c_str());
       REPORT_INNER_ERR_MSG("E19999", "Failed to add sub graph to root graph, node:%s, sub graph name:%s.",
                            node->GetName().c_str(), sub_graph->GetName().c_str());
       return INTERNAL_ERROR;

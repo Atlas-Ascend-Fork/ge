@@ -106,7 +106,7 @@ Status UdfProxyClient::PreLoadProcess(
           "Ascend_udf_submodel_" + std::to_string(GetDeviceId()) + "_" + std::to_string(i) + ".tar.gz";
       link_cmd += "ln -sf " + saved_model_path + " " + tar_path + linked_model_name + ";";
       saved_model_paths.emplace_back(model_path + linked_model_name);
-      GELOGD("Linked model model in [%s].", (tar_path + linked_model_name).c_str());
+      GELOGD("Preparing model symlink at [%s].", (tar_path + linked_model_name).c_str());
     } else {
       const auto &builtin_model_path = load_model_descs[i].models(0).model_path();
       GE_CHK_STATUS_RET(ProcessUtils::IsValidPath(builtin_model_path), "The builtin model path[%s] is not valid.",

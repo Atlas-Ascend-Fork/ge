@@ -586,8 +586,8 @@ ge::graphStatus TensorToOut(const StorageShape &shape, GertTensorData &tensor_da
   // 当信任out_tensor时，如果外部传入tensor的origin shape比storage shape小，可能会满足这个条件
   if (static_cast<size_t>(copy_size) > tensor_data.GetSize()) {
     GELOGE(ge::PARAM_INVALID,
-           "Failed to copy output tensor data to the given buffer, output tensor data size %zu is less than copy size "
-           "size %" PRId64 ", src_address: %p",
+           "Failed to copy output tensor data to the given buffer. The source tensor has %zu bytes and the copy "
+           "requires %" PRId64 " bytes (source address %p).",
            tensor_data.GetSize(), copy_size, src_address);
     return ge::GRAPH_FAILED;
   }

@@ -309,8 +309,8 @@ Status CustomOpSoLoader::LoadSingleCustomOpSoBin(const OpSoBinPtr &so_bin,
   if (load_status != SUCCESS) {
     loaded_handle = GetLoadedHandle(fingerprint_key);
     if (loaded_handle != nullptr) {
-      GELOGI("[CustomOpSoLoader] custom op so[%s] fingerprint[%s] was published after local load failure, reuse lease.",
-             so_bin->GetSoName().c_str(), fingerprint_key.c_str());
+      GELOGI("[CustomOpSoLoader] Reusing so[%s] fingerprint[%s] published by another loader (local load status=%u).",
+             so_bin->GetSoName().c_str(), fingerprint_key.c_str(), load_status);
       (void)loaded_handles.emplace_back(loaded_handle);
       return SUCCESS;
     }

@@ -85,7 +85,7 @@ class OpCompileContext : public ExtendedKernelContext {
    * @param option 输出 option value
    * @return 状态码
    */
-  ge::graphStatus GetOption(const ge::AscendString &option_key, ge::AscendString &option) const;
+  GE_CONTEXT_API_IMPORT ge::graphStatus GetOption(const ge::AscendString &option_key, ge::AscendString &option) const;
 
   /**
    * 获取平台信息与可选信息

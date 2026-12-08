@@ -9,6 +9,7 @@
  */
 #include <gtest/gtest.h>
 #include <gmock/gmock.h>
+#include <utility>
 #include "can_fuse/backend/asc_backend_torch_fusion_decider.h"
 #include "graph/compute_graph.h"
 #include "graph/graph.h"
@@ -1651,6 +1652,15 @@ TEST_F(AscBackendTorchFusionDeciderTest, AscBackendFusionDecider_CanFuse1_Ok) {
   CompleteAutoFuseAttr(addn1);
   CompleteAutoFuseAttr(shape1);
   ASSERT_EQ(decider.CanFuseVertical(addn1, shape1), true);
+
+  ge::AscGraph broadcast_graph("broadcast");
+  attr2->SetAscGraph(CreatBroadcastAbsAscGraph(broadcast_graph));
+  ASSERT_EQ(CompleteAutoFuseAttr(shape1), SUCCESS);
+  auto graph_attr = af::AscGraphUtils::GetComputeGraph(broadcast_graph)->GetAttrsGroup<AscGraphAttr>();
+  ASSERT_NE(graph_attr, nullptr);
+  // F 是下游子图新增的广播轴，交换 A 与 F 后两端的轴无法对齐。
+  std::swap(graph_attr->axis.front(), graph_attr->axis.back());
+  EXPECT_FALSE(decider.CanFuseVertical(addn1, shape1));
 }
 
 // elementwise和reduce可以融合

@@ -9,6 +9,7 @@
  */
 
 #include <gtest/gtest.h>
+#include <gmock/gmock.h>
 #include "base/registry/op_impl_space_registry_v2.h"
 #include "kernel/common_kernel_impl/tiling.h"
 #include "faker/kernel_run_context_facker.h"
@@ -31,6 +32,11 @@
 
 namespace gert {
 namespace {
+class PcieRangeRuntimeStub : public AclRuntimeStubImpl {
+ public:
+  MOCK_METHOD(aclError, aclrtHostGetDevicePointerAddrRange, (aclrtAddrRange *, uint32_t *), (override));
+};
+
 ge::graphStatus SuccessTilingFunc(TilingContext *context) {
   return ge::GRAPH_SUCCESS;
 }
@@ -807,20 +813,35 @@ TEST_F(TilingUT, Tiling_WithPcieThroughFlagFalse) {
   ASSERT_EQ(kernel::Tiling(context), ge::GRAPH_SUCCESS);
 }
 
-TEST_F(TilingUT, CheckPcieThrough_RegisteredAndReturnsFalse) {
+TEST_F(TilingUT, CheckPcieThrough_QueriesHostAddressRanges) {
   const auto check_pcie_through = KernelRegistry::GetInstance().FindKernelFuncs("CheckPcieThrough");
   ASSERT_NE(check_pcie_through, nullptr);
+  uint8_t data = 0U;
+  const aclrtAddrRange range{&data, &data + 1};
   GertTensorData td1;
-  GertTensorData td2;
+  GertTensorData td2(&data, sizeof(data), kOnHost, -1);
   auto context_holder = KernelRunContextFaker()
                             .KernelIONum(2, 1)
                             .Inputs({reinterpret_cast<void *>(&td1), reinterpret_cast<void *>(&td2)})
                             .Build();
   auto context = context_holder.GetContext<KernelContext>();
-  ASSERT_EQ(check_pcie_through->run_func(context), ge::GRAPH_SUCCESS);
   auto *output = context->GetOutputPointer<bool>(0U);
   ASSERT_NE(output, nullptr);
-  EXPECT_FALSE(*output);
+
+  auto acl_stub = std::make_unique<PcieRangeRuntimeStub>();
+  EXPECT_CALL(*acl_stub, aclrtHostGetDevicePointerAddrRange(nullptr, testing::NotNull()))
+      .Times(3)
+      .WillOnce(testing::Return(ACL_ERROR_RT_FEATURE_NOT_SUPPORT))
+      .WillRepeatedly(testing::DoAll(testing::SetArgPointee<1>(1U), testing::Return(ACL_SUCCESS)));
+  EXPECT_CALL(*acl_stub, aclrtHostGetDevicePointerAddrRange(testing::NotNull(), testing::Pointee(1U)))
+      .WillOnce(testing::Return(ACL_ERROR_RT_FEATURE_NOT_SUPPORT))
+      .WillOnce(testing::DoAll(testing::SetArgPointee<0>(range), testing::Return(ACL_SUCCESS)));
+  GertRuntimeStub runtime_stub(std::make_unique<RuntimeStubImpl>(), false, std::move(acl_stub));
+  // Count query fails, range query fails, then the second input matches the returned range.
+  for (const bool expected : {false, false, true}) {
+    ASSERT_EQ(check_pcie_through->run_func(context), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(*output, expected);
+  }
 }
 
 TEST_F(TilingUT, CheckPcieThrough_ZeroInputsReturnsFalse) {
