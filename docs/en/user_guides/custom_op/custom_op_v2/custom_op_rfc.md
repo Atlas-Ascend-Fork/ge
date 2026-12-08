@@ -268,10 +268,10 @@ graph TB
 
 | Phase | Status | Description |
 |-------|--------|-------------|
-| Phase 1 (dynamic shape host scheduling) | ✅ Completed | See `examples/custom_op/triton_add_custom` |
+| Phase 1 (dynamic shape host scheduling) | ✅ Completed | See `examples/custom_op/frontend_integration/tensorflow_triton_add` |
 | Phase 2.1 (static shape sink only) | ✅ Completed | Same sample verifies sink effect |
 | Phase 2.2 (sink full benefits) | ✅ Completed | Shape derivation, memory reuse, online compilation supported |
-| Phase 3 (offline OM support) | ✅ Completed | See `examples/custom_op/compilable_add_custom` |
+| Phase 3 (offline OM support) | ✅ Completed | See `examples/custom_op/npu_ops/basic_examples/compilable_portable_add` |
 | Language Common Layer | 🔲 Planned | Each language SDK team builds as needed |
 
 ## References
@@ -279,4 +279,3 @@ graph TB
 - Development Guide: [`custom_op_development_guide.md`](./custom_op_development_guide.md)
 - Architecture Design: [`custom_op_architecture.md`](./custom_op_architecture.md)
 - Sample Code: [`examples/custom_op/`](../../../../../examples/custom_op/README_en.md)
-

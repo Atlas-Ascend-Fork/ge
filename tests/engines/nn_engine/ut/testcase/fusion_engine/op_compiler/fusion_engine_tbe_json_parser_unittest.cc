@@ -243,10 +243,13 @@ bool DumpFatbin() {
   size_t binOffsetListSize = fatbinHeadInfo.binOffsets.size() * sizeof(size_t);
   fatbinHeadInfo.binOffsets[0] = headSize + tilingKeyListSize + binOffsetListSize;
   std::vector<uint8_t> fatbinData(headSize + tilingKeyListSize + binOffsetListSize, 0);
-  memcpy_s(fatbinData.data(), headSize, &fatbinHeadInfo.tilingKeyNum, headSize);
-  memcpy_s(fatbinData.data() + headSize, tilingKeyListSize, fatbinHeadInfo.tilingKeyList.data(), tilingKeyListSize);
-  memcpy_s(fatbinData.data() + headSize + tilingKeyListSize, binOffsetListSize, fatbinHeadInfo.binOffsets.data(),
-           binOffsetListSize);
+  EXPECT_EQ(memcpy_s(fatbinData.data(), headSize, &fatbinHeadInfo.tilingKeyNum, headSize), EOK);
+  EXPECT_EQ(
+      memcpy_s(fatbinData.data() + headSize, tilingKeyListSize, fatbinHeadInfo.tilingKeyList.data(), tilingKeyListSize),
+      EOK);
+  EXPECT_EQ(memcpy_s(fatbinData.data() + headSize + tilingKeyListSize, binOffsetListSize,
+                     fatbinHeadInfo.binOffsets.data(), binOffsetListSize),
+            EOK);
   std::string path = GetCodeDir() + "/tests/engines/nn_engine/ut/testcase/fusion_engine/op_compiler/json/ast_op_add.o";
   std::ofstream fatbinFile(path, std::ios::binary);
   if (!fatbinFile.is_open()) {
@@ -262,7 +265,7 @@ bool DumpFatbin() {
   kernelHeader.dataOffset[static_cast<size_t>(KernelContextType::Kernel)] = sizeof(kernelHeader) + opBinData.size();
   kernelHeader.dataSize[static_cast<size_t>(KernelContextType::Kernel)] = kernelBinData.size();
   std::vector<uint8_t> binData(sizeof(kernelHeader), 0);
-  memcpy_s(binData.data(), sizeof(kernelHeader), &kernelHeader, sizeof(kernelHeader));
+  EXPECT_EQ(memcpy_s(binData.data(), sizeof(kernelHeader), &kernelHeader, sizeof(kernelHeader)), EOK);
   fatbinFile.write(reinterpret_cast<const char *>(binData.data()), binData.size());
   fatbinFile.write(reinterpret_cast<const char *>(opBinData.data()), opBinData.size());
   fatbinFile.write(reinterpret_cast<const char *>(kernelBinData.data()), kernelBinData.size());

@@ -79,7 +79,13 @@ The SO in OM feature adds a new partition type `SO_BINS` to the OM file format:
 | `CUSTOM_OPS` | Custom operator instance serialized data | Used together with kCustomOp type SO in SO_BINS |
 | `PYTHON_CUSTOM_OPS` | Python custom operator source artifacts + descriptor manifest (deduplicated, deterministic bytes) | **Optional partition**, mutually exclusive with `SO_BINS` for carrying Python operators (Python operators package no SO at all; `FrameworkHostedOp` marking skips SO collection); triggered by Python operators that are used by the graph and whose sources are locatable, with no declaration switch. |
 
-### 2.2 Four SO Types
+### 2.2 Static ATC Autofuse SO omission
+
+For a default-format offline static ATC OM, an Autofuse host SO is automatically omitted only when its static task, device kernel and nonempty tiling data are available. Dynamic models, runtime-dependent tiling, incomplete resources, dual-body and host execution retain their SOs. Shared paths remain if any node needs them, and guard SOs are retained separately. No additional environment variable is needed; device kernels and tiling data remain in their existing OM partitions.
+
+The model keeps the omission decision across dependency collection. An actually omitted node is marked so that v2 lowering can report a missing SO and direct users to static model loading. During repackaging, only retained Autofuse paths and guard SOs are copied from the in-memory buffer; retained paths missing there are loaded from disk.
+
+### 2.3 Four SO Types
 
 GE categorizes the SO files to be packaged into four types, each corresponding to different use cases and lifecycle:
 
@@ -203,7 +209,7 @@ SaveCustomOpSoBin()  (model_helper.cc)
 
 SpaceRegistry SO file names embed the compilation host's OS and CPU information (such as `_linux_x86_64` suffix), because tiling/infer shape logic executes on the host side and needs to match the compilation environment.
 
-In addition to the regular `LoadAndStoreOppSo()` loading, `SaveAutofuseSoBin()` has two extra steps: first, it wraps the root graph's `_guard_check_so_data` attribute content as an OpSoBin named `guard_check.so` and adds it to OpSoStore; then it checks the root graph's `bin_file_buffer` ext attribute (present when repackaging an existing OM), and if non-empty, directly syncs the OpSoBins within it to OpSoStore without repeatedly loading from disk.
+`SaveAutofuseSoBin()` wraps the root graph's `_guard_check_so_data` as `guard_check.so`. When repackaging with omission enabled, it copies only retained Autofuse paths and guard SOs from `bin_file_buffer` and loads any remaining required paths from disk; without omission it preserves the existing synchronization behavior.
 
 ### 3.4 Serialization Phase: OpSoStore::Build
 

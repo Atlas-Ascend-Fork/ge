@@ -8,19 +8,19 @@
 PyTorch调用 → FX图 → TorchAir converter → GE图 → GE回调Execute → launch Ascend C kernel
 ```
 
-完整样例代码请参见[ascendc\_add\_custom](https://gitcode.com/cann/ge/blob/master/examples/custom_op/ascendc_add_custom/README.md)。
+完整样例代码请参见[torchair\_ascendc\_add](../../../../../examples/custom_op/frontend_integration/torchair_ascendc_add/README.md)。
 
 1. 获取示例
 
     ```bash
     git clone https://gitcode.com/cann/ge.git
-    cd ge/examples/custom_op/ascendc_add_custom
+    cd ge/examples/custom_op/frontend_integration/torchair_ascendc_add
     ```
 
     完整目录结构如下：
 
     ```tree
-    ascendc_add_custom
+    torchair_ascendc_add
     ├── CMakeLists.txt             // 编译libcust_opapi.so，配置PyTorch/TorchAir/CANN依赖
     ├── README.md
     ├── add_custom_kernel

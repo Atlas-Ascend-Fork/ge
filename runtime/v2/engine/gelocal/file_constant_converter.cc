@@ -183,8 +183,9 @@ ge::Status GetUserDeviceAddress(const ge::NodePtr &node, LoweringGlobalData *con
   }
   const auto user_mem = reinterpret_cast<void *>(reinterpret_cast<uintptr_t>(user_device_mem->device_mem) + offset);
   GELOGI(
-      "FileConstant node %s found user device memory (addr: %p, size: %zu). file name: %s, offset: %zu, length: %zu,"
-      " weight size: %zu",
+      "FileConstant node %s found user device memory (addr: %p, size: %zu bytes). file name: %s, offset: %zu bytes, "
+      "length: %zu bytes,"
+      " weight size: %zu bytes",
       op_desc->GetNamePtr(), user_mem, user_device_mem->mem_size, file_constant_file_name.c_str(), offset, length,
       weights_size);
 

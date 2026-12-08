@@ -461,6 +461,20 @@ class BackendUtils {
   static bool CheckAxisSubsetRelation(const std::vector<int64_t> &axis1, const std::vector<int64_t> &axis2);
 
   /**
+   * 该函数用于检查两个 Data 的轴布局是否兼容。
+   * 主要逻辑包括：
+   * 1. 检查各布局的 axis、repeats 和 strides 长度是否一致，以及两个轴集合是否为顺序子集关系。
+   * 2. 检查公共轴的 repeats 是否相等，非单元素公共轴的 strides 是否相等。
+   * 3. 检查仅存在于一个布局中的轴是否为单元素轴。
+   * 4. 符号表达式无法静态证明满足上述条件时，判定为不兼容。
+   *
+   * @param attr1 第一个 Data 的输出张量属性
+   * @param attr2 第二个 Data 的输出张量属性
+   * @return 返回 true 表示两个布局兼容，否则返回 false
+   */
+  static bool IsCompatibleDataLayout(const AscTensorAttr &attr1, const AscTensorAttr &attr2);
+
+  /**
    * 该函数用于尝试合并两个数据节点，并判断是否可以成功合并。
    * 主要逻辑包括：
    * 1. 获取两个节点的操作描述和输出张量属性。

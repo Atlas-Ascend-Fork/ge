@@ -119,11 +119,15 @@ drvError_t halEschedWaitEvent(unsigned int devId, unsigned int grpId, unsigned i
 
 drvError_t halEschedSubmitEvent(unsigned int devId, struct event_summary *event) {
   std::unique_lock<std::mutex> lk(event_mutex);
-  event_info event_info;
+  event_info event_info = {};
   event_info.comm.event_id = event->event_id;
   event_info.comm.subevent_id = event->subevent_id;
   event_info.priv.msg_len = event->msg_len;
-  memcpy_s(event_info.priv.msg, 128, event->msg, event->msg_len);
+  if (event->msg_len > 0U) {
+    if (memcpy_s(event_info.priv.msg, 128, event->msg, event->msg_len) != EOK) {
+      return DRV_ERROR_PARA_ERROR;
+    }
+  }
   event_list.emplace_back(event_info);
   condition.notify_one();
   UDF_LOG_INFO("submit event, event_id=%d, subevent_id=%d", event->event_id, event->subevent_id);
@@ -132,11 +136,15 @@ drvError_t halEschedSubmitEvent(unsigned int devId, struct event_summary *event)
 
 drvError_t halEschedSubmitEventToThread(unsigned int devId, struct event_summary *event) {
   std::unique_lock<std::mutex> lk(event_mutex);
-  event_info event_info;
+  event_info event_info = {};
   event_info.comm.event_id = event->event_id;
   event_info.comm.subevent_id = event->subevent_id;
   event_info.priv.msg_len = event->msg_len;
-  memcpy_s(event_info.priv.msg, 128, event->msg, event->msg_len);
+  if (event->msg_len > 0U) {
+    if (memcpy_s(event_info.priv.msg, 128, event->msg, event->msg_len) != EOK) {
+      return DRV_ERROR_PARA_ERROR;
+    }
+  }
   event_list.emplace_back(event_info);
   condition.notify_one();
   return DRV_ERROR_NONE;

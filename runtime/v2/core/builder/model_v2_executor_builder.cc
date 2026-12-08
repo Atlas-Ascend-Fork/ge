@@ -272,7 +272,7 @@ ge::graphStatus ModelV2ExecutorBuilder::ReadInModelDesc(ModelV2Executor &executo
 
 ge::graphStatus ModelV2ExecutorBuilder::RestoreDeviceVarMem(ModelV2Executor &executor) const {
   if ((session_ != nullptr) && session_->GetVarManager() != nullptr) {
-    GELOGI("var manager exist, no need to restore, session_id: %lu", session_->GetSessionId());
+    GELOGI("var manager exists, no need to restore, session_id: %lu", session_->GetSessionId());
     return ge::GRAPH_SUCCESS;
   }
   const auto &models = root_model_->GetSubgraphInstanceNameToModel();

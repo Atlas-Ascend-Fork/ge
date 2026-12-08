@@ -158,8 +158,8 @@ ge::graphStatus CheckGroupsAndOutChannel(const Expression &out_channel, const Ex
   // 输出通道会按 groups 划分到各组，要求每组通道数一致，
   // 因此必须满足 out_channel % groups == 0。
   if (EXPECT_SYMBOL_NE(groups, kSymbolZero)) {
-    const auto mod_result = sym::Mod(out_channel, groups);
-    ASSERT_SYMBOL_EQ(mod_result, kSymbolZero);
+    // 使用 Floor 等式表达整除约束，保证 guard 序列化稳定。
+    ASSERT_SYMBOL_EQ(out_channel, groups * sym::Floor(out_channel / groups));
   }
   return ge::GRAPH_SUCCESS;
 }
@@ -189,8 +189,8 @@ ge::graphStatus CheckConv2DGroups(const gert::InferSymbolContext *context, const
     // Conv2D：保持历史逻辑，避免 UT/现网行为回归。
     // 当 groups == 1 且 kc != 0，尝试按 ic/kc 推导有效 groups。
     if (groups == 1 && EXPECT_SYMBOL_NE(w_shapes.ic, kSymbolZero)) {
-      const auto mod_result = sym::Mod(x_shapes.ic, w_shapes.ic);
-      if (EXPECT_SYMBOL_EQ(mod_result, kSymbolZero)) {
+      const Expression integral_ic = w_shapes.ic * sym::Floor(x_shapes.ic / w_shapes.ic);
+      if (EXPECT_SYMBOL_EQ(x_shapes.ic, integral_ic)) {
         ex_groups = x_shapes.ic / w_shapes.ic;
       } else {
         GELOGE(PARAM_INVALID,
@@ -204,8 +204,8 @@ ge::graphStatus CheckConv2DGroups(const gert::InferSymbolContext *context, const
     // Conv2DV2：对齐 op_host 语义。
     // groups == 1 且 ic/kc 均非 0 时，允许隐式改写 groups = ic/kc。
     if (groups == 1 && EXPECT_SYMBOL_NE(x_shapes.ic, kSymbolZero) && EXPECT_SYMBOL_NE(w_shapes.ic, kSymbolZero)) {
-      const auto mod_result = sym::Mod(x_shapes.ic, w_shapes.ic);
-      if (EXPECT_SYMBOL_EQ(mod_result, kSymbolZero)) {
+      const Expression integral_ic = w_shapes.ic * sym::Floor(x_shapes.ic / w_shapes.ic);
+      if (EXPECT_SYMBOL_EQ(x_shapes.ic, integral_ic)) {
         ex_groups = x_shapes.ic / w_shapes.ic;
       } else {
         GELOGE(PARAM_INVALID,

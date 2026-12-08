@@ -1171,7 +1171,7 @@ TEST_F(HcomExecutorTest, ut_executor_equeue_alltoallv) {
   const int COUNT_PER_RANK = count;
   u64 memSize = COUNT_PER_RANK * rankSize * sizeof(s32);
   HostMem hostSendMem = HostMem::alloc(memSize);
-  memset_s(hostSendMem.ptr(), memSize, 0, COUNT_PER_RANK * rankSize);
+  EXPECT_EQ(memset_s(hostSendMem.ptr(), memSize, 0, memSize), EOK);
   for (u32 i = 0; i < COUNT_PER_RANK * rankSize; i++) {
     *((s32 *)hostSendMem.ptr() + i) = rank + 1;
   }
@@ -1273,7 +1273,7 @@ TEST_F(HcomExecutorTest, ut_executor_equeue_alltoallvc) {
   const int COUNT_PER_RANK = count;
   u64 memSize = COUNT_PER_RANK * rankSize * sizeof(s32);
   HostMem hostSendMem = HostMem::alloc(memSize);
-  memset_s(hostSendMem.ptr(), memSize, 0, COUNT_PER_RANK * rankSize);
+  EXPECT_EQ(memset_s(hostSendMem.ptr(), memSize, 0, memSize), EOK);
   for (u32 i = 0; i < COUNT_PER_RANK * rankSize; i++) {
     *((s32 *)hostSendMem.ptr() + i) = rank + 1;
   }
@@ -1322,6 +1322,7 @@ TEST_F(HcomExecutorTest, ut_executor_equeue_alltoallvc) {
 }
 
 TEST_F(HcomExecutorTest, ut_executor_equeue_gather_alltoallv) {
+  // slow_test_limit = 3000
   nlohmann::json rank_table = rank_table_910_1server_1rank;
   char file_name_t[] = "./ut_executor_equeue_gather_alltoallv.json";
   std::ofstream outfile(file_name_t, std::ios::out | std::ios::trunc | std::ios::binary);
@@ -1359,7 +1360,7 @@ TEST_F(HcomExecutorTest, ut_executor_equeue_gather_alltoallv) {
   const int COUNT_PER_RANK = count;
   u64 memSize = COUNT_PER_RANK * rankSize * sizeof(s32) * countsNum;
   HostMem hostSendMem = HostMem::alloc(memSize);
-  memset_s(hostSendMem.ptr(), memSize, 0, COUNT_PER_RANK * rankSize);
+  EXPECT_EQ(memset_s(hostSendMem.ptr(), memSize, 0, memSize), EOK);
   for (u32 i = 0; i < COUNT_PER_RANK * rankSize * countsNum; i++) {
     *((s32 *)hostSendMem.ptr() + i) = rank + 1;
     if (i % COUNT_PER_RANK == 0) {

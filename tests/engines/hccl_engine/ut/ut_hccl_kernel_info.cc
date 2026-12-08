@@ -9,6 +9,7 @@
  */
 
 #include "gtest/gtest.h"
+#include <securec.h>
 #include <mockcpp/mockcpp.hpp>
 #define private public
 #define protected public
@@ -263,7 +264,7 @@ bool UtLoadTaskRunner::InitEnv() {
 
 bool UtLoadTaskRunner::InitTaskDef() {
   task.kernelHcclInfo.push_back(hcclInfo);
-  strcpy_s((char *)privateDefBuf.group, 128, "HCOM_GROUP");
+  EXPECT_EQ(strcpy_s((char *)privateDefBuf.group, sizeof(privateDefBuf.group), "HCOM_GROUP"), EOK);
   privateDefBuf.nodeNameHash = 123456;
   privateDefBuf.graphId = 1;
   privateDefBuf.srcRank = 1;
@@ -485,7 +486,7 @@ bool UtLoadTaskRunner::StepAllGatherV() {
 
   DeviceMem paramDevMem = DeviceMem::alloc(memSize);
 
-  strcpy_s((char *)privateDefBuf.group, 128, "hccl_world_group");
+  EXPECT_EQ(strcpy_s((char *)privateDefBuf.group, sizeof(privateDefBuf.group), "hccl_world_group"), EOK);
   privateDefBuf.nodeNameHash = 1234567890;
   privateDefBuf.graphId = 1;
   privateDefBuf.destRank = 1;
@@ -582,7 +583,7 @@ bool UtLoadTaskRunner::StepReduceScatterV() {
 
   DeviceMem paramDevMem = DeviceMem::alloc(memSize);
 
-  strcpy_s((char *)privateDefBuf.group, 128, "hccl_world_group");
+  EXPECT_EQ(strcpy_s((char *)privateDefBuf.group, sizeof(privateDefBuf.group), "hccl_world_group"), EOK);
   privateDefBuf.nodeNameHash = 1234567890;
   privateDefBuf.graphId = 1;
   privateDefBuf.destRank = 1;
@@ -793,7 +794,7 @@ std:
   ge::GETaskKernelHcclInfo hcclInfo;
   task.kernelHcclInfo.push_back(hcclInfo);
   HCCL_KERNEL_INFO_PRIVATE_DEF privateDefBuf;
-  strcpy_s((char *)privateDefBuf.group, 128, groupName.c_str());
+  EXPECT_EQ(strcpy_s((char *)privateDefBuf.group, sizeof(privateDefBuf.group), groupName.c_str()), EOK);
   privateDefBuf.nodeNameHash = 123456;
   privateDefBuf.graphId = 1;
   privateDefBuf.srcRank = 1;
@@ -914,7 +915,7 @@ TEST_F(HcomKernelInfoTest, ut_SetUnkownWorkSpace) {
   ge::GETaskKernelHcclInfo hcclInfo;
   task.kernelHcclInfo.push_back(hcclInfo);
   HCCL_KERNEL_INFO_PRIVATE_DEF privateDefBuf;
-  strcpy_s((char *)privateDefBuf.group, 128, "HCOM_GROUP");
+  EXPECT_EQ(strcpy_s((char *)privateDefBuf.group, sizeof(privateDefBuf.group), "HCOM_GROUP"), EOK);
   privateDefBuf.nodeNameHash = 123456;
   privateDefBuf.graphId = 1;
   privateDefBuf.srcRank = 1;
@@ -978,7 +979,7 @@ TEST_F(HcomKernelInfoTest, ut_SetUnkownWorkSpace310p) {
   ge::GETaskKernelHcclInfo hcclInfo;
   task.kernelHcclInfo.push_back(hcclInfo);
   HCCL_KERNEL_INFO_PRIVATE_DEF privateDefBuf;
-  strcpy_s((char *)privateDefBuf.group, 128, "HCOM_GROUP");
+  EXPECT_EQ(strcpy_s((char *)privateDefBuf.group, sizeof(privateDefBuf.group), "HCOM_GROUP"), EOK);
   privateDefBuf.nodeNameHash = 123456;
   privateDefBuf.graphId = 1;
   privateDefBuf.srcRank = 1;
@@ -1370,7 +1371,7 @@ bool UtAlltoAllvTaskRunner::ExecuteAlltoAllvLoad() {
   CHK_UT_PTR_NULL(stream);
 
   HCCL_KERNEL_INFO_PRIVATE_DEF privateDefBuf;
-  strcpy_s((char *)privateDefBuf.group, 128, "hccl_world_group");
+  EXPECT_EQ(strcpy_s((char *)privateDefBuf.group, sizeof(privateDefBuf.group), "hccl_world_group"), EOK);
   privateDefBuf.nodeNameHash = 1234567890;
   privateDefBuf.graphId = 1;
   privateDefBuf.destRank = 1;
@@ -1469,7 +1470,7 @@ TEST_F(HcomKernelInfoTest, ut_hcom_alltoall_loadtask) {
   CHK_UT_PTR_NULL(stream);
 
   HCCL_KERNEL_INFO_PRIVATE_DEF privateDefBuf;
-  strcpy_s((char *)privateDefBuf.group, 128, "hccl_world_group");
+  EXPECT_EQ(strcpy_s((char *)privateDefBuf.group, sizeof(privateDefBuf.group), "hccl_world_group"), EOK);
   privateDefBuf.nodeNameHash = 1234567890;
   privateDefBuf.graphId = 1;
   privateDefBuf.destRank = 1;
@@ -1534,7 +1535,7 @@ TEST_F(HcomKernelInfoTest, ut_hcom_offline_build_init_hcom) {
   CHK_UT_PTR_NULL(stream);
 
   HCCL_KERNEL_INFO_PRIVATE_DEF privateDefBuf;
-  strcpy_s((char *)privateDefBuf.group, 128, "hccl_world_group");
+  EXPECT_EQ(strcpy_s((char *)privateDefBuf.group, sizeof(privateDefBuf.group), "hccl_world_group"), EOK);
   privateDefBuf.nodeNameHash = 1234567890;
   privateDefBuf.graphId = 1;
   privateDefBuf.destRank = 1;
@@ -1687,7 +1688,7 @@ std:
   ge::GETaskKernelHcclInfo hcclInfo;
   task.kernelHcclInfo.push_back(hcclInfo);
   HCCL_KERNEL_INFO_PRIVATE_DEF privateDefBuf;
-  strcpy_s((char *)privateDefBuf.group, 128, "hccl_world_group");
+  EXPECT_EQ(strcpy_s((char *)privateDefBuf.group, sizeof(privateDefBuf.group), "hccl_world_group"), EOK);
   privateDefBuf.nodeNameHash = 123456;
   privateDefBuf.graphId = 1;
   privateDefBuf.dataType = HCCL_DATA_TYPE_INT8;
@@ -1833,7 +1834,7 @@ TEST_F(HcomKernelInfoTest, ut_unloadtask) {
   ge::GETaskKernelHcclInfo hcclInfo;
   task.kernelHcclInfo.push_back(hcclInfo);
   HCCL_KERNEL_INFO_PRIVATE_DEF privateDefBuf;
-  strcpy_s((char *)privateDefBuf.group, 128, "hccl_world_group");
+  EXPECT_EQ(strcpy_s((char *)privateDefBuf.group, sizeof(privateDefBuf.group), "hccl_world_group"), EOK);
   privateDefBuf.nodeNameHash = 123456;
   privateDefBuf.graphId = 1;
   privateDefBuf.dataType = HCCL_DATA_TYPE_INT8;
@@ -1986,7 +1987,7 @@ std:
   ge::GETaskKernelHcclInfo hcclInfo;
   task.kernelHcclInfo.push_back(hcclInfo);
   HCCL_KERNEL_INFO_PRIVATE_DEF privateDefBuf;
-  strcpy_s((char *)privateDefBuf.group, 128, "hccl_world_group");
+  EXPECT_EQ(strcpy_s((char *)privateDefBuf.group, sizeof(privateDefBuf.group), "hccl_world_group"), EOK);
   privateDefBuf.nodeNameHash = 123456;
   privateDefBuf.graphId = 1;
   privateDefBuf.dataType = HCCL_DATA_TYPE_INT8;
@@ -2138,7 +2139,7 @@ static OpsKernelInfoStorePtr InitInt64OpsStore(std::map<std::string, std::string
 
 static void MakeInt64PrivateDef(void *&privateDefPtr, uint32_t &privateDefLen) {
   HCCL_KERNEL_INFO_PRIVATE_DEF privateDefBuf;
-  strcpy_s((char *)privateDefBuf.group, 128, "hccl_world_group");
+  EXPECT_EQ(strcpy_s((char *)privateDefBuf.group, sizeof(privateDefBuf.group), "hccl_world_group"), EOK);
   privateDefBuf.nodeNameHash = 123456;
   privateDefBuf.graphId = 1;
   privateDefBuf.dataType = HCCL_DATA_TYPE_INT8;
@@ -2356,7 +2357,7 @@ TEST_F(HcomKernelInfoTest, ut_opKernelLoop) {
   ge::GETaskKernelHcclInfo hcclInfo;
   task.kernelHcclInfo.push_back(hcclInfo);
   HCCL_KERNEL_INFO_PRIVATE_DEF privateDefBuf;
-  strcpy_s((char *)privateDefBuf.group, 128, "hccl_world_group");
+  EXPECT_EQ(strcpy_s((char *)privateDefBuf.group, sizeof(privateDefBuf.group), "hccl_world_group"), EOK);
   privateDefBuf.nodeNameHash = 123456;
   privateDefBuf.graphId = 1;
   privateDefBuf.dataType = HCCL_DATA_TYPE_INT8;
@@ -2425,7 +2426,7 @@ TEST_F(HcomKernelInfoTest, ut_GetOpKernelLoopTime1) {
   ge::GETaskKernelHcclInfo hcclInfo;
   task.kernelHcclInfo.push_back(hcclInfo);
   HCCL_KERNEL_INFO_PRIVATE_DEF privateDefBuf;
-  strcpy_s((char *)privateDefBuf.group, 128, "hccl_world_group");
+  EXPECT_EQ(strcpy_s((char *)privateDefBuf.group, sizeof(privateDefBuf.group), "hccl_world_group"), EOK);
   privateDefBuf.nodeNameHash = 123456;
   privateDefBuf.graphId = 1;
   privateDefBuf.dataType = HCCL_DATA_TYPE_INT8;
@@ -2484,7 +2485,7 @@ TEST_F(HcomKernelInfoTest, ut_GetOpKernelLoopTime2) {
   ge::GETaskKernelHcclInfo hcclInfo;
   task.kernelHcclInfo.push_back(hcclInfo);
   HCCL_KERNEL_INFO_PRIVATE_DEF privateDefBuf;
-  strcpy_s((char *)privateDefBuf.group, 128, "hccl_world_group");
+  EXPECT_EQ(strcpy_s((char *)privateDefBuf.group, sizeof(privateDefBuf.group), "hccl_world_group"), EOK);
   privateDefBuf.nodeNameHash = 123456;
   privateDefBuf.graphId = 1;
   privateDefBuf.dataType = HCCL_DATA_TYPE_INT8;
@@ -2578,7 +2579,7 @@ TEST_F(HcomKernelInfoTest, ut_SetAttachedStream) {
   hcclInfo.workSpaceMemSize = 0;
 
   HCCL_KERNEL_INFO_PRIVATE_DEF privateDefBuf;
-  strcpy_s((char *)privateDefBuf.group, 128, "hccl_world_group");
+  EXPECT_EQ(strcpy_s((char *)privateDefBuf.group, sizeof(privateDefBuf.group), "hccl_world_group"), EOK);
   privateDefBuf.nodeNameHash = 123456;
   privateDefBuf.graphId = 1;
   privateDefBuf.dataType = HCCL_DATA_TYPE_INT8;
@@ -2644,7 +2645,7 @@ TEST_F(HcomKernelInfoTest, ut_LoadTaskSetAivCoreLimit) {
   task.privateDef = (void *)&privateDefBuf;
   task.privateDefLen = sizeof(HCCL_KERNEL_INFO_PRIVATE_DEF);
 
-  strcpy_s((char *)privateDefBuf.group, 128, "hccl_world_group");
+  EXPECT_EQ(strcpy_s((char *)privateDefBuf.group, sizeof(privateDefBuf.group), "hccl_world_group"), EOK);
   privateDefBuf.nodeNameHash = 123456;
   privateDefBuf.graphId = 1;
   privateDefBuf.dataType = HCCL_DATA_TYPE_INT8;
@@ -2803,7 +2804,7 @@ TEST_F(HcomKernelInfoTest, ut_GetInputCCLbufPtrAndIndirectInCCLbufPtr_When_Norma
 
 TEST_F(HcomKernelInfoTest, Ut_GetAlltoAllVCParams_When_AllParamsValid_Expect_CorrectValues) {
   HCCL_KERNEL_INFO_PRIVATE_DEF privateDefBuf;
-  strcpy_s((char *)privateDefBuf.group, 128, "hccl_world_group");
+  EXPECT_EQ(strcpy_s((char *)privateDefBuf.group, sizeof(privateDefBuf.group), "hccl_world_group"), EOK);
   privateDefBuf.nodeNameHash = 1234567890;
   privateDefBuf.graphId = 1;
   privateDefBuf.destRank = 1;
@@ -2852,7 +2853,7 @@ TEST_F(HcomKernelInfoTest, Ut_GetAlltoAllVCParams_When_AllParamsValid_Expect_Cor
 static void InitTaskWithPrivateDef(ge::GETaskInfo &task, HCCL_KERNEL_INFO_PRIVATE_DEF &privateDefBuf) {
   task = ge::GETaskInfo{};
   privateDefBuf = HCCL_KERNEL_INFO_PRIVATE_DEF{};
-  strcpy_s((char *)privateDefBuf.group, 128, "hccl_world_group");
+  EXPECT_EQ(strcpy_s((char *)privateDefBuf.group, sizeof(privateDefBuf.group), "hccl_world_group"), EOK);
   task.privateDef = (void *)&privateDefBuf;
   task.privateDefLen = sizeof(HCCL_KERNEL_INFO_PRIVATE_DEF);
 }

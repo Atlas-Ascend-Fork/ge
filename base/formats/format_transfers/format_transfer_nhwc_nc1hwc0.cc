@@ -78,7 +78,7 @@ Status CheckArgsForNhwcToNc1hwc0(const TransArgs &args) {
   if (!CheckShapeValid(args.dst_shape, kNc1hwc0DimsNum)) {
     GELOGE(ACL_ERROR_GE_SHAPE_INVALID, "[Check][Shape]Value is invalid, dst shape %s",
            ShapeToString(args.dst_shape).c_str());
-    REPORT_INNER_ERR_MSG("E19999", "Dst shape %s check valid", ShapeToString(args.dst_shape).c_str());
+    REPORT_INNER_ERR_MSG("E19999", "Dst shape %s check invalid", ShapeToString(args.dst_shape).c_str());
     return ACL_ERROR_GE_SHAPE_INVALID;
   }
   std::vector<int64_t> expect_dst_shape;

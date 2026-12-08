@@ -57,14 +57,14 @@ Status CompileContext::Compile(uint32_t graph_id, const ComputeGraphPtr &graph, 
 
 Status CompileContext::Load(uint32_t graph_id, const aclrtStream stream) const {
   GE_ASSERT_SUCCESS(graph_manager_.LoadGraph(graph_id, {}, stream));
-  GELOGI("[Session: ][AddGraph] success to load slice_graph_id: %ld", graph_id);
+  GELOGI("[Session: ][AddGraph] success to load slice_graph_id: %u", graph_id);
   return SUCCESS;
 }
 
 Status CompileContext::Load(uint32_t graph_id, const std::map<AscendString, AscendString> &options,
                             const aclrtStream stream) {
   GE_ASSERT_SUCCESS(graph_manager_.LoadGraph(graph_id, options, stream));
-  GELOGI("[Session: ][LoadGraph] success to load slice_graph_id: %ld", graph_id);
+  GELOGI("[Session: ][LoadGraph] success to load slice_graph_id: %u", graph_id);
   return SUCCESS;
 }
 

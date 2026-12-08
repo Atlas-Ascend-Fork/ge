@@ -121,7 +121,7 @@ ge::graphStatus CopyTensorToDevice(KernelContext *context, const size_t copy_ind
       TensorUtils::ToGertTensorData(mem_block, gert_allocator->GetPlacement(), gert_allocator->GetStreamId());
 
   auto host_tensor_size = ge::GetSizeInBytes(src_storage_shape->GetStorageShape().GetShapeSize(), data_type);
-  GELOGD("StreamCopyH2D, host addr %p, host tensor size %zu, device addr %p, alloc device size %zu",
+  GELOGD("StreamCopyH2D, host addr %p, host tensor size %zu bytes, device addr %p, alloc device size %zu bytes",
          tensor_data->GetAddr(), host_tensor_size, mem_block->GetAddr(), tensor_size);
   if (host_tensor_size > 0U) {
     GE_ASSERT_RT_OK(aclrtMemcpyAsync(mem_block->GetAddr(), tensor_size, tensor_data->GetAddr(), host_tensor_size,
@@ -305,7 +305,7 @@ ge::graphStatus LaunchCopyFlowH2D(KernelContext *context) {
     if ((allocated_tensor_data->GetAddr() == nullptr) || (host_tensor_size == 0)) {
       continue;
     }
-    GELOGD("StreamCopyH2D, host addr %p, host tensor size %zu, device addr %p, alloc device size %zu",
+    GELOGD("StreamCopyH2D, host addr %p, host tensor size %zu bytes, device addr %p, alloc device size %zu bytes",
            tensor_data->GetAddr(), static_cast<size_t>(host_tensor_size), allocated_tensor_data->GetAddr(),
            allocated_tensor_data->GetSize());
     GE_ASSERT_RT_OK(aclrtMemcpyAsync(allocated_tensor_data->GetAddr(), allocated_tensor_data->GetSize(),

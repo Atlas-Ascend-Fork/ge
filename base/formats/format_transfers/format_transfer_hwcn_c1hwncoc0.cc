@@ -92,7 +92,7 @@ Status CheckArgsForHwcnToC1hwncoc0(const TransArgs &args) {
            ShapeToString(expect_dst_shape).c_str());
     REPORT_INNER_ERR_MSG("E19999",
                          "Failed to trans format, src shape %s and dst shape %s "
-                         "are not compatible. expect dst shape %s",
+                         "are not compatible. expected dst shape %s",
                          ShapeToString(args.src_shape).c_str(), ShapeToString(args.dst_shape).c_str(),
                          ShapeToString(expect_dst_shape).c_str());
     return ACL_ERROR_GE_SHAPE_INVALID;
@@ -107,11 +107,12 @@ Status GetDstDataAfterTransForTransShapeHwcnToC1hwncoc0(const TransArgs &args, T
   if (dst == nullptr) {
     GELOGE(ACL_ERROR_GE_MEMORY_ALLOCATION,
            "[Allocate][DSTMemory]Failed, "
-           "memory for dst buf %" PRId64 ", shape %s when trans format from %s to %s",
+           "memory for dst buf %" PRId64 " bytes, shape %s when trans format from %s to %s",
            total_size, ShapeToString(args.dst_shape).c_str(), TypeUtils::FormatToSerialString(args.src_format).c_str(),
            TypeUtils::FormatToSerialString(args.dst_format).c_str());
     REPORT_INNER_ERR_MSG("E19999",
                          "Failed to alloc the memory for dst buf %" PRId64
+                         " bytes"
                          ", "
                          "shape %s when trans format from %s to %s",
                          total_size, ShapeToString(args.dst_shape).c_str(),
@@ -173,7 +174,7 @@ Status GetDstDataAfterTransForTransShapeHwcnToC1hwncoc0(const TransArgs &args, T
                                        "Failed to copy data from "
                                        "HWCN[%" PRId64 ", %" PRId64 ", %" PRId64 ", %" PRId64 "] offset %" PRId64
                                        " "
-                                       "to, C1HWNCoC0[%" PRId64 ", %" PRId64 ", %" PRId64 ", %" PRId64 ", %" PRId64
+                                       "to C1HWNCoC0[%" PRId64 ", %" PRId64 ", %" PRId64 ", %" PRId64 ", %" PRId64
                                        ", "
                                        "%" PRId64 "] offset %" PRId64 ", err-code %d",
                                        h_idx, w_idx, c_idx, n_idx, src_offset, c1_idx, h_idx, w_idx, n_idx, co_idx,
@@ -227,16 +228,17 @@ Status FormatTransferHwcnC1hwncoc0::TransFormat(const TransArgs &args, TransResu
 
     GELOGE(ACL_ERROR_GE_SHAPE_INVALID,
            "[Get][ShapeSize]Failed, total size %" PRId64
+           " bytes"
            " from dst shape %s, "
            "src shape %s",
            total_size, ShapeToString(args.dst_shape).c_str(), ShapeToString(args.src_shape).c_str());
-    REPORT_INNER_ERR_MSG("E19999", "Failed to get total size %" PRId64 " from dst shape %s, src shape %s", total_size,
-                         ShapeToString(args.dst_shape).c_str(), ShapeToString(args.src_shape).c_str());
+    REPORT_INNER_ERR_MSG("E19999", "Failed to get total size %" PRId64 " bytes from dst shape %s, src shape %s",
+                         total_size, ShapeToString(args.dst_shape).c_str(), ShapeToString(args.src_shape).c_str());
     return ACL_ERROR_GE_SHAPE_INVALID;
   }
   GELOGD(
       "Begin to trans format from HWCN to C1HWNCoC0, src shape %s, data type %s, dst shape %s, "
-      "memory size %" PRId64 "",
+      "memory size %" PRId64 " bytes",
       ShapeToString(args.src_shape).c_str(), TypeUtils::DataTypeToSerialString(args.src_data_type).c_str(),
       ShapeToString(args.dst_shape).c_str(), total_size);
 
@@ -244,12 +246,12 @@ Status FormatTransferHwcnC1hwncoc0::TransFormat(const TransArgs &args, TransResu
   if (ret != SUCCESS) {
     GELOGE(ret,
            "[Get][Data]Failed, after trans, src shape %s, data type %s, "
-           "dst shape %s, memory size %" PRId64 ", error_code %u",
+           "dst shape %s, memory size %" PRId64 " bytes, error_code %u",
            ShapeToString(args.src_shape).c_str(), TypeUtils::DataTypeToSerialString(args.src_data_type).c_str(),
            ShapeToString(args.dst_shape).c_str(), total_size, ret);
     REPORT_INNER_ERR_MSG("E19999",
                          "Failed to get data after trans, src shape %s, data type %s, "
-                         "dst shape %s, memory size %" PRId64 ", error_code %u",
+                         "dst shape %s, memory size %" PRId64 " bytes, error_code %u",
                          ShapeToString(args.src_shape).c_str(),
                          TypeUtils::DataTypeToSerialString(args.src_data_type).c_str(),
                          ShapeToString(args.dst_shape).c_str(), total_size, ret);

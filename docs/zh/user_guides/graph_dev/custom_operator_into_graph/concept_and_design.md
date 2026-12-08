@@ -82,14 +82,16 @@ export ASCEND_CUSTOM_OPP_PATH="<custom_opp_root>:$ASCEND_CUSTOM_OPP_PATH"
 
 ## 执行场景介绍
 
+首次接入GE，可任选 [C++原生Add](../../../../../examples/custom_op/npu_ops/basic_examples/getting_started_add/cpp/README.md) 或 [Python原生Add](../../../../../examples/custom_op/npu_ops/basic_examples/getting_started_add/python/README.md)，在所选目录执行`bash run.sh`，了解算子注册、Shape推导和预编译kernel下发。然后按下表继续学习图编译与离线交付，也可对照 [C++值依赖](../../../../../examples/custom_op/npu_ops/shape_inference/value_dependent_shape_concat_v2/README.md)和 [C++数据依赖](../../../../../examples/custom_op/npu_ops/shape_inference/data_dependent_shape_where_like/README.md)Shape推导。完整路线见[样例导航](../../../../../examples/custom_op/README.md)。
+
 自定义算子的开发需依据具体场景实现不同的接口组合，本节将介绍典型应用场景及其开发要点，**执行场景**决策表如下：
 
 | 场景 | 说明 | 接口组合 | 典型链路 | 参考样例 |
 | --- | --- | --- | --- | --- |
-| 场景1：动态图在线执行 | kernel预编译好，Execute直接launch | EagerExecuteOp + ShapeInferOp（可选） | 构图 → 直接执行 | [ascendc_add_custom](https://gitcode.com/cann/ge/blob/master/examples/custom_op/ascendc_add_custom/README.md) |
-| 场景2：在线编译 + 在线执行 | 图编译期RTC编译kernel | EagerExecuteOp+CompilableOp + ShapeInferOp（可选） | 构图 → Compile → 执行 | - |
-| 场景3：离线OM模型下沉 | 编译产物序列化进OM，加载后恢复 | EagerExecuteOp+CompilableOp + ShapeInferOp+PortableOp | AIR → ATC → OM → ACL | [compilable_add_custom](https://gitcode.com/cann/ge/blob/master/examples/custom_op/compilable_add_custom/README.md) |
-| 场景4：数据依赖shape | 输出shape 依赖运行期数据，回写shape buffer | EagerExecuteOp + ShapeInferOp | 构图 → 执行+shape buffer回写 | [data_dependent_shape_custom](https://gitcode.com/cann/ge/blob/master/examples/custom_op/data_dependent_shape_custom/README.md) |
+| 场景1：动态图在线执行 | kernel预编译好，Execute直接launch | EagerExecuteOp+ShapeInferOp（可选） | 构图 → 直接执行 | [getting_started_add](../../../../../examples/custom_op/npu_ops/basic_examples/getting_started_add/README.md) |
+| 场景2：在线编译+在线执行 | `Compile`在图编译期用RTC编译kernel | EagerExecuteOp+CompilableOp+ShapeInferOp（可选） | 构图 → 图编译期`Compile` → 运行期`Execute` | [C++在线编译Add](../../../../../examples/custom_op/npu_ops/basic_examples/compilable_portable_add/cpp/README.md#在线-session-编译与执行推荐先读) · `bash run_online.sh` |
+| 场景3：离线OM恢复算子状态 | 算子序列化自有编译产物，加载后恢复 | EagerExecuteOp+CompilableOp+ShapeInferOp+PortableOp | AIR → ATC → OM → acl | [C++离线Add](../../../../../examples/custom_op/npu_ops/basic_examples/compilable_portable_add/cpp/README.md#离线-om-序列化与恢复) · `bash run.sh`；[Python离线Add](../../../../../examples/custom_op/npu_ops/basic_examples/compilable_portable_add/python/README.md#离线-om-序列化与恢复) · `bash run_offline.sh` |
+| 场景4：数据依赖shape | 输出shape依赖运行期数据，回写shape buffer | EagerExecuteOp+ShapeInferOp | 构图 → 执行+shape buffer回写 | [data_dependent_shape_custom](../../../../../examples/custom_op/npu_ops/shape_inference/data_dependent_shape_where_like/README.md) |
 
 - **场景1：动态图在线执行**
 
@@ -107,7 +109,7 @@ export ASCEND_CUSTOM_OPP_PATH="<custom_opp_root>:$ASCEND_CUSTOM_OPP_PATH"
 
 - **场景2：在线编译+在线执行**
 
-    kernel源码需要在GE编译阶段通过RTC（Runtime Compilation）编译为device binary。
+    C++样例通过首次`RunGraph`触发图编译，由`Compile`调用RTC将kernel源码编译为device binary，运行期`Execute`使用该产物。Python的命令式写法见 [Python在线编译Add](../../../../../examples/custom_op/npu_ops/basic_examples/compilable_portable_add/python/README.md#在线-session-编译与执行推荐先读)（`bash run_online.sh`），`compile`调用BiSheng、`execute`经pyACL下发，与C++回调逐项对应；声明式写法见 [声明式Python在线编译Add](../../../../../examples/custom_op/npu_ops/address_refresh/annotated_args_refresh_add/online/python/README.md)，在`compile`后用`declare_launch_args`交给GE下发。
 
     ```plaintext
     构图 → GE回调Compile（RTC编译kernel）
@@ -122,7 +124,7 @@ export ASCEND_CUSTOM_OPP_PATH="<custom_opp_root>:$ASCEND_CUSTOM_OPP_PATH"
 
 - **场景3：离线OM模型下沉**
 
-    在场景2基础上，需要将编译产物序列化到OM模型文件中，后续加载OM时反序列化恢复。
+    此C++样例在场景2基础上，通过`PortableOp`把算子管理的编译产物写入OM，并在另一个acl进程加载OM时恢复。
 
     ```plaintext
     构图 → ATC离线编译  → 回调Compile（RTC编译）
@@ -133,9 +135,9 @@ export ASCEND_CUSTOM_OPP_PATH="<custom_opp_root>:$ASCEND_CUSTOM_OPP_PATH"
 
     **关键点：**
 
-  - 必须实现PortableOp，Serialize/Deserialize的buffer格式由用户自定义，GE只透传不解析。
-  - ShapeInferOp在OM编译阶段被调用，用于推导输出shape/dtype。
-  - 支持多份binary的序列化（按key管理）。
+  - 本场景通过`PortableOp`保存和恢复算子管理的编译产物。缓冲区格式由算子定义，GE负责保存，不解析内容。
+  - [声明式离线入口](../../../../../examples/custom_op/npu_ops/address_refresh/annotated_args_refresh_add/README.md)通过C++ `DeclareLaunchArgs`或Python `declare_launch_args`将kernel下发数据提交给GE，由GE保存和恢复任务，不要求`PortableOp`。算子实现库随OM打包是独立的机制。
+  - `ShapeInferOp`在OM编译阶段推导输出shape/dtype；C++离线Add样例的输入输出固定为`[8192]`（8×1024个FP32元素）FP32 ND，因此只保存一份该shape对应的binary。
 
 - **场景4：数据依赖shape（三类算子）**
 

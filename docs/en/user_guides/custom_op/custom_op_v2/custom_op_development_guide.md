@@ -93,12 +93,24 @@ export ASCEND_CUSTOM_OPP_PATH="<custom_opp_root>:$ASCEND_CUSTOM_OPP_PATH"
 
 ---
 
-## 3. Scenario Selection Guide
+## 3. Quick Start
 
-### 3.1 Execution Scenario Decision Table
+Start with [native GE Add in C++](../../../../../examples/custom_op/npu_ops/basic_examples/getting_started_add/cpp/README_en.md) or [native GE Add in Python](../../../../../examples/custom_op/npu_ops/basic_examples/getting_started_add/python/README_en.md). Run `bash run.sh` in the chosen directory. Both entries use a prebuilt Ascend C kernel to add two contiguous `[8192]` FP32 ND inputs element by element. Broadcasting, other lengths, dtypes, and formats are not supported. Next, learn about graph compilation and offline delivery below, or compare the C++ value- and data-dependent shape examples below. See the [sample index](../../../../../examples/custom_op/README_en.md) for all learning routes.
 
-| Execution Scenario | Recommended Interface Combination | Typical Chain | Reference Sample |
-|------|-------------|---------|---------|**Step 2: Implement Execution Logic**
+The following five steps use C++ snippets to illustrate a minimal Add implementation. They do not define the input contract of the runnable examples above.
+
+**Step 1: Define the operator proto**
+
+```cpp
+// my_add.h
+REG_OP(AddCustom)
+    .INPUT(x, TensorType({DT_FLOAT, DT_FLOAT16}))
+    .INPUT(y, TensorType({DT_FLOAT, DT_FLOAT16}))
+    .OUTPUT(z, TensorType({DT_FLOAT, DT_FLOAT16}))
+    .OP_END_FACTORY_REG(AddCustom);
+```
+
+**Step 2: Implement Execution Logic**
 
 ```cpp
 class AddCustom : public EagerExecuteOp {
@@ -131,8 +143,6 @@ export ASCEND_CUSTOM_OPP_PATH="$(pwd)/build:$ASCEND_CUSTOM_OPP_PATH"
 # Run your graph building/execution program
 ```
 
-> Complete runnable code see [`examples/custom_op/ascendc_add_custom/`](../../../../../examples/custom_op/ascendc_add_custom/README_en.md).
-
 ---
 
 ## 4. Scenario Selection Guide
@@ -141,14 +151,15 @@ export ASCEND_CUSTOM_OPP_PATH="$(pwd)/build:$ASCEND_CUSTOM_OPP_PATH"
 
 | Scenario | Recommended Interface Combination | Typical Chain | Reference Example |
 |------|-------------|---------|---------|
-| Dynamic graph online execution | `EagerExecuteOp` + `ShapeInferOp`(optional) | Graph building → Direct execution | [ascendc_add_custom](../../../../../examples/custom_op/ascendc_add_custom/README_en.md) |
-| Online compilation + Online execution | `EagerExecuteOp` + `CompilableOp` + `ShapeInferOp`(optional) | Graph building → Compile → Execution | — |
-| Offline OM model sink | `EagerExecuteOp` + `CompilableOp` + `ShapeInferOp` + `PortableOp` | AIR → ATC → OM → ACL | [compilable_add_custom](../../../../../examples/custom_op/compilable_add_custom/README_en.md) |
-| Data dependent shape | `EagerExecuteOp` + `ShapeInferOp` | Graph building → Execution + shape buffer writeback | [data_dependent_shape_custom](../../../../../examples/custom_op/data_dependent_shape_custom/README_en.md) |
-| Value dependent shape | `EagerExecuteOp` + `ShapeInferOp` | Graph building → runtime InferShape re-inference + output shape pre-fill | [value_dependent_shape_custom](../../../../../examples/custom_op/value_dependent_shape_custom/README_en.md) |
-| Dynamic shape + auto fusion | `SymbolicInferOp`(optional) | Compile-time symbolic propagation → fusion decisions | — |
+| Dynamic graph online execution | `EagerExecuteOp` + `ShapeInferOp`(optional) | Graph building → Direct execution | [getting_started_add](../../../../../examples/custom_op/npu_ops/basic_examples/getting_started_add/README_en.md) |
+| Online compilation + online execution | `EagerExecuteOp` + `CompilableOp` + `ShapeInferOp` (optional) | Build graph → `Compile` during graph compilation → `Execute` at runtime | [C++ online compilation Add](../../../../../examples/custom_op/npu_ops/basic_examples/compilable_portable_add/cpp/README_en.md#online-session-compilation-and-execution-read-first) · `bash run_online.sh` |
+| Offline OM: restore operator state | `EagerExecuteOp` + `CompilableOp` + `ShapeInferOp` + `PortableOp` | AIR → ATC → OM → ACL | [C++ offline Add](../../../../../examples/custom_op/npu_ops/basic_examples/compilable_portable_add/cpp/README_en.md#offline-om-serialization-and-recovery) · `bash run.sh`; [Python offline Add](../../../../../examples/custom_op/npu_ops/basic_examples/compilable_portable_add/python/README_en.md#offline-om-serialization-and-recovery) (`execute` + `compile` + `serialize`/`deserialize`) · `bash run_offline.sh` |
+| Offline OM: declarative task delivery | C++ `DeclareLaunchArgs` / Python `declare_launch_args` | Declare launch arguments → GE saves them with the OM → load and launch | [Declarative address refresh samples](../../../../../examples/custom_op/npu_ops/address_refresh/annotated_args_refresh_add/README_en.md) |
+| Descriptor-dependent shape | C++ `InferShape` / Python `infer_meta` | Read input descriptors only → infer before execution | [Getting-started Add (C++ / Python)](../../../../../examples/custom_op/npu_ops/basic_examples/getting_started_add/README_en.md) |
+| Data dependent shape | `EagerExecuteOp` + `ShapeInferOp` | Graph building → Execution + shape buffer writeback | [data_dependent_shape_custom](../../../../../examples/custom_op/npu_ops/shape_inference/data_dependent_shape_where_like/README_en.md) |
+| Value dependent shape | `EagerExecuteOp` + `ShapeInferOp` | Graph building → runtime InferShape re-inference + output shape pre-fill | [value_dependent_shape_custom](../../../../../examples/custom_op/npu_ops/shape_inference/value_dependent_shape_concat_v2/README_en.md) |
 
-> Note: Operators that do not implement `PortableOp` can also be used to generate offline OM (implementation SO is packaged with the model). However, their kernel binary and other data are not saved or restored with OM, need self-management.
+GE can package the implementation library with the OM independently of `PortableOp`. The declarative path passes kernel launch data to GE and does not require `PortableOp`; it is distinct from serializing and restoring operator-managed state.
 
 ### 4.2 Scenario A: Dynamic Graph Online Execution
 
@@ -165,9 +176,9 @@ Graph building → GE callbacks Execute → Get inputs → Allocate outputs → 
 
 ### 4.3 Scenario B: Online Compilation + Online Execution
 
-Kernel source code needs to be compiled to device binary through RTC (Runtime Compilation) during GE compilation phase.
+In the C++ sample, `Compile` runs **during graph compilation** and uses RTC (Runtime Compilation) to turn kernel source into a device binary. The first `RunGraph` triggers graph compilation; the kernel is not compiled in `Execute`. Python offers two styles: the [imperative online compilation Add](../../../../../examples/custom_op/npu_ops/basic_examples/compilable_portable_add/python/README_en.md#online-session-compilation-and-execution-read-first) (`bash run_online.sh`) calls BiSheng in `compile` and launches through pyACL in `execute`, mapping one-to-one to the C++ callbacks; the [declarative online compilation Add](../../../../../examples/custom_op/npu_ops/address_refresh/annotated_args_refresh_add/online/python/README_en.md) (`bash run.sh`) hands the launch information to GE through `declare_launch_args` after `compile` and does not implement `execute`.
 
-```
+```plaintext
 Graph building → GE callbacks Compile (RTC compiles kernel)
       → GE callbacks Execute (load binary, launch kernel)
 ```
@@ -179,9 +190,9 @@ Graph building → GE callbacks Compile (RTC compiles kernel)
 
 ### 4.4 Scenario C: Offline OM Model Sink
 
-On top of Scenario B, need to serialize compile product to OM model file, later deserialize recovery when loading OM.
+This example extends Scenario B by saving the compiled artifact in an OM and restoring it when the OM loads.
 
-```
+```plaintext
 Graph building → ATC offline compilation → Callback Compile (RTC compilation)
                      → Callback Serialize (write binary to OM)
       → ACL loads OM → Callback Deserialize (restore binary from OM)
@@ -189,9 +200,12 @@ Graph building → ATC offline compilation → Callback Compile (RTC compilation
 ```
 
 **Key Points:**
-- Must implement `PortableOp` when compile products need to be carried with the model, Serialize/Deserialize buffer format is user-defined, GE only transparently passes without parsing; otherwise need to self-manage saving and restoring of compile products
+
+- In this example, `PortableOp` serializes and restores operator-managed artifacts. The operator defines the buffer format and GE preserves it without interpreting it.
 - ShapeInferOp is called during OM compilation phase, used to infer output shape/dtype
-- Support multi-binary serialization (managed by key)
+- The sample saves one binary for `[8192]` FP32 ND. The offline entry still requires the custom operator implementation library documented in the sample.
+- The [imperative Python sample's offline entry](../../../../../examples/custom_op/npu_ops/basic_examples/compilable_portable_add/python/README_en.md#offline-om-serialization-and-recovery) (`bash run_offline.sh`) implements the same cross-process restoration pipeline with paired `serialize`/`deserialize`, mapping one-to-one to the C++ `PortableOp` callbacks.
+- The [declarative Python sample's offline entry](../../../../../examples/custom_op/npu_ops/address_refresh/annotated_args_refresh_add/offline/python/README_en.md) (`bash run.sh`) demonstrates declarative delivery, not Portable state restoration.
 
 ### 4.5 Scenario D: Data Dependent Shape (Type-3 Operator)
 
@@ -210,7 +224,7 @@ Execute    → Allocate output by upper bound + allocate shape buffer
 - After kernel execution need to self-synchronize stream and read back shape buffer
 - Shape buffer format: `[ndim, d0, d1, ...]` (uint64_t array)
 
-> Complete code see [`examples/custom_op/data_dependent_shape_custom/`](../../../../../examples/custom_op/data_dependent_shape_custom/README_en.md).
+> Complete code see [`examples/custom_op/npu_ops/shape_inference/data_dependent_shape_where_like/`](../../../../../examples/custom_op/npu_ops/shape_inference/data_dependent_shape_where_like/README_en.md).
 
 ### 4.6 Scenario E: Value Dependent Shape (Value Dependent Operator)
 
@@ -232,7 +246,7 @@ Execute → Take the pre-filled shape → validate consistency with input shapes
 - Different from type-3 operators: call `MallocOutputTensor` with exact shape, no upper bound allocation, no shape buffer, no post-execution synchronization
 - If the value-dependent input is a compile-time constant, the exact shape is derived at compile time (degenerates to static shape)
 
-> Complete code see [`examples/custom_op/value_dependent_shape_custom/`](../../../../../examples/custom_op/value_dependent_shape_custom/README_en.md) (based on ConcatV2, aligned with the production operator ops-math ConcatV2).
+> Complete code see [`examples/custom_op/npu_ops/shape_inference/value_dependent_shape_concat_v2/`](../../../../../examples/custom_op/npu_ops/shape_inference/value_dependent_shape_concat_v2/README_en.md) (based on ConcatV2, aligned with the production operator ops-math ConcatV2).
 
 ---
 
@@ -535,7 +549,7 @@ def convert_my_op(x, y, meta_outputs=None):
     return torchair.ge.custom_op("AddCustom", inputs={"x": x, "y": y}, outputs=["z"])
 ```
 
-> Complete code see [`examples/custom_op/ascendc_add_custom/`](../../../../../examples/custom_op/ascendc_add_custom/README_en.md).
+> Complete code see [`examples/custom_op/frontend_integration/torchair_ascendc_add/`](../../../../../examples/custom_op/frontend_integration/torchair_ascendc_add/README_en.md).
 
 ### 6.3 TensorFlow Graph Entry
 
@@ -558,7 +572,7 @@ TensorFlow Side                    GE Side
 
 **Difference from GE Native Graph Building**: In TensorFlow scenario, `REG_AUTO_MAPPING_OP` can auto generate GE operator prototype from TF operator prototype (inputs, outputs, attributes), developer doesn't need to additionally write `REG_OP` definition. This further lowers TensorFlow custom operator access burden.
 
-> Complete code see [`examples/custom_op/triton_add_custom/`](../../../../../examples/custom_op/triton_add_custom/README_en.md).
+> Complete code see [`examples/custom_op/frontend_integration/tensorflow_triton_add/`](../../../../../examples/custom_op/frontend_integration/tensorflow_triton_add/README_en.md).
 
 ### 6.4 ONNX Graph Entry
 
@@ -683,7 +697,7 @@ atc --model=model.air --framework=1 --output=model --soc_version=Ascend910B1
 ./model_exec_program model.om
 ```
 
-**Prerequisite:** `ASCEND_CUSTOM_OPP_PATH` already points to OPP package root directory containing deliverables. ATC compilation will auto load .so and callback Compile and Serialize.
+**Prerequisite:** `ASCEND_CUSTOM_OPP_PATH` already points to OPP package root directory containing deliverables. In the C++ Portable sample above, ATC loads the `.so`, calls `Compile` during graph compilation, and calls `Serialize` when saving the OM. On the declarative path, GE saves launch data without requiring a `Serialize` callback.
 
 ---
 

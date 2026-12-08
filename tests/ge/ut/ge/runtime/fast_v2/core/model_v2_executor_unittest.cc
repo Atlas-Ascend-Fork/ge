@@ -40,6 +40,8 @@
 #include "common/model_v2_executor_test_helper.h"
 #include "common/model/ge_root_model.h"
 #include "graph/debug/ge_attr_define.h"
+#include "core/builder/model_v2_executor_builder.h"
+#include "framework/runtime/rt_session.h"
 
 // using namespace ge;
 namespace gert {
@@ -1404,6 +1406,76 @@ TEST_F(ExecutorUnitTest, LoadExecutorSetFromModelDataWithHostInputIndexes) {
   gert::ExecutorSet executor_set;
   EXPECT_EQ(LoadExecutorSetFromModelData(model_data.Get(), args, executor_set), ge::GRAPH_SUCCESS);
   EXPECT_EQ(executor_set.host_input_indexes, std::vector<size_t>({0U}));
+}
+
+TEST_F(ExecutorUnitTest, OccupyStreamResource_OccupyFailed_OnlyPartOfExternalAllocatorsAreSet) {
+  auto graph = ShareGraph::BuildSingleNodeGraph();
+  graph->TopologicalSorting();
+  auto ge_root_model = GeModelBuilder(graph)
+                           .AddTaskDef("Add", AiCoreTaskDefFaker("AddStubBin").WithHandle())
+                           .FakeTbeBin({"Add"})
+                           .BuildGeRootModel();
+  GertRuntimeStub rts_stub;
+  auto model_data = ModelDataFaker().GeRootModel(ge_root_model).BuildUnknownShape();
+  ge::graphStatus error_code;
+  StreamAllocator stream_allocator;
+  EventAllocator event_allocator;
+  NotifyAllocator notify_allocator;
+  auto executor = gert::LoadExecutorFromModelData(model_data.Get(), {}, &stream_allocator, &event_allocator,
+                                                  &notify_allocator, error_code);
+  ASSERT_EQ(error_code, ge::GRAPH_SUCCESS);
+  ASSERT_NE(executor, nullptr);
+
+  // only the stream allocator is set, event and notify allocators are not
+  ModelExecuteArg arg;
+  arg.external_stream_allocator = &stream_allocator;
+  arg.external_event_allocator = nullptr;
+  arg.external_notify_allocator = nullptr;
+  TypedContinuousVector<rtStream_t> *streams = nullptr;
+  TypedContinuousVector<rtEvent_t> *events = nullptr;
+  TypedContinuousVector<rtNotify_t> *notifies = nullptr;
+  ASSERT_EQ(ModelV2ExecutorTestHelper::OccupyStreamResource(executor.get(), arg, streams, events, notifies),
+            ge::PARAM_INVALID);
+  // no stream resource is occupied when the allocators are rejected
+  ASSERT_EQ(streams, nullptr);
+  ASSERT_EQ(events, nullptr);
+  ASSERT_EQ(notifies, nullptr);
+}
+
+class UtestRtVarManagerForRestore : public RtVarManager {
+ public:
+  ge::Status GetVarShapeAndMemory(const std::string &id, StorageShape &shape, TensorData &memory) const override {
+    (void)id;
+    (void)shape;
+    (void)memory;
+    return ge::SUCCESS;
+  }
+};
+
+TEST_F(ExecutorUnitTest, RestoreDeviceVarMem_Success_WhenSessionHasVarManager) {
+  auto graph = ShareGraph::BuildSingleNodeGraph();
+  graph->TopologicalSorting();
+  auto ge_root_model = GeModelBuilder(graph)
+                           .AddTaskDef("Add", AiCoreTaskDefFaker("AddStubBin").WithHandle())
+                           .FakeTbeBin({"Add"})
+                           .BuildGeRootModel();
+  GertRuntimeStub rts_stub;
+  auto model_data = ModelDataFaker().GeRootModel(ge_root_model).BuildUnknownShape();
+  ge::graphStatus error_code;
+  StreamAllocator stream_allocator;
+  EventAllocator event_allocator;
+  NotifyAllocator notify_allocator;
+  auto executor = gert::LoadExecutorFromModelData(model_data.Get(), {}, &stream_allocator, &event_allocator,
+                                                  &notify_allocator, error_code);
+  ASSERT_EQ(error_code, ge::GRAPH_SUCCESS);
+  ASSERT_NE(executor, nullptr);
+
+  RtSession rt_session(1);
+  UtestRtVarManagerForRestore var_manager;
+  rt_session.SetVarManager(&var_manager);
+  ModelV2ExecutorBuilder builder(&rt_session);
+  // device variables are already held by the var manager of the session, nothing needs to be restored
+  ASSERT_EQ(builder.RestoreDeviceVarMem(*executor), ge::GRAPH_SUCCESS);
 }
 
 }  // namespace gert

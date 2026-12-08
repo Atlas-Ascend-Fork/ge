@@ -407,4 +407,65 @@ TEST_F(FFTSGraphLoweringUT, ffts_plus_proto_trans_aicpu_test) {
   auto trans_task_info = ffts_proto_transfer.Transfer(conv_desc, ffts_plus_task_def, total_size);
   ASSERT_NE(trans_task_info, nullptr);
 }
+
+static FftsPlusProtoTransfer BuildFftsProtoTransferForCtxCheck() {
+  static std::vector<uintptr_t> io_addrs;
+  static std::vector<size_t> mode_addr_idx;
+  static std::vector<void *> ext_args;
+  static const ge::RuntimeParam runtime_param;
+  return FftsPlusProtoTransfer(0U, io_addrs, runtime_param, ext_args, mode_addr_idx);
+}
+
+static rtFftsPlusComCtx_t *BuildComCtx(std::vector<uint8_t> &com_ctx_buf) {
+  com_ctx_buf.assign(sizeof(rtFftsPlusComCtx_t), 0U);
+  return reinterpret_cast<rtFftsPlusComCtx_t *>(com_ctx_buf.data());
+}
+
+TEST_F(FFTSGraphLoweringUT, InitAtStartCtx_InitFailed_SuccessorListExceedsLimit) {
+  auto ffts_proto_transfer = BuildFftsProtoTransferForCtxCheck();
+  domi::FftsPlusCtxDef ctx_def;
+  auto at_start_ctx = ctx_def.mutable_at_start_ctx();
+  for (int32_t i = 0; i <= static_cast<int32_t>(RT_CTX_SUCCESSOR_NUM); ++i) {
+    at_start_ctx->add_successor_list(1U);
+  }
+  std::vector<uint8_t> com_ctx_buf;
+  // the successor list has one more entry than the limit
+  ASSERT_EQ(ffts_proto_transfer.InitAtStartCtx(ctx_def, BuildComCtx(com_ctx_buf)), ge::FAILED);
+}
+
+TEST_F(FFTSGraphLoweringUT, InitAtEndCtx_InitFailed_SuccAtStartSlotExceedsLimit) {
+  auto ffts_proto_transfer = BuildFftsProtoTransferForCtxCheck();
+  domi::FftsPlusCtxDef ctx_def;
+  auto at_end_ctx = ctx_def.mutable_at_end_ctx();
+  for (int32_t i = 0; i <= static_cast<int32_t>(RT_CTX_SUCC_AT_START_SLOT_NUM); ++i) {
+    at_end_ctx->add_succ_at_start_slot(1U);
+  }
+  std::vector<uint8_t> com_ctx_buf;
+  // the succ at start slots have one more entry than the limit
+  ASSERT_EQ(ffts_proto_transfer.InitAtEndCtx(ctx_def, BuildComCtx(com_ctx_buf)), ge::FAILED);
+}
+
+TEST_F(FFTSGraphLoweringUT, InitAtEndCtx_InitFailed_SuccOutLabelSlotExceedsLimit) {
+  auto ffts_proto_transfer = BuildFftsProtoTransferForCtxCheck();
+  domi::FftsPlusCtxDef ctx_def;
+  auto at_end_ctx = ctx_def.mutable_at_end_ctx();
+  for (int32_t i = 0; i <= static_cast<int32_t>(RT_CTX_SUCC_OUT_LABEL_SLOT_NUM); ++i) {
+    at_end_ctx->add_succ_out_label_slot(1U);
+  }
+  std::vector<uint8_t> com_ctx_buf;
+  // the succ out label slots have one more entry than the limit
+  ASSERT_EQ(ffts_proto_transfer.InitAtEndCtx(ctx_def, BuildComCtx(com_ctx_buf)), ge::FAILED);
+}
+
+TEST_F(FFTSGraphLoweringUT, InitLabelCtx_InitFailed_SuccessorListExceedsLimit) {
+  auto ffts_proto_transfer = BuildFftsProtoTransferForCtxCheck();
+  domi::FftsPlusCtxDef ctx_def;
+  auto label_ctx = ctx_def.mutable_label_ctx();
+  for (int32_t i = 0; i <= static_cast<int32_t>(RT_CTX_SUCCESSOR_NUM); ++i) {
+    label_ctx->add_successor_list(1U);
+  }
+  std::vector<uint8_t> com_ctx_buf;
+  // the successor list has one more entry than the limit
+  ASSERT_EQ(ffts_proto_transfer.InitLabelCtx(ctx_def, BuildComCtx(com_ctx_buf)), ge::FAILED);
+}
 }  // namespace gert

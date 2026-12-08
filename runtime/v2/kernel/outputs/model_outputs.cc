@@ -44,7 +44,7 @@ ge::graphStatus AllocMemoryIfNeed(KernelContext *context, Tensor *tensor, GertTe
   // 外部没有申请地址
   if (tensor->GetAddr() == nullptr) {
     tensor->MutableTensorData() = gert_allocator->MallocTensorDataFromL1(tensor_size);
-    GE_ASSERT_NOTNULL(tensor->GetAddr(), "Failed to alloc model output, alloc size %zu", tensor_size);
+    GE_ASSERT_NOTNULL(tensor->GetAddr(), "Failed to alloc model output, alloc size %zu bytes", tensor_size);
     GE_ASSERT_SUCCESS(TensorUtils::ShareTdToGtd(tensor->GetTensorData(), *gert_allocator, *gtd));
     KERNEL_TRACE(TRACE_STR_ALLOC_MEM ", as model out memory", gert_allocator->GetStreamId(), gtd->GetGertMemBlock(),
                  tensor->GetAddr(), tensor_size);
@@ -65,7 +65,7 @@ ge::graphStatus AllocMemoryIfNeed(KernelContext *context, Tensor *tensor, GertTe
 }  // namespace
 ge::graphStatus CreateOutputForKernelAllocModelOutTensor(const ge::FastNode *node, KernelContext *context) {
   if (node == nullptr) {
-    GELOGW("The node is nullptr when create output for kernel AllocModelOutTensor");
+    GELOGW("The node is nullptr when creating output for kernel AllocModelOutTensor");
   }
   auto tensor_data_out = context->GetOutput(0);
   if (tensor_data_out == nullptr) {

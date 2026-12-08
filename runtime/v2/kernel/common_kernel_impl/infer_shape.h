@@ -49,7 +49,7 @@ inline ge::graphStatus TransformOutputShape(const ComputeNodeInfo *compute_node_
       output_td->GetOriginFormat(), output_td->GetStorageFormat(), output_td->GetDataType(),
       storage_shape->MutableStorageShape());
   if (!is_success) {
-    GELOGE(ge::GRAPH_FAILED, "Fail to transfer node %s output shape according format.",
+    GELOGE(ge::GRAPH_FAILED, "Fail to transfer node %s output shape according to format.",
            compute_node_info->GetNodeName());
     return ge::GRAPH_FAILED;
   }

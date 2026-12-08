@@ -26,7 +26,7 @@ namespace gert {
   KERNEL_TRACE_INNER(reinterpret_cast<const ExtendedKernelContext *>(context)->GetKernelName(), fmt, ##__VA_ARGS__)
 #define KERNEL_TRACE_NO_CTX(fmt, ...) KERNEL_TRACE_INNER("", fmt, ##__VA_ARGS__)
 
-#define TRACE_STR_ALLOC_MEM "[MEM]Alloc memory at stream %" PRId64 ", block %p, address %p, size %zu"
+#define TRACE_STR_ALLOC_MEM "[MEM]Alloc memory at stream %" PRId64 ", block %p, address %p, size %zu bytes"
 #define KERNEL_TRACE_ALLOC_MEM(stream, block_addr, dev_addr, size) \
   KERNEL_TRACE(TRACE_STR_ALLOC_MEM, stream, block_addr, dev_addr, size)
 

@@ -1266,4 +1266,50 @@ TEST_F(AicoreNodeConverterUT, GetOrCreateResolveFuncHandleNodeWithoutExecuteGrap
   });
   worker.join();
 }
+
+static domi::TaskDef BuildTeTaskDef(const ge::ModelTaskType task_type) {
+  domi::TaskDef task_def;
+  task_def.set_type(static_cast<uint32_t>(task_type));
+  domi::KernelDef *kernel_def = task_def.mutable_kernel();
+  kernel_def->set_stub_func("stub_func");
+  kernel_def->set_args_size(64);
+  std::string args(64U, '1');
+  kernel_def->set_args(args.data(), 64U);
+  domi::KernelContext *context = kernel_def->mutable_context();
+  context->set_op_index(0);
+  context->set_kernel_type(static_cast<uint32_t>(ge::ccKernelType::TE));
+  return task_def;
+}
+
+TEST_F(AicoreNodeConverterUT, GetTaskDef_ReturnsNull_WhenAiCoreTaskNumExceedsLimit) {
+  auto graph = ShareGraph::AicoreGraph();
+  ASSERT_NE(graph, nullptr);
+  auto node = graph->FindNode("add1");
+  ASSERT_NE(node, nullptr);
+
+  LoweringGlobalData global_data;
+  // one more ai core task than the limit of one node
+  global_data.AddCompiledResult(node, {{BuildTeTaskDef(ge::ModelTaskType::MODEL_TASK_KERNEL),
+                                        BuildTeTaskDef(ge::ModelTaskType::MODEL_TASK_KERNEL),
+                                        BuildTeTaskDef(ge::ModelTaskType::MODEL_TASK_KERNEL)}});
+  const auto compile_result = global_data.FindCompiledResult(node);
+  ASSERT_NE(compile_result, nullptr);
+
+  ASSERT_EQ(GetTaskDef(node, compile_result, TaskDefType::kAICore), nullptr);
+}
+
+TEST_F(AicoreNodeConverterUT, GetTaskDef_ReturnsNull_WhenTaskTypeIsUnsupported) {
+  auto graph = ShareGraph::AicoreGraph();
+  ASSERT_NE(graph, nullptr);
+  auto node = graph->FindNode("add1");
+  ASSERT_NE(node, nullptr);
+
+  LoweringGlobalData global_data;
+  // event record task is neither an ai core task nor an ai cpu task
+  global_data.AddCompiledResult(node, {{BuildTeTaskDef(ge::ModelTaskType::MODEL_TASK_EVENT_RECORD)}});
+  const auto compile_result = global_data.FindCompiledResult(node);
+  ASSERT_NE(compile_result, nullptr);
+
+  ASSERT_EQ(GetTaskDef(node, compile_result, TaskDefType::kAICore), nullptr);
+}
 }  // namespace gert

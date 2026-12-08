@@ -73,7 +73,7 @@ bg::ValueHolderPtr UpdateWorkSpaceSizeAndAddr(const ge::NodePtr &node, const Low
       if (aicpu_workspace_type[temp_index] == static_cast<uint32_t>(ge::AicpuWorkSpaceType::CUST_LOG)) {
         // workspace type 与 workspace size应该是一一对应关系
         workspace_size = workspace_bytes[temp_index];
-        GELOGD("Op[%s] workspace size for CUST_LOG is [%ld].", node->GetName().c_str(), workspace_size);
+        GELOGD("Op[%s] workspace size for CUST_LOG is [%ld bytes].", node->GetName().c_str(), workspace_size);
         break;
       }
     }

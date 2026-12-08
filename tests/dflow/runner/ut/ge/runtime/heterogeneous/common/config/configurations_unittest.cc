@@ -48,7 +48,15 @@ TEST_F(UtConfigurations, parse_server_info_success) {
   class MockMmpaRealPath : public ge::MmpaStubApiGe {
    public:
     int32_t RealPath(const CHAR *path, CHAR *realPath, INT32 realPathLen) override {
-      memcpy_s(realPath, realPathLen, path, strlen(path));
+      if (path == nullptr || realPath == nullptr || realPathLen <= 0) {
+        return -1;
+      }
+      if (strlen(path) >= static_cast<size_t>(realPathLen)) {
+        return -1;
+      }
+      if (strncpy_s(realPath, static_cast<size_t>(realPathLen), path, strlen(path)) != EOK) {
+        return -1;
+      }
       return 0;
     }
   };
@@ -76,7 +84,15 @@ TEST_F(UtConfigurations, GetWorkingDir_host_path_failed) {
   class MockMmpaRealPath : public ge::MmpaStubApiGe {
    public:
     int32_t RealPath(const CHAR *path, CHAR *realPath, INT32 realPathLen) override {
-      memcpy_s(realPath, realPathLen, "../", strlen("../"));
+      if (path == nullptr || realPath == nullptr || realPathLen <= 0) {
+        return -1;
+      }
+      if (strlen("../") >= static_cast<size_t>(realPathLen)) {
+        return -1;
+      }
+      if (strncpy_s(realPath, static_cast<size_t>(realPathLen), "../", strlen("../")) != EOK) {
+        return -1;
+      }
       return 0;
     }
   };

@@ -2122,6 +2122,32 @@ bool BackendUtils::CheckAxisSubsetRelation(const std::vector<int64_t> &axis1, co
   return false;
 }
 
+bool BackendUtils::IsCompatibleDataLayout(const AscTensorAttr &attr1, const AscTensorAttr &attr2) {
+  if ((attr1.axis.size() != attr1.repeats.size()) || (attr1.axis.size() != attr1.strides.size()) ||
+      (attr2.axis.size() != attr2.repeats.size()) || (attr2.axis.size() != attr2.strides.size()) ||
+      !CheckAxisSubsetRelation(attr1.axis, attr2.axis)) {
+    return false;
+  }
+  const auto check_axes = [](const AscTensorAttr &lhs, const AscTensorAttr &rhs) {
+    for (size_t i = 0U; i < lhs.axis.size(); ++i) {
+      const auto it = std::find(rhs.axis.begin(), rhs.axis.end(), lhs.axis[i]);
+      if (it == rhs.axis.end()) {
+        if (!IsEqOne(lhs.repeats[i])) {
+          return false;
+        }
+        continue;
+      }
+      const auto j = static_cast<size_t>(std::distance(rhs.axis.begin(), it));
+      if (!IsEq(lhs.repeats[i], rhs.repeats[j]) ||
+          (!IsEqOne(lhs.repeats[i]) && !IsEq(lhs.strides[i], rhs.strides[j]))) {
+        return false;
+      }
+    }
+    return true;
+  };
+  return check_axes(attr1, attr2) && check_axes(attr2, attr1);
+}
+
 bool BackendUtils::ViewOpMerge(const NodePtr &data_node1, const NodePtr &data_node2, const NodePtr &load_node1,
                                const NodePtr &load_node2, bool is_simplest_load1, bool is_simplest_load2) {
   if (is_simplest_load1 && !is_simplest_load2) {
@@ -2173,6 +2199,10 @@ bool BackendUtils::TryAscDataNodeMerge(const NodePtr &node1, const NodePtr &node
   bool is_simplest_load1 = IsSimplestLoad(node1, load_node1, data_node1, attr_infos1);
   bool is_simplest_load2 = IsSimplestLoad(node2, load_node2, data_node2, attr_infos2);
   if (BackendUtils::IsSameBroadCastInfo(attr_infos1, attr_infos2)) {
+    if (!IsCompatibleDataLayout(*asc_node_output_tensor_attr1, *asc_node_output_tensor_attr2)) {
+      GELOGD("data nodes have incompatible layouts, keep separate inputs.");
+      return false;
+    }
     GELOGD("node1 and node2 broadcast infos are same, data node can fuse.");
     return true;
   }
@@ -2181,7 +2211,7 @@ bool BackendUtils::TryAscDataNodeMerge(const NodePtr &node1, const NodePtr &node
     return true;
   }
   // 非view算子具备子集关系的可以merge
-  if (BackendUtils::CheckAxisSubsetRelation(asc_node_output_tensor_attr1->axis, asc_node_output_tensor_attr2->axis)) {
+  if (BackendUtils::IsCompatibleDataLayout(*asc_node_output_tensor_attr1, *asc_node_output_tensor_attr2)) {
     const auto data1_out_anchor = data_node1->GetOutDataAnchor(0);
     for (const auto &node_peer_anchor : data1_out_anchor->GetPeerInDataAnchors()) {
       GE_ASSERT_NOTNULL(node_peer_anchor);

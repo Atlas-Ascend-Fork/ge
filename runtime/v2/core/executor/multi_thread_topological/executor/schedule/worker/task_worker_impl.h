@@ -153,7 +153,7 @@ class TaskWorkerImpl : public TaskWorker {
     GEEVENT("    |-- Worker [%s : running(%s)]", name_.c_str(),
             is_running_.load(std::memory_order_relaxed) ? "true" : "false");
 
-    GEEVENT("        |-- pendding queue size = %ld, completed queue size = %ld", GetPendingSize(), GetCompletedSize());
+    GEEVENT("        |-- pending queue size = %ld, completed queue size = %ld", GetPendingSize(), GetCompletedSize());
 
     GEEVENT("        |-- submitted = %ld, fetched = %ld, submit failed = %ld", task_submitted_count_,
             task_fetched_count_, submit_failed_count_);

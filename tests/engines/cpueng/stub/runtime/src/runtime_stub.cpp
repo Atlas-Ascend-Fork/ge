@@ -118,7 +118,9 @@ rtError_t rtStreamSynchronize(rtStream_t stream) {
 rtError_t rtMemcpy(void *dst, uint64_t destMax, const void *src, uint64_t count, rtMemcpyKind_t kind) {
 #ifdef OTQT_UT
   if (destMax == 12 && count == 12) {  // UTEST_kernelinfo_manager.all_success特殊处理
-    memcpy_s(dst, destMax, src, count);
+    if (memcpy_s(dst, destMax, src, count) != EOK) {
+      return -1;
+    }
   }
 #endif
   return RT_ERROR_NONE;

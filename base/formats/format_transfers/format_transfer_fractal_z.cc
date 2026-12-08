@@ -73,7 +73,7 @@ Status TransShapeToFzWithGroups(const int64_t n, const int64_t c, const int64_t 
            "and current cout_ori, groups are %" PRId64 " %" PRId64 "",
            cout_ori, groups);
     REPORT_INNER_ERR_MSG("E19999",
-                         "Check graph param failed, cout_ori must not be equal 0,"
+                         "Check graph param failed, cout_ori must not be equal 0, "
                          "and current cout_ori, groups are %" PRId64 " %" PRId64 "",
                          cout_ori, groups);
     return FAILED;
@@ -203,12 +203,14 @@ Status TransFormatFromNchwToFz(const TransArgs &args, TransResult &result) {
   if (dst == nullptr) {
     GELOGE(ACL_ERROR_GE_MEMORY_ALLOCATION,
            "Failed to allocate memory for dst buf %" PRId64
+           " bytes"
            " when trans "
            "format from %s to %s",
            dst_size, TypeUtils::FormatToSerialString(args.src_format).c_str(),
            TypeUtils::FormatToSerialString(args.dst_format).c_str());
     REPORT_INNER_ERR_MSG("E19999",
                          "Failed to allocate memory for dst buf %" PRId64
+                         " bytes"
                          " when trans format "
                          "from %s to %s",
                          dst_size, TypeUtils::FormatToSerialString(args.src_format).c_str(),
@@ -324,6 +326,7 @@ Status TransFormatHwcnToFzWithGroups(const TransArgs &args, TransResult &result,
            TypeUtils::FormatToSerialString(args.dst_format).c_str());
     REPORT_INNER_ERR_MSG("E19999",
                          "Failed to allocate memory for dst buf %" PRId64
+                         " bytes"
                          " "
                          "when trans format from %s to %s",
                          size_output_data, TypeUtils::FormatToSerialString(args.src_format).c_str(),
@@ -402,12 +405,14 @@ Status TransFormatHwcnToFz(const TransArgs &args, TransResult &result) {
   if (dst == nullptr) {
     GELOGE(ACL_ERROR_GE_MEMORY_ALLOCATION,
            "Failed to allocate memory for dst buf %" PRId64
+           " bytes"
            " when trans "
            "format from %s to %s",
            dst_size, TypeUtils::FormatToSerialString(args.src_format).c_str(),
            TypeUtils::FormatToSerialString(args.dst_format).c_str());
     REPORT_INNER_ERR_MSG("E19999",
                          "Failed to allocate memory for dst buf %" PRId64
+                         " bytes"
                          " when trans format "
                          "from %s to %s",
                          dst_size, TypeUtils::FormatToSerialString(args.src_format).c_str(),
@@ -501,12 +506,14 @@ Status TransFormatNhwcToFz(const TransArgs &args, TransResult &result) {
   if (dst == nullptr) {
     GELOGE(ACL_ERROR_GE_MEMORY_ALLOCATION,
            "Failed to allocate memory for dst buf %" PRId64
+           " bytes"
            " when "
            "trans format from %s to %s",
            dst_size, TypeUtils::FormatToSerialString(args.src_format).c_str(),
            TypeUtils::FormatToSerialString(args.dst_format).c_str());
     REPORT_INNER_ERR_MSG("E19999",
                          "Failed to allocate memory for dst buf %" PRId64
+                         " bytes"
                          " when "
                          "trans format from %s to %s",
                          dst_size, TypeUtils::FormatToSerialString(args.src_format).c_str(),

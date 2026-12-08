@@ -97,7 +97,7 @@ ge::graphStatus CreateBranchGraphs(
     } else {
       if (output_count != outputs.size()) {
         GELOGE(ge::PARAM_INVALID,
-               "Failed to create branch graphs, %zu th(%s) outputs num are different with first(%s) %zu/%zu", i,
+               "Failed to create branch graphs, %zu th(%s) outputs num is different from first(%s), %zu/%zu", i,
                subgraph_names[i].c_str(), subgraph_names[0U].c_str(), outputs.size(), output_count);
         return ge::GRAPH_PARAM_INVALID;
       }

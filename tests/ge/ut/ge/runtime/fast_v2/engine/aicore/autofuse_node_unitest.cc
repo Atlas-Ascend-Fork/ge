@@ -548,6 +548,75 @@ TEST_F(AutofuseNodeUT, autofuse_so_offline_no_bin_file_path_test) {
   graph->DelExtAttr("bin_file_buffer");
 }
 
+TEST_F(AutofuseNodeUT, autofuse_omitted_so_without_buffer_fails) {
+  auto graph = BuildAutofuseGraph();
+  auto fused_graph_node = graph->FindNode("fused_graph");
+  auto op_desc = fused_graph_node->GetOpDesc();
+  ASSERT_TRUE(ge::AttrUtils::SetStr(op_desc, "bin_file_path", "/nonexistent/ge_autofuse_omitted_test.so"));
+  ASSERT_TRUE(ge::AttrUtils::SetBool(op_desc, "_autofuse_so_omitted", true));
+
+  auto root_model = GeModelBuilder(graph).BuildGeRootModel();
+  auto global_data = GlobalDataFaker(root_model).FakeWithHandleAiCore("AscBackend", false).Build();
+  global_data.SetExternalAllocator(nullptr, ExecuteGraphType::kInit);
+  global_data.SetExternalAllocator(nullptr, ExecuteGraphType::kMain);
+  LowerInput data_input = {{}, {}, &global_data};
+  auto compile_result = global_data.FindCompiledResult(fused_graph_node);
+  ASSERT_NE(compile_result, nullptr);
+
+  auto data0_ret = LoweringDataNode(graph->FindNode("data0"), data_input);
+  auto data1_ret = LoweringDataNode(graph->FindNode("data1"), data_input);
+  auto data2_ret = LoweringDataNode(graph->FindNode("data2"), data_input);
+  auto data3_ret = LoweringDataNode(graph->FindNode("data3"), data_input);
+  ASSERT_TRUE(data0_ret.result.IsSuccess());
+  ASSERT_TRUE(data1_ret.result.IsSuccess());
+  ASSERT_TRUE(data2_ret.result.IsSuccess());
+  ASSERT_TRUE(data3_ret.result.IsSuccess());
+
+  LowerInput add_input = {
+      {data0_ret.out_shapes[0], data1_ret.out_shapes[0], data2_ret.out_shapes[0], data3_ret.out_shapes[0]},
+      {data0_ret.out_addrs[0], data1_ret.out_addrs[0], data2_ret.out_addrs[0], data3_ret.out_addrs[0]},
+      &global_data};
+
+  auto autofuse_ret = LoweringAutofuseNode(fused_graph_node, add_input);
+  ASSERT_FALSE(autofuse_ret.result.IsSuccess());
+}
+
+TEST_F(AutofuseNodeUT, autofuse_omitted_so_with_empty_buffer_fails) {
+  auto graph = BuildAutofuseGraph();
+  auto fused_graph_node = graph->FindNode("fused_graph");
+  auto op_desc = fused_graph_node->GetOpDesc();
+  ASSERT_TRUE(ge::AttrUtils::SetStr(op_desc, "bin_file_path", "/nonexistent/ge_autofuse_omitted_test.so"));
+  ASSERT_TRUE(ge::AttrUtils::SetBool(op_desc, "_autofuse_so_omitted", true));
+
+  std::map<std::string, ge::OpSoBinPtr> so_buffer;
+  ASSERT_TRUE(graph->SetExtAttr("bin_file_buffer", so_buffer));
+
+  auto root_model = GeModelBuilder(graph).BuildGeRootModel();
+  auto global_data = GlobalDataFaker(root_model).FakeWithHandleAiCore("AscBackend", false).Build();
+  global_data.SetExternalAllocator(nullptr, ExecuteGraphType::kInit);
+  global_data.SetExternalAllocator(nullptr, ExecuteGraphType::kMain);
+  LowerInput data_input = {{}, {}, &global_data};
+  auto compile_result = global_data.FindCompiledResult(fused_graph_node);
+  ASSERT_NE(compile_result, nullptr);
+
+  auto data0_ret = LoweringDataNode(graph->FindNode("data0"), data_input);
+  auto data1_ret = LoweringDataNode(graph->FindNode("data1"), data_input);
+  auto data2_ret = LoweringDataNode(graph->FindNode("data2"), data_input);
+  auto data3_ret = LoweringDataNode(graph->FindNode("data3"), data_input);
+  ASSERT_TRUE(data0_ret.result.IsSuccess());
+  ASSERT_TRUE(data1_ret.result.IsSuccess());
+  ASSERT_TRUE(data2_ret.result.IsSuccess());
+  ASSERT_TRUE(data3_ret.result.IsSuccess());
+
+  LowerInput add_input = {
+      {data0_ret.out_shapes[0], data1_ret.out_shapes[0], data2_ret.out_shapes[0], data3_ret.out_shapes[0]},
+      {data0_ret.out_addrs[0], data1_ret.out_addrs[0], data2_ret.out_addrs[0], data3_ret.out_addrs[0]},
+      &global_data};
+
+  auto autofuse_ret = LoweringAutofuseNode(fused_graph_node, add_input);
+  ASSERT_FALSE(autofuse_ret.result.IsSuccess());
+}
+
 TEST_F(AutofuseNodeUT, autofuse_so_offline_no_bin_file_buffer_test) {
   auto graph = BuildAutofuseGraph();
   auto fused_graph_node = graph->FindNode("fused_graph");

@@ -32,7 +32,13 @@ struct MbufImpl {
 
 int halMbufAllocExStub(uint64_t size, unsigned int align, unsigned long flag, int grp_id, Mbuf **mbuf) {
   MbufImpl *mbuf_impl = new (std::nothrow) MbufImpl();
-  memset_s(mbuf_impl, sizeof(MbufImpl), 0, sizeof(MbufImpl));
+  if (mbuf_impl == nullptr) {
+    return -1;
+  }
+  if (memset_s(mbuf_impl, sizeof(MbufImpl), 0, sizeof(MbufImpl)) != EOK) {
+    delete mbuf_impl;
+    return -1;
+  }
   mbuf_impl->mbuf_size = size;
   *mbuf = reinterpret_cast<Mbuf *>(mbuf_impl);
   return DRV_ERROR_NONE;
@@ -47,7 +53,13 @@ int halMbufFreeStub(Mbuf *mbuf) {
 int halMbufCopyRefStub(Mbuf *mbuf, Mbuf **new_mbuf) {
   MbufImpl *src_mbuf_impl = reinterpret_cast<MbufImpl *>(mbuf);
   MbufImpl *new_mbuf_impl = new (std::nothrow) MbufImpl();
-  memcpy_s(new_mbuf_impl, sizeof(MbufImpl), src_mbuf_impl, sizeof(MbufImpl));
+  if (new_mbuf_impl == nullptr) {
+    return -1;
+  }
+  if (memcpy_s(new_mbuf_impl, sizeof(MbufImpl), src_mbuf_impl, sizeof(MbufImpl)) != EOK) {
+    delete new_mbuf_impl;
+    return -1;
+  }
   *new_mbuf = reinterpret_cast<Mbuf *>(new_mbuf_impl);
   return DRV_ERROR_NONE;
 }
@@ -104,7 +116,13 @@ drvError_t halQueueEnQueueStub(unsigned int dev_id, unsigned int qid, void *mbuf
 
 int halMbufAllocStub(uint64_t size, Mbuf **mbuf) {
   MbufImpl *mbuf_impl = new (std::nothrow) MbufImpl();
-  memset_s(mbuf_impl, sizeof(MbufImpl), 0, sizeof(MbufImpl));
+  if (mbuf_impl == nullptr) {
+    return -1;
+  }
+  if (memset_s(mbuf_impl, sizeof(MbufImpl), 0, sizeof(MbufImpl)) != EOK) {
+    delete mbuf_impl;
+    return -1;
+  }
   mbuf_impl->mbuf_size = size;
   *mbuf = reinterpret_cast<Mbuf *>(mbuf_impl);
   return DRV_ERROR_NONE;

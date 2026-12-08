@@ -118,7 +118,7 @@ inline bool IsAICpuTaskdef(ge::ccKernelType kernel_type) {
 const domi::TaskDef *GetTaskdefByType(const ge::NodePtr &node, std::vector<const domi::TaskDef *> &aicore_task_defs,
                                       std::vector<const domi::TaskDef *> &aicpu_task_defs, TaskDefType type) {
   if (aicore_task_defs.size() > ge::kNumTaskWithAtomicAddrCleanTask) {
-    GELOGE(ge::INTERNAL_ERROR, "[NodeConverter][GetTaskDef][%s(%s)] At most %zu task was supported, but got %zu",
+    GELOGE(ge::INTERNAL_ERROR, "[NodeConverter][GetTaskDef][%s(%s)] At most %zu tasks are supported, but got %zu",
            node->GetName().c_str(), node->GetType().c_str(), ge::kNumTaskWithAtomicAddrCleanTask,
            aicore_task_defs.size());
     return nullptr;
@@ -156,14 +156,15 @@ const domi::TaskDef *GetTaskDef(const ge::NodePtr &node, const LoweringGlobalDat
         aicpu_task_defs.emplace_back(&task_def);
       } else {
         GELOGE(ACL_ERROR_GE_OP_KERNEL_TYPE_INVALID,
-               "[NodeConverter][GetTaskDef]Only TBE, AI_CPU, CUST_AI_CPU kernel are supported, but got %d",
+               "[NodeConverter][GetTaskDef]Only TBE, AI_CPU, CUST_AI_CPU kernels are supported, but got %d",
                static_cast<int32_t>(kernel_type));
         return nullptr;
       }
     } else if (task_type == ge::ModelTaskType::MODEL_TASK_KERNEL_EX) {
       aicpu_task_defs.emplace_back(&task_def);
     } else {
-      GELOGE(ge::FAILED, "[NodeConverter][GetTaskDef]Only AI_CORE and AI_CPU support, but got task_type %u", task_type);
+      GELOGE(ge::FAILED, "[NodeConverter][GetTaskDef]Only AI_CORE and AI_CPU are supported, but got task_type %u",
+             task_type);
       return nullptr;
     }
   }

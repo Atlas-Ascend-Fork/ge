@@ -313,9 +313,14 @@ graphStatus InferShapePass::UpdateOutputFromSubgraphs(const std::vector<GeTensor
 
   for (auto &tensor : src) {
     if (ref_out_tensor->GetDataType() != tensor->GetDataType()) {
-      REPORT_INNER_ERR_MSG("E19999", "Does not support diff dtype among all ref output, shape:%s",
-                           ref_out_tensor_shape.ToString().c_str());
-      GELOGE(GRAPH_FAILED, "[Check][Param] node does not support diff dtype output");
+      REPORT_INNER_ERR_MSG("E19999",
+                           "Does not support diff dtype among all ref output, shape:%s, ref dtype %s, cur dtype %s",
+                           ref_out_tensor_shape.ToString().c_str(),
+                           TypeUtils::DataTypeToSerialString(ref_out_tensor->GetDataType()).c_str(),
+                           TypeUtils::DataTypeToSerialString(tensor->GetDataType()).c_str());
+      GELOGE(GRAPH_FAILED, "[Check][Param] node does not support diff dtype output, ref dtype %s, cur dtype %s",
+             TypeUtils::DataTypeToSerialString(ref_out_tensor->GetDataType()).c_str(),
+             TypeUtils::DataTypeToSerialString(tensor->GetDataType()).c_str());
       return GRAPH_FAILED;
     }
     auto shape = tensor->MutableShape();
@@ -352,8 +357,14 @@ graphStatus InferShapePass::UpdateOutputFromSubgraphsForMultiDims(const std::vec
   for (size_t j = 0; j < src.size(); ++j) {
     auto &tensor = src.at(j);
     if (ref_out_tensor->GetDataType() != tensor->GetDataType()) {
-      REPORT_INNER_ERR_MSG("E19999", "node does not support diff dtype among all ref output");
-      GELOGE(GRAPH_FAILED, "[Check][Param] node does not support diff dtype among all ref output");
+      REPORT_INNER_ERR_MSG("E19999",
+                           "node does not support diff dtype among all ref output, ref dtype %s, cur dtype %s",
+                           TypeUtils::DataTypeToSerialString(ref_out_tensor->GetDataType()).c_str(),
+                           TypeUtils::DataTypeToSerialString(tensor->GetDataType()).c_str());
+      GELOGE(GRAPH_FAILED,
+             "[Check][Param] node does not support diff dtype among all ref output, ref dtype %s, cur dtype %s",
+             TypeUtils::DataTypeToSerialString(ref_out_tensor->GetDataType()).c_str(),
+             TypeUtils::DataTypeToSerialString(tensor->GetDataType()).c_str());
       return GRAPH_FAILED;
     }
 
@@ -405,8 +416,18 @@ graphStatus InferShapePass::UpdateOutputFromSubgraphsForSubgraphMultiDims(const 
     const auto &tensor = src.at(j);
     if (ref_out_tensor->GetDataType() != tensor->GetDataType() ||
         ref_out_tensor->GetShape().GetDimNum() != tensor->GetShape().GetDimNum()) {
-      REPORT_INNER_ERR_MSG("E19999", "node does not support diff dtype/dim num among all ref output");
-      GELOGE(GRAPH_FAILED, "[Check][Param] node does not support diff dtype/dim num among all ref output");
+      REPORT_INNER_ERR_MSG("E19999",
+                           "node does not support diff dtype/dim num among all ref output, "
+                           "ref dtype %s, cur dtype %s, ref dim %zu, cur dim %zu",
+                           TypeUtils::DataTypeToSerialString(ref_out_tensor->GetDataType()).c_str(),
+                           TypeUtils::DataTypeToSerialString(tensor->GetDataType()).c_str(),
+                           ref_out_tensor->GetShape().GetDimNum(), tensor->GetShape().GetDimNum());
+      GELOGE(GRAPH_FAILED,
+             "[Check][Param] node does not support diff dtype/dim num among all ref output, "
+             "ref dtype %s, cur dtype %s, ref dim %zu, cur dim %zu",
+             TypeUtils::DataTypeToSerialString(ref_out_tensor->GetDataType()).c_str(),
+             TypeUtils::DataTypeToSerialString(tensor->GetDataType()).c_str(), ref_out_tensor->GetShape().GetDimNum(),
+             tensor->GetShape().GetDimNum());
       return GRAPH_FAILED;
     }
 

@@ -1218,4 +1218,70 @@ TEST_F(DataSlice, Cov_InferDavinciCommonOpSlice_NullPtr) {
   Status ret = DataSliceHelper::InferDavinciAxisSlice(op_desc, axis_type_info);
   EXPECT_EQ(ret, FAILED);
 }
+// 注册一个 infer 恒失败的特殊算子，用于覆盖特殊算子 infer 失败分支。
+IMPLEMT_COMMON_INFER_AXIS_SLICE(FailInferAxisSlice) {
+  return GRAPH_FAILED;
+}
+INFER_AXIS_SLICE_FUNC_REG(TestFailAxisSliceOp, FailInferAxisSlice);
+
+// 注册一个 infer 成功但返回越界 input 切片的特殊算子，用于覆盖 SetInputSlice 失败分支。
+IMPLEMT_COMMON_INFER_AXIS_SLICE(BadSetInputAxisSlice) {
+  input_param = {{}};
+  return GRAPH_SUCCESS;
+}
+INFER_AXIS_SLICE_FUNC_REG(TestBadSetAxisSliceOp, BadSetInputAxisSlice);
+
+// 测试场景：InferAxisSlice 命中已注册的特殊算子，且其 infer 函数返回失败。
+// 预期结果：返回 FAILED。
+TEST_F(DataSlice, Cov_SpecialOp_InferAxisSlice_Failed) {
+  OpDescPtr op_desc = std::make_shared<OpDesc>("TestFailAxisSliceOp", "TestFailAxisSliceOp");
+  op_desc->AddOutputDesc("output", GeTensorDesc());
+  op_desc->AddInputDesc("input", GeTensorDesc());
+  AxisTypeInfo axis_type_info;
+  axis_type_info.SetAxisType(AxisType::ELEMENTWISE);
+  std::pair<int64_t, std::vector<int64_t>> input_cut_info(0, {0});
+  axis_type_info.AddInputCutInfo(input_cut_info);
+  std::pair<int64_t, std::vector<int64_t>> output_cut_info(0, {0});
+  axis_type_info.AddOutputCutInfo(output_cut_info);
+  EXPECT_EQ(DataSliceHelper::InferAxisSlice(op_desc, axis_type_info), FAILED);
+}
+
+// 测试场景：特殊算子 infer 成功，但返回的 input 切片索引超出算子输入个数。
+// 预期结果：SetInputSlice 失败，返回 FAILED。
+TEST_F(DataSlice, Cov_SpecialOp_SetInputSlice_Failed) {
+  OpDescPtr op_desc = std::make_shared<OpDesc>("TestBadSetAxisSliceOp", "TestBadSetAxisSliceOp");
+  op_desc->AddOutputDesc("output", GeTensorDesc());
+  AxisTypeInfo axis_type_info;
+  axis_type_info.SetAxisType(AxisType::ELEMENTWISE);
+  std::pair<int64_t, std::vector<int64_t>> input_cut_info(0, {0});
+  axis_type_info.AddInputCutInfo(input_cut_info);
+  std::pair<int64_t, std::vector<int64_t>> output_cut_info(0, {0});
+  axis_type_info.AddOutputCutInfo(output_cut_info);
+  EXPECT_EQ(DataSliceHelper::InferAxisSlice(op_desc, axis_type_info), FAILED);
+}
+
+// 测试场景：InferDavinciAxisSlice 命中特殊算子，原图信息有效且 infer 函数返回失败。
+// 预期结果：返回 FAILED。
+TEST_F(DataSlice, Cov_InferDavinciSpecialOpSlice_InferFailed) {
+  OpDescPtr op_desc = std::make_shared<OpDesc>("TestFailAxisSliceOp", "TestFailAxisSliceOp");
+  GeTensorDesc input_desc(GeShape({10, 20}), FORMAT_NCHW);
+  input_desc.SetOriginShape(GeShape({10, 20}));
+  input_desc.SetOriginFormat(FORMAT_NCHW);
+  op_desc->AddInputDesc("input", input_desc);
+  GeTensorDesc output_desc(GeShape({10, 20}), FORMAT_NCHW);
+  output_desc.SetOriginShape(GeShape({10, 20}));
+  output_desc.SetOriginFormat(FORMAT_NCHW);
+  std::vector<std::vector<int64_t>> out_slice = {{0, 10}};
+  (void)AttrUtils::SetListListInt(output_desc, ATTR_NAME_DATA_SLICE, out_slice);
+  op_desc->AddOutputDesc("output", output_desc);
+  AxisTypeInfo axis_type_info;
+  axis_type_info.SetAxisType(AxisType::ELEMENTWISE);
+  std::pair<int64_t, std::vector<int64_t>> input_cut_info(0, {0});
+  axis_type_info.AddInputCutInfo(input_cut_info);
+  std::pair<int64_t, std::vector<int64_t>> output_cut_info(0, {0});
+  axis_type_info.AddOutputCutInfo(output_cut_info);
+  axis_type_info.SetOriRelateInputs({{0, {0}}});
+  axis_type_info.SetOriRelateOutputs({{0, {0}}});
+  EXPECT_EQ(DataSliceHelper::InferDavinciAxisSlice(op_desc, axis_type_info), FAILED);
+}
 }  // namespace ge

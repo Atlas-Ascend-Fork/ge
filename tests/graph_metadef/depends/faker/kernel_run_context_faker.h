@@ -24,6 +24,8 @@
 #include "exe_graph/runtime/gert_mem_allocator.h"
 
 namespace gert {
+class CustomOpContextInfo;
+
 struct FakeKernelContextHolder {
   template <typename T>
   T *GetContext() {
@@ -464,6 +466,7 @@ class EagerOpExecutionContextFaker {
   EagerOpExecutionContextFaker &InputTensor(std::vector<gert::Tensor *> input_tensor);
   EagerOpExecutionContextFaker &OutputTensor(std::vector<gert::Tensor *> output_tensor);
   EagerOpExecutionContextFaker &OutputMem(std::shared_ptr<std::vector<gert::GertMemBlock *>> &output_block_memory);
+  EagerOpExecutionContextFaker &ContextInfo(CustomOpContextInfo &context_info);
   EagerOpExecutionContextFaker &Allocator(void *allocator);
   EagerOpExecutionContextFaker &Stream(void *stream);
   EagerOpExecutionContextFaker &OpDesc(ge::OpDesc *op);
@@ -481,6 +484,7 @@ class EagerOpExecutionContextFaker {
   std::vector<gert::Tensor *> input_tensor_;
   std::vector<gert::Tensor *> output_tensor_;
   std::shared_ptr<std::vector<gert::GertMemBlock *>> output_block_memory_;
+  CustomOpContextInfo *context_info_ = nullptr;
   void *allocator_ = nullptr;
   ge::OpDesc *op_desc_ = nullptr;
   void *stream_ = nullptr;

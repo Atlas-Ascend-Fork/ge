@@ -40,24 +40,26 @@ Status CheckArgsForFracZToNchw(const TransArgs &args) {
   if (!CheckDataTypeSupportedForFracZToNchw(args.src_data_type)) {
     GELOGE(ACL_ERROR_GE_DATATYPE_INVALID,
            "[Check][DataType]Failed, "
-           "shape from FORMAT_FRACTAL_Z to NCHW, invalid data type %s",
+           "shape from FORMAT_FRACTAL_Z to NCHW, invalid data type %s, expect a valid data type with positive size",
            TypeUtils::DataTypeToSerialString(args.src_data_type).c_str());
     REPORT_INNER_ERR_MSG("E19999",
                          "Failed to trans shape from FORMAT_FRACTAL_Z to NCHW, "
-                         "invalid data type %s",
+                         "invalid data type %s, expect a valid data type with positive size",
                          TypeUtils::DataTypeToSerialString(args.src_data_type).c_str());
     return ACL_ERROR_GE_DATATYPE_INVALID;
   }
   if (!CheckShapeValid(src_shape, kFracZDimsNum)) {
-    GELOGE(ACL_ERROR_GE_SHAPE_INVALID, "[Check][Shape]Value is invalid, src shape %s",
-           ShapeToString(src_shape).c_str());
-    REPORT_INNER_ERR_MSG("E19999", "Src shape %s check invalid", ShapeToString(src_shape).c_str());
+    GELOGE(ACL_ERROR_GE_SHAPE_INVALID, "[Check][Shape]Value is invalid, src shape %s, expect %d dims",
+           ShapeToString(src_shape).c_str(), static_cast<int32_t>(kFracZDimsNum));
+    REPORT_INNER_ERR_MSG("E19999", "Src shape %s check invalid, expect %d dims", ShapeToString(src_shape).c_str(),
+                         static_cast<int32_t>(kFracZDimsNum));
     return ACL_ERROR_GE_SHAPE_INVALID;
   }
   if (!CheckShapeValid(dst_shape, kNchwDimsNum)) {
-    GELOGE(ACL_ERROR_GE_SHAPE_INVALID, "[Check][Shape]Value is invalid, dst shape %s",
-           ShapeToString(dst_shape).c_str());
-    REPORT_INNER_ERR_MSG("E19999", "Dst shape %s check invalid", ShapeToString(dst_shape).c_str());
+    GELOGE(ACL_ERROR_GE_SHAPE_INVALID, "[Check][Shape]Value is invalid, dst shape %s, expect %d dims",
+           ShapeToString(dst_shape).c_str(), static_cast<int32_t>(kNchwDimsNum));
+    REPORT_INNER_ERR_MSG("E19999", "Dst shape %s check invalid, expect %d dims", ShapeToString(dst_shape).c_str(),
+                         static_cast<int32_t>(kNchwDimsNum));
     return ACL_ERROR_GE_SHAPE_INVALID;
   }
   const int64_t c0 = GetC0Value(static_cast<int32_t>(args.src_format));
@@ -69,12 +71,17 @@ Status CheckArgsForFracZToNchw(const TransArgs &args) {
   if ((src_shape.at(kFracZHWC1) != (dst_shape.at(kNchwH) * dst_shape.at(kNchwW) * c1)) ||
       (src_shape.at(kFracZC0) != c0) || (src_shape.at(kFracZNi) != kNiSize) || (src_shape.at(kFracZN0) != n0)) {
     GELOGE(ACL_ERROR_GE_SHAPE_INVALID,
-           "[Check][Shape]Failed to check relationship between src and dst shape, src shape %s, dst shape %s",
-           ShapeToString(src_shape).c_str(), ShapeToString(dst_shape).c_str());
+           "[Check][Shape]Failed to check relationship between src and dst shape, "
+           "src shape %s, dst shape %s, expect src HWC1 %" PRId64 ", src C0 %" PRId64 ", src Ni %" PRId64
+           ", src N0 %" PRId64,
+           ShapeToString(src_shape).c_str(), ShapeToString(dst_shape).c_str(),
+           (dst_shape.at(kNchwH) * dst_shape.at(kNchwW) * c1), c0, static_cast<int64_t>(kNiSize), n0);
     REPORT_INNER_ERR_MSG("E19999",
                          "Failed to check relationship between src and dst shape, "
-                         "src shape %s, dst shape %s",
-                         ShapeToString(src_shape).c_str(), ShapeToString(dst_shape).c_str());
+                         "src shape %s, dst shape %s, expect src HWC1 %" PRId64 ", src C0 %" PRId64 ", src Ni %" PRId64
+                         ", src N0 %" PRId64,
+                         ShapeToString(src_shape).c_str(), ShapeToString(dst_shape).c_str(),
+                         (dst_shape.at(kNchwH) * dst_shape.at(kNchwW) * c1), c0, static_cast<int64_t>(kNiSize), n0);
     return ACL_ERROR_GE_SHAPE_INVALID;
   }
 
@@ -87,12 +94,14 @@ Status GetDstDataAfterTransForFracZToNchw(const TransArgs &args, TransResult &re
   if (dst == nullptr) {
     GELOGE(ACL_ERROR_GE_MEMORY_ALLOCATION,
            "[Allocate][DSTMemory]Failed, memory for dst buf %" PRId64
+           " bytes"
            ", shape %s "
            "when trans format from %s to %s",
            total_size, ShapeToString(args.dst_shape).c_str(), TypeUtils::FormatToSerialString(args.src_format).c_str(),
            TypeUtils::FormatToSerialString(args.dst_format).c_str());
     REPORT_INNER_ERR_MSG("E19999",
                          "Failed to alloc the memory for dst buf %" PRId64
+                         " bytes"
                          ", shape %s "
                          "when trans format from %s to %s",
                          total_size, ShapeToString(args.dst_shape).c_str(),
@@ -177,27 +186,30 @@ Status FormatTransferFracZNchw::TransFormat(const TransArgs &args, TransResult &
 
     GELOGE(ACL_ERROR_GE_SHAPE_INVALID,
            "[Get][ShapeSize]Failed, total size %" PRId64
+           " bytes"
            " from dst shape %s, "
            "src shape %s",
            total_size, ShapeToString(args.dst_shape).c_str(), ShapeToString(args.src_shape).c_str());
-    REPORT_INNER_ERR_MSG("E19999", "Failed to get total size %" PRId64 " from dst shape %s, src shape %s", total_size,
-                         ShapeToString(args.dst_shape).c_str(), ShapeToString(args.src_shape).c_str());
+    REPORT_INNER_ERR_MSG("E19999", "Failed to get total size %" PRId64 " bytes from dst shape %s, src shape %s",
+                         total_size, ShapeToString(args.dst_shape).c_str(), ShapeToString(args.src_shape).c_str());
     return ACL_ERROR_GE_SHAPE_INVALID;
   }
-  GELOGD("Begin to trans format from FracZ to NCHW, src shape %s, data type %s, dst shape %s, memory size %" PRId64 "",
-         ShapeToString(args.src_shape).c_str(), TypeUtils::DataTypeToSerialString(args.src_data_type).c_str(),
-         ShapeToString(args.dst_shape).c_str(), total_size);
+  GELOGD(
+      "Begin to trans format from FracZ to NCHW, src shape %s, data type %s, dst shape %s, "
+      "memory size %" PRId64 " bytes",
+      ShapeToString(args.src_shape).c_str(), TypeUtils::DataTypeToSerialString(args.src_data_type).c_str(),
+      ShapeToString(args.dst_shape).c_str(), total_size);
 
   ret = GetDstDataAfterTransForFracZToNchw(args, result, size, total_size);
   if (ret != SUCCESS) {
     GELOGE(ret,
            "[Get][Data]Failed, after trans, src shape %s, data type %s, "
-           "dst shape %s, memory size %" PRId64 "",
+           "dst shape %s, memory size %" PRId64 " bytes",
            ShapeToString(args.src_shape).c_str(), TypeUtils::DataTypeToSerialString(args.src_data_type).c_str(),
            ShapeToString(args.dst_shape).c_str(), total_size);
     REPORT_INNER_ERR_MSG("E19999",
                          "Failed to get data after trans, src shape %s, "
-                         "data type %s, dst shape %s, memory size %" PRId64 "",
+                         "data type %s, dst shape %s, memory size %" PRId64 " bytes",
                          ShapeToString(args.src_shape).c_str(),
                          TypeUtils::DataTypeToSerialString(args.src_data_type).c_str(),
                          ShapeToString(args.dst_shape).c_str(), total_size);

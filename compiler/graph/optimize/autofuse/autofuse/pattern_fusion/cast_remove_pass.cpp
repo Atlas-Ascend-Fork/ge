@@ -46,9 +46,10 @@ graphStatus CastRemovePass::Run(const ComputeGraphPtr &graph, bool &changed) {
     }
 
     const auto &cast1_input_dtype = node->GetOpDesc()->GetInputDesc(0).GetDataType();
+    const auto &cast1_output_dtype = node->GetOpDesc()->GetOutputDesc(0).GetDataType();
     const auto &cast2_output_dtype = next_node->GetOpDesc()->GetOutputDesc(0).GetDataType();
 
-    if (cast1_input_dtype == cast2_output_dtype) {
+    if ((cast1_input_dtype == cast2_output_dtype) && (cast1_output_dtype != DT_BOOL)) {
       GE_ASSERT_SUCCESS(GraphUtils::IsolateNode(node, {0}));
       GE_ASSERT_GRAPH_SUCCESS(GraphUtils::RemoveJustNode(graph, node));
       GE_ASSERT_SUCCESS(GraphUtils::IsolateNode(next_node, {0}));

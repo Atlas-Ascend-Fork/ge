@@ -48,8 +48,8 @@ ge::graphStatus CannMemoryProfiler::DoProf(const Node *node, const int32_t subgr
     memory_info_data->totalReserveMemory = record_memory_info.total_reserve_memory;
     GELOGI(
         "[CannMemoryProfiler][DoProf] Report memory info: node_id: %llu, "
-        "addr: %llu, size: %lld, total allocate size: %llu, "
-        "total reserve size: %lld, time stamp: %llu",
+        "addr: %llu, size: %lld bytes, total allocate size: %llu bytes, "
+        "total reserve size: %lld bytes, time stamp: %llu",
         memory_info_data->nodeId, memory_info_data->addr, memory_info_data->size, memory_info_data->totalAllocateMemory,
         memory_info_data->totalReserveMemory, task_memory_info_.timeStamp);
     GE_ASSERT_MSPROF_OK(

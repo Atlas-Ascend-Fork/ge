@@ -83,7 +83,7 @@ inline void FFTSAddNodeMemPara(FFTSAllMemPara &all_mem_para, size_t mem_size, si
   } else {
     node_para.args_data = bg::ValueHolder::CreateConst(&pre_data, sizeof(pre_data));
   }
-  GELOGD("Add node mem size:%zu.", mem_size);
+  GELOGD("Add node mem size: %zu bytes.", mem_size);
   all_mem_para.total_size += (mem_size + sizeof(int64_t));
   all_mem_para.node_to_args_para[cfg_key] = std::move(node_para);
 }

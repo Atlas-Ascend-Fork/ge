@@ -29,7 +29,7 @@ export DISABLE_COMPILATION_WERROR=ON
 # print usage message
 usage() {
   echo "Usage:"
-  echo "bash run_autofuse_test.sh [-s | --st] [-u | --ut] [-j<N>] [-c | --cov]"
+  echo "bash run_autofuse_test.sh [-s | --st] [-u | --ut] [-j<N>] [-c | --cov] [-v | --verbose]"
   echo "               [--ascend_install_path=<PATH>]"
   echo "               [--ascend_3rd_lib_path=<PATH>]"
   echo ""
@@ -37,7 +37,8 @@ usage() {
   echo "    -s, --st       Build all st"
   echo "    -u, --ut       Build all ut"
   echo "    -m, --module    Option arg, specify the model name to build st or ut, default all"
-  echo "    -j<N>            Set the number of threads used for llt, default 8."
+  echo "    -j<N>            Set the number of threads used for llt, default 8, range 1..2147483647."
+  echo "    -v, --verbose    Echo the command lines executed by make"
   echo "    -c, --cov        Build ut with coverage tag"
   echo "                     Please ensure that the environment has correctly installed lcov, gcov, and genhtml."
   echo "                     and the version matched gcc/g++."
@@ -49,11 +50,37 @@ usage() {
   echo ""
 }
 
+# Reject an option value the script cannot use as-is: an empty value, a value
+# that is really the next option (`--opt -s`), or a value containing whitespace
+# (CMAKE_ARGS is expanded unquoted below, so such a value would be split into
+# two arguments and silently drop part of the path).
+require_opt_value() {
+  local opt="$1"
+  local value="$2"
+  case "${value}" in
+    "")
+      echo "Option ${opt} requires a value." >&2
+      ;;
+    -*)
+      echo "Option ${opt} requires a value, but got the option '${value}'." >&2
+      ;;
+    *[[:space:]]*)
+      echo "Option ${opt} does not accept whitespace in its value: '${value}'." >&2
+      ;;
+    *)
+      return 0
+      ;;
+  esac
+  usage
+  exit 1
+}
+
 # parse and set options
 checkopts() {
   ENABLE_UT="off"
   ENABLE_ST="off"
   ENABLE_COV="off"
+  VERBOSE=""
   THREAD_NUM=8
   MODEL_NAME="all"
   if [ -n "$ASCEND_INSTALL_PATH" ]; then
@@ -76,7 +103,7 @@ checkopts() {
   fi
 
   # Process the options
-  parsed_args=$(getopt -a -o hsucj:hvm: -l help,st,ut,cov,verbose,ascend_install_path:,ascend_3rd_lib_path:,module: -- "$@") || {
+  parsed_args=$(getopt -a -o hsucj:vm: -l help,st,ut,cov,verbose,ascend_install_path:,ascend_3rd_lib_path:,module: -- "$@") || {
     usage
     exit 1
   }
@@ -90,20 +117,35 @@ checkopts() {
         exit 0
         ;;
       -j)
+        # make rejects 0/-1/abc only after the configure step, which wastes a
+        # full build; a value above the C int range overflows make's own
+        # parsing. Both are caught here instead.
+        if ! [[ "$2" =~ ^[0-9]{1,10}$ ]] || [ "$((10#$2))" -lt 1 ] || [ "$((10#$2))" -gt 2147483647 ]; then
+          echo "Invalid value for -j: '$2', expected an integer in 1..2147483647." >&2
+          usage
+          exit 1
+        fi
         THREAD_NUM="$2"
         shift 2
         ;;
       --ascend_install_path)
-        ASCEND_INSTALL_PATH="$(realpath $2)"
+        require_opt_value "--ascend_install_path" "$2"
+        ASCEND_INSTALL_PATH="$(realpath "$2")"
         shift 2
         ;;
       --ascend_3rd_lib_path)
-        CANN_3RD_LIB_PATH="$(realpath $2)"
+        require_opt_value "--ascend_3rd_lib_path" "$2"
+        CANN_3RD_LIB_PATH="$(realpath "$2")"
         shift 2
         ;;
       -m | --module)
-        MODEL_NAME=$2
+        require_opt_value "-m" "$2"
+        MODEL_NAME="$2"
         shift 2
+        ;;
+      -v | --verbose)
+        VERBOSE="VERBOSE=1"
+        shift
         ;;
       -s | --st)
         ENABLE_ST="on"
@@ -186,7 +228,7 @@ build_ascgen-dev() {
 
   cmake $CMAKE_ARGS ..
 
-  make -j${THREAD_NUM} autofuse
+  make ${VERBOSE} -j${THREAD_NUM} autofuse
   if [ $? -ne 0 ]
   then
     env
@@ -204,7 +246,7 @@ build_test() {
   env
 
   MAKE_TEST_TARGET="test_main"
-  make -j${THREAD_NUM} $MAKE_TEST_TARGET
+  make ${VERBOSE} -j${THREAD_NUM} $MAKE_TEST_TARGET
 
   if [ $? -ne 0 ]
   then
@@ -229,7 +271,7 @@ build_test() {
 build_ut_common () {
   echo "$(date '+%F %T') create build directory and build test_common";
   cd "${BUILD_PATH}"
-  make -j${THREAD_NUM} test_common
+  make ${VERBOSE} -j${THREAD_NUM} test_common
   if [ $? -ne 0 ]
   then
     echo "execute command: make test_common failed."
@@ -249,7 +291,7 @@ build_ut_common () {
 build_ut_autofusion() {
   echo "$(date '+%F %T') create build directory and build autofusion ut";
   cd "${BUILD_PATH}"
-  make -j${THREAD_NUM} autofusion_ut
+  make ${VERBOSE} -j${THREAD_NUM} autofusion_ut
   if [ $? -ne 0 ]
   then
     echo "execute command: make autofusion_ut failed."
@@ -271,7 +313,7 @@ build_ut_autofusion() {
 build_st_autofuse() {
   echo "$(date '+%F %T') create build directory and build autofuse st";
   cd "${BUILD_PATH}"
-  make -j${THREAD_NUM} autofusion_st
+  make ${VERBOSE} -j${THREAD_NUM} autofusion_st
   if [ $? -ne 0 ]
   then
     echo "execute command: make autofuse_st failed."
@@ -291,7 +333,7 @@ build_st_autofuse() {
 build_st_common() {
   echo "$(date '+%F %T') create build directory and build common st";
   cd "${BUILD_PATH}"
-  make -j${THREAD_NUM} test_common_st
+  make ${VERBOSE} -j${THREAD_NUM} test_common_st
   if [ $? -ne 0 ]
   then
     echo "execute command: make common_st failed."

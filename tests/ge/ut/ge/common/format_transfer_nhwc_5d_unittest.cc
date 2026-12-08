@@ -964,5 +964,27 @@ TEST_F(UtestFormatTransferNhwc5d, nhwc_to_nc1hwc0_overflow_trans_shape) {
   EXPECT_EQ(transfer.TransShape(src_format, {1, kMaxShapeItem, 1, 1}, DT_FLOAT16, dst_format, dst_shape),
             ACL_ERROR_GE_SHAPE_INVALID);
 }
+// 测试场景：NHWC->NC1HWC0 的 dst_shape 维数非法（4 维，期望 5 维）。
+// 预期结果：CheckShapeValid 失败，返回 ACL_ERROR_GE_SHAPE_INVALID。
+TEST_F(UtestFormatTransferNhwc5d, invalid_dst_dims) {
+  uint16_t data[8] = {0};
+  const Format src_format = static_cast<Format>(GetFormatFromSubAndC0(FORMAT_NHWC, FORMAT_RESERVED, 5));
+  const Format dst_format = static_cast<Format>(GetFormatFromSubAndC0(FORMAT_NC1HWC0, FORMAT_RESERVED, 5));
+  TransArgs args{reinterpret_cast<uint8_t *>(data),
+                 src_format,
+                 dst_format,
+                 FORMAT_NHWC,
+                 FORMAT_NC1HWC0,
+                 FORMAT_RESERVED,
+                 FORMAT_RESERVED,
+                 16,
+                 16,
+                 {1, 4, 4, 1},
+                 {1, 4, 4, 1},
+                 DT_FLOAT16};
+  TransResult result;
+  FormatTransferNhwcNc1hwc0 transfer;
+  EXPECT_EQ(transfer.TransFormat(args, result), ACL_ERROR_GE_SHAPE_INVALID);
+}
 }  // namespace formats
 }  // namespace ge

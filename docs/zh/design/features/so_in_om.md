@@ -78,7 +78,13 @@ SO in OM 特性在 OM 文件格式中新增了独立的分区类型 `SO_BINS`：
 | `CUSTOM_OPS` | 自定义算子实例序列化数据 | 与 SO_BINS 中 kCustomOp 类型 SO 配合使用 |
 | `PYTHON_CUSTOM_OPS` | Python 自定义算子的源码 artifact + descriptor manifest（去重、deterministic bytes） | **可选分区**，与 `SO_BINS` 互斥承载 Python 算子（Python 算子不打包任何 SO，由 `FrameworkHostedOp` 标记跳过 SO 收集）；由被图使用且源码可定位的 Python 算子触发，无声明开关。 |
 
-### 2.2 四种 SO 类型
+### 2.2 静态 ATC Autofuse SO 裁剪
+
+离线静态 ATC 默认格式 OM 在保存阶段自动检查每个 Autofuse 节点。只有静态任务、`TBE_KERNELS` 中的 kernel 和 `TILING_DATA` 资源都已就绪的节点才跳过对应 Host SO。动态模型、动态 tiling 依赖、未确认完整资源的节点及双执行体模型继续收集 SO。多个节点共享同一路径时，只要存在需要 SO 的节点就保留该路径。guard SO 按现有逻辑单独保留。
+
+模型保存过程中可能多次收集依赖，裁剪意图保存在根模型中供后续收集使用。节点记录实际裁剪标记，v2 lowering 缺失对应 SO 时提示使用静态加载路径。重打包时只从内存中的 Autofuse SO 补入仍需保留的路径，缺失的保留项从文件加载，guard SO 单独保留。此裁剪默认开启，无需额外环境变量。设备 kernel、tiling 数据和任务继续使用现有 OM 分区及加载路径。
+
+### 2.3 四种 SO 类型
 
 GE 将需要打包的 SO 分为四类，每种对应不同的使用场景和生命周期：
 
@@ -161,7 +167,7 @@ GenerateOfflineModel()
 - 图节点包含 `bin_file_path` 属性
 - 根图 `_guard_check_so_data` 属性非空（ge_root_model.cc）
 
-**说明**：Autofuse 是 GE 的算子自动融合优化特性，融合后的算子会生成独立的 .so 文件，需要随模型一起分发。`CheckAndSetAutofuseSo()` 除了检查 `bin_file_path` 外，还会检查根图的 `_guard_check_so_data` 属性——当该属性非空时，同样设置 kAutofuse 标志位，确保 guard check 数据随模型一起保存和加载。
+**说明**：`CheckAndSetAutofuseSo()` 收集仍需保留的 `bin_file_path`；仅在开启静态裁剪且任务、kernel 和非空 tiling 数据齐备等条件满足时跳过节点，任何节点需要共享路径时仍保留。根图 `_guard_check_so_data` 非空时同样设置 kAutofuse 标志位，确保 guard 数据随模型保存和加载。
 
 #### 3.2.4 CheckAndSetCustomOpSo
 
@@ -200,7 +206,7 @@ SaveCustomOpSoBin()  (model_helper.cc)
 
 SpaceRegistry SO 的文件名会嵌入编译主机的 OS 和 CPU 信息（如 `_linux_x86_64` 后缀），因为 tiling/infer shape 逻辑在主机端执行，需与编译环境匹配。
 
-`SaveAutofuseSoBin()` 除了常规的 `LoadAndStoreOppSo()` 加载外，还有两步额外逻辑：首先将根图 `_guard_check_so_data` 属性内容包装为名为 `guard_check.so` 的 OpSoBin 加入 OpSoStore；然后检查根图的 `bin_file_buffer` ext 属性（已有 OM 重新打包时存在），若非空则直接将其中的 OpSoBin 同步到 OpSoStore，不再重复从磁盘加载。
+`SaveAutofuseSoBin()` 将根图 `_guard_check_so_data` 包装为 `guard_check.so`。已有 OM 重新打包时检查 `bin_file_buffer`：开启裁剪后仅同步仍需保留的 Autofuse 路径和 guard，未在内存中找到的保留路径从文件加载；未开启裁剪时沿用原有同步行为。
 
 ### 3.4 序列化阶段：OpSoStore::Build
 

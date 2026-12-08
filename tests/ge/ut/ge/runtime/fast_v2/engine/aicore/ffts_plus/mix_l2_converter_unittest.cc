@@ -962,4 +962,66 @@ TEST_F(MixL2LoweringUT, lowering_mix_l2_with_output_optional_failed) {
   TestMixL2Lowering(root_graph, global_data, false);
   gert::GlobalDumper::GetInstance()->SetEnableFlags(0UL);
 }
+
+static void BuildMixL2TaskDef(const ge::NodePtr &node, LoweringGlobalData &global_data, bool single) {
+  std::shared_ptr<domi::ModelTaskDef> model_task_def = MakeShared<domi::ModelTaskDef>();
+  auto &task_def = *model_task_def->add_task();
+  task_def.set_type(static_cast<uint32_t>(ModelTaskType::MODEL_TASK_FFTS_PLUS));
+  auto &ffts_plus_task_def = *task_def.mutable_ffts_plus_task();
+  auto &ctx_def_0 = *ffts_plus_task_def.add_ffts_plus_ctx();
+  ctx_def_0.set_context_id(0);
+  ctx_def_0.set_context_type(static_cast<uint32_t>(single ? RT_CTX_TYPE_MIX_AIC : RT_CTX_TYPE_AIV));
+  if (single) {
+    ctx_def_0.mutable_mix_aic_aiv_ctx()->set_args_format("{i_instance0}{i_instance1}{o_instance0}");
+  } else {
+    auto &ctx_def_1 = *ffts_plus_task_def.add_ffts_plus_ctx();
+    ctx_def_1.set_context_id(1);
+    ctx_def_1.set_context_type(static_cast<uint32_t>(RT_CTX_TYPE_MIX_AIC));
+  }
+  domi::AdditionalDataDef *additional_data_def = ffts_plus_task_def.add_additional_data();
+  additional_data_def->set_data_type(0U);
+  additional_data_def->add_context_id(0);
+  domi::FftsPlusSqeDef *ffts_plus_sqe = ffts_plus_task_def.mutable_ffts_plus_sqe();
+  ffts_plus_sqe->set_ready_context_num(1);
+  ffts_plus_sqe->set_total_context_num(single ? 1 : 2);
+
+  global_data.AddCompiledResult(node, {{task_def}});
+  auto space_registry_array = OpImplSpaceRegistryV2Array();
+  space_registry_array[static_cast<size_t>(gert::OppImplVersionTag::kOpp)] = SpaceRegistryFaker().Build();
+  global_data.SetSpaceRegistriesV2(space_registry_array);
+}
+
+TEST_F(MixL2LoweringUT, LoweringMixL2_LoweringFailed_MaxTilingSizeIsMissing) {
+  ComputeGraphPtr root_graph;
+  ge::NodePtr node = nullptr;
+  TBEKernelStore tbe_kernel_store;
+  BuildMixL2NodeGraph(root_graph, node, true);
+  LoweringGlobalData global_data;
+  BuildMixL2TaskDef(node, global_data, true);
+  IMPL_OP(CONV2D_T);
+  IMPL_OP(SQRT_T);
+  (void)ge::AttrUtils::SetBool(node->GetOpDesc(), kUnknownShapeFromFe, true);
+  // the node has compile info but no max tiling size
+  (void)node->GetOpDesc()->DelAttr(bg::kMaxTilingSize);
+
+  TestMixL2Lowering(root_graph, global_data, false);
+}
+
+TEST_F(MixL2LoweringUT, LoweringMixL2_LoweringFailed_AtomicCleanTilingSizeIsMissing) {
+  ComputeGraphPtr root_graph;
+  ge::NodePtr node = nullptr;
+  TBEKernelStore tbe_kernel_store;
+  BuildMixL2NodeGraph(root_graph, node, false);
+  LoweringGlobalData global_data;
+  BuildMixL2TaskDef(node, global_data, false);
+  IMPL_OP(CONV2D_T);
+  IMPL_OP(SQRT_T);
+  (void)ge::AttrUtils::SetBool(node->GetOpDesc(), kUnknownShapeFromFe, false);
+  std::vector<uint32_t> atomic_ctx_id_vec = {0};
+  (void)ge::AttrUtils::SetListInt(node->GetOpDesc(), kAtomicCtxIdList, atomic_ctx_id_vec);
+  // the node has atomic compile info but no atomic clean tiling size
+  (void)node->GetOpDesc()->DelAttr(bg::kMaxAtomicCleanTilingSize);
+
+  TestMixL2Lowering(root_graph, global_data, false);
+}
 }  // namespace gert

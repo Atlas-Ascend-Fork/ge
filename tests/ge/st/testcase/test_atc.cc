@@ -4249,4 +4249,21 @@ TEST_F(AtcCommonSTest, input_shape_dim_value_out_of_range_failed) {
   ReInitGe();
 }
 
+/**
+ * 用例描述：--output_type 的索引值超出 int32 范围（stoi 抛 out_of_range）时上报 E10013，SetOutputNodeInfo 返回失败
+ * 预置条件：构造含 Data 与 NetOutput 节点的计算图
+ * 测试步骤：
+ *   1. 以 "data1:99999999999999999999:FP32" 作为 output_type 调用 SetOutputNodeInfo
+ * 预期结果：
+ *   1. 返回 FAILED
+ */
+TEST_F(AtcCommonSTest, SetOutputNodeInfo_OutputTypeIndexOutOfRange) {
+  auto compute_graph = MakeShared<ComputeGraph>("st_out_type_index_out_of_range");
+  ASSERT_NE(compute_graph, nullptr);
+  ASSERT_NE(compute_graph->AddNode(std::make_shared<OpDesc>("data1", "Data")), nullptr);
+  ASSERT_NE(compute_graph->AddNode(std::make_shared<OpDesc>("netoutput", "NetOutput")), nullptr);
+  auto graph = GraphUtilsEx::CreateGraphFromComputeGraph(compute_graph);
+  EXPECT_EQ(SetOutputNodeInfo(graph, "data1:99999999999999999999:FP32"), FAILED);
+}
+
 }  // namespace ge

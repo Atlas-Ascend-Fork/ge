@@ -132,7 +132,7 @@ Status TransOpNearbyAllreduceFusionPass::RemoveNearbyPairedTransOps(const NodePt
     auto in_node = in_first_peer_anchor->GetOwnerNode();
     auto out_node = out_first_peer_anchor->GetOwnerNode();
 
-    GELOGI("in_node=%s, out_node=%s", in_node->GetName().c_str(), out_node->GetName().c_str());
+    GELOGD("in_node=%s, out_node=%s", in_node->GetName().c_str(), out_node->GetName().c_str());
     if (!IsSymmetricTransOps(in_node, out_node)) {
       GELOGD("ignore asymmetric transop %s and %s for node %s", in_node->GetName().c_str(), out_node->GetName().c_str(),
              node->GetName().c_str());

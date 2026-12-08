@@ -542,7 +542,7 @@ TEST_F(GeIrBuildTest, TestSetOpAttr) {
   // empty config
   EXPECT_EQ(aclgrphSetOpAttr(graph, ATTR_TYPE_KEEP_DTYPE, nullptr), GRAPH_SUCCESS);
 
-  // 配置文件为 unix socket 文件：RealPath/access 校验通过但 ifstream 打开失败(ENXIO)，走 errno 原因拼接分支
+  // 配置文件为 unix socket 文件：RealPath/access 校验通过但 ifstream 打开失败(ENXIO)，走打开失败上报分支
   UnopenableCfgFile keep_dtype_cfg("./st_unopenable_keep_dtype.sock");
   ASSERT_TRUE(keep_dtype_cfg.ok());
   UnopenableCfgFile weight_compress_cfg("./st_unopenable_weight_compress.sock");
@@ -2316,6 +2316,22 @@ TEST_F(GeIrBuildTest, CheckDynamicImagesizeInputShapeValid_InvalidFormat) {
   std::string dynamic_image_size = "224;224";
   std::string input_format = "INVALID_FORMAT";
   EXPECT_EQ(ge::CheckDynamicImagesizeInputShapeValid(shape_map, input_format, dynamic_image_size), false);
+}
+
+/**
+ * 用例描述：设置 --dynamic_batch_size 时 --input_shape 存在维度数为 0 的 shape，上报 E10012 并返回 false
+ * 预置条件：无
+ * 测试步骤：
+ *   1. 构造含空 shape 的 shape_map
+ *   2. 调用 CheckDynamicBatchSizeInputShapeValid
+ * 预期结果：
+ *   1. 返回 false
+ */
+TEST_F(GeIrBuildTest, CheckDynamicBatchSizeInputShapeValid_EmptyShape) {
+  std::map<std::string, std::vector<int64_t>> shape_map;
+  shape_map["input1"] = {};
+  std::string dynamic_batch_size = "1,2,4";
+  EXPECT_EQ(ge::CheckDynamicBatchSizeInputShapeValid(shape_map, dynamic_batch_size), false);
 }
 
 }  // namespace ge

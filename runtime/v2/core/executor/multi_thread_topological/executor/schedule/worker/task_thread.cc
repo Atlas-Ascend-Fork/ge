@@ -46,7 +46,7 @@ void TaskThread::Dump() const {
   GEEVENT("            |-- pop none = %ld, push none = %ld, has leak task = %s", pop_nil_count_, push_nil_count_,
           leaked_task_ ? "true" : "false");
 
-  GEEVENT("            |-- await count = %ld, yield count = %ld, sleep ns = %ld, sleep ms = %ld", await_count_,
+  GEEVENT("            |-- await count = %ld, yield count = %ld, sleep ns = %ld, sleep us = %ld", await_count_,
           yield_count_, sleep_ns_count_, sleep_us_count_);
 }
 

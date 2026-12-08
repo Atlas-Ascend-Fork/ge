@@ -94,7 +94,7 @@ void HashBuffer::AddParamToBuf(const Tensor &tensor) {
 
   const auto ret = memcpy_s(&hash_buf_[offset_], kMaxHashBufSize - offset_, tensor.GetAddr(), tensor.GetSize());
   if (ret != EOK) {
-    GELOGW("Failed to add param to hash buffer, offset %zu, size %zu", offset_, tensor.GetSize());
+    GELOGW("Failed to add param to hash buffer, offset %zu bytes, size %zu bytes", offset_, tensor.GetSize());
     offset_ = kInvalidHashBufOffset;
     return;
   }

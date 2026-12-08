@@ -9,6 +9,7 @@
  */
 
 #include "gtest/gtest.h"
+#include <securec.h>
 #include <gmock/gmock.h>
 #include <mockcpp/mockcpp.hpp>
 
@@ -345,13 +346,17 @@ TEST_F(HcomLoweringTest, ut_hcomLaunchKernel_allgatherv_count0) {
 
   launchArgs.inputAddrs.resize(4);
   launchArgs.inputAddrs[0] = (char *)malloc(1024);
-  memset_s(launchArgs.inputAddrs[0], 1024, 0, 1024);
+  ASSERT_NE(launchArgs.inputAddrs[0], nullptr);
+  EXPECT_EQ(memset_s(launchArgs.inputAddrs[0], 1024, 0, 1024), EOK);
   launchArgs.inputAddrs[1] = (char *)malloc(1024);
-  memset_s(launchArgs.inputAddrs[1], 1024, 0, 1024);
+  ASSERT_NE(launchArgs.inputAddrs[1], nullptr);
+  EXPECT_EQ(memset_s(launchArgs.inputAddrs[1], 1024, 0, 1024), EOK);
   launchArgs.inputAddrs[2] = (char *)malloc(1024);
-  memset_s(launchArgs.inputAddrs[2], 1024, 0, 1024);
+  ASSERT_NE(launchArgs.inputAddrs[2], nullptr);
+  EXPECT_EQ(memset_s(launchArgs.inputAddrs[2], 1024, 0, 1024), EOK);
   launchArgs.inputAddrs[3] = (char *)malloc(1024);
-  memset_s(launchArgs.inputAddrs[3], 1024, 0, 1024);
+  ASSERT_NE(launchArgs.inputAddrs[3], nullptr);
+  EXPECT_EQ(memset_s(launchArgs.inputAddrs[3], 1024, 0, 1024), EOK);
 
   gert::Shape inferShape({0});
   vector<gert::Shape> inShape;
@@ -363,7 +368,8 @@ TEST_F(HcomLoweringTest, ut_hcomLaunchKernel_allgatherv_count0) {
 
   launchArgs.outputAddrs.resize(1);
   launchArgs.outputAddrs[0] = (char *)malloc(1024);
-  memset_s(launchArgs.outputAddrs[0], 1024, 0, 1024);
+  ASSERT_NE(launchArgs.outputAddrs[0], nullptr);
+  EXPECT_EQ(memset_s(launchArgs.outputAddrs[0], 1024, 0, 1024), EOK);
 
   gert::Shape outshape({0});
   launchArgs.outputShapes.push_back(outshape);
@@ -650,13 +656,17 @@ TEST_F(HcomLoweringTest, ut_hcomLaunchKernel_reducescatterv_count0) {
 
   launchArgs.inputAddrs.resize(4);
   launchArgs.inputAddrs[0] = (char *)malloc(1024);
-  memset_s(launchArgs.inputAddrs[0], 1024, 0, 1024);
+  ASSERT_NE(launchArgs.inputAddrs[0], nullptr);
+  EXPECT_EQ(memset_s(launchArgs.inputAddrs[0], 1024, 0, 1024), EOK);
   launchArgs.inputAddrs[1] = (char *)malloc(1024);
-  memset_s(launchArgs.inputAddrs[1], 1024, 0, 1024);
+  ASSERT_NE(launchArgs.inputAddrs[1], nullptr);
+  EXPECT_EQ(memset_s(launchArgs.inputAddrs[1], 1024, 0, 1024), EOK);
   launchArgs.inputAddrs[2] = (char *)malloc(1024);
-  memset_s(launchArgs.inputAddrs[2], 1024, 0, 1024);
+  ASSERT_NE(launchArgs.inputAddrs[2], nullptr);
+  EXPECT_EQ(memset_s(launchArgs.inputAddrs[2], 1024, 0, 1024), EOK);
   launchArgs.inputAddrs[3] = (char *)malloc(1024);
-  memset_s(launchArgs.inputAddrs[3], 1024, 0, 1024);
+  ASSERT_NE(launchArgs.inputAddrs[3], nullptr);
+  EXPECT_EQ(memset_s(launchArgs.inputAddrs[3], 1024, 0, 1024), EOK);
 
   gert::Shape inferShape({0});
   vector<gert::Shape> inShape;
@@ -668,7 +678,8 @@ TEST_F(HcomLoweringTest, ut_hcomLaunchKernel_reducescatterv_count0) {
 
   launchArgs.outputAddrs.resize(1);
   launchArgs.outputAddrs[0] = (char *)malloc(1024);
-  memset_s(launchArgs.outputAddrs[0], 1024, 0, 1024);
+  ASSERT_NE(launchArgs.outputAddrs[0], nullptr);
+  EXPECT_EQ(memset_s(launchArgs.outputAddrs[0], 1024, 0, 1024), EOK);
 
   gert::Shape outshape({0});
   launchArgs.outputShapes.push_back(outshape);
@@ -1280,6 +1291,7 @@ TEST_F(HcomLoweringTest, Ut_HcomCopyInputsToCCLbuff) {
   std::vector<void *> inputAddrs(3, nullptr);
 
   void *cclBuff = malloc(cclBuffSize);
+  ASSERT_NE(cclBuff, nullptr);
   HcclResult result = HcomCopyInputsToCCLbuff(launchArgs, inputsNum, inputsOffset, inputsCount, cclBuff, cclBuffSize,
                                               commCount, inputAddrs);
   EXPECT_EQ(result, HCCL_SUCCESS);

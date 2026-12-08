@@ -20,6 +20,10 @@ class OpSoStoreUtils {
     return (so_flag & EnableSoBinTypeBit(so_bin_type)) != 0;
   }
 
+  static void ClearSoBinType(const SoBinType so_bin_type, uint16_t &so_flag) {
+    so_flag &= static_cast<uint16_t>(~EnableSoBinTypeBit(so_bin_type));
+  }
+
   static void SetSoBinType(const SoBinType so_bin_type, uint16_t &so_flag) {
     so_flag |= EnableSoBinTypeBit(so_bin_type);
   }

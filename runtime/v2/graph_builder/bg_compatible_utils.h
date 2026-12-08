@@ -26,7 +26,7 @@ class CompatibleUtils {
     ge::ModelSerializeImp model_serialize_imp;
     ge::proto::OpDef op_def_proto;
     if (!model_serialize_imp.SerializeNode(node, &op_def_proto)) {
-      GELOGW("Serialize node[name:%s] not success.", node->GetName().c_str());
+      GELOGW("Failed to serialize node[name:%s].", node->GetName().c_str());
       return ge::Buffer();
     }
     ge::Buffer buffer(op_def_proto.ByteSizeLong());

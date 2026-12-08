@@ -3559,7 +3559,8 @@ TEST_F(SymbolicShapeInferFuncUT, InferSymbolicShapeForReshape) {
   EXPECT_EQ(out_shape->GetDim(0), Symbol(1));
   EXPECT_EQ(out_shape->GetDim(1), (s0 * s1 * s2) / Symbol(3));
   EXPECT_EQ(out_shape->GetDim(2), Symbol(3));
-  EXPECT_TRUE(shape_env.HasSymbolAssertInfo(sym::Eq(sym::Mod(s0 * s1 * s2, Symbol(3)), kSymbolZero)));
+  const Expression reshape_size = s0 * s1 * s2;
+  EXPECT_TRUE(shape_env.HasSymbolAssertInfo(sym::Eq(reshape_size, Symbol(3) * sym::Floor(reshape_size / Symbol(3)))));
   // 6. 正常场景：不含-1
   builder.Destroy();
   op_desc = builder.GetOrCreateOpDescPtr();
@@ -3643,6 +3644,10 @@ TEST_F(SymbolicShapeInferFuncUT, InferSymbolicShapeForReshapeUnknownDim) {
       }
       if (expected_assert != nullptr) {
         EXPECT_TRUE(shape_env.HasSymbolAssertInfo(*expected_assert));
+        const auto serialized = expected_assert->Serialize();
+        const auto deserialized = Expression::Deserialize(serialized.get());
+        ASSERT_TRUE(deserialized.IsValid());
+        EXPECT_EQ(std::string(deserialized.Serialize().get()), std::string(serialized.get()));
       }
       if (expected_check != nullptr) {
         EXPECT_TRUE(shape_env.HasSymbolCheckInfo(*expected_check));
@@ -3655,13 +3660,20 @@ TEST_F(SymbolicShapeInferFuncUT, InferSymbolicShapeForReshapeUnknownDim) {
   };
   check("flatten dynamic input", length, {Symbol(-1)}, GRAPH_SUCCESS, {length});
   check("unit denominator", length, {Symbol(1), Symbol(-1)}, GRAPH_SUCCESS, {Symbol(1), length});
-  const Expression dynamic_div_assert = sym::Eq(sym::Mod(Symbol(36), dynamic_one), kSymbolZero);
+  const Expression dynamic_div_assert = sym::Eq(Symbol(36), dynamic_one * sym::Floor(Symbol(36) / dynamic_one));
   const Expression dynamic_div_check = sym::Gt(dynamic_one, kSymbolZero);
   check("dynamic denominator with unit hint", Symbol(36), {dynamic_one, Symbol(-1)}, GRAPH_SUCCESS,
         {dynamic_one, Symbol(36) / dynamic_one}, &dynamic_div_assert, &dynamic_div_check);
-  const Expression divisible_assert = sym::Eq(sym::Mod(length, Symbol(5)), kSymbolZero);
+  const Expression divisible_assert = sym::Eq(length, Symbol(5) * sym::Floor(length / Symbol(5)));
   check("divisible hint only", length, {Symbol(5), Symbol(-1)}, GRAPH_SUCCESS, {Symbol(5), length / Symbol(5)},
         &divisible_assert);
+  const auto rows = shape_env.CreateSymbol(7, MakeShared<InputShapeSource>(2, 0));
+  const auto cols = shape_env.CreateSymbol(8, MakeShared<InputShapeSource>(2, 1));
+  const Expression product = rows * cols;
+  const Expression product_assert = sym::Eq(product, cols * sym::Floor(product / cols));
+  const Expression product_check = sym::Gt(cols, kSymbolZero);
+  check("dynamic product cancellation", product, {Symbol(-1), cols}, GRAPH_SUCCESS, {rows, cols}, &product_assert,
+        &product_check);
   check("integer quotient", Symbol(36), {Symbol(2), Symbol(-1)}, GRAPH_SUCCESS, {Symbol(2), Symbol(18)});
   check("nonintegral quotient", Symbol(15), {Symbol(4), Symbol(-1)}, UNSUPPORTED);
   check("target without hint", Symbol(36), {Symbol("target_without_hint"), Symbol(3)}, UNSUPPORTED);
@@ -8644,6 +8656,37 @@ TEST_F(SymbolicShapeInferFuncUT, InferSymbolicShapeForConv2D_NhwcFilterFormat) {
   ASSERT_EQ(func(infer_context), ge::GRAPH_SUCCESS);
 }
 
+TEST_F(SymbolicShapeInferFuncUT, InferSymbolicShapeForConv2D_DynamicGroupsGuardRoundTrip) {
+  const auto func = GetInferFunc("Conv2D");
+  ASSERT_NE(func, nullptr);
+  InferSymbolShapeContextTestBuilder builder("Conv2D", "conv2D_dynamic_groups");
+  ShapeEnvAttr shape_env;
+  ShapeEnvGuarder guarder(&shape_env);
+  const auto kernel_channels = shape_env.CreateSymbol(3, MakeShared<InputShapeSource>(0, 0));
+  const auto group_dim = shape_env.CreateSymbol(2, MakeShared<InputShapeSource>(0, 1));
+  const auto out_per_group = shape_env.CreateSymbol(8, MakeShared<InputShapeSource>(1, 0));
+  const Expression input_channels = kernel_channels * group_dim;
+  const Expression output_channels = group_dim * out_per_group;
+  BuildConv2DInferContext(builder, {Symbol(2), Symbol(28), Symbol(28), input_channels},
+                          {Symbol(3), Symbol(3), kernel_channels, output_channels}, {1, 1, 1, 1}, {0, 0, 0, 0},
+                          {1, 1, 1, 1}, 1, FORMAT_NHWC, FORMAT_HWCN);
+  const auto infer_context = builder.Build();
+  ASSERT_EQ(func(infer_context), ge::GRAPH_SUCCESS);
+  EXPECT_EQ(infer_context->GetOutputSymbolShape(0)->GetDim(3), output_channels);
+
+  const auto expect_roundtrip = [](const std::vector<SymbolCheckInfo> &guards) {
+    for (const auto &guard : guards) {
+      const auto serialized = guard.expr.Serialize();
+      const auto deserialized = Expression::Deserialize(serialized.get());
+      ASSERT_TRUE(deserialized.IsValid()) << serialized.get();
+      EXPECT_EQ(std::string(deserialized.Serialize().get()), std::string(serialized.get()));
+    }
+  };
+  EXPECT_FALSE(shape_env.GetAllSymbolAssertInfos().empty());
+  expect_roundtrip(shape_env.GetAllSymbolAssertInfos());
+  expect_roundtrip(shape_env.GetAllSymbolCheckInfos());
+}
+
 TEST_F(SymbolicShapeInferFuncUT, InferSymbolicShapeForConv2D_InvalidGroupsZero) {
   auto func = GetInferFunc("Conv2D");
   ASSERT_TRUE(func != nullptr);
@@ -9346,7 +9389,8 @@ TEST_F(SymbolicShapeInferFuncUT, InferSymbolicShapeForReshapeMinusOneHintSymboli
   ASSERT_EQ(func(infer_context), ge::GRAPH_SUCCESS);
   EXPECT_EQ(SymbolicInferUtil::GetSymbolDims(*infer_context->GetOutputSymbolShape(0)),
             (std::vector<Expression>{Symbol(2), (s0 * s1) / Symbol(2)}));
-  EXPECT_TRUE(shape_env.HasSymbolAssertInfo(sym::Eq(sym::Mod(s0 * s1, Symbol(2)), kSymbolZero)));
+  const Expression reshape_size = s0 * s1;
+  EXPECT_TRUE(shape_env.HasSymbolAssertInfo(sym::Eq(reshape_size, Symbol(2) * sym::Floor(reshape_size / Symbol(2)))));
   EXPECT_TRUE(shape_env.HasSymbolCheckInfo(sym::Eq(minus_one, Symbol(-1))));
 }
 

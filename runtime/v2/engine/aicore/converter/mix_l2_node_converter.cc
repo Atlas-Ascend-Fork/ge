@@ -144,7 +144,7 @@ std::vector<bg::ValueHolderPtr> MixL2UpdateArgs(std::vector<bg::ValueHolderPtr> 
   size_t io_addr_num = input_addrs.size() + output_addrs.size();
   auto io_num_holder = bg::ValueHolder::CreateConst(&io_addr_num, sizeof(io_addr_num));
   if (io_num_holder == nullptr) {
-    GELOGE(ge::FAILED, "Create io add num holder failed.");
+    GELOGE(ge::FAILED, "Create io addr num holder failed.");
     return {};
   }
   inputs.emplace_back(io_num_holder);
@@ -283,7 +283,7 @@ ge::graphStatus CalcMixL2ArgsMem(const ge::NodePtr &node, const LoweringGlobalDa
   if (node->GetOpDesc()->HasAttr(optiling::COMPILE_INFO_JSON) || sta_tiling_depend) {
     int64_t tiling_max_size = -1;
     if (!ge::AttrUtils::GetInt(node->GetOpDesc(), bg::kMaxTilingSize, tiling_max_size) || tiling_max_size < 0) {
-      GELOGE(ge::PARAM_INVALID, "Node[%s(%s)] Invalid max tiling size: %zu.", node->GetName().c_str(),
+      GELOGE(ge::PARAM_INVALID, "Node[%s(%s)] Invalid max tiling size: %ld.", node->GetName().c_str(),
              node->GetType().c_str(), tiling_max_size);
       return ge::GRAPH_FAILED;
     }
@@ -299,7 +299,7 @@ ge::graphStatus CalcMixL2ArgsMem(const ge::NodePtr &node, const LoweringGlobalDa
     if (node->GetOpDesc()->HasAttr(optiling::ATOMIC_COMPILE_INFO_JSON)) {
       int64_t tiling_size = -1;
       if (!ge::AttrUtils::GetInt(node->GetOpDesc(), bg::kMaxAtomicCleanTilingSize, tiling_size) || tiling_size < 0) {
-        GELOGE(ge::PARAM_INVALID, "Node[%s]Invalid atomic tiling size:%ld.", node->GetName().c_str(), tiling_size);
+        GELOGE(ge::PARAM_INVALID, "Node[%s] Invalid atomic tiling size: %ld.", node->GetName().c_str(), tiling_size);
         return ge::GRAPH_FAILED;
       }
       auto aligned_atomic_max_size = ge::RoundUp(static_cast<uint64_t>(tiling_size), sizeof(uintptr_t));
@@ -401,7 +401,7 @@ ge::Status InitInputsForMixL2(const ge::NodePtr &node, const LowerInput &lower_i
     if ((anchor == nullptr) || (anchor->GetPeerOutAnchor() == nullptr)) {
       placed_input_addrs.emplace_back(empty_val);
       placed_input_shapes.emplace_back(empty_shape);
-      GELOGD("Input anchor [%zu] is suspend.", anchor_index);
+      GELOGD("Input anchor [%zu] is suspended.", anchor_index);
       anchor_index++;
       continue;
     }
@@ -495,7 +495,7 @@ ge::Status AllocMixL2AllMem(const ge::NodePtr &node, const LowerInput &lower_inp
     return ge::FAILED;
   }
 
-  GELOGD("Allocate mix l2 total size: %zu.", all_mem_para.total_size);
+  GELOGD("Allocate mix l2 total size: %zu bytes.", all_mem_para.total_size);
   all_mem_para.host_addr_base = bg::AllocMemOnInit(kOnHost, all_mem_para.total_size, *lower_input.global_data);
   FE_ASSERT_NOTNULL(all_mem_para.host_addr_base);
   all_mem_para.dev_addr_base = bg::AllocMemOnInit(kOnDeviceHbm, all_mem_para.total_size, *lower_input.global_data);

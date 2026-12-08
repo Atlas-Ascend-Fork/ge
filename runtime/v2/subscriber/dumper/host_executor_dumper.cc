@@ -246,13 +246,13 @@ void HostExecutorDumper::ParseDumpStep() {
     for (const auto &match_vec : match_vecs) {
       if (regex_match(match_vec, result, pattern)) {
         step_set_.insert(static_cast<int64_t>(std::strtol(match_vec.c_str(), nullptr, kDecimal)));
-        GELOGI("[HostDumper] Insert one step:%d", std::strtol(match_vec.c_str(), nullptr, kDecimal));
+        GELOGI("[HostDumper] Insert one step:%ld", std::strtol(match_vec.c_str(), nullptr, kDecimal));
       } else {
         auto vec_split = ge::StringUtils::Split(match_vec, '-');
         const auto lower_range = static_cast<int64_t>(std::strtol(vec_split[0UL].c_str(), nullptr, kDecimal));
         const auto higher_range = static_cast<int64_t>(std::strtol(vec_split[1UL].c_str(), nullptr, kDecimal));
         step_range_.emplace_back(lower_range, higher_range);
-        GELOGI("[HostDumper] Insert step range from %d to %d", lower_range, higher_range);
+        GELOGI("[HostDumper] Insert step range from %ld to %ld", lower_range, higher_range);
       }
     }
   }

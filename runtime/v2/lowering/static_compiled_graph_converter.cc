@@ -145,7 +145,7 @@ ge::Status MallocFixedFeatureMemOnInitRootIfNeed(LoweringGlobalData &global_data
       fixed_tensor_data = init_outputs[0];
       GELOGI(
           "need to malloc fixed_feature_memory base by user allocator or session fixed base allocator. type: %s,"
-          " addr: %p, size: %zu",
+          " addr: %p, size: %zu bytes",
           ge::MemTypeUtils::ToString(mem_type).c_str(), user_set_fixed_addr, fixed_size);
     } else {
       auto init_outputs =
@@ -154,7 +154,7 @@ ge::Status MallocFixedFeatureMemOnInitRootIfNeed(LoweringGlobalData &global_data
       fixed_tensor_data = init_outputs[0];
       GELOGI(
           "need to malloc fixed_feature_memory base by user allocator or inner allocator. type: %s, addr: %p,"
-          " size: %zu",
+          " size: %zu bytes",
           ge::MemTypeUtils::ToString(mem_type).c_str(), user_set_fixed_addr, fixed_size);
     }
   } else {
@@ -162,7 +162,7 @@ ge::Status MallocFixedFeatureMemOnInitRootIfNeed(LoweringGlobalData &global_data
         global_data.GetOrCreateUniqueValueHolder("EmptyFixedFeatureMemory_" + std::to_string(mem_type), empty_builder);
     GE_ASSERT_TRUE(!init_outputs.empty());
     fixed_tensor_data = init_outputs[0];
-    GELOGI("no need to malloc fixed_feature_memory base. type: %s, addr: %p, size: %zu",
+    GELOGI("no need to malloc fixed_feature_memory base. type: %s, addr: %p, size: %zu bytes",
            ge::MemTypeUtils::ToString(mem_type).c_str(), user_set_fixed_addr, fixed_size);
   }
   return ge::SUCCESS;
@@ -344,7 +344,7 @@ ge::Status MallocWorkspaceMem(ge::GeModel *ge_model, LoweringGlobalData &global_
     workspace_holders.emplace_back(memory_holder);
     owned_memories.emplace_back(memory_holder);
     oss << "[type: " << ge::MemTypeUtils::ToString(mem_info.memory_type) << std::dec << ", placement: " << placement
-        << ", size: " << mem_info.memory_size << "], ";
+        << ", size: " << mem_info.memory_size << " bytes], ";
   }
   GELOGI("total workspace_holders num: %zu, %s", workspace_holders.size(), oss.str().c_str());
   return ge::SUCCESS;
@@ -441,7 +441,7 @@ const LowerResult *BuildKnownSubgraphOutputs(const ge::NodePtr &node, LowerInput
 
   for (auto node_and_lower_result : node_and_lower_results) {
     auto &in_node = node_and_lower_result.first;
-    GELOGI("Start assemble lower result of node %s type %s", in_node->GetNamePtr(), in_node->GetTypePtr());
+    GELOGI("Start assembling lower result of node %s type %s", in_node->GetNamePtr(), in_node->GetTypePtr());
     GE_ASSERT(in_node->GetOpDescBarePtr()->SetExtAttr(
         kLoweringResult, PlacedLoweringResult(in_node, std::move(node_and_lower_result.second))));
   }

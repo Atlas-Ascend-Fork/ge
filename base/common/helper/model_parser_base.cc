@@ -45,11 +45,9 @@ Status ModelParserBase::LoadFromFile(const char_t *const model_path, const int32
 
   const int64_t length = GetFileLength(model_path);
   if (length == -1) {
-    const std::string reason =
-        "the file does not exist, is empty, or its size could not be determined; the valid size range is (0, " +
-        std::to_string(kMaxFileSizeLimit) + " bytes]";
-    (void)REPORT_PREDEFINED_ERR_MSG("E13026", std::vector<const char *>({"pathname", "reason"}),
-                                    std::vector<const char *>({model_path, reason.c_str()}));
+    (void)REPORT_PREDEFINED_ERR_MSG("E13015", std::vector<const char *>({"file", "size", "maxsize"}),
+                                    std::vector<const char *>({model_path, std::to_string(length).c_str(),
+                                                               std::to_string(kMaxFileSizeLimit).c_str()}));
     GELOGE(ACL_ERROR_GE_EXEC_MODEL_PATH_INVALID, "[Check][Param]File [%s] size %lld is out of range (0, %lld].",
            model_path, length, kMaxFileSizeLimit);
     return ACL_ERROR_GE_EXEC_MODEL_PATH_INVALID;
@@ -77,11 +75,11 @@ Status ModelParserBase::LoadFromFile(const char_t *const model_path, const int32
   if (data == nullptr) {
     GELOGE(ACL_ERROR_GE_MEMORY_ALLOCATION,
            "[Load][ModelFromFile]Failed, "
-           "bad memory allocation occurred(need %" PRIu64 " bytes), file %s",
+           "bad memory allocation occurred(need %" PRIu64 "), file %s",
            len, model_path);
     REPORT_INNER_ERR_MSG("E19999",
                          "Load model from file %s failed, "
-                         "bad memory allocation occurred(need %" PRIu64 " bytes)",
+                         "bad memory allocation occurred(need %" PRIu64 ")",
                          model_path, len);
     return ACL_ERROR_GE_MEMORY_ALLOCATION;
   }

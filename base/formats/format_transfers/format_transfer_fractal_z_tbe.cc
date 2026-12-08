@@ -30,7 +30,8 @@ enum class NdDimIndex { k2dC, k2dN, k2dDimsNum };
 Status TransShapeNdToFz(const std::vector<int64_t> &src_shape, const Format &dst_format,
                         std::vector<int64_t> &dst_shape) {
   if (!CheckShapeValid(src_shape, static_cast<int64_t>(NdDimIndex::k2dDimsNum))) {
-    GELOGE(FAILED, "src_shape is invalid");
+    GELOGE(FAILED, "src_shape is invalid, shape %s, expect %d dims", ShapeToString(src_shape).c_str(),
+           static_cast<int32_t>(NdDimIndex::k2dDimsNum));
     return FAILED;  // Only support 2D to fracz
   }
 
@@ -53,7 +54,7 @@ Status TransShapeNdToFz(const std::vector<int64_t> &src_shape, const Format &dst
   dst_shape.push_back(kNiSize);
   dst_shape.push_back(c0);
   if (!IsShapeValid(dst_shape)) {
-    GELOGE(FAILED, "dst_shape is invalid");
+    GELOGE(FAILED, "dst_shape is invalid, shape %s", ShapeToString(dst_shape).c_str());
     return FAILED;
   }
   return SUCCESS;
@@ -100,7 +101,8 @@ Status TransFormatNdToFz(const TransArgs &args, TransResult &result) {
                          static_cast<size_t>(data_size));
         }
         if (ret != EOK) {
-          GELOGE(FAILED, "ret != EOK");
+          GELOGE(FAILED, "[Operate][Memory] failed to write dst buf at offset %lld, pad_zero %d, ret %d",
+                 static_cast<long long>(dst_offset), static_cast<int32_t>(pad_zero), ret);
           return FAILED;
         }
       }
@@ -120,7 +122,8 @@ Status FormatTransferFractalZTbe::TransFormat(const TransArgs &args, TransResult
     return ret;
   }
   if ((!args.dst_shape.empty()) && (args.dst_shape != expect_shape)) {
-    GELOGE(ACL_ERROR_GE_SHAPE_INVALID, "dst_shape is empty or invalid");
+    GELOGE(ACL_ERROR_GE_SHAPE_INVALID, "dst_shape is empty or mismatched, dst shape %s, expect shape %s",
+           ShapeToString(args.dst_shape).c_str(), ShapeToString(expect_shape).c_str());
     return ACL_ERROR_GE_SHAPE_INVALID;
   }
 

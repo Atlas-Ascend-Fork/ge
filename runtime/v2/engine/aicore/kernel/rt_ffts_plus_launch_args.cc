@@ -280,8 +280,9 @@ ge::graphStatus RtFFTSKernelLaunchArgs::Init(const RtFFTSKernelLaunchArgs::Compu
   atom_tiling_offset_ = args_desc.GetCap(kAtomTilingData);
   atom_tiling_abs_pos_ = GetArgsPointer<uint8_t>(kAtomTilingData) - reinterpret_cast<uint8_t *>(this);
   GELOGD(
-      "Args total size[%zu], tiling:offset[%zu]abs_pos[%zu], args:pos[%zu]abs_pos[%zu],"
-      " atom:args[%zu]tiling[%zu]offset[%zu].",
+      "Args total size[%zu bytes], tiling:offset[%zu bytes]abs_pos[%zu bytes],"
+      " args:pos[%zu]abs_pos[%zu bytes],"
+      " atom:args[%zu bytes]tiling[%zu bytes]offset[%zu bytes].",
       args_size_, tiling_offset_, tiling_abs_pos_, args_pos_, args_abs_pos_, atom_args_abs_pos_, atom_tiling_abs_pos_,
       atom_tiling_offset_);
 

@@ -77,8 +77,8 @@ ge::graphStatus AllocSpecifiedMem(KernelContext *context) {
     *(tensor_data_info[i]) =
         TensorUtils::ToTensorData(mem_block->GetMemBlock(), mem_block->GetSize(), gert_allocator->GetPlacement());
 
-    KERNEL_TRACE(TRACE_STR_ALLOC_MEM ", index %zu, tensor data address %p", 0, mem_block, mem_block->GetAddr(),
-                 shape_sizes_data[i], i, tensor_data_info[i]->GetAddr());
+    KERNEL_TRACE(TRACE_STR_ALLOC_MEM ", index %zu, tensor data address %p", static_cast<int64_t>(0), mem_block,
+                 mem_block->GetAddr(), shape_sizes_data[i], i, tensor_data_info[i]->GetAddr());
   }
 
   auto tensor_data_av = context->GetOutput(0);

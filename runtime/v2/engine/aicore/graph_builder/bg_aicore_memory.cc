@@ -61,7 +61,7 @@ DevMemValueHolderPtr AllocAiCoreWorkspaceMem(const ge::NodePtr node, TensorPlace
   int64_t buffer_size = 0;
   bg::ValueHolderPtr expand_work = nullptr;
   if (ge::AttrUtils::GetInt(node->GetOpDesc(), gert::kOpDfxBufferSize, buffer_size) && buffer_size > 0) {
-    GELOGD("Node[%s] buffer size is %ld.", node->GetNamePtr(), buffer_size);
+    GELOGD("Node[%s] buffer size is %ld bytes.", node->GetNamePtr(), buffer_size);
     size_t buf_size = buffer_size;
     auto buffer_size_holder = bg::ValueHolder::CreateConst(&buf_size, sizeof(buf_size));
     expand_work =

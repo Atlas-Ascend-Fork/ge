@@ -29,6 +29,7 @@
 #include "ge_graph_dsl/assert/graph_assert.h"
 #include "utils/graph_factory.h"
 #include "graph/manager/graph_var_manager.h"
+#include "session/session_manager.h"
 #include "ge_running_env/tensor_utils.h"
 #include "ge_running_env/fake_graph_optimizer.h"
 #include "ge_running_env/ge_running_env_faker.h"
@@ -1023,4 +1024,18 @@ TEST_F(VariableAccSt, GetVarMemoryAddrAutoMallocFailedReturnsNullptr) {
   NullMallocMemoryManager null_malloc_mem_manager;
   var_manager.SetMemManager(&null_malloc_mem_manager);
   EXPECT_EQ(var_manager.GetVarMemoryAddr("st_auto_malloc_graph", logic_addr, RT_MEMORY_HBM, 0U), nullptr);
+}
+
+/**
+ * 用例描述：SessionManager 未初始化时获取下一个 session id，走未初始化保护分支并上报内部错误
+ * 预置条件：直接构造 SessionManager，其 init_flag_ 默认为 false
+ * 测试步骤：
+ *   1. 调用 SessionManager::GetNextSessionId
+ * 预期结果：
+ *   1. 返回 GE_SESSION_MANAGER_NOT_INIT
+ */
+TEST_F(VariableAccSt, GetNextSessionIdBeforeInitReturnsNotInit) {
+  SessionManager session_manager;
+  SessionId next_session_id = 0;
+  EXPECT_EQ(session_manager.GetNextSessionId(next_session_id), GE_SESSION_MANAGER_NOT_INIT);
 }

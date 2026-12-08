@@ -11,6 +11,7 @@
 #include "kernel_run_context_faker.h"
 #include "graph/compute_graph.h"
 #include "exe_graph/lowering/bg_kernel_context_extend.h"
+#include "exe_graph/runtime/eager_op_execution_context.h"
 #include "exe_graph/runtime/tiling_context.h"
 
 namespace gert {
@@ -516,7 +517,8 @@ void OpExecuteLaunchContextFaker::UpdateOutputs() {
 }
 
 EagerOpExecutionContextFaker &EagerOpExecutionContextFaker::NodeIoNum(size_t input_num, size_t output_num) {
-  base_faker_.KernelIONum(input_num + kEnd, output_num + 1UL);
+  base_faker_.KernelIONum(input_num + kEnd,
+                          output_num + static_cast<size_t>(EagerOpExecutionContext::AdditionalOutputIndex::kNum));
   base_faker_.NodeIoNum(input_num, output_num);
   return *this;
 }
@@ -534,6 +536,11 @@ EagerOpExecutionContextFaker &EagerOpExecutionContextFaker::OutputTensor(std::ve
 EagerOpExecutionContextFaker &EagerOpExecutionContextFaker::OutputMem(
     std::shared_ptr<std::vector<gert::GertMemBlock *>> &output_block_memory) {
   output_block_memory_ = output_block_memory;
+  return *this;
+}
+
+EagerOpExecutionContextFaker &EagerOpExecutionContextFaker::ContextInfo(CustomOpContextInfo &context_info) {
+  context_info_ = &context_info;
   return *this;
 }
 
@@ -570,11 +577,12 @@ void EagerOpExecutionContextFaker::UpdateInputs() {
 }
 
 void EagerOpExecutionContextFaker::UpdateOutputs() {
-  std::vector<void *> outputs;
-  for (const auto output_tensor : output_tensor_) {
-    outputs.push_back(output_tensor);
-  }
-  outputs.push_back(output_block_memory_.get());
+  using OutputIndex = EagerOpExecutionContext::AdditionalOutputIndex;
+  const auto output_num = output_tensor_.size();
+  std::vector<void *> outputs(output_tensor_.begin(), output_tensor_.end());
+  outputs.resize(output_num + static_cast<size_t>(OutputIndex::kNum), nullptr);
+  outputs[output_num + static_cast<size_t>(OutputIndex::kWorkSpace)] = output_block_memory_.get();
+  outputs[output_num + static_cast<size_t>(OutputIndex::kContextInfo)] = context_info_;
   base_faker_.Outputs(std::move(outputs));
 }
 

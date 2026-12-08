@@ -562,7 +562,7 @@ Status DataSliceAdapter::TransByAxisTypeStr(const OpDescPtr &op, const std::stri
     return FAILED;
   }
   if (axis_type_str == "element_type" && FixAxisTypeInfoToOne(axis_type_info) != SUCCESS) {
-    GELOGW("Fix axis type info to on for element_type failed");
+    GELOGW("Fix axis type info to one for element_type failed");
     return FAILED;
   }
 

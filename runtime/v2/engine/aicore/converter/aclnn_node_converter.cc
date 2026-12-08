@@ -89,7 +89,7 @@ bool BuildOpInputTensors(const ge::NodePtr &node, const LowerInput &lower_input,
     index++;
   }
   if (lower_input.input_shapes.size() != op_exe_tensors.size()) {
-    GELOGE(ge::FAILED, "Size[%zu] of input shapes and size[%zu] of input tensor is not same.",
+    GELOGE(ge::FAILED, "Size[%zu] of input shapes and size[%zu] of input tensor are not the same.",
            lower_input.input_shapes.size(), op_exe_tensors.size());
     return false;
   }

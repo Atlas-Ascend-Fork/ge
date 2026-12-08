@@ -200,4 +200,40 @@ TEST_F(TilingCompatibleLegacyKernelUt, Tiling_Failed_WhenFuncFailed) {
   RunTilingAndCheck(FailedOpTilingFuncV3,
                     [&](ge::graphStatus result, KernelContext *context) { ASSERT_NE(result, ge::GRAPH_SUCCESS); });
 }
+
+TEST_F(TilingCompatibleLegacyKernelUt, Tiling_Failed_WhenTilingVersionIsUnsupported) {
+  StorageShape input_shape{{1, 2, 2, 256}, {1, 1, 2, 2, 256}};
+  StorageShape output_shape{{2, 2, 1, 256}, {2, 1, 2, 1, 256}};
+  // build operator with single input and single output
+  ge::OpDescPtr desc_ptr = std::make_shared<ge::OpDesc>("test", "Test");
+  ASSERT_EQ(desc_ptr->AddInputDesc("x", ge::GeTensorDesc(ge::GeShape({1, -1, 16, 16}), ge::FORMAT_NCHW)),
+            ge::GRAPH_SUCCESS);
+  ASSERT_EQ(desc_ptr->AddOutputDesc("y", ge::GeTensorDesc(ge::GeShape({1, -1, 8, 8}), ge::FORMAT_NCHW)),
+            ge::GRAPH_SUCCESS);
+  desc_ptr->SetOpInferDepends({"x"});
+  auto compute_graph = std::make_shared<ge::ComputeGraph>("test");
+  auto test_node = compute_graph->AddNode(desc_ptr);
+  auto op = ge::OpDescUtils::CreateOperatorFromNode(test_node);
+
+  auto workspace_size_holder = ContinuousVector::Create<size_t>(8);
+  auto ws_size = reinterpret_cast<ContinuousVector *>(workspace_size_holder.get());
+  auto param = gert::TilingData::CreateCap(2048);
+  // tiling version is neither v3 nor v4
+  uint64_t tiling_version = static_cast<uint64_t>(kernel::TilingVersion::kInvalidVersion);
+  auto run_context = gert::KernelRunContextFaker()
+                         .NodeIoNum(1, 1)
+                         .KernelIONum(6, TilingContext::kOutputNum)
+                         .Inputs({&op, nullptr, (void *)tiling_version, nullptr, &input_shape, &output_shape})
+                         .IrInputNum(1)
+                         .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_NCHW, ge::FORMAT_NCHW)
+                         .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_NCHW, ge::FORMAT_NCHW)
+                         .Build();
+  run_context.GetContext<KernelContext>()->GetOutput(TilingContext::kOutputTilingData)->Set(param.get(), nullptr);
+  run_context.GetContext<KernelContext>()->GetOutput(TilingContext::kOutputWorkspace)->Set(ws_size, nullptr);
+
+  auto tiling_func = KernelRegistry::GetInstance().FindKernelFuncs("CompatibleTilingLegacy");
+  ASSERT_NE(tiling_func, nullptr);
+  // the tiling version check fails before any tiling func is called
+  ASSERT_NE(tiling_func->run_func(run_context), ge::GRAPH_SUCCESS);
+}
 }  // namespace gert

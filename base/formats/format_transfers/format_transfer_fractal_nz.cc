@@ -237,7 +237,7 @@ Status TransFormatFromFracNzToNd(const TransArgs &args, TransResult &result, con
            TypeUtils::FormatToSerialString(args.dst_format).c_str(), dst_size);
     REPORT_INNER_ERR_MSG("E19999",
                          "Failed to trans format from %s to %s and allocate memory "
-                         "for dst buf %" PRId64 "",
+                         "for dst buf %" PRId64 " bytes",
                          TypeUtils::FormatToSerialString(args.src_format).c_str(),
                          TypeUtils::FormatToSerialString(args.dst_format).c_str(), dst_size);
     return ACL_ERROR_GE_MEMORY_ALLOCATION;
@@ -460,7 +460,8 @@ Status FormatTransferFractalNzND::TransShape(const Format src_format, const std:
   (void)src_shape;
   (void)data_type;
   (void)dst_shape;
-  GELOGD("The shape derivation from %s to %s is not unique. Trans shape is not supported",
+  GELOGE(ACL_ERROR_GE_FORMAT_INVALID,
+         "[Check][Format]Failed, the shape derivation from %s to %s is not unique, trans shape is not supported",
          TypeUtils::FormatToSerialString(src_format).c_str(), TypeUtils::FormatToSerialString(dst_format).c_str());
   return ACL_ERROR_GE_FORMAT_INVALID;
 }

@@ -357,6 +357,8 @@ HCCL（Huawei Collective Communication Library）涉及跨设备通信，卸载�
 
 v2 的核心思想是 **Lowering**——将高层 ComputeGraph 转换为底层 ExecuteGraph，使得运行时只需要一个极其简单的执行循环。
 
+对于已在静态 ATC OM 中裁剪 Host SO 的 Autofuse 节点，若 v2 lowering 无法从模型或文件获取该 SO，会提示使用静态模型加载路径；详见 [SO in OM](../../features/so_in_om.md)。
+
 ### 4.2 Lowering：从 ComputeGraph 到 ExecuteGraph
 
 `GraphConverter::ConvertComputeGraphToExecuteGraph`（`runtime/v2/lowering/graph_converter.cc`）是 v2 的核心转换流程：
