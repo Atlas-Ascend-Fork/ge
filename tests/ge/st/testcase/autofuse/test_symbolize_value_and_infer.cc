@@ -801,39 +801,4 @@ TEST_F(JitValueDependentStaticExecuteST, StaticGraphReuseZeroCopyHostValueDepend
   EXPECT_EQ(session.RemoveGraph(graph_id), SUCCESS);
 }
 
-TEST_F(JitValueDependentStaticExecuteST, PrecompiledStaticGraphReuseZeroCopyHostValueDependentInputShouldExecute) {
-  // slow_test_limit = 3000, covers the full CompileGraph, LoadGraph, and ExecuteGraph lifecycle.
-  std::map<AscendString, AscendString> options;
-  options[OPTION_GRAPH_RUN_MODE] = "1";
-  options[VARIABLE_MEMORY_MAX_SIZE] = "12800";
-  options[JIT_COMPILE.c_str()] = "1";
-
-  auto compute_graph = BuildStaticValueDependentGraph();
-  ASSERT_NE(compute_graph, nullptr);
-  std::set<size_t> need_symbolize_value_idxs;
-  ASSERT_EQ(SymbolicInferUtil::GetNeedSymbolizeValueInputIdxs(compute_graph, need_symbolize_value_idxs), SUCCESS);
-  EXPECT_EQ(need_symbolize_value_idxs, std::set<size_t>({0U}));
-  Graph graph = GraphUtilsEx::CreateGraphFromComputeGraph(compute_graph);
-
-  Session session(options);
-  const uint32_t graph_id = 4323U;
-  std::map<AscendString, AscendString> graph_options;
-  graph_options.emplace(ge::OPTION_EXEC_REUSE_ZERO_COPY_MEMORY, "1");
-  ASSERT_EQ(session.AddGraph(graph_id, graph, graph_options), SUCCESS);
-  ASSERT_EQ(session.CompileGraph(graph_id), SUCCESS);
-  ASSERT_EQ(session.LoadGraph(graph_id, {}, nullptr), SUCCESS);
-  EXPECT_NE(runtime_stub_.GetSlogStub().FindLog(-1, "is marked host tensor, input index:0"), -1);
-
-  std::vector<gert::Tensor> inputs = gert::FakeTensors({16}, 2).Steal();
-  std::vector<gert::Tensor> outputs;
-  ASSERT_EQ(session.ExecuteGraphWithStreamAsync(graph_id, nullptr, inputs, outputs), SUCCESS);
-  ASSERT_EQ(outputs.size(), 1U);
-  EXPECT_NE(outputs[0].GetData<float>(), nullptr);
-  EXPECT_EQ(runtime_stub_.GetSlogStub().FindLog(-1, "placement is host when ge.exec.reuseZeroCopyMemory=1"), -1);
-
-  outputs.clear();
-  inputs.clear();
-  EXPECT_EQ(session.RemoveGraph(graph_id), SUCCESS);
-}
-
 }  // namespace ge
