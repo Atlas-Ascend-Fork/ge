@@ -195,10 +195,21 @@ Status PrepareGraphInputs(const ComputeGraphPtr &graph, std::vector<gert::Tensor
   return SUCCESS;
 }
 
-Status MarkHostTensorInputs(const ComputeGraphPtr &graph, const std::vector<gert::Tensor> &inputs) {
+Status MarkHostTensorInputs(const std::vector<NodePtr> &nodes) {
+  for (const auto &node : nodes) {
+    const auto &op_desc = node->GetOpDesc();
+    GE_ASSERT_NOTNULL(op_desc);
+    GE_ASSERT_TRUE(AttrUtils::SetBool(op_desc, ATTR_NAME_HOST_TENSOR_AS_MODEL_INPUT, true));
+    GELOGI("mark data node %s as host tensor.", node->GetNamePtr());
+  }
+  return SUCCESS;
+}
+
+Status MarkHostTensorInputsByPlacement(const ComputeGraphPtr &graph, const std::vector<gert::Tensor> &inputs) {
   GE_ASSERT_NOTNULL(graph);
-  for (const auto &node : graph->GetDirectNode()) {
-    if (node == nullptr || !OpTypeUtils::IsDataNode(node->GetType())) {
+  std::vector<NodePtr> host_nodes;
+  for (const auto &node : graph->GetInputNodes()) {
+    if (node == nullptr) {
       continue;
     }
     const auto &op_desc = node->GetOpDesc();
@@ -209,11 +220,10 @@ Status MarkHostTensorInputs(const ComputeGraphPtr &graph, const std::vector<gert
       continue;
     }
     if (gert::TensorPlacementUtils::IsOnHost(inputs[static_cast<size_t>(data_index)].GetPlacement())) {
-      (void)AttrUtils::SetBool(op_desc, ATTR_NAME_HOST_TENSOR_AS_MODEL_INPUT, true);
-      GELOGI("mark data node input index %d as host tensor.", data_index);
+      host_nodes.emplace_back(node);
     }
   }
-  return SUCCESS;
+  return MarkHostTensorInputs(host_nodes);
 }
 
 // 收集"必须保留在host"的输入集合(cond ∪ value-dependent)，即 BuildCompileInputs 编译时
@@ -359,6 +369,7 @@ Status JitExecutor::CompileGraph(UserGraphExecution &task, uint64_t session_id) 
     std::lock_guard<std::mutex> locker(mutex_);
     gep = ep->FindOrCreateGuarded(*task.external_rt_inputs);
     GE_ASSERT_NOTNULL(gep);
+    GE_ASSERT_SUCCESS(MarkHostTensorInputsByPlacement(gep->GetGraph(), *task.external_rt_inputs));
     GELOGD("Get GEP[compiled_graph_id:%u] [compiled? %d] of EP[%ld] USER_GRAPH[%u].", gep->GetCompiledGraphId(),
            gep->Compiled(), ep->GetId(), task.user_graph_id);
     GE_ASSERT_SUCCESS(Compile(tensors, gep, session_id));
@@ -550,7 +561,7 @@ Status JitExecutor::GetOrCompileGuardedExecutionPoint(UserGraphExecution &task,
   execution_info.gep = ep->FindOrCreateGuarded(compile_inputs);
   JIT_ASSERT_NOTNULL(execution_info.gep, task);
   if (!execution_info.gep->Compiled()) {
-    JIT_ASSERT_SUCCESS(MarkHostTensorInputs(execution_info.gep->GetGraph(), compile_inputs), task);
+    JIT_ASSERT_SUCCESS(MarkHostTensorInputsByPlacement(execution_info.gep->GetGraph(), compile_inputs), task);
   }
   GELOGD("Get GEP[compiled_graph_id:%u] [compiled? %d] of EP[%ld] USER_GRAPH[%u], session_id:%llu.",
          execution_info.gep->GetCompiledGraphId(), execution_info.gep->Compiled(), ep->GetId(), task.user_graph_id,
