@@ -17,6 +17,17 @@
 
 #include "ascendc_ir/ascendc_ir_core/ascendc_ir.h"
 
+namespace af {
+namespace ascir_op {
+// 算子在当前 npu arch 上没有注册 dtype 列表，属于能力探测失败：上层会把该 kernel box
+// 标记为不支持并回滚为单算子，因此只记录 WARN。
+inline Status UnsupportedNpuArchForAscIrOp(const char *op_type, const std::string &npu_arch) {
+  GELOGW("AscendC IR op %s is not registered on npu arch %s, skip lowering.", op_type, npu_arch.c_str());
+  return af::FAILED;
+}
+}  // namespace ascir_op
+}  // namespace af
+
 #include "ascendc_ir/ascend_reg_ops.h"
 
 #include "utils/cg_utils.h"
@@ -174,8 +185,7 @@ struct VectorFunc : public Operator {
                                  DT_STRING, DT_COMPLEX64, DT_COMPLEX128, DT_QINT8,  DT_QINT16,   DT_QINT32,
                                  DT_QUINT8, DT_QUINT16,   DT_RESOURCE,   DT_BF16,   DT_COMPLEX32};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -564,8 +574,7 @@ struct Output : public Operator {
       support_dtypes_of_sym_T = {DT_FLOAT,  DT_FLOAT16, DT_INT8,  DT_INT32,  DT_UINT8, DT_INT16,
                                  DT_UINT16, DT_UINT32,  DT_INT64, DT_UINT64, DT_BOOL,  DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -646,8 +655,7 @@ struct Workspace : public Operator {
       support_dtypes_of_sym_T = {DT_FLOAT,  DT_FLOAT16, DT_INT8,  DT_INT32,  DT_UINT8, DT_INT16,
                                  DT_UINT16, DT_UINT32,  DT_INT64, DT_UINT64, DT_BOOL,  DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -741,8 +749,7 @@ struct Load : public Operator {
       support_dtypes_of_sym_T = {DT_FLOAT,  DT_FLOAT16, DT_INT8,  DT_INT32,  DT_UINT8, DT_INT16,
                                  DT_UINT16, DT_UINT32,  DT_INT64, DT_UINT64, DT_BOOL,  DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -841,8 +848,7 @@ struct Store : public Operator {
       support_dtypes_of_sym_T = {DT_FLOAT,  DT_FLOAT16, DT_INT8,  DT_INT32,  DT_UINT8, DT_INT16,
                                  DT_UINT16, DT_UINT32,  DT_INT64, DT_UINT64, DT_BOOL,  DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -923,8 +929,7 @@ struct Broadcast : public Operator {
       support_dtypes_of_sym_T = {DT_FLOAT,  DT_FLOAT16, DT_INT8,  DT_INT32,  DT_UINT8, DT_INT16,
                                  DT_UINT16, DT_UINT32,  DT_INT64, DT_UINT64, DT_BOOL};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -995,8 +1000,7 @@ struct RemovePad : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT, DT_FLOAT16, DT_INT32, DT_INT16, DT_UINT16, DT_UINT32, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -1066,8 +1070,7 @@ struct Pad : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT, DT_FLOAT16, DT_INT32, DT_INT16, DT_UINT16, DT_UINT32};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -1142,8 +1145,7 @@ struct Nop : public Operator {
       support_dtypes_of_sym_T = {DT_FLOAT, DT_FLOAT16, DT_INT8,   DT_INT32, DT_UINT8,
                                  DT_INT16, DT_UINT16,  DT_UINT32, DT_UINT64};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -1263,8 +1265,7 @@ struct Cast : public Operator {
                  {DT_UINT64, {DT_INT64}},
                  {DT_BF16, {DT_FLOAT, DT_INT32}}};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
 
     auto iter = results.find(input_dtypes[0]);
@@ -1334,8 +1335,7 @@ struct Abs : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT, DT_FLOAT16, DT_INT8, DT_INT32, DT_UINT8, DT_INT16, DT_INT64, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -1405,8 +1405,7 @@ struct Exp : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT, DT_FLOAT16, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -1476,8 +1475,7 @@ struct Ln : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT, DT_FLOAT16, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -1540,8 +1538,7 @@ struct ArgMax : public Operator {
     if (npu_arch == "2201") {
       support_dtypes_of_sym_T = {DT_FLOAT, DT_INT32};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -1608,8 +1605,7 @@ struct ArgMaxMultiRPhase1 : public Operator {
     if (npu_arch == "2201") {
       support_dtypes_of_sym_T = {DT_FLOAT, DT_INT32};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -1680,16 +1676,14 @@ struct ArgMaxMultiRPhase2 : public Operator {
     if (npu_arch == "2201") {
       support_dtypes_of_sym_T = {DT_FLOAT, DT_INT32};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
     std::set<ge::DataType> support_dtypes_of_sym_U;
     if (npu_arch == "2201") {
       support_dtypes_of_sym_U = {DT_INT64};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_U.find(input_dtypes[1]) != support_dtypes_of_sym_U.end());
 
@@ -1760,8 +1754,7 @@ struct Sqrt : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT, DT_FLOAT16, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -1832,8 +1825,7 @@ struct Rsqrt : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT, DT_FLOAT16, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -1904,8 +1896,7 @@ struct Reciprocal : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT, DT_FLOAT16, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -1975,8 +1966,7 @@ struct Erf : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT, DT_FLOAT16, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -2046,8 +2036,7 @@ struct Sign : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT, DT_FLOAT16, DT_INT32, DT_UINT8, DT_INT64, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -2117,8 +2106,7 @@ struct Tanh : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT, DT_FLOAT16, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -2189,8 +2177,7 @@ struct Isnan : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T1 = {DT_FLOAT, DT_FLOAT16, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T1.find(input_dtypes[0]) != support_dtypes_of_sym_T1.end());
 
@@ -2262,8 +2249,7 @@ struct IsFinite : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T1 = {DT_FLOAT, DT_FLOAT16, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T1.find(input_dtypes[0]) != support_dtypes_of_sym_T1.end());
 
@@ -2335,8 +2321,7 @@ struct IsInf : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T1 = {DT_FLOAT, DT_FLOAT16, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T1.find(input_dtypes[0]) != support_dtypes_of_sym_T1.end());
 
@@ -2407,8 +2392,7 @@ struct Relu : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT, DT_FLOAT16, DT_INT32, DT_UINT8, DT_INT64};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -2478,8 +2462,7 @@ struct Neg : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT, DT_FLOAT16, DT_INT8, DT_INT32, DT_INT16, DT_INT64, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -2561,8 +2544,7 @@ struct LogicalNot : public Operator {
                  {DT_UINT8, {DT_UINT8}}, {DT_INT16, {DT_UINT8}},   {DT_UINT16, {DT_UINT8}}, {DT_UINT32, {DT_UINT8}},
                  {DT_INT64, {DT_UINT8}}, {DT_UINT64, {DT_UINT8}},  {DT_BOOL, {DT_BOOL}},    {DT_BF16, {DT_UINT8}}};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
 
     auto iter = results.find(input_dtypes[0]);
@@ -2632,8 +2614,7 @@ struct Max : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT, DT_FLOAT16, DT_INT8, DT_INT32, DT_UINT8, DT_INT16, DT_INT64, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -2722,8 +2703,7 @@ struct Sum : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT, DT_FLOAT16, DT_INT8, DT_INT32, DT_INT16, DT_INT64, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -2798,8 +2778,7 @@ struct Min : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT, DT_FLOAT16, DT_INT8, DT_INT32, DT_UINT8, DT_INT16, DT_INT64, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -2869,8 +2848,7 @@ struct Mean : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -2940,8 +2918,7 @@ struct Prod : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -3012,8 +2989,7 @@ struct Sigmoid : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT, DT_FLOAT16, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -3083,8 +3059,7 @@ struct Any : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -3154,8 +3129,7 @@ struct All : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -3233,8 +3207,7 @@ struct Add : public Operator {
       support_dtypes_of_sym_T = {DT_FLOAT,  DT_FLOAT16, DT_INT8,  DT_INT32,  DT_UINT8, DT_INT16,
                                  DT_UINT16, DT_UINT32,  DT_INT64, DT_UINT64, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -3313,8 +3286,7 @@ struct Sub : public Operator {
       support_dtypes_of_sym_T = {DT_FLOAT,  DT_FLOAT16, DT_INT8,  DT_INT32,  DT_UINT8, DT_INT16,
                                  DT_UINT16, DT_UINT32,  DT_INT64, DT_UINT64, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -3389,8 +3361,7 @@ struct Div : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT, DT_FLOAT16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -3469,8 +3440,7 @@ struct Mul : public Operator {
       support_dtypes_of_sym_T = {DT_FLOAT,  DT_FLOAT16, DT_INT8,   DT_INT32, DT_UINT8, DT_INT16,
                                  DT_UINT32, DT_INT64,   DT_UINT64, DT_BOOL,  DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -3549,8 +3519,7 @@ struct Minimum : public Operator {
       support_dtypes_of_sym_T = {DT_FLOAT,  DT_FLOAT16, DT_INT8,  DT_INT32,  DT_UINT8, DT_INT16,
                                  DT_UINT16, DT_UINT32,  DT_INT64, DT_UINT64, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -3629,8 +3598,7 @@ struct Maximum : public Operator {
       support_dtypes_of_sym_T = {DT_FLOAT,  DT_FLOAT16, DT_INT8,  DT_INT32,  DT_UINT8, DT_INT16,
                                  DT_UINT16, DT_UINT32,  DT_INT64, DT_UINT64, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -3704,8 +3672,7 @@ struct TrueDiv : public Operator {
     } else if (npu_arch == "9202") {
       results = {{DT_FLOAT, {DT_FLOAT}}, {DT_FLOAT16, {DT_FLOAT16}}, {DT_BF16, {DT_BF16}}};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
 
     auto iter = results.find(input_dtypes[0]);
@@ -3779,8 +3746,7 @@ struct Remainder : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT, DT_FLOAT16, DT_INT32, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -3859,8 +3825,7 @@ struct LogicalOr : public Operator {
       support_dtypes_of_sym_T1 = {DT_FLOAT,  DT_FLOAT16, DT_INT8,  DT_INT32,  DT_UINT8, DT_INT16,
                                   DT_UINT16, DT_UINT32,  DT_INT64, DT_UINT64, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T1.find(input_dtypes[0]) != support_dtypes_of_sym_T1.end());
 
@@ -3940,8 +3905,7 @@ struct LogicalAnd : public Operator {
       support_dtypes_of_sym_T1 = {DT_FLOAT,  DT_FLOAT16, DT_INT8,  DT_INT32,  DT_UINT8, DT_INT16,
                                   DT_UINT16, DT_UINT32,  DT_INT64, DT_UINT64, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T1.find(input_dtypes[0]) != support_dtypes_of_sym_T1.end());
 
@@ -4021,8 +3985,7 @@ struct Pow : public Operator {
       support_dtypes_of_sym_T = {DT_FLOAT, DT_FLOAT16, DT_INT8,   DT_INT32, DT_UINT8,
                                  DT_INT16, DT_UINT16,  DT_UINT32, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -4104,8 +4067,7 @@ struct ClipByValue : public Operator {
       support_dtypes_of_sym_T = {DT_FLOAT,  DT_FLOAT16, DT_INT8,  DT_INT32,  DT_UINT8, DT_INT16,
                                  DT_UINT16, DT_UINT32,  DT_INT64, DT_UINT64, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -4186,8 +4148,7 @@ struct Ge : public Operator {
       support_dtypes_of_sym_T1 = {DT_FLOAT,  DT_FLOAT16, DT_INT8,  DT_INT32,  DT_UINT8, DT_INT16,
                                   DT_UINT16, DT_UINT32,  DT_INT64, DT_UINT64, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T1.find(input_dtypes[0]) != support_dtypes_of_sym_T1.end());
 
@@ -4267,8 +4228,7 @@ struct Eq : public Operator {
       support_dtypes_of_sym_T1 = {DT_FLOAT,  DT_FLOAT16, DT_INT8,  DT_INT32,  DT_UINT8, DT_INT16,
                                   DT_UINT16, DT_UINT32,  DT_INT64, DT_UINT64, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T1.find(input_dtypes[0]) != support_dtypes_of_sym_T1.end());
 
@@ -4348,8 +4308,7 @@ struct Ne : public Operator {
       support_dtypes_of_sym_T1 = {DT_FLOAT,  DT_FLOAT16, DT_INT8,  DT_INT32,  DT_UINT8, DT_INT16,
                                   DT_UINT16, DT_UINT32,  DT_INT64, DT_UINT64, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T1.find(input_dtypes[0]) != support_dtypes_of_sym_T1.end());
 
@@ -4429,8 +4388,7 @@ struct Gt : public Operator {
       support_dtypes_of_sym_T1 = {DT_FLOAT,  DT_FLOAT16, DT_INT8,  DT_INT32,  DT_UINT8, DT_INT16,
                                   DT_UINT16, DT_UINT32,  DT_INT64, DT_UINT64, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T1.find(input_dtypes[0]) != support_dtypes_of_sym_T1.end());
 
@@ -4510,8 +4468,7 @@ struct Le : public Operator {
       support_dtypes_of_sym_T1 = {DT_FLOAT,  DT_FLOAT16, DT_INT8,  DT_INT32,  DT_UINT8, DT_INT16,
                                   DT_UINT16, DT_UINT32,  DT_INT64, DT_UINT64, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T1.find(input_dtypes[0]) != support_dtypes_of_sym_T1.end());
 
@@ -4591,8 +4548,7 @@ struct Lt : public Operator {
       support_dtypes_of_sym_T1 = {DT_FLOAT,  DT_FLOAT16, DT_INT8,  DT_INT32,  DT_UINT8, DT_INT16,
                                   DT_UINT16, DT_UINT32,  DT_INT64, DT_UINT64, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T1.find(input_dtypes[0]) != support_dtypes_of_sym_T1.end());
 
@@ -4670,8 +4626,7 @@ struct Concat : public Operator {
       support_dtypes_of_sym_T = {DT_FLOAT,  DT_FLOAT16, DT_INT8,  DT_INT32,  DT_UINT8, DT_INT16,
                                  DT_UINT16, DT_UINT32,  DT_INT64, DT_UINT64, DT_BOOL,  DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -4746,8 +4701,7 @@ struct Select : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T1 = {DT_UINT8, DT_BOOL};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T1.find(input_dtypes[0]) != support_dtypes_of_sym_T1.end());
     GE_WARN_ASSERT(input_dtypes[1] == input_dtypes[2]);
@@ -4763,8 +4717,7 @@ struct Select : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T2 = {DT_FLOAT, DT_FLOAT16, DT_INT32, DT_INT16, DT_INT64};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T2.find(input_dtypes[1]) != support_dtypes_of_sym_T2.end());
 
@@ -4840,8 +4793,7 @@ struct Where : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T1 = {DT_UINT8, DT_BOOL};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T1.find(input_dtypes[0]) != support_dtypes_of_sym_T1.end());
     GE_WARN_ASSERT(input_dtypes[1] == input_dtypes[2]);
@@ -4861,8 +4813,7 @@ struct Where : public Operator {
       support_dtypes_of_sym_T2 = {DT_FLOAT,  DT_FLOAT16, DT_INT8,  DT_INT32,  DT_UINT8, DT_INT16,
                                   DT_UINT16, DT_UINT32,  DT_INT64, DT_UINT64, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T2.find(input_dtypes[1]) != support_dtypes_of_sym_T2.end());
 
@@ -4938,8 +4889,7 @@ struct MaskedFill : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T1 = {DT_UINT8};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T1.find(input_dtypes[1]) != support_dtypes_of_sym_T1.end());
     GE_WARN_ASSERT(input_dtypes[0] == input_dtypes[2]);
@@ -4955,8 +4905,7 @@ struct MaskedFill : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T2 = {DT_FLOAT, DT_FLOAT16, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T2.find(input_dtypes[0]) != support_dtypes_of_sym_T2.end());
 
@@ -5034,8 +4983,7 @@ struct Ub2ub : public Operator {
       support_dtypes_of_sym_T = {DT_FLOAT, DT_FLOAT16, DT_INT8,   DT_INT32, DT_UINT8,
                                  DT_INT16, DT_UINT16,  DT_UINT32, DT_INT64, DT_UINT64};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -5124,8 +5072,7 @@ struct LeakyRelu : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT, DT_FLOAT16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -5206,8 +5153,7 @@ struct BitwiseAnd : public Operator {
       support_dtypes_of_sym_T = {DT_INT8,   DT_INT32, DT_UINT8,  DT_INT16, DT_UINT16,
                                  DT_UINT32, DT_INT64, DT_UINT64, DT_BOOL};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -5310,8 +5256,7 @@ struct Gather : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T1 = {DT_FLOAT, DT_FLOAT16, DT_INT32, DT_INT16, DT_UINT16, DT_UINT32, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T1.find(input_dtypes[0]) != support_dtypes_of_sym_T1.end());
     std::set<ge::DataType> support_dtypes_of_sym_T2;
@@ -5326,8 +5271,7 @@ struct Gather : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T2 = {DT_INT32, DT_INT64};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T2.find(input_dtypes[1]) != support_dtypes_of_sym_T2.end());
 
@@ -5406,8 +5350,7 @@ struct Transpose : public Operator {
       support_dtypes_of_sym_T = {DT_FLOAT,  DT_FLOAT16, DT_INT32, DT_INT16, DT_UINT16,
                                  DT_UINT32, DT_INT64,   DT_BOOL,  DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -5558,8 +5501,7 @@ struct FloorDiv : public Operator {
       support_dtypes_of_sym_T = {DT_FLOAT, DT_FLOAT16, DT_INT8,   DT_INT32, DT_UINT8,
                                  DT_INT16, DT_UINT16,  DT_UINT32, DT_INT64, DT_UINT64};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -5630,8 +5572,7 @@ struct Gelu : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT, DT_FLOAT16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -5724,8 +5665,7 @@ struct Axpy : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT, DT_FLOAT16, DT_INT64, DT_UINT64, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -5865,8 +5805,7 @@ struct MatMul : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T1 = {DT_FLOAT, DT_FLOAT16, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T1.find(input_dtypes[0]) != support_dtypes_of_sym_T1.end());
 
@@ -6010,8 +5949,7 @@ struct MatMulBias : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T1 = {DT_FLOAT, DT_FLOAT16, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T1.find(input_dtypes[0]) != support_dtypes_of_sym_T1.end());
     std::set<ge::DataType> support_dtypes_of_sym_T2;
@@ -6026,8 +5964,7 @@ struct MatMulBias : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T2 = {DT_FLOAT, DT_FLOAT16, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T2.find(input_dtypes[2]) != support_dtypes_of_sym_T2.end());
 
@@ -6171,8 +6108,7 @@ struct MatMulOffset : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T1 = {DT_FLOAT, DT_FLOAT16, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T1.find(input_dtypes[0]) != support_dtypes_of_sym_T1.end());
     std::set<ge::DataType> support_dtypes_of_sym_T3;
@@ -6187,8 +6123,7 @@ struct MatMulOffset : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T3 = {DT_INT8, DT_INT4};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T3.find(input_dtypes[2]) != support_dtypes_of_sym_T3.end());
 
@@ -6336,8 +6271,7 @@ struct MatMulOffsetBias : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T1 = {DT_FLOAT, DT_FLOAT16, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T1.find(input_dtypes[0]) != support_dtypes_of_sym_T1.end());
     std::set<ge::DataType> support_dtypes_of_sym_T2;
@@ -6352,8 +6286,7 @@ struct MatMulOffsetBias : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T2 = {DT_FLOAT, DT_FLOAT16, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T2.find(input_dtypes[2]) != support_dtypes_of_sym_T2.end());
     std::set<ge::DataType> support_dtypes_of_sym_T3;
@@ -6368,8 +6301,7 @@ struct MatMulOffsetBias : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T3 = {DT_INT8, DT_INT4};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T3.find(input_dtypes[3]) != support_dtypes_of_sym_T3.end());
 
@@ -6511,8 +6443,7 @@ struct BatchMatMul : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T1 = {DT_FLOAT, DT_FLOAT16, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T1.find(input_dtypes[0]) != support_dtypes_of_sym_T1.end());
 
@@ -6656,8 +6587,7 @@ struct BatchMatMulBias : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T1 = {DT_FLOAT, DT_FLOAT16, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T1.find(input_dtypes[0]) != support_dtypes_of_sym_T1.end());
     std::set<ge::DataType> support_dtypes_of_sym_T2;
@@ -6672,8 +6602,7 @@ struct BatchMatMulBias : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T2 = {DT_FLOAT, DT_FLOAT16, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T2.find(input_dtypes[2]) != support_dtypes_of_sym_T2.end());
 
@@ -6817,8 +6746,7 @@ struct BatchMatMulOffset : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T1 = {DT_FLOAT, DT_FLOAT16, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T1.find(input_dtypes[0]) != support_dtypes_of_sym_T1.end());
     std::set<ge::DataType> support_dtypes_of_sym_T3;
@@ -6833,8 +6761,7 @@ struct BatchMatMulOffset : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T3 = {DT_INT8, DT_INT4};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T3.find(input_dtypes[2]) != support_dtypes_of_sym_T3.end());
 
@@ -6982,8 +6909,7 @@ struct BatchMatMulOffsetBias : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T1 = {DT_FLOAT, DT_FLOAT16, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T1.find(input_dtypes[0]) != support_dtypes_of_sym_T1.end());
     std::set<ge::DataType> support_dtypes_of_sym_T2;
@@ -6998,8 +6924,7 @@ struct BatchMatMulOffsetBias : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T2 = {DT_FLOAT, DT_FLOAT16, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T2.find(input_dtypes[2]) != support_dtypes_of_sym_T2.end());
     std::set<ge::DataType> support_dtypes_of_sym_T3;
@@ -7014,8 +6939,7 @@ struct BatchMatMulOffsetBias : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T3 = {DT_INT8, DT_INT4};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T3.find(input_dtypes[3]) != support_dtypes_of_sym_T3.end());
 
@@ -7207,8 +7131,7 @@ struct Conv2D : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T1 = {DT_FLOAT16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T1.find(input_dtypes[0]) != support_dtypes_of_sym_T1.end());
 
@@ -7402,8 +7325,7 @@ struct Conv2DBias : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T1 = {DT_FLOAT16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T1.find(input_dtypes[0]) != support_dtypes_of_sym_T1.end());
     std::set<ge::DataType> support_dtypes_of_sym_T2;
@@ -7418,8 +7340,7 @@ struct Conv2DBias : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T2 = {DT_FLOAT16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T2.find(input_dtypes[2]) != support_dtypes_of_sym_T2.end());
 
@@ -7613,8 +7534,7 @@ struct Conv2DOffset : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T1 = {DT_FLOAT16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T1.find(input_dtypes[0]) != support_dtypes_of_sym_T1.end());
     std::set<ge::DataType> support_dtypes_of_sym_T3;
@@ -7629,8 +7549,7 @@ struct Conv2DOffset : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T3 = {DT_INT8};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T3.find(input_dtypes[2]) != support_dtypes_of_sym_T3.end());
 
@@ -7828,8 +7747,7 @@ struct Conv2DOffsetBias : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T1 = {DT_FLOAT16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T1.find(input_dtypes[0]) != support_dtypes_of_sym_T1.end());
     std::set<ge::DataType> support_dtypes_of_sym_T2;
@@ -7844,8 +7762,7 @@ struct Conv2DOffsetBias : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T2 = {DT_FLOAT16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T2.find(input_dtypes[2]) != support_dtypes_of_sym_T2.end());
     std::set<ge::DataType> support_dtypes_of_sym_T3;
@@ -7860,8 +7777,7 @@ struct Conv2DOffsetBias : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T3 = {DT_INT8};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T3.find(input_dtypes[3]) != support_dtypes_of_sym_T3.end());
 
@@ -7991,8 +7907,7 @@ struct ExtendConv2D : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T1 = {DT_FLOAT16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T1.find(input_dtypes[0]) != support_dtypes_of_sym_T1.end());
 
@@ -8081,8 +7996,7 @@ struct ExtendConv2DBias : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T1 = {DT_FLOAT16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T1.find(input_dtypes[0]) != support_dtypes_of_sym_T1.end());
     std::set<ge::DataType> support_dtypes_of_sym_T2;
@@ -8097,8 +8011,7 @@ struct ExtendConv2DBias : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T2 = {DT_FLOAT16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T2.find(input_dtypes[2]) != support_dtypes_of_sym_T2.end());
 
@@ -8188,8 +8101,7 @@ struct ExtendConv2DScale : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T1 = {DT_INT8};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T1.find(input_dtypes[0]) != support_dtypes_of_sym_T1.end());
     std::set<ge::DataType> support_dtypes_of_sym_T3;
@@ -8204,8 +8116,7 @@ struct ExtendConv2DScale : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T3 = {DT_UINT64};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T3.find(input_dtypes[2]) != support_dtypes_of_sym_T3.end());
 
@@ -8298,8 +8209,7 @@ struct ExtendConv2DBiasScale : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T1 = {DT_INT8};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T1.find(input_dtypes[0]) != support_dtypes_of_sym_T1.end());
     std::set<ge::DataType> support_dtypes_of_sym_T2;
@@ -8314,8 +8224,7 @@ struct ExtendConv2DBiasScale : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T2 = {DT_INT32};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T2.find(input_dtypes[2]) != support_dtypes_of_sym_T2.end());
     std::set<ge::DataType> support_dtypes_of_sym_T4;
@@ -8330,8 +8239,7 @@ struct ExtendConv2DBiasScale : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T4 = {DT_UINT64};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T4.find(input_dtypes[3]) != support_dtypes_of_sym_T4.end());
 
@@ -8442,8 +8350,7 @@ struct Split : public Operator {
                                  DT_UINT32, DT_INT64,   DT_UINT64, DT_DOUBLE, DT_BOOL,    DT_COMPLEX64, DT_COMPLEX128,
                                  DT_QINT8,  DT_QINT16,  DT_QINT32, DT_QUINT8, DT_QUINT16, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -8523,8 +8430,7 @@ struct Square : public Operator {
       support_dtypes_of_sym_T = {DT_FLOAT,  DT_FLOAT16, DT_INT32, DT_UINT8,  DT_INT16,
                                  DT_UINT16, DT_UINT32,  DT_INT64, DT_UINT64, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -8600,8 +8506,7 @@ struct RoundToInt : public Operator {
                  {DT_FLOAT16, {DT_INT8, DT_INT32, DT_UINT8, DT_INT16}},
                  {DT_BF16, {DT_INT32}}};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
 
     auto iter = results.find(input_dtypes[0]);
@@ -8677,8 +8582,7 @@ struct TruncToInt : public Operator {
                  {DT_FLOAT16, {DT_INT8, DT_INT32, DT_UINT8, DT_INT16}},
                  {DT_BF16, {DT_INT32}}};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
 
     auto iter = results.find(input_dtypes[0]);
@@ -8750,8 +8654,7 @@ struct Xor : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_UINT8, DT_INT16, DT_UINT16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -8821,8 +8724,7 @@ struct Trunc : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT, DT_FLOAT16, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -8890,8 +8792,7 @@ struct Tan : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT, DT_FLOAT16, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -8963,8 +8864,7 @@ struct TruncDiv : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT, DT_FLOAT16, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -9033,8 +8933,7 @@ struct Sinh : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT, DT_FLOAT16, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -9103,8 +9002,7 @@ struct ModifiedBesselI0 : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -9173,8 +9071,7 @@ struct ModifiedBesselI1 : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -9243,8 +9140,7 @@ struct ModifiedBesselK0 : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -9313,8 +9209,7 @@ struct ModifiedBesselK1 : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -9385,8 +9280,7 @@ struct LaguerrePolynomialL : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
     std::set<ge::DataType> support_dtypes_of_sym_U;
@@ -9399,8 +9293,7 @@ struct LaguerrePolynomialL : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_U = {DT_INT8, DT_INT32, DT_UINT8, DT_INT16, DT_UINT16, DT_UINT32, DT_INT64, DT_UINT64};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_U.find(input_dtypes[1]) != support_dtypes_of_sym_U.end());
 
@@ -9472,8 +9365,7 @@ struct LegendrePolynomialP : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
     std::set<ge::DataType> support_dtypes_of_sym_U;
@@ -9486,8 +9378,7 @@ struct LegendrePolynomialP : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_U = {DT_INT8, DT_INT32, DT_UINT8, DT_INT16, DT_UINT16, DT_UINT32, DT_INT64, DT_UINT64};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_U.find(input_dtypes[1]) != support_dtypes_of_sym_U.end());
 
@@ -9557,8 +9448,7 @@ struct AiryAi : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -9627,8 +9517,7 @@ struct Erfinv : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -9719,8 +9608,7 @@ struct Nddma : public Operator {
       support_dtypes_of_sym_T = {DT_FLOAT,  DT_FLOAT16, DT_INT8,  DT_INT32,  DT_UINT8, DT_INT16,
                                  DT_UINT16, DT_UINT32,  DT_INT64, DT_UINT64, DT_BOOL,  DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -9794,8 +9682,7 @@ struct Round : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT, DT_FLOAT16, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -9863,8 +9750,7 @@ struct Exp2 : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT, DT_FLOAT16, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -9933,8 +9819,7 @@ struct Floor : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT, DT_FLOAT16, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -10009,8 +9894,7 @@ struct Fma : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT, DT_FLOAT16, DT_INT8, DT_UINT8, DT_INT16, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -10076,8 +9960,7 @@ struct Expm : public Operator {
     } else if (npu_arch == "5102") {
       support_dtypes_of_sym_T = {DT_FLOAT, DT_FLOAT16, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -10145,8 +10028,7 @@ struct Log2 : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT, DT_FLOAT16, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -10224,8 +10106,7 @@ struct LShift : public Operator {
                  {{DT_INT16, DT_INT16}, {}}, {{DT_UINT16, DT_INT16}, {}}, {{DT_UINT32, DT_INT32}, {}},
                  {{DT_INT64, DT_INT64}, {}}, {{DT_UINT64, DT_INT64}, {}}};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
 
     auto iter = results.find(std::vector<ge::DataType>{input_dtypes[0], input_dtypes[1]});
@@ -10296,8 +10177,7 @@ struct Mod : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT, DT_FLOAT16, DT_INT8, DT_UINT8, DT_INT16, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -10369,8 +10249,7 @@ struct BitwiseNot : public Operator {
       support_dtypes_of_sym_T = {DT_INT8,   DT_INT32, DT_UINT8,  DT_INT16, DT_UINT16,
                                  DT_UINT32, DT_INT64, DT_UINT64, DT_BOOL};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -10444,8 +10323,7 @@ struct BitwiseOr : public Operator {
       support_dtypes_of_sym_T = {DT_INT8,   DT_INT32, DT_UINT8,  DT_INT16, DT_UINT16,
                                  DT_UINT32, DT_INT64, DT_UINT64, DT_BOOL};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -10520,8 +10398,7 @@ struct BitwiseXor : public Operator {
       support_dtypes_of_sym_T = {DT_INT8,   DT_INT32, DT_UINT8,  DT_INT16, DT_UINT16,
                                  DT_UINT32, DT_INT64, DT_UINT64, DT_BOOL};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -10590,8 +10467,7 @@ struct Ceil : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT, DT_FLOAT16, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -10659,8 +10535,7 @@ struct Cos : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT, DT_FLOAT16, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -10728,8 +10603,7 @@ struct Acos : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT, DT_FLOAT16, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -10797,8 +10671,7 @@ struct Cosh : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT, DT_FLOAT16, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -10867,8 +10740,7 @@ struct Digamma : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT, DT_FLOAT16, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -10936,8 +10808,7 @@ struct Erfc : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT, DT_FLOAT16, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -11006,8 +10877,7 @@ struct Erfcx : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT, DT_FLOAT16, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -11079,8 +10949,7 @@ struct Atan2 : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT, DT_FLOAT16, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -11153,8 +11022,7 @@ struct CopySign : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT, DT_FLOAT16, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -11224,8 +11092,7 @@ struct Ceil2Int : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T1 = {DT_FLOAT, DT_FLOAT16, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T1.find(input_dtypes[0]) != support_dtypes_of_sym_T1.end());
 
@@ -11295,8 +11162,7 @@ struct FloorToInt : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T1 = {DT_FLOAT, DT_FLOAT16, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T1.find(input_dtypes[0]) != support_dtypes_of_sym_T1.end());
 
@@ -11369,8 +11235,7 @@ struct Fmod : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT, DT_FLOAT16, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -11443,8 +11308,7 @@ struct Hypot : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT, DT_FLOAT16, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -11514,8 +11378,7 @@ struct Lgamma : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT, DT_FLOAT16, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -11584,8 +11447,7 @@ struct Log10 : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT, DT_FLOAT16, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -11661,8 +11523,7 @@ struct LogicalXor : public Operator {
       support_dtypes_of_sym_T1 = {DT_FLOAT,  DT_FLOAT16, DT_INT8,  DT_INT32,  DT_UINT8, DT_INT16,
                                   DT_UINT16, DT_UINT32,  DT_INT64, DT_UINT64, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T1.find(input_dtypes[0]) != support_dtypes_of_sym_T1.end());
 
@@ -11733,8 +11594,7 @@ struct Log1p : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT, DT_FLOAT16, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -11802,8 +11662,7 @@ struct Sin : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT, DT_FLOAT16, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -11872,8 +11731,7 @@ struct Acosh : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT, DT_FLOAT16, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -11941,8 +11799,7 @@ struct Asin : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT, DT_FLOAT16, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -12011,8 +11868,7 @@ struct Asinh : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT, DT_FLOAT16, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -12080,8 +11936,7 @@ struct Atan : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT, DT_FLOAT16, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -12150,8 +12005,7 @@ struct Atanh : public Operator {
     } else if (npu_arch == "9202") {
       support_dtypes_of_sym_T = {DT_FLOAT, DT_FLOAT16, DT_BF16};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_T.find(input_dtypes[0]) != support_dtypes_of_sym_T.end());
 
@@ -12229,8 +12083,7 @@ struct RShift : public Operator {
                  {{DT_INT16, DT_INT16}, {}}, {{DT_UINT16, DT_INT16}, {}}, {{DT_UINT32, DT_INT32}, {}},
                  {{DT_INT64, DT_INT64}, {}}, {{DT_UINT64, DT_INT64}, {}}};
     } else {
-      GELOGE(ge::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
 
     auto iter = results.find(std::vector<ge::DataType>{input_dtypes[0], input_dtypes[1]});
@@ -12288,8 +12141,7 @@ struct Expm1 : public Operator {
     if (npu_arch == "3510" || npu_arch == "5102") {
       support_dtypes_of_sym_t = {DT_FLOAT, DT_FLOAT16, DT_BF16};
     } else {
-      GELOGE(af::FAILED, "Unknown npu arch: %s", npu_arch.c_str());
-      return af::FAILED;
+      return UnsupportedNpuArchForAscIrOp(Type, npu_arch);
     }
     GE_WARN_ASSERT(support_dtypes_of_sym_t.find(input_dtypes[0]) != support_dtypes_of_sym_t.end());
     if (expect_output_dtypes.empty()) {
