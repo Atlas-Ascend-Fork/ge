@@ -357,9 +357,26 @@ Status JitExecutor::CompileGraph(UserGraphExecution &task, uint64_t session_id) 
   GuardedExecutionPoint *gep = nullptr;
   {
     std::lock_guard<std::mutex> locker(mutex_);
+    // CompileGraph uses descriptor-only inputs. Mark inputs that execution will move to host
+    // before FindOrCreateGuarded copies the sliced graph; there is no device data to copy here.
+    std::set<size_t> need_host_idxs;
+    GE_ASSERT_SUCCESS(
+        GetInputsMustStayOnHost(ep->GetSlicedGraph(), cond_input_data_cache_, cond_input_cache_mutex_, need_host_idxs));
+    for (const auto &node : ep->GetSlicedGraph()->GetDirectNode()) {
+      if (node == nullptr || !OpTypeUtils::IsDataNode(node->GetType())) {
+        continue;
+      }
+      const auto &op_desc = node->GetOpDesc();
+      GE_ASSERT_NOTNULL(op_desc);
+      int32_t data_index = -1;
+      (void)AttrUtils::GetInt(op_desc, ATTR_NAME_INDEX, data_index);
+      if (data_index >= 0 && static_cast<size_t>(data_index) < task.external_rt_inputs->size() &&
+          need_host_idxs.count(static_cast<size_t>(data_index)) > 0U) {
+        (void)AttrUtils::SetBool(op_desc, ATTR_NAME_HOST_TENSOR_AS_MODEL_INPUT, true);
+      }
+    }
     gep = ep->FindOrCreateGuarded(*task.external_rt_inputs);
     GE_ASSERT_NOTNULL(gep);
-    GE_ASSERT_SUCCESS(MarkHostTensorInputs(gep->GetGraph(), *task.external_rt_inputs));
     GELOGD("Get GEP[compiled_graph_id:%u] [compiled? %d] of EP[%ld] USER_GRAPH[%u].", gep->GetCompiledGraphId(),
            gep->Compiled(), ep->GetId(), task.user_graph_id);
     GE_ASSERT_SUCCESS(Compile(tensors, gep, session_id));
