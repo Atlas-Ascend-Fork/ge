@@ -2187,7 +2187,7 @@ ge::graphStatus Om2ModelExecutor::Load(ge::ModelData &model_data, const Om2Model
   return ge::GRAPH_SUCCESS;
 }
 bool Om2ModelExecutor::IsDynamicModel() const {
-  return false;
+  return MockFunctionTest::aclStubInstance().IsOm2ModelDynamic();
 }
 
 ge::graphStatus Om2ModelExecutor::Run(std::vector<gert::Tensor *> &inputs, std::vector<gert::Tensor *> &outputs,

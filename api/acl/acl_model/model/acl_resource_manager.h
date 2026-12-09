@@ -133,7 +133,6 @@ class ACL_FUNC_VISIBILITY AclResourceManager {
   // executor
   // model id 0 is invalid value
   std::unordered_map<uint32_t, std::shared_ptr<gert::ModelV2Executor>> executorMap_{{0U, nullptr}};
-  std::atomic_uint32_t modelIdGenerator_{std::numeric_limits<uint32_t>::max() / 2U};
   std::atomic_uint64_t sessionIdGenerator_{std::numeric_limits<uint64_t>::max() / 2U};
   bool enableRuntimeV2ForModel_ = true;
   bool enableRuntimeV2ForSingleOp_ = true;

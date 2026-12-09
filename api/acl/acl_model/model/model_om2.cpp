@@ -259,6 +259,32 @@ aclError Om2UpdateOutputTensorDesc(aclmdlDataset *const &output, std::vector<ger
   return ACL_SUCCESS;
 }
 
+aclError Om2MallocOutputBufferIfNeed(aclmdlDataset *const output, const std::vector<gert::GertTensorDesc> &outputDesc,
+                                     const bool isAsync, const bool isDynamic, const uint32_t modelId) {
+  if (isAsync || isDynamic) {
+    return ACL_SUCCESS;
+  }
+
+  for (size_t i = 0UL; i < output->blobs.size(); ++i) {
+    const auto dataBuffer = output->blobs[i].dataBuf;
+    if (dataBuffer == nullptr) {
+      ACL_LOG_ERROR("[Check][dataBuffer]output dataset blobs are null, modelId[%d], index[%zu]", modelId, i);
+      return ACL_ERROR_INVALID_PARAM;
+    }
+    if ((dataBuffer->data != nullptr) || (outputDesc[i].size == 0UL)) {
+      continue;
+    }
+    const size_t outputSize = static_cast<size_t>(outputDesc[i].size);
+    ACL_REQUIRES_CALL_RTS_OK(
+        aclrtMalloc(reinterpret_cast<void **>(&dataBuffer->data), outputSize, ACL_MEM_TYPE_HIGH_BAND_WIDTH),
+        aclrtMalloc);
+    dataBuffer->length = outputSize;
+    ACL_LOG_DEBUG("ModelExecute, assign acl-malloced output addr to user-defined buffer, addr:[%p], len:[%lu]",
+                  dataBuffer->data, dataBuffer->length);
+  }
+  return ACL_SUCCESS;
+}
+
 // Internal OM2 model loading functions
 aclError ConstructOm2ModelLoadArg(
     void *workPtr, size_t workSize, void *weightPtr, size_t weightSize, int32_t priority,
@@ -443,6 +469,12 @@ aclError Om2ModelExecuteCommon(uint32_t modelId, const aclmdlDataset *input, acl
         }
       }
     }
+  }
+
+  ret = Om2MallocOutputBufferIfNeed(output, *outputDesc, isAsync, executor->IsDynamicModel(), modelId);
+  if (ret != ACL_SUCCESS) {
+    ACL_LOG_ERROR("Malloc output buffers failed.");
+    return ret;
   }
 
   // Prepare output tensors
