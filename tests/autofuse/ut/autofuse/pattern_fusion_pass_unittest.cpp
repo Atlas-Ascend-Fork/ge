@@ -245,10 +245,34 @@ TEST_F(PatternFusionPassTest, CastRemoveConsecutiveCastDtypesMatch) {
   EXPECT_EQ(graph->FindNode("relu")->GetInDataNodes().at(0)->GetName(), "Data");
 }
 
+TEST_F(PatternFusionPassTest, CastExpandDimsCastRemove) {
+  auto data = OP_CFG("Data").TensorDesc(FORMAT_ND, DT_BF16, {2, 3}).InCnt(0).OutCnt(1).Build("data");
+  auto cast1 = OP_CFG("Cast").TensorDesc(FORMAT_ND, DT_FLOAT, {2, 3}).InCnt(1).OutCnt(1).Build("cast1");
+  auto axis = OP_CFG("Constant").TensorDesc(FORMAT_ND, DT_INT32, {1}).InCnt(0).OutCnt(1).Build("axis");
+  auto view = OP_CFG("ExpandDims").TensorDesc(FORMAT_ND, DT_FLOAT, {2, 3, 1}).InCnt(2).OutCnt(1).Build("view");
+  auto cast2 = OP_CFG("Cast").TensorDesc(FORMAT_ND, DT_BF16, {2, 3, 1}).InCnt(1).OutCnt(1).Build("cast2");
+  auto relu = OP_CFG("ReLU").TensorDesc(FORMAT_ND, DT_BF16, {2, 3, 1}).InCnt(1).OutCnt(1).Build("relu");
+  DEF_GRAPH(test_graph) {
+    CHAIN(NODE(data)->NODE(cast1)->DATA_EDGE(0, 0)->NODE(view)->NODE(cast2)->NODE(relu)->NODE("output_0", NETOUTPUT));
+    CHAIN(NODE(axis)->DATA_EDGE(0, 1)->NODE(view));
+  };
+  auto graph = ToComputeGraph(test_graph);
+  auto view_node = graph->FindNode("view");
+  ASSERT_NE(view_node, nullptr);
+  ASSERT_EQ(CastReshapeCastPass::Run(graph), GRAPH_SUCCESS);
+  EXPECT_EQ(graph->FindNode("cast1"), nullptr);
+  EXPECT_EQ(graph->FindNode("cast2"), nullptr);
+  EXPECT_EQ(view_node->GetInDataAnchor(0)->GetPeerOutAnchor()->GetOwnerNode()->GetName(), "data");
+  EXPECT_EQ(view_node->GetInDataAnchor(1)->GetPeerOutAnchor()->GetOwnerNode()->GetName(), "axis");
+  EXPECT_EQ(graph->FindNode("relu")->GetInDataAnchor(0)->GetPeerOutAnchor()->GetOwnerNode(), view_node);
+  EXPECT_EQ(view_node->GetOpDesc()->GetInputDesc(0).GetDataType(), DT_BF16);
+  EXPECT_EQ(view_node->GetOpDesc()->GetOutputDesc(0).GetDataType(), DT_BF16);
+}
+
 TEST_F(PatternFusionPassTest, CastReshapeCastMatch) {
-  // 测试两个 Cast中间有个Reshape 不融合，首尾 dtype 匹配
+  // 测试两个 Cast 中间有 Reshape，首尾 dtype 匹配时消减 Cast。
   // A(float) -> Cast1(float16) -> Reshape(float16) -> Cast2(float) -> B(float)
-  // Cast1输入是float，Cast2输出是float，匹配，三个节点都不融合
+  // Cast1 输入是 float，Cast2 输出是 float，匹配后保留 Reshape。
   auto data = OP_CFG("Data").TensorDesc(FORMAT_ND, DT_FLOAT, {2, 3}).InCnt(0).OutCnt(1).Build("Data");
   auto cast1 = OP_CFG("Cast").TensorDesc(FORMAT_ND, DT_FLOAT16, {2, 3}).InCnt(1).OutCnt(1).Build("cast1");
   auto const1 = OP_CFG("Constant").TensorDesc(FORMAT_ND, DT_INT32, {2}).InCnt(0).OutCnt(1).Build("const1");
@@ -287,14 +311,19 @@ TEST_F(PatternFusionPassTest, CastReshapeCastMatch) {
   cast2_node->GetOpDesc()->MutableOutputDesc(0)->SetDataType(DT_FLOAT);
   cast2_node->GetOpDesc()->MutableOutputDesc(0)->SetOriginDataType(DT_FLOAT);
 
-  EXPECT_EQ(CastReshapeCastPass().Run(graph), GRAPH_SUCCESS);
-  bool attr_value = false;
-  EXPECT_EQ(AttrUtils::GetBool(cast1_node->GetOpDesc(), kDisableAutoFuseNodeAttr, attr_value), true);
-  EXPECT_EQ(attr_value, true);
-  EXPECT_EQ(AttrUtils::GetBool(reshape_node->GetOpDesc(), kDisableAutoFuseNodeAttr, attr_value), true);
-  EXPECT_EQ(attr_value, true);
-  EXPECT_EQ(AttrUtils::GetBool(cast2_node->GetOpDesc(), kDisableAutoFuseNodeAttr, attr_value), true);
-  EXPECT_EQ(attr_value, true);
+  ASSERT_EQ(CastReshapeCastPass().Run(graph), GRAPH_SUCCESS);
+  EXPECT_EQ(graph->FindNode("cast1"), nullptr);
+  EXPECT_EQ(graph->FindNode("cast2"), nullptr);
+  ASSERT_NE(reshape_node->GetInDataAnchor(0)->GetPeerOutAnchor(), nullptr);
+  ASSERT_NE(reshape_node->GetInDataAnchor(1)->GetPeerOutAnchor(), nullptr);
+  EXPECT_EQ(reshape_node->GetInDataAnchor(0)->GetPeerOutAnchor()->GetOwnerNode()->GetName(), "Data");
+  EXPECT_EQ(reshape_node->GetInDataAnchor(1)->GetPeerOutAnchor()->GetOwnerNode()->GetName(), "const1");
+  auto relu_node = graph->FindNode("relu");
+  ASSERT_NE(relu_node, nullptr);
+  ASSERT_NE(relu_node->GetInDataAnchor(0)->GetPeerOutAnchor(), nullptr);
+  EXPECT_EQ(relu_node->GetInDataAnchor(0)->GetPeerOutAnchor()->GetOwnerNode(), reshape_node);
+  EXPECT_EQ(reshape_node->GetOpDesc()->GetInputDesc(0).GetDataType(), DT_FLOAT);
+  EXPECT_EQ(reshape_node->GetOpDesc()->GetOutputDesc(0).GetDataType(), DT_FLOAT);
 }
 
 TEST_F(PatternFusionPassTest, CastReshapeCastNoMatch1) {
