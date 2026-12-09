@@ -7151,6 +7151,149 @@ TEST_F(SymbolicShapeInferFuncUT, InferSymbolicShapeForBatchNorm) {
   ASSERT_EQ(*infer_context->GetOutputSymbolShape(5), gert::SymbolShape({Symbol(1)}));
 }
 
+TEST_F(SymbolicShapeInferFuncUT, BatchNormGuardsSymbolicChannelAgainstParameters) {
+  const auto func = GetInferFunc("BatchNorm");
+  ASSERT_NE(func, nullptr);
+  for (const auto &format : {"NHWC", "NCHW", "NDHWC", "NCDHW"}) {
+    ShapeEnvAttr shape_env;
+    ShapeEnvGuarder guarder(&shape_env);
+    const bool channel_last = std::string(format) == "NHWC" || std::string(format) == "NDHWC";
+    const bool rank_five = std::string(format) == "NDHWC" || std::string(format) == "NCDHW";
+    std::vector<Expression> dims(rank_five ? 5U : 4U, Symbol(2));
+    const auto channel_index = channel_last ? dims.size() - 1U : 1U;
+    const auto channel = shape_env.CreateSymbol(64, MakeShared<InputShapeSource>(0, channel_index));
+    dims[channel_index] = channel;
+    gert::SymbolShape x_shape;
+    for (const auto &dim : dims) {
+      x_shape.AppendDim(dim);
+    }
+    const auto parameter_shape = gert::SymbolShape({Symbol(64)});
+    InferSymbolShapeContextTestBuilder builder("BatchNorm", "BatchNorm");
+    auto op_desc = builder.GetOrCreateOpDescPtr();
+    op_desc->AppendIrAttrName("epsilon");
+    op_desc->AppendIrAttrName("data_format");
+    AttrUtils::SetFloat(op_desc, "epsilon", 0.001F);
+    AttrUtils::SetStr(op_desc, "data_format", format);
+    for (const auto &name : {"x", "scale", "offset"}) {
+      op_desc->AppendIrInput(name, kIrInputRequired);
+      op_desc->AddInputDesc(name, GeTensorDesc());
+    }
+    for (const auto &name : {"mean", "variance"}) {
+      op_desc->AppendIrInput(name, kIrInputOptional);
+      op_desc->AddInputDesc(name, GeTensorDesc());
+    }
+    auto context = builder.AppendInputSymbolTensor(x_shape)
+                       .AppendInputSymbolTensor(parameter_shape)
+                       .AppendInputSymbolTensor(parameter_shape)
+                       .AppendInputSymbolTensor(parameter_shape)
+                       .AppendInputSymbolTensor(parameter_shape)
+                       .OutputNum(6)
+                       .Build();
+    ASSERT_EQ(func(context), GRAPH_SUCCESS) << format;
+    EXPECT_EQ(SymbolicUtils::StaticCheckEq(channel, Symbol(64)), TriBool::kTrue) << format;
+    const auto guards = shape_env.GetAllSymbolAssertInfos();
+    ASSERT_EQ(guards.size(), 1U) << format;
+    bool guard_result = false;
+    ASSERT_TRUE(guards[0].expr.Subs({{channel, Symbol(64)}}).GetConstValue(guard_result)) << format;
+    EXPECT_TRUE(guard_result) << format;
+    ASSERT_TRUE(guards[0].expr.Subs({{channel, Symbol(63)}}).GetConstValue(guard_result)) << format;
+    EXPECT_FALSE(guard_result) << format;
+  }
+}
+
+TEST_F(SymbolicShapeInferFuncUT, BatchNormRejectsMismatchedChannel) {
+  ShapeEnvAttr shape_env;
+  ShapeEnvGuarder guarder(&shape_env);
+  const auto channel = shape_env.CreateSymbol(63, MakeShared<InputShapeSource>(0, 3));
+  const auto x_shape = gert::SymbolShape({Symbol(2), Symbol(2), Symbol(2), channel});
+  const auto parameter_shape = gert::SymbolShape({Symbol(64)});
+  InferSymbolShapeContextTestBuilder builder("BatchNorm", "BatchNorm");
+  auto op_desc = builder.GetOrCreateOpDescPtr();
+  op_desc->AppendIrAttrName("epsilon");
+  op_desc->AppendIrAttrName("data_format");
+  AttrUtils::SetFloat(op_desc, "epsilon", 0.001F);
+  AttrUtils::SetStr(op_desc, "data_format", "NHWC");
+  for (const auto &name : {"x", "scale", "offset"}) {
+    op_desc->AppendIrInput(name, kIrInputRequired);
+    op_desc->AddInputDesc(name, GeTensorDesc());
+  }
+  for (const auto &name : {"mean", "variance"}) {
+    op_desc->AppendIrInput(name, kIrInputOptional);
+    op_desc->AddInputDesc(name, GeTensorDesc());
+  }
+  auto context = builder.AppendInputSymbolTensor(x_shape)
+                     .AppendInputSymbolTensor(parameter_shape)
+                     .AppendInputSymbolTensor(parameter_shape)
+                     .AppendInputSymbolTensor(parameter_shape)
+                     .AppendInputSymbolTensor(parameter_shape)
+                     .OutputNum(6)
+                     .Build();
+  const auto func = GetInferFunc("BatchNorm");
+  ASSERT_NE(func, nullptr);
+  EXPECT_NE(func(context), GRAPH_SUCCESS);
+}
+
+TEST_F(SymbolicShapeInferFuncUT, BatchNormRejectsMismatchedOptionalVariance) {
+  ShapeEnvAttr shape_env;
+  ShapeEnvGuarder guarder(&shape_env);
+  const auto channel = shape_env.CreateSymbol(64, MakeShared<InputShapeSource>(0, 3));
+  const auto x_shape = gert::SymbolShape({Symbol(2), Symbol(2), Symbol(2), channel});
+  const auto parameter_shape = gert::SymbolShape({Symbol(64)});
+  InferSymbolShapeContextTestBuilder builder("BatchNorm", "BatchNorm");
+  auto op_desc = builder.GetOrCreateOpDescPtr();
+  op_desc->AppendIrAttrName("epsilon");
+  op_desc->AppendIrAttrName("data_format");
+  AttrUtils::SetFloat(op_desc, "epsilon", 0.001F);
+  AttrUtils::SetStr(op_desc, "data_format", "NHWC");
+  for (const auto &name : {"x", "scale", "offset"}) {
+    op_desc->AppendIrInput(name, kIrInputRequired);
+    op_desc->AddInputDesc(name, GeTensorDesc());
+  }
+  for (const auto &name : {"mean", "variance"}) {
+    op_desc->AppendIrInput(name, kIrInputOptional);
+    op_desc->AddInputDesc(name, GeTensorDesc());
+  }
+  auto context = builder.AppendInputSymbolTensor(x_shape)
+                     .AppendInputSymbolTensor(parameter_shape)
+                     .AppendInputSymbolTensor(parameter_shape)
+                     .AppendInputSymbolTensor(parameter_shape)
+                     .AppendInputSymbolTensor(gert::SymbolShape({Symbol(63)}))
+                     .OutputNum(6)
+                     .Build();
+  const auto func = GetInferFunc("BatchNorm");
+  ASSERT_NE(func, nullptr);
+  EXPECT_NE(func(context), GRAPH_SUCCESS);
+}
+
+TEST_F(SymbolicShapeInferFuncUT, BatchNormHandlesUnconnectedOptionalStatistics) {
+  ShapeEnvAttr shape_env;
+  ShapeEnvGuarder guarder(&shape_env);
+  const auto channel = shape_env.CreateSymbol(64, MakeShared<InputShapeSource>(0, 3));
+  const auto x_shape = gert::SymbolShape({Symbol(2), Symbol(2), Symbol(2), channel});
+  const auto parameter_shape = gert::SymbolShape({Symbol(64)});
+  InferSymbolShapeContextTestBuilder builder("BatchNorm", "BatchNorm");
+  auto op_desc = builder.GetOrCreateOpDescPtr();
+  op_desc->AppendIrAttrName("epsilon");
+  op_desc->AppendIrAttrName("data_format");
+  AttrUtils::SetFloat(op_desc, "epsilon", 0.001F);
+  AttrUtils::SetStr(op_desc, "data_format", "NHWC");
+  for (const auto &name : {"x", "scale", "offset"}) {
+    op_desc->AppendIrInput(name, kIrInputRequired);
+    op_desc->AddInputDesc(name, GeTensorDesc());
+  }
+  op_desc->AppendIrInput("mean", kIrInputOptional);
+  op_desc->AppendIrInput("variance", kIrInputOptional);
+  auto context = builder.AppendInputSymbolTensor(x_shape)
+                     .AppendInputSymbolTensor(parameter_shape)
+                     .AppendInputSymbolTensor(parameter_shape)
+                     .OutputNum(6)
+                     .Build();
+  const auto func = GetInferFunc("BatchNorm");
+  ASSERT_NE(func, nullptr);
+  EXPECT_EQ(func(context), GRAPH_SUCCESS);
+  EXPECT_EQ(SymbolicUtils::StaticCheckEq(channel, Symbol(64)), TriBool::kTrue);
+}
+
 /**
  * 测试场景：BNInfer 多输入、单输出的符号 Shape 推导（y 与 x 同形）。
  * 测试输入：x 的符号 Shape 为 [s0, s1]。

@@ -8,9 +8,11 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 #include <cstdlib>
+#include <string>
 #include "graph/compute_graph.h"
 #include "exe_graph/runtime/infer_symbol_context.h"
 #include "common/checker.h"
+#include "graph/symbolizer/symbolic.h"
 #include "common/framework_types_internal.h"
 #include "graph/optimize/symbolic/infer_symbolic_shape/symbolic_infer_util.h"
 
@@ -28,6 +30,11 @@ const size_t kFormatNDC1HWC0C1DimIdx = 2U;
 const size_t kFormatNDC1HWC0C0DimIdx = 5U;
 const size_t kFormatNCDHWDimSize = 5U;
 const size_t kFormatNCDHWCDimIdx = 1U;
+const size_t kBatchNormDataFormatAttrIndex = 1U;
+const size_t kBatchNormScaleInputIndex = 1U;
+const size_t kBatchNormMeanInputIndex = 3U;
+const size_t kBatchNormInputNum = 5U;
+const size_t kBatchNormParameterRank = 1U;
 const size_t kBatchNormOutputNum = 6U;
 const size_t kBatchNormV3OutputNum = 5U;
 
@@ -104,6 +111,31 @@ graphStatus InferShape4BNTrainingUpdate(gert::InferSymbolContext *context) {
   return ge::GRAPH_SUCCESS;
 }
 
+graphStatus GuardBatchNormChannelDimensions(gert::InferSymbolContext *context, const gert::SymbolShape &x_shape) {
+  const auto attrs = context->GetAttrs();
+  const auto format = (attrs == nullptr || attrs->GetAttrNum() <= kBatchNormDataFormatAttrIndex)
+                          ? nullptr
+                          : attrs->GetAttrPointer<char>(kBatchNormDataFormatAttrIndex);
+  const auto rank = x_shape.GetDimNum();
+  const std::string data_format = format == nullptr ? "" : format;
+  const bool channel_last =
+      (rank == kFormatNHWCDimSize && data_format == "NHWC") || (rank == kFormatNDHWCDimSize && data_format == "NDHWC");
+  const bool channel_first = (rank == kFormatNCHWDimMaxSize && data_format == "NCHW") ||
+                             (rank == kFormatNCDHWDimSize && data_format == "NCDHW");
+  if (channel_last || channel_first) {
+    const size_t channel_index =
+        channel_last ? (rank == kFormatNHWCDimSize ? kFormatNHWCCDimIdx : kFormatNDHWCCDimIdx) : kFormatNCHWCDimIdx;
+    for (size_t i = kBatchNormScaleInputIndex; i < kBatchNormInputNum; ++i) {
+      const auto parameter_shape =
+          i < kBatchNormMeanInputIndex ? context->GetInputSymbolShape(i) : context->GetOptionalInputSymbolShape(i);
+      if (parameter_shape != nullptr && parameter_shape->GetDimNum() == kBatchNormParameterRank) {
+        ASSERT_SYMBOL_EQ(x_shape.GetDim(channel_index), parameter_shape->GetDim(0U));
+      }
+    }
+  }
+  return GRAPH_SUCCESS;
+}
+
 /**
  * BatchNorm 的符号 Shape 推导。
  * 【算子功能】对输入 x 执行批量归一化（训练模式），输出归一化结果 y、batch 统计量以及反向传播所需的 reserve space。
@@ -116,8 +148,12 @@ graphStatus InferShape4BNTrainingUpdate(gert::InferSymbolContext *context) {
 graphStatus InferShape4BatchNorm(gert::InferSymbolContext *context) {
   auto x_shape = context->GetInputSymbolShape(0);
   GE_UNSUPPORTED_IF_NULL(x_shape);
-  auto scale_shape = context->GetInputSymbolShape(1);
+  auto scale_shape = context->GetInputSymbolShape(kBatchNormScaleInputIndex);
   GE_UNSUPPORTED_IF_NULL(scale_shape);
+  const auto guard_status = GuardBatchNormChannelDimensions(context, *x_shape);
+  if (guard_status != GRAPH_SUCCESS) {
+    return guard_status;
+  }
 
   for (size_t i = 0U; i < kBatchNormOutputNum; ++i) {
     auto output_shape = context->GetOutputSymbolShape(i);
