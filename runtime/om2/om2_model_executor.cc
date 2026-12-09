@@ -1367,7 +1367,7 @@ class Om2ModelExecutor::Impl {
       if (mmDlclose(run_model_info_.so_handle) != 0) {
         const char_t *error = mmDlerror();
         error = (error == nullptr) ? "" : error;
-        GELOGI("[OM2][Dlclose] path = %s, error = %s", run_model_info_.so_file.c_str(), error);
+        GELOGW("[OM2][Dlclose] Failed to close model shared library %s: %s", run_model_info_.so_file.c_str(), error);
       }
       run_model_info_.so_handle = nullptr;
     }
@@ -1377,7 +1377,7 @@ class Om2ModelExecutor::Impl {
         if (mmDlclose(so_info.so_handle) != 0) {
           const char_t *error = mmDlerror();
           error = (error == nullptr) ? "" : error;
-          GELOGI("[OM2][Dlclose] custom op so path = %s, error = %s", so_info.so_file.c_str(), error);
+          GELOGW("[OM2][Dlclose] Failed to close custom op shared library %s: %s", so_info.so_file.c_str(), error);
         }
         so_info.so_handle = nullptr;
       }

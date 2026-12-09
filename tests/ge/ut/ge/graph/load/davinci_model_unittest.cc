@@ -1632,6 +1632,28 @@ TEST_F(UtestDavinciModel, Init_hcom_op) {
   EXPECT_EQ(model.HasHcclTask(), true);
 }
 
+TEST_F(UtestDavinciModel, Init_hccl_custom_op) {
+  DavinciModel model(0, nullptr);
+  model.runtime_param_.mem_base = 0x08000000;
+  model.runtime_param_.mem_size = 5120000;
+
+  ComputeGraphPtr graph = MakeShared<ComputeGraph>("default");
+
+  ge::GeTensorDesc tensor_desc(ge::GeShape({1, 3, 2, 2}), FORMAT_NCHW, ge::DT_FLOAT);
+  ge::OpDescPtr op_desc = std::make_shared<ge::OpDesc>("op_allreduce ", HVDCALLBACKALLREDUCE);
+  op_desc->AddInputDesc(tensor_desc);
+  op_desc->SetOpKernelLibName(ge::kCustomOpKernelLibName);
+  op_desc->SetOpEngineName(ge::kEngineNameDnnHccl);
+  graph->AddNode(op_desc);
+
+  GeModelPtr ge_model = MakeShared<GeModel>();
+  ge_model->SetGraph(graph);
+  model.Assign(ge_model);
+
+  EXPECT_EQ(model.InitNodes(graph), SUCCESS);
+  EXPECT_EQ(model.HasHcclTask(), true);
+}
+
 TEST_F(UtestDavinciModel, init_constant_op) {
   DavinciModel model(0, g_local_call_back);
   model.ge_model_ = MakeShared<GeModel>();

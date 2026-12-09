@@ -51,14 +51,19 @@ ge::graphStatus CheckPcieThrough(KernelContext *context) {
   GE_ASSERT_NOTNULL(output);
   *output = false;
   uint32_t count = 0U;
-  if (aclrtHostGetDevicePointerAddrRange(nullptr, &count) != ACL_SUCCESS || count == 0U) {
-    GELOGI("CheckPcieThrough: aclrtHostGetDevicePointerAddrRange returned count=0 or failed");
+  auto ret = aclrtHostGetDevicePointerAddrRange(nullptr, &count);
+  if (ret != ACL_SUCCESS) {
+    GELOGW("CheckPcieThrough: aclrtHostGetDevicePointerAddrRange failed to query the range count, ret=%d.", ret);
     return ge::GRAPH_SUCCESS;
   }
   GELOGI("CheckPcieThrough: pcie addr range count:[%u]", count);
+  if (count == 0U) {
+    return ge::GRAPH_SUCCESS;
+  }
   std::vector<aclrtAddrRange> ranges(count);
-  if (aclrtHostGetDevicePointerAddrRange(ranges.data(), &count) != ACL_SUCCESS) {
-    GELOGI("CheckPcieThrough: aclrtHostGetDevicePointerAddrRange failed to get ranges");
+  ret = aclrtHostGetDevicePointerAddrRange(ranges.data(), &count);
+  if (ret != ACL_SUCCESS) {
+    GELOGW("CheckPcieThrough: aclrtHostGetDevicePointerAddrRange failed to query the address ranges, ret=%d.", ret);
     return ge::GRAPH_SUCCESS;
   }
   const auto input_num = context->GetInputNum();

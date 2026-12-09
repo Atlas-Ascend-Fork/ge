@@ -54,6 +54,9 @@ const char_t *GetRealTensorName(const aclmdlDesc *const modelDesc, const std::st
 // Get and check model stream priority from attr value, shared by model.cpp (v1) and model_om2.cpp (OM2)
 aclError GetAndCheckMdlPriority(const aclmdlAttrValue_t *value, uint32_t &priority);
 
+// OM1(RT2) 与 OM2 共用的模型 ID 计数器（bundle id 也复用），保证同一进程内按 ID 路由不冲突
+uint32_t GenerateModelId();
+
 // Bundle 子模型信息
 struct BundleSubModelInfo {
   size_t workSize = 0U;

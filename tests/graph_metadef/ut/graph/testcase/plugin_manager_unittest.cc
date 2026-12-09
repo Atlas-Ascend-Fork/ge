@@ -620,11 +620,23 @@ TEST_F(UtestPluginManagerCov, LoadSoWithFlags_RealSoFile) {
   EXPECT_EQ(mgr.LoadSoWithFlags(so_path, 0, func_check_list), SUCCESS);
 }
 
-TEST_F(UtestPluginManagerCov, LoadSoWithFlags_RealSoFileWithFuncCheck) {
-  std::string so_path = kTmpDir + "/libnonexist_test.so";
+TEST_F(UtestPluginManagerCov, LoadSoWithFlags_MissingSymbol) {
+  struct LibraryWithoutSymbol : MmpaStubApiGe {
+    void *DlOpen(const char *, int32_t) override {
+      return this;
+    }
+    void *DlSym(void *, const char *) override {
+      return nullptr;
+    }
+    int32_t DlClose(void *) override {
+      return 0;
+    }
+  };
+  MmpaStub::GetInstance().SetImpl(std::make_shared<LibraryWithoutSymbol>());
+  const auto library_path = kTmpDir + "/libplugin.so";
+  ASSERT_TRUE(std::ofstream(library_path).is_open());
   PluginManager mgr;
-  std::vector<std::string> func_check_list;
-  EXPECT_EQ(mgr.LoadSoWithFlags(so_path, 0, func_check_list), SUCCESS);
+  EXPECT_EQ(mgr.LoadSoWithFlags(library_path, MMPA_RTLD_NOW, {"MissingPluginManagerTestSymbol"}), SUCCESS);
 }
 
 TEST_F(UtestPluginManagerCov, LoadSo_BasicTest) {

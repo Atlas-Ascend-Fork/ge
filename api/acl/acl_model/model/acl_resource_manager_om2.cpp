@@ -52,9 +52,7 @@ void AclResourceManagerOm2::AddOm2Executor(uint32_t &modelId, std::unique_ptr<ge
 }
 
 uint32_t AclResourceManagerOm2::GenerateModelId() {
-  const std::lock_guard<std::mutex> locker(mutex_);
-  ++modelIdGenerator_;
-  return modelIdGenerator_.load();
+  return modelIdGenerator_.fetch_add(1U) + 1U;
 }
 
 void AclResourceManagerOm2::AddOm2ExecutorWithModelId(uint32_t modelId,

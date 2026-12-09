@@ -563,8 +563,7 @@ SubgraphBuilder OperatorImpl::GetSubgraphBuilder(const std::string &ir_name, con
 SubgraphBuilder OperatorImpl::GetSubgraphBuilder(const std::string &name) const {
   const auto iter = subgraph_names_to_builders_.find(name);
   if (iter == subgraph_names_to_builders_.end()) {
-    REPORT_INNER_ERR_MSG("E18888", "Failed to get subgraph builder for name %s", name.c_str());
-    GELOGE(PARAM_INVALID, "[Check][Param] Failed to get subgraph builder for name %s", name.c_str());
+    GELOGW("No subgraph builder is registered for name [%s].", name.c_str());
     return nullptr;
   }
 

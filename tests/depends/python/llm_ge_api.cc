@@ -90,3 +90,7 @@ std::unique_ptr<GeApi> GeApi::NewSession(const std::map<ge::AscendString, ge::As
   return new_ge_api;
 }
 }  // namespace llm
+
+extern "C" __attribute__((visibility("default"))) int32_t GeLlmDatadistIsLltStub() {
+  return 1;
+}

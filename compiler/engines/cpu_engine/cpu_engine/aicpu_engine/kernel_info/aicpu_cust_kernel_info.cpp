@@ -15,6 +15,8 @@
 #include <iostream>
 #include <mutex>
 #include "config/ops_json_file.h"
+#include "cpu_engine/common/optimizer/cpu_optimizer.h"
+#include "cpu_engine/common/util/cpu_engine_util.h"
 #include "error_code/error_code.h"
 #include "util/constant.h"
 #include "util/aicpu_log.h"
@@ -32,6 +34,28 @@ KernelInfoPtr AicpuCustKernelInfo::Instance() {
   static once_flag flag;
   call_once(flag, []() { instance_.reset(new (std::nothrow) AicpuCustKernelInfo); });
   return instance_;
+}
+
+ge::Status AicpuCustKernelInfo::CompileOp(ge::NodePtr &node) {
+  AICPU_CHECK_RES(KernelInfo::CompileOp(node))
+  const auto graph = node->GetOwnerComputeGraph();
+  AICPU_CHECK_NOTNULL(graph)
+  uint32_t graph_id = 0U;
+  const bool has_graph_id = ge::AttrUtils::GetInt(*graph, kAttrNameRootGraphId, graph_id);
+  CpuOptimizer optimizer;
+  optimizer.InitLoadCpuKernelsType();
+  optimizer.cust_user_infos_ = cust_user_infos_;
+  const auto op_desc = node->GetOpDesc();
+  AICPU_CHECK_RES(optimizer.SetCustKernelBinFile(op_desc, infos_, graph_id, has_graph_id))
+  bool packaged = false;
+  (void)ge::AttrUtils::GetBool(op_desc, kCustAicpuFlag, packaged);
+  if (!packaged) {
+    return ge::SUCCESS;
+  }
+  // Packaging updates kernelSo and the custom flag after the base NodeDef was built.
+  aicpuops::NodeDef node_def;
+  AICPU_CHECK_RES(BuildAicpuNodeDef(op_desc, node_def))
+  return InsertAicpuNodeDefAttrToOp(op_desc, node_def, kCustomizedOpDef);
 }
 
 bool AicpuCustKernelInfo::ReadOpInfoFromJsonFile() {

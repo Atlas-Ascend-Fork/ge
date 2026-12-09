@@ -703,6 +703,13 @@ aclError AclRuntimeStub::aclrtFreeHost(void *devPtr) {
   return ACL_SUCCESS;
 }
 
+aclError AclRuntimeStub::aclrtHostGetDevicePointerAddrRange(aclrtAddrRange *, uint32_t *count) {
+  if (count != nullptr) {
+    *count = 0U;
+  }
+  return ACL_SUCCESS;
+}
+
 aclError AclRuntimeStub::aclrtHostRegister(void *ptr, uint64_t size, aclrtHostRegisterType type, void **devPtr) {
   if (std::string(__FUNCTION__) == g_acl_stub_mock) {
     return ACL_ERROR_RT_INTERNAL_ERROR;
@@ -2120,10 +2127,7 @@ aclError aclDestroyDataBuffer(const aclDataBuffer *dataBuffer) {
 }
 
 aclError aclrtHostGetDevicePointerAddrRange(aclrtAddrRange *addrRange, uint32_t *count) {
-  if (count != nullptr) {
-    *count = 0U;
-  }
-  return ACL_SUCCESS;
+  return ge::AclRuntimeStub::GetInstance()->aclrtHostGetDevicePointerAddrRange(addrRange, count);
 }
 
 aclError aclsysGetVersionNum(char *pkgName, int32_t *versionNum) {

@@ -230,7 +230,8 @@ Status UserGraphControl::AddGraphInstance() {
                                           &fixed_feature_memory_settings_);
   JIT_CTRL_ASSERT_NOTNULL(jit_executor, "[UserGraph:%u]Failed to create jit executor instance.", user_graph_id_);
   JIT_CTRL_ASSERT_SUCCESS(jit_executor_pool_.AddJitExecutor(jit_executor));
-  const auto size = jit_executor_pool_.Size();
+  const size_t size = jit_executor_pool_.Size();
+  jit_exe_thread_pool_.GrowTo(static_cast<uint32_t>(std::min<size_t>(size, kDefaultJitExeThreadPoolSize)));
   GELOGD("[AddGraphInstance]Add new jit executor for graph[%u], total instance is %zu.", user_graph_id_, size);
   return SUCCESS;
 }

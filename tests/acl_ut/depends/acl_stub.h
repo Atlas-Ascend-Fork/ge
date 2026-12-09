@@ -516,6 +516,7 @@ class MockFunctionTest : public aclStub {
   MOCK_METHOD3(GetModelDescInfo,
                ge::Status(const std::vector<gert::GertTensorDesc> *&input_desc,
                           const std::vector<gert::GertTensorDesc> *&output_desc, bool new_model_desc));
+  MOCK_METHOD0(IsOm2ModelDynamic, bool());
 
   // fe function
   MOCK_METHOD0(InitializePlatformInfo, uint32_t());

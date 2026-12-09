@@ -372,7 +372,12 @@ ge::graphStatus BuildCCArgsBinHandle(KernelContext *context) {
     auto lease = context->GetOutputPointer<CustAicpuBinLease>(1U);
     GE_ASSERT_NOTNULL(lease);
     const auto kernel_bin = op_desc->TryGetExtAttr(ge::OP_EXTATTR_CUSTAICPU_KERNEL, ge::OpKernelBinPtr());
-    GE_ASSERT_NOTNULL(kernel_bin);
+    if (kernel_bin == nullptr) {
+      GE_ASSERT_SUCCESS(lease->Reset());
+      // Legacy custom tasks may use an installed or externally loaded SO by name.
+      GELOGI("Node[%s] has no embedded custom aicpu binary, use compatible launch. so=%s", node_type, so_name);
+      return ge::GRAPH_SUCCESS;
+    }
     GE_ASSERT_SUCCESS(lease->Acquire(so_name, kernel_bin, *bin_handle));
   } else {
     std::string json_path;

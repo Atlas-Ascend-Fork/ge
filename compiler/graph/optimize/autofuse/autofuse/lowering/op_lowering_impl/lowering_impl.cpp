@@ -981,7 +981,8 @@ bool IsRedundantNode(const NodePtr &node, std::vector<ge::Expression> &x_dims) {
   const auto out_anchor = node->GetOutDataAnchor(0);
   std::vector<Expression> dst_dims;
   if (loop::GetBufferShape(out_anchor, dst_dims) != GRAPH_SUCCESS) {
-    GELOGI("Failed to get output buffer shape, skip trans to direct load");
+    GELOGI("Skipping direct load conversion for node %s because its output buffer shape is unavailable.",
+           node->GetNamePtr());
     return false;
   }
   if (dst_dims.size() != x_dims.size()) {

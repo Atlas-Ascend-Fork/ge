@@ -98,7 +98,7 @@ class CpuFuncAclStub : public AclRuntimeStubImpl {
     }
     launched_funcs.push_back(*reinterpret_cast<std::string *>(func_handle));
     device_ready = false;
-    return ACL_SUCCESS;
+    return launch_result;
   }
 
   aclError aclrtBinaryUnLoad(aclrtBinHandle bin_handle) override {
@@ -111,19 +111,33 @@ class CpuFuncAclStub : public AclRuntimeStubImpl {
   std::vector<std::string> calls;
   std::vector<std::string> launched_funcs;
   aclError register_result = ACL_SUCCESS;
+  aclError launch_result = ACL_SUCCESS;
   aclrtFuncHandle last_func_handle = nullptr;
   bool device_ready = false;
 };
 
 class CpuFallbackRuntimeStub : public RuntimeStubImpl {
  public:
-  rtError_t rtAicpuKernelLaunchExWithArgs(uint32_t, const char *, uint32_t, const rtAicpuArgsEx_t *, rtSmDesc_t *,
-                                          rtStream_t, uint32_t) override {
+  rtError_t rtAicpuKernelLaunchExWithArgs(uint32_t kernel_type, const char *, uint32_t block_dim,
+                                          const rtAicpuArgsEx_t *args, rtSmDesc_t *, rtStream_t,
+                                          uint32_t flag) override {
     ++launch_count;
-    return RT_ERROR_NONE;
+    last_kernel_type = kernel_type;
+    last_flag = flag;
+    EXPECT_EQ(block_dim, 1U);
+    EXPECT_NE(args, nullptr);
+    if (args != nullptr) {
+      const auto buffer = static_cast<const char *>(args->args);
+      last_function.assign(buffer + args->kernelNameAddrOffset, args->soNameAddrOffset - args->kernelNameAddrOffset);
+    }
+    return launch_result;
   }
 
   uint32_t launch_count = 0U;
+  uint32_t last_kernel_type = 0U;
+  uint32_t last_flag = 0U;
+  std::string last_function;
+  rtError_t launch_result = RT_ERROR_NONE;
 };
 
 std::shared_ptr<KernelRunContextHolder> BuildCustBinHandle(KernelRegistry &registry, const ge::OpDescPtr &op_desc,
@@ -189,6 +203,29 @@ class AicpuKernelLaunchUT : public testing::Test {
   memory::HostGertMemAllocator host_gert_mem_allocator_{&host_mem_allocator_};
   KernelRegistry &registry = KernelRegistry::GetInstance();
 };
+
+TEST_F(AicpuKernelLaunchUT, CustomWithoutBinaryPreservesLegacyMainAndMemcpyEntries) {
+  auto rt_stub = std::make_unique<CpuFallbackRuntimeStub>();
+  auto *fallback = rt_stub.get();
+  auto acl_stub = std::make_unique<CpuFuncAclStub>();
+  auto *cpu_func = acl_stub.get();
+  GertRuntimeStub runtime_stub(std::move(rt_stub), true, std::move(acl_stub));
+  rtBinHandle handle = nullptr;
+  std::string node_type = "Custom";
+  for (std::string function : {"RunCpuKernel", "RunCpuKernelMemCpy"}) {
+    ASSERT_EQ(LaunchCustCCKernel(registry, &handle, function, node_type), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(fallback->last_function, function);
+    EXPECT_EQ(fallback->last_kernel_type, static_cast<uint32_t>(rtKernelType_t::KERNEL_TYPE_AICPU_CUSTOM));
+    EXPECT_EQ(fallback->last_flag, static_cast<uint32_t>(RT_KERNEL_CUSTOM_AICPU));
+  }
+  EXPECT_EQ(fallback->launch_count, 2U);
+  EXPECT_TRUE(cpu_func->calls.empty());
+  fallback->launch_result = static_cast<rtError_t>(1);
+  std::string function = "RunCpuKernel";
+  EXPECT_NE(LaunchCustCCKernel(registry, &handle, function, node_type), ge::GRAPH_SUCCESS);
+  EXPECT_EQ(fallback->launch_count, 3U);
+  EXPECT_TRUE(cpu_func->calls.empty());
+}
 
 TEST_F(AicpuKernelLaunchUT, test_run_launch_tf_kernel) {
   auto run_context = BuildKernelRunContext(2, 0);
@@ -739,5 +776,20 @@ TEST_F(AicpuKernelLaunchUT, test_launch_cust_cc_registration_failure_suppresses_
   EXPECT_FALSE(acl_stub_ptr->device_ready);
   EXPECT_EQ(rt_stub_ptr->launch_count, 0U);
   ReleaseCustBinHandle(registry, owner);
+}
+
+TEST_F(AicpuKernelLaunchUT, CustomBinaryLaunchFailureDoesNotRetryThroughLegacyInterface) {
+  auto acl_stub = std::make_unique<CpuFuncAclStub>();
+  auto *cpu_func = acl_stub.get();
+  auto rt_stub = std::make_unique<CpuFallbackRuntimeStub>();
+  auto *fallback = rt_stub.get();
+  GertRuntimeStub runtime_stub(std::move(rt_stub), true, std::move(acl_stub));
+  rtBinHandle handle = reinterpret_cast<void *>(1U);
+  std::string function = "RunCpuKernel";
+  std::string node_type = "Custom";
+  cpu_func->launch_result = ACL_ERROR_FAILURE;
+  EXPECT_NE(LaunchCustCCKernel(registry, &handle, function, node_type), ge::GRAPH_SUCCESS);
+  EXPECT_EQ(cpu_func->calls, (std::vector<std::string>{"Register", "Launch"}));
+  EXPECT_EQ(fallback->launch_count, 0U);
 }
 }  // namespace gert

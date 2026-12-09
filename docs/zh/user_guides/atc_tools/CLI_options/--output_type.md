@@ -20,18 +20,15 @@
 - FP16：推荐分类网络、检测网络使用。通常用于一个网络输出作为另一个网络输入场景。
 - UINT8：图像超分辨率网络，推荐使用，推理性能更好。
 - INT8
-- UINT16
-- INT16
-- UINT32
-- INT32
-- UINT64
-- INT64
-- DOUBLE
 <!-- npu="950" id1 -->
 - HIF8：仅Ascend 950PR&950DT系列产品支持该类型。
 - FP8E5M2：仅Ascend 950PR&950DT系列产品支持该类型。
 - FP8E4M3FN：仅Ascend 950PR&950DT系列产品支持该类型。
 <!-- end id1 -->
+<!-- npu="960" id3 -->
+- HIF4：仅Ascend 960PR&960DT系列产品支持该类型。
+- HIF4SCALE：仅Ascend 960PR&960DT系列产品支持该类型。
+<!-- end id3 -->
 
 **参数值约束：**
 
@@ -41,18 +38,15 @@
 - DT\_FLOAT16
 - DT\_UINT8
 - DT\_INT8
-- DT\_UINT16
-- DT\_INT16
-- DT\_UINT32
-- DT\_INT32
-- DT\_UINT64
-- DT\_INT64
-- DT\_DOUBLE
 <!-- npu="950" id2 -->
 - DT\_HIFLOAT8
 - DT\_FLOAT8\_E5M2
 - DT\_FLOAT8\_E4M3FN
 <!-- end id2 -->
+<!-- npu="960" id4 -->
+- DT\_HIFLOAT4
+- DT\_HIFLOAT4\_SCALE
+<!-- end id4 -->
 
 若在模型转换时不指定网络具体输出数据类型，则以原始网络模型最后一层输出的算子数据类型为准；若指定了类型，则以该参数指定的类型为准，此时[--is\_output\_adjust\_hw\_layout](--is_output_adjust_hw_layout.md)参数指定的类型不生效。
 

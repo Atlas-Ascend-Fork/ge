@@ -10,14 +10,39 @@
 # See LICENSE in the root of the software repository for the full text of the License.
 # -----------------------------------------------------------------------------------------------------------
 
+import ctypes
 import time
 import unittest
 
-from llm_datadist_v1 import *
+from llm_datadist_v1 import (
+    LLMClusterInfo,
+    LLMDataDist,
+    LLMRole,
+    LLMStatusCode,
+    LlmConfig,
+    llm_wrapper,
+)
+
+_REQUIRE_LLT_STUB_REASON = (
+    "Requires GE LLT stub llm_wrapper.so; run via "
+    "'bash tests/run_test.sh --ut=python' or 'bash tests/run_test.sh --st=python'."
+)
+
+
+def _is_llt_stub_wrapper() -> bool:
+    wrapper_path = getattr(llm_wrapper, "__file__", None)
+    if not wrapper_path:
+        return False
+    try:
+        return hasattr(ctypes.CDLL(wrapper_path), "GeLlmDatadistIsLltStub")
+    except OSError:
+        return False
 
 
 class LlmCacheManagerSt(unittest.TestCase):
     def setUp(self) -> None:
+        if not _is_llt_stub_wrapper():
+            self.skipTest(_REQUIRE_LLT_STUB_REASON)
         print("Begin ", self._testMethodName)
         config = LlmConfig()
         config.device_id = 0

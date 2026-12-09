@@ -270,7 +270,7 @@ class ExpandableActiveMemoryAllocatorImp {
   ExpandableActiveMemoryAllocatorImp &operator=(const ExpandableActiveMemoryAllocatorImp &&) & = delete;
 
   Status MallocPhysicalMemory(const std::string &purpose, const uint8_t *const virtual_memory_addr,
-                              const size_t virtual_memory_size, size_t &reuse_size);
+                              const size_t virtual_memory_size, size_t &reuse_size, bool keep_tail_ref = false);
 
   Status MallocPhysicalMemory(uint8_t *const virtual_memory_addr, const std::vector<size_t> &pa_list,
                               bool need_map = false);
@@ -322,7 +322,7 @@ class ExpandableActiveMemoryAllocatorImp {
   void PutToFreeList(PhysicalMemoryInfo &physical_memory);
   bool PopFromFreeList(size_t &index);
   Status ProcessPhysicalMemoryUsing(size_t index_begin, size_t index_end, size_t index_using, size_t end_remain_size,
-                                    size_t &reuse_size);
+                                    size_t &reuse_size, bool keep_tail_ref);
   Status ProcessNewVa(size_t index_end, size_t end_remain_size, size_t new_va_size, size_t &reuse_size);
   size_t RecyclePhysicalMemory(size_t new_va_count, size_t end_remain_size, size_t index_end, size_t &index_begin,
                                bool &recycle);

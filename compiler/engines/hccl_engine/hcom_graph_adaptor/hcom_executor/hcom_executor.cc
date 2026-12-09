@@ -19,23 +19,23 @@
 #include "common/ge_rts_decl.h"
 
 HcclResult HcomExecInitialize() {
-  HCCL_INFO("Hcom Excutor Initialize start.");
+  HCCL_INFO("Hcom Executor Initialize start.");
   HcclResult ret = hccl::HcomExecutor::GetInstance().Initialize();
   CHK_PRT_RET(
       ret != HCCL_SUCCESS,
       HCCL_ERROR("[Initialize][HcomExecutor]errNo[0x%016llx]initialize hcom executor failed", HCCL_ERROR_CODE(ret)),
       ret);
-  HCCL_RUN_INFO("[Initialize][HcomExecutor]Hcom Excutor Initialize end. ret[%d]", ret);
+  HCCL_RUN_INFO("[Initialize][HcomExecutor]Hcom Executor Initialize end. ret[%d]", ret);
   return ret;
 }
 
 HcclResult HcomExecFinalize() {
-  HCCL_INFO("Hcom Excutor Finalize start.");
+  HCCL_INFO("Hcom Executor Finalize start.");
   HcclResult ret = hccl::HcomExecutor::GetInstance().Finalize();
   CHK_PRT_RET(ret != HCCL_SUCCESS,
               HCCL_ERROR("[Finalize][HcomExecutor]errNo[0x%016llx]finalize hcom executor failed", HCCL_ERROR_CODE(ret)),
               ret);
-  HCCL_RUN_INFO("[Finalize][HcomExecutor]Hcom Excutor Finalize end. ret[%d]", ret);
+  HCCL_RUN_INFO("[Finalize][HcomExecutor]Hcom Executor Finalize end. ret[%d]", ret);
   return ret;
 }
 

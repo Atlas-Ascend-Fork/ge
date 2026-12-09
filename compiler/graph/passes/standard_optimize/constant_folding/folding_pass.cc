@@ -261,7 +261,7 @@ Status FoldingPass::AddConstNode(const NodePtr &node, IndexsToAnchors indexes_to
     if (weight == nullptr) {
       REPORT_INNER_ERR_MSG("E19999", "Index:%" PRIu64 " in param v_weight is nullptr check invalid", index);
       GELOGE(INTERNAL_ERROR,
-             "[Check][Param] Failed to constant fold on node %s type %s, the %" PRIu64 "st node calculated is null",
+             "[Check][Param] Constant folding failed for node %s (type %s). Output tensor at index %zu is null.",
              node->GetName().c_str(), node->GetType().c_str(), index);
       return INTERNAL_ERROR;
     }

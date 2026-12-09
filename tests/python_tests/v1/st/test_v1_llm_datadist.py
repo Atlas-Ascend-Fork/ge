@@ -11,6 +11,7 @@
 # See LICENSE in the root of the software repository for the full text of the License.
 # -----------------------------------------------------------------------------------------------------------
 
+import ctypes
 import json
 import os
 import time
@@ -33,6 +34,7 @@ from llm_datadist_v1 import (
     Tensor,
     TensorDesc,
     TransferConfig,
+    llm_wrapper,
 )
 from llm_datadist_v1.config import EngineConfig
 from llm_datadist_v1.data_type import get_python_dtype_from_wrapper_dtype
@@ -43,6 +45,20 @@ from llm_datadist_v1.llm_utils import TransferCacheJob, TransferCacheParameters
 _INVALID_ID = 2**64 - 1
 
 _TEST_BASE_DIR = "../tests/dflow/llm_datadist/st/testcase/llm_datadist"
+_REQUIRE_LLT_STUB_REASON = (
+    "Requires GE LLT stub llm_wrapper.so; run via "
+    "'bash tests/run_test.sh --ut=python' or 'bash tests/run_test.sh --st=python'."
+)
+
+
+def _is_llt_stub_wrapper() -> bool:
+    wrapper_path = getattr(llm_wrapper, "__file__", None)
+    if not wrapper_path:
+        return False
+    try:
+        return hasattr(ctypes.CDLL(wrapper_path), "GeLlmDatadistIsLltStub")
+    except OSError:
+        return False
 
 
 class LayerSynchronizerImpl(LayerSynchronizer):
@@ -77,6 +93,10 @@ class LlmEngineV2St(unittest.TestCase):
         _shutdown_handler()
         print("End ", self._testMethodName)
 
+    def _require_llt_stub(self) -> None:
+        if not _is_llt_stub_wrapper():
+            self.skipTest(_REQUIRE_LLT_STUB_REASON)
+
     @staticmethod
     def _engine_options(
         is_prompt: bool, cluster_id: int = 0, rank_id: int = -1, resource_path: str = ""
@@ -100,6 +120,7 @@ class LlmEngineV2St(unittest.TestCase):
         return engine_options
 
     def test_prompt_cache_ops(self):
+        self._require_llt_stub()
         cluster_id = 0
         engine = LLMDataDist(LLMRole.PROMPT, cluster_id)
         engine.init(LlmEngineV2St._engine_options(True, cluster_id))
@@ -117,6 +138,7 @@ class LlmEngineV2St(unittest.TestCase):
         engine.finalize()
 
     def test_decoder_cache_ops(self):
+        self._require_llt_stub()
         cluster_id = 0
         llm_engine = LLMDataDist(LLMRole.DECODER, cluster_id)
         llm_engine.init(LlmEngineV2St._engine_options(False, cluster_id))
@@ -151,6 +173,7 @@ class LlmEngineV2St(unittest.TestCase):
         llm_engine.finalize()
 
     def test_cluster_ops(self):
+        self._require_llt_stub()
         cluster_id = 0
         llm_engine = LLMDataDist(LLMRole.DECODER, cluster_id)
         cluster_info = {"cluster_id": 1, "logic_device_id": ["0:0:0:0"]}
@@ -168,6 +191,7 @@ class LlmEngineV2St(unittest.TestCase):
         llm_engine.check_link_status(1)
 
     def test_init_and_finalize(self):
+        self._require_llt_stub()
         cluster_id = 0
         decoder_engine = LLMDataDist(LLMRole.DECODER, cluster_id)
         decoder_engine.finalize()
@@ -179,6 +203,7 @@ class LlmEngineV2St(unittest.TestCase):
         decoder_engine_2.init(self._engine_options(False, cluster_id, 1))
 
     def test_init_witch_device_id_and_rank_id(self):
+        self._require_llt_stub()
         llm_config = LLMConfig()
         llm_config.device_id = 1
         llm_config.listen_ip_info = "127.0.0.1:26000"
@@ -190,6 +215,7 @@ class LlmEngineV2St(unittest.TestCase):
         EngineConfig.from_engine_options(True, engine_options)
 
     def test_simple_option(self):
+        self._require_llt_stub()
         cluster_id = 0
         prompt_engine = LLMDataDist(LLMRole.PROMPT, cluster_id)
         llm_config = LLMConfig()
@@ -202,6 +228,7 @@ class LlmEngineV2St(unittest.TestCase):
         prompt_engine.init(engine_options)
 
     def test_shutdown_failed(self):
+        self._require_llt_stub()
         cluster_id = 0
         decoder_engine = LLMDataDist(LLMRole.DECODER, cluster_id)
         decoder_engine.init(self._engine_options(False, cluster_id, 1))
@@ -213,6 +240,7 @@ class LlmEngineV2St(unittest.TestCase):
         LLMDataDist.llm_engine_instance = None
 
     def test_switch_role_failed_option_not_set(self):
+        self._require_llt_stub()
         engine = LLMDataDist(LLMRole.MIX, 0)
         options = {"ge.exec.deviceId": "0"}
         engine.init(options)
@@ -223,6 +251,7 @@ class LlmEngineV2St(unittest.TestCase):
         )
 
     def test_switch_role_failed_identical_role(self):
+        self._require_llt_stub()
         engine = LLMDataDist(LLMRole.MIX, 0)
         options = {"llm.EnableSwitchRole": "1", "ge.exec.deviceId": "0"}
         engine.init(options)
@@ -230,6 +259,7 @@ class LlmEngineV2St(unittest.TestCase):
             engine.switch_role(LLMRole.MIX)
 
     def test_switch_role(self):
+        self._require_llt_stub()
         engine = LLMDataDist(LLMRole.MIX, 0)
         llm_config = LLMConfig()
         llm_config.device_id = 0
@@ -277,6 +307,7 @@ class LlmEngineV2St(unittest.TestCase):
         ), cache
 
     def test_swap_blocks(self):
+        self._require_llt_stub()
         cluster_id = 0
         llm_engine = LLMDataDist(LLMRole.PROMPT, cluster_id)
         llm_config = LLMConfig()
@@ -299,6 +330,7 @@ class LlmEngineV2St(unittest.TestCase):
         kv_cache_manager.swap_blocks(cpu_cache, npu_cache, src_to_dst)
 
     def test_create_cpu_cache_failed(self):
+        self._require_llt_stub()
         cluster_id = 0
         llm_engine = LLMDataDist(LLMRole.PROMPT, cluster_id)
         llm_config = LLMConfig()
@@ -323,6 +355,7 @@ class LlmEngineV2St(unittest.TestCase):
         self.assertEqual(has_err, True)
 
     def test_copy_blocks_validate(self):
+        self._require_llt_stub()
         cluster_id = 0
         llm_datadist = LLMDataDist(LLMRole.DECODER, cluster_id)
         llm_datadist.init(self._engine_options(False, cluster_id))
@@ -339,6 +372,7 @@ class LlmEngineV2St(unittest.TestCase):
         llm_datadist.finalize()
 
     def test_transfer_cache(self):
+        self._require_llt_stub()
         cluster_id = 0
         engine = LLMDataDist(LLMRole.PROMPT, cluster_id)
         engine.init(LlmEngineV2St._engine_options(True, cluster_id))
@@ -525,6 +559,7 @@ class LlmEngineV2St(unittest.TestCase):
             _ = TransferConfig("1", [1000, 2000])
 
     def test_multiple_devices(self):
+        self._require_llt_stub()
         llm_config = LLMConfig()
         llm_config.device_id = [1, 2]
         llm_config.listen_ip_info = "127.0.0.1:26000;127.0.0.1:26000"
@@ -579,6 +614,7 @@ class LlmEngineV2St(unittest.TestCase):
         self.assertEqual(has_err, True)
 
     def test_check_flow_graph_mem_max_size2(self):
+        self._require_llt_stub()
         cluster_id = 0
         llm_engine = LLMDataDist(LLMRole.PROMPT, cluster_id)
         llm_config = LLMConfig()

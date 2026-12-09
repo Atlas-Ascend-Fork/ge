@@ -39,6 +39,8 @@ class ThreadPool {
   explicit ThreadPool(std::string thread_name_prefix, const uint32_t size = 4U, const bool with_context = true);
   ~ThreadPool();
   void Destroy();
+  void GrowTo(uint32_t target);
+  size_t GetThreadNum();
 
   template <class Func, class... Args>
   auto commit(Func &&func, Args &&...args) -> std::future<decltype(func(args...))> {
@@ -76,6 +78,7 @@ class ThreadPool {
   std::condition_variable cond_var_;
   std::atomic<bool> is_stoped_;
   std::atomic<uint32_t> idle_thrd_num_;
+  const bool single_thread_;
   std::unique_ptr<GEThreadLocalContext> thread_local_context_;
   std::unique_ptr<OmgContext> local_omg_context_;
   std::unique_ptr<error_message::ErrorManagerContext> error_message_context_;

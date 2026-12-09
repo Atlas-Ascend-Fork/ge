@@ -21,6 +21,7 @@
 #include <gtest/gtest.h>
 
 #include "framework/common/gert_model_data_utils.h"
+#include "common/ge_common/scope_guard.h"
 #include "common/om2/codegen/om2_codegen_utils.h"
 #include "common/helper/om2/om2_utils.h"
 #include "common/om2/codegen/om2_codegen_model_builder.h"
@@ -39,6 +40,8 @@
 #include "common/om2/codegen/task_code_builder/rts/memcpy_async_task_code_builder.h"
 #include "common/om2/codegen/task_code_builder/rts/stream_switch_task_code_builder.h"
 #include "framework/common/taskdown_common.h"
+#include "depends/slog/src/slog_stub.h"
+#include "ge_runtime_stub/include/common/mem_conflict_share_graph.h"
 #include "ge_runtime_stub/include/common/share_graph.h"
 #include "ge_runtime_stub/include/faker/aicore_taskdef_faker.h"
 #include "ge_runtime_stub/include/faker/aicpu_taskdef_faker.h"
@@ -1243,12 +1246,18 @@ TEST_F(Om2CodegenModelBuilderUt, BuildRuntimeSemantic_ReadsZeroCopySize) {
   const auto &subgraph_models = ge_root_model->GetSubgraphInstanceNameToModel();
   ASSERT_FALSE(subgraph_models.empty());
   const auto ge_model = subgraph_models.begin()->second;
-  ASSERT_TRUE(AttrUtils::SetInt(ge_model, ATTR_MODEL_ZERO_COPY_MEMORY_SIZE, 512));
+  // The kernel I/O starts at offset 1024, while its workspace at offset 0 stays in the feature map.
+  constexpr uint64_t kZeroCopySize = 1024U;
+  ASSERT_TRUE(AttrUtils::SetInt(ge_model, ATTR_MODEL_ZERO_COPY_MEMORY_SIZE, kZeroCopySize));
 
+  FeatureMapRefreshOptionGuarder fm_refresh_guard;
+  auto *slog = SlogStub::GetInstance();
+  const ScopeGuard restore_log_level([slog, level = slog->GetLevel()]() { slog->SetLevel(level); });
+  slog->SetLevelDebug();
   Om2CodegenModel doc;
   ASSERT_EQ(BuildCodegenModel(ge_root_model, doc), SUCCESS);
   EXPECT_EQ(doc.runtime.total_mem_size, 2048U);
-  EXPECT_EQ(doc.runtime.zero_copy_size, 512U);
+  EXPECT_EQ(doc.runtime.zero_copy_size, kZeroCopySize);
 }
 
 TEST_F(Om2CodegenModelBuilderUt, BuildRuntimeSemantic_RejectsOversizedZeroCopyMemory) {

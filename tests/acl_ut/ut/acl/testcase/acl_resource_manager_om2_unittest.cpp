@@ -21,8 +21,10 @@
 #undef protected
 #include "model/acl_model_router.h"
 #include "model/acl_model_impl_om2.h"
+#include "model/acl_resource_manager.h"
 #include "acl_stub.h"
 
+#include <limits>
 #include <memory>
 #include <vector>
 
@@ -614,4 +616,50 @@ TEST_F(UTEST_ACL_Resource_Manager_Om2, DeleteBundleSubmodelId_NonexistentBundle_
   ASSERT_EQ(instance.GetBundleInfo(1U, retrieved), ACL_SUCCESS);
   EXPECT_EQ(retrieved.loadedSubModelIdSet.count(100U), 0U);
   EXPECT_EQ(retrieved.loadedSubModelIdSet.count(101U), 1U);
+}
+
+// ============================================================================
+// OM1(RT2) 与 OM2 共用模型 ID 计数器测试
+// ============================================================================
+
+TEST_F(UTEST_ACL_Resource_Manager_Om2, GenerateModelId_SharedByOm1AndOm2) {
+  auto &om2Manager = acl::AclResourceManagerOm2::GetInstance();
+  auto &om1Manager = acl::AclResourceManager::GetInstance();
+  const uint32_t om2IdFirst = om2Manager.GenerateModelId();
+
+  uint32_t om1Id = 0U;
+  om1Manager.AddExecutor(om1Id, nullptr, nullptr);
+
+  const uint32_t om2IdSecond = om2Manager.GenerateModelId();
+  const uint32_t firstValidId = std::numeric_limits<uint32_t>::max() / 2U + 1U;
+  EXPECT_GE(om2IdFirst, firstValidId);
+  EXPECT_GE(om1Id, firstValidId);
+  EXPECT_GE(om2IdSecond, firstValidId);
+  EXPECT_NE(om1Id, om2IdFirst);
+  EXPECT_NE(om1Id, om2IdSecond);
+  EXPECT_NE(om2IdSecond, om2IdFirst);
+
+  EXPECT_EQ(om1Manager.DeleteExecutor(om1Id), ACL_SUCCESS);
+}
+
+TEST_F(UTEST_ACL_Resource_Manager_Om2, AclIsOm2ModelById_Om1AndOm2IdsRouteSeparately) {
+  auto &om1Manager = acl::AclResourceManager::GetInstance();
+  uint32_t om1Id = 0U;
+  om1Manager.AddExecutor(om1Id, nullptr, nullptr);
+
+  auto executor = std::unique_ptr<gert::Om2ModelExecutor>(new (std::nothrow) gert::Om2ModelExecutor);
+  ASSERT_NE(executor, nullptr);
+  uint32_t om2Id = 0U;
+  acl::AclResourceManagerOm2::GetInstance().AddOm2Executor(om2Id, std::move(executor));
+  EXPECT_NE(om1Id, om2Id);
+
+  bool isOm2 = true;
+  EXPECT_EQ(AclIsOm2ModelById(om1Id, &isOm2), ACL_SUCCESS);
+  EXPECT_FALSE(isOm2);
+  isOm2 = false;
+  EXPECT_EQ(AclIsOm2ModelById(om2Id, &isOm2), ACL_SUCCESS);
+  EXPECT_TRUE(isOm2);
+
+  EXPECT_EQ(acl::AclResourceManagerOm2::GetInstance().DeleteOm2Executor(om2Id), ACL_SUCCESS);
+  EXPECT_EQ(om1Manager.DeleteExecutor(om1Id), ACL_SUCCESS);
 }

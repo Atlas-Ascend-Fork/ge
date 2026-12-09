@@ -206,6 +206,7 @@ class AclRuntimeStub {
   virtual aclError aclrtValueWrite(void *devAddr, uint64_t value, uint32_t flag, aclrtStream stream);
 
   virtual aclError aclsysGetVersionStr(char *pkgName, char *versionStr);
+  virtual aclError aclrtHostGetDevicePointerAddrRange(aclrtAddrRange *addrRange, uint32_t *count);
 
  private:
   static std::mutex mutex_;

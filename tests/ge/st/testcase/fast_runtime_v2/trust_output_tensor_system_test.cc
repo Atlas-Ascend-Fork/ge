@@ -160,7 +160,7 @@ TEST_F(TrustOutputTensorST, TrustOutputTensor_NoInferShape_WhenEnable) {
  * 1. 构造一张包含Add算子的单算子图
  * 2. lowering、加载这张图
  * 3. 挂接ess（kernel执行监控）
- * 4. fake输入、输出tensor，origin shape为8，3，224，224；storage shape为8，1，224，224，16
+ * 4. 构造输入和输出张量，使输出按存储形状计算的拷贝字节数大于源张量容量
  * 5. 将option trust_output_tensor设置为true，执行图
  * 6. 输出内存类型为kOnHost（和Add算子输出所需placement不一致，不满足零拷贝条件）
  *
@@ -194,10 +194,10 @@ TEST_F(TrustOutputTensorST, TrustOutputTensor_Failed_WhenDisableZeroCopy) {
 
   EXPECT_EQ(model_executor->Load(), ge::GRAPH_SUCCESS);
 
-  auto output = TensorFaker().StorageShape({8, 1, 224, 224, 16}).OriginShape({8, 3, 224, 224}).Build();
+  auto output = TensorFaker().StorageShape({1, 1, 64, 64, 16}).OriginShape({1, 3, 64, 64}).Build();
   output.GetTensor()->SetPlacement(kOnHost);
   std::vector<Tensor *> outputs = {output.GetTensor()};
-  auto inputs = FakeTensors({8 * 3 * 224 * 224}, 2);
+  auto inputs = FakeTensors({3 * 64 * 64}, 2);
 
   rtStream_t stream;
   ASSERT_EQ(aclrtCreateStreamWithConfig(&stream, static_cast<uint32_t>(RT_STREAM_PRIORITY_DEFAULT), 0), RT_ERROR_NONE);
@@ -206,10 +206,10 @@ TEST_F(TrustOutputTensorST, TrustOutputTensor_Failed_WhenDisableZeroCopy) {
   runtime_stub.GetSlogStub().Clear();
   ASSERT_NE(model_executor->Execute({i3.value}, inputs.GetTensorList(), inputs.size(), outputs.data(), outputs.size()),
             ge::GRAPH_SUCCESS);
-  EXPECT_EQ(
-      runtime_stub.GetSlogStub().FindErrorLogEndsWith("Failed to copy output tensor data to the given buffer, output "
-                                                      "tensor data size 4849664 is less than copy size size 25690112"),
-      0);
+  constexpr char kExpectedError[] =
+      R"(Failed to copy output tensor data to the given buffer\. The source tensor has 65536 bytes )"
+      R"(and the copy requires 262144 bytes \(source address 0x[0-9a-fA-F]+\)\.$)";
+  EXPECT_EQ(runtime_stub.GetSlogStub().FindLogRegex(DLOG_ERROR, kExpectedError), 0);
 
   ASSERT_EQ(model_executor->UnLoad(), ge::GRAPH_SUCCESS);
   aclrtDestroyStream(stream);

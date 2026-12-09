@@ -250,8 +250,9 @@ void ActiveMemoryAllocator::MallocActiveMemorys(const std::string &purpose, Logi
     // 并记录到active_memorys中，后面执行阶段同步申请和回收处理
     if (support_extend_memory_full_ && (!active_memory.new_add)) {
       size_t reuse_size = 0U;
+      // 最后一个参数为 true：静态图复用已有内存块，绑定失败时尾页的引用计数不回滚
       (void)expandable_memory_allocator_.GetPyhsicalMemoryAllocator().MallocPhysicalMemory(
-          purpose, active_memory.active_addr, active_memory.used_size, reuse_size);
+          purpose, active_memory.active_addr, active_memory.used_size, reuse_size, true);
     }
     active_memorys.emplace_back(active_memory.active_addr, active_memory.used_size);
     (void)aclrtMemset(active_memory.active_addr, active_memory.used_size, 0U, active_memory.used_size);
@@ -275,9 +276,13 @@ Status ActiveMemoryAllocator::MallocPhysicalMemory(const std::string &purpose,
   size_t malloced_size = 0U;
   size_t reuse_size = 0U;
   for (const auto &addr : active_memorys) {
+    // 最后一个参数为 true：与加载时一致，静态图执行前重新绑定已有内存块，遇到已绑定的页时尾页的引用计数不回滚
     const Status ret = expandable_memory_allocator_.GetPyhsicalMemoryAllocator().MallocPhysicalMemory(
-        purpose, addr.first, addr.second, reuse_size);
-    GE_ASSERT_SUCCESS(ret, "ret = %u.", ret);
+        purpose, addr.first, addr.second, reuse_size, true);
+    // 返回“正在使用”表示物理页已被共用同一内存块的其他静态图绑定，静态图串行执行，直接沿用，不算失败
+    if (ret != PHYSICAL_MEM_USING) {
+      GE_ASSERT_SUCCESS(ret, "ret = %u.", ret);
+    }
     malloced_size += addr.second;
   }
   GELOGI("ActiveMemoryAllocator::MallocPhysicalMemory memory_size:%zu bytes device_id = %u memory_type = %u",
@@ -600,14 +605,17 @@ Status ExpandableActiveMemoryAllocatorImp::MallocPhysicalMemory(uint8_t *const v
 
 Status ExpandableActiveMemoryAllocatorImp::ProcessPhysicalMemoryUsing(size_t index_begin, size_t index_end,
                                                                       size_t index_using, size_t end_remain_size,
-                                                                      size_t &reuse_size) {
+                                                                      size_t &reuse_size, bool keep_tail_ref) {
   size_t roll_back_end = index_end;
   if ((roll_back_end > 0U) && (end_remain_size > 0U)) {
     roll_back_end--;
-    // 回滚尾块内存状态
-    auto &physical_memory = physical_memorys_[index_end];
-    if (physical_memory.ref_count > 0U) {
-      physical_memory.ref_count--;
+    // keep_tail_ref 为真表示静态图正在复用已有内存块，此时保留尾页的引用计数，使绑定时的加计数与释放时的减计数对应
+    if (!keep_tail_ref) {
+      // 回滚尾块内存状态
+      auto &physical_memory = physical_memorys_[index_end];
+      if (physical_memory.ref_count > 0U) {
+        physical_memory.ref_count--;
+      }
     }
   }
 
@@ -751,7 +759,8 @@ Status ExpandableActiveMemoryAllocatorImp::MallocPhysicalMemoryByIndex(const std
 
 Status ExpandableActiveMemoryAllocatorImp::MallocPhysicalMemory(const std::string &purpose,
                                                                 const uint8_t *const virtual_memory_addr,
-                                                                const size_t virtual_memory_size, size_t &reuse_size) {
+                                                                const size_t virtual_memory_size, size_t &reuse_size,
+                                                                bool keep_tail_ref) {
   if (!IsValidVirtualAddr(virtual_memory_addr)) {
     return SUCCESS;
   }
@@ -791,7 +800,7 @@ Status ExpandableActiveMemoryAllocatorImp::MallocPhysicalMemory(const std::strin
         HP_LOGD("PHYSICAL_MEM_USING index:%zu ref_count:%zu.", index, physical_memory.ref_count);
         // 默认跳过整个需要分配的内存大小
         reuse_size = virtual_memory_size;
-        return ProcessPhysicalMemoryUsing(index_begin, index_end, index, end_remain_size, reuse_size);
+        return ProcessPhysicalMemoryUsing(index_begin, index_end, index, end_remain_size, reuse_size, keep_tail_ref);
       }
 
       physical_memory.is_using = true;

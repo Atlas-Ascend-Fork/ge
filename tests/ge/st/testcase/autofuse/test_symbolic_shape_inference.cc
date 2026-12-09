@@ -7706,15 +7706,40 @@ TEST_F(SymbolicShapeInferenceST, test_BatchNormV3) {
   }
 }
 
+static void ExpectBatchNormSymbolicOutputs(const ge::OpDescPtr &op_desc, const gert::SymbolShape &expected_x_shape,
+                                           const gert::SymbolShape &expected_parameter_shape, ShapeEnvAttr *shape_env) {
+  ASSERT_NE(op_desc, nullptr);
+  ASSERT_NE(shape_env, nullptr);
+  ShapeEnvGuarder guarder(shape_env);
+  const auto y_attr = op_desc->GetOutputDesc(0).GetAttrsGroup<SymbolicDescAttr>();
+  ASSERT_NE(y_attr, nullptr);
+  const auto y_shape = y_attr->symbolic_tensor.GetOriginSymbolShape();
+  ASSERT_EQ(y_shape.GetDimNum(), expected_x_shape.GetDimNum());
+  for (size_t i = 0U; i < expected_x_shape.GetDimNum(); ++i) {
+    EXPECT_EQ(SymbolicUtils::StaticCheckEq(y_shape.GetDim(i), expected_x_shape.GetDim(i)), TriBool::kTrue);
+  }
+  for (size_t i = 1U; i < 5U; ++i) {
+    auto output_attr = op_desc->GetOutputDesc(i).GetAttrsGroup<SymbolicDescAttr>();
+    ASSERT_NE(output_attr, nullptr);
+    EXPECT_EQ(output_attr->symbolic_tensor.GetOriginSymbolShape(), expected_parameter_shape);
+  }
+  const auto reserve_space_3_attr = op_desc->GetOutputDesc(5).GetAttrsGroup<SymbolicDescAttr>();
+  ASSERT_NE(reserve_space_3_attr, nullptr);
+  EXPECT_EQ(reserve_space_3_attr->symbolic_tensor.GetOriginSymbolShape(), gert::SymbolShape({Symbol(1)}));
+  EXPECT_EQ(SymbolicUtils::StaticCheckEq(expected_x_shape.GetDim(1), expected_parameter_shape.GetDim(0)),
+            TriBool::kTrue);
+  EXPECT_FALSE(shape_env->GetAllSymbolAssertInfos().empty());
+}
+
 /**
  * 测试场景：在真实计算图中验证 BatchNorm 的符号 Shape 推导和六个输出的 Shape 传播。
- * 测试输入：x 的运行时 Shape 为 [2, 3, 4, 5]，scale、offset、mean、variance 的运行时 Shape 均为 [3]，实例化可选输入。
+ * 测试输入：x 的通道维动态，运行时 Shape 为 [2, 3, 4, 5]；各参数的 Shape 均为 [3]。
  * 期望输出：通过 SymbolicShapeSymbolizer::Symbolize 生成输入符号；y 的符号 Shape 与 x
  * 一致，batch_mean、batch_variance、reserve_space_1、reserve_space_2 的符号 Shape 均与 scale 一致，reserve_space_3
  * 的符号 Shape 为 [1]。
  */
 TEST_F(SymbolicShapeInferenceST, test_BatchNorm) {
-  auto x = builder_->CreateInput(0, "x", DT_FLOAT, FORMAT_ND, {2, 3, 4, 5});
+  auto x = builder_->CreateInput(0, "x", DT_FLOAT, FORMAT_ND, {2, -1, 4, 5});
   auto scale = builder_->CreateInput(1, "scale", DT_FLOAT, FORMAT_ND, {3});
   auto offset = builder_->CreateInput(2, "offset", DT_FLOAT, FORMAT_ND, {3});
   auto mean = builder_->CreateInput(3, "mean", DT_FLOAT, FORMAT_ND, {3});
@@ -7725,7 +7750,7 @@ TEST_F(SymbolicShapeInferenceST, test_BatchNorm) {
   ASSERT_NE(mean.GetCTensorHolder(), nullptr);
   ASSERT_NE(variance.GetCTensorHolder(), nullptr);
 
-  auto batch_norm = es::BatchNorm(x, scale, offset, mean, variance);
+  auto batch_norm = es::BatchNorm(x, scale, offset, mean, variance, 0.0001F, "NCHW", false);
   auto graph =
       builder_->BuildAndReset({batch_norm.y, batch_norm.batch_mean, batch_norm.batch_variance,
                                batch_norm.reserve_space_1, batch_norm.reserve_space_2, batch_norm.reserve_space_3});
@@ -7748,19 +7773,8 @@ TEST_F(SymbolicShapeInferenceST, test_BatchNorm) {
   ASSERT_EQ(ssi.Infer(cg), ge::SUCCESS);
   auto batch_norm_node = cg->FindFirstNodeMatchType("BatchNorm");
   ASSERT_NE(batch_norm_node, nullptr);
-  auto op_desc = batch_norm_node->GetOpDesc();
-  ASSERT_NE(op_desc, nullptr);
-  auto y_attr = op_desc->GetOutputDesc(0).GetAttrsGroup<SymbolicDescAttr>();
-  ASSERT_NE(y_attr, nullptr);
-  EXPECT_EQ(y_attr->symbolic_tensor.GetOriginSymbolShape(), expected_x_shape);
-  for (size_t i = 1U; i < 5U; ++i) {
-    auto output_attr = op_desc->GetOutputDesc(i).GetAttrsGroup<SymbolicDescAttr>();
-    ASSERT_NE(output_attr, nullptr);
-    EXPECT_EQ(output_attr->symbolic_tensor.GetOriginSymbolShape(), expected_parameter_shape);
-  }
-  auto reserve_space_3_attr = op_desc->GetOutputDesc(5).GetAttrsGroup<SymbolicDescAttr>();
-  ASSERT_NE(reserve_space_3_attr, nullptr);
-  EXPECT_EQ(reserve_space_3_attr->symbolic_tensor.GetOriginSymbolShape(), gert::SymbolShape({Symbol(1)}));
+  ExpectBatchNormSymbolicOutputs(batch_norm_node->GetOpDesc(), expected_x_shape, expected_parameter_shape,
+                                 cg->GetAttrsGroup<ShapeEnvAttr>());
 }
 
 /**
