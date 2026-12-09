@@ -594,6 +594,47 @@ TEST_F(AscGraphAxisMappingTest2, AscGraphAxisMapping_CanAxisMapAllowUnitRepeat_P
   EXPECT_EQ(temp_node2_map, (AxisPairSet{{0, 0}, {1, 1}, {2, 2}}));
 }
 
+TEST_F(AscGraphAxisMappingTest2, AscGraphAxisMapping_CanAxisMapAllowUnitRepeat_BaseUnitAxisNotBindNodeRealAxis) {
+  // base 侧多一根补位单位轴（轴 4，repeat=1），且与 node 侧真实维 64 处于相同下标。
+  // node 的 64 必须按值对到 base 的轴 1，不能被按下标预留绑定到单位轴 4 上，
+  // 否则融合后两支张量在轴 1/轴 4 上的 repeat 互相矛盾，codegen 校验失败。
+  std::vector<int64_t> node1_axis{3, 0, 1, 2};
+  std::vector<Expression> node1_repeats{Symbol(1), Symbol(128), Symbol(64), Symbol(32)};
+  std::vector<int64_t> node2_axis{3, 0, 4, 1, 2};
+  std::vector<Expression> node2_repeats{Symbol(1), Symbol(128), Symbol(1), Symbol(64), Symbol(32)};
+  AxisPairSet node1_map;
+  AxisPairSet node2_map;
+  AxisPairSet temp_node1_map;
+  AxisPairSet temp_node2_map;
+
+  AscGraphAxisMapping axis_mapping;
+  EXPECT_TRUE(axis_mapping.CanAxisMapAllowUnitRepeat(node1_axis, node1_repeats, node2_axis, node2_repeats, node1_map,
+                                                     node2_map, temp_node1_map, temp_node2_map));
+  EXPECT_EQ(temp_node1_map, (AxisPairSet{{3, 3}, {0, 0}, {1, 1}, {2, 2}}));
+  EXPECT_EQ(temp_node2_map, (AxisPairSet{{3, 3}, {0, 0}, {4, 4}, {1, 1}, {2, 2}}));
+}
+
+TEST_F(AscGraphAxisMappingTest2, AscGraphAxisMapping_CanAxisMapAllowUnitRepeat_SameIndexReducedAxisPreferred) {
+  // base 侧是 reduce 后的张量（128 所在轴被 reduce 成 1）且多一根补位单位轴，
+  // repeats 为 [1,1,1,64,32]，axis 为 [3,0,4,1,2]。node 的 128 没有精确匹配，
+  // 走单位 repeat 兜底时必须优先对到同下标上被 reduce 的轴 0，
+  // 而不是从右向左找到的补位单位轴 4；64/32 按值精确匹配到轴 1/轴 2。
+  std::vector<int64_t> node1_axis{3, 0, 1, 2};
+  std::vector<Expression> node1_repeats{Symbol(1), Symbol(128), Symbol(64), Symbol(32)};
+  std::vector<int64_t> node2_axis{3, 0, 4, 1, 2};
+  std::vector<Expression> node2_repeats{Symbol(1), Symbol(1), Symbol(1), Symbol(64), Symbol(32)};
+  AxisPairSet node1_map;
+  AxisPairSet node2_map;
+  AxisPairSet temp_node1_map;
+  AxisPairSet temp_node2_map;
+
+  AscGraphAxisMapping axis_mapping;
+  EXPECT_TRUE(axis_mapping.CanAxisMapAllowUnitRepeat(node1_axis, node1_repeats, node2_axis, node2_repeats, node1_map,
+                                                     node2_map, temp_node1_map, temp_node2_map));
+  EXPECT_EQ(temp_node1_map, (AxisPairSet{{3, 3}, {0, 0}, {1, 1}, {2, 2}}));
+  EXPECT_EQ(temp_node2_map, (AxisPairSet{{3, 3}, {0, 0}, {4, 4}, {1, 1}, {2, 2}}));
+}
+
 TEST_F(AscGraphAxisMappingTest2, AscGraphAxisMapping_CanAxisMapAllowUnitRepeat_ReverseMappingFailed) {
   std::vector<int64_t> node1_axis{0, 1};
   std::vector<Expression> node1_repeats{Symbol(2), Symbol(4)};
