@@ -362,8 +362,8 @@ Status JitExecutor::CompileGraph(UserGraphExecution &task, uint64_t session_id) 
     std::set<size_t> need_host_idxs;
     GE_ASSERT_SUCCESS(
         GetInputsMustStayOnHost(ep->GetSlicedGraph(), cond_input_data_cache_, cond_input_cache_mutex_, need_host_idxs));
-    for (const auto &node : ep->GetSlicedGraph()->GetDirectNode()) {
-      if (node == nullptr || !OpTypeUtils::IsDataNode(node->GetType())) {
+    for (const auto &node : ep->GetSlicedGraph()->GetInputNodes()) {
+      if (node == nullptr) {
         continue;
       }
       const auto &op_desc = node->GetOpDesc();
