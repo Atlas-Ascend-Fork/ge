@@ -420,7 +420,8 @@ class OpDescBuilder {
 
   /**
    * @brief Build op_desc
-   * @return OpDescPtr
+   * @return OpDescPtr, or nullptr if the OpDesc cannot be created or any input/output descriptor
+   * cannot be added.
    */
   OpDescPtr Build();
 
