@@ -1283,6 +1283,19 @@ TEST_F(IncCovLogSTest, IncCovSt_SymDtype_NoAttrMultiDtypeRange) {
   EXPECT_NE(sym->Eval(op, out), GRAPH_SUCCESS);
 }
 
+// 覆盖 sym_dtype.cc:231~235 —— DebugString 返回拼好的符号描述串
+TEST_F(IncCovLogSTest, IncCovSt_SymDtype_DebugStringKeepsDtypeRange) {
+  IRDataTypeSymbolStore store;
+  auto *sym = store.DeclareSymbol("incov_debug_sym", TensorType({DT_FLOAT, DT_INT32}));
+  ASSERT_NE(sym, nullptr);
+  // TensorType 走 Oneof 分支；返回值必须带上允许的 dtype 范围，而不是只有符号名
+  const std::string debug = sym->DebugString();
+  EXPECT_NE(debug, sym->Id());
+  EXPECT_NE(debug.find("Oneof"), std::string::npos);
+  EXPECT_NE(debug.find("DT_FLOAT"), std::string::npos);
+  EXPECT_NE(debug.find("DT_INT32"), std::string::npos);
+}
+
 // 覆盖 fast_node.cc:252/254/270/271 —— 边索引越界
 TEST_F(IncCovLogSTest, IncCovSt_FastNode_MoveEdgeInvalidIndex) {
   FastNode fast_node;

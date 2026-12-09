@@ -113,7 +113,7 @@ class SymDtype : public SymDtypeExpression {
     return is_ordered_list_;
   }
 
-  const std::string &DebugString() const;
+  std::string DebugString() const;
 
   // 仅返回当前Sym对应的输入实体索引
   std::vector<size_t> GetDirectIrInputIndexes() const;
