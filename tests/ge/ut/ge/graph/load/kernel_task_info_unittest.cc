@@ -6120,7 +6120,7 @@ namespace {
 class Mc2SyncAclStub : public AclRuntimeStub {
  public:
   aclError aclmdlRIBindStream(aclmdlRI, aclrtStream stream, uint32_t flags) override {
-    EXPECT_EQ(flags, ACL_MODEL_STREAM_FLAG_HEAD);
+    EXPECT_TRUE(flags == ACL_MODEL_STREAM_FLAG_HEAD || flags == ACL_MODEL_STREAM_FLAG_DEFAULT);
     bound_streams.push_back(stream);
     return ACL_SUCCESS;
   }
@@ -6138,6 +6138,13 @@ class Mc2SyncAclStub : public AclRuntimeStub {
   aclError aclrtDestroyNotify(aclrtNotify notify) override {
     ++destroy_count;
     return AclRuntimeStub::aclrtDestroyNotify(notify);
+  }
+  aclError aclrtActiveStream(aclrtStream active_stream, aclrtStream stream) override {
+    ++last_task_id;
+    if (on_active) {
+      on_active(active_stream, stream);
+    }
+    return ACL_SUCCESS;
   }
   aclError aclrtRecordNotify(aclrtNotify notify, aclrtStream stream) override {
     ++last_task_id;
@@ -6162,6 +6169,7 @@ class Mc2SyncAclStub : public AclRuntimeStub {
   std::vector<aclrtStream> bound_streams;
   std::vector<aclrtStream> unbound_streams;
   std::function<void(bool, aclrtNotify, aclrtStream)> on_sync;
+  std::function<void(aclrtStream, aclrtStream)> on_active;
   size_t create_count = 0U;
   size_t destroy_count = 0U;
   uint32_t last_task_id = 0U;
@@ -6186,6 +6194,8 @@ class UtestMc2FusionTaskInfo : public UtestKernelTaskInfo {
     model_.rt_model_handle_ = reinterpret_cast<rtModel_t>(&model_handle_);
     model_.stream_list_ = {&stream_, &ccu_stream_};
     model_.stream_to_first_task_id_ = {{0U, 0U}, {1U, 1U}};
+    model_.stream_task_num_[0U] = 1;
+    model_.reusable_stream_allocator_ = ReusableStreamAllocator::Create();
     ASSERT_EQ(model_.BindModelStream(), SUCCESS);
     saved_hidden_funcs_ = HiddenInputsFuncRegistry::GetInstance().type_to_funcs_;
     saved_runtime_ = RuntimeStub::fake_instance_;
@@ -6209,9 +6219,11 @@ class UtestMc2FusionTaskInfo : public UtestKernelTaskInfo {
       *comm = &comm_;
       return query_result_;
     };
-    mgr.mc2_ccu_kernel_launch_func_ = [this](void *stream, void *context, uint32_t size) -> uint32_t {
+    mgr.mc2_ccu_kernel_launch_func_ = [this](void **streams, size_t stream_count, void *context,
+                                             uint32_t size) -> uint32_t {
       runtime_.calls.emplace_back("ccu");
-      EXPECT_EQ(stream, task_.mc2_ccu_resources_[0].stream);
+      EXPECT_EQ(stream_count, task_.mc2_ccu_resources_[0].streams.size());
+      EXPECT_EQ(std::vector<void *>(streams, streams + stream_count), task_.mc2_ccu_resources_[0].streams);
       EXPECT_EQ(size, UINT32_MAX);
       EXPECT_EQ(context, &contexts_[1]);
       return ccu_result_;
@@ -6225,6 +6237,7 @@ class UtestMc2FusionTaskInfo : public UtestKernelTaskInfo {
   void SetUpOpAndArgs() {
     task_.davinci_model_ = &model_;
     task_.op_desc_ = CreateOpDesc("mc2_ut", "AllGatherCustomV3", 0, 0);
+    task_.op_desc_->SetStreamId(0);
     ASSERT_TRUE(
         AttrUtils::SetListNamedAttrs(task_.op_desc_, ATTR_NAME_ATTACHED_STREAM_INFO_LIST, std::vector<NamedAttrs>(1)));
     task_.op_desc_->SetAttachedStreamIds({1});
@@ -6266,6 +6279,11 @@ class UtestMc2FusionTaskInfo : public UtestKernelTaskInfo {
   void TearDown() override {
     EXPECT_EQ(task_.Release(), SUCCESS);
     model_.UnbindTaskSinkStream();
+    for (auto &stream : model_.all_hccl_stream_list_) {
+      EXPECT_EQ(model_.reusable_stream_allocator_->DestroyStream(stream), SUCCESS);
+    }
+    model_.all_hccl_stream_list_.clear();
+    model_.main_follow_stream_mapping_.clear();
     model_.stream_list_.clear();
     model_.stream_to_first_task_id_.clear();
     model_.is_stream_list_bind_ = false;
@@ -6348,35 +6366,53 @@ TEST_F(UtestMc2FusionTaskInfo, Version100RetainsLegacyFusionTask) {
 TEST_F(UtestMc2FusionTaskInfo, CcuAndNotifyTasksAreRecordedOnModelStreams) {
   ASSERT_EQ(task_.InitKernel(task_def_, args_), SUCCESS);
   const auto &resource = task_.mc2_ccu_resources_[0];
-  EXPECT_EQ(resource.stream, model_.GetStreamList()[1]);
-  EXPECT_EQ(acl_.bound_streams, (std::vector<aclrtStream>{task_.stream_, resource.stream}));
-  EXPECT_NE(resource.stream, task_.stream_);
+  ASSERT_EQ(resource.streams.size(), 6U);
+  EXPECT_TRUE(model_.GetHcclFolowStream().empty());
+  EXPECT_NE(resource.streams[0], model_.GetStreamList()[1]);
+  EXPECT_EQ(acl_.bound_streams.size(), 8U);
   EXPECT_TRUE(model_.GetLoopActiveStreams().empty());
-  EXPECT_EQ(acl_.create_count, 2U);
-  EXPECT_NE(resource.start, resource.done);
+  EXPECT_EQ(acl_.create_count, 12U);
+  acl_.on_active = [this, &resource](aclrtStream active_stream, aclrtStream stream) {
+    bool matched = false;
+    for (const auto follow_stream : resource.streams) {
+      matched = matched || active_stream == follow_stream;
+    }
+    EXPECT_TRUE(matched);
+    runtime_.calls.emplace_back("active");
+  };
   acl_.on_sync = [this, &resource](bool wait, aclrtNotify notify, aclrtStream stream) {
-    const bool start = notify == resource.start;
-    EXPECT_TRUE(start || notify == resource.done);
-    EXPECT_EQ(stream, (start == wait) ? resource.stream : task_.stream_);
-    runtime_.calls.emplace_back(start ? (wait ? "start.wait-reset" : "start.record")
-                                      : (wait ? "done.wait-reset" : "done.record"));
+    bool matched = false;
+    for (size_t i = 0U; i < resource.streams.size(); ++i) {
+      const bool start = notify == resource.starts[i];
+      if (start || notify == resource.dones[i]) {
+        matched = true;
+        EXPECT_EQ(stream, (start == wait) ? resource.streams[i] : task_.stream_);
+        runtime_.calls.emplace_back(start ? (wait ? "start.wait-reset" : "start.record")
+                                          : (wait ? "done.wait-reset" : "done.record"));
+      }
+    }
+    EXPECT_TRUE(matched);
   };
   ASSERT_EQ(task_.Distribute(), SUCCESS);
-  EXPECT_EQ(runtime_.calls, (std::vector<std::string>{"start.record", "start.wait-reset", "ccu", "done.record",
-                                                      "aicore", "done.wait-reset"}));
-  EXPECT_EQ(acl_.create_count, 2U);
-  EXPECT_EQ(task_.GetTaskID(), 3U);
-  EXPECT_EQ(acl_.last_task_id, 4U);
+  std::vector<std::string> expected;
+  for (size_t i = 0U; i < resource.streams.size(); ++i) {
+    expected.emplace_back("active");
+    expected.emplace_back("start.record");
+    expected.emplace_back("start.wait-reset");
+  }
+  expected.emplace_back("ccu");
+  expected.insert(expected.end(), resource.streams.size(), "done.record");
+  expected.emplace_back("aicore");
+  expected.insert(expected.end(), resource.streams.size(), "done.wait-reset");
+  EXPECT_EQ(runtime_.calls, expected);
+  EXPECT_EQ(task_.GetTaskID(), 24U);
   ASSERT_EQ(task_.Release(), SUCCESS);
-  EXPECT_EQ(acl_.destroy_count, 2U);
-  EXPECT_TRUE(acl_.unbound_streams.empty());
   EXPECT_EQ(task_.Release(), SUCCESS);
-  EXPECT_EQ(acl_.destroy_count, 2U);
   model_.UnbindTaskSinkStream();
-  EXPECT_EQ(acl_.unbound_streams, (std::vector<aclrtStream>{task_.stream_, resource.stream}));
+  EXPECT_EQ(acl_.unbound_streams.size(), 8U);
 }
 
-TEST_F(UtestMc2FusionTaskInfo, AttachedCcuStreamIsReusedAndUnboundByModel) {
+TEST_F(UtestMc2FusionTaskInfo, CcuStreamsAreAllocatedIndependentlyAndUnboundByModel) {
   ASSERT_EQ(task_.InitKernel(task_def_, args_), SUCCESS);
   FusionTaskInfo second;
   second.davinci_model_ = &model_;
@@ -6386,19 +6422,25 @@ TEST_F(UtestMc2FusionTaskInfo, AttachedCcuStreamIsReusedAndUnboundByModel) {
   second.args_format_info_ = task_.args_format_info_;
   second.args_size_ = task_.args_size_;
   ASSERT_EQ(second.InitKernel(task_def_, args_), SUCCESS);
-  EXPECT_EQ(second.mc2_ccu_resources_[0].stream, task_.mc2_ccu_resources_[0].stream);
-  EXPECT_EQ(acl_.bound_streams.size(), 2U);
+  ASSERT_EQ(second.mc2_ccu_resources_[0].streams.size(), task_.mc2_ccu_resources_[0].streams.size());
+  for (const auto stream : task_.mc2_ccu_resources_[0].streams) {
+    for (const auto other : second.mc2_ccu_resources_[0].streams) {
+      EXPECT_NE(stream, other);
+    }
+  }
+  EXPECT_TRUE(model_.GetHcclFolowStream().empty());
+  EXPECT_EQ(acl_.bound_streams.size(), 14U);
   EXPECT_TRUE(model_.GetLoopActiveStreams().empty());
   ASSERT_EQ(second.Release(), SUCCESS);
   EXPECT_TRUE(acl_.unbound_streams.empty());
   ASSERT_EQ(task_.Release(), SUCCESS);
   EXPECT_TRUE(acl_.unbound_streams.empty());
   model_.UnbindTaskSinkStream();
-  EXPECT_EQ(acl_.unbound_streams.size(), 2U);
+  EXPECT_EQ(acl_.unbound_streams.size(), 14U);
 }
 
-TEST_F(UtestMc2FusionTaskInfo, InvalidAttachedStreamIsRejectedBeforeLaunch) {
-  for (const auto &ids : std::vector<std::vector<int64_t>>{{}, {-1}, {2}, {0}}) {
+TEST_F(UtestMc2FusionTaskInfo, InvalidResourcePreparationStreamIsRejectedBeforeLaunch) {
+  for (const auto &ids : std::vector<std::vector<int64_t>>{{-1}, {2}, {1, -1}, {1, 2}, {1, 0}}) {
     ASSERT_TRUE(AttrUtils::SetListNamedAttrs(task_.op_desc_, ATTR_NAME_ATTACHED_STREAM_INFO_LIST,
                                              std::vector<NamedAttrs>(ids.size())));
     task_.op_desc_->SetAttachedStreamIds(ids);
@@ -6407,6 +6449,35 @@ TEST_F(UtestMc2FusionTaskInfo, InvalidAttachedStreamIsRejectedBeforeLaunch) {
     EXPECT_TRUE(task_.mc2_ccu_resources_.empty());
   }
   EXPECT_TRUE(runtime_.calls.empty());
+}
+
+TEST_F(UtestMc2FusionTaskInfo, CcuLaunchUsesIndependentStreamsWithMainStreamAsPreparationStream) {
+  task_.op_desc_->SetAttachedStreamIds({0});
+  ASSERT_EQ(task_.InitKernel(task_def_, args_), SUCCESS);
+  ASSERT_EQ(task_.mc2_ccu_resources_.size(), 1U);
+  const auto &resource = task_.mc2_ccu_resources_[0];
+  ASSERT_EQ(resource.streams.size(), 6U);
+  EXPECT_EQ(resource.context, &contexts_[1]);
+  EXPECT_TRUE(model_.GetHcclFolowStream().empty());
+  for (const auto stream : resource.streams) {
+    EXPECT_NE(stream, task_.stream_);
+  }
+  EXPECT_EQ(task_.Distribute(), SUCCESS);
+}
+
+TEST_F(UtestMc2FusionTaskInfo, ConcurrentCcuContextsUseIndependentStreams) {
+  ASSERT_EQ(task_.InitKernel(task_def_, args_), SUCCESS);
+  const auto first_streams = task_.mc2_ccu_resources_[0].streams;
+  FusionTaskInfo::Mc2CcuResource second{&contexts_[0], {}, {}, {}};
+  ASSERT_EQ(task_.InitMc2CcuStreams(second), SUCCESS);
+  ASSERT_EQ(second.streams.size(), 6U);
+  EXPECT_TRUE(model_.GetHcclFolowStream().empty());
+  EXPECT_EQ(acl_.bound_streams.size(), 14U);
+  for (const auto stream : first_streams) {
+    for (const auto other : second.streams) {
+      EXPECT_NE(stream, other);
+    }
+  }
 }
 
 TEST_F(UtestMc2FusionTaskInfo, Version101WithAicpuEngineRetainsLegacyFusionTask) {
@@ -6521,8 +6592,10 @@ TEST_F(UtestMc2FusionTaskInfo, MultipleAicoreTasksAreRejectedBeforeCcuLaunch) {
 
 TEST_F(UtestMc2FusionTaskInfo, NullLaunchResourcesAreRejectedByWrapper) {
   auto &mgr = HcclDllHcomMgr::GetInstance();
-  EXPECT_EQ(mgr.CcuKernelLaunchFunc(nullptr, &contexts_[1]), HCCL_E_PTR);
-  EXPECT_EQ(mgr.CcuKernelLaunchFunc(&comm_, nullptr), HCCL_E_PTR);
+  EXPECT_EQ(mgr.CcuKernelLaunchFunc(nullptr, 1U, &contexts_[1]), HCCL_E_PTR);
+  void *streams[] = {&comm_};
+  EXPECT_EQ(mgr.CcuKernelLaunchFunc(streams, 1U, nullptr), HCCL_E_PTR);
+  EXPECT_EQ(mgr.CcuKernelLaunchFunc(streams, 0U, &contexts_[1]), HCCL_E_PARA);
   EXPECT_TRUE(runtime_.calls.empty());
 }
 
@@ -6541,7 +6614,7 @@ TEST_F(UtestMc2FusionTaskInfo, DynamicLibrariesAreResolvedOnceAcrossRepeatedLaun
   EXPECT_EQ(libraries.groups, (std::vector<std::string>{"second_group"}));
   ASSERT_EQ(libraries.launches.size(), 2U);
   EXPECT_EQ(libraries.launches[0],
-            std::make_pair(task_.mc2_ccu_resources_[0].stream, static_cast<void *>(&contexts_[1])));
+            std::make_pair(task_.mc2_ccu_resources_[0].streams, static_cast<void *>(&contexts_[1])));
   EXPECT_EQ(libraries.launches[1], libraries.launches[0]);
   EXPECT_EQ(runtime_.calls, (std::vector<std::string>{"ccu", "aicore", "ccu", "aicore"}));
 }
@@ -6586,12 +6659,13 @@ TEST_F(UtestMc2FusionTaskInfo, MissingMc2LibraryStopsBeforeAicoreLaunch) {
 
 TEST_F(UtestMc2FusionTaskInfo, MissingLaunchSymbolReusesLibraryWhenRetried) {
   Mc2LibraryStub libraries;
-  libraries.missing_symbol = "Mc2CcKernelLaunch";
+  libraries.missing_symbol = "Mc2CcKernelsLaunch";
+  void *streams[] = {&comm_};
   auto &mgr = HcclDllHcomMgr::GetInstance();
-  EXPECT_EQ(mgr.CcuKernelLaunchFunc(&comm_, &contexts_[1]), HCCL_E_INTERNAL);
+  EXPECT_EQ(mgr.CcuKernelLaunchFunc(streams, 1U, &contexts_[1]), HCCL_E_INTERNAL);
   EXPECT_TRUE(libraries.launches.empty());
   libraries.missing_symbol.clear();
-  EXPECT_EQ(mgr.CcuKernelLaunchFunc(&comm_, &contexts_[1]), HCCL_SUCCESS);
+  EXPECT_EQ(mgr.CcuKernelLaunchFunc(streams, 1U, &contexts_[1]), HCCL_SUCCESS);
   EXPECT_EQ(libraries.launches.size(), 1U);
   EXPECT_EQ(libraries.open_calls, 1U);
   EXPECT_EQ(libraries.symbol_calls, 2U);
@@ -6605,13 +6679,18 @@ TEST_F(UtestMc2FusionTaskInfo, DefaultLaunchConfigAndMultipleCcuGroupsPreserveOr
   task_.launch_attr_list_.push_back(ignored);
   task_.mc2_ccu_resources_.push_back({&contexts_[0]});
   auto &second = task_.mc2_ccu_resources_.back();
-  second.stream = task_.mc2_ccu_resources_[0].stream;
-  ASSERT_EQ(aclrtCreateNotify(&second.start, ACL_NOTIFY_DEFAULT), ACL_SUCCESS);
-  ASSERT_EQ(aclrtCreateNotify(&second.done, ACL_NOTIFY_DEFAULT), ACL_SUCCESS);
+  second.streams = task_.mc2_ccu_resources_[0].streams;
+  second.starts.resize(second.streams.size(), nullptr);
+  second.dones.resize(second.streams.size(), nullptr);
+  for (size_t i = 0U; i < second.streams.size(); ++i) {
+    ASSERT_EQ(aclrtCreateNotify(&second.starts[i], ACL_NOTIFY_DEFAULT), ACL_SUCCESS);
+    ASSERT_EQ(aclrtCreateNotify(&second.dones[i], ACL_NOTIFY_DEFAULT), ACL_SUCCESS);
+  }
   size_t index = 0U;
-  HcclDllHcomMgr::GetInstance().mc2_ccu_kernel_launch_func_ = [this, &index](void *stream, void *context,
-                                                                             uint32_t size) -> uint32_t {
-    EXPECT_EQ(stream, task_.mc2_ccu_resources_[0].stream);
+  HcclDllHcomMgr::GetInstance().mc2_ccu_kernel_launch_func_ = [this, &index](void **streams, size_t stream_count,
+                                                                             void *context, uint32_t size) -> uint32_t {
+    EXPECT_EQ(stream_count, task_.mc2_ccu_resources_[0].streams.size());
+    EXPECT_EQ(std::vector<void *>(streams, streams + stream_count), task_.mc2_ccu_resources_[0].streams);
     EXPECT_EQ(size, UINT32_MAX);
     EXPECT_EQ(context, &contexts_[index == 0U ? 1U : 0U]);
     ++index;

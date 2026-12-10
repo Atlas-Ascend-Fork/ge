@@ -51,7 +51,7 @@ Mbuf是一种共享内存，包含了MbufHead和MbufData两部分数据，如表
 |数据类型|描述|
 |--|--|
 |MbufHead|即数据头，包含了以下几类数据：基础的数据内容：比如DataType/DataSize/Shape等信息。数据传递涉及的关键信息：retCode/routeLabel等框架相关信息。其他用户可配置字段：starttime/endtime/userdata等。|
-|MbufData|一段Mbuf上的内存，存储了实际上有效的数据内容。|
+|MbufData|一段Mbuf上的内存，存储了实际有效的数据内容。|
 
 在DataFlow的内存分配场景中，Mbuf是驱动对于内存管理的统一机制，所有的FlowMsg都会在Mbuf池中进行生成并使用。每个FlowMsg都会申请一段Mbuf内存：
 
@@ -260,7 +260,7 @@ numa\_config.json示例如下，全量字段含义如表1所示。
           {
             "plane_id" : 0,
             "devices" : [0, 1, 2, 3, 4, 5, 6, 7]
-          },
+          }
         ]
       }
     }
@@ -372,7 +372,7 @@ numa\_config.json示例如下，全量字段含义如表1所示。
           {
             "plane_id" : 0,
             "devices" : [0, 1, 2, 3, 4, 5, 6, 7]
-          },
+          }
         ]
       }
     }

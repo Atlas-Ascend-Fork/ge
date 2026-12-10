@@ -39,7 +39,7 @@ FlowData(data_cls=Tensor, schema:Optional[TensorDesc]=None, name=None)
 import dataflow as df
 # 创建不指定数据类型和名称的输入节点，如果用户不指定name，框架将为其分配唯一的节点名称：FlowData FlowData_1
 data = df.FlowData()
-# 创建接受int32数据类型shape为[1]的输入节点
+# 创建接收int32数据类型shape为[1]的输入节点
 data = df.FlowData(schema=df.TensorDesc(df.DT_INT32, [1]))
 # 创建不指定数据类型，指定名称为data0的输入节点
 data = df.FlowData(name="data0")

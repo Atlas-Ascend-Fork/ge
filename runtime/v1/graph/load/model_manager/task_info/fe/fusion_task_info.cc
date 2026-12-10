@@ -12,12 +12,14 @@
 
 #include <array>
 #include <securec.h>
+#include "acl/acl_mdl.h"
 #include "common/checker.h"
 #include "common/tbe_handle_store/tbe_handle_store.h"
 #include "framework/common/framework_types_internal.h"
 #include "graph/load/model_manager/memory_app_type_classifier.h"
 #include "graph/load/model_manager/model_manager.h"
 #include "graph/load/model_manager/model_utils.h"
+#include "graph/load/model_manager/reusable_stream_allocator.h"
 #include "graph/load/model_manager/task_info/hccl/hccl_util.h"
 #include "graph/manager/graph_var_manager.h"
 #include "common/tbe_handle_store/tbe_handle_store.h"
@@ -46,6 +48,7 @@ constexpr size_t kMc2InitTilingSize = 64U;
 constexpr size_t kMc2CcTilingSize = 16U;
 constexpr size_t kMc2CommEngineOffset = 13U;
 constexpr uint8_t kMc2CcuCommEngine = 6U;
+constexpr uint32_t kCcuStreamNum = 6U;
 
 constexpr uint64_t kBitFlag8 = 0x00FFFFFFFFFFFFFFUL;
 constexpr uint64_t kLevel2BitFlagWithShape = 0x0200000000000000UL;
@@ -859,14 +862,11 @@ Status FusionTaskInfo::InitKernel(const domi::TaskDef &task_def, const PisToArgs
                          hcom_group.c_str());
           void *const context = hcom_context_addrs_[context_index];
           GE_ASSERT_NOTNULL(context);
-          const auto stream_ids = op_desc_->GetAttachedStreamIds();
-          const auto &streams = davinci_model_->GetStreamList();
-          GE_ASSERT_TRUE(stream_ids.size() == 1U);
-          GE_ASSERT_TRUE(stream_ids[0] >= 0 && static_cast<size_t>(stream_ids[0]) < streams.size());
-          auto *const ccu_stream = streams[static_cast<size_t>(stream_ids[0])];
-          GE_ASSERT_NOTNULL(ccu_stream);
-          GE_ASSERT_TRUE(ccu_stream != stream_);
-          mc2_ccu_resources_.push_back({context, ccu_stream});
+          Mc2CcuResource resource{context, {}, {}, {}};
+          GE_ASSERT_SUCCESS(InitMc2CcuStreams(resource));
+          resource.starts.resize(resource.streams.size(), nullptr);
+          resource.dones.resize(resource.streams.size(), nullptr);
+          mc2_ccu_resources_.push_back(std::move(resource));
           continue;
         }
         rt_fusion_task_.subTask[index].type =
@@ -886,21 +886,25 @@ Status FusionTaskInfo::InitKernel(const domi::TaskDef &task_def, const PisToArgs
   }
 
   for (auto &resource : mc2_ccu_resources_) {
-    GE_CHK_ACL_RET(aclrtCreateNotify(&resource.start, static_cast<uint32_t>(ACL_NOTIFY_DEFAULT)));
-    GE_CHK_ACL_RET(aclrtCreateNotify(&resource.done, static_cast<uint32_t>(ACL_NOTIFY_DEFAULT)));
+    for (size_t i = 0U; i < resource.streams.size(); ++i) {
+      GE_CHK_ACL_RET(aclrtCreateNotify(&resource.starts[i], static_cast<uint32_t>(ACL_NOTIFY_DEFAULT)));
+      GE_CHK_ACL_RET(aclrtCreateNotify(&resource.dones[i], static_cast<uint32_t>(ACL_NOTIFY_DEFAULT)));
+    }
   }
   return SUCCESS;
 }
 
 Status FusionTaskInfo::Release() {
   for (auto &resource : mc2_ccu_resources_) {
-    if (resource.start != nullptr) {
-      GE_CHK_ACL_RET(aclrtDestroyNotify(resource.start));
-      resource.start = nullptr;
-    }
-    if (resource.done != nullptr) {
-      GE_CHK_ACL_RET(aclrtDestroyNotify(resource.done));
-      resource.done = nullptr;
+    for (size_t i = 0U; i < resource.streams.size(); ++i) {
+      if (resource.starts[i] != nullptr) {
+        GE_CHK_ACL_RET(aclrtDestroyNotify(resource.starts[i]));
+        resource.starts[i] = nullptr;
+      }
+      if (resource.dones[i] != nullptr) {
+        GE_CHK_ACL_RET(aclrtDestroyNotify(resource.dones[i]));
+        resource.dones[i] = nullptr;
+      }
     }
   }
   return SUCCESS;
@@ -952,6 +956,26 @@ void FusionTaskInfo::UpdateTaskId() {
   }
 }
 
+Status FusionTaskInfo::InitMc2CcuStreams(Mc2CcuResource &resource) {
+  GE_ASSERT_NOTNULL(davinci_model_->GetReusableStreamAllocator());
+  uint32_t stream_flags = RT_STREAM_PERSISTENT | RT_STREAM_FORCE_COPY;
+  if (GetContext().IsOverflowDetectionOpen()) {
+    stream_flags |= RT_STREAM_OVERFLOW;
+  }
+  for (size_t i = 0U; i < kCcuStreamNum; ++i) {
+    aclrtStream stream = nullptr;
+    GE_ASSERT_SUCCESS(davinci_model_->GetReusableStreamAllocator()->GetOrCreateRtStream(
+        stream, davinci_model_->GetRuntimeModelId(), davinci_model_->Priority(), stream_flags,
+        davinci_model_->GetTaskNumOfStream(static_cast<uint32_t>(op_desc_->GetStreamId()))));
+    GE_ASSERT_NOTNULL(stream);
+    davinci_model_->PushHcclStream(stream);
+    GE_CHK_ACL_RET(aclmdlRIBindStream(davinci_model_->GetRtModelHandle(), stream,
+                                      static_cast<uint32_t>(ACL_MODEL_STREAM_FLAG_DEFAULT)));
+    resource.streams.push_back(stream);
+  }
+  return SUCCESS;
+}
+
 Status FusionTaskInfo::LaunchMc2Ccu() {
   GE_ASSERT_TRUE(rt_fusion_task_.subTaskNum == 1U && rt_fusion_task_.subTask[0].type == RT_FUSION_AICORE,
                  "mc2_client split launch requires one AICORE subtask.");
@@ -977,14 +1001,20 @@ Status FusionTaskInfo::LaunchMc2Ccu() {
   args.args = args_;
   args.argsSize = args_size_;
   args.isNoNeedH2DCopy = 1U;
-  for (const auto &resource : mc2_ccu_resources_) {
-    // Both launches and their synchronization belong to the model and replay on every step.
-    GE_CHK_ACL_RET(aclrtRecordNotify(resource.start, stream_));
-    GE_CHK_ACL_RET(aclrtWaitAndResetNotify(resource.start, resource.stream, UINT32_MAX));
-    GELOGI("[GE_MC2_CCU] CCU launch begin, op[%s], stream[%p], context[%p].", op_desc_->GetNamePtr(), resource.stream,
-           resource.context);
-    GE_ASSERT_SUCCESS(HcclDllHcomMgr::GetInstance().CcuKernelLaunchFunc(resource.stream, resource.context));
-    GE_CHK_ACL_RET(aclrtRecordNotify(resource.done, resource.stream));
+  for (auto &resource : mc2_ccu_resources_) {
+    // Each wait-and-reset consumes its notification, so every stream has an independent pair.
+    for (size_t i = 0U; i < resource.streams.size(); ++i) {
+      GE_CHK_ACL_RET(aclrtActiveStream(resource.streams[i], stream_));
+      GE_CHK_ACL_RET(aclrtRecordNotify(resource.starts[i], stream_));
+      GE_CHK_ACL_RET(aclrtWaitAndResetNotify(resource.starts[i], resource.streams[i], UINT32_MAX));
+    }
+    GELOGI("[GE_MC2_CCU] CCU launch begin, op[%s], streamCount[%zu], context[%p].", op_desc_->GetNamePtr(),
+           resource.streams.size(), resource.context);
+    GE_ASSERT_SUCCESS(HcclDllHcomMgr::GetInstance().CcuKernelLaunchFunc(resource.streams.data(),
+                                                                        resource.streams.size(), resource.context));
+    for (size_t i = 0U; i < resource.streams.size(); ++i) {
+      GE_CHK_ACL_RET(aclrtRecordNotify(resource.dones[i], resource.streams[i]));
+    }
     GELOGI("[GE_MC2_CCU] CCU launch end, op[%s].", op_desc_->GetNamePtr());
   }
   const auto &aicore_info = rt_fusion_task_.subTask[0].task.aicoreInfo;
@@ -1029,7 +1059,9 @@ Status FusionTaskInfo::Distribute() {
   UpdateTaskId();
   // Args refresh and DFX must refer to AICORE, rather than the following notify wait.
   for (const auto &resource : mc2_ccu_resources_) {
-    GE_CHK_ACL_RET(aclrtWaitAndResetNotify(resource.done, stream_, UINT32_MAX));
+    for (const auto done : resource.dones) {
+      GE_CHK_ACL_RET(aclrtWaitAndResetNotify(done, stream_, UINT32_MAX));
+    }
   }
   GELOGI("FusionTaskInfo Distribute Success, op: %s, taskid: %d, stub func: %p, tiling key: %" PRIu64
          ", "

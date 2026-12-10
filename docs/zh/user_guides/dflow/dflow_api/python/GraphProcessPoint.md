@@ -26,7 +26,7 @@ GraphProcessPoint(framework, graph_file, load_params={}, compile_config_path="",
 | framework | Framework | IR文件的框架类型，详见[dataflow.Framework](dataflow-Framework.md)。 |
 | graph_file | str | IR文件路径。 |
 | load_params | Dict[str, str] | 配置参数map映射表，key为参数类型，value为参数值，均为String格式，用于描述原始模型解析参数。 |
-| compile_config_path | str | 编译graph时的配置文件路径。<br>配置文件实例如下：<br>{"build_option":{},"inputs_tensor_desc":[{"data_type":"DT_UINT32","shape":[3]},{"data_type":"DT_UINT32","shape":[3]}]} |
+| compile_config_path | str | 编译graph时的配置文件路径。<br>配置文件实例如下：<br>{"build_options":{},"inputs_tensor_desc":[{"data_type":"DT_UINT32","shape":[3]},{"data_type":"DT_UINT32","shape":[3]}]} |
 | name | str | 处理点名称，框架会自动保证名称唯一，不设置时会自动生成GraphProcessPoint, GraphProcessPoint_1, GraphProcessPoint_2,...的名称。 |
 
 **表1**  GraphProcessPoint的json配置文件

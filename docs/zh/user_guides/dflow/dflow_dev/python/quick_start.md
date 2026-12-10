@@ -20,7 +20,7 @@
     安装CANN软件后，使用CANN运行用户进行编译、运行时，需要以CANN运行用户登录环境，执行**source \$_\{INSTALL\_DIR\}_/set\_env.sh**命令设置环境变量。\$\{INSTALL\_DIR\}请替换为CANN软件安装后文件存储路径。以root用户安装为例，安装后文件默认存储路径为：/usr/local/Ascend/cann。
 
     ```shell
-    export RESOURCE_CONFIG_PATH=numa_config.json #用于设置配置异构资源描述信息文件的存储路径。
+    export RESOURCE_CONFIG_PATH=numa_config.json #用于设置异构资源描述信息文件的存储路径。
     ```
 
     > [!NOTE]说明

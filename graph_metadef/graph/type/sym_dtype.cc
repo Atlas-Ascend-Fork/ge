@@ -228,11 +228,11 @@ bool SymDtype::IsListType() const {
   return is_list_;
 }
 
-const std::string &SymDtype::DebugString() const {
+std::string SymDtype::DebugString() const {
   std::string ret = id_ + ":";
   ret += (is_list_ ? "List" : "Oneof");
   ret += ToString(tensor_type_);
-  return id_;
+  return ret;
 }
 
 std::vector<size_t> SymDtype::GetDirectIrInputIndexes() const {

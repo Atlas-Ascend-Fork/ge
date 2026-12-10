@@ -372,6 +372,21 @@ TEST_F(UtestIRDataTypeSymbolStore, IncCov_SymDtypeGetDirectIrInputIndexes) {
   EXPECT_FALSE(sym->IsLegacy());
 }
 
+TEST_F(UtestIRDataTypeSymbolStore, IncCov_SymDtypeDebugStringKeepsDtypeRange) {
+  IRDataTypeSymbolStore store;
+  TensorType types({DT_FLOAT, DT_INT32});
+  auto *sym = store.DeclareSymbol("sym_debug", types);
+  ASSERT_NE(sym, nullptr);
+
+  // DebugString 曾经把拼好的描述串丢掉、直接返回 id_，日志里因此看不到符号的 dtype 范围
+  const std::string debug = sym->DebugString();
+  EXPECT_NE(debug, sym->Id());
+  EXPECT_EQ(debug.rfind("sym_debug:", 0U), 0U);
+  EXPECT_NE(debug.find("Oneof"), std::string::npos);
+  EXPECT_NE(debug.find("DT_FLOAT"), std::string::npos);
+  EXPECT_NE(debug.find("DT_INT32"), std::string::npos);
+}
+
 REG_OP(OpTestInferDtypeOutOfRange)
     .INPUT(x, "T")
     .OUTPUT(y, "T")

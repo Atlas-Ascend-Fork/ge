@@ -33,4 +33,4 @@ get_tensor() -> dataflow.Tensor
 
 ## 约束说明
 
-如果FlowMsg中是空，则tensor返回None。
+如果FlowMsg为空，则tensor返回None。

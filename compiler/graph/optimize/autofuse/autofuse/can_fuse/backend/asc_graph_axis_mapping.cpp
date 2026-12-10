@@ -145,8 +145,13 @@ Status BuildUnitRepeatAxisIndex(const std::vector<Expression> &node_repeats,
   std::vector<int32_t> node_to_base(node_repeats.size(), -1);
   std::vector<int32_t> base_to_node(base_repeats.size(), -1);
 
+  // 按下标预留：支持两侧 repeat 相等，或 node 侧为单位轴（node 广播到 base 同下标轴）；
+  // 不支持 base 侧单位轴与 node 侧真实维按下标配对：base 的单位轴可能是补位轴，
+  // 会被误判为 node 真实维的匹配项（node [1,128,64,32] 对 base [1,128,1,64,32]），
+  // 真实维因此绑到补位轴上，融合后两支张量同一根轴的 repeat 矛盾，codegen 校验失败。
+  // node 侧真实维交给后续按值精确匹配。
   const auto same_index_can_map = [&node_repeats, &base_repeats](const size_t index) {
-    return node_repeats[index] == base_repeats[index] || node_repeats[index] == 1 || base_repeats[index] == 1;
+    return node_repeats[index] == base_repeats[index] || node_repeats[index] == 1;
   };
   const auto reserve_same_index = [&node_to_base, &base_to_node](const size_t index) {
     node_to_base[index] = static_cast<int32_t>(index);
@@ -178,13 +183,22 @@ Status BuildUnitRepeatAxisIndex(const std::vector<Expression> &node_repeats,
     }
 
     if (matched_base_index == -1) {
-      for (int32_t base_index = static_cast<int32_t>(base_repeats.size()) - 1; base_index >= 0; --base_index) {
-        if (!is_unmapped(node_index, base_index)) {
-          continue;
-        }
-        if ((node_repeats[node_index] == 1) || (base_repeats[base_index] == 1)) {
-          matched_base_index = base_index;
-          break;
+      // 单位 repeat 兜底：优先同下标配对（node 真实维 对 base 同下标被 reduce 成 1 的轴，
+      // 属合法广播），再从右向左查找。不支持直接从右向左：base 同时含补位单位轴和
+      // 被 reduce 轴时（node [1,128,64,32] 对 base [1,1,1,64,32]），先遇到的补位轴
+      // 会被误判为匹配项，真实维因此绑到补位轴；被 reduce 的轴位置不变、仍在原下标。
+      if ((node_index < static_cast<int32_t>(base_repeats.size())) && is_unmapped(node_index, node_index) &&
+          ((node_repeats[node_index] == 1) || (base_repeats[node_index] == 1))) {
+        matched_base_index = node_index;
+      } else {
+        for (int32_t base_index = static_cast<int32_t>(base_repeats.size()) - 1; base_index >= 0; --base_index) {
+          if (!is_unmapped(node_index, base_index)) {
+            continue;
+          }
+          if ((node_repeats[node_index] == 1) || (base_repeats[base_index] == 1)) {
+            matched_base_index = base_index;
+            break;
+          }
         }
       }
     }

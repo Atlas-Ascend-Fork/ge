@@ -61,6 +61,6 @@
     "output_num": 1,
     "target_bin": "libfunc.so",
     "workspace": "./",
-    "cmakelist_path": "CMakeLists.txt",
+    "cmakelist_path": "CMakeLists.txt"
 }
 ```
