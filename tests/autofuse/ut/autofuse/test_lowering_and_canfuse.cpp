@@ -9,6 +9,7 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 #include <gtest/gtest.h>
+#include "lowering_and_canfuse_test_utils.h"
 #include "depends/runtime/src/runtime_stub.h"
 #include "common/autofuse_platform_api.h"
 
@@ -53,6 +54,11 @@ using namespace testing;
 
 namespace ge {
 using namespace autofuse;
+using autofuse_test::AscSubgraphNodeCount;
+using autofuse_test::BuildRankOneBiasGraph;
+using autofuse_test::CheckAuxiliaryBranchFusion;
+using autofuse_test::CheckReshapeBiasFusion;
+using autofuse_test::SetFp16TensorDescs;
 namespace {
 struct ScopedEnv {
   explicit ScopedEnv(const char *k, const char *v) : key_(k) {
@@ -80,17 +86,6 @@ es::Tensor CreateConst(es::Graph &graph, ge::DataType dtype, const std::vector<i
   AttrUtils::SetTensor(result.GetEsbTensor()->GetProducer()->GetOpDesc(), "value", tensor);
   result.GetEsbTensor()->GetProducer()->GetOpDesc()->SetType(ge::CONSTANT);
   return result;
-}
-
-uint8_t AscSubgraphNodeCount(const NodePtr &AscNode, const string &node_type) {
-  const auto attr = AscNode->GetOpDesc()->GetAttrsGroup<ge::AutoFuseAttrs>();
-  uint8_t count = 0;
-  for (const auto &node : attr->GetAscGraph()->GetAllNodes()) {
-    if (node->GetType() == node_type) {
-      count++;
-    }
-  }
-  return count;
 }
 
 NodePtr CreateReduceNodeWithOriginalAxis(const ComputeGraphPtr &graph, const std::string &name,
@@ -2256,32 +2251,7 @@ class MatmulPrecisionLoweringUT : public LoweringAndCanfuseUT {
 
   void CheckAuxiliaryBranch(bool dynamic, bool mm_enabled) {
     AutoFuseConfig::MutableLoweringConfig().experimental_lowering_matmul = mm_enabled;
-    const auto cg = BuildAuxiliaryBranch(dynamic);
-    AscIrLowerer lowerer;
-    ASSERT_EQ(lowerer.Lowering(cg), GRAPH_SUCCESS);
-    ASSERT_EQ(asc_adapt::GeFallback(cg), GRAPH_SUCCESS);
-    FusionStrategySolver solver;
-    FusionDeciderRegistry::Instance().Register(std::unique_ptr<FusionDecider>(new AscBackendFusionDecider()));
-    ASSERT_EQ(solver.Fuse(cg), SUCCESS);
-    ASSERT_EQ(lowerer.Lifting(cg), GRAPH_SUCCESS);
-    ASSERT_EQ(AscBackendPostProcessor().Do(cg), SUCCESS);
-    size_t cube_groups = 0;
-    size_t side_nodes = 0;
-    for (const auto &node : cg->GetAllNodes()) {
-      const auto attr = node->GetOpDesc()->GetAttrsGroup<AutoFuseAttrs>();
-      if (attr == nullptr || attr->GetAscGraph() == nullptr) {
-        continue;
-      }
-      cube_groups += attr->HasFuseType(loop::FuseType::kCube) ? 1U : 0U;
-      for (const auto &inner : attr->GetAscGraph()->GetAllNodes()) {
-        if (inner->GetType() == "Exp" || inner->GetType() == "Div") {
-          ++side_nodes;
-          EXPECT_EQ(inner->GetOpDesc()->GetOutputDesc(0).GetDataType(), DT_FLOAT);
-        }
-      }
-    }
-    EXPECT_EQ(cube_groups, mm_enabled ? 1U : 0U);
-    EXPECT_EQ(side_nodes, 2U);
+    CheckAuxiliaryBranchFusion(BuildAuxiliaryBranch(dynamic), mm_enabled);
   }
 
  private:
@@ -2290,6 +2260,76 @@ class MatmulPrecisionLoweringUT : public LoweringAndCanfuseUT {
   std::string old_lower_mm_env_;
   std::unique_ptr<ShapeEnvAttr> shape_env_;
 };
+
+// A unit M/N dimension can disappear without introducing any batch broadcast.
+TEST_F(MatmulPrecisionLoweringUT, RankOneReshapeBiasKeepsFusion) {
+  for (const bool dynamic : {false, true}) {
+    for (const bool remove_m : {true, false}) {
+      SCOPED_TRACE(::testing::Message() << dynamic << "," << remove_m);
+      CheckReshapeBiasFusion(BuildRankOneBiasGraph(es_graph_, dynamic, remove_m), 1U, shape_env_);
+    }
+  }
+}
+
+TEST_F(MatmulPrecisionLoweringUT, CubeOutputBatchBroadcastAndReshapedBiasHaveSeparateChecks) {
+  struct Case {
+    const char *m;
+    std::vector<int64_t> reshape;
+    std::vector<const char *> view;
+    std::vector<const char *> bias;
+    std::vector<const char *> output;
+    size_t fused_cubes;
+  };
+  const std::vector<Case> cases = {
+      {"128", {}, {"128", "256"}, {"4", "1", "256"}, {"4", "128", "256"}, 0U},
+      {"128", {1, 128, 256}, {"1", "128", "256"}, {"4", "1", "256"}, {"4", "128", "256"}, 0U},
+      {"1", {1, 256, 1}, {"1", "256", "1"}, {"4", "256", "1"}, {"4", "256", "1"}, 0U},
+      {"128", {128, 1, 256}, {"128", "1", "256"}, {"1", "1", "256"}, {"128", "1", "256"}, 1U},
+      {"128", {128, 256, 1}, {"128", "256", "1"}, {"1", "256", "1"}, {"128", "256", "1"}, 1U},
+  };
+  for (size_t i = 0U; i < cases.size(); ++i) {
+    SCOPED_TRACE(i);
+    const auto &c = cases[i];
+    es_graph_ = std::make_unique<es::Graph>("cube_output_or_bias_broadcast");
+    auto a = es_graph_->CreateInput(0, "a", nullptr);
+    a.SetSymbolShape({c.m, "512"});
+    auto b = es_graph_->CreateInput(1, "b", nullptr);
+    b.SetSymbolShape({"512", "256"});
+    auto bias = es_graph_->CreateInput(2, "bias", nullptr);
+    bias.SetSymbolShape(c.bias);
+    auto matmul = es::MatMulV3(a, b);
+    matmul.SetSymbolShape({c.m, "256"});
+    auto view = matmul;
+    if (!c.reshape.empty()) {
+      auto shape = es_graph_->CreateVector(c.reshape);
+      view = es::Reshape(matmul, shape);
+      view.SetSymbolShape(c.view);
+    }
+    auto abs = es::Abs(view);
+    abs.SetSymbolShape(c.view);
+    auto add = es::Add(abs, bias);
+    add.SetSymbolShape(c.output);
+    es_graph_->SetOutput(add, 0);
+    const auto graph = es_graph_->Build();
+    const auto cg = GraphUtilsEx::GetComputeGraph(*graph);
+    SetFp16TensorDescs(cg);
+    CheckReshapeBiasFusion(cg, c.fused_cubes, shape_env_);
+  }
+}
+
+TEST_F(MatmulPrecisionLoweringUT, BroadcastWithReshapeKeepsSeparateChecks) {
+  for (const bool output_broadcast : {true, false}) {
+    SCOPED_TRACE(output_broadcast);
+    const auto cg = autofuse_test::BuildBmmBroadcastSqueezeGraph(es_graph_, output_broadcast);
+    CheckReshapeBiasFusion(cg, output_broadcast ? 0U : 1U, shape_env_);
+    const auto expanded = autofuse_test::BuildMmMulExpandDimsGraph(es_graph_, output_broadcast);
+    auto &max_k = AutoFuseConfig::MutableLoweringConfig().max_k_for_vectorize_mm;
+    const auto saved_max_k = max_k;
+    max_k = 0U;  // Exercise Cube rather than the default K<=32 vector reduction path.
+    CheckReshapeBiasFusion(expanded, output_broadcast ? 0U : 1U, shape_env_);
+    max_k = saved_max_k;
+  }
+}
 
 TEST_F(MatmulPrecisionLoweringUT, StaticMmOnPromotesAuxiliaryVector) {
   CheckAuxiliaryBranch(false, true);

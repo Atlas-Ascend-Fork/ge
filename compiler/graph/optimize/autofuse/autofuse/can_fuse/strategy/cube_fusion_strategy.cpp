@@ -104,6 +104,15 @@ bool IsDirectLinksWithInnerBroadcast(const NodePtr &node1, const NodePtr &node2,
   GE_ASSERT_SUCCESS(BackendUtils::GetGraphAttrInfo(*asc_graph, temp_graph_attr));
   GE_ASSERT_TRUE(temp_graph_attr.axis.size() < static_cast<uint32_t>(std::numeric_limits<int32_t>::max()));
   auto axis_size = static_cast<int32_t>(temp_graph_attr.axis.size());
+  // Only Cube-output direct inputs use the consumer's axis space.
+  // Other input checks retain the original Cube-axis boundary.
+  const auto pointwise_graph = BackendUtils::GetNodeFusedAscGraph(node2);
+  if (pointwise_graph != nullptr) {
+    TensorAttrInfo pointwise_attr;
+    GE_ASSERT_SUCCESS(BackendUtils::GetGraphAttrInfo(*pointwise_graph, pointwise_attr));
+    GE_ASSERT_TRUE(pointwise_attr.axis.size() < static_cast<uint32_t>(std::numeric_limits<int32_t>::max()));
+    axis_size = static_cast<int32_t>(pointwise_attr.axis.size());
+  }
   std::vector<ViewOpAttrInfo> cube_output_views;
   for (const auto &link : direct_links) {
     std::vector<ViewOpAttrInfo> attr_infos;
@@ -119,6 +128,15 @@ bool IsDirectLinksWithInnerBroadcast(const NodePtr &node1, const NodePtr &node2,
         break;
       }
       has_view = has_view || !attr_info.broadcast_info.empty();
+    }
+    if (has_view && only_inner_broadcast) {
+      const auto node2_attr = BackendUtils::GetNodeAutoFuseAttr(node2);
+      GE_ASSERT_NOTNULL(node2_attr);
+      if (!node2_attr->GetReshapeAxisChanges().empty()) {
+        GELOGI("Reject Cube output broadcast with reshape axis changes in %s, count=%zu.", node2->GetNamePtr(),
+               node2_attr->GetReshapeAxisChanges().size());
+        return false;
+      }
     }
     // 允许无 view 的 Load 直连或仅沿 M/N 轴广播。transpose、slice 和 batch 轴广播不支持融合。
     if (has_view && (!only_inner_broadcast || HasBatchBroadcast(axis_size, attr_infos, node2))) {
