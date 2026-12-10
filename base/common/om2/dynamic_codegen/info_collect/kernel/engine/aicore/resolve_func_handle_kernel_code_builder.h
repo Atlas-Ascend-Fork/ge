@@ -8,8 +8,8 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 
-#ifndef AIR_COMMON_OM2_DYNAMIC_CODEGEN_KERNEL_ENGINE_AICORE_RESOLVE_FUNC_HANDLE_KERNEL_H_
-#define AIR_COMMON_OM2_DYNAMIC_CODEGEN_KERNEL_ENGINE_AICORE_RESOLVE_FUNC_HANDLE_KERNEL_H_
+#ifndef AIR_COMMON_OM2_DYNAMIC_CODEGEN_KERNEL_ENGINE_AICORE_RESOLVE_FUNC_HANDLE_KERNEL_CODE_BUILDER_H_
+#define AIR_COMMON_OM2_DYNAMIC_CODEGEN_KERNEL_ENGINE_AICORE_RESOLVE_FUNC_HANDLE_KERNEL_CODE_BUILDER_H_
 
 #include <cstddef>
 #include <cstdint>
@@ -25,4 +25,4 @@ std::shared_ptr<KernelCodeBuilder> CreateCacheableResolveFuncHandleCodeBuilder(s
                                                                                bool kernel_name_is_const);
 }  // namespace om2
 }  // namespace gert
-#endif  // AIR_COMMON_OM2_DYNAMIC_CODEGEN_KERNEL_ENGINE_AICORE_RESOLVE_FUNC_HANDLE_KERNEL_H_
+#endif  // AIR_COMMON_OM2_DYNAMIC_CODEGEN_KERNEL_ENGINE_AICORE_RESOLVE_FUNC_HANDLE_KERNEL_CODE_BUILDER_H_

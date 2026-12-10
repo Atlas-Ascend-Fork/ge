@@ -15,7 +15,7 @@
 #include <vector>
 
 #include "common/checker.h"
-#include "common/om2/dynamic_codegen/info_collect/kernel/engine/aicore/resolve_func_handle_kernel.h"
+#include "common/om2/dynamic_codegen/info_collect/kernel/engine/aicore/resolve_func_handle_kernel_code_builder.h"
 
 namespace gert {
 namespace om2 {
