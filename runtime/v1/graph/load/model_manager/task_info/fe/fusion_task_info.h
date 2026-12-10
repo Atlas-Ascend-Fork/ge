@@ -140,10 +140,11 @@ class FusionTaskInfo : public TaskInfo {
   std::vector<void *> hcom_context_addrs_;
   struct Mc2CcuResource {
     void *context{nullptr};
-    aclrtStream stream{nullptr};
-    aclrtNotify start{nullptr};
-    aclrtNotify done{nullptr};
+    std::vector<aclrtStream> streams;
+    std::vector<aclrtNotify> starts;
+    std::vector<aclrtNotify> dones;
   };
+  Status InitMc2CcuStreams(Mc2CcuResource &resource);
   std::vector<Mc2CcuResource> mc2_ccu_resources_;
 
   rtLaunchConfig_t rt_launch_config_{};

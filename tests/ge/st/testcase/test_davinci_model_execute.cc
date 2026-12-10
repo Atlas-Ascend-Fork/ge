@@ -6065,9 +6065,10 @@ class Mc2FusionModelLoadTest : public DavinciModelTest, public testing::WithPara
       libraries_->missing_symbol = "HcomGetCommHandleByGroup";
     }
     auto &mgr = HcclDllHcomMgr::GetInstance();
+    void *streams[] = {&comm_};
     if (GetParam() == Mc2LoadCase::NullContext) {
-      EXPECT_EQ(mgr.CcuKernelLaunchFunc(nullptr, &contexts_[1]), HCCL_E_PTR);
-      EXPECT_EQ(mgr.CcuKernelLaunchFunc(&comm_, nullptr), HCCL_E_PTR);
+      EXPECT_EQ(mgr.CcuKernelLaunchFunc(nullptr, 1U, &contexts_[1]), HCCL_E_PTR);
+      EXPECT_EQ(mgr.CcuKernelLaunchFunc(streams, 1U, nullptr), HCCL_E_PTR);
     }
     void *comm = nullptr;
     if (!libraries_->missing_library.empty() || !libraries_->missing_symbol.empty()) {
@@ -6081,15 +6082,15 @@ class Mc2FusionModelLoadTest : public DavinciModelTest, public testing::WithPara
     if (GetParam() == Mc2LoadCase::Mc2OpenRetry) {
       libraries_->missing_library = "libmc2_client.so";
     } else if (GetParam() == Mc2LoadCase::Mc2SymbolRetry) {
-      libraries_->missing_symbol = "Mc2CcKernelLaunch";
+      libraries_->missing_symbol = "Mc2CcKernelsLaunch";
     }
     if (!libraries_->missing_library.empty() || !libraries_->missing_symbol.empty()) {
-      EXPECT_EQ(mgr.CcuKernelLaunchFunc(comm, &contexts_[1]), HCCL_E_INTERNAL);
+      EXPECT_EQ(mgr.CcuKernelLaunchFunc(streams, 1U, &contexts_[1]), HCCL_E_INTERNAL);
       EXPECT_TRUE(libraries_->launches.empty());
       libraries_->missing_library.clear();
       libraries_->missing_symbol.clear();
     }
-    ASSERT_EQ(mgr.CcuKernelLaunchFunc(comm, &contexts_[1]), HCCL_SUCCESS);
+    ASSERT_EQ(mgr.CcuKernelLaunchFunc(streams, 1U, &contexts_[1]), HCCL_SUCCESS);
     const size_t open_retries = GetParam() == Mc2LoadCase::HcommOpenRetry || GetParam() == Mc2LoadCase::Mc2OpenRetry;
     const size_t symbol_retries =
         GetParam() == Mc2LoadCase::HcommSymbolRetry || GetParam() == Mc2LoadCase::Mc2SymbolRetry;
@@ -6380,7 +6381,8 @@ class Mc2FusionModelLoadTest : public DavinciModelTest, public testing::WithPara
       } else {
         EXPECT_TRUE(libraries_->groups.empty());
         ASSERT_EQ(libraries_->launches.size(), 1U);
-        EXPECT_NE(libraries_->launches[0].first, nullptr);
+        ASSERT_EQ(libraries_->launches[0].first.size(), 6U);
+        EXPECT_NE(libraries_->launches[0].first[0], nullptr);
         EXPECT_EQ(libraries_->launches[0].second, &contexts_[1]);
         const auto expected = GetParam() == Mc2LoadCase::CcuFailure ? std::vector<std::string>{"ccu"}
                                                                     : std::vector<std::string>{"ccu", "aicore"};
