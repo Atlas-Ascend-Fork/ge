@@ -8,6 +8,7 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 
+#include <limits>
 #include <memory>
 #include <gtest/gtest.h>
 #include <dlfcn.h>
@@ -622,5 +623,211 @@ TEST_F(GuardCodeGenUT, GuardCodegen_GetGuardCompiler_CrossCompileFail) {
 #endif
 
   EXPECT_NE(codegen.GuardFuncCodegenAndCompile(compute_graph), ge::GRAPH_SUCCESS);
+}
+
+TEST_F(GuardCodeGenUT, GuardCheck_Int64MaxSentinelNotOverflow) {
+  GuardCodegen codegen;
+  auto graph = std::unique_ptr<Graph>(reinterpret_cast<Graph *>(EsBuildGraphAndReset(graph_)));
+  auto compute_graph = GraphUtilsEx::GetComputeGraph(*graph);
+  auto attr = compute_graph->template GetOrCreateAttrsGroup<ShapeEnvAttr>();
+  ASSERT_NE(attr, nullptr);
+  ShapeEnvGuarder guard(attr);
+  auto dim = attr->CreateSymbol(64, MakeShared<InputShapeSource>(0, 0));
+  auto offset = attr->CreateSymbol(516, MakeShared<InputValueElementSource>(1, 0, ge::DT_INT64));
+  EXPECT_TRUE(EXPECT_SYMBOL_LT(dim * Symbol(7) - offset, Symbol(std::numeric_limits<int64_t>::max())));
+  ASSERT_EQ(attr->GetAllSymbolCheckInfos().size(), 1UL);
+
+  ASSERT_EQ(codegen.GuardFuncCodegenAndCompile(compute_graph), ge::GRAPH_SUCCESS);
+
+  std::string buffer;
+  AttrUtils::GetStr(compute_graph, "_guard_check_so_data", buffer);
+  int so_fd = memfd_create("libdemo.so", 0);
+  write(so_fd, buffer.c_str(), buffer.size());
+  char so_path[128];
+  snprintf_s(so_path, sizeof(so_path), sizeof(so_path), "/proc/self/fd/%d", so_fd);
+  void *handle = dlopen(so_path, RTLD_NOW | RTLD_LOCAL);
+  ASSERT_NE(handle, nullptr);
+  void *func = dlsym(handle, "GuardCheckFunc");
+  ASSERT_NE(func, nullptr);
+
+  gert::Tensor tensor0 = {{{64, 2048}, {64, 2048}},            // shape
+                          {ge::FORMAT_ND, ge::FORMAT_ND, {}},  // format
+                          gert::kOnDeviceHbm,                  // placement
+                          ge::DT_FLOAT16,                      // data type
+                          (void *)0x0};
+  std::vector<int64_t> offset_value{516};
+  gert::Tensor tensor1 = {{{1}, {1}},                          // shape
+                          {ge::FORMAT_ND, ge::FORMAT_ND, {}},  // format
+                          gert::kOnHost,                       // placement
+                          ge::DT_INT64,                        // data type
+                          offset_value.data(),
+                          nullptr};
+  std::vector<gert::Tensor *> inputs{&tensor0, &tensor1};
+  char_t reason[1024] = {0};
+  setenv("ASCEND_GLOBAL_LOG_LEVEL", "0", 1);
+  const bool ret = reinterpret_cast<GuardCheckFunc>(func)(inputs.data(), inputs.size(), reason, sizeof(reason));
+  unsetenv("ASCEND_GLOBAL_LOG_LEVEL");
+  EXPECT_EQ(ret, true) << reason;
+  close(so_fd);
+  dlclose(handle);
+}
+
+TEST_F(GuardCodeGenUT, GuardCheck_Int64MaxSentinelNotFalseMatch) {
+  GuardCodegen codegen;
+  auto graph = std::unique_ptr<Graph>(reinterpret_cast<Graph *>(EsBuildGraphAndReset(graph_)));
+  auto compute_graph = GraphUtilsEx::GetComputeGraph(*graph);
+  auto attr = compute_graph->template GetOrCreateAttrsGroup<ShapeEnvAttr>();
+  ASSERT_NE(attr, nullptr);
+  ShapeEnvGuarder guard(attr);
+  auto dim = attr->CreateSymbol(64, MakeShared<InputShapeSource>(0, 0));
+  auto limit = attr->CreateSymbol(516, MakeShared<InputShapeSource>(0, 1));
+  ASSERT_EQ(attr->AppendSymbolCheckInfo(sym::Lt(dim + Symbol(std::numeric_limits<int64_t>::max()), limit)),
+            ge::GRAPH_SUCCESS);
+  const auto checks = attr->GetAllSymbolCheckInfos();
+  ASSERT_EQ(checks.size(), 1UL);
+  bool expected = true;
+  ASSERT_TRUE(checks[0].expr.Subs({{dim, Symbol(64)}, {limit, Symbol(516)}}).GetConstValue(expected));
+  ASSERT_FALSE(expected);
+
+  ASSERT_EQ(codegen.GuardFuncCodegenAndCompile(compute_graph), ge::GRAPH_SUCCESS);
+
+  std::string buffer;
+  AttrUtils::GetStr(compute_graph, "_guard_check_so_data", buffer);
+  int so_fd = memfd_create("libdemo.so", 0);
+  write(so_fd, buffer.c_str(), buffer.size());
+  char so_path[128];
+  snprintf_s(so_path, sizeof(so_path), sizeof(so_path), "/proc/self/fd/%d", so_fd);
+  void *handle = dlopen(so_path, RTLD_NOW | RTLD_LOCAL);
+  ASSERT_NE(handle, nullptr);
+  void *func = dlsym(handle, "GuardCheckFunc");
+  ASSERT_NE(func, nullptr);
+
+  gert::Tensor tensor0 = {{{64, 516}, {64, 516}},              // shape
+                          {ge::FORMAT_ND, ge::FORMAT_ND, {}},  // format
+                          gert::kOnDeviceHbm,                  // placement
+                          ge::DT_FLOAT16,                      // data type
+                          (void *)0x0};
+  std::vector<gert::Tensor *> inputs{&tensor0};
+  char_t reason[1024] = {0};
+  const bool ret = reinterpret_cast<GuardCheckFunc>(func)(inputs.data(), inputs.size(), reason, sizeof(reason));
+  EXPECT_FALSE(ret);
+  close(so_fd);
+  dlclose(handle);
+}
+
+TEST_F(GuardCodeGenUT, GuardCheck_RuntimeEvalConsistentWithCompileTime) {
+  GuardCodegen codegen;
+  auto graph = std::unique_ptr<Graph>(reinterpret_cast<Graph *>(EsBuildGraphAndReset(graph_)));
+  auto compute_graph = GraphUtilsEx::GetComputeGraph(*graph);
+  auto attr = compute_graph->template GetOrCreateAttrsGroup<ShapeEnvAttr>();
+  ASSERT_NE(attr, nullptr);
+  ShapeEnvGuarder guard(attr);
+  const std::vector<int64_t> kBaseDims = {64, 516, 64, 516, 63, 1, 64, 516, 64};
+  std::vector<Expression> dims;
+  for (size_t i = 0UL; i < kBaseDims.size(); ++i) {
+    dims.emplace_back(attr->CreateSymbol(kBaseDims[i], MakeShared<InputShapeSource>(0, i)));
+  }
+  auto value = attr->CreateSymbol(1000, MakeShared<InputValueElementSource>(1, 0, ge::DT_INT64));
+  auto rank = attr->CreateSymbol(static_cast<int64_t>(kBaseDims.size()), MakeShared<InputRankSource>(0));
+  const auto int64_max = Symbol(std::numeric_limits<int64_t>::max());
+  const std::vector<Expression> checks = {sym::Lt(dims[0] * Symbol(7) - dims[1], int64_max),
+                                          sym::Lt(dims[3], dims[2] * Symbol(7) + Symbol(372)),
+                                          sym::Eq(sym::Ceiling(dims[4] * sym::Rational(1, 7)), Symbol(9)),
+                                          sym::Le(sym::Max(dims[6], dims[7]), sym::Min(dims[7], int64_max)),
+                                          sym::Lt(value + dims[8], Symbol(2048)),
+                                          sym::Lt(Symbol(1), rank)};
+  for (size_t i = 0UL; i < checks.size(); ++i) {
+    ASSERT_EQ(attr->AppendSymbolCheckInfo(checks[i], "guard_consistency", static_cast<int64_t>(i)), ge::GRAPH_SUCCESS);
+  }
+  std::vector<Expression> recorded(checks.size());
+  for (const auto &info : attr->GetAllSymbolCheckInfos()) {
+    ASSERT_GE(info.line, 0L);
+    ASSERT_LT(info.line, static_cast<int64_t>(checks.size()));
+    recorded[static_cast<size_t>(info.line)] = info.expr;
+  }
+
+  ASSERT_EQ(codegen.GuardFuncCodegenAndCompile(compute_graph), ge::GRAPH_SUCCESS);
+
+  std::string buffer;
+  AttrUtils::GetStr(compute_graph, "_guard_check_so_data", buffer);
+  int so_fd = memfd_create("libdemo.so", 0);
+  write(so_fd, buffer.c_str(), buffer.size());
+  char so_path[128];
+  snprintf_s(so_path, sizeof(so_path), sizeof(so_path), "/proc/self/fd/%d", so_fd);
+  void *handle = dlopen(so_path, RTLD_NOW | RTLD_LOCAL);
+  ASSERT_NE(handle, nullptr);
+  void *func = dlsym(handle, "GuardCheckFunc");
+  ASSERT_NE(func, nullptr);
+
+  gert::Tensor tensor0 = {{{64, 516, 64, 516, 63, 1, 64, 516, 64}, {64, 516, 64, 516, 63, 1, 64, 516, 64}},  // shape
+                          {ge::FORMAT_ND, ge::FORMAT_ND, {}},                                                // format
+                          gert::kOnDeviceHbm,  // placement
+                          ge::DT_FLOAT16,      // data type
+                          (void *)0x0};
+  std::vector<int64_t> value_elements{1000};
+  gert::Tensor tensor1 = {{{1}, {1}},                          // shape
+                          {ge::FORMAT_ND, ge::FORMAT_ND, {}},  // format
+                          gert::kOnHost,                       // placement
+                          ge::DT_INT64,                        // data type
+                          value_elements.data(),
+                          nullptr};
+  std::vector<gert::Tensor *> inputs{&tensor0, &tensor1};
+
+  const auto evaluate = [&dims, &value, &rank, &kBaseDims](const Expression &expr,
+                                                           const std::vector<int64_t> &dim_values,
+                                                           const int64_t value_element) {
+    std::vector<std::pair<Expression, Expression>> subs;
+    for (size_t i = 0UL; i < dims.size(); ++i) {
+      subs.emplace_back(dims[i], Symbol(dim_values[i]));
+    }
+    subs.emplace_back(value, Symbol(value_element));
+    subs.emplace_back(rank, Symbol(static_cast<int64_t>(kBaseDims.size())));
+    bool expected = false;
+    EXPECT_TRUE(expr.Subs(subs).GetConstValue(expected));
+    return expected;
+  };
+  struct Run {
+    size_t failed_check;
+    int64_t dim_idx;
+    int64_t dim_value;
+    int64_t value_element;
+  };
+  const std::vector<Run> runs = {{checks.size(), -1L, 0L, 1000L},
+                                 {1UL, 3L, 1000L, 1000L},
+                                 {2UL, 4L, 64L, 1000L},
+                                 {3UL, 6L, 600L, 1000L},
+                                 {4UL, -1L, 0L, 2000L}};
+  for (const auto &run : runs) {
+    std::vector<int64_t> current_dims = kBaseDims;
+    if (run.dim_idx >= 0L) {
+      current_dims[static_cast<size_t>(run.dim_idx)] = run.dim_value;
+    }
+    for (size_t i = 0UL; i < current_dims.size(); ++i) {
+      inputs[0]->MutableOriginShape().SetDim(i, current_dims[i]);
+    }
+    value_elements[0] = run.value_element;
+    inputs[1]->SetData(gert::TensorData(value_elements.data(), nullptr, sizeof(int64_t), gert::kOnHost));
+
+    for (size_t i = 0UL; i < checks.size(); ++i) {
+      EXPECT_EQ(evaluate(recorded[i], current_dims, run.value_element), i != run.failed_check) << "check " << i;
+    }
+    char_t reason[1024] = {0};
+    setenv("ASCEND_GLOBAL_LOG_LEVEL", "0", 1);
+    const bool ret = reinterpret_cast<GuardCheckFunc>(func)(inputs.data(), inputs.size(), reason, sizeof(reason));
+    unsetenv("ASCEND_GLOBAL_LOG_LEVEL");
+    if (run.failed_check == checks.size()) {
+      EXPECT_TRUE(ret) << reason;
+      continue;
+    }
+    EXPECT_FALSE(ret);
+    const std::string reason_str(reason);
+    const size_t colon = reason_str.find(':');
+    const size_t bracket = reason_str.find(']');
+    ASSERT_LT(colon, bracket);
+    EXPECT_EQ(std::stoll(reason_str.substr(colon + 1UL, bracket - colon - 1UL)),
+              static_cast<int64_t>(run.failed_check));
+  }
+  close(so_fd);
+  dlclose(handle);
 }
 }  // namespace ge

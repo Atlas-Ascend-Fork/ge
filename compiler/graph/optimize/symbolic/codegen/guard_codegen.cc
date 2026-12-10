@@ -64,7 +64,13 @@ using char_t = char;
 namespace {
 // integer comparison
 template <typename T>
-typename std::enable_if<std::is_integral<T>::value, bool>::type
+struct IsIntegral : std::is_integral<T> {};
+
+template <>
+struct IsIntegral<__int128> : std::true_type {};
+
+template <typename T>
+typename std::enable_if<IsIntegral<T>::value, bool>::type
 CompareEqual(T a, T b) {
   return a == b;
 }
@@ -82,8 +88,8 @@ CompareEqual(T a, T b) {
 }
 
 template <typename TA, typename TB,
-    typename std::enable_if<(std::is_floating_point<TA>::value || std::is_integral<TA>::value) &&
-    (std::is_floating_point<TB>::value || std::is_integral<TB>::value), bool>::type = 0>
+    typename std::enable_if<(std::is_floating_point<TA>::value || IsIntegral<TA>::value) &&
+    (std::is_floating_point<TB>::value || IsIntegral<TB>::value), bool>::type = 0>
 bool CompareEqual(TA a, TB b) {
   if (std::is_same<TA, TB>::value) {
     return CompareEqual(a, b);
@@ -94,15 +100,20 @@ bool CompareEqual(TA a, TB b) {
   return CompareEqual(static_cast<TB>(a), b);
 }
 
+template <typename T>
+inline double ToDouble(T x) {
+  return static_cast<double>(x);
+}
+
 #define Max(a, b) ((a) > (b) ? (a) : (b))
 #define Min(a, b) ((a) < (b) ? (a) : (b))
-#define Pow(a, b) (std::pow(a, b))
-#define Exp(a) (std::exp(a))
-#define Log(a) (std::log(a))
-#define Sqrt(a) (std::sqrt(a))
-#define Ceiling(a) (std::ceil(a))
-#define Floor(a) (std::floor(a))
-#define Abs(a) (std::abs(a))
+#define Pow(a, b) (std::pow(ToDouble(a), ToDouble(b)))
+#define Exp(a) (std::exp(ToDouble(a)))
+#define Log(a) (std::log(ToDouble(a)))
+#define Sqrt(a) (std::sqrt(ToDouble(a)))
+#define Ceiling(a) (std::ceil(ToDouble(a)))
+#define Floor(a) (std::floor(ToDouble(a)))
+#define Abs(a) ((a) < 0 ? -(a) : (a))
 #define Rational(a, b) (static_cast<double>(a) / static_cast<double>(b))
 #define ExpectEq(a, b) (CompareEqual(a, b))
 #define ExpectNe(a, b) (!CompareEqual(a, b))
@@ -180,8 +191,8 @@ Status GenGetErrorMsg(CodePrinter &printer, const ge::ShapeEnvAttr *shape_env_at
 Status GenGetCheckResults(CodePrinter &printer, ge::ShapeEnvAttr *shape_env_attr) {
   GE_ASSERT_NOTNULL(shape_env_attr);
   for (const auto &sym_to_source : shape_env_attr->GetAllSym2Src()) {
-    printer.AddLine(k2Space + "const auto " + std::string(sym_to_source.first.Str().get()) + " = " +
-                    sym_to_source.second->GetSourceStr() + ";");
+    printer.AddLine(k2Space + "const auto " + std::string(sym_to_source.first.Str().get()) +
+                    " = static_cast<__int128>(" + sym_to_source.second->GetSourceStr() + ");");
   }
   printer.AddLine(k2Space + "std::vector<uint8_t> check_results;");
   auto guard_size = shape_env_attr->GetAllSymbolCheckInfos().size() + shape_env_attr->GetAllSymbolAssertInfos().size();

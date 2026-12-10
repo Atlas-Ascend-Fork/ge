@@ -7,6 +7,7 @@
  * INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
  * See LICENSE in the root of the software repository for the full text of the License.
  */
+#include <limits>
 #include <memory>
 #include <gtest/gtest.h>
 #include <dlfcn.h>
@@ -404,5 +405,108 @@ TEST_F(GuardCodeGenST, GuardCodegen_CrossCompileFail) {
 
   EXPECT_NE(codegen.GuardFuncCodegenAndCompile(compute_graph), ge::GRAPH_SUCCESS);
   restore_path();
+}
+
+namespace {
+graphStatus InferShape4FooTestGuardSentinel(gert::InferSymbolContext *context) {
+  auto shape0 = context->GetInputSymbolShape(0);
+  GE_ASSERT_NOTNULL(shape0);
+  auto shape1 = context->GetInputSymbolShape(1);
+  GE_ASSERT_NOTNULL(shape1);
+  const auto seq = shape0->GetDim(1) * Symbol(7) - shape1->GetDim(0);
+  GE_ASSERT_TRUE(EXPECT_SYMBOL_LT(seq, Symbol(std::numeric_limits<int64_t>::max())), "sentinel guard miss.");
+  context->GetOutputSymbolShape(0)->AppendDim(shape0->GetDim(0));
+  context->GetOutputSymbolShape(0)->AppendDim(seq);
+  return ge::GRAPH_SUCCESS;
+}
+IMPL_OP_INFER_SYMBOL_SHAPE_INNER(FooTestGuardSentinel).InferSymbolShape(InferShape4FooTestGuardSentinel);
+}  // namespace
+REG_OP(FooTestGuardSentinel)
+    .INPUT(x1, TensorType::NumberType())
+    .INPUT(x2, TensorType::NumberType())
+    .OUTPUT(y, TensorType::NumberType())
+    .OP_END_FACTORY_REG(FooTestGuardSentinel);
+
+/**
+ * 用例描述：guard 表达式中同时含有 INT64_MAX 哨兵值和符号输入时，编译期成立的 guard 在运行期求值也成立
+ * 预置条件：
+ *   1. 注册符号化推导中用 EXPECT_SYMBOL_LT 与 INT64_MAX 比较的测试算子 FooTestGuardSentinel
+ * 测试步骤：
+ *   1. 构造两个 DATA 接 FooTestGuardSentinel 的图，输入 shape 全部为动态
+ *   2. 以 shape 为 {1,64,1,1}、{516,1,1,1} 的输入完成符号化，执行 AutoFusePass，生成并编译 guard
+ *   3. 加载 guard，以与编译时相同的输入 shape 调用 GuardCheckFunc
+ * 预期结果：
+ *   1. GuardCheckFunc 返回 true
+ */
+TEST_F(GuardCodeGenST, GuardCodegen_Int64MaxSentinelGuardPassAtRuntime) {
+  auto data1 = OP_CFG(DATA)
+                   .Attr(ATTR_NAME_INDEX, 0)
+                   .InCnt(1)
+                   .TensorDesc(FORMAT_ND, DT_FLOAT, {-1, -1, -1, -1})
+                   .OutCnt(1)
+                   .TensorDesc(FORMAT_ND, DT_FLOAT, {-1, -1, -1, -1})
+                   .Build("data1");
+  auto data2 = OP_CFG(DATA)
+                   .Attr(ATTR_NAME_INDEX, 1)
+                   .InCnt(1)
+                   .TensorDesc(FORMAT_ND, DT_FLOAT, {-1, -1, -1, -1})
+                   .OutCnt(1)
+                   .TensorDesc(FORMAT_ND, DT_FLOAT, {-1, -1, -1, -1})
+                   .Build("data2");
+  auto foo1 = OP_CFG("FooTestGuardSentinel")
+                  .InCnt(2)
+                  .TensorDesc(FORMAT_ND, DT_FLOAT, {-1, -1, -1, -1})
+                  .TensorDesc(FORMAT_ND, DT_FLOAT, {-1, -1, -1, -1})
+                  .OutCnt(1)
+                  .TensorDesc(FORMAT_ND, DT_FLOAT, {-1, -1})
+                  .Build("foo1");
+
+  DEF_GRAPH(g_test_guard_sentinel) {
+    CHAIN(NODE(data1)->NODE(foo1)->NODE("NetOutput", "NetOutput"));
+    CHAIN(NODE(data2)->NODE(foo1)->NODE("NetOutput", "NetOutput"));
+  };
+  auto compute_graph = ToComputeGraph(g_test_guard_sentinel);
+  GeTensor ge_tensor1;
+  ge_tensor1.MutableTensorDesc().MutableOriginShape() = GeShape({1, 64, 1, 1});
+  ge_tensor1.MutableTensorDesc().MutableShape() = GeShape({1, 64, 1, 1});
+  GeTensor ge_tensor2;
+  ge_tensor2.MutableTensorDesc().MutableOriginShape() = GeShape({516, 1, 1, 1});
+  ge_tensor2.MutableTensorDesc().MutableShape() = GeShape({516, 1, 1, 1});
+  ASSERT_EQ(SymbolicShapeSymbolizer::Symbolize(compute_graph, {ge_tensor1, ge_tensor2}), ge::SUCCESS);
+
+  AutoFusePass pass;
+  EXPECT_EQ(pass.Run(compute_graph), ge::SUCCESS);
+
+  GuardCodegen codegen;
+  ASSERT_EQ(codegen.GuardFuncCodegenAndCompile(compute_graph), SUCCESS);
+  std::string buffer;
+  AttrUtils::GetStr(compute_graph, "_guard_check_so_data", buffer);
+
+  int so_fd = memfd_create("libdemo.so", 0);
+  write(so_fd, buffer.c_str(), buffer.size());
+  char so_path[128];
+  snprintf_s(so_path, sizeof(so_path), sizeof(so_path), "/proc/self/fd/%d", so_fd);
+  void *handle = dlopen(so_path, RTLD_NOW | RTLD_LOCAL);
+  ASSERT_NE(handle, nullptr);
+  void *func = dlsym(handle, "GuardCheckFunc");
+  ASSERT_NE(func, nullptr);
+  gert::Tensor tensor0 = {{{1, 64, 1, 1}, {1, 64, 1, 1}},      // shape
+                          {ge::FORMAT_ND, ge::FORMAT_ND, {}},  // format
+                          gert::kOnDeviceHbm,                  // placement
+                          ge::DT_FLOAT,                        // data type
+                          (void *)0x0};
+  gert::Tensor tensor1 = {{{516, 1, 1, 1}, {516, 1, 1, 1}},    // shape
+                          {ge::FORMAT_ND, ge::FORMAT_ND, {}},  // format
+                          gert::kOnDeviceHbm,                  // placement
+                          ge::DT_FLOAT,                        // data type
+                          (void *)0x0};
+  std::vector<gert::Tensor *> inputs{&tensor0, &tensor1};
+  char_t reason[1024] = {0};
+  setenv("ASCEND_GLOBAL_LOG_LEVEL", "0", 1);
+  const bool ret = reinterpret_cast<GuardCheckFunc>(func)(inputs.data(), inputs.size(), reason, sizeof(reason));
+  unsetenv("ASCEND_GLOBAL_LOG_LEVEL");
+  EXPECT_TRUE(ret) << reason;
+  close(so_fd);
+  dlclose(handle);
 }
 }  // namespace ge
