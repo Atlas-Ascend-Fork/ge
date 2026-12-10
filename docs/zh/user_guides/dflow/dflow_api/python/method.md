@@ -11,7 +11,7 @@
 
 ## 功能说明
 
-对于复杂场景支持将类作为pipeline任务在本地或者远端运行。为此，需使用@pyflow装饰类，同时使用@method装饰类中的函数，以表达需要使用pipeline方式运行此函数，支持一个类中存在多个被@method修饰的函数，以表达可同时接受输入进行执行，同时被@method修饰的函数均需要参与进行构造FlowGraph图。不直接作为pipeline执行的函数不能使用@method进行装饰，比如内部函数。
+对于复杂场景支持将类作为pipeline任务在本地或者远端运行。为此，需使用@pyflow装饰类，同时使用@method装饰类中的函数，以表达需要使用pipeline方式运行此函数，支持一个类中存在多个被@method修饰的函数，以表达可同时接受输入进行执行，同时被@method修饰的函数均需要参与构造FlowGraph图。不直接作为pipeline执行的函数不能使用@method进行装饰，比如内部函数。
 
 ## 函数原型
 
@@ -63,7 +63,7 @@ class Foo():
 
     @df.method(choice_output=lambda e: e is not None)
     def func5(self, a) -> Tuple[int, int]:
-        return None, a  # 根据lambda函数将非空值才送到相应输出
+        return None, a  # 根据lambda函数将非空值送到相应输出
 ```
 
 ## 约束说明

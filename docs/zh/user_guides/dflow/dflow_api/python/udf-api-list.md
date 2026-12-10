@@ -24,7 +24,7 @@
 | [set_flow_flags](set_flow_flags.md) | 设置FlowMsg消息头中的flags。 |
 | [get_flow_flags](get_flow_flags.md) | 获取FlowMsg消息头中的flags。 |
 | [set_route_label](set_route_label.md) | 设置路由的标签。 |
-| [get_transaction_id](get_transaction_id.md) | 获取FlowMsg消息中的事务ID，事务Id从1开始计数，每feed一批数据，事务Id会加一，可用于识别哪一批数据。 |
+| [get_transaction_id](get_transaction_id.md) | 获取FlowMsg消息中的事务ID，事务ID从1开始计数，每feed一批数据，事务ID会加一，可用于识别哪一批数据。 |
 | [set_msg_type](set_msg_type.md) | 设置FlowMsg的消息类型。 |
 | [get_raw_data](get_raw_data.md) | 获取rawdata类型的数据。 |
 | [set_transaction_id](set_transaction_id.md) | 设置DataFlow数据传输使用的事务ID。 |
@@ -122,7 +122,7 @@
 | [get](get.md) | 获取队列中的元素。 |
 | [get_nowait](get_nowait.md) | 无等待地获取队列中的元素，功能等同于get(block=False)。 |
 | [full](full.md) | 判断队列是否满。 |
-| [full](full.md) | 判断队列是否为空。 |
+| [empty](empty.md) | 判断队列是否为空。 |
 | [qsize](qsize.md) | 获取队列中当前元素的个数。 |
 
 ## UDF日志接口

@@ -8,7 +8,7 @@ flow\_func\_defines.h提供了flowfunc的错误码供用户使用，主要用于
 | --- | --- | --- |
 | FLOW_FUNC_SUCCESS = 0 | 执行成功 | 不涉及 |
 | FLOW_FUNC_ERR_PARAM_INVALID = 164000 | 参数校验无效 | 参数校验失败返回该错误码，包括但不限于输入参数超出系统支持范围，过程中某些参数不匹配。返回该错误码时日志会打印异常的参数及异常原因，请结合具体日志定位原因。 |
-| FLOW_FUNC_ERR_ATTR_NOT_EXITS = 164001 | 获取属性时属性不存在 | 请检查获取属性的名称，确认是否在获取前对该属性进行了设置。 |
+| FLOW_FUNC_ERR_ATTR_NOT_EXIST = 164001 | 获取属性时属性不存在 | 请检查获取属性的名称，确认是否在获取前对该属性进行了设置。 |
 | FLOW_FUNC_ERR_ATTR_TYPE_MISMATCH = 164002 | 获取属性时属性类型不匹配 | 请检查调用GetAttr接口时入参属性名称所对应的属性值类型与出参变量的数据类型是否一致。该错误码对应错误日志打印属性名对应的实际属性的数据类型。 |
 | FLOW_FUNC_FAILED = 564000 | UDF内部错误码 | 请根据日志排查问题，或联系工程师处理（您可以获取日志后单击[Support](https://www.hiascend.com/support)联系技术支持。）。<br>日志的详细介绍，请参见《日志参考》。 |
 | FLOW_FUNC_ERR_DATA_ALIGN_FAILED = 364000 | 数据对齐失败 | 可能的原因如下：<br><br>  - Flow func实现不正确，比如给定的输入不匹配。<br>  - 某个节点执行时间超时，导致数据对齐等待超时。 |

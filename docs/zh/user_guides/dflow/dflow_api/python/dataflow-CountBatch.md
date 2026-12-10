@@ -14,7 +14,7 @@
 CountBatch功能是指基于UDF为计算处理点将多个数据按batch\_size组成batch。该功能应用于dataflow异步场景，具体如下。
 
 - 长时间没有数据输入时，可以通过CountBatch功能设置超时时间，如果没有设置padding，超时后取当前已有数据送计算处理点处理。
-- 设置超时时间后，如果数据不满batch\_size时，可以通过CountBatch功能设置padding属性，计算点根据padding设置对数据进行填充到batch\_size后输出。
+- 设置超时时间后，如果数据不满batch\_size，可以通过CountBatch功能设置padding属性，计算点根据padding设置对数据进行填充到batch\_size后输出。
 
 ## 函数原型
 

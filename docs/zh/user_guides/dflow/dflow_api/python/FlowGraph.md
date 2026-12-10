@@ -25,7 +25,7 @@ FlowGraph(outputs, graph_options={}, name=None, graphpp_builder_async = False)
 | --- | --- | --- |
 | outputs | List[FlowOutput] | 需要包含FlowGraph输出节点的所有输出，具体请参见[dataflow.FlowOutput](dataflow-FlowOutput.md)。 |
 | graph_options | Dict[str, str] | FlowGraph的编译options，当前支持AddGraph接口传入的配置参数。<br>其中的配置示例请按照Python语言进行适配。 |
-| name | str | 图名称，框架会自动保证名称唯一，不设置时会自动生成FlowGraph, FlowGra, FlowGra,...的名称。 |
+| name | str | 图名称，框架会自动保证名称唯一，不设置时会自动生成FlowGraph, FlowGraph_1, FlowGraph_2,...的名称。 |
 | graphpp_builder_async | bool | FlowGraph中的GraphProcessPoint的构建器是否异步执行。取值如下：<br><br>  - True：是<br>  - False：否<br><br>默认值：False |
 
 ## 返回值说明

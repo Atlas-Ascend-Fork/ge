@@ -97,7 +97,7 @@ buf\_cfg的json配置内容示例如下所示。
 | --- | --- | --- |
 | total_size | 必选 | 当前档位内存池的大小，单位Byte。<br>约束：普通内存total_size是4K的倍数，大页内存total_size是2M的倍数，且total_size是blk_size的倍数。 |
 | blk_size | 必选 | 当前档位一次可以申请的最小内存值，单位Byte。<br>约束：blk_size要求满足2^n，且在(0,2M]之间，小于max_buf_size。 |
-| max_buf_size | 必选 | 当前档位一次可以申请的最大内存值，单位Byte。<br>约束：max_buf_size小于total_size，max_buf_size同一中page_type下必须保持严格递增。 |
+| max_buf_size | 必选 | 当前档位一次可以申请的最大内存值，单位Byte。<br>约束：max_buf_size小于total_size，max_buf_size同一种page_type下必须保持严格递增。 |
 | page_type | 必选 | 当前档位对应的内存类型。取值如下。<br><br>  - huge：大页内存<br>  - normal：普通内存 |
 
 - CMakeLists文件

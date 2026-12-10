@@ -23,16 +23,16 @@ flow\_func\_defines.h提供了flowfunc的错误码供用户使用，主要用于
 | FLOW_FUNC_ERR_USER_DEFINE_START  = 9900000 | 用户自定义错误码，从当前错误码开始定义 | - |
 | FLOW_FUNC_ERR_USER_DEFINE_END = 9999999 | 用户自定义错误码，以当前错误码结束 | - |
 
-## AICPU
+## AI CPU
 
-AICPU在执行模型的过程中，有可能向用户上报以下错误码，每个错误码含义如下。
+AI CPU在执行模型的过程中，有可能向用户上报以下错误码，每个错误码含义如下。
 
 | 返回码 | 含义 | 解决方法 |
 | --- | --- | --- |
 | int32_t AICPU_SCHEDULE_ERROR_PARAMETER_NOT_VALID = 521001 | 参数校验无效 | 参数校验失败返回该错误码，包括但不限于输入参数超出系统支持范围，过程中某些参数不匹配。返回该错误码时日志会打印异常的参数及异常原因，请结合具体日志定位原因。 |
 | int32_t AICPU_SCHEDULE_ERROR_FROM_DRV = 521003 | Driver接口返回错误 | 请检查环境驱动包安装是否正常，检查设备状态是否正常。若当前环境安装包符合预期且环境状态正常，请根据日志排查问题，或联系工程师处理（您可以获取日志后单击[Support](https://www.hiascend.com/support)联系技术支持。）。<br>日志的详细介绍，请参见《日志参考》。 |
-| int32_t AICPU_SCHEDULE_ERROR_NOT_FOUND_LOGICAL_TASK = 521005 | 未找到需要执行的AICPU任务 | 请检查环境驱动包与CANN包版本是否兼容。若当前环境安装包符合预期且环境状态正常，请根据日志排查问题，或联系工程师处理（您可以获取日志后单击[Support](https://www.hiascend.com/support)联系技术支持。）。<br>日志的详细介绍，请参见《日志参考》。 |
-| int32_t AICPU_SCHEDULE_ERROR_INNER_ERROR = 521008 | AICPU内部错误 | 请检查环境驱动包与CANN包版本是否兼容。若当前环境安装包符合预期且环境状态正常，请根据日志排查问题，或联系工程师处理（您可以获取日志后单击[Support](https://www.hiascend.com/support)联系技术支持。）。<br>日志的详细介绍，请参见《日志参考》。 |
+| int32_t AICPU_SCHEDULE_ERROR_NOT_FOUND_LOGICAL_TASK = 521005 | 未找到需要执行的AI CPU任务 | 请检查环境驱动包与CANN包版本是否兼容。若当前环境安装包符合预期且环境状态正常，请根据日志排查问题，或联系工程师处理（您可以获取日志后单击[Support](https://www.hiascend.com/support)联系技术支持。）。<br>日志的详细介绍，请参见《日志参考》。 |
+| int32_t AICPU_SCHEDULE_ERROR_INNER_ERROR = 521008 | AI CPU内部错误 | 请检查环境驱动包与CANN包版本是否兼容。若当前环境安装包符合预期且环境状态正常，请根据日志排查问题，或联系工程师处理（您可以获取日志后单击[Support](https://www.hiascend.com/support)联系技术支持。）。<br>日志的详细介绍，请参见《日志参考》。 |
 | int32_t AICPU_SCHEDULE_ERROR_OVERFLOW = 521011 | 发生溢出 | 乘法或加法运算发生溢出，请结合具体日志定位原因。 |
 | int32_t AICPU_SCHEDULE_ERROR_MODEL_EXIT_ERR = 521104 | 模型触发执行失败 | 模型执行过程中，返回值被置为异常标记位，因此模型无法继续执行。请查看日志中是否有其他报错，结合具体日志定位原因。 |
 | int32_t AICPU_SCHEDULE_ERROR_MODEL_EXECUTE_FAILED = 521106 | 模型执行过程中TSCH上报的模型执行失败 | 模型执行过程中，收到异常终止消息，需要终止模型（终止原因为模型流执行失败）。请查看日志中是否有其他报错，结合具体日志定位原因。 |
@@ -41,5 +41,5 @@ AICPU在执行模型的过程中，有可能向用户上报以下错误码，每
 | int32_t AICPU_SCHEDULE_ERROR_DRV_ERR = 521206 | driver接口返回错误 | 请检查环境驱动包安装是否正常，检查设备状态是否正常。若当前环境安装包符合预期且环境状态正常，请根据日志排查问题，或联系工程师处理（您可以获取日志后单击[Support](https://www.hiascend.com/support)联系技术支持。）。<br>日志的详细介绍，请参见《日志参考》。 |
 | int32_t AICPU_SCHEDULE_ERROR_MALLOC_MEM_FAIL_THROUGH_DRV = 521207 | 通过driver接口申请内存失败 | 请检查环境驱动包安装是否正常，检查设备状态是否正常。若当前环境安装包符合预期且环境状态正常，请检查设备内存使用情况，是否达到设备内存上限。请根据日志报错排查问题，或联系工程师（您可以获取日志后单击[Support](https://www.hiascend.com/support)联系技术支持。）。<br>日志的详细介绍，请参见《日志参考》。 |
 | int32_t AICPU_SCHEDULE_ERROR_SAFE_FUNCTION_ERR = 521208 | memcpy_s等安全函数执行失败 | 请检查环境驱动包安装是否正常，检查设备状态是否正常。若当前环境安装包符合预期且环境状态正常，请根据日志排查问题，或联系工程师处理（您可以获取日志后单击[Support](https://www.hiascend.com/support)联系技术支持。）。<br>日志的详细介绍，请参见《日志参考》。 |
-| int32_t AICPU_SCHEDULE_ERROR_INVALID_EVENT_SUBMIT = 521209 | AICPU提交事件失败 | 请检查环境驱动包安装是否正常，检查设备状态是否正常。若当前环境安装包符合预期且环境状态正常，请根据日志排查问题，或联系工程师处理（您可以获取日志后单击[Support](https://www.hiascend.com/support)联系技术支持。）。<br>日志的详细介绍，请参见《日志参考》。 |
-| int32_t AICPU_SCHEDULE_ERROR_CALL_HCCL = 521500 | AICPU调用HCCL接口失败 | 请检查环境驱动包安装是否正常，检查设备状态是否正常。若当前环境安装包符合预期且环境状态正常，请根据日志排查问题，或联系工程师处理（您可以获取日志后单击[Support](https://www.hiascend.com/support)联系技术支持。）。<br>日志的详细介绍，请参见《日志参考》。 |
+| int32_t AICPU_SCHEDULE_ERROR_INVALID_EVENT_SUBMIT = 521209 | AI CPU提交事件失败 | 请检查环境驱动包安装是否正常，检查设备状态是否正常。若当前环境安装包符合预期且环境状态正常，请根据日志排查问题，或联系工程师处理（您可以获取日志后单击[Support](https://www.hiascend.com/support)联系技术支持。）。<br>日志的详细介绍，请参见《日志参考》。 |
+| int32_t AICPU_SCHEDULE_ERROR_CALL_HCCL = 521500 | AI CPU调用HCCL接口失败 | 请检查环境驱动包安装是否正常，检查设备状态是否正常。若当前环境安装包符合预期且环境状态正常，请根据日志排查问题，或联系工程师处理（您可以获取日志后单击[Support](https://www.hiascend.com/support)联系技术支持。）。<br>日志的详细介绍，请参见《日志参考》。 |

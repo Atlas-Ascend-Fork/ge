@@ -24,7 +24,7 @@ set_multi_outputs(self, index, outputs: List[Union[FlowMsg, np.ndarray, fw.FlowM
 | 参数名 | 输入/输出 | 描述 |
 | --- | --- | --- |
 | index | 输入 | 指定输出的index。 |
-| output | 输入 | 指定输出的Msg。 |
+| outputs | 输入 | 指定输出的Msg。 |
 | balance_config | 输入 | 输出均衡分发相关配置。 |
 
 ## 返回值说明

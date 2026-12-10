@@ -625,7 +625,7 @@ FLOW_FUNC_REGISTRAR(CallNnFlowFunc)
 - Proc2：用户自定义多func处理函数名，需要和在AddFlowFunc中定义的处理函数名保持一致。
 - Add：用户自定义函数名，需要和在CallNnFlowFunc中定义的处理函数名保持一致。
 - AddFlowFunc：类名，需要和“UDF实现文件（通过UDF实现自定义功能）”中的类名保持一致。
-- ：类名，需要和“UDF实现文件（通过调用NN实现自定义功能）”中的类名保持一致。
+- CallNnFlowFunc：类名，需要和“UDF实现文件（通过调用NN实现自定义功能）”中的类名保持一致。
 
 ### 工程编译
 
