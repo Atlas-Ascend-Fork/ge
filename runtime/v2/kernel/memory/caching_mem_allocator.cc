@@ -105,6 +105,16 @@ CachingMemAllocator::CachingMemAllocator(const uint32_t device_id, const rtMemTy
   GELOGI("create caching memory allocator, %s", memory_pool_->GetId().c_str());
 }
 
+std::unique_ptr<CachingMemAllocator> CachingMemAllocator::CreateFallbackHbmAllocator() {
+  int32_t device_id = 0;
+  (void)aclrtGetDevice(&device_id);
+  auto allocator = ge::MakeUnique<CachingMemAllocator>(device_id, RT_MEMORY_HBM);
+  if ((allocator != nullptr) && ge::ModelUtils::IsGeUseExtendSizeMemory(true)) {
+    allocator->GetScalableAllocator()->DeferHbmVaReservation();
+  }
+  return allocator;
+}
+
 std::unique_ptr<CachingMemAllocator> CachingMemAllocator::GetAllocator(const uint32_t device_id) {
   return GetAllocator("", device_id, RT_MEMORY_HBM);
 }

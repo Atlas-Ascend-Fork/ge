@@ -52,7 +52,8 @@ ge::graphStatus CreateL1Allocator(KernelContext *context) {
   GE_ASSERT_NOTNULL(allocator_chain);
 
   auto placement = context->GetInputValue<TensorPlacement>(static_cast<size_t>(CreateAllocatorInputs::kPlacement));
-  auto allocator = AllocatorFactory::Create(placement);
+  auto allocator = (placement == kOnDeviceHbm) ? memory::CachingMemAllocator::CreateFallbackHbmAllocator()
+                                               : AllocatorFactory::Create(placement);
   GE_ASSERT_NOTNULL(allocator);
   allocator_chain->SetWithDefaultDeleter(allocator.release());
   KERNEL_TRACE("[MEM]create l1 allocators, placement: %s", GetPlacementStr(placement));

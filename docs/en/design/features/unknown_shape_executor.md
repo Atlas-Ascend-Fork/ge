@@ -541,6 +541,8 @@ TensorPlacement::kFollowing      → HostMemAllocator
 
 Users can create custom Allocator through `CreateExternalAllocator`, achieving external memory management.
 
+When GE manages virtual addresses (VA) and physical memory (PA) separately, the Init graph creates a fallback HBM pool. On its first allocation, the pool reserves the VA range sized at pool creation. If both the Init and Main graphs always allocate from the supplied HBM pool, the fallback pool reserves no device VA.
+
 Within one ExecuteGraph, the Host L2 allocator is shared by placement. When the multi-thread executor has a total of three threads, usually configured as `MAX_RUNTIME_CORE_NUMBER=3` on the Hybrid RT2 path, `AllocHostCpuOutputMemory`, `SplitDataTensor`, `IdentityAddr`, `IdentityShapeAndAddr`, and `AccessMemCrossStream` retain their registered `kKernelUseMemory` classification and execute on the sole MEMORY worker. `AccessMemCrossStream` changes shared TensorData, reference-count, or cross-stream MIF state through `ShareFrom`/`WanderFrom` and must be serialized with other shared-memory state changes. Because its placement is determined at runtime, `RemoveLaunchFreeEdge` does not treat it as an eligible direct producer and preserves the original Launch-to-Free edge. `BuildTensor`, `BuildTensorStorage`, and `BuildTensorPureShape` remain the only NORMAL-worker exceptions, preserving the existing three-thread pipeline optimization. Allocator hot paths add no lock; execution-graph scheduling serializes Host allocator and wrapper-pool state changes, trading parallelism between those state changes for lock-free hot paths and safe lifecycle transitions.
 
 ### 6.2 External Allocator Constraints

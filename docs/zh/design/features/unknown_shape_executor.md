@@ -550,6 +550,8 @@ TensorPlacement::kFollowing      → HostMemAllocator
 
 用户可通过 `CreateExternalAllocator` 创建自定义 Allocator，实现外部内存管理。
 
+在 VA 与 PA 分离模式下，Init 图创建备用 HBM 池对象。该池首次分配内存时，按建池时确定的容量预留 VA。如果 Init 和 Main 始终使用传入的 HBM 池，备用池占用的设备 VA 为零。
+
 Host L2 allocator 按 placement 在同一 ExecuteGraph 内共享。多线程执行器的总线程数为 3 时（Hybrid RT2 路径通常由 `MAX_RUNTIME_CORE_NUMBER=3` 配置），`AllocHostCpuOutputMemory`、`SplitDataTensor`、`IdentityAddr`、`IdentityShapeAndAddr` 和 `AccessMemCrossStream` 保留注册的 `kKernelUseMemory` 分类，并在唯一的 MEMORY worker 上执行。`AccessMemCrossStream` 的 `ShareFrom`/`WanderFrom` 会修改共享 TensorData、引用计数或跨流 MIF 状态，必须与其它共享内存状态变更串行化。由于其 placement 在运行时才确定，`RemoveLaunchFreeEdge` 不将它作为可删边的直接 producer，保留原 Launch-to-Free 边。`BuildTensor`、`BuildTensorStorage` 和 `BuildTensorPureShape` 是仅有的 NORMAL worker 例外，从而保留既有三线程流水优化。Allocator 热路径不增加锁；执行图调度串行化 Host allocator 与 wrapper pool 的状态变更，以牺牲这些状态变更的并行度换取无锁热路径和安全的生命周期转换。
 
 ### 6.2 外部 Allocator 约束

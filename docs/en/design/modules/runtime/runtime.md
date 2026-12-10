@@ -507,6 +507,8 @@ After final execution-node mapping, `MultiThreadExecutionDataBuilder` converts t
 
 #### 4.6.3 Scheduler and Allocator
 
+The RT2 Init graph creates a fallback HBM pool when the model loads. When GE manages virtual addresses and physical memory separately, the first allocation from this pool triggers the VA reservation. The reservation cost is incurred during model loading or execution, depending on when the pool is first used.
+
 Each `Schedule` uses an isolated execution epoch and maintains per-node `launch_submitted_gen`, `free_executed_gen`, `required_launch_gen`, relation-Launch membership, `unmet_launch_count`, and explicit abort/original-status state. A Free activates its CSR requirements only after its Kernel succeeds. A relation Launch advances its generation only after its Kernel successfully completes Host-side submission. Multiple Free nodes that reference the same Launch occurrence contribute one unmet Launch. Failed or EOS nodes do not advance generations; the scheduler preserves the original status and wakes every waiter. The next `Schedule` resets relation state in place.
 
 The old batch ready-Launch count, TLS batch threshold, mixed-Kernel pre-execution barrier, and fabricated completion values have been removed. `CachingMemAllocator` and `L2MemPool` wait only immediately before physical stream synchronization/recycling, and only for requirements activated by successfully executed Free nodes. The successful Malloc fast path does not call the scheduler; unexecuted Free relations and unrelated Launches do not block. Recycling keeps the order `exact wait -> stream sync -> recycle -> retry`.
