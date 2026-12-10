@@ -27,4 +27,5 @@ create_vector_int64(value: List[int]) -> TensorHolder
 ## 约束说明
 
 - 如果value不是整数列表，抛出TypeError。
+- 如果任一值超出int64范围\[-2^63, 2^63-1\]，抛出ValueError。
 - 如果向量创建失败，抛出RuntimeError。

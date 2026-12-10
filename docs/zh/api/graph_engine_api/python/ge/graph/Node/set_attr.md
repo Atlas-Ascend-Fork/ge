@@ -11,7 +11,7 @@
 ## 函数原型
 
 ```python
-set_attr(key: str, value: Any) -> None
+set_attr(key: str, value: Any, *, attr_type: Optional[AttrValueType] = None) -> None
 ```
 
 ## 参数说明
@@ -19,7 +19,8 @@ set_attr(key: str, value: Any) -> None
 | 参数名 | 输入/输出 | 描述 |
 | --- | --- | --- |
 | key | 输入 | 属性名称，string类型。 |
-| value | 输入 | 属性值。可设置的属性值类型请参见[AttrValueType](../../AttrValueType.md)。 |
+| value | 输入 | 属性值，支持的类型见 [AttrValueType](../../AttrValueType.md)。 |
+| attr_type | 输入 | 可选的列表类型。将属性设置为[]时必须指定。 |
 
 ## 返回值说明
 
@@ -28,4 +29,5 @@ set_attr(key: str, value: Any) -> None
 ## 约束说明
 
 - 如果参数类型不正确，抛出TypeError。
+- 属性值类型不受支持，或无法推断列表类型时，抛出ValueError。
 - 如果设置失败，抛出RuntimeError。

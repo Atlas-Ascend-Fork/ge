@@ -29,5 +29,5 @@ create_const_int32(value: Union[int, List[int]], shape: Optional[List[int]]�
 
 - 如果是列表且提供了shape，元素数量必须与shape维度的乘积匹配。
 - 如果value不是int或int列表，抛出TypeError。
-- 如果值数量与形状不匹配，抛出ValueError。
+- 如果值数量与形状不匹配，或任一值超出int32范围\[-2^31, 2^31-1\]，抛出ValueError。
 - 如果常量创建失败，抛出RuntimeError。

@@ -9,6 +9,7 @@
  */
 #include <memory>
 #include "graph/gnode.h"
+#include "graph/graph.h"
 #include "common/checker.h"
 #include "graph/utils/node_adapter.h"
 #include "graph/attr_value.h"
@@ -65,6 +66,27 @@ graphStatus GeApiWrapper_GNode_HasSubgraphInstances(const GNode *node, bool *has
   GE_ASSERT_NOTNULL(op_desc);
   *has_instances = !op_desc->GetSubgraphInstanceNames().empty();
   return GRAPH_SUCCESS;
+}
+
+graphStatus GeApiWrapper_GNode_SetSubgraph(GNode *node, const char *ir_name, const Graph *subgraph) {
+  GE_ASSERT_NOTNULL(node);
+  GE_ASSERT_NOTNULL(ir_name);
+  GE_ASSERT_NOTNULL(subgraph);
+  return node->SetSubgraph(AscendString(ir_name), *subgraph);
+}
+
+graphStatus GeApiWrapper_GNode_SetSubgraphs(GNode *node, const char *ir_name, const Graph *const *subgraphs,
+                                            size_t count) {
+  GE_ASSERT_NOTNULL(node);
+  GE_ASSERT_NOTNULL(ir_name);
+  GE_ASSERT_TRUE(subgraphs != nullptr || count == 0U);
+  std::vector<Graph> graphs;
+  graphs.reserve(count);
+  for (size_t i = 0U; i < count; ++i) {
+    GE_ASSERT_NOTNULL(subgraphs[i]);
+    graphs.emplace_back(*subgraphs[i]);
+  }
+  return node->SetSubgraphs(AscendString(ir_name), graphs);
 }
 
 GNode **GeApiWrapper_GNode_GetInControlNodes(const GNode *node, size_t *node_num) {

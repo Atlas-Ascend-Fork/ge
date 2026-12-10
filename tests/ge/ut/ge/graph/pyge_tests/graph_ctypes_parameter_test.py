@@ -70,7 +70,9 @@ def test_node_passes_borrowed_pointer_to_ctypes(graph_wrappers, monkeypatch, ope
     setattr(native, native_name, callback_type(capture))
     if is_attr:
         monkeypatch.setattr(module._AttrValue, "get_value", lambda self: 42)
-        monkeypatch.setattr(module._AttrValue, "set_value", lambda self, value: None)
+        monkeypatch.setattr(
+            module._AttrValue, "set_value", lambda self, value, attr_type=None: None
+        )
         if operation == "get_attr":
             assert node.get_attr("key") == 42
         else:

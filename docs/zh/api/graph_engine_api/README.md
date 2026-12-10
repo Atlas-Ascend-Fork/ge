@@ -1182,6 +1182,8 @@
       - [set\_attr](python/ge/graph/Node/set_attr.md)
       - [set\_input\_attr](python/ge/graph/Node/set_input_attr.md)
       - [set\_output\_attr](python/ge/graph/Node/set_output_attr.md)
+      - [set\_subgraph](python/ge/graph/Node/set_subgraph.md)
+      - [set\_subgraphs](python/ge/graph/Node/set_subgraphs.md)
       - [update\_input\_desc](python/ge/graph/Node/update_input_desc.md)
       - [update\_output\_desc](python/ge/graph/Node/update_output_desc.md)
 

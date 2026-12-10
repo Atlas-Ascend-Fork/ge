@@ -28,3 +28,9 @@
 | VT_LIST_GRAPH | 1008 | 图列表 |
 | VT_LIST_NAMED_ATTRS | 1009 | 命名属性列表 |
 | VT_LIST_DATA_TYPE | 1011 | 数据类型列表 |
+
+## Python值
+
+Python通用属性接口支持str、float、bool、int、DataType、Tensor，以及字符串、浮点数、布尔值、整数和DataType列表。
+
+同时含有整数和浮点数的列表写为VT_LIST_FLOAT，读取时每项均为浮点数。将属性设置为空列表时，从ge.graph导入AttrValueType，通过attr_type指定列表类型。

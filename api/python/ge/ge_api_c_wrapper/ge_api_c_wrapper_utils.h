@@ -199,6 +199,9 @@ ge::graphStatus GeApiWrapper_GNode_GetInDataNodesAndPortIndexes(const ge::GNode 
 const char *GeApiWrapper_GNode_GetType(const ge::GNode *node);
 uintptr_t GeApiWrapper_GNode_GetIdentity(const ge::GNode *node);
 ge::graphStatus GeApiWrapper_GNode_HasSubgraphInstances(const ge::GNode *node, bool *has_instances);
+ge::graphStatus GeApiWrapper_GNode_SetSubgraph(ge::GNode *node, const char *ir_name, const ge::Graph *subgraph);
+ge::graphStatus GeApiWrapper_GNode_SetSubgraphs(ge::GNode *node, const char *ir_name, const ge::Graph *const *subgraphs,
+                                                size_t count);
 ge::GNode **GeApiWrapper_GNode_GetInControlNodes(const ge::GNode *node, size_t *node_num);
 size_t GeApiWrapper_GNode_GetInputsSize(const ge::GNode *node);
 ge::graphStatus GeApiWrapper_GNode_SetAttr(ge::GNode *node, const char *key, const void *attr_value);

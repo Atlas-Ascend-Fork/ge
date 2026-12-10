@@ -25,7 +25,7 @@ import pytest
 try:
     from ge.es.graph_builder import GraphBuilder
     from ge.es.ut_test import Add
-    from ge.graph import Node, Tensor, TensorDesc
+    from ge.graph import Graph, Node, Tensor, TensorDesc
     from ge.graph.types import DataType, Format
 except ImportError as e:
     pytest.skip(f"无法导入 ge 模块: {e}", allow_module_level=True)
@@ -172,6 +172,58 @@ class TestNode:
 
     def test_subgraph_instance_query_without_subgraphs(self, node):
         assert node._has_subgraph_instances() is False
+
+    @pytest.mark.parametrize("load_from_air", [False, True])
+    def test_set_subgraph_registers_independent_graph(
+        self, graph, node, tmp_path, load_from_air
+    ):
+        builder = GraphBuilder("branch")
+        builder.set_graph_output(builder.create_const_int64(1), 0)
+        subgraph = builder.build_and_reset()
+        if load_from_air:
+            air_file = str(tmp_path / "branch.air")
+            subgraph.save_to_air(air_file)
+            subgraph = Graph("loaded_branch")
+            subgraph.load_from_air(air_file)
+
+        with pytest.raises(RuntimeError, match="Failed to add subgraph"):
+            graph.add_subgraph(subgraph)
+
+        node.set_subgraph("branch", subgraph)
+
+        assert node._has_subgraph_instances()
+        registered = graph.get_subgraph(subgraph.name)
+        assert registered is not None
+        assert [child.name for child in graph.get_all_subgraphs()] == [subgraph.name]
+        registered_nodes = registered.get_direct_nodes()
+        branch_nodes = {child.get_native_identity() for child in registered_nodes}
+        assert branch_nodes
+        all_nodes = graph.get_all_nodes()
+        assert branch_nodes <= {child.get_native_identity() for child in all_nodes}
+
+    def test_set_subgraphs_registers_independent_graphs(self, graph, node):
+        node.set_subgraphs("branches", [Graph("first"), Graph("second")])
+
+        assert [child.name for child in graph.get_all_subgraphs()] == [
+            "first",
+            "second",
+        ]
+        assert node._has_subgraph_instances()
+
+    def test_set_subgraphs_reports_native_duplicate_name_failure(self, graph, node):
+        with pytest.raises(RuntimeError, match="Failed to bind subgraphs"):
+            node.set_subgraphs("branches", [Graph("first"), Graph("first")])
+        assert [child.name for child in graph.get_all_subgraphs()] == ["first"]
+
+    def test_set_subgraph_validates_arguments(self, node):
+        with pytest.raises(TypeError, match="subgraph_ir_name must be a string"):
+            node.set_subgraph(None, Graph("branch"))
+        with pytest.raises(TypeError, match="subgraph must be a Graph"):
+            node.set_subgraph("branch", None)
+        with pytest.raises(
+            TypeError, match="subgraphs must be a list of Graph objects"
+        ):
+            node.set_subgraphs("branches", [Graph("branch"), None])
 
     def test_subgraph_instance_query_custom_call(self, builder):
         from es_ut_test import phony_If

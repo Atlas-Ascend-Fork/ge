@@ -20,7 +20,8 @@ import pytest
 
 # 添加 ge 到 Python 路径
 try:
-    from ge.graph import Tensor
+    from ge.es.graph_builder import GraphBuilder
+    from ge.graph import Graph, Tensor
     from ge.graph._attr import _AttrValue as AttrValue
     from ge.graph.types import AttrValueType, DataType
 except ImportError as e:
@@ -113,23 +114,26 @@ class TestAttrValue:
         attr_value.set_list_string(test_string_list)
         assert attr_value.get_list_string() == test_string_list
 
-    def test_empty_list_validation(self, attr_value):
-        """测试空列表验证"""
-        # 测试空列表应该抛出 ValueError
-        with pytest.raises(ValueError, match="Empty list is not supported"):
-            attr_value.set_list_int([])
+    @pytest.mark.parametrize(
+        "attr_type",
+        [
+            AttrValueType.VT_LIST_INT,
+            AttrValueType.VT_LIST_FLOAT,
+            AttrValueType.VT_LIST_BOOL,
+            AttrValueType.VT_LIST_STRING,
+            AttrValueType.VT_LIST_DATA_TYPE,
+        ],
+    )
+    def test_typed_empty_list(self, attr_value, attr_type):
+        attr_value.set_value([], attr_type=attr_type)
 
-        with pytest.raises(ValueError, match="Empty list is not supported"):
-            attr_value.set_list_float([])
+        assert attr_value.value_type == attr_type
+        assert attr_value.get_value() == []
 
-        with pytest.raises(ValueError, match="Empty list is not supported"):
-            attr_value.set_list_bool([])
-
-        with pytest.raises(ValueError, match="Empty list is not supported"):
-            attr_value.set_list_string([])
-
-        with pytest.raises(ValueError, match="Empty list is not supported"):
-            attr_value.set_list_data_type([])
+    def test_list_type_mismatch(self, attr_value):
+        attr_value.set_list_int([])
+        with pytest.raises(RuntimeError, match="Failed to get list"):
+            attr_value.get_list_float()
 
     def test_data_type_operations(self, attr_value):
         """测试数据类型操作"""
@@ -356,3 +360,52 @@ class TestAttrValueParametrized:
         elif test_list and isinstance(test_list[0], str):
             attr_value.set_list_string(test_list)
             assert attr_value.get_list_string() == test_list
+
+
+def _build_graph(name):
+    builder = GraphBuilder(name)
+    x = builder.create_input(0, name="x")
+    builder.set_graph_output(x, 0)
+    return builder.build_and_reset()
+
+
+def test_node_mixed_and_empty_lists():
+    graph = _build_graph("attr_lists")
+    node = graph.find_node_by_name("x")
+
+    node.set_attr("probe", [1, 2.5])
+    values = node.get_attr("probe")
+    assert values == [1.0, 2.5]
+    assert all(type(value) is float for value in values)
+    with pytest.raises(ValueError, match="Specify attr_type"):
+        node.set_attr("probe", [])
+    assert node.get_attr("probe") == values
+    node.set_attr("probe", [], attr_type=AttrValueType.VT_LIST_FLOAT)
+    assert node.get_attr("probe") == []
+
+    with pytest.raises(ValueError, match="Specify attr_type"):
+        node.set_attr("new_list", [])
+    assert not node.has_attr("new_list")
+    node.set_attr("new_list", [], attr_type=AttrValueType.VT_LIST_STRING)
+    assert node.get_attr("new_list") == []
+
+    with pytest.raises(ValueError, match="Unsupported attribute type"):
+        node.set_attr("probe", [True, 2.5])
+    with pytest.raises(ValueError, match="Unsupported list attribute type"):
+        node.set_attr("probe", [], attr_type=AttrValueType.VT_LIST_LIST_INT)
+    assert node.get_attr("probe") == []
+
+
+def test_node_empty_list_survives_air_round_trip(tmp_path):
+    graph = _build_graph("empty_attr_list")
+    node = graph.find_node_by_name("x")
+    node.set_attr("probe", [], attr_type=AttrValueType.VT_LIST_FLOAT)
+
+    filename = str(tmp_path / "attributes.air")
+    graph.save_to_air(filename)
+    loaded = Graph()
+    loaded.load_from_air(filename)
+    node = loaded.find_node_by_name("x")
+
+    assert node.has_attr("probe")
+    assert node.get_attr("probe") == []

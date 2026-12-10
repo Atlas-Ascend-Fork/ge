@@ -14,12 +14,16 @@
 """Node module for GraphEngine node operations."""
 
 import ctypes
-from typing import Any, List, Tuple
+from typing import TYPE_CHECKING, Any, List, Optional, Tuple
 
 from ge._capi.pygraph_wrapper import graph_lib
 
 from ._attr import _AttrValue
 from .tensor_desc import TensorDesc
+from .types import AttrValueType
+
+if TYPE_CHECKING:
+    from .graph import Graph
 
 
 class Node:
@@ -142,6 +146,47 @@ class Node:
             raise RuntimeError("Failed to query Node subgraph instances")
         return has_instances.value
 
+    def set_subgraph(self, subgraph_ir_name: str, subgraph: "Graph") -> None:
+        """Bind an independent graph to a static slot and register it in the root graph."""
+        from .graph import Graph
+
+        name = self._encode_subgraph_ir_name(subgraph_ir_name)
+        if not isinstance(subgraph, Graph):
+            raise TypeError("subgraph must be a Graph")
+
+        ret = graph_lib.GeApiWrapper_GNode_SetSubgraph(
+            self._handle, name, subgraph._handle
+        )
+        if ret != 0:  # GRAPH_SUCCESS
+            raise RuntimeError(f"Failed to bind subgraph to slot '{subgraph_ir_name}'")
+
+    def set_subgraphs(self, subgraph_ir_name: str, subgraphs: List["Graph"]) -> None:
+        """Bind independent graphs in order to a dynamic slot and register them in the root graph."""
+        from .graph import Graph
+
+        name = self._encode_subgraph_ir_name(subgraph_ir_name)
+        if not isinstance(subgraphs, list) or any(
+            not isinstance(graph, Graph) for graph in subgraphs
+        ):
+            raise TypeError("subgraphs must be a list of Graph objects")
+
+        handles = (ctypes.c_void_p * len(subgraphs))(
+            *(graph._handle for graph in subgraphs)
+        )
+        ret = graph_lib.GeApiWrapper_GNode_SetSubgraphs(
+            self._handle, name, handles, len(handles)
+        )
+        if ret != 0:  # GRAPH_SUCCESS
+            raise RuntimeError(f"Failed to bind subgraphs to slot '{subgraph_ir_name}'")
+
+    @staticmethod
+    def _encode_subgraph_ir_name(name: str) -> bytes:
+        if not isinstance(name, str):
+            raise TypeError("subgraph_ir_name must be a string")
+        if not name or "\0" in name:
+            raise ValueError("subgraph_ir_name must be non-empty and contain no NUL")
+        return name.encode("utf-8")
+
     def get_in_control_nodes(self) -> List["Node"]:
         """Get input control nodes.
 
@@ -250,12 +295,15 @@ class Node:
 
         return attr_value.get_value()
 
-    def set_attr(self, key: str, value: Any) -> None:
+    def set_attr(
+        self, key: str, value: Any, *, attr_type: Optional[AttrValueType] = None
+    ) -> None:
         """Set node attribute.
 
         Args:
             key: Attribute name.
             value: Attribute value.
+            attr_type: Explicit list type, required for an empty list.
 
         Raises:
             TypeError: If arguments have wrong types.
@@ -266,7 +314,7 @@ class Node:
 
         key_bytes = key.encode("utf-8")
         attr_value = _AttrValue()
-        attr_value.set_value(value)
+        attr_value.set_value(value, attr_type)
         ret = graph_lib.GeApiWrapper_GNode_SetAttr(self._handle, key_bytes, attr_value)
         if ret != 0:  # GRAPH_SUCCESS
             raise RuntimeError(f"Failed to set attribute '{key}' on Node {self.name}")
@@ -306,13 +354,21 @@ class Node:
 
         return attr_value.get_value()
 
-    def set_input_attr(self, attr_name: str, input_index: int, value: Any) -> None:
+    def set_input_attr(
+        self,
+        attr_name: str,
+        input_index: int,
+        value: Any,
+        *,
+        attr_type: Optional[AttrValueType] = None,
+    ) -> None:
         """Set input attribute.
 
         Args:
             attr_name: Attribute name.
             input_index: Input index.
             value: Attribute value.
+            attr_type: Explicit list type, required when the element type cannot be inferred.
 
         Raises:
             TypeError: If arguments have wrong types.
@@ -325,7 +381,7 @@ class Node:
 
         attr_name_bytes = attr_name.encode("utf-8")
         attr_value = _AttrValue()
-        attr_value.set_value(value)
+        attr_value.set_value(value, attr_type)
         ret = graph_lib.GeApiWrapper_GNode_SetInputAttr(
             self._handle,
             attr_name_bytes,
@@ -372,13 +428,21 @@ class Node:
 
         return attr_value.get_value()
 
-    def set_output_attr(self, attr_name: str, output_index: int, value: Any) -> None:
+    def set_output_attr(
+        self,
+        attr_name: str,
+        output_index: int,
+        value: Any,
+        *,
+        attr_type: Optional[AttrValueType] = None,
+    ) -> None:
         """Set output attribute.
 
         Args:
             attr_name: Attribute name.
             output_index: Output index.
             value: Attribute value.
+            attr_type: Explicit list type, required when the element type cannot be inferred.
 
         Raises:
             TypeError: If arguments have wrong types.
@@ -391,7 +455,7 @@ class Node:
 
         attr_name_bytes = attr_name.encode("utf-8")
         attr_value = _AttrValue()
-        attr_value.set_value(value)
+        attr_value.set_value(value, attr_type)
         ret = graph_lib.GeApiWrapper_GNode_SetOutputAttr(
             self._handle,
             attr_name_bytes,

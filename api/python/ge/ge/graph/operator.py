@@ -15,10 +15,12 @@
 from __future__ import annotations
 
 import ctypes
+from typing import Optional
 
 from ge._capi.pygraph_wrapper import graph_lib
 
 from ._attr import _AttrValue
+from .types import AttrValueType
 
 _OPERATOR_FACTORY_TOKEN = object()
 
@@ -76,12 +78,14 @@ class Operator:
         self._ensure_valid()
         return self._get_string(graph_lib.GeApiWrapper_Operator_GetType)
 
-    def set_attr(self, name: str, value: object) -> None:
+    def set_attr(
+        self, name: str, value: object, *, attr_type: Optional[AttrValueType] = None
+    ) -> None:
         self._ensure_mutable()
         self._validate_name(name, "attribute")
 
         attr_value = _AttrValue()
-        attr_value.set_value(value)
+        attr_value.set_value(value, attr_type)
         ret = graph_lib.GeApiWrapper_Operator_SetAttr(
             self._handle, name.encode("utf-8"), attr_value._av_ptr
         )

@@ -27,4 +27,5 @@ create_scalar_int64(value: int) -> TensorHolder
 ## 约束说明
 
 - 如果value不是整数，抛出TypeError。
+- 如果值超出int64范围\[-2^63, 2^63-1\]，抛出ValueError。
 - 如果标量创建失败，抛出RuntimeError。

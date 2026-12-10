@@ -135,6 +135,8 @@ graph TB
 
 - `get_attr(key)` - Get node attribute (can return string / number / list / `Tensor` and other Python values)
 - `set_attr(key, value)` - Set node attribute
+- `set_subgraph(subgraph_ir_name, subgraph)` - Bind one graph to a named slot, and register it in the root graph
+- `set_subgraphs(subgraph_ir_name, subgraphs)` - Bind a list of graphs to a group of slots in list order and register them in the root graph. The list length determines the number of bindings
 - `get_in_data_nodes_and_port_indexes(in_index)` - Get input node and port
 - `get_out_data_nodes_and_port_indexes(out_index)` - Get output node and port
 - `get_inputs_size()` - Get input count
