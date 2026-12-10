@@ -697,8 +697,8 @@ ge::Status Ir2tfBaseParser::SetTfType(const ge::OpDescPtr &op_desc_ptr, const st
     // if find, parser_express is tf_enum, the attr is dtype type
     for (const ParserExpDesc &attr_mapping : iter->second.attrs_map_desc) {
       if ((attr_mapping.src_field_name == attr_name) && (attr_mapping.parser_express == kTfEnumType)) {
-        AICPUE_LOGD("Op type[%s] attr name[%s] is in the attrs_map_desc config, represent is enum type.",
-                    op_desc_ptr->GetType().c_str(), attr_name.c_str());
+        AICPUE_LOGD("Op type[%s] attr name[%s] is mapped as an enum in attrs_map_desc.", op_desc_ptr->GetType().c_str(),
+                    attr_name.c_str());
         return ge::SUCCESS;
       }
     }
@@ -723,8 +723,8 @@ ge::Status Ir2tfBaseParser::SetTfListInt(const ge::Node &node, const std::string
     // if find, parser_express is tf_shape, the attr is shape type
     for (const ParserExpDesc &attr_mapping : iter->second.attrs_map_desc) {
       if ((attr_mapping.src_field_name == attr_name) && (attr_mapping.parser_express == kTfShapeType)) {
-        AICPUE_LOGI("Op type[%s] attr name[%s] is in the attrs_map_desc config, represent is shape type.",
-                    node.GetType().c_str(), attr_name.c_str());
+        AICPUE_LOGI("Op type[%s] attr name[%s] is mapped as a shape in attrs_map_desc.", node.GetType().c_str(),
+                    attr_name.c_str());
         return ge::SUCCESS;
       }
     }
@@ -759,7 +759,8 @@ ge::Status Ir2tfBaseParser::SetTfListString(const ge::OpDescPtr &op_desc_ptr, co
 ge::Status Ir2tfBaseParser::SetTfTensorValue(const ge::ConstGeTensorPtr &ge_tensor,
                                              domi::tensorflow::TensorProto *tf_tensor, int32_t data_count) const {
   CHECK_RES_BOOL((ge_tensor->GetData().data() != nullptr), ErrorCode::INPUT_PARAM_NULL,
-                 AICPU_REPORT_INNER_ERR_MSG("Tensor data is null."));
+                 AICPU_REPORT_INNER_ERR_MSG("Data is null for tensor[%s] (%d elements).",
+                                            ge_tensor->GetTensorDesc().GetName().c_str(), data_count));
 
   if (data_count > 1) {
     tf_tensor->set_tensor_content(reinterpret_cast<const void *>(ge_tensor->GetData().data()),

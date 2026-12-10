@@ -519,7 +519,7 @@ aicpu::State SetTensorDataInfo(const ge::GeTensorDesc &ge_tensor_desc, FWKAdapte
  *  4.FuncDef, defined by protobuf, for the fused graph.
  */
 ge::Status CalcTfOpRunningParam(const ge::Node &node) {
-  AICPUE_LOGI("TFKernel's op[%s] run CalcOpRunningParam", node.GetType().c_str());
+  AICPUE_LOGI("Calculating runtime parameters for TF op type[%s].", node.GetType().c_str());
   ge::OpDescPtr op_desc_ptr = node.GetOpDesc();
   AICPU_CHECK_NOTNULL_ERRCODE(op_desc_ptr, INPUT_PARAM_NULL)
 
@@ -544,8 +544,8 @@ ge::Status CalcTfOpRunningParam(const ge::Node &node) {
                          AICPU_REPORT_INNER_ERR_MSG("Call ge::AttrUtils::SetListBool Failed to set attr[%s], op[%s].",
                                                     kWorkspaceReuseFlag.c_str(), node.GetName().c_str());
                          return ErrorCode::ADD_ATTR_FAILED)
-  AICPUE_LOGI("Op type[%s] Calc the Op running param successfully, workspace_size is [%ld] bytes",
-              node.GetType().c_str(), workspace_size);
+  AICPUE_LOGI("Calculated runtime parameters for op type[%s], workspace size is [%ld] bytes.", node.GetType().c_str(),
+              workspace_size);
   return ge::SUCCESS;
 }
 }  // namespace aicpu

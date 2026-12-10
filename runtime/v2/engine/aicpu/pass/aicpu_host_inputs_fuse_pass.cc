@@ -190,7 +190,7 @@ ge::FastNode *AicpuHostInputsFusePass::CreateFuseHostInputsNode(ge::FastNode *co
 
 ge::graphStatus AicpuHostInputsFusePass::FuseHostInputsProcNodes(ge::FastNode *const node, bool &changed) {
   if (host_inputs_proc_nodes_.empty() || host_inputs_addr_index_.empty()) {
-    GELOGD("Node %s no need fuse host inputs node.", node->GetName().c_str());
+    GELOGD("Skipping host input fusion for node %s.", node->GetName().c_str());
     return ge::GRAPH_SUCCESS;
   }
 

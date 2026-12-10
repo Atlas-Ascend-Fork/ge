@@ -145,7 +145,7 @@ ge::graphStatus CalcOutputPara(gert::KernelContext *context, const ComputeNodeIn
       }
     }
     thread_offset = ge::GetSizeInBytes(thread_offset, tensor->GetDataType());
-    GELOGI("Output anchor index: %d, thread_offset: %lu.", index, thread_offset);
+    GELOGI("Output anchor index: %u, thread_offset: %ld.", index, thread_offset);
     size_t offset_index = count + index;
     GE_ASSERT_TRUE(offset_index < MAX_OFFSET_NUM, "offset_index[%zu] must be less than MAX_OFFSET_NUM[%zu]",
                    offset_index, MAX_OFFSET_NUM);
@@ -220,12 +220,13 @@ ge::graphStatus AICpuUpdateContext(gert::KernelContext *context) {
   uint16_t total_num = task_info->fftsPlusSqe->totalContextNum;
   auto parse_base = reinterpret_cast<uintptr_t>(flush_data->args_base_addr_dev);
   for (size_t idx = 0; idx < ctx_num; ++idx) {
-    if (ctx_id_vec[idx] > total_num) {
-      GELOGE(ge::FAILED, "Context Id(%d) overflow.", ctx_id_vec[idx]);
+    const int32_t ctx_id = ctx_id_vec[idx];
+    if (ctx_id < 0 || ctx_id >= total_num) {
+      GELOGE(ge::FAILED, "Context ID %d is outside [0, %u).", ctx_id, static_cast<unsigned int>(total_num));
       return ge::GRAPH_FAILED;
     }
-    GELOGI("ctx_num is %zu, ctx[%zu] is %d", ctx_num, idx, ctx_id_vec[idx]);
-    auto ctx = reinterpret_cast<rtFftsPlusAiCpuCtx_t *>(ctx_head + ctx_id_vec[idx]);
+    GELOGI("ctx_num is %zu, ctx[%zu] is %d", ctx_num, idx, ctx_id);
+    auto ctx = reinterpret_cast<rtFftsPlusAiCpuCtx_t *>(ctx_head + ctx_id);
     ctx->threadDim = static_cast<uint16_t>(thread_dim);
     ctx->usrData[kArgsAddrLIndex] = static_cast<uint32_t>(parse_base & k32BitsMask);
     ctx->usrData[kArgsAddrHIndex] = static_cast<uint32_t>(static_cast<uint64_t>(parse_base) >> address_offset);

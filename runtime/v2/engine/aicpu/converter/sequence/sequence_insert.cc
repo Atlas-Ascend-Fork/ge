@@ -64,8 +64,8 @@ LowerResult LoweringSequenceInsert(const ge::NodePtr &node, const LowerInput &lo
   auto input_num = lower_input.input_addrs.size();
   constexpr size_t least_input_number = 2;
   if (input_num < least_input_number) {
-    GELOGE(ge::PARAM_INVALID, "[Check][Op]Invalid input num, at least 2 required.");
-    REPORT_INNER_ERR_MSG("E39999", "Invalid input num, at least 2 required.");
+    GELOGE(ge::PARAM_INVALID, "[Check][Op]Invalid input count %zu, at least 2 required.", input_num);
+    REPORT_INNER_ERR_MSG("E39999", "Invalid input count %zu, at least 2 required.", input_num);
     return {HyperStatus::ErrorStatus(static_cast<const char *>("Invalid input num, at least 2 required.")), {}, {}, {}};
   }
   auto input_num_holder = bg::ValueHolder::CreateConst(&input_num, sizeof(input_num));

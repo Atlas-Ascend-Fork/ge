@@ -99,7 +99,7 @@ ValueHolderPtr UpdateExtInfo(const ge::OpDescPtr &op_desc, const ExtShapeInfo &e
   if (!IsUnkownShape(op_desc)) {
     return nullptr;
   }
-  GELOGI("Op[%s] is unknown shape, start to lowering update ext info.", op_desc->GetName().c_str());
+  GELOGI("Lowering the extended information update for op[%s] with unknown shape.", op_desc->GetName().c_str());
   std::vector<ValueHolderPtr> inputs;
   auto input_num = ext_shape_info.input_shapes.size();
   auto output_num = ext_shape_info.output_shapes.size();

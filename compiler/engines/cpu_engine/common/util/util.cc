@@ -677,8 +677,10 @@ Status GetOutSizeByShapeRange(const DataType &data_type, const vector<pair<int64
       AICPUE_LOGW("Unknown output shape [%ld], skip it.", dim_item.second);
       break;
     }
-    AICPU_CHECK_SHAPE_RANGE_GREATER_THAN_OR_EQUAL_TO_ZERO(dim_item.second, GE_SHAPE_SIZE_INVAILD,
-                                                          "Invalid value[%ld] of dim[%zu].", dim_item.second, index)
+    AICPU_CHECK_SHAPE_RANGE_GREATER_THAN_OR_EQUAL_TO_ZERO(
+        dim_item.second, GE_SHAPE_SIZE_INVAILD,
+        "Invalid shape range upper bound[%ld] at dimension[%zu], expected a non-negative value.", dim_item.second,
+        index)
     CHECK_INT64_MUL_OVERFLOW(total_num, dim_item.second, DATA_OVERFLOW,
                              "Overflow when multiplying element count[%ld] by shape range upper bound[%ld] at "
                              "dimension[%zu], the product must be within int64_t range.",

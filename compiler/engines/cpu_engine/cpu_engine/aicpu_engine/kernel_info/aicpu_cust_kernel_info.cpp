@@ -69,7 +69,8 @@ bool AicpuCustKernelInfo::ReadOpInfoFromJsonFile() {
   if (custom_path_env != nullptr) {
     env_path = std::string(custom_path_env);
     CHECK_RES_BOOL(ReadCustOpInfoFromJsonFile(env_path), false,
-                   AICPU_REPORT_INNER_ERR_MSG("Read cust op json file from ASCEND_CUSTOM_OPP_PATH failed."));
+                   AICPU_REPORT_INNER_ERR_MSG("Failed to get a custom operator path from %s (value '%s').",
+                                              kCustOppEnvName, env_path.c_str()));
   }
   if (path_env != nullptr) {
     env_path = std::string(path_env);
@@ -245,7 +246,8 @@ bool AicpuCustKernelInfo::GetBuiltInCustJsonFile(const std::string &path) {
   AICPUE_LOGI("cust_ops_file_path=%s, name=%s.", cust_ops_file_path.c_str(), name.c_str());
 
   if (!ReadBuiltInCustJsonFile(name, cust_ops_file_path)) {
-    AICPUE_LOGW("read merged cust json file.");
+    AICPUE_LOGW("Skipping merged custom operator JSON file [%s] and trying the legacy configuration path.",
+                cust_ops_file_path.c_str());
     return false;
   }
 

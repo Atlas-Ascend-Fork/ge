@@ -278,7 +278,7 @@ std::vector<ValueHolderPtr> GetMemAllocShape(const ge::NodePtr &node, const std:
   if (!IsOutputUnkownShape(node->GetOpDesc())) {
     return NodeConverterUtils::CreateOutputShapes(node->GetOpDesc());
   }
-  GELOGI("Op[%s] is unknown output shape, start to lowering infershape.", node->GetName().c_str());
+  GELOGI("Lowering shape inference for op[%s] with unknown output shape.", node->GetName().c_str());
   int32_t unknown_shape_type_val = 0;
   (void)ge::AttrUtils::GetInt(node->GetOpDescBarePtr(), ge::ATTR_NAME_UNKNOWN_SHAPE_TYPE, unknown_shape_type_val);
   if (unknown_shape_type_val == static_cast<int32_t>(ge::DEPEND_SHAPE_RANGE)) {

@@ -28,7 +28,7 @@ std::shared_ptr<Ir2tfBaseParser> Ir2tfParserFactory::CreateIRParser(const std::s
 
 void Ir2tfParserFactory::RegisterCreator(const std::string &op_type, CREATOR_FUN fun) {
   if (creator_map_.find(op_type) != creator_map_.end()) {
-    AICPUE_LOGW("Ir2tfBaseParser::RegisterCreator: [%s] creator already exist, it will be covered.", op_type.c_str());
+    AICPUE_LOGW("Replacing the existing parser creator for op type[%s].", op_type.c_str());
   }
   creator_map_[op_type] = fun;
 }
