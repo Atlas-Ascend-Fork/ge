@@ -16,4 +16,5 @@
 | 自定义算子入图样例                              | [README](custom_op/README.md)                           |
 | YOLOv13目标检测样例                           | [README](acl/5_sample_yolov13/README.md)                |
 | 多流自动寻优样例                              | [README](multi_stream_autotune/README.md)               |
+| 多流分析与性能诊断工具（CLI + Skill）            | [README](multi_stream_advisor/README.md)                |
 | ONNX Python 插件图编译执行样例                 | [README](onnx_plugin/README.md)                         |
