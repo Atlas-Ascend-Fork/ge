@@ -19,6 +19,7 @@
 #include "fusion/autofuse_attrs.h"
 #include "graph/utils/graph_utils.h"
 #include "utils/auto_fuse_config.h"
+#include "utils/autofuse_utils.h"
 
 namespace ge {
 using namespace autofuse;
@@ -408,6 +409,27 @@ TEST_F(CubeFusionStrategyUT, AllowsDirectExplicitNBroadcastFusion) {
   EXPECT_TRUE(CubeFusionStrategy().CanFuse(pair.cube, pair.pointwise));
 }
 
+TEST_F(CubeFusionStrategyUT, RejectsConvOutputBroadcastButPreservesPlainEpilogues) {
+  const std::vector<std::string> conv_types = {
+      kConv2D,       kConv2DBias,       kConv2DOffset,      kConv2DOffsetBias,
+      kExtendConv2D, kExtendConv2DBias, kExtendConv2DScale, kExtendConv2DBiasScale};
+  for (const auto &conv_type : conv_types) {
+    for (const auto type : {PointwiseGraphType::kCompute, PointwiseGraphType::kDirectExplicitNBroadcast,
+                            PointwiseGraphType::kDirectInnerNBroadcast, PointwiseGraphType::kDirectInnerMBroadcast,
+                            PointwiseGraphType::kDirectInnerMNBroadcast, PointwiseGraphType::kIndirectInnerBroadcast}) {
+      SCOPED_TRACE(::testing::Message() << conv_type << "," << static_cast<int>(type));
+      auto pair = CreateCubePair(type);
+      const auto cube_graph = BackendUtils::GetNodeFusedAscGraph(pair.cube);
+      ASSERT_NE(cube_graph, nullptr);
+      const auto cube_node = cube_graph->FindNode("cube_graph_abs");
+      ASSERT_NE(cube_node, nullptr);
+      cube_node->GetOpDesc()->SetType(conv_type);
+      EXPECT_EQ(CubeFusionStrategy().CanFuse(pair.cube, pair.pointwise),
+                type == PointwiseGraphType::kCompute || type == PointwiseGraphType::kIndirectInnerBroadcast);
+    }
+  }
+}
+
 TEST_F(CubeFusionStrategyUT, RejectsDirectExplicitBatchBroadcastFusion) {
   auto pair = CreateCubePair(PointwiseGraphType::kDirectExplicitBatchBroadcast);
   EXPECT_FALSE(CubeFusionStrategy().CanFuse(pair.cube, pair.pointwise));
@@ -425,6 +447,54 @@ TEST_F(CubeFusionStrategyUT, RejectsBatchBroadcastOnSharedCubeInputInEitherOrder
     ASSERT_EQ(BackendUtils::CollectInputLoadViewInfos(pair.pointwise, 0, views), SUCCESS);
     ASSERT_EQ(views.size(), 2U);
     EXPECT_FALSE(CubeFusionStrategy().CanFuse(pair.cube, pair.pointwise));
+  }
+}
+
+TEST_F(CubeFusionStrategyUT, RequiresMatchingBroadcastsOnSharedCubeOutput) {
+  for (const auto &axes : std::vector<std::pair<size_t, size_t>>{{2U, 2U}, {1U, 2U}, {2U, 3U}, {3U, 2U}}) {
+    SCOPED_TRACE(::testing::Message() << axes.first << "," << axes.second);
+    auto pair = CreateCubePair();
+    auto attr = GetOrCreateAutoFuseAttrs(pair.pointwise->GetOpDesc());
+    attr->SetAscGraph(CreateSharedBroadcastInputGraph(axes.first, axes.second), loop::FuseType::kPointwise);
+    EXPECT_EQ(CubeFusionStrategy().CanFuse(pair.cube, pair.pointwise), axes.first == axes.second);
+  }
+}
+
+TEST_F(CubeFusionStrategyUT, RejectsBroadcastWhenCubeResultIsAlsoReturned) {
+  auto pair = CreateCubePair(PointwiseGraphType::kDirectExplicitNBroadcast);
+  const auto output = AddOuterNode(pair.graph, "output", kNetOutputType, 1, 0);
+  ASSERT_EQ(GraphUtils::AddEdge(pair.cube->GetOutDataAnchor(0), output->GetInDataAnchor(0)), GRAPH_SUCCESS);
+  EXPECT_FALSE(CubeFusionStrategy().CanFuse(pair.cube, pair.pointwise));
+}
+
+TEST_F(CubeFusionStrategyUT, RequiresFullSizePointwiseStoresForBroadcast) {
+  for (const auto &n_size : {Symbol(4), Symbol("n")}) {
+    for (const bool full_size : {false, true}) {
+      SCOPED_TRACE(::testing::Message() << n_size.Str().get() << "," << full_size);
+      auto pair = CreateCubePair(PointwiseGraphType::kDirectExplicitNBroadcast);
+      auto graph = CreateDirectExplicitBroadcastAscGraph("pointwise_graph", false, false, true, Symbol(3), n_size);
+      const auto source = graph->FindNode(full_size ? "pointwise_graph_abs" : "pointwise_graph_load");
+      ASSERT_NE(source, nullptr);
+      ascir_op::Store store("branch_store");
+      ascir_op::Output output("branch_output");
+      const auto store_node = graph->AddNode(store);
+      const auto output_node = graph->AddNode(output);
+      ASSERT_NE(store_node, nullptr);
+      ASSERT_NE(output_node, nullptr);
+      store_node->attr.sched = source->attr.sched;
+      store_node->outputs[0].attr = source->outputs[0].attr;
+      output_node->attr.sched = source->attr.sched;
+      output_node->outputs[0].attr = source->outputs[0].attr;
+      ASSERT_EQ(GraphUtils::AddEdge(source->GetOutDataAnchor(0), store_node->GetInDataAnchor(0)), GRAPH_SUCCESS);
+      ASSERT_EQ(GraphUtils::AddEdge(store_node->GetOutDataAnchor(0), output_node->GetInDataAnchor(0)), GRAPH_SUCCESS);
+      const auto original_output = graph->FindNode("pointwise_graph_output");
+      ASSERT_NE(original_output, nullptr);
+      const auto compute_graph = original_output->GetOwnerComputeGraph();
+      compute_graph->SetOutputSize(2U);
+      compute_graph->SetGraphOutNodesInfo({{original_output, 0}, {output_node, 0}});
+      GetOrCreateAutoFuseAttrs(pair.pointwise->GetOpDesc())->SetAscGraph(graph, loop::FuseType::kPointwise);
+      EXPECT_EQ(CubeFusionStrategy().CanFuse(pair.cube, pair.pointwise), full_size);
+    }
   }
 }
 
