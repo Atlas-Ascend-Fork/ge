@@ -117,6 +117,7 @@ class GE_FUNC_DEV_VISIBILITY GE_FUNC_HOST_VISIBILITY AttrUtils {
   static OpDescPtr CopyOpDesc(const ConstOpDescPtr &org_op_desc);
   static std::string GetAllAttrsStr(ConstAttrHolderAdapter &&obj);
   static std::string GetAllAttrsStr(const std::map<std::string, AnyValue> &attr_map);
+  static std::string GetAllAttrsReadableStr(ConstAttrHolderAdapter &&obj);
   static std::map<std::string, AnyValue> GetAllAttrs(ConstAttrHolderAdapter &&obj);
   static std::map<std::string, AnyValue> GetAllAttrsWithFilter(ConstAttrHolderAdapter &&obj,
                                                                const AttrNameFilter &attr_filter);

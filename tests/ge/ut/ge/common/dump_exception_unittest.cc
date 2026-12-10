@@ -8,6 +8,11 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 
+#include <algorithm>
+#include <dirent.h>
+#include <fstream>
+#include <sstream>
+
 #include <gtest/gtest.h>
 
 #include "macro_utils/dt_public_scope.h"
@@ -582,6 +587,44 @@ TEST_F(UTEST_dump_exception, GetOpDescInfo_HostArgs_CovEnhance) {
   OpDescInfo result;
   EXPECT_TRUE(exception_dumper.GetOpDescInfo(id, result));
   EXPECT_EQ(result.op_name, "TestOp2");
+}
+
+TEST_F(UTEST_dump_exception, SaveDumpOpInfo_ReadableAllAttrs_WithSgtJsonInfo) {
+  const std::string sgt_json = "{\"original_node\":\"a\\\"b\\\\c\"}";
+  ExceptionDumper exception_dumper;
+  OpDescPtr op_desc = std::make_shared<OpDesc>("TestOp4", "TestType4");
+  EXPECT_TRUE(AttrUtils::SetStr(op_desc, ffts::kAttrSgtJsonInfo, sgt_json));
+  ExtraOpInfo extra_op_info;
+  ge::OpDescInfoId id(40, 50, 0);
+  exception_dumper.SaveDumpOpInfo(op_desc, extra_op_info, id, false);
+  OpDescInfo result;
+  ASSERT_TRUE(exception_dumper.GetOpDescInfo(id, result));
+  EXPECT_NE(result.all_attrs.find(ffts::kAttrSgtJsonInfo + ":s: \""), std::string::npos);
+  EXPECT_TRUE(std::none_of(result.all_attrs.begin(), result.all_attrs.end(), [](const char ch) {
+    return (static_cast<unsigned char>(ch) < 0x20U) || (static_cast<unsigned char>(ch) == 0x7FU);
+  }));
+
+  ge::DumpProperties dump_properties;
+  dump_properties.AddPropertyValue("ALL_MODEL_NEED_DUMP_AND_IT_IS_NOT_A_MODEL_NAME", {"test"});
+  dump_properties.SetDumpMode("all");
+  ASSERT_EQ(exception_dumper.DumpNodeInfo(result, temp_dump_path_, false, false, dump_properties), ge::SUCCESS);
+
+  const std::string file_prefix = temp_dump_path_.substr(2U) + "TestType4.TestOp4.40.";
+  std::string dump_file;
+  DIR *const cwd = opendir(".");
+  ASSERT_NE(cwd, nullptr);
+  for (dirent *entry = readdir(cwd); entry != nullptr; entry = readdir(cwd)) {
+    if (std::string(entry->d_name).rfind(file_prefix, 0U) == 0U) {
+      dump_file = entry->d_name;
+    }
+  }
+  (void)closedir(cwd);
+  ASSERT_FALSE(dump_file.empty());
+  std::ifstream dump_stream(dump_file, std::ios::binary);
+  std::stringstream dump_content;
+  dump_content << dump_stream.rdbuf();
+  EXPECT_NE(dump_content.str().find(sgt_json), std::string::npos);
+  (void)remove(dump_file.c_str());
 }
 
 TEST_F(UTEST_dump_exception, GetOpDescInfo_NotFound_CovEnhance) {
