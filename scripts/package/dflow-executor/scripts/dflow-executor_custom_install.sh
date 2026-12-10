@@ -197,7 +197,10 @@ get_newname() {
     local bname="$(basename "$fname")"
     while true; do
         log "INFO" "\033[32mplease input a new name for file '$bname' (input q to quit, input l to list files in target directory):\033[0m"
-        read newname
+        if ! read -r newname && [ -z "$newname" ]; then
+            log "ERROR" "ERR_NO:0x0002;ERR_DES:failed to read input from stdin (EOF)!"
+            exit 1
+        fi
         if [ "$newname" = "q" ]; then
             newname=""
             return
@@ -225,7 +228,10 @@ get_input() {
     [ "$all_yes_flag" = y ] && return
     while true; do
         log "INFO" "\033[32mfile '$fname' already exists, do you want to overwrite/rename it? [y(yes)/n(no)/r(rename)/a(yes to all)]\033[0m"
-        read yn
+        if ! read -r yn && [ -z "$yn" ]; then
+            log "ERROR" "ERR_NO:0x0002;ERR_DES:failed to read input from stdin (EOF)!"
+            exit 1
+        fi
         if [ "$yn" = y -o "$yn" = yes ]; then
             overwrite=y
             return
