@@ -260,7 +260,7 @@ bool IsSingleTransposeShouldSkipLifting(const NodePtr &node) {
   for (const auto &asc_node : asc_graph->GetAllNodes()) {
     if (asc_node->GetType() == af::ascir_op::Transpose::Type) {
       const auto input_size = asc_node->inputs[0].attr.axis.size();
-      GE_ASSERT_TRUE(input_size > 0, "input_size %d out of range", input_size);
+      GE_ASSERT_TRUE(input_size > 0, "input_size %zu must be greater than 0", input_size);
       const auto &input_tail_axis = asc_node->inputs[0].attr.axis[input_size - 1];
       const auto &output_tail_axis = asc_node->outputs[0].attr.axis[input_size - 1];
       const auto repeat = asc_node->inputs[0].attr.repeats[input_size - 1];
@@ -268,8 +268,7 @@ bool IsSingleTransposeShouldSkipLifting(const NodePtr &node) {
       GE_ASSERT_TRUE(repeat.GetHint(dim), "Failed to get int value, expr = %s",
                      ge::SymbolicUtils::ToString(repeat).c_str());
       const auto data_type_size = GetSizeByDataType(asc_node->inputs[0].attr.dtype);
-      GE_ASSERT_TRUE(data_type_size > 0, "data_type_size must be greater than 0",
-                     ge::SymbolicUtils::ToString(repeat).c_str());
+      GE_ASSERT_TRUE(data_type_size > 0, "data_type_size must be greater than 0, got %d", data_type_size);
       constexpr int64_t limited_tail_size = 512U;
       const auto limited_size = limited_tail_size / data_type_size;
       // 目前仅非尾轴转置且大尾轴场景跳过Lifting
@@ -481,7 +480,7 @@ graphStatus LiftingManager::LiftingGraph(const ComputeGraphPtr &graph) {
                          [](const Node *n) { return n->GetType() + "(" + n->GetName() + ")"; })
                .c_str(),
            fuse_attrs->GetOriginNodes().size(), kMinComputeNodes);
-    (void)RecordLiftingSkipReason(node, "Not satisfy requierent of skiping lifting , need do lifting");
+    (void)RecordLiftingSkipReason(node, "Node does not satisfy the requirements for skipping lifting");
     GE_ASSERT_GRAPH_SUCCESS(LiftingAscBackendOp(node));
   }
   return GRAPH_SUCCESS;

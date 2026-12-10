@@ -218,7 +218,7 @@ class FusionStrategySolver {
                               std::vector<FusingNodePtr> &nodes) const;
   static inline Status SortAndLogPossibleFusions(NodePairList &possible_fusions) {
     std::sort(possible_fusions.begin(), possible_fusions.end());
-    GELOGI("found %d possible fusions.", possible_fusions.size());
+    GELOGI("found %zu possible fusions.", possible_fusions.size());
     if (IsLogEnable(GE_MODULE_NAME, DLOG_INFO)) {
       for (const auto &pair : possible_fusions) {
         GELOGI("[%s,%s] memory_score:%s proximity_score:%ld", pair.first->GetNamePtr(), pair.second->GetNamePtr(),

@@ -773,7 +773,8 @@ bool FusionStrategySolver::CheckWriteMemoryAfterFusion(const FusingNodePtr &node
   int64_t const_value2 = 0;
   if (output_memory.GetConstValue<int64_t>(const_value1) &&
       max_output_memory_size.GetConstValue<int64_t>(const_value2)) {
-    GELOGD("after node1 %s(%s) and node2 %s(%s) fusion, output memory size(%" PRId64 ") VS threshold(%" PRId64 ")",
+    GELOGD("after node1 %s(%s) and node2 %s(%s) fusion, output memory size(%" PRId64 " bytes) VS threshold(%" PRId64
+           " bytes)",
            node1->GetNamePtr(), node1->GetOrgNode()->GetType().c_str(), node2->GetNamePtr(),
            node2->GetOrgNode()->GetType().c_str(), const_value1, const_value2);
     return const_value1 > const_value2;

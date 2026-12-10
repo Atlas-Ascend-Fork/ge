@@ -1013,7 +1013,7 @@ Status AscGraphAxisMapping::FlushAscSubGraphAxisInfo(const NodePtr &node, const 
     if (BackendUtils::ConvertAxis(node_map, axis_info->id, need_flash) != SUCCESS) {
       return FAILED;
     }
-    GELOGD_IF(open_log_, "  \nflash graph axis info: axis name(%s), axis id(%ld), axis size(%s), graph name(%s).",
+    GELOGD_IF(open_log_, "flash graph axis info: axis name(%s), axis id(%ld), axis size(%s), graph name(%s).",
               axis_info->name.c_str(), axis_info->id, std::string(axis_info->size.Str().get()).c_str(),
               graph->GetName().c_str());
   }

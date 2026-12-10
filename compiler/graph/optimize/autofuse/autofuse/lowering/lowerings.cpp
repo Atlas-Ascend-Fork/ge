@@ -197,7 +197,7 @@ std::vector<loop::KernelBox> GetRealizedKernelBoxes(const ge::NodePtr &node, con
     GE_ASSERT_NOTNULL(anchor);
     auto kernel_box = loop::GetKernelBox(anchor);
     if (kernel_box.IsExternKernel()) {
-      GELOGI("Kernel box %s is external.", node->GetName().c_str(), kernel_box.Name().c_str());
+      GELOGI("Kernel box %s of node %s is external.", kernel_box.Name().c_str(), node->GetNamePtr());
       return {};
     }
     auto nodes = kernel_box.GetAscendIrNodes();
@@ -436,7 +436,7 @@ OpDescPtr LoweringManager::BuildOpDescForKernelBox(loop::KernelBox &kernel_box,
                  kernel_box.DebugString().c_str(), kernel_box.Name().c_str());
 
   GE_WARN_ASSERT_GRAPH_SUCCESS(LoweringUtils::CheckSpecialFuseType(kernel_box, asc_graph),
-                               "Fall back lowering, reason is showed above.");
+                               "Fall back lowering, reason is shown above.");
   LoweringUtils::PrintReadableAscGraph(*asc_graph->SharedGraph());
   origin_inputs = asc_graph->GetInputs();
   af::Operator asc_op;
@@ -445,7 +445,7 @@ OpDescPtr LoweringManager::BuildOpDescForKernelBox(loop::KernelBox &kernel_box,
   GE_ASSERT_NOTNULL(asc_desc);
   GE_ASSERT_SUCCESS(AutofuseUtils::AddOperatorPrototypeAttrs(asc_desc));
   GE_WARN_ASSERT_GRAPH_SUCCESS(LoweringUtils::SetStreamLabelForOpDesc(kernel_box, asc_desc),
-                               "Fall back lowering, reason is showed above.");
+                               "Fall back lowering, reason is shown above.");
 
   auto fuse_attrs = asc_desc->GetOrCreateAttrsGroup<AutoFuseAttrs>();
   GE_ASSERT_NOTNULL(fuse_attrs);
@@ -493,7 +493,7 @@ graphStatus LoweringManager::FusedSubgraphLoopToAscBackendOp(
       auto op_desc = BuildOpDescForKernelBox(kernel_box, inputs, counter);
       if (op_desc == nullptr) {  // Maybe trigger by unsupported asc dtype, we never failed lowering
         GELOGW(
-            "Fall back lowering for node scope: %s. As failed to build AscendC IR node,"
+            "Fall back lowering for node scope: %s. As failed to build AscendC IR node, "
             "we need to drop kernel box %s for buffer %s",
             kernel_box.DebugString().c_str(), kernel_box.Name().c_str(), loop::BufferName(target_buffer).c_str());
         continue;
@@ -624,7 +624,7 @@ graphStatus LoweringManager::PostPrecessAfterLoweringNode(const NodePtr &node, c
 
   if (LoweringUtils::IsAnyKernelBoxOversize(kernel_boxes, config) || LoweringUtils::IsNodeCoreNumDif(node)) {
     GELOGI(
-        "Try re-lowering for node %s, type %s after realize inputs as kernel box is oversize, or this node "
+        "Try re-lowering for node %s, type %s after input realization as kernel box is oversize, or this node "
         "different core num scope with after nodes.",
         node->GetName().c_str(), node->GetType().c_str());
     if (RealizeInputsAndLowering(node) != GRAPH_SUCCESS) {
@@ -632,7 +632,7 @@ graphStatus LoweringManager::PostPrecessAfterLoweringNode(const NodePtr &node, c
              node->GetType().c_str());
       GraphFusionReasonStore::CountNodeFuseFailReason(
           node->GetName(),
-          "lowered failed after realize inputs, "
+          "lowered failed after input realization, "
           "maybe kernel box is oversize, or this node has "
           "different core num scope with after nodes",
           GraphFusionReasonStore::FailReasonCategory::TEMPORARILY_NOT_SUPPORTED);
@@ -643,7 +643,7 @@ graphStatus LoweringManager::PostPrecessAfterLoweringNode(const NodePtr &node, c
     if (LoweringUtils::IsAnyKernelBoxOversize(kernel_boxes, config)) {
       GraphFusionReasonStore::CountNodeFuseFailReason(
           node->GetName(),
-          "Fallbacl lowering, lowered failed after realize inputs, "
+          "Fallback lowering, lowered failed after input realization, "
           "as kernel box still oversize after origin kernel box is oversize",
           GraphFusionReasonStore::FailReasonCategory::TEMPORARILY_NOT_SUPPORTED);
       (void)FallbackLowering(node);

@@ -4944,7 +4944,7 @@ Status GraphManager::SetConstMemoryBase(uint32_t graph_id, const void *const mem
   }
 
   const auto compute_graph = graph_node->GetComputeGraph();
-  GE_ASSERT_NOTNULL(compute_graph, "graph_id:%u.", graph_id);
+  GE_ASSERT_NOTNULL(compute_graph, "compute_graph is null, graph_id:%u.", graph_id);
   GE_ASSERT_TRUE(!compute_graph->GetGraphUnknownFlag(), "Not supported for dynamic compiled graph.");
 
   auto const_mem = graph_node->GetConstMemoryBase();
@@ -4989,7 +4989,7 @@ Status GraphManager::UpdateFeatureMemoryBase(uint32_t graph_id, const void *cons
   }
   GetThreadLocalContext().SetGraphOption(graph_node->GetOptions());
   const auto compute_graph = graph_node->GetComputeGraph();
-  GE_ASSERT_NOTNULL(compute_graph, "graph_id:%u.", graph_id);
+  GE_ASSERT_NOTNULL(compute_graph, "compute_graph is null, graph_id:%u.", graph_id);
   GE_ASSERT_TRUE(!compute_graph->GetGraphUnknownFlag(), "Not supported for dynamic compiled graph.");
 
   bool has_been_set = false;
@@ -5211,7 +5211,7 @@ Status GraphManager::UpdateRefreshableFeatureMemoryBase(uint32_t graph_id, const
   }
 
   const auto compute_graph = graph_node->GetComputeGraph();
-  GE_ASSERT_NOTNULL(compute_graph, "graph_id:%u.", graph_id);
+  GE_ASSERT_NOTNULL(compute_graph, "compute_graph is null, graph_id:%u.", graph_id);
   GE_ASSERT_TRUE(!compute_graph->GetGraphUnknownFlag(), "Not supported for dynamic compiled graph.");
 
   if (IsOm2OnlineMode()) {
@@ -5518,7 +5518,7 @@ Status GraphManager::CompileExecuteGraph(const GraphNodePtr &graph_node) {
 bool GraphManager::IsContainVariable(const ComputeGraphPtr &compute_graph) const {
   for (const auto &node : compute_graph->GetDirectNode()) {
     if (OpTypeUtils::IsVariableNode(node->GetType())) {
-      GELOGI("graph contain variable op:%s", node->GetName().c_str());
+      GELOGI("graph contains variable op:%s", node->GetName().c_str());
       return true;
     }
   }
@@ -5585,7 +5585,7 @@ Status GraphManager::PaRemapped(const GraphId graph_id, const uint64_t va, const
   }
 
   const auto compute_graph = graph_node->GetComputeGraph();
-  GE_ASSERT_NOTNULL(compute_graph, "graph_id:%u.", graph_id);
+  GE_ASSERT_NOTNULL(compute_graph, "compute_graph is null, graph_id:%u.", graph_id);
   if (compute_graph->GetGraphUnknownFlag()) {
     GELOGW("[Check][PaRemapped] Not supported for dynamic compiled graph, graph_id:%u.", graph_id);
     return FAILED;

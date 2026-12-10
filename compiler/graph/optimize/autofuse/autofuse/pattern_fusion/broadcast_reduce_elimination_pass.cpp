@@ -72,8 +72,8 @@ bool GetBroadcastToAxes(const NodePtr &brc_node, std::vector<int64_t> &brc_axes)
 
   const auto &input_shape = op_desc->GetInputDesc(0).GetShape().GetDims();
   const auto &output_shape = op_desc->GetOutputDesc(0).GetShape().GetDims();
-  GE_ASSERT_TRUE(input_shape.size() <= output_shape.size(), "BroadcastTo %s: input rank > output rank",
-                 brc_node->GetNamePtr());
+  GE_ASSERT_TRUE(input_shape.size() <= output_shape.size(), "BroadcastTo %s: input rank %zu > output rank %zu",
+                 brc_node->GetNamePtr(), input_shape.size(), output_shape.size());
 
   // 检查输入 shape 是否有动态维度（输出可以有 -1）
   // 输入有 -1 时无法确定是否是广播轴，不能优化
@@ -186,7 +186,8 @@ bool GetTileBroadcastAxes(const NodePtr &tile_node, std::vector<int64_t> &brc_ax
 
   const auto &input_shape = op_desc->GetInputDesc(0).GetShape().GetDims();
   if (multiples.size() != input_shape.size()) {
-    GELOGW("Tile %s: multiples.size() != input_shape.size()", tile_node->GetNamePtr());
+    GELOGW("Tile %s: multiples size %zu != input rank %zu", tile_node->GetNamePtr(), multiples.size(),
+           input_shape.size());
     return false;
   }
 

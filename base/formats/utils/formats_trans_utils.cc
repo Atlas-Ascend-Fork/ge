@@ -96,8 +96,8 @@ bool IsShapeValid(const std::vector<int64_t> &shape) {
       return false;
     }
     if ((dim != 0) && ((static_cast<int64_t>(kShapeItemNumMAX) / dim) < num)) {
-      const std::string error =
-          "Shape overflow, total count " + FmtToStr(num) + " should be less than " + FmtToStr(kShapeItemNumMAX);
+      const std::string error = "Shape overflow, cumulative count " + FmtToStr(num) + ", next dim " + FmtToStr(dim) +
+                                ", maximum total count " + FmtToStr(kShapeItemNumMAX);
       GE_WARNINGLOG_AND_ERRORMSG(error.c_str());
       return false;
     }

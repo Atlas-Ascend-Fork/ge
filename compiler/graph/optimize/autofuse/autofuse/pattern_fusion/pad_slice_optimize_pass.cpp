@@ -175,7 +175,7 @@ graphStatus RefreshOffsetsValue(const NodePtr &slice_node, std::vector<int64_t> 
                  "original_offsets_value and before_paddings_value size is different.");
   std::vector<int64_t> new_offsets_value;
   for (size_t i = 0U; i < original_offsets_value.size(); i++) {
-    GELOGI("origin offsets value is %ld, new_offsets_value is %ld", original_offsets_value[i],
+    GELOGD("origin offsets value is %ld, new_offsets_value is %ld", original_offsets_value[i],
            original_offsets_value[i] - before_paddings_value[i]);
     new_offsets_value.emplace_back(original_offsets_value[i] - before_paddings_value[i]);
   }

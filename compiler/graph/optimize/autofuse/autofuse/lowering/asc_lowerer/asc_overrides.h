@@ -959,7 +959,7 @@ class AscOverrides final : public OpOverrides {
   }
 
   CseVar RandInt64(const CseVar &x1, const CseVar &x2, const CseVar &x3, const CseVar &x4) override {
-    GE_WARN_ASSERT(false, "Masked %s", CseKey<UnimplementOp>(x1, x2, x3, x4).c_str());
+    GE_WARN_ASSERT(false, "RandInt64 %s", CseKey<UnimplementOp>(x1, x2, x3, x4).c_str());
   }
 
   CseVar Cast(const CseVar &x, ge::DataType dst_type) override {

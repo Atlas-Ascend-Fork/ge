@@ -124,7 +124,7 @@ bool IsDirectLinksWithInnerBroadcast(const NodePtr &node1, const NodePtr &node2,
     if (has_view && (!only_inner_broadcast || HasBatchBroadcast(axis_size, attr_infos, node2))) {
       GELOGI(
           "node1 %s(%s) and node2 %s(%s) cannot fuse, the reason is[%s] [node1 is Cube, node2 is Pointwise but "
-          "node2 input, which link to node1 has view op].",
+          "node2 input, which links to node1, has a view op].",
           node1->GetNamePtr(), node1->GetType().c_str(), node2->GetNamePtr(), node2->GetType().c_str(),
           ge::NotFuseReasonCode(ge::NotFuseReason::kCubeCanNotFuseWithViewElementwise));
       return false;
@@ -180,7 +180,7 @@ bool CanFuseWithElementwise(const NodePtr &node1, const NodePtr &node2) {
   if (!BackendUtils::IsVertical(node1, node2)) {
     GELOGI(
         "node1 %s(%s) and node2 %s(%s) cannot fuse, the reason is[%s] [node1 is Cube, node2 is Pointwise but "
-        "node1 and node2 is not vertical relation].",
+        "node1 and node2 are not vertically related].",
         node1->GetNamePtr(), node1->GetType().c_str(), node2->GetNamePtr(), node2->GetType().c_str(),
         ge::NotFuseReasonCode(ge::NotFuseReason::kCubeCanNotFuseHoriZontal));
     return false;
