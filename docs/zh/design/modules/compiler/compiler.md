@@ -554,6 +554,12 @@ GE 的内存规划是一种静态分析，需要处理多种内存类型（HBM�
 
 ### 5.6 编译产物：GeRootModel
 
+对 AI Core 部分支持节点，任务生成器可追加 AICPU 备用任务。需要内嵌 SO 的
+CUST 实现在 `CompileOp` 中依据既有策略完成打包，正常 AICPU 子图仍在
+`OptimizeFusedGraph` 中打包。两入口共用打包策略和现有去重逻辑。同一节点先后
+经过两个入口时，第二次调用按 root graph ID 和实际 SO 文件名复用已有结果，
+并恢复 SO 名和 custom flag，再生成 NodeDef。
+
 编译的最终产物是 `GeRootModel`，它包含：
 
 - **根图**（Root Graph）：原始的 ComputeGraph（包含编译后的元数据）

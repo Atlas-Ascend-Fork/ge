@@ -63,6 +63,14 @@ runtime/v2/
 
 v1 保障存量 OM 模型的兼容性，v2 为动态 shape 场景提供更灵活的基础设施。
 
+RT2 Custom AICPU 迁移同时保留模型内嵌 bin 与按 SO 名执行两种资源契约：
+前者使用 ACL binary/function handle 和原 lease 管理；后者在无 bin 时由
+RTS custom launch 使用已安装或其他流程准备的 SO。CPU Engine 的 CUST
+备用 `CompileOp` 按正常图优化的 SO 打包策略补齐 bin，使这类任务使用新接口。
+旧 RTS 分支仅作为过渡兼容，不支持进程快照。若重复初始化从 binary 路径切换为按名路径，
+先重置已有 lease，释放错误继续上报。缺 bin 不再触发 Init 空指针断言，
+但 SO 或函数在旧加载环境中也不存在时仍返回真实 runtime 错误。
+
 ---
 
 ## 2. v1 模型加载：从 OM 到设备的映射

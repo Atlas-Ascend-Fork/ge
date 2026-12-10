@@ -198,13 +198,19 @@ TEST_F(AicpuBinLifecycleUT, BinaryLoadFailureLeavesNoLeaseAndCanRetry) {
   EXPECT_EQ(stub->unload_attempts, 1U);
 }
 
-TEST_F(AicpuBinLifecycleUT, MissingBinaryFailsInitBeforeLoadingOrRegistering) {
-  auto context = Context();
-  op->SetExtAttr(ge::OP_EXTATTR_CUSTAICPU_KERNEL, ge::OpKernelBinPtr());
-  EXPECT_NE(Run(context), ge::GRAPH_SUCCESS);
+TEST_F(AicpuBinLifecycleUT, MissingBinaryKeepsCompatibleHandleRegardlessOfCustomFlag) {
+  op = std::make_shared<ge::OpDesc>("installed", "Custom");
+  ASSERT_TRUE(ge::AttrUtils::SetStr(op, "ops_json_path", "/unused/custom.json"));
+  for (const bool custom : {false, true}) {
+    ASSERT_TRUE(ge::AttrUtils::SetBool(op, "_cust_aicpu_flag", custom));
+    auto context = Context();
+    ASSERT_EQ(Run(context), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(*context.GetContext<KernelContext>()->GetOutputPointer<rtBinHandle>(0U), nullptr);
+    EXPECT_EQ(Release(context), ge::GRAPH_SUCCESS);
+  }
   EXPECT_EQ(stub->loads, 0U);
   EXPECT_EQ(stub->registration_attempts, 0U);
-  EXPECT_EQ(Release(context), ge::GRAPH_SUCCESS);
+  EXPECT_EQ(stub->unload_attempts, 0U);
 }
 
 TEST_F(AicpuBinLifecycleUT, ChainDestructionReleasesInOwnerContextAndRestoresCaller) {
@@ -218,6 +224,22 @@ TEST_F(AicpuBinLifecycleUT, ChainDestructionReleasesInOwnerContextAndRestoresCal
   EXPECT_EQ(stub->unloaded.size(), 1U);
   EXPECT_EQ(stub->current, caller);
   EXPECT_EQ(stub->switches, (std::vector<aclrtContext>{owner, caller}));
+}
+
+TEST_F(AicpuBinLifecycleUT, SwitchingToNameBasedLaunchReleasesPreviousBinaryLease) {
+  auto context = Context();
+  ASSERT_EQ(Run(context), ge::GRAPH_SUCCESS);
+  op->SetExtAttr(ge::OP_EXTATTR_CUSTAICPU_KERNEL, ge::OpKernelBinPtr());
+  stub->fail_unload = true;
+  EXPECT_NE(Run(context), ge::GRAPH_SUCCESS);
+  EXPECT_EQ(stub->owners.size(), 1U);
+  stub->fail_unload = false;
+  ASSERT_EQ(Run(context), ge::GRAPH_SUCCESS);
+  EXPECT_EQ(*context.GetContext<KernelContext>()->GetOutputPointer<rtBinHandle>(0U), nullptr);
+  EXPECT_TRUE(stub->owners.empty());
+  EXPECT_EQ(stub->unloaded.size(), 1U);
+  EXPECT_EQ(Release(context), ge::GRAPH_SUCCESS);
+  EXPECT_EQ(stub->unloaded.size(), 1U);
 }
 
 TEST_F(AicpuBinLifecycleUT, UnloadFailureRetainsLeaseAndRunMustResetBeforeAcquire) {

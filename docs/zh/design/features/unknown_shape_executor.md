@@ -33,6 +33,14 @@ RT2.0 执行器主要服务于以下场景：
 
 ### 2.2 与 v1 的入口对应关系
 
+Custom AICPU 的执行分类不等于模型一定内嵌 SO。正常 CPU 子图优化按既有
+策略决定打包，而 AI Core 部分支持节点的备用 `CompileOp` 也可能只生成
+SO 名、函数名和参数。RT2 初始化有 bin 的节点时使用 ACL binary handle，
+无 bin 时保留空 handle，执行时使用 `rtAicpuKernelLaunchExWithArgs` 并设置
+`KERNEL_TYPE_AICPU_CUSTOM` 和 `RT_KERNEL_CUSTOM_AICPU`，复用原来的按名加载能力。
+选择不依赖 `userDefined` 或 `_cust_aicpu_flag`。已有 bin 的加载、函数注册、
+新接口 launch 失败直接返回错误，不切换到兼容路径；普通 CC/TF 分支保持原规则。
+
 用户通过不同 API 入口，系统自动选择 v1 或 v2 执行路径：
 
 ```
