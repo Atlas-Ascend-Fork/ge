@@ -19,8 +19,10 @@ namespace {
 
 enum class Platform : uint32_t {
   PLATFORM_KIRINX90 = 10,
-  PLATFORM_KIRIN9020 = 15,
+  PLATFORM_KIRIN9020 = 14,
+  PLATFORM_KIRIN8020 = 15,
   PLATFORM_KIRIN9030 = 16,
+  PLATFORM_KIRIN9030S = 17,
   PLATFORM_KIRIN9050 = 18,
 };
 
@@ -30,6 +32,8 @@ uint32_t GetPlatform() {
       {"Kirin9020", static_cast<uint32_t>(Platform::PLATFORM_KIRIN9020)},
       {"Kirin9030", static_cast<uint32_t>(Platform::PLATFORM_KIRIN9030)},
       {"Kirin9050", static_cast<uint32_t>(Platform::PLATFORM_KIRIN9050)},
+      {"Kirin8020", static_cast<uint32_t>(Platform::PLATFORM_KIRIN8020)},
+      {"Kirin9030s", static_cast<uint32_t>(Platform::PLATFORM_KIRIN9030S)},
   };
   std::string soc_version;
   (void)ge::GetContext().GetOption(ge::SOC_VERSION, soc_version);
