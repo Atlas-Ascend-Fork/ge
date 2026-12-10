@@ -2126,7 +2126,11 @@ Status DavinciModel::InitNodes(const ComputeGraphPtr &compute_graph) {
     GE_CHECK_NOTNULL(op_desc);
     ge_model_->GetCustAICPUKernelStore().LoadCustAICPUKernelBinToOpDesc(op_desc);
     ge_model_->GetTBEKernelStore().LoadTBEKernelBinToOpDesc(op_desc);
-    if (op_desc->GetOpKernelLibName() == ge::kEngineNameHccl) {
+    const auto &op_kernel_lib_name = op_desc->GetOpKernelLibName();
+    const bool is_hccl_op =
+        (op_kernel_lib_name == ge::kEngineNameHccl) ||
+        ((op_kernel_lib_name == ge::kCustomOpKernelLibName) && (op_desc->GetOpEngineName() == ge::kEngineNameDnnHccl));
+    if (is_hccl_op) {
       has_hccl_task_ = true;
       hccl_ops.emplace_back(std::make_pair(op_desc->GetName(), op_desc->GetType()));
     }
