@@ -1858,13 +1858,14 @@ graphStatus LowerBatchNorm(const NodePtr &node) {
   if (training) {
     std::vector<int64_t> axes;
     for (size_t i = 0U; i < x_dims.size(); ++i) {
-      if (i != channel) {
+      if (i != channel && SymbolicUtils::StaticCheckEq(x_dims[i], Symbol(1)) != TriBool::kTrue) {
         axes.emplace_back(static_cast<int64_t>(i));
       }
     }
-    mean = loop::ReduceThenBroadcast(loop::ReduceType::MEAN, x, axes);
+    mean = axes.empty() ? x : loop::ReduceThenBroadcast(loop::ReduceType::MEAN, x, axes);
     auto centered = loop::Sub(x, mean);
-    variance = loop::ReduceThenBroadcast(loop::ReduceType::MEAN, loop::Mul(centered, centered), axes);
+    auto square = loop::Mul(centered, centered);
+    variance = axes.empty() ? square : loop::ReduceThenBroadcast(loop::ReduceType::MEAN, square, axes);
   } else {
     mean = loop::Broadcast(loop::Load(node->GetInDataAnchor(kInferenceMeanInputIndex)), broadcast);
     variance = loop::Broadcast(loop::Load(node->GetInDataAnchor(kInferenceVarianceInputIndex)), broadcast);
@@ -1946,9 +1947,12 @@ graphStatus LowerRmsNorm(const NodePtr &node) {
   }
   std::vector<int64_t> axes;
   for (size_t i = norm_axis; i < x_dims.size(); ++i) {
-    axes.emplace_back(static_cast<int64_t>(i));
+    if (SymbolicUtils::StaticCheckEq(x_dims[i], Symbol(1)) != TriBool::kTrue) {
+      axes.emplace_back(static_cast<int64_t>(i));
+    }
   }
-  auto mean_sq = loop::ReduceThenBroadcast(loop::ReduceType::MEAN, loop::Mul(x, x), axes);
+  auto square = loop::Mul(x, x);
+  auto mean_sq = axes.empty() ? square : loop::ReduceThenBroadcast(loop::ReduceType::MEAN, square, axes);
   auto eps = ScalarBroadcast2Size(ToPrecString(epsilon, 20), DT_FLOAT, x_dims.size());
   auto rstd = loop::Rsqrt(loop::Add(mean_sq, eps));
   gamma = loop::Broadcast(gamma, gamma_dims, x_dims);
@@ -2107,7 +2111,9 @@ graphStatus LowerLayerNorm(const NodePtr &node) {
   std::vector<int64_t> reduce_axes;
   reduce_axes.reserve(x_dims.size() - norm_axis);
   for (size_t axis = norm_axis; axis < x_dims.size(); ++axis) {
-    reduce_axes.emplace_back(static_cast<int64_t>(axis));
+    if (x_dims[axis] != 1L) {
+      reduce_axes.emplace_back(static_cast<int64_t>(axis));
+    }
   }
   const auto rank = x_dims.size();
   const auto reduce_scale_bcast = ScalarBroadcast2Size(
@@ -2115,12 +2121,16 @@ graphStatus LowerLayerNorm(const NodePtr &node) {
   const auto epsilon_bcast = ScalarBroadcast2Size(ToPrecString(epsilon, 20), DT_FLOAT, rank);
   const auto rsqrt_exponent_bcast = ScalarBroadcast2Size("-0.5", DT_FLOAT, rank);
   // 通过现有 ReduceType 透传来源；生成 ASCIR 时仍为 Sum，仅额外携带 LayerNorm 来源标记。
-  auto mean_bcast =
-      loop::ReduceThenBroadcast(loop::ReduceType::LAYERNORM_SUM, loop::Mul(x, reduce_scale_bcast), reduce_axes);
+  auto scaled_x = loop::Mul(x, reduce_scale_bcast);
+  auto mean_bcast = reduce_axes.empty()
+                        ? scaled_x
+                        : loop::ReduceThenBroadcast(loop::ReduceType::LAYERNORM_SUM, scaled_x, reduce_axes);
   auto centered = loop::Sub(x, mean_bcast);
   auto square = loop::Mul(centered, centered);
-  auto variance_bcast =
-      loop::ReduceThenBroadcast(loop::ReduceType::LAYERNORM_SUM, loop::Mul(square, reduce_scale_bcast), reduce_axes);
+  auto scaled_square = loop::Mul(square, reduce_scale_bcast);
+  auto variance_bcast = reduce_axes.empty()
+                            ? scaled_square
+                            : loop::ReduceThenBroadcast(loop::ReduceType::LAYERNORM_SUM, scaled_square, reduce_axes);
   auto rstd = loop::Exp(loop::Mul(loop::Ln(loop::Add(variance_bcast, epsilon_bcast)), rsqrt_exponent_bcast));
   auto gamma = loop::Load(gamma_anchor);
   if (gamma_desc->GetDataType() != DT_FLOAT) {
@@ -2738,11 +2748,15 @@ REGISTER_LOWERING(AddLayerNorm) {
   }
   std::vector<int64_t> reduce_axes;
   for (size_t i = norm_axis; i < x1_dims.size(); ++i) {
-    reduce_axes.emplace_back(static_cast<int64_t>(i));
+    if (x1_dims[i] != 1L) {
+      reduce_axes.emplace_back(static_cast<int64_t>(i));
+    }
   }
-  auto mean_bcast = loop::ReduceThenBroadcast(loop::ReduceType::MEAN, z, reduce_axes);
+  auto mean_bcast = reduce_axes.empty() ? z : loop::ReduceThenBroadcast(loop::ReduceType::MEAN, z, reduce_axes);
   auto centered = loop::Sub(z, mean_bcast);
-  auto variance_bcast = loop::ReduceThenBroadcast(loop::ReduceType::MEAN, loop::Mul(centered, centered), reduce_axes);
+  auto square = loop::Mul(centered, centered);
+  auto variance_bcast =
+      reduce_axes.empty() ? square : loop::ReduceThenBroadcast(loop::ReduceType::MEAN, square, reduce_axes);
   const auto epsilon_bcast = ScalarBroadcast2Size(ToPrecString(epsilon, 20), DT_FLOAT, x1_dims.size());
   auto rstd = loop::Rsqrt(loop::Add(variance_bcast, epsilon_bcast));
   gamma = loop::Broadcast(gamma, gamma_symbol_dims, x1_symbol_dims);
