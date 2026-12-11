@@ -81,7 +81,7 @@ inline ge::DataType PromoteType(ge::DataType type_a, ge::DataType type_b) {
   constexpr auto ud = ge::DataType::DT_UNDEFINED;
   // @formatter:off
   static constexpr ge::DataType
-      kPromoteTypesLookup[static_cast<int>(ge::DataType::DT_MAX)][static_cast<int>(ge::DataType::DT_MAX)] = {
+      kPromoteTypesLookupMap[static_cast<int>(ge::DataType::DT_MAX)][static_cast<int>(ge::DataType::DT_MAX)] = {
           /*          f4  f2  i1  i4  u1  xx  i2  u2  u4  i8  u8  f8  b1  sv  d1  D1  c4  c8  q1  q2  q4  Q1  Q2  rs  sr
              du  va  bf, ud  t4  T1  t2  T2  c2*/
           /* f4 0 */ {f4, f4, f4, f4, f4, ud, f4, ud, ud, f4, ud, f8, f4, ud, ud, ud, c4,
@@ -154,7 +154,7 @@ inline ge::DataType PromoteType(ge::DataType type_a, ge::DataType type_b) {
                       c8, ud, ud, ud, ud, ud, ud, ud, ud, ud, c4, ud, ud, ud, ud, ud, c2},
       };
   // @formatter:on
-  return kPromoteTypesLookup[static_cast<int>(type_a)][static_cast<int>(type_b)];
+  return kPromoteTypesLookupMap[static_cast<int>(type_a)][static_cast<int>(type_b)];
 }
 }  // namespace opcommon
 
