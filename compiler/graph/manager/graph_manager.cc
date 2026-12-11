@@ -5585,7 +5585,7 @@ Status GraphManager::PaRemapped(const GraphId graph_id, const uint64_t va, const
   }
 
   const auto compute_graph = graph_node->GetComputeGraph();
-  GE_ASSERT_NOTNULL(compute_graph, "compute_graph is null, graph_id:%u.", graph_id);
+  GE_ASSERT_NOTNULL(compute_graph, "compute_graph is nullptr, graph_id:%u.", graph_id);
   if (compute_graph->GetGraphUnknownFlag()) {
     GELOGW("[Check][PaRemapped] Not supported for dynamic compiled graph, graph_id:%u.", graph_id);
     return FAILED;
