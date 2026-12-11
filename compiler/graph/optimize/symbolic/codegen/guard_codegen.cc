@@ -105,16 +105,23 @@ inline double ToDouble(T x) {
   return static_cast<double>(x);
 }
 
+template <typename T>
+inline long double ToLongDouble(T x) {
+  return static_cast<long double>(x);
+}
+
 #define Max(a, b) ((a) > (b) ? (a) : (b))
 #define Min(a, b) ((a) < (b) ? (a) : (b))
 #define Pow(a, b) (std::pow(ToDouble(a), ToDouble(b)))
 #define Exp(a) (std::exp(ToDouble(a)))
 #define Log(a) (std::log(ToDouble(a)))
 #define Sqrt(a) (std::sqrt(ToDouble(a)))
-#define Ceiling(a) (std::ceil(ToDouble(a)))
-#define Floor(a) (std::floor(ToDouble(a)))
+// Keep rational shape arithmetic at long-double precision until Floor/Ceiling; double can round
+// (1 / 1433) * 1433 below 1 and make a valid divisibility guard fail.
+#define Ceiling(a) (std::ceil(ToLongDouble(a)))
+#define Floor(a) (std::floor(ToLongDouble(a)))
 #define Abs(a) ((a) < 0 ? -(a) : (a))
-#define Rational(a, b) (static_cast<double>(a) / static_cast<double>(b))
+#define Rational(a, b) (static_cast<long double>(a) / static_cast<long double>(b))
 #define ExpectEq(a, b) (CompareEqual(a, b))
 #define ExpectNe(a, b) (!CompareEqual(a, b))
 #define ExpectLe(a, b) (a <= b)

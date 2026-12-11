@@ -284,6 +284,42 @@ TEST_F(GuardCodeGenUT, GenGuardCodeFloat) {
   dlclose(handle);
 }
 
+TEST_F(GuardCodeGenUT, FloorOfRationalIntegerGuardPreservesExactShape) {
+  GuardCodegen codegen;
+  auto graph = std::unique_ptr<Graph>(reinterpret_cast<Graph *>(EsBuildGraphAndReset(graph_)));
+  auto compute_graph = GraphUtilsEx::GetComputeGraph(*graph);
+  auto attr = compute_graph->template GetOrCreateAttrsGroup<ShapeEnvAttr>();
+  ASSERT_NE(attr, nullptr);
+  ShapeEnvGuarder guard(attr);
+  const auto channel = attr->CreateSymbol(1433, MakeShared<InputShapeSource>(0, 0));
+  EXPECT_SYMBOL_EQ(Symbol(1433) * sym::Floor(sym::Rational(1, 1433) * channel), channel);
+
+  ASSERT_EQ(codegen.GuardFuncCodegenAndCompile(compute_graph), ge::GRAPH_SUCCESS);
+  std::string buffer;
+  ASSERT_TRUE(AttrUtils::GetStr(compute_graph, "_guard_check_so_data", buffer));
+
+  const int so_fd = memfd_create("libguard_exact_division.so", 0);
+  ASSERT_GE(so_fd, 0);
+  ASSERT_EQ(write(so_fd, buffer.c_str(), buffer.size()), static_cast<ssize_t>(buffer.size()));
+  char so_path[128];
+  snprintf_s(so_path, sizeof(so_path), sizeof(so_path), "/proc/self/fd/%d", so_fd);
+  void *handle = dlopen(so_path, RTLD_NOW | RTLD_LOCAL);
+  ASSERT_NE(handle, nullptr);
+  auto func = reinterpret_cast<GuardCheckFunc>(dlsym(handle, "GuardCheckFunc"));
+  ASSERT_NE(func, nullptr);
+
+  gert::Tensor tensor = {
+      {{1433}, {1433}}, {ge::FORMAT_ND, ge::FORMAT_ND, {}}, gert::kOnDeviceHbm, ge::DT_FLOAT, nullptr};
+  std::vector<gert::Tensor *> inputs{&tensor};
+  char_t reason[1024] = {0};
+  EXPECT_TRUE(func(inputs.data(), inputs.size(), reason, sizeof(reason))) << reason;
+
+  tensor.MutableOriginShape().SetDim(0, 1432);
+  EXPECT_FALSE(func(inputs.data(), inputs.size(), reason, sizeof(reason)));
+  close(so_fd);
+  dlclose(handle);
+}
+
 TEST_F(GuardCodeGenUT, GenGuardCodeWithInvalidIncludePath) {
   GuardCodegen codegen;
   auto graph = std::unique_ptr<Graph>(reinterpret_cast<Graph *>(EsBuildGraphAndReset(graph_)));
