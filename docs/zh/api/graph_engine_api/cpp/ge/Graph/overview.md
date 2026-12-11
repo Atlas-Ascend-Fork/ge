@@ -24,6 +24,7 @@ graphStatus Graph::CopyFrom(const Graph &src_graph)
 static GraphPtr ConstructFromInputs(const std::vector<Operator> &inputs, const AscendString &name)
 graphStatus Dump(DumpFormat format, std::ostream &o_stream) const
 graphStatus DumpToFile(DumpFormat format, const AscendString &suffix) const
+GNodePtr FindNodeByName(const AscendString &node_name) const
 graphStatus FindOpByName(const std::string &name, ge::Operator &op) const
 graphStatus FindOpByName(const char_t *name, ge::Operator &op) const
 graphStatus FindOpByType(const std::string &type, std::vector<ge::Operator> &ops) const
@@ -36,6 +37,8 @@ graphStatus GetAllOpName(std::vector<AscendString> &names) const
 std::vector<GNode> GetDirectNode() const
 const std::string &Graph::GetName() const
 graphStatus GetName(AscendString &name) const
+ConstGraphPtr GetParentGraph() const
+GNodePtr GetParentNode() const
 bool IsValid() const
 graphStatus LoadFromFile(const std::string &file_name)
 graphStatus LoadFromFile(const char_t *file_name)
@@ -56,4 +59,5 @@ Graph &SetOutputs(const std::vector<std::pair<Operator, std::vector<size_t>>> &o
 Graph &SetOutputs(const std::vector<std::pair<ge::Operator, std::string> > &outputs)
 Graph &SetOutputs(const std::vector<std::pair<ge::Operator, AscendString>> &outputs)
 Graph &SetTargets(const std::vector<Operator> &targets)
+graphStatus SetValid()
 ```
