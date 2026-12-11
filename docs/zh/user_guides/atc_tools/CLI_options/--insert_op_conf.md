@@ -40,7 +40,7 @@ IPV350：不支持
 
 ## 示例
 
-下面以插入AIPP预处理算子为例进行说明，配置文件内容示例如下（文件名为举例为：_insert\_op.cfg_），关于AIPP预处理配置文件的详细配置说明，请查看[开启AIPP](../AIPP/enable_aipp.md)章节。
+下面以插入AIPP预处理算子为例进行说明，配置文件内容示例如下（文件名举例为：_insert\_op.cfg_），关于AIPP预处理配置文件的详细配置说明，请查看[开启AIPP](../AIPP/enable_aipp.md)章节。
 
 ```textproto
 aipp_op {

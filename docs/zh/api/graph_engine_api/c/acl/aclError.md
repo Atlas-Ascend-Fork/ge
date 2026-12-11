@@ -4,7 +4,7 @@
 typedef int aclError;
 ```
 
-Runtime返回码请参见《[Runtime运行时API](https://gitcode.com/cann/runtime/blob/master/docs/zh/api_ref/README.md)》。
+ACL_ERROR_RT或ACL_RT开头的返回码，其详细说明请参见《[Runtime运行时API](https://gitcode.com/cann/runtime/blob/master/docs/zh/api_ref/README.md)》。
 
 返回码定义规则：
 
@@ -80,15 +80,15 @@ Runtime返回码请参见《[Runtime运行时API](https://gitcode.com/cann/runti
 | static const int ACL_ERROR_MEMORY_ADDRESS_UNALIGNED = 200003; | 内存地址未对齐。 | 请检查内存地址是否符合接口要求。 |
 | static const int ACL_ERROR_RESOURCE_NOT_MATCH = 200004; | 资源不匹配。 | 请检查调用接口时，是否传入正确的Stream、Context等资源。 |
 | static const int ACL_ERROR_INVALID_RESOURCE_HANDLE = 200005; | 无效的资源句柄。 | 请检查调用接口时，传入的Stream、Context等资源是否已被销毁或占用。 |
-| static const int ACL_ERROR_FEATURE_UNSUPPORTED = 200006; | 特性不支持。 | 您可以获取日志后提交ISSUE。 |
+| static const int ACL_ERROR_FEATURE_UNSUPPORTED = 200006; | 特性不支持。 | 当前硬件或驱动版本不支持该特性，请升级Ascend HDK驱动版本或更换实现方式。 |
 | static  const int ACL_ERROR_PROF_MODULES_UNSUPPORTED = 200007; | 下发了不支持的Profiling配置。 | 请参见aclprofCreateConfig中的说明检查Profiling的配置是否正确。 |
 | static const int ACL_ERROR_STORAGE_OVER_LIMIT = 300000; | 超出存储上限。 | 请检查硬件环境上的存储剩余情况。 |
-| static const int ACL_ERROR_INTERNAL_ERROR = 500000; | 未知内部错误。 | 您可以获取日志后提交ISSUE。 |
-| static const int ACL_ERROR_FAILURE = 500001; | 内部错误。 | 您可以获取日志后提交ISSUE。 |
-| static const int ACL_ERROR_GE_FAILURE = 500002; | GE（Graph Engine）模块的错误。 | 您可以获取日志后提交ISSUE。 |
-| static const int ACL_ERROR_RT_FAILURE = 500003; | RUNTIME模块的错误。 | 您可以获取日志后提交ISSUE。 |
-| static const int ACL_ERROR_DRV_FAILURE = 500004; | Driver模块的错误。 | 您可以获取日志后提交ISSUE。 |
-| static const int ACL_ERROR_PROFILING_FAILURE = 500005; | Profiling模块的错误。 | 您可以获取日志后提交ISSUE。 |
+| static const int ACL_ERROR_INTERNAL_ERROR = 500000; | 未知内部错误。 | 请检查主机内存是否充足、所使用的模型是否正确、模型是否成功加载等。 |
+| static const int ACL_ERROR_FAILURE = 500001; | 内部错误。 | 请检查环境问题，例如软件包安装是否正确、主机内存是否充足等。 |
+| static const int ACL_ERROR_GE_FAILURE = 500002; | GE（Graph Engine）模块的错误。 | GE侧任务执行异常，请根据日志中的提示信息进行检查，例如任务参数是否正确、同步是否超时等。 |
+| static const int ACL_ERROR_RT_FAILURE = 500003; | Runtime模块的错误。 | Runtime侧任务执行异常，请根据日志中的提示信息进行检查，例如任务参数是否正确、同步是否超时等。 |
+| static const int ACL_ERROR_DRV_FAILURE = 500004; | Driver模块的错误。 | Driver侧任务执行异常，请根据日志中的提示信息进行检查，例如检查任务参数是否正确、Driver与固件或CANN版本的配套是否正确。 |
+| static const int ACL_ERROR_PROFILING_FAILURE = 500005; | Profiling模块的错误。 | 请检查Profiling组件与当前 CANN 软件包的版本是否一致、安装是否完整。 |
 
 **表 2**  透传GE的返回码列表
 
@@ -120,15 +120,15 @@ Runtime返回码请参见《[Runtime运行时API](https://gitcode.com/cann/runti
 | uint32_t  ACL_ERROR_GE_SUBHEALTHY = 345102; | 亚健康状态。 | 设备或进程异常触发的重部署动作完成后的状态为亚健康状态，亚健康状态下可以正常调用相关接口。 |
 | static const uint32_t ACL_ERROR_GE_USER_RAISE_EXCEPTION = 345103; | 用户自定义函数主动抛异常。 | 用户可根据DataFlowInfo中设置的UserData识别出来哪个输入的数据执行报错了，再根据报错排查问题。 |
 | static const uint32_t ACL_ERROR_GE_DATA_NOT_ALIGNED = 345104; | 数据未对齐。 | 若用户自定义函数存在多个输出时，需排查用户代码中是否少设置输出，缺少输出可能会导致数据对齐异常。 |
-| uint32_t ACL_ERROR_GE_INTERNAL_ERROR = 545000; | 未知内部错误。 | 您可以获取日志后提交ISSUE。 |
-| uint32_t ACL_ERROR_GE_LOAD_MODEL = 545001; | 系统内部加载模型失败。 | 您可以获取日志后提交ISSUE。 |
-| uint32_t ACL_ERROR_GE_EXEC_LOAD_MODEL_PARTITION_FAILED = 545002; | 系统内部加载模型失败。 | 您可以获取日志后提交ISSUE。 |
-| uint32_t ACL_ERROR_GE_EXEC_LOAD_WEIGHT_PARTITION_FAILED = 545003; | 系统内部加载模型权值失败。 | 您可以获取日志后提交ISSUE。 |
-| uint32_t ACL_ERROR_GE_EXEC_LOAD_TASK_PARTITION_FAILED = 545004; | 系统内部加载模型任务失败。 | 您可以获取日志后提交ISSUE。 |
-| uint32_t ACL_ERROR_GE_EXEC_LOAD_KERNEL_PARTITION_FAILED = 545005; | 系统内部加载模型算子失败。 | 您可以获取日志后提交ISSUE。 |
-| uint32_t ACL_ERROR_GE_EXEC_RELEASE_MODEL_DATA = 545006; | 系统内释放模型空间失败。 | 您可以获取日志后提交ISSUE。 |
-| uint32_t ACL_ERROR_GE_COMMAND_HANDLE = 545007; | 系统内命令操作失败。 | 您可以获取日志后提交ISSUE。 |
-| uint32_t ACL_ERROR_GE_GET_TENSOR_INFO = 545008; | 系统内获取张量数据失败。 | 您可以获取日志后提交ISSUE。 |
-| uint32_t ACL_ERROR_GE_UNLOAD_MODEL = 545009; | 系统内卸载模型空间失败。 | 您可以获取日志后提交ISSUE。 |
-| uint32_t ACL_ERROR_GE_MODEL_EXECUTE_TIMEOUT = 545601; | 模型执行超时 | 您可以获取日志后提交ISSUE。 |
+| uint32_t ACL_ERROR_GE_INTERNAL_ERROR = 545000; | 未知内部错误。 | 请检查以下情况：<br>模型文件损坏或与当前版本不匹配，请使用当前版本的atc命令重新转换模型。<br>模型中的算子Kernel信息缺失，请重新转换模型，并检查算子包版本。<br>调用接口时传入的索引超出范围，请检查接口入参。 |
+| uint32_t ACL_ERROR_GE_LOAD_MODEL = 545001; | 系统内部加载模型失败。 | 请检查以下情况：<br>请确认加载的模型是使用当前版本atc命令转换生成的om文件。<br>请确认模型文件没有损坏或截断（对比重新转换后的文件大小）。<br>从文件加载时，请确认文件路径正确、文件可读；从内存加载时，请确认传入的模型地址和大小正确。 |
+| uint32_t ACL_ERROR_GE_EXEC_LOAD_MODEL_PARTITION_FAILED = 545002; | 系统内部加载模型失败。 | 请检查以下情况：<br>请使用当前版本的atc命令重新转换模型。<br>请确认模型转换时指定的SoC版本（atc的--soc_version）与运行环境的SoC版本一致。 |
+| uint32_t ACL_ERROR_GE_EXEC_LOAD_WEIGHT_PARTITION_FAILED = 545003; | 系统内部加载模型权值失败。 | 请检查以下情况：<br>请使用当前版本的atc命令重新转换模型。<br>请使用当前版本的atc命令重新转换模型后重试。 |
+| uint32_t ACL_ERROR_GE_EXEC_LOAD_TASK_PARTITION_FAILED = 545004; | 系统内部加载模型任务失败。 | 请检查以下情况：<br>请使用当前版本的atc命令重新转换模型。<br>请使用当前版本的atc命令重新转换模型后重试。 |
+| uint32_t ACL_ERROR_GE_EXEC_LOAD_KERNEL_PARTITION_FAILED = 545005; | 系统内部加载模型算子失败。 | 请使用当前版本的atc命令重新转换模型，并确认算子包已正确安装后重试。 |
+| uint32_t ACL_ERROR_GE_EXEC_RELEASE_MODEL_DATA = 545006; | 系统内释放模型空间失败。 | 请检查释放模型数据时，是否仍有该模型的推理任务在执行；请先确保模型执行完成（已做Stream同步）后再释放。 |
+| uint32_t ACL_ERROR_GE_COMMAND_HANDLE = 545007; | 系统内命令操作失败。 | 请根据日志确认所调用接口传入的命令参数是否正确。 |
+| uint32_t ACL_ERROR_GE_GET_TENSOR_INFO = 545008; | 系统内获取张量数据失败。 | 请根据日志确认失败时调用的接口及其入参。 |
+| uint32_t ACL_ERROR_GE_UNLOAD_MODEL = 545009; | 系统内卸载模型空间失败。 | 请检查调用aclmdlUnload之前，该模型上的推理任务是否已全部执行完成（已做Stream同步），modelId是否有效。 |
+| uint32_t ACL_ERROR_GE_MODEL_EXECUTE_TIMEOUT = 545601; | 模型执行超时 | 请检查以下情况：<br>请检查输入数据是否已正常送入模型的输入队列。<br>请检查超时时间是否设置过短，可以适当调大。<br>请确认模型内部的算子是否执行异常，若是，需根据日志检查执行超时或异常的算子。 |
 | uint32_t ACL_ERROR_GE_REDEPLOYING = 545602; | 正在重部署。 | 等待重部署动作完成后重新调用相关接口。 |
