@@ -55,7 +55,7 @@ class Mc2LibraryStub {
   uint32_t launch_result = 0U;
   void *comm = nullptr;
   std::vector<std::string> groups;
-  std::vector<std::pair<void *, void *>> launches;
+  std::vector<std::pair<std::vector<void *>, void *>> launches;
   std::function<void()> on_launch;
   size_t open_calls = 0U;
   size_t symbol_calls = 0U;
@@ -94,7 +94,7 @@ class Mc2LibraryStub {
       return reinterpret_cast<void *>(&GetComm);
     }
     EXPECT_EQ(handle, &self.mc2_handle_);
-    EXPECT_STREQ(name, "Mc2CcKernelLaunch");
+    EXPECT_STREQ(name, "Mc2CcKernelsLaunch");
     return reinterpret_cast<void *>(&Launch);
   }
 
@@ -105,11 +105,12 @@ class Mc2LibraryStub {
     return self.query_result;
   }
 
-  static uint32_t Launch(void *stream, void *context, uint32_t size) {
+  static uint32_t Launch(void **streams, size_t stream_count, void *context, uint32_t size) {
     auto &self = *Active();
-    EXPECT_NE(stream, nullptr);
+    EXPECT_NE(streams, nullptr);
+    EXPECT_GT(stream_count, 0U);
     EXPECT_EQ(size, UINT32_MAX);
-    self.launches.emplace_back(stream, context);
+    self.launches.emplace_back(std::vector<void *>(streams, streams + stream_count), context);
     if (self.on_launch) {
       self.on_launch();
     }

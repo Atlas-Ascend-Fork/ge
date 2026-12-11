@@ -66,17 +66,21 @@ HcclResult HcclDllHcomMgr::HcomGetCommHandleByGroupFunc(const std::string &group
   return get_comm_func(group.c_str(), &comm);
 }
 
-HcclResult HcclDllHcomMgr::CcuKernelLaunchFunc(void *stream, void *context) {
-  GELOGI("[GE_MC2_CCU] mc2_client launch wrapper enter, stream[%p], context[%p].", stream, context);
-  if (stream == nullptr || context == nullptr) {
-    GELOGE(FAILED, "mc2_client CCU stream or context is null.");
+HcclResult HcclDllHcomMgr::CcuKernelLaunchFunc(void **streams, size_t stream_count, void *context) {
+  GELOGI("[GE_MC2_CCU] mc2_client launch wrapper enter, streamCount[%zu], context[%p].", stream_count, context);
+  if (streams == nullptr || context == nullptr) {
+    GELOGE(FAILED, "mc2_client CCU streams or context is null.");
     return HCCL_E_PTR;
+  }
+  if (stream_count == 0U) {
+    GELOGE(FAILED, "mc2_client GE replay requires model-bound streams.");
+    return HCCL_E_PARA;
   }
   static std::mutex load_mutex;
   std::unique_lock<std::mutex> lock(load_mutex);
   if (mc2_ccu_kernel_launch_func_ == nullptr) {
     if (mc2_dll_handle_ == nullptr) {
-      GELOGI("[GE_MC2_CCU] loading libmc2_client.so for Mc2CcKernelLaunch.");
+      GELOGI("[GE_MC2_CCU] loading libmc2_client.so for Mc2CcKernelsLaunch.");
       mc2_dll_handle_ = dlopen("libmc2_client.so", RTLD_NOW | RTLD_LOCAL);
       if (mc2_dll_handle_ == nullptr) {
         GELOGE(FAILED, "Failed to load libmc2_client.so: %s.", dlerror());
@@ -85,21 +89,23 @@ HcclResult HcclDllHcomMgr::CcuKernelLaunchFunc(void *stream, void *context) {
     }
     // Match opbase's stable return-value ABI without depending on the CCU internal headers.
     mc2_ccu_kernel_launch_func_ =
-        reinterpret_cast<uint32_t (*)(void *, void *, uint32_t)>(dlsym(mc2_dll_handle_, "Mc2CcKernelLaunch"));
+        reinterpret_cast<uint32_t (*)(void **, size_t, void *, uint32_t)>(dlsym(mc2_dll_handle_, "Mc2CcKernelsLaunch"));
     if (mc2_ccu_kernel_launch_func_ == nullptr) {
-      GELOGE(FAILED, "Failed to load mc2_client Mc2CcKernelLaunch: %s.", dlerror());
+      GELOGE(FAILED, "Failed to load mc2_client Mc2CcKernelsLaunch: %s.", dlerror());
       return HCCL_E_INTERNAL;
     }
-    GELOGI("[GE_MC2_CCU] resolved Mc2CcKernelLaunch from libmc2_client.so, handle[%p].", mc2_dll_handle_);
+    GELOGI("[GE_MC2_CCU] resolved Mc2CcKernelsLaunch from libmc2_client.so, handle[%p].", mc2_dll_handle_);
   }
   const auto launch_func = mc2_ccu_kernel_launch_func_;
   lock.unlock();
-  GELOGI("[GE_MC2_CCU] calling mc2_client Mc2CcKernelLaunch, stream[%p], context[%p].", stream, context);
+  GELOGI("[GE_MC2_CCU] calling mc2_client Mc2CcKernelsLaunch, streamCount[%zu], context[%p].", stream_count, context);
   // Temporary for bring-up: mc2_client only checks the size lower bound and copies sizeof(OpResCtx).
-  const uint32_t ret = launch_func(stream, context, UINT32_MAX);
-  GELOGI("[GE_MC2_CCU] mc2_client Mc2CcKernelLaunch returned, ret[%u], stream[%p], context[%p].", ret, stream, context);
+  const uint32_t ret = launch_func(streams, stream_count, context, UINT32_MAX);
+  GELOGI("[GE_MC2_CCU] mc2_client Mc2CcKernelsLaunch returned, ret[%u], streamCount[%zu], context[%p].", ret,
+         stream_count, context);
   if (ret != 0U) {
-    GELOGE(FAILED, "mc2_client Mc2CcKernelLaunch failed, ret[%u], stream[%p], context[%p].", ret, stream, context);
+    GELOGE(FAILED, "mc2_client Mc2CcKernelsLaunch failed, ret[%u], streamCount[%zu], context[%p].", ret, stream_count,
+           context);
     return HCCL_E_INTERNAL;
   }
   return HCCL_SUCCESS;
