@@ -115,11 +115,12 @@ Status ExecutionOrderUtil::RestoreExecutionOrder(const std::string root_dir, con
   for (size_t i = 0; i < ep_count; ++i) {
     SliceGraphInfo &info = result.slice_graph_infos[i];
     std::unique_ptr<ExecutionPoint> exec_point_ptr;
-    const std::map<std::string, std::string> &ep_options = (order.slice_graphs_.empty() ? order.first_ep_options_
-                                                            : (i == ep_count - 1)       ? order.last_ep_options_
-                                                                                        : order.middle_ep_options_);
+    const bool is_first_ep = order.slice_graphs_.empty();
+    const std::map<std::string, std::string> &ep_options = (is_first_ep           ? order.first_ep_options_
+                                                            : (i == ep_count - 1) ? order.last_ep_options_
+                                                                                  : order.middle_ep_options_);
     GE_WARN_ASSERT_GRAPH_SUCCESS(
-        ep_util_.RestoreExecutionPoint(root_dir, user_graph_key, info, ep_options, exec_point_ptr),
+        ep_util_.RestoreExecutionPoint(root_dir, user_graph_key, info, ep_options, is_first_ep, exec_point_ptr),
         "Failed to restore ep.");
     GELOGD("Slice graph %lld restoration success.", exec_point_ptr->GetId());
     order.slice_graphs_.emplace_back(std::move(exec_point_ptr));

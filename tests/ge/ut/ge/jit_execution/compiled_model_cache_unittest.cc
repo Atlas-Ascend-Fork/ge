@@ -271,7 +271,8 @@ TEST_F(CompiledModelCacheUT, check_restore_execution_point_gep_list_type_error) 
   const SliceGraphInfo slice_graph_info{slice_graph_id, 1u};
   std::map<std::string, std::string> ep_options;
   std::unique_ptr<ExecutionPoint> exec_point_ptr;
-  EXPECT_EQ(ep_util.RestoreExecutionPoint(root_dir, user_graph_key_, slice_graph_info, ep_options, exec_point_ptr),
-            ge::FAILED);
+  EXPECT_EQ(
+      ep_util.RestoreExecutionPoint(root_dir, user_graph_key_, slice_graph_info, ep_options, false, exec_point_ptr),
+      ge::FAILED);
 }
 }  // namespace ge

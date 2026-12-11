@@ -111,8 +111,9 @@ class JitExecutor {
   Status ApplyFixedFeatureMemory(uint32_t instance_id) const;
   Status Compile(const std::vector<ge::Tensor> &inputs, GuardedExecutionPoint *gep, uint64_t session_id);
   Status ProcessAndExecuteGraphAsync(UserGraphExecution &task, aclrtStream const stream,
-                                     const std::vector<gert::Tensor> &inputs, std::vector<gert::Tensor> &outputs,
-                                     ExecutionPoint *ep, bool need_malloc_output = false);
+                                     const std::vector<gert::Tensor> &compile_inputs,
+                                     std::vector<gert::Tensor> &outputs, ExecutionPoint *ep,
+                                     bool need_malloc_output = false);
   Status CopyHostInputsToDevice(UserGraphExecution &execution_task, std::vector<gert::Tensor> &device_gert_tensors,
                                 const std::set<size_t> &keep_on_host_idxs = {});
   Status TryExecuteWithoutProcess(UserGraphExecution &task);
@@ -141,8 +142,6 @@ class JitExecutor {
     uint32_t instance_id{0U};
   };
   std::map<const ExecutionPoint *, GuardedExecutionCacheEntry> guarded_execution_cache_;
-  std::mutex cond_input_cache_mutex_;
-  std::map<ComputeGraph *, std::set<size_t>> cond_input_data_cache_;
 };
 }  // namespace ge
 

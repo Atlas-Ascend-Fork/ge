@@ -156,11 +156,26 @@ Status ExecutionOrder::AddNewSlice(const ComputeGraphPtr &graph, const std::vect
   GE_ASSERT_NOTNULL(partition_result.sliced_graph);
   GE_ASSERT_SUCCESS(SetOutputSizeIfNeed(partition_result.sliced_graph));
   GE_DUMP(partition_result.sliced_graph, dump_name + std::to_string(slice_graphs_.size()));
+  // remaining 图作为"下一张图"时的 cond ∪ value-dependent 输入索引(= 本 EP 输出下标)，在创建(独占访问)
+  // 时算好并固化：后续每次执行为下一 EP 准备输入直接读该集合，无需再扫图/抢共享锁；remaining 图发布后
+  // 仅被 NextPoint(切片)访问，消除锁外读 remaining 图与切图之间的竞争。
+  std::set<size_t> remaining_need_host_idxs;
+  if (partition_result.remaining_graph != nullptr) {
+    GE_ASSERT_SUCCESS(JitInferUtils::GetNeedHostInputIdxs(partition_result.remaining_graph, remaining_need_host_idxs));
+  }
+  // 本 EP 的 sliced 图 need-host 集合仅 EP0 需要(快路径/keep_on_host/Execute 首图消费)，其余 EP 不计算，
+  // 避免无用开销。
+  std::set<size_t> sliced_need_host_idxs;
+  if (slice_graphs_.empty()) {
+    GE_ASSERT_SUCCESS(JitInferUtils::GetNeedHostInputIdxs(partition_result.sliced_graph, sliced_need_host_idxs));
+  }
   // use vector index as ep id
   const auto &ep_options = SelectEpOption(partition_result);
   slice_graphs_.emplace_back(MakeUnique<ExecutionPoint>(slice_graphs_.size(), partition_result.sliced_graph,
                                                         partition_result.remaining_graph, ep_options));
   GE_ASSERT_NOTNULL(slice_graphs_.back());
+  slice_graphs_.back()->SetRemainingNeedHostIdxs(std::move(remaining_need_host_idxs));
+  slice_graphs_.back()->SetSlicedNeedHostIdxs(std::move(sliced_need_host_idxs));
   new_ep = slice_graphs_.back().get();
   GE_ASSERT_NOTNULL(new_ep);
   GELOGI("Add new slice graph[%ld] of user graph [%u], options:%s", new_ep->GetId(), user_graph_.user_graph_id,
