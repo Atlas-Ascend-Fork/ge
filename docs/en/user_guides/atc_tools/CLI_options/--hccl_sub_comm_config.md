@@ -33,7 +33,7 @@ Sets the path of the HCCL **sub-communication domain** configuration file, which
 
 ## Related Parameters
 
-When [--mode](--mode.md) is set to 7, the configuration of this parameter is not supported.
+None.
 
 ## Parameter Values
 
