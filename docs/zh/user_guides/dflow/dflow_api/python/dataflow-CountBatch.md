@@ -42,7 +42,7 @@ CountBatch(batch_size=0, slide_stride=0, timeout=0, padding=False)
 ```python
 import dataflow as df
 # 按需设置count_batch中的各个属性值，通过构造方法直接传入
-count_batch = df.CountBatch(batch_size=300, slide_stride=5,timeout=10,padding=300)
+count_batch = df.CountBatch(batch_size=300, slide_stride=5, timeout=10, padding=True)
 # 先创建后设置count_batch的值
 count_batch = df.CountBatch()
 count_batch.batch_size = 300

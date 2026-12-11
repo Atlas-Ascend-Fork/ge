@@ -44,7 +44,7 @@ Returns "TypeError" if the parameter type is incorrect.
 ```python
 import dataflow as df
 # Set each attribute value in count_batch as needed and pass them directly through the constructor
-count_batch = df.CountBatch(batch_size=300, slide_stride=5,timeout=10,padding=300)
+count_batch = df.CountBatch(batch_size=300, slide_stride=5, timeout=10, padding=True)
 # Create first and then set the value of count_batch
 count_batch = df.CountBatch()
 count_batch.batch_size = 300
