@@ -21,6 +21,7 @@
 #include "lowering/asc_lowerer/loop_common.h"
 #include "base/err_msg.h"
 #include "debug/ge_attr_define.h"
+#include "graph/debug/ge_op_types.h"
 #include "lowering/lowerings.h"
 #include "util/mem_utils.h"
 #include "utils/autofuse_utils.h"
@@ -35,6 +36,13 @@ constexpr const char_t *kFuseTypeExtern = "extern";
 bool CheckDstFuseTypes(const NodePtr &node) {
   std::vector<std::string> dst_fuse_types;
   for (const auto &dst_node : node->GetOutDataNodes()) {
+    // NetOutput 只有输入 anchor，没有输出 anchor，GetOutDataAnchor(0) 会 ReportInterErrMessage(E18888)，
+    // 该错误会被落在 slog 中。常量直连输出时直接按 extern 处理，不拆分。
+    if (dst_node->GetType() == ge::NETOUTPUT) {
+      dst_fuse_types.emplace_back(kFuseTypeExtern);
+      GELOGD("dst node = %s is net output, fuse type = %s", dst_node->GetNamePtr(), kFuseTypeExtern);
+      continue;
+    }
     (void)LoweringManager::Lowering(dst_node);
     const auto node_out_anchor = dst_node->GetOutDataAnchor(0);
     const auto node_kernel_box = loop::GetKernelBox(node_out_anchor);
