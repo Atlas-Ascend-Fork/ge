@@ -96,7 +96,7 @@ class UserGraphControl {
   RunGraphMode GetRunGraphMode() const;
   void SetRunGraphMode(const RunGraphMode &mode);
   Status ExecuteGraphWithStreamAsync(std::unique_ptr<UserGraphExecution> task);
-  Status CompileGraph(uint64_t session_id);
+  Status CompileGraph(uint64_t session_id, const std::vector<ge::Tensor> &inputs = {});
   CompiledGraphSummaryPtr GetCompiledGraphSummary();
   Status SetGraphConstMemoryBase(const void *const memory, size_t size);
   Status UpdateGraphFeatureMemoryBase(const void *const memory, size_t size);
@@ -116,10 +116,10 @@ class UserGraphControl {
   void StopQueue();
   void ExecuteUserGraph();
   void SetLoadOptions(const std::map<AscendString, AscendString> &load_options);
-  Status CompileCompleteGraph(uint64_t session_id);
+  Status CompileCompleteGraph(uint64_t session_id, const std::vector<ge::Tensor> &inputs);
   Status EnsureWholeGraphAdded();
-  Status EnsureWholeGraphCompiled(const std::vector<gert::Tensor> &inputs, uint64_t session_id);
   Status EnsureWholeGraphLoaded(const std::map<AscendString, AscendString> &options, void *stream);
+  Status RunGraphJit(const std::vector<gert::Tensor> &inputs, std::vector<gert::Tensor> &outputs, uint64_t session_id);
   Status GetCompiledGraphId(uint32_t &graph_id);
 
   uint32_t user_graph_id_;
@@ -154,7 +154,6 @@ class UserGraphControl {
   bool compiled_flag_{false};
   uint32_t whole_graph_instance_id_{0U};
   bool whole_graph_added_{false};
-  bool whole_graph_compiled_{false};
   bool whole_graph_loaded_{false};
   // AutoFuse 用户图级别的构建/加载状态：仅供 GetBuildFlag/GetLoadFlag 判断是否需要预编译/预加载，
   // 首次 CompileGraph/LoadGraph/Execute 成功后置 true，不随 AddGraph 多实例重置

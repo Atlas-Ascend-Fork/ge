@@ -425,6 +425,10 @@ Status JitExecutor::GetOrCompileGuardedExecutionPoint(UserGraphExecution &task,
     execution_info.gep = ep->FindGuardedByCompiledGraphId(cache_entry.compiled_graph_id, compile_inputs);
     if (JIT_GEP_COMPILED(execution_info.gep)) {
       execution_info.instance_id = cache_entry.instance_id;
+      if ((task.callback != nullptr) && !graph_manager_.GetLoadFlag(execution_info.instance_id)) {
+        GE_ASSERT_SUCCESS(ApplyFixedFeatureMemory(execution_info.instance_id));
+        GE_ASSERT_SUCCESS(compile_context_.Load(execution_info.instance_id, task.load_options, stream));
+      }
       return SUCCESS;
     }
   }
@@ -439,7 +443,7 @@ Status JitExecutor::GetOrCompileGuardedExecutionPoint(UserGraphExecution &task,
          task.session_id);
 
   JIT_ASSERT_SUCCESS(CompileAndLoad(compile_inputs, execution_info.gep, execution_info.instance_id, stream,
-                                    task.load_options, task.session_id),
+                                    task.load_options, task.session_id, task.callback != nullptr),
                      task);
   guarded_execution_cache_[ep] = {true, execution_info.gep->GetCompiledGraphId(), execution_info.instance_id};
   return SUCCESS;
@@ -504,6 +508,10 @@ Status JitExecutor::TryExecuteWithoutProcessWithCallback(UserGraphExecution &tas
         return ge::UNSUPPORTED;
       }
       instance_id = iter->second;
+      if (!graph_manager_.GetLoadFlag(instance_id)) {
+        GELOGI("Graph id:%u is compiled but not loaded, fall back to JIT processing.", instance_id);
+        return ge::UNSUPPORTED;
+      }
     }
   }
   if (!inputs_on_host) {
@@ -562,6 +570,10 @@ Status JitExecutor::TryExecuteWithoutProcess(UserGraphExecution &task) {
         return ge::UNSUPPORTED;
       }
       instance_id = iter->second;
+      if (!graph_manager_.GetLoadFlag(instance_id)) {
+        GELOGI("Graph id:%u is compiled but not loaded, fall back to JIT processing.", instance_id);
+        return ge::UNSUPPORTED;
+      }
     }
   }
   if (!inputs_on_host) {
@@ -592,7 +604,8 @@ Status JitExecutor::Compile(const std::vector<ge::Tensor> &inputs, GuardedExecut
 
 Status JitExecutor::CompileAndLoad(const std::vector<gert::Tensor> &inputs, GuardedExecutionPoint *gep,
                                    uint32_t &instance_id, const rtStream_t stream,
-                                   const std::map<AscendString, AscendString> &load_options, uint64_t session_id) {
+                                   const std::map<AscendString, AscendString> &load_options, uint64_t session_id,
+                                   bool auto_load_compiled_graph) {
   /*
    * | epm status    | instance exists | instance does not exist |
    * |---------------|-----------------|--------------------|
@@ -635,6 +648,10 @@ Status JitExecutor::CompileAndLoad(const std::vector<gert::Tensor> &inputs, Guar
       gep->SetForked(instance_id);
     } else {
       instance_id = iter->second;
+      if (auto_load_compiled_graph && !graph_manager_.GetLoadFlag(instance_id)) {
+        GE_ASSERT_SUCCESS(ApplyFixedFeatureMemory(instance_id));
+        GE_ASSERT_SUCCESS(compile_context_.Load(instance_id, load_options, stream));
+      }
     }
   }
   return SUCCESS;
