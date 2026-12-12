@@ -32,6 +32,8 @@ constexpr uint64_t kMemAlignSize = 32U;
 // 小输入合并 H2D：输入较多时可减少描述符开销，输入太少时合并收益不足以抵消额外开销
 constexpr size_t kMergeInputMinNum = 8U;
 constexpr size_t kDirectBatchMinBytes = 1UL << 20;
+// Direct batch 的每个条目都有固定调度开销。平均输入较小时，Host 汇聚后一次 H2D 更高效。
+constexpr size_t kDirectBatchMinAvgBytes = 128UL * 1024U;
 // 合并后每个输入的起始地址按 512B 对齐，避免破坏对地址对齐有要求的算子
 constexpr size_t kMergeInputAlignSize = 512U;
 
@@ -178,12 +180,23 @@ InputMergeCopyContext::CopyPlan InputMergeCopyContext::BuildCopyPlan(const std::
                                                                      bool enable_batch) const {
   CopyPlan plan;
   plan.mode = enable_batch ? CopyMode::kIndividualBatch : CopyMode::kIndividualMemcpy;
-  if (!BuildReusableMergeLayout(src_tensors, plan) || plan.total_size > max_bytes_) {
+  const bool layout_valid = BuildReusableMergeLayout(src_tensors, plan);
+  if (!layout_valid || plan.total_size > max_bytes_) {
+    GELOGD("[InputMergeCopy] merge unavailable, reason:%s, input_num:%zu, layout_size:%zu, max_size:%zu, mode:%s",
+           layout_valid ? "capacity_exceeded" : "layout_not_applicable", src_tensors.size(), plan.total_size,
+           max_bytes_, enable_batch ? "individual_batch" : "individual_memcpy");
     return plan;
   }
-  plan.mode = enable_batch && plan.effective_size > kDirectBatchMinBytes && plan.non_empty_count >= kMergeInputMinNum
-                  ? CopyMode::kMergeDirectBatch
-                  : CopyMode::kMergeHostPack;
+  const size_t average_input_size = plan.non_empty_count == 0U ? 0U : plan.effective_size / plan.non_empty_count;
+  const bool use_direct_batch = enable_batch && plan.effective_size > kDirectBatchMinBytes &&
+                                plan.non_empty_count >= kMergeInputMinNum &&
+                                average_input_size >= kDirectBatchMinAvgBytes;
+  plan.mode = use_direct_batch ? CopyMode::kMergeDirectBatch : CopyMode::kMergeHostPack;
+  GELOGD(
+      "[InputMergeCopy] mode:%s, input_num:%zu, non_empty_num:%zu, effective_size:%zu, average_input_size:%zu, "
+      "layout_size:%zu, batch_enabled:%d",
+      use_direct_batch ? "direct_batch" : "host_pack", src_tensors.size(), plan.non_empty_count, plan.effective_size,
+      average_input_size, plan.total_size, static_cast<int32_t>(enable_batch));
   return plan;
 }
 
@@ -825,7 +838,6 @@ std::vector<gert::Tensor> TensorTransUtils::ShareFromGertTenosrs(const std::vect
 }
 
 void TensorTransUtils::AddMemcpyBatchParam(const MemcpyParam &param, MemcpyBatchParam &memcpy_batch_params) {
-  GELOGD("Prepare data for batch memcpy, idx: %zu", param.idx);
   aclrtMemcpyBatchAttr attr;
   // 仅支持H2D
   attr.srcLoc.type = ACL_MEM_LOCATION_TYPE_HOST;
@@ -853,6 +865,7 @@ Status TensorTransUtils::TryBatchMemcpy(MemcpyBatchParam &args) {
     return static_cast<Status>(aclrtMemcpy(args.dsts[0], args.dst_aligned_sizes[0], args.srcs[0], args.src_sizes[0],
                                            ACL_MEMCPY_HOST_TO_DEVICE));
   }
+  GELOGD("Prepare batch memcpy, items:%zu", args.srcs.size());
   size_t fail_idx = std::numeric_limits<size_t>::max();
   const aclError ret = aclrtMemcpyBatch(
       const_cast<void **>(args.dsts.data()), const_cast<size_t *>(args.dst_aligned_sizes.data()),
