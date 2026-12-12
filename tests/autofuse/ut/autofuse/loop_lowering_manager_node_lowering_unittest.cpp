@@ -4828,4 +4828,172 @@ TEST_F(LoopNodeLoweringUT, BNTrainingUpdateV3DynamicShapeFallback) {
   EXPECT_NE(LoweringManager::Lowering(node), GRAPH_SUCCESS);
 }
 
+TEST_F(LoopNodeLoweringUT, BatchNormSingletonReductionAxes) {
+  const auto origin = autofuse::AutoFuseConfig::LoweringConfig().experimental_lowering_reduce;
+  GE_MAKE_GUARD(
+      config, [origin]() { autofuse::AutoFuseConfig::MutableLoweringConfig().experimental_lowering_reduce = origin; });
+  autofuse::AutoFuseConfig::MutableLoweringConfig().experimental_lowering_reduce = true;
+  for (const auto &spatial : {std::string("1"), std::string("4"), std::string("s0")}) {
+    es::Graph builder("batchnorm singleton");
+    auto x = builder.CreateInput(0, "x", nullptr);
+    auto scale = builder.CreateInput(1, "scale", nullptr);
+    auto offset = builder.CreateInput(2, "offset", nullptr);
+    auto mean = builder.CreateInput(3, "mean", nullptr);
+    auto variance = builder.CreateInput(4, "variance", nullptr);
+    x.SetSymbolShape({"1", "3", "1", spatial.c_str()});
+    for (auto *input : {&scale, &offset, &mean, &variance}) {
+      input->SetSymbolShape({"3"});
+    }
+    auto norm = es::BatchNorm(x, scale, offset, mean, variance);
+    norm.y.SetSymbolShape({"1", "3", "1", spatial.c_str()});
+    norm.batch_mean.SetSymbolShape({"3"});
+    norm.batch_variance.SetSymbolShape({"3"});
+    norm.reserve_space_1.SetSymbolShape({"3"});
+    norm.reserve_space_2.SetSymbolShape({"3"});
+    norm.reserve_space_3.SetSymbolShape({"1"});
+    builder.SetOutput(norm.y, 0);
+    auto graph = builder.Build();
+    auto cg = GraphUtilsEx::GetComputeGraph(*graph);
+    auto node = cg->FindNode("BatchNorm_0");
+    ASSERT_NE(node, nullptr);
+    ASSERT_TRUE(AttrUtils::SetStr(node->GetOpDesc(), "data_format", "NCHW"));
+    ASSERT_TRUE(AttrUtils::SetBool(node->GetOpDesc(), "is_training", true));
+    for (size_t i = 3U; i < 5U; ++i) {
+      auto in = node->GetInDataAnchor(i);
+      ASSERT_EQ(GraphUtils::RemoveEdge(in->GetPeerOutAnchor(), in), GRAPH_SUCCESS);
+    }
+    ASSERT_EQ(LoweringManager::Lowering(node), GRAPH_SUCCESS);
+    auto kernel = loop::GetKernelBox(node->GetOutDataAnchor(0));
+    ASSERT_TRUE(kernel.IsSupport());
+    const auto readable = kernel.Readable();
+    if (spatial == "1") {
+      EXPECT_FALSE(kernel.IsReduction());
+      EXPECT_EQ(readable.find("ops.Mean"), string::npos);
+    } else {
+      EXPECT_TRUE(kernel.IsReduction());
+      EXPECT_NE(readable.find("dim=3"), string::npos);
+    }
+    EXPECT_NE(kernel.Realize<loop::AscOverrides>("batchnorm_singleton"), nullptr);
+  }
+}
+
+TEST_F(LoopNodeLoweringUT, RmsNormSingletonReductionAxes) {
+  const auto origin = autofuse::AutoFuseConfig::LoweringConfig().experimental_lowering_reduce;
+  GE_MAKE_GUARD(
+      config, [origin]() { autofuse::AutoFuseConfig::MutableLoweringConfig().experimental_lowering_reduce = origin; });
+  autofuse::AutoFuseConfig::MutableLoweringConfig().experimental_lowering_reduce = true;
+  for (const auto &dim : {std::string("1"), std::string("4"), std::string("s0")}) {
+    es::Graph builder("rmsnorm singleton");
+    auto x = builder.CreateInput(0, "x", nullptr);
+    auto gamma = builder.CreateInput(1, "gamma", nullptr);
+    x.SetSymbolShape({"2", dim.c_str(), "1"});
+    gamma.SetSymbolShape({dim.c_str(), "1"});
+    auto norm = es::RmsNorm(x, gamma, 0.001F);
+    norm.y.SetSymbolShape({"2", dim.c_str(), "1"});
+    norm.rstd.SetSymbolShape({"2", "1", "1"});
+    builder.SetOutput(norm.y, 0);
+    auto graph = builder.Build();
+    auto cg = GraphUtilsEx::GetComputeGraph(*graph);
+    auto node = cg->FindNode("RmsNorm_0");
+    ASSERT_NE(node, nullptr);
+    node->GetOpDesc()->MutableOutputDesc(1)->SetDataType(DT_FLOAT);
+    ASSERT_EQ(LoweringManager::Lowering(node), GRAPH_SUCCESS);
+    auto kernel = loop::GetKernelBox(node->GetOutDataAnchor(0));
+    ASSERT_TRUE(kernel.IsSupport());
+    if (dim == "1") {
+      EXPECT_FALSE(kernel.IsReduction());
+      EXPECT_EQ(kernel.Readable().find("ops.Mean"), string::npos);
+    } else {
+      EXPECT_TRUE(kernel.IsReduction());
+      EXPECT_NE(kernel.Readable().find("dim=1"), string::npos);
+    }
+    EXPECT_NE(kernel.Realize<loop::AscOverrides>("rmsnorm_singleton"), nullptr);
+  }
+}
+
+TEST_F(LoopNodeLoweringUT, LayerNormSingletonReductionAxes) {
+  const auto origin = autofuse::AutoFuseConfig::LoweringConfig().experimental_lowering_reduce;
+  GE_MAKE_GUARD(
+      config, [origin]() { autofuse::AutoFuseConfig::MutableLoweringConfig().experimental_lowering_reduce = origin; });
+  autofuse::AutoFuseConfig::MutableLoweringConfig().experimental_lowering_reduce = true;
+  for (const auto &dim : {std::string("1"), std::string("4")}) {
+    for (const bool v3 : {false, true}) {
+      es::Graph builder("layernorm singleton");
+      auto x = builder.CreateInput(0, "x", nullptr);
+      auto gamma = builder.CreateInput(1, "gamma", nullptr);
+      auto beta = builder.CreateInput(2, "beta", nullptr);
+      x.SetSymbolShape({"2", dim.c_str(), "1"});
+      gamma.SetSymbolShape({dim.c_str(), "1"});
+      beta.SetSymbolShape({dim.c_str(), "1"});
+      if (v3) {
+        auto norm = es::LayerNormV3(x, gamma, beta, -2, -2, 0.001F);
+        norm.y.SetSymbolShape({"2", dim.c_str(), "1"});
+        norm.mean.SetSymbolShape({"2", "1", "1"});
+        norm.rstd.SetSymbolShape({"2", "1", "1"});
+        builder.SetOutput(norm.y, 0);
+      } else {
+        auto norm = es::LayerNorm(x, gamma, beta, -2, -2, 0.001F);
+        norm.y.SetSymbolShape({"2", dim.c_str(), "1"});
+        norm.mean.SetSymbolShape({"2", "1", "1"});
+        norm.variance.SetSymbolShape({"2", "1", "1"});
+        builder.SetOutput(norm.y, 0);
+      }
+      auto graph = builder.Build();
+      auto cg = GraphUtilsEx::GetComputeGraph(*graph);
+      auto node = cg->FindNode(v3 ? "LayerNormV3_0" : "LayerNorm_0");
+      ASSERT_NE(node, nullptr);
+      ASSERT_EQ(LoweringManager::Lowering(node), GRAPH_SUCCESS);
+      auto kernel = loop::GetKernelBox(node->GetOutDataAnchor(0));
+      ASSERT_TRUE(kernel.IsSupport());
+      if (dim == "1") {
+        EXPECT_FALSE(kernel.IsReduction());
+        EXPECT_EQ(kernel.Readable().find("ops.LayerNormSum"), string::npos);
+      } else {
+        EXPECT_TRUE(kernel.IsReduction());
+        EXPECT_NE(kernel.Readable().find("dim=1"), string::npos);
+      }
+      EXPECT_NE(kernel.Realize<loop::AscOverrides>("layernorm_singleton"), nullptr);
+    }
+  }
+}
+
+TEST_F(LoopNodeLoweringUT, AddLayerNormSingletonReductionAxes) {
+  const auto origin = autofuse::AutoFuseConfig::LoweringConfig().experimental_lowering_reduce;
+  GE_MAKE_GUARD(
+      config, [origin]() { autofuse::AutoFuseConfig::MutableLoweringConfig().experimental_lowering_reduce = origin; });
+  autofuse::AutoFuseConfig::MutableLoweringConfig().experimental_lowering_reduce = true;
+  for (const auto &dim : {std::string("1"), std::string("4")}) {
+    es::Graph builder("addlayernorm singleton");
+    auto x1 = builder.CreateInput(0, "x1", nullptr);
+    auto x2 = builder.CreateInput(1, "x2", nullptr);
+    auto gamma = builder.CreateInput(2, "gamma", nullptr);
+    auto beta = builder.CreateInput(3, "beta", nullptr);
+    x1.SetSymbolShape({"2", dim.c_str(), "1"});
+    x2.SetSymbolShape({"2", dim.c_str(), "1"});
+    gamma.SetSymbolShape({dim.c_str(), "1"});
+    beta.SetSymbolShape({dim.c_str(), "1"});
+    auto norm = es::AddLayerNorm(x1, x2, gamma, beta, nullptr, 0.001F, false);
+    norm.y.SetSymbolShape({"2", dim.c_str(), "1"});
+    norm.mean.SetSymbolShape({"2", "1", "1"});
+    norm.rstd.SetSymbolShape({"2", "1", "1"});
+    norm.x.SetSymbolShape({"2", dim.c_str(), "1"});
+    builder.SetOutput(norm.y, 0);
+    auto graph = builder.Build();
+    auto cg = GraphUtilsEx::GetComputeGraph(*graph);
+    auto node = cg->FindNode("AddLayerNorm_0");
+    ASSERT_NE(node, nullptr);
+    ASSERT_EQ(LoweringManager::Lowering(node), GRAPH_SUCCESS);
+    auto kernel = loop::GetKernelBox(node->GetOutDataAnchor(0));
+    ASSERT_TRUE(kernel.IsSupport());
+    if (dim == "1") {
+      EXPECT_FALSE(kernel.IsReduction());
+      EXPECT_EQ(kernel.Readable().find("ops.Mean"), string::npos);
+    } else {
+      EXPECT_TRUE(kernel.IsReduction());
+      EXPECT_NE(kernel.Readable().find("dim=1"), string::npos);
+    }
+    EXPECT_NE(kernel.Realize<loop::AscOverrides>("addlayernorm_singleton"), nullptr);
+  }
+}
+
 }  // namespace ge
