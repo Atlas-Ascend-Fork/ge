@@ -62,6 +62,7 @@ Status UserGraphsManager::AddGraph(uint32_t user_graph_id, const Graph &graph,
   }
   auto compute_graph = GraphUtilsEx::GetComputeGraph(graph);
   GE_ASSERT_NOTNULL(compute_graph);
+  GE_ASSERT_SUCCESS(graph_manager_.ModifyDataIndex(graph, options));
   SetLocalOmgContext(domi::GetContext());
   GetThreadLocalContext().SetGraphOption(options);
   std::lock_guard<std::mutex> locker(user_graph_ctrl_mutex_);
