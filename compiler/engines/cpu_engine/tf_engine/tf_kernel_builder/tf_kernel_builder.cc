@@ -218,7 +218,7 @@ ge::Status TfKernelBuilder::GenerateTask(const ge::Node &node, const ge::RunCont
   if (ge::AttrUtils::HasAttr(op_desc_ptr, kAttrNameUnknownShape)) {
     CHECK_RES_BOOL(ge::AttrUtils::GetInt(op_desc_ptr, ge::ATTR_NAME_UNKNOWN_SHAPE_TYPE, shape_type),
                    INVOKE_GRAPH_ITF_FAILED,
-                   AICPU_REPORT_INNER_ERR_MSG("Call ge::AttrUtils::GetStr failed to get attr[%s], op[%s].",
+                   AICPU_REPORT_INNER_ERR_MSG("Call ge::AttrUtils::GetInt failed to get attr[%s], op[%s].",
                                               ge::ATTR_NAME_UNKNOWN_SHAPE_TYPE.c_str(), node.GetName().c_str()))
     // unknown shape
     if (shape_type == ge::DEPEND_COMPUTE && !is_no_tiling) {
@@ -331,7 +331,7 @@ ge::Status TfKernelBuilder::GenerateFftsPlusTask(const ge::Node &node, const ge:
                              "Call TfKernelBuilder::MakeTaskExtInfo function failed, op[%s].", node.GetName().c_str())
     ffts_info.ext_len = task_ext_info.size();
     AICPU_CHECK_RES_WITH_LOG(BuildAicpuFftsPlusKernel(node, str_fwkop_kernel, run_context, task_info, index, ffts_info),
-                             "Call TfKernelBuilder::BuildAndLaunchKernel function failed, op[%s].",
+                             "Call TfKernelBuilder::BuildAicpuFftsPlusKernel function failed, op[%s].",
                              node.GetName().c_str())
 
     ext_info_args.append(task_ext_info.data(), task_ext_info.size());
@@ -567,7 +567,7 @@ ge::Status TfKernelBuilder::ConstructExtendInfoAndTaskdef(const ge::Node &node, 
     kernel_def_ex->set_kernel_ext_info(reinterpret_cast<void *>(task_ext_info.data()), task_ext_info.size());
     kernel_def_ex->set_kernel_ext_info_size(task_ext_info.size());
   }
-  AICPUE_LOGI("Node info: unknown shape is [%d], extend info length[%lu], op[%s], op type[%s]", is_unknown_shape,
+  AICPUE_LOGI("Node info: unknown shape is [%d], extend info length[%lu] bytes, op[%s], op type[%s]", is_unknown_shape,
               str_tf_kernel->extInfoLen, op_desc_ptr->GetName().c_str(), op_desc_ptr->GetType().c_str());
 
   g_task_def.set_stream_id(op_desc_ptr->GetStreamId());
@@ -601,13 +601,14 @@ ge::Status TfKernelBuilder::BuildAndLaunchKernel(const ge::Node &node, const ge:
                            node.GetName().c_str());
   // Update the FmkOp info
   AICPU_CHECK_RES(UpdateImplyTypeInfo(op_desc_ptr))
-  CHECK_UINT64_ADD_OVERFLOW(
-      str_tf_kernel->inputOutputLen, str_tf_kernel->nodeDefLen, ErrorCode::DATA_OVERFLOW,
-      "Overflow occurred when calculating total bytes of input/output info[%lu] and node def[%lu] op[%s].",
-      str_tf_kernel->inputOutputLen, str_tf_kernel->nodeDefLen, node.GetName().c_str())
+  CHECK_UINT64_ADD_OVERFLOW(str_tf_kernel->inputOutputLen, str_tf_kernel->nodeDefLen, ErrorCode::DATA_OVERFLOW,
+                            "Overflow occurred when calculating total bytes of input/output info[%lu] and node "
+                            "def[%lu] op[%s]. The sum must fit in uint64_t.",
+                            str_tf_kernel->inputOutputLen, str_tf_kernel->nodeDefLen, node.GetName().c_str())
   CHECK_UINT64_ADD_OVERFLOW(
       str_tf_kernel->inputOutputLen + str_tf_kernel->nodeDefLen, str_tf_kernel->funDefLibLen, ErrorCode::DATA_OVERFLOW,
-      "Overflow occurred when calculating total bytes of input/output [%lu] node def[%lu] function def[%lu] op[%s].",
+      "Overflow occurred when calculating total bytes of input/output [%lu] node def[%lu] function def[%lu] op[%s]. "
+      "The sum must fit in uint64_t.",
       str_tf_kernel->inputOutputLen, str_tf_kernel->nodeDefLen, str_tf_kernel->funDefLibLen, node.GetName().c_str())
 
   AICPU_CHECK_RES_WITH_LOG(ConstructExtendInfoAndTaskdef(node, run_context, str_tf_kernel),

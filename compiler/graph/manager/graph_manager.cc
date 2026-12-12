@@ -4952,7 +4952,7 @@ Status GraphManager::SetConstMemoryBase(uint32_t graph_id, const void *const mem
   }
 
   const auto compute_graph = graph_node->GetComputeGraph();
-  GE_ASSERT_NOTNULL(compute_graph, "graph_id:%u.", graph_id);
+  GE_ASSERT_NOTNULL(compute_graph, "compute_graph is null, graph_id:%u.", graph_id);
   GE_ASSERT_TRUE(!compute_graph->GetGraphUnknownFlag(), "Not supported for dynamic compiled graph.");
 
   auto const_mem = graph_node->GetConstMemoryBase();
@@ -4997,7 +4997,7 @@ Status GraphManager::UpdateFeatureMemoryBase(uint32_t graph_id, const void *cons
   }
   GetThreadLocalContext().SetGraphOption(graph_node->GetOptions());
   const auto compute_graph = graph_node->GetComputeGraph();
-  GE_ASSERT_NOTNULL(compute_graph, "graph_id:%u.", graph_id);
+  GE_ASSERT_NOTNULL(compute_graph, "compute_graph is null, graph_id:%u.", graph_id);
   GE_ASSERT_TRUE(!compute_graph->GetGraphUnknownFlag(), "Not supported for dynamic compiled graph.");
 
   bool has_been_set = false;
@@ -5220,7 +5220,7 @@ Status GraphManager::UpdateRefreshableFeatureMemoryBase(uint32_t graph_id, const
   }
 
   const auto compute_graph = graph_node->GetComputeGraph();
-  GE_ASSERT_NOTNULL(compute_graph, "graph_id:%u.", graph_id);
+  GE_ASSERT_NOTNULL(compute_graph, "compute_graph is null, graph_id:%u.", graph_id);
   GE_ASSERT_TRUE(!compute_graph->GetGraphUnknownFlag(), "Not supported for dynamic compiled graph.");
 
   if (IsOm2OnlineMode()) {

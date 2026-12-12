@@ -309,7 +309,7 @@ ge::Status BuildAicpuNodeDef(const ge::OpDescPtr &op_desc_ptr, aicpuops::NodeDef
     AICPU_CHECK_NOTNULL(input_tensor)
     auto aicpu_shape = input_tensor->mutable_tensor_shape();
     AICPU_CHECK_NOTNULL(aicpu_shape)
-    AICPUE_LOGI("Node %s add input index %zu to node_def.", op_desc_ptr->GetNamePtr(), i);
+    AICPUE_LOGI("Node %s adds input index %zu to node_def.", op_desc_ptr->GetNamePtr(), i);
     if (input_desc == nullptr) {
       AICPUE_LOGI("Node %s has optional input %zu", op_desc_ptr->GetNamePtr(), i);
       continue;

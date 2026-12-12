@@ -8,8 +8,8 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 
-#ifndef AIR_COMMON_OM2_DYNAMIC_CODEGEN_KERNEL_MEMORY_MEMORY_KERNEL_H_
-#define AIR_COMMON_OM2_DYNAMIC_CODEGEN_KERNEL_MEMORY_MEMORY_KERNEL_H_
+#ifndef AIR_COMMON_OM2_DYNAMIC_CODEGEN_KERNEL_MEMORY_MEMORY_KERNEL_CODE_BUILDER_H_
+#define AIR_COMMON_OM2_DYNAMIC_CODEGEN_KERNEL_MEMORY_MEMORY_KERNEL_CODE_BUILDER_H_
 
 #include "common/om2/dynamic_codegen/info_collect/kernel_code_builder.h"
 
@@ -22,4 +22,4 @@ std::shared_ptr<KernelCodeBuilder> CreateFreeMemoryCodeBuilder(uint32_t data);
 std::shared_ptr<KernelCodeBuilder> CreateFreeTensorMemoryCodeBuilder(uint32_t tensor);
 }  // namespace om2
 }  // namespace gert
-#endif  // AIR_COMMON_OM2_DYNAMIC_CODEGEN_KERNEL_MEMORY_MEMORY_KERNEL_H_
+#endif  // AIR_COMMON_OM2_DYNAMIC_CODEGEN_KERNEL_MEMORY_MEMORY_KERNEL_CODE_BUILDER_H_

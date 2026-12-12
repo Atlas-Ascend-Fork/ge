@@ -334,8 +334,8 @@ ge::Status AutoCastGraph::InsertCastForInput(const ge::InDataAnchorPtr &dst_anch
   AICPU_CHECK_NOTNULL(src_op)
   int32_t src_anchor_idx = AnchorUtils::GetIdx(src_anchor);
   CHECK_RES_BOOL(src_anchor_idx >= 0, FAILED,
-                 AICPU_REPORT_INNER_ERR_MSG("Invalid output anchor index[%d] of op[%s]", src_anchor_idx,
-                                            src_op->GetName().c_str()))
+                 AICPU_REPORT_INNER_ERR_MSG("Invalid output anchor index[%d] of op[%s], expected a non-negative index.",
+                                            src_anchor_idx, src_op->GetName().c_str()))
   GeTensorDesc src_tensor_desc = src_op->GetOutputDesc(static_cast<uint32_t>(src_anchor_idx));
   // get dst op desc
   auto dst_node = dst_anchor->GetOwnerNodeBarePtr();
@@ -343,9 +343,9 @@ ge::Status AutoCastGraph::InsertCastForInput(const ge::InDataAnchorPtr &dst_anch
   OpDescPtr dst_op = dst_node->GetOpDesc();
   AICPU_CHECK_NOTNULL(dst_op)
   int32_t dst_anchor_idx = AnchorUtils::GetIdx(dst_anchor);
-  CHECK_RES_BOOL(
-      dst_anchor_idx >= 0, FAILED,
-      AICPU_REPORT_INNER_ERR_MSG("Invalid input anchor index[%d] of op[%s]", dst_anchor_idx, dst_op->GetName().c_str()))
+  CHECK_RES_BOOL(dst_anchor_idx >= 0, FAILED,
+                 AICPU_REPORT_INNER_ERR_MSG("Invalid input anchor index[%d] of op[%s], expected a non-negative index.",
+                                            dst_anchor_idx, dst_op->GetName().c_str()))
   GeTensorDesc dst_tensor_desc = dst_op->GetInputDesc(static_cast<uint32_t>(dst_anchor_idx));
   // update input desc of dst node
   dst_tensor_desc.SetDataType(dst_type);
@@ -400,8 +400,8 @@ ge::Status AutoCastGraph::InsertCastForOutput(const ge::OutDataAnchorPtr &src_an
   AICPU_CHECK_NOTNULL(src_op)
   int32_t src_anchor_idx = AnchorUtils::GetIdx(src_anchor);
   CHECK_RES_BOOL(src_anchor_idx >= 0, FAILED,
-                 AICPU_REPORT_INNER_ERR_MSG("Invalid output anchor index[%d] of op[%s]", src_anchor_idx,
-                                            src_op->GetName().c_str()))
+                 AICPU_REPORT_INNER_ERR_MSG("Invalid output anchor index[%d] of op[%s], expected a non-negative index.",
+                                            src_anchor_idx, src_op->GetName().c_str()))
   GeTensorDesc src_tensor_desc = src_op->GetOutputDesc(static_cast<uint32_t>(src_anchor_idx));
   // update output desc of src node
   src_tensor_desc.SetDataType(src_type);

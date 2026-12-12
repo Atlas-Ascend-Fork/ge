@@ -147,9 +147,8 @@ Status IsNeedInsertCastBeforeStore(const AscGraph &asc_graph, const NodePtr &sto
   // store和前面节点dtype一致，不做处理
   if (peer_output_tensor_desc->GetDataType() == store_output_tensor_desc->GetDataType()) {
     GELOGI("node %s(%s) in graph %s, has same dtype(%s) node in front of it, does not need to insert cast",
-           store_node->GetNamePtr(), store_node->GetTypePtr(),
-           TypeUtils::DataTypeToSerialString(store_output_tensor_desc->GetDataType()).c_str(),
-           asc_graph.GetName().c_str());
+           store_node->GetNamePtr(), store_node->GetTypePtr(), asc_graph.GetName().c_str(),
+           TypeUtils::DataTypeToSerialString(store_output_tensor_desc->GetDataType()).c_str());
     need_insert = false;
     return SUCCESS;
   }

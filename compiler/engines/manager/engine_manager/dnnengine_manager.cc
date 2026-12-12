@@ -84,7 +84,7 @@ void SetHostCpuCustomOp(const OpDescPtr &op_desc, OpInfo &matched_op_info) {
   matched_op_info.engine = kEngineNameCustom;
   matched_op_info.opKernelLib = kCustomOpKernelLibName;
   (void)AttrUtils::SetStr(op_desc, kAttrLowingFunc, kHostCpuCustomOpLowerFunc);
-  GELOGD("DNNEngineManager:Set kernel_lib %s, atomic engine %s, to node %s, LowerFunc %s",
+  GELOGD("DNNEngineManager:Set kernel_lib [%s], atomic engine [%s], to node [%s], LowerFunc [%s]",
          kCustomOpKernelLibName.c_str(), kEngineNameCustom.c_str(), op_desc->GetName().c_str(),
          kHostCpuCustomOpLowerFunc.c_str());
 }

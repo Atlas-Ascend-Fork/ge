@@ -54,6 +54,9 @@ class VISIBILITY_EXPORT ScalableAllocator : public MemoryPool {
   ge::Status Finalize(bool no_log = false) override;
   ge::MemBlock *ConvertToRootBlock(ge::MemBlock *block) override;
   void InitExpandableAllocator(ge::Allocator &allocator, const rtMemType_t memory_type = RT_MEMORY_HBM);
+  void DeferHbmVaReservation() {
+    hbm_va_reservation_pending_ = true;
+  }
   ge::Status InitFixSizedAllocator(ge::Allocator &allocator, void *base_addr, size_t size);
 
   size_t GetIdleSpanCountOfLayer(const SpanLayerId layer_id) const;
@@ -148,6 +151,7 @@ class VISIBILITY_EXPORT ScalableAllocator : public MemoryPool {
   size_t set_try_count_{10U};
   size_t new_va_size_{0U};
   bool is_fix_sized_{false};
+  bool hbm_va_reservation_pending_{false};
 };
 }  // namespace gert
 

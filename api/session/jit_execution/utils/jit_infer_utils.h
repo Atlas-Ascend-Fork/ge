@@ -11,6 +11,7 @@
 #ifndef CANN_GRAPH_ENGINE_JIT_INFER_UTILS_H
 #define CANN_GRAPH_ENGINE_JIT_INFER_UTILS_H
 
+#include <set>
 #include "ge/ge_api_types.h"
 #include "graph/compute_graph.h"
 #include "graph/preprocess/graph_prepare.h"
@@ -28,6 +29,10 @@ class JitInferUtils {
 
   static Status InferGraphAndGetInferredNodes(const ComputeGraphPtr &graph, const std::vector<GeTensor> &inputs,
                                               std::vector<NodePtr> &inferred_nodes);
+
+  // 收集图(通常是 remaining 图)中"必须保留在 host"的输入索引：cond ∪ value-dependent。
+  // 同时会把 value-dependent 结果缓存为该图的属性，供后续符号化复用同一集合。
+  static Status GetNeedHostInputIdxs(const ComputeGraphPtr &graph, std::set<size_t> &need_host_idxs);
 };
 }  // namespace ge
 

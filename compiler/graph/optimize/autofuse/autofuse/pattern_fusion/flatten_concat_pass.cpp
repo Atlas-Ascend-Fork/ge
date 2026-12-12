@@ -64,7 +64,8 @@ bool GetConcatNodeConcatDim(const NodePtr &concat_node, int64_t &node_concat_dim
     const auto &tensor_desc = perm_tensor->GetTensorDesc();
     GE_CHK_BOOL_RET_SPECIAL_STATUS(
         !((tensor_desc.GetShape().GetShapeSize() == 1) || (tensor_desc.GetShape().IsScalar())), false,
-        "concat dim input shape is invalid");
+        "concat dim input shape %s is invalid, expected scalar or one element",
+        tensor_desc.GetShape().ToString().c_str());
 
     if (tensor_desc.GetDataType() == DT_INT32) {
       const auto *perm_data = reinterpret_cast<const int32_t *>(perm_tensor->GetData().data());
@@ -73,7 +74,8 @@ bool GetConcatNodeConcatDim(const NodePtr &concat_node, int64_t &node_concat_dim
       const auto *perm_data = reinterpret_cast<const int64_t *>(perm_tensor->GetData().data());
       concat_dim = static_cast<int64_t>(perm_data[0]);
     } else {
-      REPORT_INNER_ERR_MSG("E19999", "Remove node:%s(%s)", concat_node->GetName().c_str(),
+      REPORT_INNER_ERR_MSG("E19999", "Unsupported concat dim dtype %d for node %s(%s)",
+                           static_cast<int>(tensor_desc.GetDataType()), concat_node->GetName().c_str(),
                            concat_node->GetType().c_str());
       return false;
     }

@@ -1018,6 +1018,54 @@ TEST_F(LoopApiUT, StoreMatmulInputNull2) {
   EXPECT_TRUE(kernel_box.IsExternKernel());
 }
 
+TEST_F(LoopApiUT, StoreConv2DInvalidInputCountFallsBack) {
+  auto data = es_graph_->CreateInput(0, "data", nullptr);
+  data.SetSymbolShape({"2", "3"});
+  auto pack = es::Pack({data, data}, 0, 2);
+  pack.SetSymbolShape({"2", "2", "3"});
+  es_graph_->SetOutput(pack, 0);
+
+  auto graph = es_graph_->Build();
+  auto cg = GraphUtilsEx::GetComputeGraph(*graph);
+  auto node = cg->FindNode("Pack_0");
+  ASSERT_NE(node, nullptr);
+  Conv2DAttr attr{};
+  EXPECT_TRUE(loop::StoreConv2D(node->GetOutDataAnchor(0), {node->GetInDataAnchor(0)}, attr).IsExternKernel());
+}
+
+TEST_F(LoopApiUT, StoreConv2DInvalidOutputRankFallsBack) {
+  auto data = es_graph_->CreateInput(0, "data", nullptr);
+  data.SetSymbolShape({"2", "3"});
+  auto pack = es::Pack({data, data}, 0, 2);
+  pack.SetSymbolShape({"2", "2", "3"});
+  es_graph_->SetOutput(pack, 0);
+
+  auto graph = es_graph_->Build();
+  auto cg = GraphUtilsEx::GetComputeGraph(*graph);
+  auto node = cg->FindNode("Pack_0");
+  ASSERT_NE(node, nullptr);
+  Conv2DAttr attr{};
+  EXPECT_TRUE(loop::StoreConv2D(node->GetOutDataAnchor(0), {node->GetInDataAnchor(0), node->GetInDataAnchor(1)}, attr)
+                  .IsExternKernel());
+}
+
+TEST_F(LoopApiUT, StoreSplitRejectsMismatchedRank) {
+  auto data = es_graph_->CreateInput(0, "data", nullptr);
+  data.SetSymbolShape({"2", "3"});
+  auto pack = es::Pack({data, data}, 0, 2);
+  pack.SetSymbolShape({"2", "2", "3"});
+  es_graph_->SetOutput(pack, 0);
+
+  auto graph = es_graph_->Build();
+  auto cg = GraphUtilsEx::GetComputeGraph(*graph);
+  auto node = cg->FindNode("Pack_0");
+  ASSERT_NE(node, nullptr);
+  std::string reason;
+  auto result = loop::StoreSplit({node->GetOutDataAnchor(0)}, node->GetInDataAnchor(0), 0, reason);
+  EXPECT_TRUE(result.empty());
+  EXPECT_NE(reason.find("does not match"), std::string::npos);
+}
+
 TEST_F(LoopApiUT, IsValidConv2DInputsTooFew) {
   [this]() {
     auto data0 = es_graph_->CreateInput(0, "data0", nullptr);

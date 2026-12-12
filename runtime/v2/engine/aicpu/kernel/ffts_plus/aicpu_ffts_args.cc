@@ -143,7 +143,8 @@ ge::graphStatus UpdateAicpuIoAddrs(KernelContext *context, AICpuSubTaskFlush *fl
                  "input_output_num[%zu] cannot be larger than MAX_OFFSET_NUM[%zu]", thread_para->input_output_num,
                  MAX_OFFSET_NUM);
   if ((in_mem_type->GetSize() != thread_para->input_num) || (out_mem_type->GetSize() != thread_para->output_num)) {
-    GELOGE(ge::FAILED, "In/Out mem type size:%zu/%zu is invalid.", in_mem_type->GetSize(), out_mem_type->GetSize());
+    GELOGE(ge::FAILED, "Input/output memory type counts are %zu/%zu, expected %zu/%zu.", in_mem_type->GetSize(),
+           out_mem_type->GetSize(), thread_para->input_num, thread_para->output_num);
     return ge::GRAPH_FAILED;
   }
   auto in_mem_type_vec = reinterpret_cast<const uint32_t *>(in_mem_type->GetData());
@@ -200,8 +201,8 @@ ge::graphStatus FFTSUpdateAICpuCCArgs(KernelContext *context) {
   uint8_t *const ext_info_base_host = ge::PtrToPtr<void, uint8_t>(flush_data->task_base_addr_host);
   uint8_t *const ext_info_base_dev = ge::PtrToPtr<void, uint8_t>(flush_data->task_base_addr_dev);
   uint8_t *const arg_data_base = ge::PtrToPtr<void, uint8_t>(flush_data->args_base_addr_host);
-  GELOGD("[%s] task args size %zu, ext info len %zu, arg data len %zu, thread dim %zu", node_name,
-         flush_data->task_size, ext_size, arg_size, thread_dim);
+  GELOGD("[%s] Task size %zu bytes, ext info %zu bytes per thread, args %zu bytes per thread, thread count %zu.",
+         node_name, flush_data->task_size, ext_size, arg_size, thread_dim);
 
   // ext_handle
   const auto unknown_type = static_cast<ge::UnknowShapeOpType>(unknown_shape_type_val);
@@ -230,7 +231,7 @@ ge::graphStatus FFTSUpdateAICpuCCArgs(KernelContext *context) {
     auto &cpu_param_head = *ge::PtrToPtr<uint8_t, aicpu::AicpuParamHead>(thrd_arg_data_addr);
     cpu_param_head.extInfoAddr = ext_info_addr + (i * ext_size);  // device memory addr.
     cpu_param_head.extInfoLength = static_cast<uint32_t>(ext_size);
-    GELOGI("[%s] Param length %d, ext info addr 0x%lx, ext info len %u", node_name, cpu_param_head.length,
+    GELOGI("[%s] Param length %u, ext info addr 0x%lx, ext info len %u", node_name, cpu_param_head.length,
            cpu_param_head.extInfoAddr, cpu_param_head.extInfoLength);
   }
   const size_t offset = sizeof(aicpu::AicpuParamHead);
@@ -267,7 +268,8 @@ ge::graphStatus FFTSUpdateAICpuTfArgs(KernelContext *context) {
                  "input_output_num[%zu] cannot be larger than MAX_OFFSET_NUM[%zu]", thread_param->input_output_num,
                  MAX_OFFSET_NUM);
   if ((in_mem_type->GetSize() != thread_param->input_num) || (out_mem_type->GetSize() != thread_param->output_num)) {
-    GELOGE(ge::FAILED, "In/Out mem type size:%zu/%zu is invalid.", in_mem_type->GetSize(), out_mem_type->GetSize());
+    GELOGE(ge::FAILED, "Input/output memory type counts are %zu/%zu, expected %zu/%zu.", in_mem_type->GetSize(),
+           out_mem_type->GetSize(), thread_param->input_num, thread_param->output_num);
     return ge::GRAPH_FAILED;
   }
   auto in_mem_type_vec = reinterpret_cast<const uint32_t *>(in_mem_type->GetData());
@@ -575,11 +577,12 @@ ge::graphStatus FFTSInitAicpuCtxUserData(KernelContext *context) {
   const uint64_t address_offset = 32UL;
   uint16_t total_num = task_info->fftsPlusSqe->totalContextNum;
 
-  if (ctx_id_vec[index] > total_num) {
-    GELOGE(ge::FAILED, "Context Id(%d) overflow.", ctx_id_vec[index]);
+  const int32_t ctx_id = ctx_id_vec[index];
+  if (ctx_id < 0 || ctx_id >= total_num) {
+    GELOGE(ge::FAILED, "Context ID %d is outside [0, %u).", ctx_id, static_cast<unsigned int>(total_num));
     return ge::GRAPH_FAILED;
   }
-  auto ctx = reinterpret_cast<rtFftsPlusAiCpuCtx_t *>(ctx_head + ctx_id_vec[index]);
+  auto ctx = reinterpret_cast<rtFftsPlusAiCpuCtx_t *>(ctx_head + ctx_id);
 
   // copy so name
   const std::string so_name = std::string(so_name_data, so_name_size);

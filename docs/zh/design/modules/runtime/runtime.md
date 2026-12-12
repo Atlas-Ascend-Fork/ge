@@ -505,6 +505,8 @@ Host、normal、launch、未注册或缺失 producer，以及没有 hold-address
 
 #### 4.6.3 Scheduler 与 Allocator
 
+RT2 的 Init 图在加载时创建备用 HBM 池对象。启用 VA 与 PA 分离时，首次向备用池分配内存会触发 VA 预留，因此这笔开销可能发生在加载阶段，也可能发生在执行阶段。
+
 每次 `Schedule` 使用隔离的 execution epoch，并维护逐节点 `launch_submitted_gen`、`free_executed_gen`、`required_launch_gen`、relation-Launch membership、`unmet_launch_count` 以及显式 abort 状态和原始返回值。Free 仅在 Kernel 成功后激活其 CSR 中的要求；关系 Launch 仅在自身 Kernel 成功完成 Host 提交后推进 generation。多个 Free 引用同一 Launch occurrence 时只计一个 unmet Launch。失败或 EOS 节点不推进 generation，scheduler 保存原状态并唤醒全部等待者；下一次 `Schedule` 原地重置关系状态。
 
 旧的批次 ready Launch 计数、TLS 批次阈值、混合 Kernel 执行前屏障和伪造完成值均已删除。`CachingMemAllocator` 与 `L2MemPool` 只在即将进行物理 stream 同步/回收时等待已成功执行 Free 激活的要求；成功 Malloc fast path 不调用 scheduler，未执行 Free 和无关 Launch 不会阻塞。回收顺序保持：`exact wait -> stream sync -> recycle -> retry`。

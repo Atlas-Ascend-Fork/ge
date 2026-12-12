@@ -158,7 +158,7 @@ graphStatus LowerSplitHelper::CheckFuseRatio(bool &need_lifting) {
       {SplitCase::kOther, 0.3333},
   };
   GE_CHK_BOOL_RET_SPECIAL_STATUS(asc_backend_node_->GetAllOutDataAnchorsSize() > kMaxOutputNum, GRAPH_SUCCESS,
-                                 "num_outputs = %zu, do not lifting", asc_backend_node_->GetAllOutDataAnchorsSize());
+                                 "num_outputs = %zu, skip lifting", asc_backend_node_->GetAllOutDataAnchorsSize());
   bool found_split_dim = false;
   GE_ASSERT_SUCCESS(ParseSplitNode(found_split_dim));
   GE_CHK_BOOL_RET_SPECIAL_STATUS(!found_split_dim, GRAPH_SUCCESS, "split dim not found");

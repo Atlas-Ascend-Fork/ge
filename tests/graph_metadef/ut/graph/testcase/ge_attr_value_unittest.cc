@@ -20,6 +20,7 @@
 #include <string>
 #include <limits>
 #include <functional>
+#include <algorithm>
 
 namespace ge {
 class UtestGeAttrValue : public testing::Test {
@@ -60,6 +61,35 @@ TEST_F(UtestGeAttrValue, GetAllAttrsStr) {
   EXPECT_TRUE(attr.find("seri_i") != string::npos);
   EXPECT_TRUE(attr.find("seri_value") != string::npos);
   EXPECT_TRUE(attr.find("seri_input_desc") != string::npos);
+}
+
+TEST_F(UtestGeAttrValue, GetAllAttrsReadableStr) {
+  OpDescPtr op_desc = std::make_shared<OpDesc>("GatherV2", "GatherV2");
+  EXPECT_EQ(AttrUtils::GetAllAttrsReadableStr(op_desc), "");
+  EXPECT_TRUE(AttrUtils::SetStr(op_desc, "kernelname", "GatherV2_kernel0"));
+  EXPECT_TRUE(AttrUtils::SetInt(op_desc, "block_dim", 5));
+  EXPECT_TRUE(AttrUtils::SetListBool(op_desc, "input_is_var", {false, true}));
+  const GeTensor tensor(GeTensorDesc(GeShape({3}), FORMAT_ND, DT_UINT8), std::vector<uint8_t>{0U, 1U, 'A'});
+  EXPECT_TRUE(AttrUtils::SetTensor(op_desc, "value", tensor));
+  EXPECT_TRUE(AttrUtils::SetTensorDesc(op_desc, "output_desc", GeTensorDesc(GeShape({1}), FORMAT_ND, DT_FLOAT)));
+
+  const std::string readable_attrs = AttrUtils::GetAllAttrsReadableStr(op_desc);
+  EXPECT_NE(readable_attrs.find("kernelname:s: \"GatherV2_kernel0\""), std::string::npos);
+  EXPECT_NE(readable_attrs.find("block_dim:i: 5"), std::string::npos);
+  EXPECT_NE(readable_attrs.find("input_is_var:list { b: false b: true"), std::string::npos);
+  EXPECT_NE(readable_attrs.find("value:t {"), std::string::npos);
+  EXPECT_NE(readable_attrs.find("data: \"\\000\\001A\""), std::string::npos);
+  EXPECT_NE(readable_attrs.find("output_desc:td {"), std::string::npos);
+  EXPECT_TRUE(std::none_of(readable_attrs.begin(), readable_attrs.end(), [](const char ch) {
+    return (static_cast<unsigned char>(ch) < 0x20U) || (static_cast<unsigned char>(ch) == 0x7FU);
+  }));
+
+  const std::string binary_attrs = AttrUtils::GetAllAttrsStr(op_desc);
+  EXPECT_NE(binary_attrs, readable_attrs);
+  EXPECT_NE(binary_attrs.find(std::string("\x12\x10") + "GatherV2_kernel0"), std::string::npos);
+  const std::string raw_tensor_data = {'\0', '\1', 'A'};
+  EXPECT_NE(binary_attrs.find(raw_tensor_data), std::string::npos);
+  EXPECT_NE(binary_attrs.find("\n"), std::string::npos);
 }
 TEST_F(UtestGeAttrValue, GetAllAttrs) {
   string name = "const";

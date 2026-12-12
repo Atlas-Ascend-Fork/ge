@@ -129,6 +129,8 @@ graph TB
 **主要方法**:
 - `get_attr(key)` - 获取节点属性（可返回string / number / list / `Tensor`等Python值）
 - `set_attr(key, value)` - 设置节点属性
+- `set_subgraph(subgraph_ir_name, subgraph)` - 将一张图绑定到指定的子图槽位并登记到根图
+- `set_subgraphs(subgraph_ir_name, subgraphs)` - 按列表顺序为一组槽位绑定子图并登记到根图，绑定数量由列表长度决定
 - `get_in_data_nodes_and_port_indexes(in_index)` - 获取输入节点和端口
 - `get_out_data_nodes_and_port_indexes(out_index)` - 获取输出节点和端口
 - `get_inputs_size()` - 获取输入数量

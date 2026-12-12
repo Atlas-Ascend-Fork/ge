@@ -60,7 +60,8 @@ bool GetSplitNodeSplitDim(const NodePtr &split_node, int64_t &node_split_dim_val
     const auto &tensor_desc = perm_tensor->GetTensorDesc();
     GE_CHK_BOOL_RET_SPECIAL_STATUS(
         !((tensor_desc.GetShape().GetShapeSize() == 1) || (tensor_desc.GetShape().IsScalar())), false,
-        "split dim input shape is invalid");
+        "split dim input shape %s is invalid, expected scalar or one element",
+        tensor_desc.GetShape().ToString().c_str());
 
     if (tensor_desc.GetDataType() == DT_INT32) {
       const auto *perm_data = reinterpret_cast<const int32_t *>(perm_tensor->GetData().data());
@@ -69,7 +70,8 @@ bool GetSplitNodeSplitDim(const NodePtr &split_node, int64_t &node_split_dim_val
       const auto *perm_data = reinterpret_cast<const int64_t *>(perm_tensor->GetData().data());
       split_dim = static_cast<int64_t>(perm_data[0]);
     } else {
-      REPORT_INNER_ERR_MSG("E19999", "Remove node:%s(%s)", split_node->GetName().c_str(),
+      REPORT_INNER_ERR_MSG("E19999", "Unsupported split dim dtype %d for node %s(%s)",
+                           static_cast<int>(tensor_desc.GetDataType()), split_node->GetName().c_str(),
                            split_node->GetType().c_str());
       return false;
     }

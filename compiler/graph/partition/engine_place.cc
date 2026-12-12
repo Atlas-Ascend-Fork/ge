@@ -65,7 +65,7 @@ Status EnginePlacer::SelectEngine(const NodePtr &node, const std::set<std::strin
         is_check_support_success = false;
         REPORT_PREDEFINED_ERR_MSG("EZ3005", std::vector<const char *>({"opname", "optype"}),
                                   std::vector<const char *>({op_desc->GetName().c_str(), op_desc->GetType().c_str()}));
-        GELOGE(GE_GRAPH_ASSIGN_ENGINE_FAILED, "[Check][Param] Cannot find engine of op name %s type %s",
+        GELOGE(GE_GRAPH_ASSIGN_ENGINE_FAILED, "[Check][Param] Cannot find engine of op name [%s] type [%s]",
                op_desc->GetName().c_str(), op_desc->GetType().c_str());
         return FAILED;
       }
@@ -79,8 +79,8 @@ Status EnginePlacer::SelectEngine(const NodePtr &node, const std::set<std::strin
   DNNEngineManager::GetInstance().TrySelectHostCpuCustomOp(op_desc, matched_op_info);
 
   // Record the node assigned atomic_engine name
-  GELOGD("Assigning DNNEngine %s to node %s, op type %s", op_desc->GetOpEngineName().c_str(), node->GetName().c_str(),
-         node->GetType().c_str());
+  GELOGD("Assigning DNNEngine [%s] to node [%s], op type %s", op_desc->GetOpEngineName().c_str(),
+         node->GetName().c_str(), node->GetType().c_str());
   std::lock_guard<std::mutex> lock(mutex_);
   node_atomic_engine_map_.emplace(node, op_desc->GetOpEngineName());
   return SUCCESS;
@@ -200,7 +200,7 @@ Status EnginePlacer::AssignCompositeEngine() {
   for (const auto &subgraph : subgraphs) {
     for (const auto &node : subgraph->GetDirectNode()) {
       std::string composite_engine_name = DNNEngineManager::GetInstance().GetCompositeEngineName(node, 1);
-      GELOGD("Assign composite engine %s to node %s, op type %s", composite_engine_name.c_str(),
+      GELOGD("Assign composite engine [%s] to node [%s], op type %s", composite_engine_name.c_str(),
              node->GetName().c_str(), node->GetType().c_str());
       node_composite_engine_map_.insert(std::make_pair(node, composite_engine_name));
     }
@@ -221,9 +221,9 @@ Status EnginePlacer::RunSinglePass(const std::string &pass_name, const std::shar
     ret = pass->Run(compute_graph_, node_atomic_engine_map_, node_composite_engine_map_);
   }
   if (ret == SUCCESS) {
-    GELOGD("Engine reassign pass %s return SUCCESS.", pass_name.c_str());
+    GELOGD("Engine reassign pass [%s] return SUCCESS.", pass_name.c_str());
   } else if (ret == NOT_CHANGED) {
-    GELOGD("Engine reassign pass %s return NOT_CHANGED.", pass_name.c_str());
+    GELOGD("Engine reassign pass [%s] return NOT_CHANGED.", pass_name.c_str());
   } else {
     REPORT_INNER_ERR_MSG("E19999", "Engine reassign pass %s run failed.", pass_name.c_str());
     GELOGE(ret, "[Call][Run] Engine reassign pass %s failed.", pass_name.c_str());

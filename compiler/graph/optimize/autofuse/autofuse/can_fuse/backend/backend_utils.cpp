@@ -152,21 +152,21 @@ Status ShouldSkipDumpConcatAscGraphDetail(const NodePtr &node, const ComputeGrap
 }
 
 Status DumpAscBackendGraphDetail(const NodePtr &node, const ComputeGraphPtr &graph) {
-  GELOGD("\n  ascgraph name:(%s), node name:(%s), node type:(%s)", graph->GetName().c_str(), node->GetName().c_str(),
+  GELOGD("ascgraph name:(%s), node name:(%s), node type:(%s)", graph->GetName().c_str(), node->GetName().c_str(),
          node->GetType().c_str());
   for (const auto &asc_node : graph->GetAllNodes()) {
     auto asc_node_op_desc = asc_node->GetOpDesc();
     GE_ASSERT_NOTNULL(asc_node_op_desc);
     AscNodeAttr *asc_node_attr = asc_node_op_desc->GetAttrsGroup<AscNodeAttr>();
     GE_ASSERT_NOTNULL(asc_node_attr);
-    GELOGD("\n    node name:%s(%s)\n     sched axis(%s)", asc_node->GetName().c_str(), asc_node->GetType().c_str(),
+    GELOGD("node name:%s(%s), sched axis(%s)", asc_node->GetName().c_str(), asc_node->GetType().c_str(),
            AutofuseUtils::VectorToStr(asc_node_attr->sched.axis).c_str());
     for (auto index = 0U; index < asc_node_op_desc->GetAllOutputsDescSize(); index++) {
       auto asc_node_output_desc = asc_node_op_desc->MutableOutputDesc(index);
       GE_ASSERT_NOTNULL(asc_node_output_desc);
       auto asc_node_tensor_attr = asc_node_output_desc->GetAttrsGroup<AscTensorAttr>();
       GE_ASSERT_NOTNULL(asc_node_tensor_attr);
-      GELOGD("\n        tensor[%u]: repeats(%s), strides(%s), axis(%s).", index,
+      GELOGD("tensor[%u]: repeats(%s), strides(%s), axis(%s).", index,
              AutofuseUtils::VectorToStr(asc_node_tensor_attr->repeats).c_str(),
              AutofuseUtils::VectorToStr(asc_node_tensor_attr->strides).c_str(),
              AutofuseUtils::VectorToStr(asc_node_tensor_attr->axis).c_str());
@@ -183,7 +183,7 @@ Status DumpAscBackendGraphDetail(const NodePtr &node, const ComputeGraphPtr &gra
 }
 
 Status DumpFusedAscBackendGraphDetail(const ComputeGraphPtr &graph) {
-  GELOGD("\nfusedascgraph name:(%s)", graph->GetName().c_str());
+  GELOGD("fusedascgraph name:(%s)", graph->GetName().c_str());
   for (const auto &asc_node : graph->GetAllNodes()) {
     GE_ASSERT_SUCCESS(BackendUtils::DumpAscGraph(asc_node));
   }
@@ -683,7 +683,7 @@ AscTensorAttr *SliceGetDataPeerOutNodeAttr(const NodePtr &node2, const NodePtr &
          node2->GetNamePtr(), node2->GetType().c_str());
   OpDescPtr cur_op_desc = nullptr;
   for (const auto &inner_node : origin_graph->GetAllNodes()) {
-    GELOGI("inner_node->GetType(): %s.", inner_node->GetType().c_str());
+    GELOGD("inner_node->GetType(): %s.", inner_node->GetType().c_str());
     if ((inner_node->GetType() == kOutputType) || (inner_node->GetType() == kNetOutputType)) {
       int64_t index = -1;
       const auto op_desc_temp = inner_node->GetOpDesc();
@@ -848,7 +848,7 @@ bool BackendUtils::SliceHasSameLoad(const NodePtr &node1, const NodePtr &node2,
       GE_ASSERT_TRUE((node1_slice_info.pre_load_offsets.size() != 0) &&
                      (node2_slice_info.pre_load_offsets.size() != 0));
       if (node1_slice_info.pre_load_offsets[0] != node2_slice_info.pre_load_offsets[0]) {
-        GELOGD("two slice offset is not equal: node1 %s(%s). node2 %s(%s).", node1->GetNamePtr(),
+        GELOGD("two slice offsets are not equal: node1 %s(%s). node2 %s(%s).", node1->GetNamePtr(),
                node1_slice_info.pre_load_offsets[0].Str().get(), node2->GetNamePtr(),
                node2_slice_info.pre_load_offsets[0].Str().get());
         slice_has_nosame_load_flag = true;
@@ -1207,7 +1207,7 @@ Status BackendUtils::PostProBackSteppingViewOp(AscGraph &asc_graph, const NodePt
   temp_cur_attr.repeats = cur_output_attr->repeats;
   temp_cur_attr.strides = cur_output_attr->strides;
   GELOGD(
-      "post process before back step, graph %s, axis:%s."
+      "post process before back step, graph %s, axis:%s. "
       "node %s(%s), output_attr repeats:%s strides:%s axis:%s, sched axis:%s.",
       asc_graph.GetName().c_str(), AutofuseUtils::VectorToStr(temp_graph_attr.axis).c_str(), cur_node->GetNamePtr(),
       cur_node->GetType().c_str(), AutofuseUtils::VectorToStr(cur_output_attr->repeats).c_str(),
@@ -3142,9 +3142,8 @@ Status BackendUtils::GetScheduleAxisInfo(const NodePtr &node, int32_t input_inde
     axis_id_and_size_pair.first = axis_id;
     axis_id_and_size_pair.second = axis_info->size;
     axis_id_and_size_pair_list.push_back(axis_id_and_size_pair);
-    GELOGD("  \nget graph axis info: axis name(%s), axis id(%ld), axis size(%s), graph name(%s).",
-           axis_info->name.c_str(), axis_id, std::string(axis_info->size.Str().get()).c_str(),
-           graph->GetName().c_str());
+    GELOGD("get graph axis info: axis name(%s), axis id(%ld), axis size(%s), graph name(%s).", axis_info->name.c_str(),
+           axis_id, std::string(axis_info->size.Str().get()).c_str(), graph->GetName().c_str());
   }
   return SUCCESS;
 }

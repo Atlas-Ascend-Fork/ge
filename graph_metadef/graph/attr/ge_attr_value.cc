@@ -955,15 +955,8 @@ std::string AttrUtils::GetAttrsStrAfterRid(ConstAttrHolderAdapter &&obj,
   }
   return str_stream.str();
 }
-std::string AttrUtils::GetAllAttrsStr(ConstAttrHolderAdapter &&obj) {
-  const auto attr_map = GetAllAttrs(std::move(obj));
-  if (attr_map.empty()) {
-    return "";
-  }
-  return GetAllAttrsStr(attr_map);
-}
-
-std::string AttrUtils::GetAllAttrsStr(const std::map<std::string, AnyValue> &attr_map) {
+namespace {
+std::string GetAllAttrsStrWithMode(const std::map<std::string, AnyValue> &attr_map, bool is_readable) {
   std::map<std::string, std::string> ordered_attrs;
   for (auto &attr : attr_map) {
     proto::AttrDef attr_def;
@@ -973,7 +966,9 @@ std::string AttrUtils::GetAllAttrsStr(const std::map<std::string, AnyValue> &att
       continue;
     }
 
-    if (attr_def.has_t()) {
+    if (is_readable) {
+      ordered_attrs[attr.first] = attr_def.ShortDebugString();
+    } else if (attr_def.has_t()) {
       // print tensor desc message as an ordered string.
       std::string ordered_tensor_desc;
       (void)google::protobuf::TextFormat::PrintToString(attr_def.t().desc(), &ordered_tensor_desc);
@@ -993,6 +988,27 @@ std::string AttrUtils::GetAllAttrsStr(const std::map<std::string, AnyValue> &att
     ss << attr.first << ":" << attr.second << ";";
   }
   return ss.str();
+}
+}  // namespace
+
+std::string AttrUtils::GetAllAttrsStr(ConstAttrHolderAdapter &&obj) {
+  const auto attr_map = GetAllAttrs(std::move(obj));
+  if (attr_map.empty()) {
+    return "";
+  }
+  return GetAllAttrsStr(attr_map);
+}
+
+std::string AttrUtils::GetAllAttrsStr(const std::map<std::string, AnyValue> &attr_map) {
+  return GetAllAttrsStrWithMode(attr_map, false);
+}
+
+std::string AttrUtils::GetAllAttrsReadableStr(ConstAttrHolderAdapter &&obj) {
+  const auto attr_map = GetAllAttrs(std::move(obj));
+  if (attr_map.empty()) {
+    return "";
+  }
+  return GetAllAttrsStrWithMode(attr_map, true);
 }
 
 GE_FUNC_DEV_VISIBILITY GE_FUNC_HOST_VISIBILITY bool AttrUtils::ClearAllAttrs(AttrHolderAdapter &&obj) {

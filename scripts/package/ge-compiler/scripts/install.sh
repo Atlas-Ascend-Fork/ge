@@ -122,7 +122,10 @@ ver_check() {
                 log "WARNING" "Check version does not matched, do you want to continue? [y/n]"
                 while true
                 do
-                    read yn
+                    if ! read -r yn && [ -z "$yn" ]; then
+                        log "ERROR" "ERR_NO:0x0002;ERR_DES:failed to read input from stdin (EOF)!"
+                        exit_install_log 1
+                    fi
                     if [ "$yn" = "n" ]; then
                         log "INFO" "stop installation!"
                         exit_install_log 0
@@ -364,7 +367,10 @@ is_valid_path() {
                     log "WARNING" "You are going to put run-files on a insecure install-path, do you want to continue? [y/n]"
                     while true
                     do
-                        read yn
+                        if ! read -r yn && [ -z "$yn" ]; then
+                            log "ERROR" "ERR_NO:0x0002;ERR_DES:failed to read input from stdin (EOF)!"
+                            exit_install_log 1
+                        fi
                         if [ "$yn" = "n" ]; then
                             exit 1
                         elif [ "$yn" = "y" ]; then
@@ -1187,7 +1193,10 @@ if [ "x$version_installed" != "x" -a "$version_installed" != "none" ] || [ -f "$
             log "INFO" "ge-compiler package has been installed on the path ${pkg_install_path}, the version is ${version_installed}, and the version of this package is ${version_of_package}, do you want to continue? [y/n]"
             while true
             do
-                read yn
+                if ! read -r yn && [ -z "$yn" ]; then
+                    log "ERROR" "ERR_NO:0x0002;ERR_DES:failed to read input from stdin (EOF)!"
+                    exit_install_log 1
+                fi
                 if test "$yn" = n; then
                     log "INFO" "stop installation!"
                     exit_install_log 0

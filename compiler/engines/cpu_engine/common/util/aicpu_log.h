@@ -51,11 +51,11 @@ namespace aicpu {
   if ((&CheckLogLevel != nullptr) && (&DlogRecord != nullptr)) {                               \
     dlog_warn(AICPU_MODULE_NAME, "[%s][tid:%lu]:" fmt, __FUNCTION__, GetTid(), ##__VA_ARGS__); \
   }
-#define AICPUE_LOGE(fmt, ...)                                                                       \
-  do {                                                                                              \
-    if (&DlogRecord != nullptr) {                                                                   \
-      dlog_error(AICPU_MODULE_NAME, "[%s][tid:%lu]%s:" fmt, __FUNCTION__, GetTid(), ##__VA_ARGS__); \
-    }                                                                                               \
+#define AICPUE_LOGE(fmt, ...)                                                                     \
+  do {                                                                                            \
+    if (&DlogRecord != nullptr) {                                                                 \
+      dlog_error(AICPU_MODULE_NAME, "[%s][tid:%lu]:" fmt, __FUNCTION__, GetTid(), ##__VA_ARGS__); \
+    }                                                                                             \
   } while (0)
 #define AICPUE_LOG_RUN_INFO(fmt, ...)                                                              \
   if ((&CheckLogLevel != nullptr) && (&DlogRecord != nullptr)) {                                   \

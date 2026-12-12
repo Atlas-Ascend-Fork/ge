@@ -50,7 +50,7 @@ class FakeOperatorCapi:
             graph_lib, "GeApiWrapper_AttrValue_Destroy", lambda value: None
         )
 
-        def set_attr_value(attr_value, value):
+        def set_attr_value(attr_value, value, _attr_type=None):
             self._attr_values[attr_value._av_ptr.value] = value
 
         monkeypatch.setattr(_AttrValue, "set_value", set_attr_value)

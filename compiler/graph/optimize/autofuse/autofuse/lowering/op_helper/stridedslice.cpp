@@ -22,7 +22,7 @@ namespace {
 // 如果begin是负数的时候，需要调整为正数
 Status NormalizeInput(std::vector<Expression> &input_indexes, const std::vector<Expression> &input_dims) {
   GE_ASSERT_TRUE(input_indexes.size() <= input_dims.size(),
-                 "input indexes size: %zu should not more than input shape size: %zu", input_indexes.size(),
+                 "input indexes size: %zu should not be more than input shape size: %zu", input_indexes.size(),
                  input_dims.size());
   for (size_t i = 0UL; i < input_indexes.size(); i++) {
     const bool lt_zero = EXPECT_SYMBOL_LT(input_indexes[i], Symbol(0));
@@ -114,7 +114,7 @@ std::pair<int64_t, int64_t> GetEllipsisMaskRange(const StridedSliceMaskAttr &mas
 
 Status HandleEllipsisMask(const int64_t ellipsis_mask_index, StrdedSliceIndexInputs &index_input) {
   GE_ASSERT_TRUE(index_input.start_indexes.size() == index_input.strides_indexes.size(),
-                 "start_index size: %zu should equal to strides_index size:%zu", index_input.start_indexes.size(),
+                 "start_index size: %zu should equal strides_index size: %zu", index_input.start_indexes.size(),
                  index_input.strides_indexes.size());
   for (int64_t i = 0; i < static_cast<int64_t>(index_input.start_indexes.size()); i++) {
     if (i == ellipsis_mask_index) {

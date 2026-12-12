@@ -268,8 +268,8 @@ Status KernelBuilder::MakeNoTilingExtInfo(const OpDescPtr &op_desc_ptr, vector<c
 Status KernelBuilder::GetFftsPlusInAddrOffset(const ge::OpDescPtr &op_desc_ptr, FftsPlusInfo &ffts_info) const {
   const uint32_t index = ffts_info.slice_instance_index;
   if (index >= ffts_info.thread_input_shape.size()) {
-    AICPU_REPORT_INNER_ERR_MSG("Node[%s] index[%u], thread_input_shape size[%zu]", op_desc_ptr->GetName().c_str(),
-                               index, ffts_info.thread_input_shape.size());
+    AICPU_REPORT_INNER_ERR_MSG("Node[%s] input slice index[%u] is out of range for thread_input_shape of size[%zu]",
+                               op_desc_ptr->GetName().c_str(), index, ffts_info.thread_input_shape.size());
     return ge::GE_GRAPH_INIT_FAILED;
   }
   const size_t input_size = op_desc_ptr->GetAllInputsSize();
@@ -331,13 +331,13 @@ Status KernelBuilder::GetFftsPlusOutAddrOffset(const ge::OpDescPtr &op_desc_ptr,
     for (size_t j = 0; j < ffts_info.thread_output_shape[index][i].size(); j++) {
       CHECK_INT64_MUL_OVERFLOW(temp_size, ffts_info.thread_output_shape[index][i][j], ErrorCode::DATA_OVERFLOW,
                                "Int64 multiplication overflow, temp_size is[%ld],"
-                               " thread_output_shape is [%ld]",
+                               " thread_output_shape is [%ld]. The product must fit in int64_t.",
                                temp_size, ffts_info.thread_output_shape[index][i][j])
       temp_size *= ffts_info.thread_output_shape[index][i][j];
     }
     CHECK_INT64_MUL_OVERFLOW(temp_size, data_size, ErrorCode::DATA_OVERFLOW,
                              "Int64 multiplication overflow, temp_size is[%ld],"
-                             " data_size is [%d]",
+                             " data_size is [%d]. The product must fit in int64_t.",
                              temp_size, data_size)
     ffts_info.output_addr_offset.push_back(temp_size * data_size);
   }
@@ -544,7 +544,7 @@ Status KernelBuilder::MakeBaseExtInfo(const ge::OpDescPtr &op_desc_ptr, std::vec
   ext_info_offset += ext_info->infoLen;
   AICPUE_LOGI(
       "Make ext_info for unknown shape success: op[%s], op_type[%s], "
-      "input_num[%zu], output_num[%zu], extend length[%lu].",
+      "input_num[%zu], output_num[%zu], extend length[%lu] bytes.",
       op_desc_ptr->GetName().c_str(), op_desc_ptr->GetType().c_str(), input_num, output_num, extend_info_len);
   // init ext info 6 : Async Wait
   if (op_async_flag) {

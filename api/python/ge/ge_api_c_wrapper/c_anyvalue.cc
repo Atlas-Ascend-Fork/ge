@@ -32,11 +32,13 @@ ge::graphStatus GetScalar(const ge::AttrValue *attr_value, T *out) {
 // 获取POD类型列表的通用函数
 template <typename T>
 T *GetListPOD(const ge::AttrValue *attr_value, int64_t *size) {
-  if (attr_value == nullptr || size == nullptr) {
+  if (size == nullptr) {
     return nullptr;
   }
+  // A null result with size zero denotes an empty list.
+  *size = -1;
   std::vector<T> v;
-  if ((attr_value->GetAttrValue(v) != ge::GRAPH_SUCCESS) || (v.empty())) {
+  if (attr_value == nullptr || attr_value->GetAttrValue(v) != ge::GRAPH_SUCCESS) {
     return nullptr;
   }
   *size = static_cast<int64_t>(v.size());
@@ -233,14 +235,18 @@ ge::graphStatus GeApiWrapper_AttrValue_SetString(void *av, const char *value) {
 // bool列表特殊处理（因为std::vector<bool>的特殊性）
 bool *GeApiWrapper_AttrValue_GetListBool(const void *av, int64_t *size) {
   const auto *attr_value = reinterpret_cast<const ge::AttrValue *>(av);
-  if (attr_value == nullptr || size == nullptr) {
+  if (size == nullptr) {
     return nullptr;
   }
+  *size = -1;
   std::vector<bool> v;
-  if (attr_value->GetAttrValue(v) != ge::GRAPH_SUCCESS || v.empty()) {
+  if (attr_value == nullptr || attr_value->GetAttrValue(v) != ge::GRAPH_SUCCESS) {
     return nullptr;
   }
   *size = static_cast<int64_t>(v.size());
+  if (v.empty()) {
+    return nullptr;
+  }
   bool *buf = static_cast<bool *>(std::malloc(sizeof(bool) * static_cast<size_t>(*size)));
   if (buf == nullptr) {
     return nullptr;
@@ -270,11 +276,12 @@ ge::graphStatus GeApiWrapper_AttrValue_SetListBool(void *av, const bool *data, i
 // 字符串列表特殊处理
 char **GeApiWrapper_AttrValue_GetListString(const void *av, int64_t *size) {
   const auto *attr_value = reinterpret_cast<const ge::AttrValue *>(av);
-  if (attr_value == nullptr || size == nullptr) {
+  if (size == nullptr) {
     return nullptr;
   }
+  *size = -1;
   std::vector<ge::AscendString> v;
-  if (attr_value->GetAttrValue(v) != ge::GRAPH_SUCCESS || v.empty()) {
+  if (attr_value == nullptr || attr_value->GetAttrValue(v) != ge::GRAPH_SUCCESS) {
     return nullptr;
   }
   return ge::c_wrapper::MallocCopyListString(v, size);

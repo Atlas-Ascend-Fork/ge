@@ -183,7 +183,7 @@ graphStatus GetScalarFromInput(const ge::InDataAnchorPtr &src, ge::loop::LoopVar
   const auto op = ge::OpDescUtils::CreateOperatorFromNode(node);
   ge::Tensor val_tensor;
   GE_WARN_ASSERT(op.GetInputConstData(desc->GetInputNameByIndex(src->GetIdx()).c_str(), val_tensor) == ge::SUCCESS,
-                 "%s %s as failed to get tensor %s", node->GetNamePtr(), node->GetTypePtr(),
+                 "Node %s(%s) failed to get tensor %s", node->GetNamePtr(), node->GetTypePtr(),
                  desc->GetInputNameByIndex(src->GetIdx()).c_str());
   GE_WARN_ASSERT(val_tensor.GetData() != nullptr);
   const ge::DataType dtype = val_tensor.GetTensorDesc().GetDataType();
@@ -210,7 +210,9 @@ graphStatus GetScalarFromInput(const ge::InDataAnchorPtr &src, ge::loop::LoopVar
     value = loop::Scalar(to_string(tensor_val), dtype);
   } else {
     GE_WARN_ASSERT(dtype == ge::DT_FLOAT16,
-                   "Const Scalar only support {DT_FLOAT, DT_INT8, DT_INT32, DT_UINT8, DT_INT16, DT_UINT16, DT_UINT32}");
+                   "Const Scalar does not support dtype %d; supported types are "
+                   "{DT_FLOAT, DT_INT8, DT_INT32, DT_UINT8, DT_INT16, DT_UINT16, DT_UINT32}",
+                   static_cast<int>(dtype));
     GELOGW("Unable to transform: DT_FLOAT16 is not supported");
     return GRAPH_FAILED;
   }
@@ -368,7 +370,8 @@ KernelBox StorePack(const ge::OutDataAnchorPtr &dst, const std::vector<ge::InDat
   }
   packed_dim = packed_dim < 0 ? packed_dim + static_cast<int64_t>(dims.size()) : packed_dim;
   if (packed_dim < 0 || static_cast<size_t>(packed_dim) >= dims.size()) {
-    GELOGW("Drop lower result of %s as packed dim %ld is out of range", BufferName(dst).c_str(), packed_dim);
+    GELOGW("Drop lower result of %s as packed dim %ld is outside [0, %zu)", BufferName(dst).c_str(), packed_dim,
+           dims.size());
     return StoreExtern(dst);
   }
   std::vector<Expression> input_dim = dims;
@@ -603,7 +606,7 @@ void PadDimsToMax(std::vector<std::vector<Expression>> &input_dims, size_t max_d
 KernelBox StoreMatMul(const ge::OutDataAnchorPtr &dst, const std::vector<ge::InDataAnchorPtr> &inputs,
                       const MatMulAttr &matmul_attr) {
   if ((inputs.size() <= 1U) || (inputs.size() > 4U)) {
-    GELOGI("Drop lower result of %s as it has invalid inputs num=%zu", BufferName(dst).c_str(), inputs.size());
+    GELOGI("Drop lower result of %s as inputs num=%zu is outside [2, 4]", BufferName(dst).c_str(), inputs.size());
     return StoreExtern(dst);
   }
   std::vector<Expression> dims;
@@ -641,7 +644,7 @@ KernelBox StoreConv2D(const ge::OutDataAnchorPtr &dst, const std::vector<ge::InD
                       const Conv2DAttr &conv2d_attr) {
   GELOGI("StoreConv2D called for dst: %s, inputs.size(): %zu", BufferName(dst).c_str(), inputs.size());
   if (!IsValidConv2DInputs(inputs)) {
-    GELOGI("Drop lower result of %s as it has invalid inputs num=%zu", BufferName(dst).c_str(), inputs.size());
+    GELOGI("Drop lower result of %s as inputs num=%zu is outside [2, 4]", BufferName(dst).c_str(), inputs.size());
     return StoreExtern(dst);
   }
   std::vector<Expression> dims;
@@ -650,7 +653,7 @@ KernelBox StoreConv2D(const ge::OutDataAnchorPtr &dst, const std::vector<ge::InD
     return StoreExtern(dst);
   }
   if (dims.size() != 4U) {
-    GELOGI("Drop lower result of %s as output shape dim=%zu is not supported", BufferName(dst).c_str(), dims.size());
+    GELOGI("Drop lower result of %s as output rank=%zu, expected 4", BufferName(dst).c_str(), dims.size());
     return StoreExtern(dst);
   }
   std::vector<LoopOpPtr> input_buffers;
@@ -906,13 +909,13 @@ LoopVar StoreStridedSlice(const OutDataAnchorPtr &dst, const InDataAnchorPtr &sr
     const auto &cur_node = src->GetOwnerNodeBarePtr();
     GE_WARN_ASSERT(peer_node, nullptr);
     GE_WARN_ASSERT(cur_node, nullptr);
-    GELOGI("peer node name: %s, cur node name: %s", peer_node->GetName().c_str(), cur_node->GetName().c_str());
-    GELOGI("peer node type: %s, cur node type: %s", peer_node->GetType().c_str(), cur_node->GetType().c_str());
+    GELOGD("peer node name: %s, cur node name: %s", peer_node->GetName().c_str(), cur_node->GetName().c_str());
+    GELOGD("peer node type: %s, cur node type: %s", peer_node->GetType().c_str(), cur_node->GetType().c_str());
     int64_t index = peer_node->GetType().find("Slice");
-    GELOGI("peer node type find 'Slice' index: %d", index);
+    GELOGD("peer node type find 'Slice' index: %d", index);
     if (index < 0) {
       auto kernelBox = loop::GetKernelBox(src->GetPeerOutAnchor());
-      GELOGI("kernelBox name: %s", kernelBox.Name().c_str());
+      GELOGD("kernelBox name: %s", kernelBox.Name().c_str());
       kernelBox.Realize();
     }
   }
@@ -946,7 +949,7 @@ std::vector<LoopVar> StoreSplit(const std::vector<OutDataAnchorPtr> &outputs, co
                                 size_t split_dim, string &not_lowering_reason) {
   if (src->GetPeerOutAnchor() != nullptr) {
     auto kernel_box = loop::GetKernelBox(src->GetPeerOutAnchor());
-    GELOGI("kernel box name: %s", kernel_box.Name().c_str());
+    GELOGD("kernel box name: %s", kernel_box.Name().c_str());
     kernel_box.Realize();
   }
   vector<ge::Expression> input_dims;

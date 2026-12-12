@@ -17,7 +17,7 @@
 #include <utility>
 
 #include "securec.h"
-#include "common/om2/dynamic_codegen/info_collect/kernel/engine/aicore/resolve_func_handle_kernel.h"
+#include "common/om2/dynamic_codegen/info_collect/kernel/engine/aicore/resolve_func_handle_kernel_code_builder.h"
 #include "common/om2/dynamic_codegen/pass/cacheable_func_handle_pass.h"
 #include "common/om2/dynamic_codegen/pass/program_optimizer.h"
 #include "program_body_codegen_fixture.h"

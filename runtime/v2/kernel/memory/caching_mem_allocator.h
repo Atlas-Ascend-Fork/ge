@@ -56,6 +56,7 @@ struct CachingMemAllocator : public ge::Allocator, public MemSynchronizer {
     memory_pool_->Free(dynamic_cast<PageSpan *>(block));
   }
   ge::Status Finalize(bool no_log = false);
+  static std::unique_ptr<CachingMemAllocator> CreateFallbackHbmAllocator();
   static std::unique_ptr<CachingMemAllocator> GetAllocator();
   static std::unique_ptr<CachingMemAllocator> GetAllocator(const uint32_t device_id);
   static std::unique_ptr<CachingMemAllocator> GetAllocator(const std::string &graph_name, const uint32_t device_id,

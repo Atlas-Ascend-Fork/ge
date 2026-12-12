@@ -123,16 +123,17 @@ ge::Status CpuKernelBuilder::BuildMemCopyInfo(const ge::OpDescPtr &op_desc_ptr,
   bool has_customized_attr = ge::AttrUtils::GetZeroCopyBytes(op_desc_ptr, kCustomizedOpDef, bytes);
   // When it's aicpu customized ops, get customized attr
   if (has_customized_attr) {
-    CHECK_UINT32_ADD_OVERFLOW(param_len, sizeof(uint32_t), ErrorCode::DATA_OVERFLOW,
-                              "Overflow when adding %zu bytes to param total bytes[%u], op[%s]", sizeof(uint32_t),
-                              param_len, op_desc_ptr->GetName().c_str())
+    CHECK_UINT32_ADD_OVERFLOW(
+        param_len, sizeof(uint32_t), ErrorCode::DATA_OVERFLOW,
+        "Overflow when adding %zu bytes to param total bytes[%u], sum must fit in uint32_t, op[%s]", sizeof(uint32_t),
+        param_len, op_desc_ptr->GetName().c_str())
     param_len += sizeof(uint32_t);
     // Customized attr length must be less than UINT32_MAX, no need to check
     // overflow
     uint32_t customized_attr_len = static_cast<uint32_t>(bytes.GetSize());
     CHECK_UINT32_ADD_OVERFLOW(param_len, customized_attr_len, ErrorCode::DATA_OVERFLOW,
                               "Overflow when calculating total bytes of task param[%u] and custom "
-                              "attr[%u], op[%s]",
+                              "attr[%u], sum must fit in uint32_t, op[%s]",
                               param_len, customized_attr_len, op_desc_ptr->GetName().c_str())
     param_len += customized_attr_len;
   }
@@ -428,7 +429,7 @@ ge::Status BuildArgs(const ge::Node &node, std::string &task_args, uint32_t &arg
   bool auto_thread_flag = ffts_info.auto_static_split;
   for (uint32_t i = 0; i < input_size; i++) {
     const uint64_t offset = auto_thread_flag ? ffts_info.input_addr_offset[i] * index : 0UL;
-    AICPUE_LOGI("Op[%s], input[%zu] offset[%lu], auto_thread_flag[%d], input_addr_offset_size[%zu]",
+    AICPUE_LOGI("Op[%s], input[%u] offset[%lu], auto_thread_flag[%d], input_addr_offset_size[%zu]",
                 op_desc_ptr->GetName().c_str(), i, offset, static_cast<int32_t>(auto_thread_flag),
                 ffts_info.input_addr_offset.size());
     task_args.append(reinterpret_cast<const char *>(&offset), sizeof(uint64_t));

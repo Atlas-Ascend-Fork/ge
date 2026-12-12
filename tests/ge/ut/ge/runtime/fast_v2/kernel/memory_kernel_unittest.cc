@@ -38,6 +38,8 @@
 #include "stub/gert_runtime_stub.h"
 #include "core/utils/rt2_tensor_utils.h"
 #include "depends/runtime/src/runtime_stub.h"
+#include "depends/ascendcl/src/ascendcl_stub.h"
+#include "graph/ge_local_context.h"
 
 namespace gert {
 namespace kernel {
@@ -669,6 +671,98 @@ TEST_F(MemoryKernelUT, CreateAllocator_Success_DeviceHbmOutput) {
   aclrtGetDevice(&device_id);
   const auto iter = memory::RtsCachingMemAllocator::device_id_to_allocators_[device_id].find(RT_MEMORY_DEFAULT);
   EXPECT_EQ(iter, memory::RtsCachingMemAllocator::device_id_to_allocators_[device_id].end());
+}
+
+namespace {
+class HbmReservationStub : public ge::AclRuntimeStub {
+ public:
+  aclError aclrtReserveMemAddress(void **addr, size_t size, size_t alignment, void *expected, uint64_t flags) override {
+    reservations.emplace_back(size);
+    if (fail_reservation) {
+      return ACL_ERROR_RT_MEMORY_ALLOCATION;
+    }
+    return AclRuntimeStub::aclrtReserveMemAddress(addr, size, alignment, expected, flags);
+  }
+
+  bool fail_reservation = false;
+  std::vector<size_t> reservations;
+};
+
+class FallbackHbmAllocatorUT : public MemoryKernelUT {
+ protected:
+  void SetUp() override {
+    ge::AclRuntimeStub::Install(&runtime_);
+    ge::GetThreadLocalContext().SetGraphOption({{ge::STATIC_MEMORY_POLICY, "3"}});
+  }
+  void TearDown() override {
+    ge::GetThreadLocalContext().SetGraphOption(saved_options_);
+    ge::AclRuntimeStub::UnInstall(&runtime_);
+  }
+  KernelRunContextHolder CreateHbmPool() {
+    auto holder = KernelRunContextFaker().KernelIONum(1, 1).Inputs({reinterpret_cast<void *>(kOnDeviceHbm)}).Build();
+    EXPECT_EQ(registry.FindKernelFuncs("CreateL1Allocator")->run_func(holder.GetContext<KernelContext>()),
+              ge::GRAPH_SUCCESS);
+    return holder;
+  }
+
+  const std::map<std::string, std::string> saved_options_ = ge::GetThreadLocalContext().GetAllGraphOptions();
+  HbmReservationStub runtime_;
+};
+}  // namespace
+
+TEST_F(FallbackHbmAllocatorUT, UnusedPoolSkipsReservationEvenOnUnload) {
+  auto holder = CreateHbmPool();
+  ASSERT_NE(holder.GetContext<KernelContext>()->GetOutput(0)->GetValue<ge::Allocator *>(), nullptr);
+  holder.FreeAll();
+  EXPECT_TRUE(runtime_.reservations.empty());
+}
+
+TEST_F(FallbackHbmAllocatorUT, FirstAllocationReservesSameSizeAsStreamPoolOnlyOnce) {
+  auto stream_pool = AllocatorFactory::Create(kOnDeviceHbm);
+  ASSERT_NE(stream_pool, nullptr);
+  ASSERT_EQ(runtime_.reservations.size(), 1U);
+  const auto stream_va_size = runtime_.reservations.front();
+  stream_pool.reset();
+
+  auto holder = CreateHbmPool();
+  auto *pool = holder.GetContext<KernelContext>()->GetOutput(0)->GetValue<ge::Allocator *>();
+  ASSERT_NE(pool, nullptr);
+  ASSERT_EQ(runtime_.reservations.size(), 1U);
+  // Allocation can run with different thread-local options from model loading.
+  ge::GetThreadLocalContext().SetGraphOption({{ge::STATIC_MEMORY_POLICY, "0"}});
+  auto *first = pool->Malloc(0U);
+  ASSERT_NE(first, nullptr);
+  first->Free();
+  auto *second = pool->Malloc(1024U);
+  ASSERT_NE(second, nullptr);
+  second->Free();
+  EXPECT_THAT(runtime_.reservations, testing::ElementsAre(stream_va_size, stream_va_size));
+}
+
+TEST_F(FallbackHbmAllocatorUT, FailedReservationFallsBackWithoutRetryingOnNextAllocation) {
+  auto holder = CreateHbmPool();
+  auto *pool = holder.GetContext<KernelContext>()->GetOutput(0)->GetValue<ge::Allocator *>();
+  ASSERT_NE(pool, nullptr);
+  ASSERT_TRUE(runtime_.reservations.empty());
+  runtime_.fail_reservation = true;
+  for (size_t i = 0; i < 2U; ++i) {
+    auto *block = pool->Malloc(1024U);
+    ASSERT_NE(block, nullptr);
+    block->Free();
+  }
+  EXPECT_EQ(runtime_.reservations.size(), 1U);
+}
+
+TEST_F(FallbackHbmAllocatorUT, OversizedRequestDoesNotConsumeDeferredReservation) {
+  auto holder = CreateHbmPool();
+  auto *pool = holder.GetContext<KernelContext>()->GetOutput(0)->GetValue<ge::Allocator *>();
+  ASSERT_NE(pool, nullptr);
+  ASSERT_EQ(pool->Malloc(std::numeric_limits<size_t>::max()), nullptr);
+  EXPECT_TRUE(runtime_.reservations.empty());
+  auto *block = pool->Malloc(1024U);
+  ASSERT_NE(block, nullptr);
+  block->Free();
+  EXPECT_EQ(runtime_.reservations.size(), 1U);
 }
 
 TEST_F(MemoryKernelUT, GetUserAllocatorOrFixedBaseAllocator_Success_DeviceHbmOutput) {

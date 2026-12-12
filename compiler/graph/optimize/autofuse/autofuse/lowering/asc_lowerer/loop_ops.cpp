@@ -241,7 +241,7 @@ bool LoadOp::InferDataType(const std::vector<DataType> &input_dtypes,
   }
   std::vector<DataType> load_input_dtypes = {data_type};
   if (AutofuseUtils::CallAscirInferDataType<ascir_op::Load>(load_input_dtypes, expect_output_dtypes) != SUCCESS) {
-    GELOGI("Infer Op ops.Load with input dtypes %s got outputs %s", loop::StrJoin(load_input_dtypes).c_str(),
+    GELOGW("Infer dtype for ops.Load failed, input dtypes %s, outputs %s", loop::StrJoin(load_input_dtypes).c_str(),
            loop::StrJoin(expect_output_dtypes).c_str());
     return false;
   }
@@ -278,7 +278,7 @@ bool LoadGatherOp::InferDataType(const std::vector<DataType> &input_dtypes,
     data_types.emplace_back(data_type);
   }
   if (AutofuseUtils::CallAscirInferDataType<ascir_op::Gather>(data_types, expect_output_dtypes) != SUCCESS) {
-    GELOGI("Infer Op ops.LoadGather with input dtypes %s got outputs %s", loop::StrJoin(data_types).c_str(),
+    GELOGW("Infer dtype for ops.LoadGather failed, input dtypes %s, outputs %s", loop::StrJoin(data_types).c_str(),
            loop::StrJoin(expect_output_dtypes).c_str());
     return false;
   }

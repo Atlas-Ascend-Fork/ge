@@ -384,15 +384,17 @@ bool AicpuGraphOptimizer::ReadOpsParallelRuleFromJsonFile() {
   AICPUE_LOGD("realConfigFilePath is %s.", realConfigFilePath.c_str());
   std::string opsParallelRuleFilePath = realConfigFilePath + kAiCpuOpsParallelRuleFileRelativePath;
   AICPUE_LOGD("opsParallelRuleFilePath is %s.", opsParallelRuleFilePath.c_str());
-  return OpsParallelRuleJsonFile::Instance()
-             .ParseUnderPath(opsParallelRuleFilePath, ops_parallel_rule_json_file_)
-             .state == ge::SUCCESS;
+  const bool parsed =
+      OpsParallelRuleJsonFile::Instance().ParseUnderPath(opsParallelRuleFilePath, ops_parallel_rule_json_file_).state ==
+      ge::SUCCESS;
+  if (!parsed) {
+    AICPU_REPORT_INNER_ERR_MSG("Failed to parse ops parallel rules from file[%s].", opsParallelRuleFilePath.c_str());
+  }
+  return parsed;
 }
 
 ge::Status AicpuGraphOptimizer::GetOpsParallelRule() {
   if (!ReadOpsParallelRuleFromJsonFile()) {
-    AICPU_REPORT_INNER_ERR_MSG(
-        "Call Aicpu ops_parallel_rule_file_path to read ops parallel info from json file failed.");
     return LOAD_CONFIG_JSON_FILE_FAILED;
   }
 
@@ -434,7 +436,7 @@ ge::Status AicpuGraphOptimizer::GetOpsParallelInfo(std::unordered_set<string> &o
     ops_parallel_info.insert(op);
     AICPUE_LOGD("Insert a op[%s] in set success.", op.c_str());
     if (ops_parallel_info.size() >= kMaxOpsParallelNum) {
-      AICPUE_LOGW("The max num supported by ops parallel rule is %zu.", ops_parallel_info.size());
+      AICPUE_LOGW("Stopping at ops parallel rule count %zu (limit %lu).", ops_parallel_info.size(), kMaxOpsParallelNum);
       break;
     }
   }

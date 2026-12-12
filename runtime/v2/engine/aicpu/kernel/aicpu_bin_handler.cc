@@ -38,8 +38,9 @@ std::once_flag OpJsonBinHandler::init_flag_;
 bool OpJsonBinHandler::IsSupportBinHandle() {
   std::call_once(init_flag_, []() {
     char soc_version[kSocVersionLen] = {0};
-    if (rtGetSocVersion(soc_version, kSocVersionLen) != ge::GRAPH_SUCCESS) {
-      GELOGE(ge::FAILED, "Get soc version failed.");
+    const auto ret = rtGetSocVersion(soc_version, kSocVersionLen);
+    if (ret != ge::GRAPH_SUCCESS) {
+      GELOGE(ge::FAILED, "rtGetSocVersion failed, status[%d].", ret);
       return;
     }
 

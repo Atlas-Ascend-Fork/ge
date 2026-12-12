@@ -161,7 +161,7 @@ ge::Status CpuOptimizer::OptimizeOriginalGraph(ge::ComputeGraph &graph,
     if (curr_op_desc_ptr->GetType() == "GridSampler3D") {
       ge::Status status = InsertTransposeNode(curr_op_desc_ptr, graph, curr_node);
       if (status != ge::SUCCESS) {
-        AICPUE_LOGE("InsertTransposeNode failed.");
+        AICPUE_LOGE("InsertTransposeNode failed for op[%s], status[%u].", curr_op_desc_ptr->GetName().c_str(), status);
         return status;
       }
     }

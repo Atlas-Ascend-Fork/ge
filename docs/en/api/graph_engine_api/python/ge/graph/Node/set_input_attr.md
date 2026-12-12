@@ -22,7 +22,7 @@ set_input_attr(attr_name: str, input_index: int, value: Any) -> None
 | --- | --- | --- |
 | attr_name | Input | Attribute name, of the string type. |
 | input_index | Input | Input index. |
-| value | Input | Attribute value. For the supported attribute value types, see [AttrValueType](l../../../../AttrValueType.md). |
+| value | Input | Attribute value. For the supported attribute value types, see [AttrValueType](../../AttrValueType.md). |
 
 ## Return Value
 

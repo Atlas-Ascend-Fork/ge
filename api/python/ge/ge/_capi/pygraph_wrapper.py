@@ -297,6 +297,17 @@ graph_lib.GeApiWrapper_GNode_HasSubgraphInstances.argtypes = [
     ctypes.POINTER(c_bool),
 ]
 
+graph_lib.GeApiWrapper_GNode_SetSubgraph.restype = c_int
+graph_lib.GeApiWrapper_GNode_SetSubgraph.argtypes = [c_void_p, c_char_p, c_void_p]
+
+graph_lib.GeApiWrapper_GNode_SetSubgraphs.restype = c_int
+graph_lib.GeApiWrapper_GNode_SetSubgraphs.argtypes = [
+    c_void_p,
+    c_char_p,
+    ctypes.POINTER(c_void_p),
+    c_size_t,
+]
+
 # 节点关系
 graph_lib.GeApiWrapper_GNode_GetInControlNodes.restype = ctypes.POINTER(c_void_p)
 graph_lib.GeApiWrapper_GNode_GetInControlNodes.argtypes = [

@@ -10,6 +10,7 @@
 
 #include <chrono>
 #include "execution_point_util.h"
+#include "api/session/jit_execution/utils/jit_infer_utils.h"
 #include "compiler/graph/build/model_cache.h"
 #include "compiler/graph/manager/util/graph_rebuild_state_ctrl.h"
 
@@ -68,7 +69,7 @@ Status ExecutionPointUtil::CreateKeyOptionForGuardedExecutionPoint(const std::st
 
 Status ExecutionPointUtil::RestoreExecutionPoint(const std::string root_dir, const std::string user_graph_key,
                                                  const SliceGraphInfo &slice_graph_info,
-                                                 const std::map<std::string, std::string> &ep_options,
+                                                 const std::map<std::string, std::string> &ep_options, bool is_first_ep,
                                                  std::unique_ptr<ExecutionPoint> &exec_point_ptr) {
   // slice_graph_sub_dir example: ./cache_dir/jit/slicing_hierarchy/userGraphKey0/1/
   const std::string slice_graph_sub_dir = root_dir + kSlicingHierarchySubDirName + "/" + user_graph_key + "/" +
@@ -117,9 +118,22 @@ Status ExecutionPointUtil::RestoreExecutionPoint(const std::string root_dir, con
   }
 
   /* construct the ExecutionPoint, EP */
+  // 恢复时同样固化 remaining 图的 need-host 集合，否则缓存恢复后不 D2H，导致编译/执行 placement 不一致
+  std::set<size_t> remaining_need_host_idxs;
+  if (remaining_graph != nullptr) {
+    GE_ASSERT_SUCCESS(JitInferUtils::GetNeedHostInputIdxs(remaining_graph, remaining_need_host_idxs));
+  }
+  // 仅首个 EP 需要 sliced 图的 need-host 集合(快路径/keep_on_host/Execute 首图消费)；显式按"首个 EP"判定，
+  // 不依赖 slice_graph_id == 0 的隐式约定。
+  std::set<size_t> sliced_need_host_idxs;
+  if (is_first_ep) {
+    GE_ASSERT_SUCCESS(JitInferUtils::GetNeedHostInputIdxs(slice_graph, sliced_need_host_idxs));
+  }
   exec_point_ptr =
       MakeUnique<ExecutionPoint>(slice_graph_info.slice_graph_id, slice_graph, remaining_graph, ep_options);
   GE_ASSERT_NOTNULL(exec_point_ptr, "Failed to create execution point.");
+  exec_point_ptr->SetRemainingNeedHostIdxs(std::move(remaining_need_host_idxs));
+  exec_point_ptr->SetSlicedNeedHostIdxs(std::move(sliced_need_host_idxs));
 
   // restore the GEPs in this EP
   for (const GuardedExecutionPointInfo &info : gep_info_list.gep_list) {

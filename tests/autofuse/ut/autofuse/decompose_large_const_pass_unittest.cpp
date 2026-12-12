@@ -194,4 +194,36 @@ TEST_F(DecomposeLargeConstPassTest, test_decompose_const_brc_all) {
   const auto node_kernel_box = loop::GetKernelBox(node_out_anchor);
   EXPECT_EQ(FuseTypeToString(node_kernel_box.Type()), "pointwise");
 }
+
+/* 用例描述：大常量直接作为图输出时，按 extern 处理，不拆分常量。
+ * 预置条件：常量尺寸达到 128MB 拆分阈值，且下游是 NetOutput。
+ * 操作步骤：执行 DecomposeLargeConstPass。
+ * 预期结果：pass 正常返回、常量不被拆分。 */
+TEST_F(DecomposeLargeConstPassTest, test_decompose_const_direct_net_output_no_error) {
+  auto dtype = DT_INT32;
+  auto shape = GeShape(std::vector<int64_t>({32, 1024, 1024}));
+  std::vector<int32_t> buffer(shape.GetShapeSize());
+  ::es::Graph es_graph("graph");
+  {
+    auto const_0 = CreateConst(es_graph, dtype, shape.GetDims(), buffer);
+    const_0.SetSymbolShape({"32", "1024", "1024"});
+    es_graph.SetOutput(const_0, 0);
+  }
+  auto test_graph = es_graph.Build();
+  auto graph = GraphUtilsEx::GetComputeGraph(*test_graph);
+  const auto const_node = graph->FindFirstNodeMatchType(CONSTANT);
+  ASSERT_TRUE(const_node != nullptr);
+  const auto &const_name = const_node->GetName();
+
+  EXPECT_EQ(DecomposeLargeConstPass::Run(graph), GRAPH_SUCCESS);
+  // 常量直连输出时按 extern 处理，不做拆分
+  EXPECT_TRUE(graph->FindNode(const_name) != nullptr);
+  EXPECT_TRUE(graph->FindFirstNodeMatchType(TILE) == nullptr);
+  EXPECT_TRUE(graph->FindFirstNodeMatchType(FILL) == nullptr);
+  // 确认用例构造的图是常量直连 NetOutput。注意：es 图构建器生成的 NetOutput 带有输出 anchor，
+  // 与实际编译流程中无输出 anchor 的 NetOutput 不同，本用例不用于复现 E18888。
+  const auto out_data_nodes = const_node->GetOutDataNodes();
+  ASSERT_EQ(out_data_nodes.size(), 1U);
+  EXPECT_EQ(out_data_nodes.at(0)->GetType(), NETOUTPUT);
+}
 }  // namespace ge

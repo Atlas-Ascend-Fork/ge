@@ -16,7 +16,7 @@
 
 #include "securec.h"
 #include "common/checker.h"
-#include "common/om2/dynamic_codegen/info_collect/kernel/memory/memory_kernel.h"
+#include "common/om2/dynamic_codegen/info_collect/kernel/memory/memory_kernel_code_builder.h"
 #include "exe_graph/runtime/continuous_vector.h"
 
 namespace gert {

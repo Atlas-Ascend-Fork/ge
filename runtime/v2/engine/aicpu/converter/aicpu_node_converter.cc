@@ -349,8 +349,9 @@ LowerResult LoweringAiCpuNode(const ge::NodePtr &node, const LowerInput &lower_i
     return {HyperStatus::ErrorStatus(static_cast<const char *>("Can not find compile result")), {}, {}, {}};
   }
   if (compile_result->task_defs.empty()) {
-    GELOGE(ge::PARAM_INVALID, "[Check][TaskDef]Unexpected task defs count %zu", compile_result->task_defs.size());
-    REPORT_INNER_ERR_MSG("E19999", "Unexpected task defs count %zu", compile_result->task_defs.size());
+    GELOGE(ge::PARAM_INVALID, "[Check][TaskDef]Expected at least one task definition, got %zu",
+           compile_result->task_defs.size());
+    REPORT_INNER_ERR_MSG("E19999", "Expected at least one task definition, got %zu", compile_result->task_defs.size());
     return {HyperStatus::ErrorStatus(static_cast<const char *>("Unexpected task defs count")), {}, {}, {}};
   }
   int32_t unknown_shape_type_val = 0;
@@ -358,10 +359,11 @@ LowerResult LoweringAiCpuNode(const ge::NodePtr &node, const LowerInput &lower_i
   if ((bg::IsAicpuUnknownShape(node)) && (unknown_shape_type_val == static_cast<int32_t>(ge::DEPEND_COMPUTE))) {
     // when the operator is the fourth type, and corresponding node is unknown, then 2 tasks are required.
     if (compile_result->task_defs.size() != 2U) {
-      GELOGE(ge::PARAM_INVALID, "[Check][TaskDef]Op %s type %s is 4th op, unexpected task defs count %zu",
+      GELOGE(ge::PARAM_INVALID, "[Check][TaskDef]Op %s type %s is 4th op, expected 2 task definitions, got %zu",
              node->GetName().c_str(), ge::NodeUtils::GetNodeType(node).c_str(), compile_result->task_defs.size());
-      REPORT_INNER_ERR_MSG("E19999", "Op %s type %s is 4th op, unexpected task defs count %zu", node->GetName().c_str(),
-                           ge::NodeUtils::GetNodeType(node).c_str(), compile_result->task_defs.size());
+      REPORT_INNER_ERR_MSG("E19999", "Op %s type %s is 4th op, expected 2 task definitions, got %zu",
+                           node->GetName().c_str(), ge::NodeUtils::GetNodeType(node).c_str(),
+                           compile_result->task_defs.size());
       return {HyperStatus::ErrorStatus(static_cast<const char *>("Unexpected task defs count")), {}, {}, {}};
     }
   }

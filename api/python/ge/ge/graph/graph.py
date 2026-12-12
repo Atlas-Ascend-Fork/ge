@@ -20,6 +20,7 @@ from ge._capi.pygraph_wrapper import graph_lib
 
 from ._attr import _AttrValue
 from .node import Node
+from .types import AttrValueType
 
 if TYPE_CHECKING:
     from ge.es.graph_builder import GraphBuilder
@@ -240,12 +241,15 @@ class Graph:
             )
         return attr_value.get_value()
 
-    def set_attr(self, key: str, value: Any) -> None:
+    def set_attr(
+        self, key: str, value: Any, *, attr_type: Optional[AttrValueType] = None
+    ) -> None:
         """Set graph attribute.
 
         Args:
             key: Attribute name.
             value: Attribute value.
+            attr_type: Explicit list type, required when the element type cannot be inferred.
 
         Raises:
             TypeError: If arguments have wrong types.
@@ -256,7 +260,7 @@ class Graph:
 
         key_bytes = key.encode("utf-8")
         attr_value = _AttrValue()
-        attr_value.set_value(value)
+        attr_value.set_value(value, attr_type)
         ret = graph_lib.GeApiWrapper_Graph_SetAttr(
             self._handle, key_bytes, attr_value._av_ptr
         )

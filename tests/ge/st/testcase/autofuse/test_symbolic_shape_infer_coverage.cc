@@ -1232,5 +1232,41 @@ TEST_F(SymbolicShapeInferCoverageST, Conv2DZeroTensorDimsNotZero) {
   EXPECT_EQ(infer(builder.Build()), PARAM_INVALID);
 }
 
+TEST_F(SymbolicShapeInferCoverageST, RotaryMulSymbolShape) {
+  const auto infer = GetInferFunc("RotaryMul");
+  ASSERT_NE(infer, nullptr);
+  const gert::SymbolShape x({Symbol(2), Symbol(16), Symbol(64)});
+  InferContextBuilder builder("RotaryMul", "rotary_mul");
+  auto context = builder.Input(x).Outputs(1U).Build();
+  ASSERT_EQ(infer(context), GRAPH_SUCCESS);
+  EXPECT_EQ(*context->GetOutputSymbolShape(0), x);
+}
+
+TEST_F(SymbolicShapeInferCoverageST, InplaceAddRmsNormSymbolShape) {
+  const auto infer = GetInferFunc("InplaceAddRmsNorm");
+  ASSERT_NE(infer, nullptr);
+  const gert::SymbolShape x({Symbol(2), Symbol(3), Symbol(4)});
+  const gert::SymbolShape gamma({Symbol(4)});
+  InferContextBuilder builder("InplaceAddRmsNorm", "inplace_add_rms_norm");
+  auto context = builder.Input(x).Input(x).Input(gamma).Outputs(3U).Build();
+  ASSERT_EQ(infer(context), GRAPH_SUCCESS);
+  EXPECT_EQ(*context->GetOutputSymbolShape(0), x);
+  EXPECT_EQ(*context->GetOutputSymbolShape(1), gert::SymbolShape({Symbol(2), Symbol(3), Symbol(1)}));
+  EXPECT_EQ(*context->GetOutputSymbolShape(2), x);
+}
+
+TEST_F(SymbolicShapeInferCoverageST, ChunkGatedDeltaRuleSymbolShape) {
+  const auto infer = GetInferFunc("ChunkGatedDeltaRule");
+  ASSERT_NE(infer, nullptr);
+  const gert::SymbolShape value({Symbol(2), Symbol(8), Symbol(16)});
+  const gert::SymbolShape beta({Symbol(2), Symbol(8)});
+  const gert::SymbolShape state({Symbol(2), Symbol(4), Symbol(8), Symbol(16)});
+  InferContextBuilder builder("ChunkGatedDeltaRule", "chunk_gated_delta_rule");
+  auto context = builder.Input(value).Input(value).Input(value).Input(beta).Input(state).Outputs(2U).Build();
+  ASSERT_EQ(infer(context), GRAPH_SUCCESS);
+  EXPECT_EQ(*context->GetOutputSymbolShape(0), value);
+  EXPECT_EQ(*context->GetOutputSymbolShape(1), state);
+}
+
 }  // namespace
 }  // namespace ge

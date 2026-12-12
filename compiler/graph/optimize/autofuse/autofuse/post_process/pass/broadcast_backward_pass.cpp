@@ -1212,7 +1212,7 @@ Status ProcessMultiRefBroadcastBackward(AscGraph &graph, bool &is_changed) {
     if (!CheckAllBranchesSupportBackward(all_branch_nodes, candidate_node)) {
       continue;
     }
-    GELOGI("Multi-ref node: %s, merge node: %s, broadcast nodes count: %zu, all_branch_nodes size: %zu.",
+    GELOGD("Multi-ref node: %s, merge node: %s, broadcast nodes count: %zu, all_branch_nodes size: %zu.",
            candidate_node->GetName().c_str(), merge_node->GetName().c_str(), bro_nodes.size(), all_branch_nodes.size());
 
     // 执行后移
@@ -1449,7 +1449,7 @@ Status ProcessOriginalBackwardLogic(AscGraph &graph, bool &is_changed, std::set<
       GE_ASSERT_SUCCESS(
           CollectCmpNodes(cur_node, next_node, compute_nodes, topo_list, bro_nodes, graph, mul_input_nodes));
 
-      GELOGI("Processing node %s(%s) with %zu broadcast nodes and %zu compute nodes.", peer_in_node->GetName().c_str(),
+      GELOGD("Processing node %s(%s) with %zu broadcast nodes and %zu compute nodes.", peer_in_node->GetName().c_str(),
              peer_in_node->GetType().c_str(), bro_nodes.size(), compute_nodes.size());
 
       // 当存在broadcast节点且后续存在可后移节点时 进行调序

@@ -115,6 +115,48 @@ def test_ordinary_unsigned_scalar_still_uses_scalar_native_api(builder_api):
 
 
 @pytest.mark.parametrize(
+    "bits,entry,native_entry",
+    [
+        (32, "scalar", "Scalar"),
+        (32, "const", "Scalar"),
+        (32, "const", "Const"),
+        (64, "scalar", "Scalar"),
+        (64, "const", "Scalar"),
+        (64, "const", "Const"),
+        (64, "vector", "Vector"),
+    ],
+)
+@pytest.mark.parametrize("boundary", ["below_min", "min", "max", "above_max"])
+def test_signed_constant_boundaries(builder_api, bits, entry, native_entry, boundary):
+    api, native = builder_api
+    builder = api.GraphBuilder("range")
+    limit = 1 << (bits - 1)
+    value = {
+        "below_min": -limit - 1,
+        "min": -limit,
+        "max": limit - 1,
+        "above_max": limit,
+    }[boundary]
+    is_scalar = native_entry == "Scalar"
+    argument = value if is_scalar else [0, value]
+    create = getattr(builder, f"create_{entry}_int{bits}")
+    native_create = getattr(native, f"EsCreate{native_entry}Int{bits}")
+    native_create.return_value = ctypes.c_void_p(200)
+    native.reset_mock()
+
+    if boundary in ("below_min", "above_max"):
+        with pytest.raises(ValueError, match=rf"\bint{bits}\b"):
+            create(argument)
+        assert not native.mock_calls
+        return
+
+    assert isinstance(create(argument), api.TensorHolder)
+    native_create.assert_called_once()
+    buffer = native_create.call_args.args[1]
+    assert (buffer.value if is_scalar else list(buffer)) == argument
+
+
+@pytest.mark.parametrize(
     "kind,native_kind",
     [
         ("int64", "Int64"),

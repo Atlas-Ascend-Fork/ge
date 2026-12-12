@@ -472,6 +472,11 @@ PageSpan *ScalableAllocator::Alloc(ge::Allocator &allocator, const MemSize size)
     return nullptr;
   }
 
+  if (hbm_va_reservation_pending_) {
+    // If reservation fails, subsequent allocations keep using the ordinary device allocation path.
+    hbm_va_reservation_pending_ = false;
+    InitExpandableAllocator(allocator, RT_MEMORY_HBM);
+  }
   try_count_ = 0U;
   size_t total_try_count = 0U;
   std::vector<PageSpan *> spans;

@@ -155,9 +155,10 @@ class TensorSeq {
       return ge::PARAM_INVALID;
     }
     TensorRef tensor_ref;
-    if (tensor_ref.tensor_addr_.ShareFrom(tensor.GetTensorData()) != ge::GRAPH_SUCCESS) {
-      GELOGE(ge::PARAM_INVALID, "Create tensor ref failed");
-      REPORT_INNER_ERR_MSG("E39999", "Create tensor ref failed");
+    const auto share_status = tensor_ref.tensor_addr_.ShareFrom(tensor.GetTensorData());
+    if (share_status != ge::GRAPH_SUCCESS) {
+      GELOGE(ge::PARAM_INVALID, "TensorData::ShareFrom failed, status[%u].", share_status);
+      REPORT_INNER_ERR_MSG("E39999", "TensorData::ShareFrom failed, status[%u].", share_status);
       return ge::PARAM_INVALID;
     }
     auto shape = tensor.GetStorageShape();
@@ -166,7 +167,7 @@ class TensorSeq {
       tensor_ref.tensor_shape_.SetDim(index, shape.GetDim(index));
     }
     tensors_.push_back(std::move(tensor_ref));
-    GELOGD("Add tensor success, data type is %u, tensor size is %llu", data_type, tensor.GetSize());
+    GELOGD("Add tensor success, data type is %u, tensor size is %zu bytes", data_type, tensor.GetSize());
     return ge::GRAPH_SUCCESS;
   }
 
@@ -183,9 +184,10 @@ class TensorSeq {
       return ge::PARAM_INVALID;
     }
     TensorRef tensor_ref;
-    if (tensor_ref.tensor_addr_.ShareFrom(tensor_data) != ge::GRAPH_SUCCESS) {
-      GELOGE(ge::PARAM_INVALID, "Create tensor ref failed");
-      REPORT_INNER_ERR_MSG("E39999", "Create tensor ref failed");
+    const auto share_status = tensor_ref.tensor_addr_.ShareFrom(tensor_data);
+    if (share_status != ge::GRAPH_SUCCESS) {
+      GELOGE(ge::PARAM_INVALID, "TensorData::ShareFrom failed, status[%u].", share_status);
+      REPORT_INNER_ERR_MSG("E39999", "TensorData::ShareFrom failed, status[%u].", share_status);
       return ge::PARAM_INVALID;
     }
     auto shape = storage_shape.GetOriginShape();
@@ -222,9 +224,10 @@ class TensorSeq {
     }
 
     TensorRef tensor_ref;
-    if (tensor_ref.tensor_addr_.ShareFrom(tensor.GetTensorData()) != ge::GRAPH_SUCCESS) {
-      GELOGE(ge::PARAM_INVALID, "Create tensor ref failed");
-      REPORT_INNER_ERR_MSG("E39999", "Create tensor ref failed");
+    const auto share_status = tensor_ref.tensor_addr_.ShareFrom(tensor.GetTensorData());
+    if (share_status != ge::GRAPH_SUCCESS) {
+      GELOGE(ge::PARAM_INVALID, "TensorData::ShareFrom failed, status[%u].", share_status);
+      REPORT_INNER_ERR_MSG("E39999", "TensorData::ShareFrom failed, status[%u].", share_status);
       return ge::PARAM_INVALID;
     }
     // optimize how to consturct shape
@@ -234,7 +237,7 @@ class TensorSeq {
       tensor_ref.tensor_shape_.SetDim(idx, shape.GetDim(idx));
     }
     tensors_.insert(tensors_.begin() + index, std::move(tensor_ref));
-    GELOGD("Add tensor success, index is %lld, tensor size is %llu", index, tensor.GetSize());
+    GELOGD("Add tensor success, index is %" PRId64 ", tensor size is %zu bytes", index, tensor.GetSize());
     return ge::GRAPH_SUCCESS;
   }
 
@@ -261,9 +264,10 @@ class TensorSeq {
     }
 
     TensorRef tensor_ref;
-    if (tensor_ref.tensor_addr_.ShareFrom(tensor_data) != ge::GRAPH_SUCCESS) {
-      GELOGE(ge::PARAM_INVALID, "Create tensor ref failed");
-      REPORT_INNER_ERR_MSG("E39999", "Create tensor ref failed");
+    const auto share_status = tensor_ref.tensor_addr_.ShareFrom(tensor_data);
+    if (share_status != ge::GRAPH_SUCCESS) {
+      GELOGE(ge::PARAM_INVALID, "TensorData::ShareFrom failed, status[%u].", share_status);
+      REPORT_INNER_ERR_MSG("E39999", "TensorData::ShareFrom failed, status[%u].", share_status);
       return ge::PARAM_INVALID;
     }
     auto shape = storage_shape.GetOriginShape();

@@ -55,12 +55,12 @@ bool TransposeFusionStrategy::CheckBroadcastNodeFusion(const NodePtr &node1, con
   // 1、如果另一个节点是Brc节点，则不能融合
   if (BackendUtils::IsOnlyPointwise(node1) && attr2->HasFuseType(loop::FuseType::kTranspose) &&
       (!BackendUtils::IsNodeAllInputsAreSimplestLoad(node1))) {
-    GELOGD("Transpose don't support fusion with Broadcast type node.");
+    GELOGD("Transpose does not support fusion with Broadcast type node.");
     return true;
   }
   if (BackendUtils::IsOnlyPointwise(node2) && attr1->HasFuseType(loop::FuseType::kTranspose) &&
       (!BackendUtils::IsNodeAllInputsAreSimplestLoad(node2))) {
-    GELOGD("Transpose don't support fusion with Broadcast type node.");
+    GELOGD("Transpose does not support fusion with Broadcast type node.");
     return true;
   }
   return false;

@@ -261,7 +261,10 @@ Status SymbolicInferUtil::GetNeedSymbolizeValueInputIdxs(const ComputeGraphPtr &
     return SUCCESS;
   }
   std::set<size_t> computed_idxs;
-  for (const auto &node : graph->GetDirectNode()) {
+  // 只关心本图的输入 Data 节点(按 index 索引 graph_inputs)。GetInputNodes 维护的正是"直属 Data 节点"集合
+  // (AddNode/RecordNodeAndInputDataToGraph 对 IsDataNode 的节点登记)，与 GetDirectNode 过滤 Data 等价，
+  // 但少遍历非 Data 节点；仍保留 IsDataNode 过滤以兼容通过 AddInputNode 直接登记的非 Data 节点。
+  for (const auto &node : graph->GetInputNodes()) {
     if (node == nullptr) {
       continue;
     }

@@ -15,6 +15,8 @@
 #include <unistd.h>
 #endif
 
+#include <google/protobuf/text_format.h>
+
 #include "mmpa/mmpa_api.h"
 #include "common/plugin/datatype_util.h"
 #include "common/debug/memory_dumper.h"
@@ -80,7 +82,7 @@ static ge::Status GetStrAttrFromAllAttr(const std::string &all_attrs, const std:
   GE_ASSERT_TRUE((end_idx >= start_idx) && (end_idx < all_attrs.length()));
   const std::string tmp = all_attrs.substr(start_idx, end_idx - start_idx);
   proto::AttrDef attr_def;
-  GE_ASSERT_TRUE(attr_def.ParseFromString(tmp));
+  GE_ASSERT_TRUE(google::protobuf::TextFormat::ParseFromString(tmp, &attr_def));
   const auto deserializer = ge::AttrSerializerRegistry::GetInstance().GetDeserializer(attr_def.value_case());
   GE_ASSERT_NOTNULL(deserializer);
   AnyValue str_val;
@@ -410,7 +412,7 @@ void ExceptionDumper::SaveOpInfoToAdump(const OpDescPtr &op, const ExtraOpInfo &
       .AdditionInfo(Adx::DUMP_ADDITIONAL_TILING_KEY, tiling_key)
       .AdditionInfo(Adx::DUMP_ADDITIONAL_TILING_DATA, extra_op_info.tiling_data)
       .AdditionInfo(Adx::DUMP_ADDITIONAL_IMPLY_TYPE, std::to_string(imply_type))
-      .AdditionInfo(Adx::DUMP_ADDITIONAL_ALL_ATTRS, AttrUtils::GetAllAttrsStr(op))
+      .AdditionInfo(Adx::DUMP_ADDITIONAL_ALL_ATTRS, AttrUtils::GetAllAttrsReadableStr(op))
       .AdditionInfo(Adx::DUMP_ADDITIONAL_IS_HOST_ARGS, extra_op_info.is_host_args ? "true" : "false")
       .AdditionInfo(Adx::DUMP_ADDITIONAL_NODE_INFO, extra_op_info.node_info)
       .AdditionInfo(Adx::DUMP_ADDITIONAL_DEV_FUNC, dev_func)
@@ -502,7 +504,7 @@ void ExceptionDumper::SaveOpDescInfo(const OpDescPtr &op, const OpDescInfoId &id
   op_desc_info.id.task_id = id.task_id;
   op_desc_info.id.stream_id = id.stream_id;
   op_desc_info.id.device_id = id.device_id;
-  op_desc_info.all_attrs = AttrUtils::GetAllAttrsStr(op);
+  op_desc_info.all_attrs = AttrUtils::GetAllAttrsReadableStr(op);
 
   // Maybe cannot get current_context_id from attribute, default value should be a INVALID value
   op_desc_info.id.context_id = id.context_id;

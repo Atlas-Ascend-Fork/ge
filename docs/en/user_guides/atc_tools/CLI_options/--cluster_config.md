@@ -35,7 +35,7 @@ If the model contains communication operators (currently only the AllGather comm
 
 ## Related Parameters
 
-When the value of [--mode](--mode.md) is 7, this parameter is not supported.
+None.
 
 ## Parameter Values
 
