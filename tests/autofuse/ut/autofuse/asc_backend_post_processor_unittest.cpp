@@ -15372,17 +15372,9 @@ TEST_F(AscBackendPostProcessorTest, GatherImproveprecision32_8_MulReference) {
         ASSERT_NE(tensor_attr, nullptr);
         EXPECT_EQ(tensor_attr->dtype, DT_FLOAT16);
       } else if (cnt == 1) {
-        const auto &op_desc = node->GetOpDesc();
-        auto output_tensor_desc = op_desc->MutableOutputDesc(0);
-        ASSERT_NE(output_tensor_desc, nullptr);
-        auto tensor_attr = output_tensor_desc->GetAttrsGroup<AscTensorAttr>();
         ASSERT_NE(tensor_attr, nullptr);
         EXPECT_EQ(tensor_attr->dtype, DT_FLOAT16);
       } else if (cnt == 2) {
-        const auto &op_desc = node->GetOpDesc();
-        auto output_tensor_desc = op_desc->MutableOutputDesc(0);
-        ASSERT_NE(output_tensor_desc, nullptr);
-        auto tensor_attr = output_tensor_desc->GetAttrsGroup<AscTensorAttr>();
         ASSERT_NE(tensor_attr, nullptr);
         EXPECT_EQ(tensor_attr->dtype, DT_INT8);
       }
@@ -16665,25 +16657,17 @@ TEST_F(AscBackendPostProcessorTest, IncreasePrecision_MidCastNotDelLoadCastDel) 
   ge::AscGraph add_graph1("add");
   attr1->SetAscGraph(MidCastAndLoadCastAndStoreCastAscGraph(add_graph1));
   for (auto node : af::AscGraphUtils::GetComputeGraph(*(attr1->GetAscGraph()))->GetDirectNode()) {
-    printf("AscAdapterTest_Ok node %s %s\n.", node->GetName().c_str(), node->GetType().c_str());
     GeTensorDescPtr output_tensor_desc;
     ASSERT_EQ(asc_adapt::GetOutputTensorDesc(node, output_tensor_desc), SUCCESS);
     // 获取数据类型属性
     auto attr = output_tensor_desc->GetOrCreateAttrsGroup<AscTensorAttr>();
     ASSERT_NE(attr, nullptr);
-    printf(
-        "AscAdapterTest_Ok To find node to change precision, current node(%s), type:%s, speats %s, dtype:%s in graph "
-        "%s.\n",
-        node->GetName().c_str(), node->GetType().c_str(), AutofuseUtils::VectorToStr(attr->repeats).c_str(),
-        TypeUtils::DataTypeToSerialString(attr->dtype).c_str(),
-        af::AscGraphUtils::GetComputeGraph(*(attr1->GetAscGraph()))->GetName().c_str());
   }
   ASSERT_EQ(PrecisionImprover::ImprovePrecisionToFp32(compute_graph), SUCCESS);
 
   size_t cast_cnt = 0;
   bool has_cast_mid = false;
   for (auto node : af::AscGraphUtils::GetComputeGraph(*(attr1->GetAscGraph()))->GetDirectNode()) {
-    printf("AscAdapterTest_Ok node %s %s\n.", node->GetName().c_str(), node->GetType().c_str());
     GeTensorDescPtr output_tensor_desc;
     ASSERT_EQ(asc_adapt::GetOutputTensorDesc(node, output_tensor_desc), SUCCESS);
     // 获取数据类型属性
@@ -16692,30 +16676,12 @@ TEST_F(AscBackendPostProcessorTest, IncreasePrecision_MidCastNotDelLoadCastDel) 
     if (node->GetType() == "Cast") {
       cast_cnt++;
     }
-    if (node->GetName() == "x1_1") {
-      ASSERT_EQ(attr->dtype, DT_FLOAT);
-    } else if (node->GetName() == "x2_3") {
-      ASSERT_EQ(attr->dtype, DT_FLOAT);
-    } else if (node->GetName() == "x1Local_2") {
-      ASSERT_EQ(attr->dtype, DT_FLOAT);
-    } else if (node->GetName() == "x2Local_4") {
-      ASSERT_EQ(attr->dtype, DT_FLOAT);
-    } else if (node->GetName() == "add_Cast") {
+    const auto &node_name = node->GetName();
+    const bool is_int16 = (node_name == "add_Cast") || (node_name == "abs_4") || (node_name == "x_out_5");
+    if (node_name == "add_Cast") {
       has_cast_mid = true;
-      ASSERT_EQ(attr->dtype, DT_INT16);
-    } else if (node->GetName() == "abs_4") {
-      ASSERT_EQ(attr->dtype, DT_INT16);
-    } else if (node->GetName() == "x_out_5") {
-      ASSERT_EQ(attr->dtype, DT_INT16);
-    } else {
-      ASSERT_EQ(attr->dtype, DT_FLOAT);
     }
-    printf(
-        "AscAdapterTest_Ok To find node to change precision, current node(%s), type:%s, speats %s, dtype:%s in graph "
-        "%s.\n",
-        node->GetName().c_str(), node->GetType().c_str(), AutofuseUtils::VectorToStr(attr->repeats).c_str(),
-        TypeUtils::DataTypeToSerialString(attr->dtype).c_str(),
-        af::AscGraphUtils::GetComputeGraph(*(attr1->GetAscGraph()))->GetName().c_str());
+    ASSERT_EQ(attr->dtype, is_int16 ? DT_INT16 : DT_FLOAT);
   }
   ASSERT_EQ(has_cast_mid, true);
   ASSERT_EQ(cast_cnt, 3 - 2);

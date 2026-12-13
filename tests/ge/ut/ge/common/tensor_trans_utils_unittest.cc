@@ -1184,12 +1184,27 @@ TEST_F(UtestTensorTransUtils, InputMergeCopyContext_BuildCopyPlanSelectsModes) {
   auto small_inputs = MakeHostInputs(std::vector<size_t>(8U, 200U * 1024U));
   auto tiny_inputs = MakeHostInputs(std::vector<size_t>(8U, 100U));
   auto few_inputs = MakeHostInputs(std::vector<size_t>(3U, 100U));
+  auto many_small_inputs = MakeHostInputs(std::vector<size_t>(377U, 4U * 1024U));
+  auto boundary_inputs = MakeHostInputs(std::vector<size_t>(128U, 64U * 1024U));
+  auto threshold_inputs = MakeHostInputs(std::vector<size_t>(9U, 128U * 1024U));
+  auto main_station_inputs = MakeHostInputs(std::vector<size_t>(36U, 233U * 1024U));
+  auto inputs_with_empty = MakeHostInputs({0U, 128U * 1024U, 128U * 1024U, 128U * 1024U, 128U * 1024U, 128U * 1024U,
+                                           128U * 1024U, 128U * 1024U, 128U * 1024U, 128U * 1024U});
 
   EXPECT_EQ(context.BuildCopyPlan(small_inputs.tensors, true).mode, InputMergeCopyContext::CopyMode::kMergeDirectBatch);
   EXPECT_EQ(context.BuildCopyPlan(small_inputs.tensors, false).mode, InputMergeCopyContext::CopyMode::kMergeHostPack);
   EXPECT_EQ(context.BuildCopyPlan(tiny_inputs.tensors, true).mode, InputMergeCopyContext::CopyMode::kMergeHostPack);
   EXPECT_EQ(context.BuildCopyPlan(few_inputs.tensors, true).mode, InputMergeCopyContext::CopyMode::kIndividualBatch);
   EXPECT_EQ(context.BuildCopyPlan(few_inputs.tensors, false).mode, InputMergeCopyContext::CopyMode::kIndividualMemcpy);
+  EXPECT_EQ(context.BuildCopyPlan(many_small_inputs.tensors, true).mode,
+            InputMergeCopyContext::CopyMode::kMergeHostPack);
+  EXPECT_EQ(context.BuildCopyPlan(boundary_inputs.tensors, true).mode, InputMergeCopyContext::CopyMode::kMergeHostPack);
+  EXPECT_EQ(context.BuildCopyPlan(threshold_inputs.tensors, true).mode,
+            InputMergeCopyContext::CopyMode::kMergeDirectBatch);
+  EXPECT_EQ(context.BuildCopyPlan(main_station_inputs.tensors, true).mode,
+            InputMergeCopyContext::CopyMode::kMergeDirectBatch);
+  EXPECT_EQ(context.BuildCopyPlan(inputs_with_empty.tensors, true).mode,
+            InputMergeCopyContext::CopyMode::kMergeDirectBatch);
 }
 
 TEST_F(UtestTensorTransUtils, InputMergeCopyContext_UsesHostPackWhenNonEmptySegmentsAreFew) {

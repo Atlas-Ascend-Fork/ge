@@ -62,6 +62,7 @@ Status UserGraphsManager::AddGraph(uint32_t user_graph_id, const Graph &graph,
   }
   auto compute_graph = GraphUtilsEx::GetComputeGraph(graph);
   GE_ASSERT_NOTNULL(compute_graph);
+  GE_ASSERT_SUCCESS(graph_manager_.ModifyDataIndex(graph, options));
   SetLocalOmgContext(domi::GetContext());
   GetThreadLocalContext().SetGraphOption(options);
   std::lock_guard<std::mutex> locker(user_graph_ctrl_mutex_);
@@ -149,7 +150,7 @@ Status UserGraphsManager::CompileGraph(uint32_t user_graph_id, uint64_t session_
   }
   auto user_graph_control = GetUserGraphControl(user_graph_id);
   GE_ASSERT_NOTNULL(user_graph_control, "Failed to find user graph ctrl of graph[%u], session[]", user_graph_id);
-  GE_ASSERT_SUCCESS(user_graph_control->CompileGraph(session_id));
+  GE_ASSERT_SUCCESS(user_graph_control->CompileGraph(session_id, inputs));
   return SUCCESS;
 }
 

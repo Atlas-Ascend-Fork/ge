@@ -107,7 +107,7 @@ class JitExecutor {
               const std::map<MemoryType, std::pair<const void *, size_t>> *fixed_feature_memory_settings = nullptr);
   Status CompileAndLoad(const std::vector<gert::Tensor> &inputs, GuardedExecutionPoint *gep, uint32_t &instance_id,
                         const aclrtStream stream, const std::map<AscendString, AscendString> &load_options,
-                        uint64_t session_id);
+                        uint64_t session_id, bool auto_load_compiled_graph = false);
   Status ApplyFixedFeatureMemory(uint32_t instance_id) const;
   Status Compile(const std::vector<ge::Tensor> &inputs, GuardedExecutionPoint *gep, uint64_t session_id);
   Status ProcessAndExecuteGraphAsync(UserGraphExecution &task, aclrtStream const stream,
