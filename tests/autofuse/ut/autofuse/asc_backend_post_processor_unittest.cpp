@@ -15329,22 +15329,6 @@ TEST_F(AscBackendPostProcessorTest, GatherImproveprecision32_8) {
   EXPECT_EQ(cnt, 2);
 }
 
-void CheckGatherCastDtypes(const ComputeGraphPtr &graph) {
-  const std::vector<DataType> expected_cast_dtypes = {DT_FLOAT16, DT_FLOAT, DT_FLOAT16, DT_INT8};
-  size_t cnt = 0U;
-  for (const auto &node : graph->GetDirectNode()) {
-    auto output_tensor_desc = node->GetOpDesc()->MutableOutputDesc(0);
-    ASSERT_NE(output_tensor_desc, nullptr);
-    if (node->GetType() == "Cast") {
-      ASSERT_LT(cnt, expected_cast_dtypes.size());
-      auto tensor_attr = output_tensor_desc->GetAttrsGroup<AscTensorAttr>();
-      ASSERT_NE(tensor_attr, nullptr);
-      EXPECT_EQ(tensor_attr->dtype, expected_cast_dtypes[cnt++]);
-    }
-  }
-  EXPECT_EQ(cnt, expected_cast_dtypes.size());
-}
-
 // 测试跨精度多引用能正常升精度处理
 TEST_F(AscBackendPostProcessorTest, GatherImproveprecision32_8_MulReference) {
   ComputeGraphPtr compute_graph = BuildGraph1("AscBackend");
@@ -15375,7 +15359,29 @@ TEST_F(AscBackendPostProcessorTest, GatherImproveprecision32_8_MulReference) {
   auto shape_env_attr = compute_graph->GetOrCreateAttrsGroup<ShapeEnvAttr>();
   ASSERT_NE(shape_env_attr, nullptr);
   EXPECT_EQ(post_processor.Do(compute_graph), SUCCESS);
-  CheckGatherCastDtypes(af::AscGraphUtils::GetComputeGraph(*(attr1->GetAscGraph())));
+  int cnt = 0;
+  for (auto node : af::AscGraphUtils::GetComputeGraph(*(attr1->GetAscGraph()))->GetDirectNode()) {
+    const auto &op_desc = node->GetOpDesc();
+    auto output_tensor_desc = op_desc->MutableOutputDesc(0);
+    ASSERT_NE(output_tensor_desc, nullptr);
+    auto tensor_attr = output_tensor_desc->GetAttrsGroup<AscTensorAttr>();
+    printf("GatherImproveprecision node %s %s %s\n.", node->GetName().c_str(), node->GetType().c_str(),
+           TypeUtils::DataTypeToSerialString(output_tensor_desc->GetDataType()).c_str());
+    if (node->GetType() == "Cast") {
+      if (cnt == 0) {
+        ASSERT_NE(tensor_attr, nullptr);
+        EXPECT_EQ(tensor_attr->dtype, DT_FLOAT16);
+      } else if (cnt == 1) {
+        ASSERT_NE(tensor_attr, nullptr);
+        EXPECT_EQ(tensor_attr->dtype, DT_FLOAT16);
+      } else if (cnt == 2) {
+        ASSERT_NE(tensor_attr, nullptr);
+        EXPECT_EQ(tensor_attr->dtype, DT_INT8);
+      }
+      cnt++;
+    }
+  }
+  EXPECT_EQ(cnt, 3);
 }
 
 // 测试跨精度多引用能正常升精度处理
@@ -16625,27 +16631,7 @@ TEST_F(AscBackendPostProcessorTest, IncreasePrecision_HasCastAndStoreFp16) {
  *   /       \.
  * const1   const2
  */
-void CheckMidCastPrecision(const ComputeGraphPtr &graph) {
-  size_t cast_cnt = 0U;
-  for (const auto &node : graph->GetDirectNode()) {
-    GeTensorDescPtr output_tensor_desc;
-    ASSERT_EQ(asc_adapt::GetOutputTensorDesc(node, output_tensor_desc), SUCCESS);
-    auto attr = output_tensor_desc->GetOrCreateAttrsGroup<AscTensorAttr>();
-    ASSERT_NE(attr, nullptr);
-    cast_cnt += node->GetType() == "Cast" ? 1U : 0U;
-    if (node->GetName() == "Local2Cast0" || node->GetName() == "Local4Cast0") {
-      ASSERT_EQ(attr->dtype, DT_FLOAT16);
-    } else if (node->GetName() == "add_Cast" || node->GetName() == "abs_4" || node->GetName() == "x_out_5") {
-      ASSERT_EQ(attr->dtype, DT_INT16);
-    } else {
-      ASSERT_EQ(attr->dtype, DT_FLOAT);
-    }
-  }
-  ASSERT_NE(graph->FindNode("add_Cast"), nullptr);
-  ASSERT_EQ(cast_cnt, 5U);
-}
-
-// float32 的 load 后面的转 fp16 的 cast 保留舍入边界。
+// 为float32的load后面的转fp16的cast会被删除
 TEST_F(AscBackendPostProcessorTest, IncreasePrecision_MidCastNotDelLoadCastDel) {
   ComputeGraphPtr compute_graph = BuildGraph1("AscBackend");
   EXPECT_EQ(compute_graph->GetAllNodesSize(), 5);
@@ -16673,11 +16659,32 @@ TEST_F(AscBackendPostProcessorTest, IncreasePrecision_MidCastNotDelLoadCastDel) 
   for (auto node : af::AscGraphUtils::GetComputeGraph(*(attr1->GetAscGraph()))->GetDirectNode()) {
     GeTensorDescPtr output_tensor_desc;
     ASSERT_EQ(asc_adapt::GetOutputTensorDesc(node, output_tensor_desc), SUCCESS);
-    ASSERT_NE(output_tensor_desc->GetOrCreateAttrsGroup<AscTensorAttr>(), nullptr);
+    // 获取数据类型属性
+    auto attr = output_tensor_desc->GetOrCreateAttrsGroup<AscTensorAttr>();
+    ASSERT_NE(attr, nullptr);
   }
   ASSERT_EQ(PrecisionImprover::ImprovePrecisionToFp32(compute_graph), SUCCESS);
 
-  CheckMidCastPrecision(af::AscGraphUtils::GetComputeGraph(*(attr1->GetAscGraph())));
+  size_t cast_cnt = 0;
+  bool has_cast_mid = false;
+  for (auto node : af::AscGraphUtils::GetComputeGraph(*(attr1->GetAscGraph()))->GetDirectNode()) {
+    GeTensorDescPtr output_tensor_desc;
+    ASSERT_EQ(asc_adapt::GetOutputTensorDesc(node, output_tensor_desc), SUCCESS);
+    // 获取数据类型属性
+    auto attr = output_tensor_desc->GetOrCreateAttrsGroup<AscTensorAttr>();
+    ASSERT_NE(attr, nullptr);
+    if (node->GetType() == "Cast") {
+      cast_cnt++;
+    }
+    const auto &node_name = node->GetName();
+    const bool is_int16 = (node_name == "add_Cast") || (node_name == "abs_4") || (node_name == "x_out_5");
+    if (node_name == "add_Cast") {
+      has_cast_mid = true;
+    }
+    ASSERT_EQ(attr->dtype, is_int16 ? DT_INT16 : DT_FLOAT);
+  }
+  ASSERT_EQ(has_cast_mid, true);
+  ASSERT_EQ(cast_cnt, 3 - 2);
 }
 
 // dtype为fp32的store同时前面cast为fp32，cast前面为fp16的节点，这个cast会被删除
@@ -16832,10 +16839,10 @@ TEST_F(AscBackendPostProcessorTest, IncreasePrecision_ContinuousCastAfterLoadAnd
       cast_cnt++;
     }
   }
-  EXPECT_EQ(cast_cnt, 4U);
+  EXPECT_EQ(cast_cnt, 0);
 }
 
-// 多个连续 cast 在 fp16 和 fp32 之间互转时保留低精度边界，其他 dtype 类型不删除。
+// 多个连续cast在fp16和fp32之间互转测试,load后以及store之前的cast节点删除, 其他dtype类型不删除
 TEST_F(AscBackendPostProcessorTest, IncreasePrecision_ContinuousCastAfterLoadAndBeforeStoreAscGraph2) {
   ComputeGraphPtr compute_graph = BuildGraph1("AscBackend");
   EXPECT_EQ(compute_graph->GetAllNodesSize(), 5);
@@ -16895,7 +16902,7 @@ TEST_F(AscBackendPostProcessorTest, IncreasePrecision_ContinuousCastAfterLoadAnd
       cast_cnt++;
     }
   }
-  EXPECT_EQ(cast_cnt, 5U);
+  EXPECT_EQ(cast_cnt, 2);
 }
 
 // 测试abs未配置黑名单后升精度
