@@ -33,7 +33,7 @@ class ExecutionPointUtil {
   // Restore GEPs in EP
   Status RestoreExecutionPoint(const std::string root_dir, const std::string user_graph_key,
                                const SliceGraphInfo &slice_graph_info,
-                               const std::map<std::string, std::string> &ep_options,
+                               const std::map<std::string, std::string> &ep_options, bool is_first_ep,
                                std::unique_ptr<ExecutionPoint> &exec_point_ptr);
 
   // Save pb files and gep_list.json

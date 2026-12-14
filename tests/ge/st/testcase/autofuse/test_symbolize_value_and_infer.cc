@@ -10,6 +10,9 @@
 #include <memory>
 #include <gtest/gtest.h>
 #include <dlfcn.h>
+#include <filesystem>
+#include <set>
+#include <cstdlib>
 #include "graph/utils/graph_utils_ex.h"
 #include "es_ge_test_ops_c.h"
 #include "compiler/graph/optimize/symbolic/infer_symbolic_shape/symbolic_shape_inference.h"
@@ -587,6 +590,98 @@ ComputeGraphPtr BuildStaticValueDependentGraph() {
   }
   return compute_graph;
 }
+
+// 值依赖边界场景：Unique 输出形状未知 -> 切点在 Unique 前；
+// 切点后 Reshape 的 shape 输入来自切点前的 Data 边界，切下一张 EP 时需要该边界值(device D2H)。
+ComputeGraphPtr BuildValueDependentBoundaryGraph() {
+  DEF_GRAPH(value_dependent_boundary_graph) {
+    auto data_0 = OP_CFG(DATA).InCnt(1).OutCnt(1).Attr(ATTR_NAME_INDEX, 0).TensorDesc(FORMAT_ND, DT_FLOAT, {-1});
+    auto data_1 = OP_CFG(DATA).InCnt(1).OutCnt(1).Attr(ATTR_NAME_INDEX, 1).TensorDesc(FORMAT_ND, DT_FLOAT, {-1});
+    auto data_2 = OP_CFG(DATA).InCnt(1).OutCnt(1).Attr(ATTR_NAME_INDEX, 2).TensorDesc(FORMAT_ND, DT_INT64, {-1});
+    auto add = OP_CFG(ADD).InCnt(2).OutCnt(1).TensorDesc(FORMAT_ND, DT_FLOAT, {-1});
+    auto unique_op = OP_CFG("Unique").InCnt(1).OutCnt(1).TensorDesc(FORMAT_ND, DT_FLOAT, {-1});
+    auto reshape = OP_CFG("Reshape").InCnt(2).OutCnt(1).TensorDesc(FORMAT_ND, DT_FLOAT, {-1});
+    auto relu2 = OP_CFG("Relu").InCnt(1).OutCnt(1).TensorDesc(FORMAT_ND, DT_FLOAT, {-1});
+    auto net_output = OP_CFG(NETOUTPUT).InCnt(1).OutCnt(1).TensorDesc(FORMAT_ND, DT_FLOAT, {-1});
+
+    CHAIN(NODE("_arg_0", data_0)->NODE("add", add));
+    CHAIN(NODE("_arg_1", data_1)->NODE("add", add));
+    CHAIN(NODE("add", add)->NODE("unique", unique_op));
+    CHAIN(NODE("unique", unique_op)->NODE("reshape", reshape));
+    CHAIN(NODE("_arg_2", data_2)->NODE("reshape", reshape));
+    CHAIN(NODE("reshape", reshape)->NODE("relu2", relu2));
+    CHAIN(NODE("relu2", relu2)->NODE("Node_Output", net_output));
+  };
+  auto compute_graph = ToComputeGraph(value_dependent_boundary_graph);
+  if (compute_graph == nullptr) {
+    return nullptr;
+  }
+  compute_graph->TopologicalSorting();
+  // add 输入0 标记为 value-dependent，作为切图断点(未推断)，使切点落在 Unique 前；
+  // Unique 输出 shape 不可静态推导，remain 图在下一 EP 才推断。
+  auto add_node = compute_graph->FindNode("add");
+  if ((add_node != nullptr) && (add_node->GetOpDesc() != nullptr)) {
+    add_node->GetOpDesc()->SetOpInferDepends({"x1", "__input0"});
+  }
+  // Reshape 使用 GE 既有的符号推导：补 IR 输入名(x/shape)并保证 shape 输入为 int64
+  auto reshape_node = compute_graph->FindNode("reshape");
+  if ((reshape_node != nullptr) && (reshape_node->GetOpDesc() != nullptr)) {
+    reshape_node->GetOpDesc()->MutableInputDesc(1)->SetDataType(DT_INT64);
+    reshape_node->GetOpDesc()->MutableInputDesc(1)->SetOriginDataType(DT_INT64);
+    reshape_node->GetOpDesc()->AppendIrInput("x", ge::kIrInputRequired);
+    reshape_node->GetOpDesc()->AppendIrInput("shape", ge::kIrInputRequired);
+  }
+  return compute_graph;
+}
+
+std::set<std::string> CollectJitSlicedGraphDumpFiles(const std::string &dir) {
+  std::set<std::string> files;
+  std::error_code ec;
+  if (!std::filesystem::exists(dir, ec)) {
+    return files;
+  }
+  for (const auto &entry : std::filesystem::recursive_directory_iterator(dir, ec)) {
+    if (ec || !entry.is_regular_file()) {
+      continue;
+    }
+    const std::string name = entry.path().filename().string();
+    if (name.find("SlicedGraph_") != std::string::npos) {
+      files.insert(name);
+    }
+  }
+  return files;
+}
+
+void RemoveJitSlicedGraphDumpFiles(const std::string &dir) {
+  std::error_code ec;
+  if (!std::filesystem::exists(dir, ec)) {
+    return;
+  }
+  for (const auto &entry : std::filesystem::recursive_directory_iterator(dir, ec)) {
+    if (ec || !entry.is_regular_file()) {
+      continue;
+    }
+    const std::string name = entry.path().filename().string();
+    if (name.find("SlicedGraph_") != std::string::npos) {
+      std::error_code remove_ec;
+      std::filesystem::remove(entry.path(), remove_ec);
+    }
+  }
+}
+
+std::set<int64_t> ParseJitSlicedGraphIdx(const std::set<std::string> &files) {
+  static const std::string kTag = "SlicedGraph_";
+  std::set<int64_t> idxs;
+  for (const auto &name : files) {
+    const auto pos = name.find(kTag);
+    if (pos == std::string::npos) {
+      continue;
+    }
+    idxs.insert(std::strtol(name.c_str() + pos + kTag.size(), nullptr, 10));
+  }
+  return idxs;
+}
+
 }  // namespace
 
 class JitValueDependentExecuteSTBase : public testing::Test {
@@ -748,6 +843,70 @@ TEST_F(JitValueDependentExecuteST, ExecuteGraphWithStreamAsyncValueDependentInpu
   EXPECT_EQ(runtime_stub_.GetSlogStub().CountLog(-1, "input[0] address = "), 1);
 
   // outputs 持有 RT2 执行器分配的 MemBlock，依赖 allocator 存活，须在 RemoveGraph 之前释放
+  outputs.clear();
+  inputs.clear();
+  EXPECT_EQ(session.RemoveGraph(graph_id), SUCCESS);
+}
+
+TEST_F(JitValueDependentExecuteST, ExecuteGraphWithStreamAsyncValueDependentBoundaryInputSlicesToTwoEps) {
+  // slow_test_limit=4000
+  std::map<AscendString, AscendString> options;
+  options[OPTION_GRAPH_RUN_MODE] = "1";
+  options[VARIABLE_MEMORY_MAX_SIZE] = "12800";
+  options[JIT_COMPILE.c_str()] = "1";
+
+  auto compute_graph = BuildValueDependentBoundaryGraph();
+  ASSERT_NE(compute_graph, nullptr);
+  Graph graph = GraphUtilsEx::CreateGraphFromComputeGraph(compute_graph);
+
+  const char *work_path = getenv("ASCEND_WORK_PATH");
+  const std::string dump_dir = (work_path != nullptr) ? work_path : "./";
+  RemoveJitSlicedGraphDumpFiles(dump_dir);
+  setenv("DUMP_GE_GRAPH", "2", 1);
+  // DUMP_GE_GRAPH=2 默认白名单不含 SlicedGraph_，用 DUMP_GRAPH_LEVEL 按 key 放行切图 dump
+  setenv("DUMP_GRAPH_LEVEL", "SlicedGraph", 1);
+
+  Session session(options);
+  const uint32_t graph_id = 4322U;
+  std::map<AscendString, AscendString> graph_options;
+  ASSERT_EQ(session.AddGraph(graph_id, graph, graph_options), SUCCESS);
+
+  std::vector<gert::Tensor> inputs = gert::FakeTensors({16}, 2).Steal();
+  auto shape_tensors = gert::FakeTensors({4}, 1, nullptr, gert::kOnDeviceHbm, ge::FORMAT_ND, ge::DT_INT64).Steal();
+  int64_t *shape_value = shape_tensors[0].GetData<int64_t>();
+  ASSERT_NE(shape_value, nullptr);
+  for (size_t i = 0U; i < 4U; ++i) {
+    shape_value[i] = 2;
+  }
+  inputs.push_back(std::move(shape_tensors[0]));
+
+  std::vector<gert::Tensor> outputs;
+  ASSERT_EQ(session.ExecuteGraphWithStreamAsync(graph_id, nullptr, inputs, outputs), SUCCESS);
+
+  // 切分为 2 个 EP（GEP[0]/GEP[1] 均编译，无 GEP[2]）
+  EXPECT_NE(runtime_stub_.GetSlogStub().FindLog(-1, "Start to compile GEP[0] for EP[0]"), -1);
+  EXPECT_NE(runtime_stub_.GetSlogStub().FindLog(-1, "Start to compile GEP[1] for EP[1]"), -1);
+  EXPECT_EQ(runtime_stub_.GetSlogStub().FindLog(-1, "Start to compile GEP[2] for EP[2]"), -1);
+
+  // Reshape 输出 shape 直接等于其 shape 输入值，证明边界值已被正确 D2H 并传入下一 EP
+  ASSERT_EQ(outputs.size(), 1U);
+  const auto &out_shape = outputs[0].GetOriginShape();
+  ASSERT_EQ(out_shape.GetDimNum(), 4U);
+  for (size_t i = 0U; i < out_shape.GetDimNum(); ++i) {
+    EXPECT_EQ(out_shape.GetDim(i), 2);
+  }
+
+  // 通过 dump 图数量判断切图数：恰好 dump 出 SlicedGraph_0 / SlicedGraph_1
+  const auto sliced_dumps = CollectJitSlicedGraphDumpFiles(dump_dir);
+  EXPECT_EQ(ParseJitSlicedGraphIdx(sliced_dumps), (std::set<int64_t>{0, 1}));
+  for (const auto &name : sliced_dumps) {
+    std::error_code remove_ec;
+    std::filesystem::remove(std::filesystem::path(dump_dir) / name, remove_ec);
+  }
+
+  unsetenv("DUMP_GE_GRAPH");
+  unsetenv("DUMP_GRAPH_LEVEL");
+  // outputs 持有执行器分配的 MemBlock，需在 RemoveGraph 之前释放
   outputs.clear();
   inputs.clear();
   EXPECT_EQ(session.RemoveGraph(graph_id), SUCCESS);

@@ -345,4 +345,24 @@ Status JitInferUtils::InferGraphAndGetInferredNodes(const ComputeGraphPtr &graph
   GELOGD("Infer node size: %zu", inferred_nodes.size());
   return SUCCESS;
 }
+
+Status JitInferUtils::GetNeedHostInputIdxs(const ComputeGraphPtr &graph, std::set<size_t> &need_host_idxs) {
+  GE_ASSERT_NOTNULL(graph);
+  // cond 输入：if/case 的条件输入若是 data 节点，需要 host 侧取 value
+  for (const auto &node : graph->GetAllNodes()) {
+    auto cond_input = SymbolicInferUtil::GetCondInput(node);
+    if (cond_input == nullptr) {
+      continue;
+    }
+    if (!OpTypeUtils::IsDataNode(cond_input->GetType())) {
+      continue;
+    }
+    int32_t data_index = -1;
+    GE_ASSERT_TRUE(AttrUtils::GetInt(cond_input->GetOpDesc(), "index", data_index),
+                   "get cond data node %s index failed", cond_input->GetNamePtr());
+    need_host_idxs.insert(static_cast<size_t>(data_index));
+  }
+  // value-dependent；会顺带把 kNeedSymbolizeValueIdxsAttr 缓存到该图，后续符号化复用同一集合
+  return SymbolicInferUtil::GetNeedSymbolizeValueInputIdxs(graph, need_host_idxs);
+}
 }  // namespace ge
