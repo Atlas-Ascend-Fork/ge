@@ -2192,8 +2192,28 @@ ge::Status IsOm2Model(const char *file_path, bool &is_support) {
   }
 
   (void)file.seekg(0, std::ifstream::end);
-  const size_t len = static_cast<size_t>(file.tellg());
+  const std::streamoff raw_len = file.tellg();
+  if (file.fail() || (raw_len < 0)) {
+    std::array<char_t, kMaxErrorStringLen + 1U> err_buf = {};
+    const auto err_msg = mmGetErrorFormatMessage(mmGetErrorCode(), &err_buf[0], kMaxErrorStringLen);
+    const std::string reason = ge::FormatErrnoReason(mmGetErrorCode(), err_msg);
+    GELOGE(ACL_ERROR_GE_EXEC_MODEL_PATH_INVALID, "[Seek][File]Failed to get size of file %s, error %s", file_path,
+           err_msg);
+    REPORT_PREDEFINED_ERR_MSG("E13001", std::vector<const char *>({"file", "errmsg"}),
+                              std::vector<const char *>({file_path, reason.c_str()}));
+    return ACL_ERROR_GE_EXEC_MODEL_PATH_INVALID;
+  }
+  const size_t len = static_cast<size_t>(raw_len);
   (void)file.seekg(0, std::ifstream::beg);
+  if (file.fail()) {
+    std::array<char_t, kMaxErrorStringLen + 1U> err_buf = {};
+    const auto err_msg = mmGetErrorFormatMessage(mmGetErrorCode(), &err_buf[0], kMaxErrorStringLen);
+    const std::string reason = ge::FormatErrnoReason(mmGetErrorCode(), err_msg);
+    GELOGE(ACL_ERROR_GE_EXEC_MODEL_PATH_INVALID, "[Seek][File]Failed to rewind file %s, error %s", file_path, err_msg);
+    REPORT_PREDEFINED_ERR_MSG("E13001", std::vector<const char *>({"file", "errmsg"}),
+                              std::vector<const char *>({file_path, reason.c_str()}));
+    return ACL_ERROR_GE_EXEC_MODEL_PATH_INVALID;
+  }
   if (len < FILE_MAGIC_HEADER_SIZE) {
     const std::string reason = "Invalid om2 file. The model data size " + std::to_string(len) + " is smaller than " +
                                std::to_string(FILE_MAGIC_HEADER_SIZE) + ".";
@@ -2207,7 +2227,8 @@ ge::Status IsOm2Model(const char *file_path, bool &is_support) {
 
   uint8_t magic[FILE_MAGIC_HEADER_SIZE] = {};
   file.read(reinterpret_cast<char *>(magic), FILE_MAGIC_HEADER_SIZE);
-  const auto read_len = static_cast<size_t>(file.gcount());
+  const std::streamsize raw_read_len = file.gcount();
+  const size_t read_len = (raw_read_len > 0) ? static_cast<size_t>(raw_read_len) : 0U;
 
   GE_ASSERT_SUCCESS(IsOm2Model(magic, read_len, is_support));
   return ge::SUCCESS;
