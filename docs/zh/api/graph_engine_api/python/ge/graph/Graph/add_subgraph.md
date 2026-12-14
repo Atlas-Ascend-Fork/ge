@@ -27,5 +27,6 @@ add_subgraph(subgraph: Graph) -> None
 ## 约束说明
 
 - 如果subgraph不是Graph类型，抛出TypeError。
-- 子图通过名称索引，父图中的子图名称必须唯一。
+- 子图必须已有父图和父节点，且父节点属于该父图。
+- 子图通过名称索引，根图中的子图名称必须唯一。
 - 如果添加失败，抛出RuntimeError。

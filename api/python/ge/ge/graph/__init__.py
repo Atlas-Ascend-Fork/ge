@@ -32,12 +32,13 @@ from .node import Node
 from .operator import Operator
 from .tensor import Tensor
 from .tensor_desc import Shape, TensorDesc
-from .types import DataType, Format, Placement
+from .types import AttrValueType, DataType, Format, Placement
 
 __all__ = [
     "Graph",
     "Node",
     "Operator",
+    "AttrValueType",
     "DataType",
     "Format",
     "Placement",

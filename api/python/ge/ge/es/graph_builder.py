@@ -17,7 +17,7 @@ import contextlib
 import ctypes
 import threading
 from enum import Enum
-from typing import List, Optional, Union
+from typing import Iterable, List, Optional, Union
 
 from ge._capi.pyes_graph_builder_wrapper import (
     EsCTensorHolderPtr,
@@ -130,6 +130,15 @@ class GraphBuilder:
         if len(values) != expected_count:
             raise ValueError(
                 f"Value count ({len(values)}) doesn't match shape {dims} (expected {expected_count} elements)"
+            )
+
+    @staticmethod
+    def _validate_signed_const_range(values: Iterable[int], bits: int) -> None:
+        """Reject values that cannot be represented as signed integers of the given width."""
+        limit = 1 << (bits - 1)
+        if any(not -limit <= value < limit for value in values):
+            raise ValueError(
+                f"Values must be in range [{-limit}, {limit - 1}] for int{bits}"
             )
 
     @staticmethod
@@ -256,7 +265,8 @@ class GraphBuilder:
 
         Raises:
             TypeError: If value is not int or list of ints.
-            ValueError: If value count doesn't match shape dimensions.
+            ValueError: If a value is outside the int64 range or the value count
+                doesn't match the shape dimensions.
             RuntimeError: If constant creation fails.
         """
         self._check_usable("create constant")
@@ -268,6 +278,7 @@ class GraphBuilder:
             return self.create_scalar_int64(values[0])
 
         self._validate_const_shape(values, dims)
+        self._validate_signed_const_range(values, 64)
         c_values = (c_int64 * len(values))(*values)
         c_dims = (c_int64 * len(dims))(*dims)
 
@@ -393,7 +404,8 @@ class GraphBuilder:
 
         Raises:
             TypeError: If value is not int or list of ints.
-            ValueError: If value count doesn't match shape dimensions.
+            ValueError: If a value is outside the int32 range or the value count
+                doesn't match the shape dimensions.
             RuntimeError: If constant creation fails.
         """
         self._check_usable("create constant")
@@ -405,6 +417,7 @@ class GraphBuilder:
             return self.create_scalar_int32(values[0])
 
         self._validate_const_shape(values, dims)
+        self._validate_signed_const_range(values, 32)
         c_values = (c_int32 * len(values))(*values)
         c_dims = (c_int64 * len(dims))(*dims)
 
@@ -473,6 +486,7 @@ class GraphBuilder:
 
         Raises:
             TypeError: If value is not a list of ints.
+            ValueError: If a value is outside the int64 range.
             RuntimeError: If vector creation fails.
         """
         self._check_usable("create vector")
@@ -480,6 +494,7 @@ class GraphBuilder:
         if not isinstance(value, list) or not all(isinstance(v, int) for v in value):
             raise TypeError("Value must be a list of integers")
 
+        self._validate_signed_const_range(value, 64)
         c_values = (c_int64 * len(value))(*value)
 
         tensor_handle = esb_lib.EsCreateVectorInt64(
@@ -503,6 +518,7 @@ class GraphBuilder:
 
         Raises:
             TypeError: If value is not an integer.
+            ValueError: If value is outside the int64 range.
             RuntimeError: If scalar creation fails.
         """
         self._check_usable("create scalar")
@@ -510,6 +526,7 @@ class GraphBuilder:
         if not isinstance(value, int):
             raise TypeError("Value must be an integer")
 
+        self._validate_signed_const_range((value,), 64)
         tensor_handle = esb_lib.EsCreateScalarInt64(self._handle, c_int64(value))
 
         if not tensor_handle:
@@ -529,6 +546,7 @@ class GraphBuilder:
 
         Raises:
             TypeError: If value is not an integer.
+            ValueError: If value is outside the int32 range.
             RuntimeError: If scalar creation fails.
         """
         self._check_usable("create scalar")
@@ -536,6 +554,7 @@ class GraphBuilder:
         if not isinstance(value, int):
             raise TypeError("Value must be an integer")
 
+        self._validate_signed_const_range((value,), 32)
         tensor_handle = esb_lib.EsCreateScalarInt32(self._handle, c_int32(value))
 
         if not tensor_handle:

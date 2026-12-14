@@ -14,11 +14,42 @@
 """AttrValue module for attribute value operations in GraphEngine."""
 
 import ctypes
-from typing import Any, Callable, List, Type
+from enum import IntEnum
+from typing import Any, Callable, List, Optional, Type
 
 from ge._capi.pygraph_wrapper import graph_lib
 
 from .types import AttrValueType, DataType
+
+
+_LIST_SETTERS = {
+    AttrValueType.VT_LIST_FLOAT: "set_list_float",
+    AttrValueType.VT_LIST_BOOL: "set_list_bool",
+    AttrValueType.VT_LIST_INT: "set_list_int",
+    AttrValueType.VT_LIST_DATA_TYPE: "set_list_data_type",
+    AttrValueType.VT_LIST_STRING: "set_list_string",
+}
+
+
+def _infer_list_type(values: List[Any]) -> AttrValueType:
+    if not values:
+        raise ValueError("Cannot infer the type of an empty list. Specify attr_type.")
+
+    # bool and DataType are subclasses of int.
+    for element_type, list_type in (
+        (bool, AttrValueType.VT_LIST_BOOL),
+        (DataType, AttrValueType.VT_LIST_DATA_TYPE),
+        (int, AttrValueType.VT_LIST_INT),
+        (str, AttrValueType.VT_LIST_STRING),
+    ):
+        if all(isinstance(value, element_type) for value in values):
+            return list_type
+    if all(
+        isinstance(value, (int, float)) and not isinstance(value, (bool, IntEnum))
+        for value in values
+    ):
+        return AttrValueType.VT_LIST_FLOAT
+    raise ValueError(f"Unsupported attribute type: {type(values)} for value: {values}")
 
 
 def _clear_cache_on_success(method: Callable[..., int]) -> Callable[..., bool]:
@@ -58,13 +89,9 @@ def _validate_list_input(
 
     Raises:
         TypeError: If values is not a list or elements are wrong type.
-        ValueError: If values is empty.
     """
     if not isinstance(values, list):
         raise TypeError("Values must be a list")
-
-    if not values:
-        raise ValueError("Empty list is not supported")
 
     if not all(isinstance(v, expected_type) for v in values):
         raise TypeError(f"All values must be {type_name}")
@@ -130,9 +157,11 @@ def _create_list_getter(c_type, getter_func, free_func, expected_type):
         Raises:
             RuntimeError: If retrieval fails.
         """
-        size = ctypes.c_int64()
+        size = ctypes.c_int64(-1)
         c_array = getter_func(self._av_ptr, ctypes.byref(size))
         if not c_array:
+            if size.value == 0:
+                return []
             raise RuntimeError("Failed to get list value")
 
         try:
@@ -320,12 +349,27 @@ class _AttrValue:
         else:
             raise RuntimeError(f"Unsupported attribute type: {self.value_type}")
 
-    def set_value(self, value: Any) -> None:
+    def set_value(self, value: Any, attr_type: Optional[AttrValueType] = None) -> None:
         """Set the current value.
 
         Args:
             value: Value to set.
+            attr_type: Explicit list type, required for an empty list.
         """
+        if attr_type is not None:
+            if not isinstance(attr_type, AttrValueType):
+                raise TypeError("attr_type must be an AttrValueType")
+            if not isinstance(value, list):
+                raise TypeError("attr_type requires a list value")
+
+        if isinstance(value, list):
+            list_type = _infer_list_type(value) if attr_type is None else attr_type
+            setter = _LIST_SETTERS.get(list_type)
+            if setter is None:
+                raise ValueError(f"Unsupported list attribute type: {list_type.name}")
+            getattr(self, setter)(value)
+            return
+
         from .tensor import Tensor
 
         if isinstance(value, str):
@@ -340,16 +384,6 @@ class _AttrValue:
             self.set_tensor(value)
         elif isinstance(value, int):
             self.set_int(value)
-        elif isinstance(value, list) and all(isinstance(v, float) for v in value):
-            self.set_list_float(value)
-        elif isinstance(value, list) and all(isinstance(v, bool) for v in value):
-            self.set_list_bool(value)
-        elif isinstance(value, list) and all(isinstance(v, DataType) for v in value):
-            self.set_list_data_type(value)
-        elif isinstance(value, list) and all(isinstance(v, int) for v in value):
-            self.set_list_int(value)
-        elif isinstance(value, list) and all(isinstance(v, str) for v in value):
-            self.set_list_string(value)
         else:
             raise ValueError(
                 f"Unsupported attribute type: {type(value)} for value: {value}"
@@ -631,11 +665,13 @@ class _AttrValue:
         Raises:
             RuntimeError: If value is not a list of strings or retrieval fails.
         """
-        size = ctypes.c_int64()
+        size = ctypes.c_int64(-1)
         c_array = graph_lib.GeApiWrapper_AttrValue_GetListString(
             self._av_ptr, ctypes.byref(size)
         )
         if not c_array:
+            if size.value == 0:
+                return []
             raise RuntimeError("Failed to get list_string value")
 
         try:
