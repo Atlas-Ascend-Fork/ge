@@ -10,9 +10,9 @@ AIPP配置文件通过本章节给出的模板进行配置，内容需要满足p
 - **由于硬件处理逻辑的限制，配置文件中的参数有如下处理顺序要求：通道交换（rbuv\_swap\_switch）\>图像裁剪（crop ）\> 色域转换（通道交换） \> 数据减均值/归一化 \> 图像边缘填充（padding）。**
 - AIPP当前支持色域转换、图像裁剪、减均值、乘系数、通道交换、单行模式的能力，**输入图片的类型仅支持RAW和UINT8格式**。
 
-<!-- npu="950,A3,910b,910,310p,310b" id3 -->
+<!-- npu="960,950,A3,910b,910,310p,310b" id3 -->
 - 抠图约束如下：
-  - 若input_format取值为YUV420SP_U8，load_start_pos_w、load_start_pos_h必须为偶数，Ascend 950PR&950DT系列产品无偶数要求；若input_format取值为其他值，对load_start_pos_w、load_start_pos_h无约束。
+  - 若input_format取值为YUV420SP_U8，load_start_pos_w、load_start_pos_h必须为偶数，Ascend 950PR&950DT系列产品、Ascend 960DT系列产品无偶数要求；若input_format取值为其他值，对load_start_pos_w、load_start_pos_h无约束。
   - 若开启抠图功能，则src_image_size[W|H] >= crop_size[W|H]+load_start_pos[W|H]。
 <!-- end id3 -->
 
@@ -24,10 +24,10 @@ AIPP配置文件通过本章节给出的模板进行配置，内容需要满足p
   <!-- npu="910,310p" id4 -->
   - 针对Atlas推理系列产品、Atlas训练系列产品，W取值要<=1080。
   <!-- end id4 -->
-  <!-- npu="950,A3,910b,310b" id5 -->
-  - 针对Atlas 200I/500 A2推理产品、Atlas A2系列产品、Atlas A3系列产品、Ascend 950PR&950DT系列产品，W取值要<=4096。
+  <!-- npu="960,950,A3,910b,310b" id5 -->
+  - 针对Atlas 200I/500 A2推理产品、Atlas A2系列产品、Atlas A3系列产品、Ascend 950PR&950DT系列产品、Ascend 960DT系列产品，W取值要<=4096。
   <!-- end id5 -->
-<!-- npu="950,A3,910b,910,310p,310b" id1 -->
+<!-- npu="960,950,A3,910b,910,310p,310b" id1 -->
 - 该版本不支持raw_rgbir_to_f16_n配置项。
 <!-- end id1 -->
 - 若输入图片为RGB（由R、G、B三个分量组成的图片），其对应的输入、输出通道顺序，从高地址到低地址依次为：\{R,G,B\}。

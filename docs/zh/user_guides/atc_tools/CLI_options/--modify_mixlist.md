@@ -23,9 +23,17 @@
 
     与[--precision\_mode](--precision_mode.md)参数不能同时配置，建议使用[--precision\_mode\_v2](--precision_mode_v2.md)。
 
-    <!-- npu="A3,910b,310b" id5 -->
+    <!-- npu="960,950,A3,910b,310b" id5 -->
     bf16仅在如下产品型号支持：
     <!-- end id5 -->
+
+    <!-- npu="960" id6 -->
+    Ascend 960DT系列产品
+    <!-- end id6 -->
+
+    <!-- npu="950" id7 -->
+    Ascend 950PR&950DT系列产品
+    <!-- end id7 -->
 
     <!-- npu="A3" id1 -->
     Atlas A3系列产品
@@ -39,8 +47,8 @@
     Atlas 200I/500 A2推理产品
     <!-- end id3 -->
 
-    <!-- npu="950" id4 -->
-    hif8仅在Ascend 950PR&950DT系列产品支持。
+    <!-- npu="960,950" id4 -->
+    hif8仅在Ascend 950PR&950DT系列产品、Ascend 960DT系列产品支持。
     <!-- end id4 -->
 
     <!-- @ref: ge/res/docs/zh/user_guides/atc_tools/CLI_options/--modify_mixlist_res.md#id1 -->

@@ -1,13 +1,13 @@
 # 融合规则列表
 
-如下融合规则关闭后可能会有功能使用上的风险；更多融合规则请参见《图融合和UB融合规则参考》。
+如下融合规则关闭后可能会有功能使用上的风险；更多融合规则请参见《[图融合和UB融合规则参考](https://gitcode.com/cann/docs/blob/master/docs/zh/fusion-patterns/README.md)》。
 
-<!-- npu="950" id1 -->
-Ascend 950PR&950DT系列产品不支持UB融合。
+<!-- npu="960,950" id1 -->
+Ascend 950PR&950DT系列产品、Ascend 960DT系列产品不支持UB融合。
 <!-- end id1 -->
 
-<!-- npu="950" id2 -->
-- 图融合：Ascend 950PR&950DT系列产品支持的图融合规则
+<!-- npu="960,950" id2 -->
+- 图融合：Ascend 950PR&950DT系列产品、Ascend 960DT系列产品支持的图融合规则
   - AABiasaddConvFusion
   - AddRmsNormFusionGraphPass
   - ADepthwiseFusionPass
@@ -29,8 +29,8 @@ Ascend 950PR&950DT系列产品不支持UB融合。
 
 - 图融合：
 
-    <!-- npu="950" id3 -->
-    非Ascend 950PR&950DT系列产品支持的图融合规则
+    <!-- npu="960,950" id3 -->
+    非Ascend 950PR&950DT系列产品、Ascend 960DT系列产品支持的图融合规则
     <!-- end id3 -->
 
   - AABiasaddConvFusion

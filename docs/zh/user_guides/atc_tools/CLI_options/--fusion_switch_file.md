@@ -16,8 +16,8 @@
 
     从这个过程会发现A的结果从Unified Buffer-\>Global Memory-\>Unified Buffer-\>Global Memory。这个经过Global Memory进行数据搬移的过程是浪费的，因此将A和B算子合并成一个算子，省去了数据搬移的过程叫UB融合。UB融合可以减少整网中数据搬移的时间（Global Memory\>Unified Buffer，Unified Buffer-\>Global Memory），提高运算效率，有效降低带宽。
 
-    <!-- npu="950" id1 -->
-    Ascend 950PR&950DT系列产品不支持UB融合。
+    <!-- npu="960,950" id1 -->
+    Ascend 950PR&950DT系列产品、Ascend 960DT系列产品不支持UB融合。
     <!-- end id1 -->
 
 ## 关联参数
@@ -68,7 +68,7 @@
         }
     }
     ```
-  <!-- npu="950" id2 -->
+  <!-- npu="960,950" id2 -->
   **不支持UB融合时，上述配置文件可以删除UBFusion。**
   <!-- end id2 -->
 
@@ -94,7 +94,7 @@
         }
         ```
 
-        <!-- npu="950" id3 -->
+        <!-- npu="960,950" id3 -->
         **不支持UB融合时，上述配置文件可以删除UBFusion。**
         <!-- end id3 -->
 
@@ -195,7 +195,7 @@ atc --fusion_switch_file=$HOME/module/fusion_switch.cfg ...
     ```
     <!-- end id7 -->
 
-    融合规则简述如下，详细描述请参见《图融合和UB融合规则参考》。
+    融合规则简述如下，详细描述请参见《[图融合和UB融合规则参考](https://gitcode.com/cann/docs/blob/master/docs/zh/fusion-patterns/README.md)》。
 
   <!-- npu="910,310p" id10 -->
   - V100RequantFusionPass

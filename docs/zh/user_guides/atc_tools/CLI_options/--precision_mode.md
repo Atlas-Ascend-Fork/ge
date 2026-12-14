@@ -89,24 +89,29 @@
 - **IPV350不支持bfloat16类型，对应选项也不支持。**
 <!-- end id7 -->
 
-<!-- npu="950,A3,910b,310b" id6 -->
+<!-- npu="960,950,A3,910b,310b" id6 -->
 - **bfloat16数据类型仅支持以下产品类型**：
 
-  <!-- npu="910b" id1 -->
-    Atlas A2系列产品
-  <!-- end id1 -->
+  <!-- npu="960" id5 -->
+   Ascend 960DT系列产品
+  <!-- end id5 -->
+
+  <!-- npu="950" id4 -->
+   Ascend 950PR&950DT系列产品
+  <!-- end id4 -->
 
   <!-- npu="A3" id2 -->
     Atlas A3系列产品
   <!-- end id2 -->
 
+  <!-- npu="910b" id1 -->
+    Atlas A2系列产品
+  <!-- end id1 -->
+
   <!-- npu="310b" id3 -->
     Atlas 200I/500 A2推理产品
   <!-- end id3 -->
 
-  <!-- npu="950" id4 -->
-    Ascend 950PR&950DT系列产品
-  <!-- end id4 -->
 <!-- end id6 -->
 
 - 该参数默认为性能优先，后续推理时可能会导致精度溢出问题。如果推理时出现精度问题，可以参见《[应用开发](https://gitcode.com/cann/docs/blob/master/docs/zh/app-dev/c/00_acl_cpp_dev.md)》中的“模型推理 \> 精度/性能优化 \> 模型推理精度提升建议”进行定位。

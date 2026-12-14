@@ -9,7 +9,7 @@
 ## 关联参数
 
 - 该参数需要与[--op\_select\_implmode](--op_select_implmode.md)参数配合使用，通过[--optypelist\_for\_implmode](--optypelist_for_implmode.md)参数设置的算子，统一使用[--op\_select\_implmode](--op_select_implmode.md)参数指定的实现模式，不能为列表中的每个算子设置不同的实现模式。
-- 该参数配合[--op\_select\_implmode](--op_select_implmode.md)参数使用时，不能与[--op\_precision\_mode](--op_precision_mode.md)参数同时使用，若同时配置，则只有[--op\_precision\_mode](--op_precision_mode.md)参数指定的模式生效。上述参数配合运行流程请参见[图1](--op_precision_mode.md#fig1)。
+- 该参数配合[--op\_select\_implmode](--op_select_implmode.md)参数使用时，不能与[--op\_precision\_mode](--op_precision_mode.md)参数同时使用，若同时配置，则只有[--op\_precision\_mode](--op_precision_mode.md)参数指定的模式生效。上述参数配合运行流程请参见[关联参数示意图](--op_precision_mode.md)。
 
 ## 参数取值
 

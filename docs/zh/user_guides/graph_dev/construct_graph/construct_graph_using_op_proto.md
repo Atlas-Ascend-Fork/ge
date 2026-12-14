@@ -192,7 +192,7 @@
 
 |实际维度数|format|维度理解为|
 |--|--|--|
-|1|NCHWNHWCHWCNCHWNNDHWCNCDHWDHWCNDHWNC|C|
+|1|NCHW<br>NHWC<br>HWCN<br>CHWN<br>NDHWC<br>NCDHW<br>DHWCN<br>DHWNC|C|
 |2|NCHW|CH|
 |2|NHWC|HW|
 |2|HWCN|CN|

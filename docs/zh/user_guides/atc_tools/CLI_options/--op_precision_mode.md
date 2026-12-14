@@ -11,16 +11,15 @@
 ## 关联参数
 
 - 该参数不能与[--op\_select\_implmode](--op_select_implmode.md)、[--optypelist\_for\_implmode](--optypelist_for_implmode.md)参数同时使用，若三个参数同时配置，则只有[--op\_precision\_mode](--op_precision_mode.md)参数指定的模式生效。
-<!-- npu="A3,910b" id4 -->
+<!-- npu="960,950,A3,910b" id4 -->
 - 针对同一个算子，如果通过[--op\_precision\_mode](--op_precision_mode.md)参数配置了enable\_hi\_float\_32\_execution或enable\_float\_32\_execution，该场景下不建议再与[--allow\_hf32](--allow_hf32.md)参数同时使用，若同时使用，则优先级如下：
 
     op\_precision\_mode（ByNodeName，按节点名称设置精度模式） \> allow\_hf32 \> op\_precision\_mode（ByOpType，按算子类型设置精度模式）
 <!-- end id4 -->
 
-关联参数示意图如[图1](#fig1)所示。
+关联参数示意图如下所示：
 
-**图 1**  关联参数示意图<a id="fig1"></a>
-![图示](../figures/related_params.png "关联参数示意图")
+![关联参数示意图](../figures/related_params.png)
 
 设置具体算子精度模式场景下：
 
@@ -36,10 +35,14 @@
 
 - high\_precision：表示高精度。
 - high\_performance：表示高性能。
-<!-- npu="950,A3,910b" id5 -->
+<!-- npu="960,950,A3,910b" id5 -->
 - enable\_float\_32\_execution：算子内部处理时使用FP32数据类型功能，该场景下FP32数据类型不会自动转换为HF32数据类型；若使用HF32计算，精度损失超过预期时，可启用该配置，指定部分算子内部计算时使用FP32，保持精度。
 
     **该选项仅支持以下产品类型：**
+
+    <!-- npu="960" id9 -->
+    Ascend 960DT系列产品
+    <!-- end id9 -->
 
     <!-- npu="950" id1 -->
     Ascend 950PR&950DT系列产品
@@ -54,7 +57,7 @@
     <!-- end id3 -->
 <!-- end id5 -->
 
-<!-- npu="950,A3,910b" id6 -->
+<!-- npu="960,950,A3,910b" id6 -->
 - enable\_hi\_float\_32\_execution：算子内部处理时使用HF32数据类型功能，启用此配置后，FP32数据类型自动转换为HF32数据类型；该机制可以降低数据所占空间大小，实现性能提升。**当前版本该选项暂不支持。**
 <!-- end id6 -->
 
@@ -83,7 +86,7 @@
 
 配置样例如下：
 
-<!-- npu="950,A3,910b,910,310p,310b" id7 -->
+<!-- npu="960,950,A3,910b,910,310p,310b" id7 -->
 ```text
 [ByOpType]
 optype1=high_precision

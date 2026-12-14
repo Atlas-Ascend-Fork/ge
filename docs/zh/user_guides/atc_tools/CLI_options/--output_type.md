@@ -26,8 +26,8 @@
 - FP8E4M3FN：仅Ascend 950PR&950DT系列产品支持该类型。
 <!-- end id1 -->
 <!-- npu="960" id3 -->
-- HIF4：仅Ascend 960PR&960DT系列产品支持该类型。
-- HIF4SCALE：仅Ascend 960PR&960DT系列产品支持该类型。
+- HIF4：仅Ascend 960DT系列产品支持该类型。
+- HIF4SCALE：仅Ascend 960DT系列产品支持该类型。
 <!-- end id3 -->
 
 **参数值约束：**
