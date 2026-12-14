@@ -28,6 +28,15 @@
 #include "utils/ge_ir_utils.h"
 
 namespace ge {
+namespace {
+// op_list_ 以算子加入时的名字为键，改名后键不会同步，读写时都需按算子当前名校验
+bool IsOpNameEqual(const ge::Operator &op, const std::string &name) {
+  AscendString op_name;
+  (void)op.GetName(op_name);
+  return op_name.GetString() == name;
+}
+}  // namespace
+
 ComputeGraphBackend::ComputeGraphBackend(const std::string &name) : name_(name) {}
 
 ComputeGraphBackend::~ComputeGraphBackend() {
@@ -208,7 +217,17 @@ graphStatus ComputeGraphBackend::AddOp(const ge::Operator &op) {
   (void)op.GetName(name);
   const auto ret = op_list_.emplace(std::pair<std::string, ge::Operator>(name.GetString(), op));
   if (!ret.second) {
-    GELOGW("[Check][Param] the op has been added before, op name:%s.", name.GetString());
+    if (IsOpNameEqual(ret.first->second, name.GetString())) {
+      GELOGW("[Check][Param] the op has been added before, op name:%s.", name.GetString());
+    } else {
+      // 原算子已改名：残留的旧名键按其当前名重新登记，再登记新算子
+      const ge::Operator renamed_op = ret.first->second;
+      AscendString cur_name;
+      (void)renamed_op.GetName(cur_name);
+      (void)op_list_.erase(ret.first);
+      (void)op_list_.emplace(cur_name.GetString(), renamed_op);
+      (void)op_list_.emplace(name.GetString(), op);
+    }
   }
   return GRAPH_SUCCESS;
 }
@@ -224,10 +243,20 @@ graphStatus ComputeGraphBackend::GetAllOpName(std::vector<std::string> &op_name)
 
 graphStatus ComputeGraphBackend::FindOpByName(const std::string &name, ge::Operator &op) const {
   const auto it = op_list_.find(name);
-  GE_CHK_BOOL_EXEC(it != op_list_.end(), REPORT_INNER_ERR_MSG("E18888", "there is no op: %s.", name.c_str());
-                   return GRAPH_FAILED, "[Find][Op] there is no op: %s.", name.c_str());
-  op = it->second;
-  return GRAPH_SUCCESS;
+  if ((it != op_list_.cend()) && IsOpNameEqual(it->second, name)) {
+    op = it->second;
+    return GRAPH_SUCCESS;
+  }
+  // 按键未命中或命中已改名的算子时，按算子当前名查找
+  for (const auto &name_2_op : op_list_) {
+    if (IsOpNameEqual(name_2_op.second, name)) {
+      op = name_2_op.second;
+      return GRAPH_SUCCESS;
+    }
+  }
+  REPORT_INNER_ERR_MSG("E18888", "there is no op: %s.", name.c_str());
+  GELOGE(GRAPH_FAILED, "[Find][Op] there is no op: %s.", name.c_str());
+  return GRAPH_FAILED;
 }
 
 graphStatus ComputeGraphBackend::FindOpByType(const std::string &type, std::vector<ge::Operator> &ops) const {

@@ -79,6 +79,26 @@ class Node:
         finally:
             graph_lib.GeApiWrapper_FreeString(c_str)
 
+    def set_name(self, name: str) -> None:
+        """Set node name.
+
+        The node name must be unique within its graph; a duplicate name may break
+        name-based addressing (graph copy / edge relink / dump routing).
+
+        Args:
+            name: New node name.
+
+        Raises:
+            TypeError: If name is not a string.
+            RuntimeError: If renaming fails.
+        """
+        if not isinstance(name, str):
+            raise TypeError("Node name must be a string")
+
+        ret = graph_lib.GeApiWrapper_GNode_SetName(self._handle, name.encode("utf-8"))
+        if ret != 0:  # GRAPH_SUCCESS
+            raise RuntimeError(f"Failed to set Node name to {name}")
+
     @property
     def type(self) -> str:
         """Get node type.

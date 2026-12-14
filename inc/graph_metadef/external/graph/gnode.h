@@ -43,6 +43,14 @@ class GE_FUNC_DEV_VISIBILITY GE_FUNC_HOST_VISIBILITY GNode {
 
   graphStatus GetName(AscendString &name) const;
 
+  /**
+   * @brief Set node name
+   * @param name new node name
+   * @return GRAPH_SUCCESS: success, others: failed
+   * @since 9.3.0(2026-12)
+   */
+  graphStatus SetName(const AscendString &name);
+
   std::pair<GNodePtr, int32_t> GetInDataNodesAndPortIndexs(const int32_t index) const;
 
   std::vector<GNodePtr> GetInControlNodes() const;

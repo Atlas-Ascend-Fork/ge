@@ -14,6 +14,7 @@
 #define private public
 
 #include "graph/gnode.h"
+#include "graph/graph.h"
 #include "graph/operator_reg.h"
 #include "common/ge_common/ge_inner_error_codes.h"
 #include "graph/normal_graph/node_impl.h"
@@ -22,6 +23,8 @@
 #include "node_utils.h"
 #include "graph/attr_value.h"
 #include "graph/operator_factory.h"
+#include "graph/fast_graph/execute_graph.h"
+#include "graph/op_desc.h"
 
 #undef private
 #undef protected
@@ -148,6 +151,52 @@ TEST_F(GNodeTest, GetName_Type_success) {
   gnode.GetType(type);
   ASSERT_EQ(name, "name");
   ASSERT_EQ(type, "type");
+}
+
+TEST_F(GNodeTest, SetName_success) {
+  auto builder = ut::GraphBuilder("graph");
+  const auto node = builder.AddNode("name", "type", 0, 0);
+  GNode gnode = NodeAdapter::Node2GNode(node);
+  ASSERT_EQ(gnode.SetName(AscendString("new_name")), GRAPH_SUCCESS);
+  // 底层节点名同步更新：GNode 侧与 Node 侧读回一致
+  AscendString name;
+  ASSERT_EQ(gnode.GetName(name), GRAPH_SUCCESS);
+  ASSERT_EQ(name, "new_name");
+  ASSERT_EQ(node->GetName(), "new_name");
+  // 空名设置合法（框架侧替换入图时以 node_<count> 兜底，不以此报错）
+  ASSERT_EQ(gnode.SetName(AscendString("")), GRAPH_SUCCESS);
+  ASSERT_EQ(node->GetName(), "");
+}
+
+TEST_F(GNodeTest, SetName_impl_nullptr_failed) {
+  GNode gnode;
+  ASSERT_EQ(gnode.SetName(AscendString("new_name")), GRAPH_FAILED);
+  gnode.impl_ = nullptr;
+  ASSERT_EQ(gnode.SetName(AscendString("new_name")), GRAPH_FAILED);
+}
+
+TEST_F(GNodeTest, SetName_weak_node_failed) {
+  GNode gnode;
+  {
+    auto builder = ut::GraphBuilder("graph");
+    const auto node = builder.AddNode("name", "type", 0, 0);
+    gnode = NodeAdapter::Node2GNode(node);
+  }
+  // builder 与节点全部析构后弱引用失效，底层节点不可达
+  ASSERT_NE(gnode.SetName(AscendString("new_name")), GRAPH_SUCCESS);
+}
+
+TEST_F(GNodeTest, SetName_execute_node_success) {
+  // FastNode 路径：NodeContext 无 compute_node，SetName 经 OpDesc 生效
+  auto native_graph = std::make_shared<ExecuteGraph>("owner");
+  auto *node = native_graph->AddNode(std::make_shared<OpDesc>("node", "PlainOp"));
+  ASSERT_NE(node, nullptr);
+  auto gnode = NodeAdapter::ExecuteNode2GNode(node);
+  ASSERT_NE(gnode, nullptr);
+  ASSERT_EQ(gnode->SetName(AscendString("new_name")), GRAPH_SUCCESS);
+  AscendString name;
+  ASSERT_EQ(gnode->GetName(name), GRAPH_SUCCESS);
+  ASSERT_EQ(name, "new_name");
 }
 
 TEST_F(GNodeTest, GetInputConstData_success) {
@@ -1369,5 +1418,27 @@ TEST_F(GNodeTest, IncCov_Node2GNodePtr_NullNode) {
   NodePtr null_node;
   GNodePtr gnode_ptr = NodeAdapter::Node2GNodePtr(null_node);
   EXPECT_EQ(gnode_ptr, nullptr);
+}
+
+// 改名后图内按算子名的索引同步：按新名可查到，按旧名查不到
+TEST_F(GNodeTest, SetName_op_name_index_synced) {
+  ge::Graph graph("graph");
+  ge::Operator op("old_name", "PlainOp");
+  GNode gnode = graph.AddNodeByOp(op);
+  ASSERT_EQ(gnode.SetName(AscendString("new_name")), GRAPH_SUCCESS);
+
+  ASSERT_NE(graph.FindNodeByName(AscendString("new_name")), nullptr);
+  ge::Operator found_op;
+  ASSERT_EQ(graph.FindOpByName(std::string("new_name"), found_op), GRAPH_SUCCESS);
+  AscendString found_name;
+  (void)found_op.GetName(found_name);
+  ASSERT_EQ(found_name, "new_name");
+  ASSERT_NE(graph.FindOpByName(std::string("old_name"), found_op), GRAPH_SUCCESS);
+
+  // 旧名释放后可重新登记同名算子，且被改名的算子仍可按新名查到
+  ge::Operator op_old("old_name", "PlainOp");
+  ASSERT_EQ(graph.AddOp(op_old), GRAPH_SUCCESS);
+  ASSERT_EQ(graph.FindOpByName(std::string("old_name"), found_op), GRAPH_SUCCESS);
+  ASSERT_EQ(graph.FindOpByName(std::string("new_name"), found_op), GRAPH_SUCCESS);
 }
 }  // namespace ge

@@ -285,6 +285,9 @@ graph_lib.GeApiWrapper_GNode_FreeIntArray.argtypes = [ctypes.POINTER(c_int32)]
 graph_lib.GeApiWrapper_GNode_GetName.restype = c_char_ptr
 graph_lib.GeApiWrapper_GNode_GetName.argtypes = [c_void_p]
 
+graph_lib.GeApiWrapper_GNode_SetName.restype = c_int32
+graph_lib.GeApiWrapper_GNode_SetName.argtypes = [c_void_p, c_char_p]
+
 graph_lib.GeApiWrapper_GNode_GetType.restype = c_char_ptr
 graph_lib.GeApiWrapper_GNode_GetType.argtypes = [c_void_p]
 

@@ -21,6 +21,7 @@ class Node::NodeImpl {
   ~NodeImpl();
   graphStatus Init(const NodePtr &node);
   std::string GetName() const;
+  graphStatus SetName(const std::string &name);
   const char *GetNamePtr() const;
   std::string GetType() const;
   const char *GetTypePtr() const;
