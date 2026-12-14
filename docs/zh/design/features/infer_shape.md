@@ -453,6 +453,8 @@ Autofuse lowering前会为缺少符号属性且Shape完全静态的输出补齐�
 
 未注册自定义时依次尝试host计算和内置推导；自定义回调返回`GRAPH_NOT_CHANGED`时丢弃本次全部写入并直接降级静态Shape，不执行host计算或内置推导；其他非零返回值中断编译，日志包含节点名和op type。仅`GRAPH_SUCCESS`时采纳并回写输出。
 
+比较类host符号kernel要求输入符号表达式与输入dtype语义一致。若输入dtype为非BOOL但符号值包含布尔表达式（例如BOOL到数值类型的Cast仅透传表达式），比较kernel返回`UNSUPPORTED`，继续尝试后续Shape推导路径，避免将不匹配类型的表达式交给符号表达式引擎。
+
 ### 7.4 算子实现示例
 
 内置算子使用`IMPL_OP_INFER_SYMBOL_SHAPE_INNER`注册。历史版本中的`InferSymbolShapeContext`/`infer_symbol_shape_context.h`已随公开类型统一迁移到`InferSymbolContext`/`infer_symbol_context.h`；宏名保留，但当前内置回调同样使用`InferSymbolContext`。自定义算子可按交付形态选择以下一种方式：

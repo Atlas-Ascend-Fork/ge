@@ -187,6 +187,29 @@ graphStatus BinarySymbolicKernelCompute(gert::InferSymbolComputeContext *context
   });
 }
 
+graphStatus BinaryCompareSymbolicKernelCompute(gert::InferSymbolComputeContext *context, const BinaryCompute &compute) {
+  GE_ASSERT_NOTNULL(context);
+  for (size_t i = 0U; i < 2U; ++i) {
+    const auto input_desc = context->GetInputDesc(i);
+    const auto input = context->GetInputSymbolTensor(i);
+    GE_UNSUPPORTED_IF_NULL(input_desc);
+    GE_UNSUPPORTED_IF_NULL(input);
+    if (input_desc->GetDataType() == DT_BOOL) {
+      continue;
+    }
+    const auto input_values = SymbolicInferUtil::GetSymbolicValues(*input);
+    if (std::any_of(input_values.begin(), input_values.end(),
+                    [](const Expression &value) { return value.IsBooleanExpr(); })) {
+      GELOGW(
+          "Comparison symbolic kernel unsupported: boolean symbolic value with non-boolean dtype, "
+          "node %s[%s], input %zu.",
+          context->GetNodeName(), context->GetNodeType(), i);
+      return UNSUPPORTED;
+    }
+  }
+  return BinarySymbolicKernelCompute(context, compute);
+}
+
 bool IsShapeIntegerType(const DataType dtype) {
   return dtype == DT_INT32 || dtype == DT_INT64;
 }
@@ -333,12 +356,19 @@ graphStatus LogicalNotSymbolicKernelCompute(gert::InferSymbolComputeContext *con
   }                                                                                                            \
   REGISTER_SYMBOLIC_KERNEL(op_name, op_name##SymbolicKernelCompute)
 
-REGISTER_BINARY_KERNEL(Less, sym::Lt(x1, x2));
-REGISTER_BINARY_KERNEL(LessEqual, sym::Le(x1, x2));
-REGISTER_BINARY_KERNEL(Equal, sym::Eq(x1, x2));
-REGISTER_BINARY_KERNEL(NotEqual, sym::Ne(x1, x2));
-REGISTER_BINARY_KERNEL(Greater, sym::Gt(x1, x2));
-REGISTER_BINARY_KERNEL(GreaterEqual, sym::Ge(x1, x2));
+#define REGISTER_COMPARE_KERNEL(op_name, expression)                                                                  \
+  static graphStatus op_name##SymbolicKernelCompute(gert::InferSymbolComputeContext *context) {                       \
+    return BinaryCompareSymbolicKernelCompute(context,                                                                \
+                                              [](const Expression &x1, const Expression &x2) { return expression; }); \
+  }                                                                                                                   \
+  REGISTER_SYMBOLIC_KERNEL(op_name, op_name##SymbolicKernelCompute)
+
+REGISTER_COMPARE_KERNEL(Less, sym::Lt(x1, x2));
+REGISTER_COMPARE_KERNEL(LessEqual, sym::Le(x1, x2));
+REGISTER_COMPARE_KERNEL(Equal, sym::Eq(x1, x2));
+REGISTER_COMPARE_KERNEL(NotEqual, sym::Ne(x1, x2));
+REGISTER_COMPARE_KERNEL(Greater, sym::Gt(x1, x2));
+REGISTER_COMPARE_KERNEL(GreaterEqual, sym::Ge(x1, x2));
 REGISTER_BINARY_KERNEL(Maximum, sym::Max(x1, x2));
 REGISTER_BINARY_KERNEL(Minimum, sym::Min(x1, x2));
 REGISTER_BINARY_KERNEL(LogicalAnd, sym::LogicalAnd({ToLogicalPredicate(x1), ToLogicalPredicate(x2)}));
@@ -349,5 +379,6 @@ REGISTER_SYMBOLIC_KERNEL(Mod, ModSymbolicKernelCompute);
 REGISTER_SYMBOLIC_KERNEL(BitwiseXor, BitwiseXorSymbolicKernelCompute);
 
 #undef REGISTER_BINARY_KERNEL
+#undef REGISTER_COMPARE_KERNEL
 }  // namespace
 }  // namespace ge

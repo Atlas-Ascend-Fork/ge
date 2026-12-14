@@ -5092,6 +5092,49 @@ TEST_F(SymbolicShapeComputeUT, test_cast_bool_symbolic_value) {
   ASSERT_EQ(RunSymbolInferenceTest(cg, {cast_expect}, {}), SUCCESS);
 }
 
+TEST_F(SymbolicShapeComputeUT, compare_numeric_cast_of_boolean_symbolic_value_falls_back_to_shape_infer) {
+  auto data0 = EsCreateGraphInputWithDetails(graph_, 0, "data0", nullptr, C_DataType::C_DT_INT32, C_Format::C_FORMAT_ND,
+                                             nullptr, 0);
+  auto data1 = EsCreateGraphInputWithDetails(graph_, 1, "data1", nullptr, C_DataType::C_DT_INT32, C_Format::C_FORMAT_ND,
+                                             nullptr, 0);
+  ASSERT_NE(data0, nullptr);
+  ASSERT_NE(data1, nullptr);
+  auto first_compare = EsGreaterEqual(data0, data1);
+  ASSERT_NE(first_compare, nullptr);
+  auto cast = EsCast(first_compare, DT_INT32);
+  ASSERT_NE(cast, nullptr);
+  auto second_compare = EsGreaterEqual(cast, data1);
+  ASSERT_NE(second_compare, nullptr);
+  ASSERT_EQ(EsSetGraphOutput(second_compare, 0), 0);
+
+  auto graph = std::unique_ptr<Graph>(reinterpret_cast<Graph *>(EsBuildGraphAndReset(graph_)));
+  auto cg = GraphUtilsEx::GetComputeGraph(*graph);
+  ASSERT_NE(cg, nullptr);
+  auto compare_idx = 0U;
+  NodePtr second_less;
+  for (const auto &node : cg->GetAllNodes()) {
+    if (node->GetType() == "GreaterEqual") {
+      node->GetOpDesc()->SetType("Less");
+      if (++compare_idx == 2U) {
+        second_less = node;
+      }
+    }
+  }
+  ASSERT_EQ(compare_idx, 2U);
+  ASSERT_NE(second_less, nullptr);
+
+  const DataInfo data_info = {FORMAT_ND, DT_INT32, {2}};
+  ASSERT_EQ(SetNoStorage(cg, "data0", data_info, 0), SUCCESS);
+  ASSERT_EQ(SetNoStorage(cg, "data1", data_info, 1), SUCCESS);
+  const std::vector<GeTensor> inputs = {BuildTensor({2}, FORMAT_ND, DT_INT32), BuildTensor({2}, FORMAT_ND, DT_INT32)};
+  ASSERT_EQ(RunSymbolInferenceTest(cg, {}, inputs), SUCCESS);
+
+  const auto output_attr = second_less->GetOpDesc()->GetOutputDesc(0).GetAttrsGroup<SymbolicDescAttr>();
+  ASSERT_NE(output_attr, nullptr);
+  EXPECT_EQ(output_attr->symbolic_tensor.GetOriginSymbolShape(), gert::SymbolShape({Symbol(2)}));
+  EXPECT_EQ(output_attr->symbolic_tensor.GetValueCount(), 0U);
+}
+
 TEST_F(SymbolicShapeComputeUT, test_range_symbolic_value) {
   auto start = EsCreateScalarInt64(graph_, 2);
   auto limit = EsCreateScalarInt64(graph_, 8);

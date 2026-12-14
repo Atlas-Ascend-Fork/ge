@@ -9,6 +9,7 @@
  */
 #include <gtest/gtest.h>
 
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <utility>
@@ -17,8 +18,11 @@
 #include "common/plugin/ge_make_unique_util.h"
 #include "exe_graph/lowering/kernel_run_context_builder.h"
 #include "exe_graph/runtime/infer_symbol_context.h"
+#include "graph/optimize/symbolic/symbol_compute_context.h"
 #include "graph/compute_graph.h"
 #include "graph/optimize/symbolic/infer_symbolic_shape/symbolic_infer_util.h"
+#include "graph/optimize/symbolic/symbolic_kernel_factory.h"
+#include "graph/utils/attr_utils.h"
 #include "register/op_impl_registry.h"
 #include "faker/space_registry_faker.h"
 #include "graph_metadef/graph/debug/ge_util.h"
@@ -326,6 +330,126 @@ TEST_F(SymbolicShapeInferCoverageST, MoeFinalizeRoutingBasicPaths) {
       .Outputs(1U);
   context = optional.Build();
   ASSERT_EQ(infer(context), GRAPH_SUCCESS);
+}
+
+class KernelComputeContextBuilder {
+ public:
+  KernelComputeContextBuilder(std::string op_type, std::string op_name)
+      : op_type_(std::move(op_type)), op_name_(std::move(op_name)) {
+    op_desc_ = ComGraphMakeShared<OpDesc>(op_name_, op_type_);
+    if (op_desc_ != nullptr) {
+      (void)op_desc_->AddOutputDesc(GeTensorDesc(GeShape(), FORMAT_ND, DT_INT64));
+    }
+  }
+
+  ~KernelComputeContextBuilder() {
+    inputs_.clear();
+    outputs_.clear();
+    tensor_outputs_.clear();
+    op_desc_.reset();
+    context_holder_.value_holder_.clear();
+    context_holder_.context_holder_.reset();
+    context_holder_.compute_node_extend_holder_.reset();
+    context_holder_.buffer_pool_ = gert::bg::BufferPool();
+    context_holder_.context_ = nullptr;
+  }
+
+  KernelComputeContextBuilder &Input(const std::vector<int64_t> &desc_shape, const std::vector<Expression> &values) {
+    auto holder = ge::ComGraphMakeUnique<gert::SymbolTensor>();
+    if (holder == nullptr) {
+      return *this;
+    }
+    gert::SymbolShape origin_shape;
+    for (const auto dim : desc_shape) {
+      origin_shape.AppendDim(Symbol(dim));
+    }
+    holder->SetOriginSymbolShape(origin_shape);
+    SymbolicInferUtil::SetSymbolicValues(*holder, values);
+    inputs_.emplace_back(std::move(holder));
+    (void)op_desc_->AddInputDesc(GeTensorDesc(GeShape(desc_shape), FORMAT_ND, DT_INT64));
+    return *this;
+  }
+
+  OpDescPtr GetOrCreateOpDesc() {
+    return op_desc_;
+  }
+
+  KernelComputeContextBuilder &Outputs(size_t count) {
+    outputs_.reserve(count);
+    for (size_t i = 0U; i < count; ++i) {
+      outputs_.emplace_back(ge::ComGraphMakeUnique<gert::SymbolShape>());
+    }
+    return *this;
+  }
+
+  KernelComputeContextBuilder &TensorOutputs(size_t count) {
+    tensor_outputs_.reserve(count);
+    for (size_t i = 0U; i < count; ++i) {
+      tensor_outputs_.emplace_back(ge::ComGraphMakeUnique<gert::SymbolTensor>());
+    }
+    return *this;
+  }
+
+  gert::InferSymbolComputeContext *Build() {
+    if (op_desc_ == nullptr) {
+      return nullptr;
+    }
+    auto output_ptrs = tensor_outputs_.empty() ? GetVoidPtr<gert::SymbolShape>(outputs_)
+                                               : GetVoidPtr<gert::SymbolTensor>(tensor_outputs_);
+    context_holder_ = gert::KernelRunContextBuilder()
+                          .Inputs(GetVoidPtr<gert::SymbolTensor>(inputs_))
+                          .Outputs(std::move(output_ptrs))
+                          .Build(op_desc_);
+    return reinterpret_cast<gert::InferSymbolComputeContext *>(context_holder_.context_);
+  }
+
+ private:
+  std::string op_type_;
+  std::string op_name_;
+  OpDescPtr op_desc_;
+  std::vector<std::unique_ptr<gert::SymbolTensor>> inputs_;
+  std::vector<std::unique_ptr<gert::SymbolShape>> outputs_;
+  std::vector<std::unique_ptr<gert::SymbolTensor>> tensor_outputs_;
+  gert::KernelContextHolder context_holder_;
+};
+
+TEST_F(SymbolicShapeInferCoverageST, BinaryCompareSymbolicKernelCoverage) {
+  const std::vector<std::string> compare_ops = {"Less", "LessEqual", "Equal", "NotEqual", "Greater", "GreaterEqual"};
+  for (const auto &op_type : compare_ops) {
+    const auto kernel = SymbolicKernelFactory::GetInstance().Create(op_type);
+    ASSERT_NE(kernel, nullptr);
+    KernelComputeContextBuilder builder(op_type, op_type + "_numeric_inputs");
+    builder.Input({2}, {Symbol(1), Symbol(2)}).Input({2}, {Symbol(2), Symbol(3)}).TensorOutputs(1U);
+    auto *context = builder.Build();
+    ASSERT_NE(context, nullptr);
+    EXPECT_EQ(kernel(context), GRAPH_SUCCESS) << "op_type=" << op_type;
+  }
+
+  const auto less_kernel = SymbolicKernelFactory::GetInstance().Create("Less");
+  ASSERT_NE(less_kernel, nullptr);
+  const auto bool_value0 = sym::Lt(Symbol("lhs0"), Symbol("lhs1"));
+  const auto bool_value1 = sym::Ge(Symbol("lhs2"), Symbol("lhs3"));
+  KernelComputeContextBuilder mismatched_dtype("Less", "less_cast_bool_symbolic_value");
+  mismatched_dtype.Input({2}, {bool_value0, bool_value1}).Input({2}, {Symbol(0), Symbol(1)}).TensorOutputs(1U);
+  const auto mismatched_desc = mismatched_dtype.GetOrCreateOpDesc();
+  ASSERT_NE(mismatched_desc, nullptr);
+  mismatched_desc->MutableInputDesc(0)->SetDataType(DT_INT32);
+  mismatched_desc->MutableInputDesc(1)->SetDataType(DT_INT32);
+  auto *mismatched_context = mismatched_dtype.Build();
+  ASSERT_NE(mismatched_context, nullptr);
+  EXPECT_EQ(less_kernel(mismatched_context), UNSUPPORTED);
+
+  const auto equal_kernel = SymbolicKernelFactory::GetInstance().Create("Equal");
+  ASSERT_NE(equal_kernel, nullptr);
+  KernelComputeContextBuilder bool_inputs("Equal", "equal_bool_symbolic_values");
+  bool_inputs.Input({2}, {bool_value0, bool_value1}).Input({2}, {bool_value0, bool_value1}).TensorOutputs(1U);
+  const auto bool_desc = bool_inputs.GetOrCreateOpDesc();
+  ASSERT_NE(bool_desc, nullptr);
+  bool_desc->MutableInputDesc(0)->SetDataType(DT_BOOL);
+  bool_desc->MutableInputDesc(1)->SetDataType(DT_BOOL);
+  auto *bool_context = bool_inputs.Build();
+  ASSERT_NE(bool_context, nullptr);
+  EXPECT_EQ(equal_kernel(bool_context), GRAPH_SUCCESS);
 }
 
 }  // namespace
