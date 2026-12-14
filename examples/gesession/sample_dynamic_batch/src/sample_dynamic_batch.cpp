@@ -54,7 +54,7 @@ Result LoadDataFromFile(const vector<string> &binFiles, const std::initializer_l
   const int32_t dataTypeSize = ge::GetSizeByDataType(ge::DT_FLOAT);
   void *inputData = nullptr;
   int64_t inputDataSize = 0;
-  aclError aclRet = aclrtMallocHost(&inputData, shapeSize * dataTypeSize * inputDims[0]);
+  aclError aclRet = aclrtMallocHost(&inputData, shapeSize * dataTypeSize);
   if (aclRet != ACL_SUCCESS) {
     ERROR_LOG("Malloc host memory failed.");
     return FAILED;
