@@ -581,7 +581,16 @@ set_tests_properties(st_graph_engine_test PROPERTIES
         WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
         RUN_SERIAL TRUE
         TIMEOUT 7200)
-add_test(NAME st_ge_common_atc COMMAND ge_common_atc --gtest_output=xml:${CMAKE_INSTALL_PREFIX}/report/st/ge_common_atc.xml)
+# 这些套件与 graph_engine_test 中的同名套件来自同一批源文件（两边用例数相同）。graph_engine_test 的
+# 运行环境更完整：会加载内置的 Python 融合 pass，并多链接 davinci_executor、custom_op_runtime。
+# 这些套件只在 ST_Test_ge_common 任务（graph_engine_test）中执行，这里不再重复运行。
+set(ST_GE_COMMON_ATC_DUP_SUITES
+        "DavinciModelTest" "GeLocalEngineSystemTest" "InferAndFoldingTest" "OptimizeStage1SystemTest"
+        "ConcatNotaskPassTest" "PackNotaskPassTest" "Mc2ContextAndLaunch/Mc2FusionModelLoadTest")
+string(REPLACE ";" ".*:" _atc_dup_filter "${ST_GE_COMMON_ATC_DUP_SUITES}")
+add_test(NAME st_ge_common_atc
+        COMMAND ge_common_atc --gtest_filter=-${_atc_dup_filter}.*
+                --gtest_output=xml:${CMAKE_INSTALL_PREFIX}/report/st/ge_common_atc.xml)
 set_tests_properties(st_ge_common_atc PROPERTIES
         LABELS "st;st_ge_common_atc;st_ge_common_atc"
         WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
