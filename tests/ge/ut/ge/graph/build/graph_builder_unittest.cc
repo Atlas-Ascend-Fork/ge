@@ -10,6 +10,7 @@
 
 #include <gtest/gtest.h>
 #include <gmock/gmock.h>
+#include <mockcpp/mockcpp.hpp>
 #include <set>
 #include <limits>
 #include "common/model/ge_model.h"
@@ -18,6 +19,7 @@
 
 #include "macro_utils/dt_public_scope.h"
 #include "graph/build/graph_builder.h"
+#include "graph/build/model_builder.h"
 #include "graph/build/input_h2d_overlap_test_utils.h"
 #include "graph/utils/graph_utils_ex.h"
 #include "graph/utils/tensor_utils_ex.h"
@@ -1721,5 +1723,28 @@ TEST_F(GraphBuilderTest, RefreshInfoEagerCustomOpStreamNumOverflowFails) {
 
   GraphBuilder graph_builder;
   EXPECT_NE(graph_builder.RefreshInfoOfDynamicShapeGraph(root_graph, ge_root_model), SUCCESS);
+}
+
+TEST_F(GraphBuilderTest, Build_Failed_WhenBuildModelDefForStreamFails_LogsGraphName) {
+  // 覆盖 BuildForKnownShapeGraph 中 BuildModelDefForStream 失败断言（修复漏传图名）
+  gert::GertRuntimeStub runtime_stub;
+  runtime_stub.GetSlogStub().NoConsoleOut().SetLevelInfo();
+  runtime_stub.GetSlogStub().Clear();
+
+  MOCKER_CPP(&ModelBuilder::BuildModelDefForStream).stubs().will(returnValue(FAILED));
+
+  GraphBuilder graph_builder;
+  auto root_graph = BuildGraphWithLabels();
+  AttrUtils::SetStr(root_graph, ATTR_NAME_SESSION_GRAPH_ID, kSessionId);
+  GeRootModelPtr root_model;
+  const auto ret = graph_builder.Build(root_graph, root_model);
+  EXPECT_NE(ret, SUCCESS);
+
+  // 断言失败日志应带上图名，而不是缺参读脏指针
+  ASSERT_TRUE(runtime_stub.GetSlogStub().FindLog(DLOG_ERROR, "Part two fail") >= 0);
+  ASSERT_TRUE(runtime_stub.GetSlogStub().FindLog(DLOG_ERROR, "Graph[g1]") >= 0);
+
+  GlobalMockObject::verify();
+  GlobalMockObject::reset();
 }
 }  // namespace ge
