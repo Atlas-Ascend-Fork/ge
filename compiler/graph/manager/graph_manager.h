@@ -80,6 +80,7 @@ class GraphManager {
                           const std::map<std::string, std::string> &options, bool graph_normalized = false);
   Status InitDynamicParams(const ComputeGraphPtr &compute_graph,
                            const std::map<std::string, std::string> &graph_options) const;
+  Status ModifyDataIndex(const Graph &graph, const std::map<std::string, std::string> &graph_option) const;
 
   /// @ingroup ge_graph
   /// @brief add a copy graph
@@ -452,8 +453,6 @@ class GraphManager {
 
   void SetSessionGraphId(ComputeGraphPtr compute_graph, uint32_t graph_id) const;
   void SetSessionGraphId(const std::shared_ptr<ExecuteGraph> &execute_graph, uint32_t graph_id) const;
-
-  Status ModifyDataIndex(const Graph &graph, const std::map<std::string, std::string> &graph_option) const;
 
   static Status CheckGraphAdded(const GraphId &graph_id, const Graph &graph);
   static Status CheckGraphAdded(const GraphId &graph_id, const std::shared_ptr<ExecuteGraph> &execute_graph);
