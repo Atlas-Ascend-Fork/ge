@@ -588,6 +588,70 @@ get_install_param() {
     echo "${_param}"
 }
 
+print_available_features() {
+    log "ERROR" "ERR_NO:0x0004;ERR_DES: available features: $(echo ${selectable_features} | sed 's/ /, /g')"
+}
+
+normalize_and_check_feature() {
+    local _outvar="$1"
+    local _feature_param="$2"
+    local _item _result="" _has_static_graph=n
+
+    if [ "x${_feature_param}" = "x" ]; then
+        log "ERROR" "ERR_NO:0x0004;ERR_DES: '--feature' requires at least one feature, please input as --feature=<f1,f2>."
+        print_available_features
+        exit 1
+    fi
+    if ! echo "${_feature_param}" | grep -qE '^[a-zA-Z0-9_,]+$'; then
+        log "ERROR" "ERR_NO:0x0004;ERR_DES: unsupported feature value '${_feature_param}', only support letters, digits and comma."
+        print_available_features
+        exit 1
+    fi
+
+    for _item in $(echo "${_feature_param}" | tr ',' ' '); do
+        if [ "${_item}" = "all" ]; then
+            eval "${_outvar}=\"all\""
+            return 0
+        fi
+        case " ${_result} " in
+            *" ${_item} "*) ;;
+            *) _result="${_result} ${_item}" ;;
+        esac
+    done
+    _result="$(echo "${_result}" | sed 's/^ //')"
+    if [ "x${_result}" = "x" ]; then
+        log "ERROR" "ERR_NO:0x0004;ERR_DES: '--feature' requires at least one feature, please input as --feature=<f1,f2>."
+        print_available_features
+        exit 1
+    fi
+
+    for _item in ${_result}; do
+        if ! echo " ${selectable_features} " | grep -q " ${_item} "; then
+            log "ERROR" "ERR_NO:0x0004;ERR_DES: unsupported feature '${_item}'."
+            print_available_features
+            exit 1
+        fi
+        if [ "${_item}" = "static_graph" ]; then
+            _has_static_graph=y
+        fi
+    done
+
+    for _item in ${_result}; do
+        case "${_item}" in
+            dump | hccl)
+                if [ "${_has_static_graph}" != "y" ]; then
+                    log "ERROR" "ERR_NO:0x0004;ERR_DES: 'static_graph' is required when using --feature."
+                    print_available_features
+                    exit 1
+                fi
+                ;;
+        esac
+    done
+
+    _result="$(echo "${_result}" | sed 's/ /,/g')"
+    eval "${_outvar}=\"${_result}\""
+}
+
 update_install_info() {
     chmod_start
     if [ ! -f "$install_info" ]; then
@@ -653,7 +717,7 @@ install_run() {
         new_echo "INFO" "install ${ge_executor_install_path_param} ${ge_executor_install_type}"
         log "INFO" "install ${ge_executor_install_path_param} ${ge_executor_install_type}"
         bash "${curpath}/run_ge-executor_install.sh" "install" "${ge_executor_input_install_path}" "${ge_executor_install_type}" \
-            "${is_quiet}" "${pylocal}" "${input_setenv}" "${docker_root}" "${in_install_for_all}" "$pkg_version_dir"
+            "${is_quiet}" "${pylocal}" "${input_setenv}" "${docker_root}" "${in_install_for_all}" "$pkg_version_dir" "${featuremode}"
         if [ $? -eq 0 ]; then
             log "INFO" "ge-executor package installed successfully! The new version takes effect immediately."
             log_operation "${operation}" "succeeded"
@@ -693,7 +757,7 @@ upgrade_run() {
         new_echo "INFO" "upgrade ${ge_executor_install_path_param} ${ge_executor_install_type}"
         log "INFO" "upgrade ${ge_executor_install_path_param} ${ge_executor_install_type}"
         bash "${curpath}/run_ge-executor_upgrade.sh" "upgrade" "${ge_executor_input_install_path}" "${ge_executor_install_type}" \
-            "${is_quiet}" "${pylocal}" "${input_setenv}" "${docker_root}" "${in_install_for_all}" "$pkg_version_dir"
+            "${is_quiet}" "${pylocal}" "${input_setenv}" "${docker_root}" "${in_install_for_all}" "$pkg_version_dir" "${featuremode}"
         if [ $? -eq 0 ]; then
             log "INFO" "ge-executor package upgraded successfully! The new version takes effect immediately."
             log_operation "${operation}" "succeeded"
@@ -868,6 +932,9 @@ uninstall_path_cmd="--uninstall"
 upgrade_path_cmd="--upgrade"
 is_quiet=n
 check=n
+featuremode="all"
+feature_flag=n
+selectable_features="static_graph dump hccl"
 install_path_param=""
 g_param_check_flag=""
 
@@ -993,6 +1060,11 @@ do
         pylocal=y
         shift
         ;;
+    --feature=*)
+        featuremode=$(echo "$1" | cut -d"=" -f2-)
+        feature_flag=y
+        shift
+        ;;
     --extract=*)
         shift;
         ;;
@@ -1089,6 +1161,15 @@ else
     default_dir="${pkg_install_path}/ge-executor"
 fi
 install_info="${default_dir}/ascend_install.info"
+
+if [ "${feature_flag}" = "y" ]; then
+    if [ "$uninstall" = "y" ] || [ "$check" = "y" ]; then
+        log "WARNING" "--feature is ignored for uninstall/check."
+        featuremode="all"
+    else
+        normalize_and_check_feature "featuremode" "${featuremode}"
+    fi
+fi
 
 if [ "$uninstall" = "y" ]; then
     start_uninstall_log

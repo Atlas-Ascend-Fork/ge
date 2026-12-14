@@ -15,6 +15,7 @@ is_quiet=n
 pylocal=n
 in_install_for_all=n
 docker_root=""
+feature_type="all"
 sourcedir="$PWD"
 curpath=$(dirname $(readlink -f "$0"))
 common_func_path="${curpath}/common_func.inc"
@@ -32,6 +33,7 @@ if [ "$1" ]; then
     docker_root="${7}"
     in_install_for_all="${8}"
     pkg_version_dir="${9}"
+    feature_type="${10}"
 fi
 
 if [ "x${docker_root}" != "x" ]; then
@@ -98,15 +100,31 @@ new_upgrade() {
     fi
     output_progress 10
 
+    local copy_all_option="--copy_all"
+    local feature_option=""
+    if [ "x${feature_type}" != "x" ] && [ "${feature_type}" != "all" ]; then
+        log "INFO" "upgrade with feature: ${feature_type}"
+        copy_all_option=""
+        feature_option="--feature=${feature_type}"
+    fi
+
     # 执行安装
     custom_options="--custom-options=--common-parse-dir=$common_parse_dir,--logfile=$logfile,--stage=upgrade,--quiet=$is_quiet,--pylocal=$pylocal"
-    sh "$curpath/install_common_parser.sh" --copy_all --package="ge-executor" --install --username="$username" --usergroup="$usergroup" --set-cann-uninstall --upgrade \
+    sh "$curpath/install_common_parser.sh" $copy_all_option --package="ge-executor" --install --username="$username" --usergroup="$usergroup" --set-cann-uninstall --upgrade \
         --version=$pkg_version --version-dir=$pkg_version_dir --use-share-info \
         $in_install_for_all --docker-root="$docker_root" \
+        $feature_option \
         $custom_options "$common_parse_type" "$input_install_dir" "$curpath/filelist.csv"
     if [ $? -ne 0 ]; then
         log "ERROR" "ERR_NO:0x0085;ERR_DES:failed to install package."
         return 1
+    fi
+
+    if [ "x${feature_type}" != "x" ] && [ "${feature_type}" != "all" ]; then
+        if ! install_acl_mdl_impl_stub "$common_parse_dir"; then
+            log "ERROR" "ERR_NO:0x0085;ERR_DES:failed to install stub libacl_mdl_impl.so for feature '${feature_type}'."
+            return 1
+        fi
     fi
 
     # create softlinks for stub libs in devlib/linux/$(ARCH)

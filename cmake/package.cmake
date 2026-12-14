@@ -228,6 +228,10 @@ endif()
 if("ge-executor" IN_LIST BUILD_COMPONENT)
     message(STATUS "************Install ge-executor packages***************")
     install_public_packages(ge-executor)
+    # libacl_mdl_impl 传统实现桩：--feature 裁剪安装时由 ge-executor_func.sh 从 devlib 换入 lib64，保证 ACL 可加载
+    install(TARGETS stub_acl_mdl_impl
+            LIBRARY DESTINATION ${ARCH_LINUX_PATH}/devlib/linux/${TARGET_ARCH} COMPONENT ge-executor
+    )
     if(NOT MDC_COMPILE_RUNTIME)
         install(TARGETS ge_common ge_executor_shared ge_common_base davinci_executor hybrid_executor gert custom_op_runtime om2_executor om2_dump om2_dynamic
                 register graph lowering register_static graph_base custom_op_registry_static model_deployer

@@ -216,6 +216,33 @@ After compilation is complete, users can perform developer testing.
   >
   >    npu-smi set -t custom-op-secverify-mode -i 0 -d 0      # Set to "disable signature verification mode"
 
+- Feature-based Installation (Optional)
+
+  `cann-ge-executor_<version>_<arch>.run` supports installing only the selected features to reduce disk usage. Use `--feature=<f1,f2>` to specify the feature set; if omitted, the installation is the same as the full installation above.
+
+  | Feature | Description |
+  |---|---|
+  | `static_graph` | Static-shape execution of OM2 offline models |
+  | `dump` | Dump capability (add-on feature; must be used with `static_graph`; when not installed, dump is disabled and services run normally) |
+  | `hccl` | HCCL communication (add-on feature; must be used with `static_graph`; required by models containing HCCL operators) |
+
+  ```shell
+  # Static-shape execution only
+  ./build_out/cann-ge-executor_<version>_<arch>.run --full --feature=static_graph --install-path=${install_path}
+
+  # Static-shape execution + dump
+  ./build_out/cann-ge-executor_<version>_<arch>.run --full --feature=static_graph,dump --install-path=${install_path}
+
+  # Static-shape execution + HCCL
+  ./build_out/cann-ge-executor_<version>_<arch>.run --full --feature=static_graph,hccl --install-path=${install_path}
+  ```
+
+  > [!NOTE]Notes
+  > * `dump` and `hccl` cannot be specified alone; they must be used together with `static_graph`, for example `--feature=static_graph,dump`.
+  > * A trimmed installation only supports executing static-shape OM2 models; dynamic shape models, custom op models, and applications using the single-op execution (`aclop*`) or BLAS (`aclblas*`) APIs require the full installation (omit `--feature`).
+  > * In a trimmed installation, loading a legacy `.om` model makes APIs such as `aclmdlLoadFromFile` and `aclmdlLoadFromMem` return `ACL_ERROR_API_NOT_SUPPORT`; to run such models, use the full installation instead.
+  > * An upgrade installs based on whether `--feature` is specified this time: if specified, only the selected features are installed; if omitted, the full package is installed. Uninstallation always removes the full package and does not require this parameter.
+
 - Uninstallation
 
   If you want to uninstall the installed `cann-<component>_<version>_<arch>.run` software package, you can execute the following command.

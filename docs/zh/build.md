@@ -214,6 +214,33 @@ bash scripts/check_env.sh
   >
   >    npu-smi set -t custom-op-secverify-mode -i 0 -d 0      # 设置成"关闭验签模式"
 
+- 特性化安装（可选）
+
+  `cann-ge-executor_<version>_<arch>.run` 支持按特性裁剪安装，减少磁盘占用。使用 `--feature=<f1,f2>` 指定特性集合；不指定时与上述全量安装一致。
+
+  | 特性 | 说明 |
+  |---|---|
+  | `static_graph` | OM2 离线模型的静态 shape 执行 |
+  | `dump` | dump 能力（附加特性，需与 `static_graph` 一起使用；未安装时 dump 不使能，业务正常） |
+  | `hccl` | HCCL 通信（附加特性，需与 `static_graph` 一起使用；含 HCCL 算子的模型需要） |
+
+  ```shell
+  # 仅静态图执行
+  ./build_out/cann-ge-executor_<version>_<arch>.run --full --feature=static_graph --install-path=${install_path}
+
+  # 静态图执行 + dump
+  ./build_out/cann-ge-executor_<version>_<arch>.run --full --feature=static_graph,dump --install-path=${install_path}
+
+  # 静态图执行 + HCCL
+  ./build_out/cann-ge-executor_<version>_<arch>.run --full --feature=static_graph,hccl --install-path=${install_path}
+  ```
+
+  > [!NOTE]说明
+  > * `dump`、`hccl` 不能单独指定，必须与 `static_graph` 一起使用，例如 `--feature=static_graph,dump`。
+  > * 裁剪安装仅支持执行静态 shape 的 OM2 模型；动态 shape 模型、custom op 模型，以及使用单算子执行（`aclop*`）或 BLAS（`aclblas*`）接口的应用，需要全量安装（不指定 `--feature`）。
+  > * 裁剪安装环境下，加载传统 `.om` 模型时，`aclmdlLoadFromFile`、`aclmdlLoadFromMem` 等接口返回 `ACL_ERROR_API_NOT_SUPPORT`；如需执行此类模型，请改为全量安装。
+  > * 升级时按本次是否指定 `--feature` 决定安装形态：指定则按该特性集合裁剪安装，不指定则升级为全量安装；卸载时始终全量卸载，无需指定该参数。
+
 - 卸载
 
   若您想卸载安装的`cann-<component>_<version>_<arch>.run`软件包，可执行如下命令。

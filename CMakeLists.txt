@@ -566,7 +566,7 @@ elseif (BUILD_OPEN_PROJECT OR ENABLE_OPEN_SRC)
                     data_flow_base hcom_executor)
             add_dependencies(ge-executor acl_mdl acl_mdl_impl acl_mdl_impl_om2 acl_op_executor acl_op_executor_impl acl_cblas)
             add_dependencies(ge-executor ge_common_stub stub_lowering atc_stub_graph gert_stub hybrid_executor_stub stub_register stub_acl_mdl
-                    stub_acl_cblas stub_acl_op_executor)
+                    stub_acl_cblas stub_acl_op_executor stub_acl_mdl_impl)
             if(BUILD_HOST_AICORE_KERNEL)
                 add_dependencies(ge-executor runtime_update_model_param_dav_2201)
                 add_dependencies(ge-compiler switch_by_index)
@@ -580,7 +580,7 @@ elseif (BUILD_OPEN_PROJECT OR ENABLE_OPEN_SRC)
             add_custom_target(ge-executor)
             add_dependencies(ge-executor ge_common ge_common_base davinci_executor hybrid_executor gert register graph
                     custom_op_registry_static graph_base acl_cblas hcom_graph_adaptor)
-            add_dependencies(ge-executor acl_mdl acl_mdl_impl acl_mdl_impl_om2 acl_op_executor acl_op_executor_impl om2_executor om2_dump ge_executor_shared hcom_executor lowering)
+            add_dependencies(ge-executor acl_mdl acl_mdl_impl acl_mdl_impl_om2 acl_op_executor acl_op_executor_impl om2_executor om2_dump ge_executor_shared hcom_executor lowering stub_acl_mdl_impl)
         endif ()
 
         add_dependencies(ge-compiler version_ge-compiler_info)
