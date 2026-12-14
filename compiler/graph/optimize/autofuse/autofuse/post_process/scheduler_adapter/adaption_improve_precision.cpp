@@ -372,7 +372,10 @@ Status CastNodeProc(AscGraph &asc_graph, const NodePtr &node, bool preserve_cont
   const auto peer_output_dtype = peer_output_tensor_desc->GetDataType();
   const auto output_dtype = output_tensor_desc->GetDataType();
   const auto materialized_dtype = GetMaterializedDtype(output_tensor_desc);
-  const bool preserve_boundary = materialized_dtype == output_dtype;
+  // A narrowing floating-point cast is an observable rounding operation, including when
+  // lowering placed it inside a subgraph rather than at a materialized subgraph boundary.
+  const bool preserve_boundary = materialized_dtype == output_dtype ||
+                                 (IsHighPrecisionDataType(peer_output_dtype) && IsLowPrecisionDataType(output_dtype));
   // Keep controlled CV casts as ordering boundaries, including data-to-control edges.
   const bool keep_control_cast =
       preserve_control_edges && (!node->GetInControlAnchor()->GetPeerAnchorsPtr().empty() ||
