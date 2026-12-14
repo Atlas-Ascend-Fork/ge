@@ -159,20 +159,6 @@ Status UserGraphControl::EnsureWholeGraphAdded() {
   return SUCCESS;
 }
 
-Status UserGraphControl::EnsureWholeGraphCompiled(const std::vector<gert::Tensor> &inputs, uint64_t session_id) {
-  GE_ASSERT_SUCCESS(EnsureWholeGraphAdded());
-  if (whole_graph_compiled_ || graph_manager_.GetBuildFlag(whole_graph_instance_id_)) {
-    whole_graph_compiled_ = true;
-    return SUCCESS;
-  }
-
-  std::vector<ge::Tensor> compile_inputs;
-  GE_ASSERT_SUCCESS(TensorTransUtils::GertTensors2Tensors(inputs, compile_inputs));
-  GE_ASSERT_SUCCESS(graph_manager_.CompileGraph(whole_graph_instance_id_, session_id, compile_inputs));
-  whole_graph_compiled_ = true;
-  return SUCCESS;
-}
-
 Status UserGraphControl::EnsureWholeGraphLoaded(const std::map<AscendString, AscendString> &options, void *stream) {
   GE_ASSERT_SUCCESS(EnsureWholeGraphAdded());
   if (whole_graph_loaded_ || graph_manager_.GetLoadFlag(whole_graph_instance_id_)) {
@@ -200,15 +186,44 @@ Status UserGraphControl::DumpDebugJSONPrint(uint32_t flags, AscendString &json_r
 
 Status UserGraphControl::RunGraph(const std::vector<ge::Tensor> &inputs, std::vector<ge::Tensor> &outputs,
                                   uint64_t session_id) {
-  GE_ASSERT_SUCCESS(EnsureWholeGraphAdded());
-  return graph_manager_.RunGraph(whole_graph_instance_id_, inputs, outputs, session_id);
+  std::vector<gert::Tensor> gert_inputs;
+  GE_ASSERT_SUCCESS(TensorTransUtils::Tensors2GertTensors(inputs, gert_inputs));
+  std::vector<gert::Tensor> gert_outputs;
+  GE_ASSERT_SUCCESS(RunGraphJit(gert_inputs, gert_outputs, session_id));
+  return TensorTransUtils::GertTensors2Tensors(gert_outputs, outputs);
 }
 
 Status UserGraphControl::RunGraph(const std::vector<gert::Tensor> &inputs, std::vector<gert::Tensor> &outputs,
                                   uint64_t session_id) {
-  GE_ASSERT_SUCCESS(EnsureWholeGraphCompiled(inputs, session_id));
-  GE_ASSERT_SUCCESS(EnsureWholeGraphLoaded(GetLoadOptions(), nullptr));
-  return graph_manager_.RunGraph(whole_graph_instance_id_, inputs, outputs);
+  return RunGraphJit(inputs, outputs, session_id);
+}
+
+Status UserGraphControl::RunGraphJit(const std::vector<gert::Tensor> &inputs, std::vector<gert::Tensor> &outputs,
+                                     uint64_t session_id) {
+  GE_ASSERT_TRUE(jit_executor_pool_.Size() > 0U, "No JIT executor for user graph %u", user_graph_id_);
+  JitExecutor *jit_executor = nullptr;
+  {
+    std::unique_lock<std::mutex> lock(add_execution_mutex_);
+    while ((jit_executor = jit_executor_pool_.GetIdleExecutor()) == nullptr) {
+      GE_ASSERT_TRUE(!thread_is_stopped_.load());
+      exe_cv_.wait(lock);
+    }
+  }
+  GE_MAKE_GUARD(jit_executor_to_idle, ([this, jit_executor]() { jit_executor_pool_.BackToIdle(jit_executor); }));
+  outputs.clear();
+  const RunAsyncCallbackV2 callback = [&outputs](Status status, std::vector<gert::Tensor> &result) {
+    if (status == SUCCESS) {
+      outputs = std::move(result);
+    }
+  };
+  UserGraphExecution task(user_graph_id_, inputs, callback, session_id);
+  task.load_options = GetLoadOptions();
+  const auto ret = jit_executor->RunWithCallback(std::move(task));
+  if (ret == SUCCESS) {
+    user_graph_loaded_.store(true);
+    user_graph_built_.store(true);
+  }
+  return ret;
 }
 
 Status UserGraphControl::RunGraphWithStreamAsync(void *stream, const std::vector<GeTensor> &inputs,
@@ -255,7 +270,7 @@ std::map<AscendString, AscendString> UserGraphControl::GetLoadOptions() const {
   return load_options_;
 }
 
-Status UserGraphControl::CompileCompleteGraph(uint64_t session_id) {
+Status UserGraphControl::CompileCompleteGraph(uint64_t session_id, const std::vector<ge::Tensor> &inputs) {
   // 共享锁保护整图 CopyComputeGraph(读原图)与图 id 生成，与池线程执行路径对原图的属性写互斥
   std::lock_guard<std::mutex> locker(compile_mutex_);
   auto iter = user_graph_id_to_ins_id.find(user_graph_id_);
@@ -273,7 +288,7 @@ Status UserGraphControl::CompileCompleteGraph(uint64_t session_id) {
     instance_id = iter->second;
   }
   GELOGD("CompileGraph by inner session user_graph_id:%u instance_id:%u.", user_graph_id_, instance_id);
-  return graph_manager_.CompileGraph(instance_id, session_id, {});
+  return graph_manager_.CompileGraph(instance_id, session_id, inputs);
 }
 
 /*
@@ -284,17 +299,23 @@ Status UserGraphControl::CompileCompleteGraph(uint64_t session_id) {
  * id直接进行整图编译，不进入jit流程(因为通过动态tensor构造的hint产生的符号以及guard没有意义，后面执行时还是要根据input重编译，因此也不需要进入jit流程)
  *                                b.会切图的情况下，生成对于的ins id直接进行整图编译，不进入jit流程
  */
-Status UserGraphControl::CompileGraph(uint64_t session_id) {
+Status UserGraphControl::CompileGraph(uint64_t session_id, const std::vector<ge::Tensor> &inputs) {
   bool is_unknown_input_shape{false};
-  const auto &inputs = order_.GetInputTensors(is_unknown_input_shape);
+  const auto &hint_inputs = order_.GetInputTensors(is_unknown_input_shape);
   if (is_unknown_input_shape) {
     GELOGI("CompileGraph dynamic graph %u need compile whole graph not by JIT.", user_graph_id_);
-    GE_ASSERT_SUCCESS(CompileCompleteGraph(session_id));
+    GE_ASSERT_SUCCESS(CompileCompleteGraph(session_id, inputs));
     // 动态图完成整图编译，标记为已构建
     user_graph_built_.store(true);
     return SUCCESS;
   }
-  auto compile_task = MakeUnique<UserGraphExecution>(user_graph_id_, inputs, nullptr, session_id);
+  std::vector<gert::Tensor> provided_inputs;
+  const std::vector<gert::Tensor> *compile_inputs = &hint_inputs;
+  if (!inputs.empty()) {
+    GE_ASSERT_SUCCESS(TensorTransUtils::Tensors2GertTensors(inputs, provided_inputs));
+    compile_inputs = &provided_inputs;
+  }
+  auto compile_task = MakeUnique<UserGraphExecution>(user_graph_id_, *compile_inputs, nullptr, session_id);
   GE_ASSERT_NOTNULL(compile_task);
 
   GELOGI("CompileGraph USER_GRAPH[%u] with %s", user_graph_id_, UserGraphExecutionToString(compile_task).c_str());
@@ -304,7 +325,9 @@ Status UserGraphControl::CompileGraph(uint64_t session_id) {
   jit_executor_pool_.BackToIdle(jit_executor);
   if (ret == ge::GE_GRAPH_NOT_BUILT) {
     GELOGI("CompileGraph graph %u need compile whole graph not by JIT.", user_graph_id_);
-    GE_ASSERT_SUCCESS(CompileCompleteGraph(session_id));
+    GE_ASSERT_SUCCESS(CompileCompleteGraph(session_id, inputs));
+  } else {
+    GE_ASSERT_SUCCESS(ret);
   }
   // JIT/整图编译成功；v2 已合并 BuildGraph 与 CompileGraph，构建状态以本接口为准
   user_graph_built_.store(true);

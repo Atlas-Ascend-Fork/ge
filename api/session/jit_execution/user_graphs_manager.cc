@@ -155,7 +155,7 @@ Status UserGraphsManager::CompileGraph(uint32_t user_graph_id, uint64_t session_
   }
   UserGraphControl *user_graph_control = GetUserGraphControl(user_graph_id);
   GE_ASSERT_NOTNULL(user_graph_control, "Failed to find user graph ctrl of graph[%u], session[]", user_graph_id);
-  GE_ASSERT_SUCCESS(user_graph_control->CompileGraph(session_id));
+  GE_ASSERT_SUCCESS(user_graph_control->CompileGraph(session_id, inputs));
   return SUCCESS;
 }
 

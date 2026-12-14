@@ -194,12 +194,15 @@ TEST_F(UserGraphControlUT, RunGraph_StaticShape_Success) {
   CompileContext compile_context(graph_manager);
   auto ctrl = MakeUnique<UserGraphControl>(0U, compute_graph, compile_context, graph_manager,
                                            std::map<std::string, std::string>{});
+  ASSERT_EQ(ctrl->AddGraphInstance(), SUCCESS);
 
   std::vector<gert::Tensor> inputs(1U);
   TensorCheckUtils::ConstructGertTensor(inputs[0], {2, 3, 3, 2}, DT_FLOAT, FORMAT_NCHW);
   std::vector<gert::Tensor> outputs;
   EXPECT_EQ(ctrl->RunGraph(inputs, outputs, 0U), SUCCESS);
-  EXPECT_FALSE(outputs.empty());
+  ASSERT_FALSE(outputs.empty());
+  EXPECT_EQ(outputs[0].GetPlacement(), gert::TensorPlacement::kOnHost);
+  EXPECT_EQ(TensorTransUtils::GetDimsFromGertShape(outputs[0].GetStorageShape()), (std::vector<int64_t>{2, 3, 3, 2}));
 
   EXPECT_EQ(ctrl->Finalize(), SUCCESS);
   EXPECT_EQ(graph_manager.Finalize(), SUCCESS);
@@ -215,6 +218,7 @@ TEST_F(UserGraphControlUT, RunGraph_GeTensor_StaticShape_Success) {
   CompileContext compile_context(graph_manager);
   auto ctrl = MakeUnique<UserGraphControl>(0U, compute_graph, compile_context, graph_manager,
                                            std::map<std::string, std::string>{});
+  ASSERT_EQ(ctrl->AddGraphInstance(), SUCCESS);
 
   TensorDesc tensor_desc(Shape({2, 3, 3, 2}), FORMAT_NCHW, DT_FLOAT);
   std::vector<float> input_data(2U * 3U * 3U * 2U, 0.0F);
@@ -222,6 +226,7 @@ TEST_F(UserGraphControlUT, RunGraph_GeTensor_StaticShape_Success) {
   GeTensor ge_input(ge_tensor_desc, reinterpret_cast<uint8_t *>(input_data.data()), input_data.size() * sizeof(float));
   std::vector<ge::Tensor> inputs{TensorAdapter::AsTensor(ge_input)};
   std::vector<ge::Tensor> outputs;
+  EXPECT_EQ(ctrl->CompileGraph(0U, inputs), SUCCESS);
   EXPECT_EQ(ctrl->RunGraph(inputs, outputs, 0U), SUCCESS);
   EXPECT_FALSE(outputs.empty());
 
