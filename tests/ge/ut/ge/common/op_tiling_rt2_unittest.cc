@@ -828,11 +828,18 @@ uint32_t TilingVecWithCvBudgetForTest(gert::KernelContext *context) {
   return ge::GRAPH_SUCCESS;
 }
 
+bool IsCvSafetyAivOnlyForTest(int64_t tiling_key) {
+  return tiling_key == 0x4001;
+}
+
 class MockMmpaForCvCoreBudget : public ge::MmpaStubApiGe {
  public:
   explicit MockMmpaForCvCoreBudget(uint32_t ratio) : ratio_(ratio) {}
   void *DlSym(void *handle, const char *name) override {
     const std::string symbol(name);
+    if (symbol == "IsCVSafetyAivOnly") {
+      return reinterpret_cast<void *>(&IsCvSafetyAivOnlyForTest);
+    }
     if (symbol == "GetCvCoreLimits") {
       if (ratio_ == 1U) {
         return reinterpret_cast<void *>(&GetCvCoreLimitsForTest<1U>);
@@ -903,6 +910,38 @@ TEST_F(RegisterOpTilingRT2UT, AutofuseMatmulCoreBudgetUsesPrivatePlatform) {
       EXPECT_EQ(before, after);
     }
   }
+}
+
+TEST_F(RegisterOpTilingRT2UT, AutofuseMatmulAivOnlyKeepsVectorBlockUnits) {
+  ScopedCvPlatformMock platform_mock;
+  auto op_impl_guard = RegisterCubeTiling("MatMulV3");
+  auto impl = gert::DefaultOpImplSpaceRegistryV2::GetInstance().GetSpaceRegistry()->CreateOrGetOpImpl("MatMulV3");
+  impl->tiling_parse = [](gert::KernelContext *) { return ge::GRAPH_SUCCESS; };
+  impl->tiling = [](gert::TilingContext *context) {
+    const auto status = CubeTilingForAutofuse(context);
+    context->SetTilingKey(0x4001U);
+    context->SetBlockDim(40U);
+    return status;
+  };
+  ge::MmpaStub::GetInstance().SetImpl(std::make_shared<MockMmpaForCvCoreBudget>(2U));
+  auto graph = ShareGraph::AutoFuseNodeGraph();
+  const auto node = graph->FindNode("fused_graph");
+  const auto desc = node->GetOpDesc();
+  ASSERT_TRUE(ge::AttrUtils::SetStr(desc, "bin_file_path",
+                                    std::string(CMAKE_BINARY_DIR) + "/tests/depends/op_stub/libautofuse_stub.so"));
+  const auto cube_graph = BuildCubeSubgraph("matmul_subgraph", "MatMulV3");
+  desc->SetExtAttr("matmul_subgraph", cube_graph);
+  fe::PlatFormInfos platform;
+  ASSERT_TRUE(platform.Init());
+  std::map<std::string, std::string> soc_info{
+      {"ai_core_cnt", "32"}, {"cube_core_cnt", "32"}, {"vector_core_cnt", "64"}};
+  platform.SetPlatformResWithLock("SoCInfo", soc_info);
+  expected_cv_budget = {32U, 64U};
+  utils::OpRunInfo run_info;
+  auto op = ge::OpDescUtils::CreateOperatorFromNode(node);
+  ASSERT_EQ(AutofuseNodeWithMatmulTiling(op, platform, run_info, cube_graph->FindNode("MatMulV3")), ge::GRAPH_SUCCESS);
+  EXPECT_EQ(run_info.GetTilingKey(), 0x4001U);
+  EXPECT_EQ(run_info.GetBlockDim(), 64U);
 }
 
 TEST_F(RegisterOpTilingRT2UT, AutofuseMatmulRejectsInvalidCoreBudgetOrRatio) {
