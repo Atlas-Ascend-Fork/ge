@@ -4455,6 +4455,19 @@ TEST_F(LoopNodeLoweringUT, LoweringLogSoftmaxV2DtypeAndAxes) {
   EXPECT_NE(LoweringManager::Lowering(node), GRAPH_SUCCESS);
 }
 
+TEST_F(LoopNodeLoweringUT, LoweringSoftmaxV2UnmatchedDynamicShapeRejected) {
+  auto x = es_graph_->CreateInput(0, "logits", nullptr);
+  x.SetSymbolShape({"s0", "s1"});
+  auto y = es::SoftmaxV2(x, {-1});
+  y.SetSymbolShape({"s0", "s2"});
+  es_graph_->SetOutput(y, 0);
+  auto graph = es_graph_->Build();
+  auto cg = GraphUtilsEx::GetComputeGraph(*graph);
+  auto node = cg->FindNode("SoftmaxV2_0");
+  ASSERT_NE(node, nullptr);
+  EXPECT_NE(LoweringManager::Lowering(node), GRAPH_SUCCESS);
+}
+
 TEST_F(LoopNodeLoweringUT, LoweringLogSoftmaxV2DynamicShape) {
   const auto origin = autofuse::AutoFuseConfig::LoweringConfig().experimental_lowering_reduce;
   GE_MAKE_GUARD(

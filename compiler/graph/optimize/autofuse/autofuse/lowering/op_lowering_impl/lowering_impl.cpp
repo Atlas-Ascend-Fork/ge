@@ -809,7 +809,6 @@ graphStatus NormalizeSoftmaxV2Info(const NodePtr &node, SoftmaxV2Info &info) {
   LOWERING_WARN_RECORD_REASON(input_shape.size() == output_shape.size(), node,
                               "SoftmaxV2 input and output ranks differ");
   for (size_t i = 0U; i < input_shape.size(); ++i) {
-    LOWERING_WARN_RECORD_REASON(input_shape[i].IsConstExpr(), node, "SoftmaxV2 only supports static shape");
     LOWERING_WARN_RECORD_REASON(SymbolicUtils::StaticCheckEq(input_shape[i], output_shape[i]) == TriBool::kTrue, node,
                                 "SoftmaxV2 input and output shapes differ at dim %zu", i);
   }
