@@ -1996,6 +1996,50 @@ TEST_F(LoopLoweringToAscBackendUT, AddLayerNormCastPreservesMaterializedFp16Boun
   EXPECT_GE(materialized_count, 2U);
 }
 
+TEST_F(LoopLoweringToAscBackendUT, CastExpCastPreservesFp16RoundingBoundaries) {
+  auto input = es_graph_->CreateInput(0, "x", nullptr);
+  input.SetSymbolShape({"32", "64"});
+  auto downcast = es::Cast(input, DT_FLOAT16);
+  downcast.SetSymbolShape({"32", "64"});
+  auto exp = es::Exp(downcast);
+  exp.SetSymbolShape({"32", "64"});
+  auto upcast = es::Cast(exp, DT_FLOAT);
+  upcast.SetSymbolShape({"32", "64"});
+  es_graph_->SetOutput(upcast, 0);
+
+  auto graph = es_graph_->Build();
+  const auto cg = GraphUtilsEx::GetComputeGraph(*graph);
+  ASSERT_NE(cg, nullptr);
+  const auto exp_node = cg->FindFirstNodeMatchType("Exp");
+  ASSERT_NE(exp_node, nullptr);
+  exp_node->GetOpDesc()->MutableOutputDesc(0)->SetDataType(DT_FLOAT16);
+  exp_node->GetOpDesc()->MutableOutputDesc(0)->SetOriginDataType(DT_FLOAT16);
+
+  ASSERT_EQ(LoweringManager::LoweringGraph(cg), GRAPH_SUCCESS);
+  ASSERT_EQ(LoweringManager::FusedLoopToAscBackendOp(cg), GRAPH_SUCCESS);
+  FusionStrategySolver solver;
+  ASSERT_EQ(solver.Fuse(cg), SUCCESS);
+  ASSERT_EQ(PrecisionImprover::ImprovePrecisionToFp32(cg), SUCCESS);
+
+  bool found_fused_boundaries = false;
+  for (const auto &node : cg->GetDirectNode()) {
+    const auto attr = node->GetOpDesc()->GetAttrsGroup<AutoFuseAttrs>();
+    if (attr == nullptr || attr->GetAscGraph() == nullptr) {
+      continue;
+    }
+    bool found_exp = false;
+    size_t fp16_casts = 0U;
+    for (const auto &asc_node : attr->GetAscGraph()->GetAllNodes()) {
+      found_exp = found_exp || asc_node->GetType() == "Exp";
+      if (asc_node->GetType() == kCastType && asc_node->GetOpDesc()->GetOutputDesc(0).GetDataType() == DT_FLOAT16) {
+        ++fp16_casts;
+      }
+    }
+    found_fused_boundaries = found_fused_boundaries || (found_exp && fp16_casts >= 2U);
+  }
+  EXPECT_TRUE(found_fused_boundaries);
+}
+
 TEST_F(LoopLoweringToAscBackendUT, SimpleLayerNormBetaGammaBackpropV2) {
   [this]() {
     auto dy = es_graph_->CreateInput(0, "dy", nullptr);
