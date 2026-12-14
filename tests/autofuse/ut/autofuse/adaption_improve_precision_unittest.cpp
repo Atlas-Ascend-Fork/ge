@@ -880,4 +880,30 @@ TEST_F(AdaptionImprovePrecisionTest, MaterializedBoundaryCastIsNotEliminated) {
   EXPECT_EQ(InputProducer(store, 0), cast);
   EXPECT_EQ(InputProducer(cast, 0), add);
 }
+
+TEST_F(AdaptionImprovePrecisionTest, ExplicitFp32ToFp16CastRetainsRoundingBoundary) {
+  ge::AscGraph add_graph("explicit_narrow_cast");
+  const auto graph = CreatAddAscGraph(add_graph);
+  const auto add = graph->FindNode("add_4");
+  const auto store = graph->FindNode("x_out_5");
+  ASSERT_NE(add, nullptr);
+  ASSERT_NE(store, nullptr);
+  add->GetOpDesc()->MutableOutputDesc(0)->SetDataType(DT_FLOAT);
+  const auto cast = AddPrecisionVectorNode(graph, "Cast", "explicit_narrow_cast", add);
+  cast->GetOpDesc()->MutableOutputDesc(0)->SetDataType(DT_FLOAT16);
+  const auto exp = AddPrecisionVectorNode(graph, "Exp", "consumer_exp", cast);
+  ASSERT_EQ(GraphUtils::RemoveEdge(add->GetOutDataAnchor(0), store->GetInDataAnchor(0)), GRAPH_SUCCESS);
+  ASSERT_EQ(GraphUtils::AddEdge(exp->GetOutDataAnchor(0), store->GetInDataAnchor(0)), GRAPH_SUCCESS);
+
+  ASSERT_EQ(PrecisionImprover::ImprovePrecisionToFp32(WrapPrecisionGraph(graph, false)), SUCCESS);
+
+  EXPECT_EQ(graph->FindNode("explicit_narrow_cast"), cast);
+  EXPECT_EQ(OutputDtype(cast), DT_FLOAT16);
+  EXPECT_EQ(InputProducer(cast, 0), add);
+  const auto upcast = InputProducer(exp, 0);
+  ASSERT_NE(upcast, nullptr);
+  EXPECT_EQ(upcast->GetType(), kCastType);
+  EXPECT_EQ(OutputDtype(upcast), DT_FLOAT);
+  EXPECT_EQ(InputProducer(upcast, 0), cast);
+}
 }  // namespace ge
