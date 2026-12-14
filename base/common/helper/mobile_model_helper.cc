@@ -323,7 +323,7 @@ ge::Status ParseArgsFormat(const std::string &args_format,
                               std::vector<const char_t *>({reason.c_str()}));
     return ge::FAILED;
   }
-  std::regex pattern("\\{[a-z0-9_\\*]+\\}");
+  static const std::regex pattern("\\{[a-z0-9_\\*]+\\}");
   std::smatch sm;
   auto s_start = args_format.cbegin();
   int32_t input_group_index = 0;
@@ -341,7 +341,7 @@ ge::Status ParseArgsFormat(const std::string &args_format,
     }
     GELOGD("[Mobile] arg_format string is: %s", arg_format.c_str());
     if (arg_format.find("desc") != std::string::npos) {
-      std::regex pattern_with_shape_info("([a-z])_desc([0-9]+)(\\*?)");
+      static const std::regex pattern_with_shape_info("([a-z])_desc([0-9]+)(\\*?)");
       std::smatch sm_with_shape_info;
       (void)std::regex_search(arg_format, sm_with_shape_info, pattern_with_shape_info);
       constexpr size_t shape_info_size_needed = 4;
