@@ -5023,6 +5023,21 @@ TEST_F(UTEST_ACL_Model, TestaclmdlBundleLoadFromMem_verify_input_param) {
   EXPECT_EQ(ret, ACL_ERROR_INVALID_PARAM);
 }
 
+TEST_F(UTEST_ACL_Model, TestaclmdlBundleLoadFromMem_truncated_var_info) {
+  uint32_t bundle_id = 0;
+  size_t size = 0;
+  auto model_p = ConstructBundleOmWithVarWeight(3, size);
+  constexpr size_t kPartitionNum = 4U;
+  const size_t tableEnd =
+      sizeof(ModelFileHeader) + sizeof(ModelPartitionTable) + (sizeof(ModelPartitionMemInfo) * kPartitionNum);
+  ASSERT_LT(tableEnd, size);
+  std::shared_ptr<uint8_t> truncated(new (std::nothrow) uint8_t[tableEnd], std::default_delete<uint8_t[]>());
+  ASSERT_NE(truncated, nullptr);
+  ASSERT_EQ(memcpy_s(truncated.get(), tableEnd, model_p.get(), tableEnd), EOK);
+  auto ret = aclmdlBundleLoadFromMem(truncated.get(), tableEnd, &bundle_id);
+  EXPECT_EQ(ret, ACL_ERROR_INVALID_PARAM);
+}
+
 TEST_F(UTEST_ACL_Model, TestaclmdlBundleLoadFromMem_success) {
   uint32_t bundle_id = 0;
   size_t size = 0;

@@ -448,6 +448,8 @@ static aclError GetBundleNumAndOffset(const void *const model, const size_t mode
     ACL_LOG_INFO("get %zu om offset %zu bytes, size %zu bytes", i, currentOffset,
                  partitionTable->partition[i].mem_size);
     if (partitionTable->partition[i].type == ge::BUNDLE_MODEL_VAR_INFO) {
+      ACL_REQUIRES_LE(sizeof(int64_t), partitionTable->partition[i].mem_size);
+      ACL_REQUIRES_LE(sizeof(int64_t), modelSize - currentOffset);
       varSize = *ge::PtrToPtr<void, int64_t>(ge::ValueToPtr(ge::PtrToValue(model) + currentOffset));
       ACL_LOG_INFO("get var size %zu bytes", varSize);
     }
