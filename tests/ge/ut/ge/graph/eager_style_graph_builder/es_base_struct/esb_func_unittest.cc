@@ -171,6 +171,15 @@ TEST_F(EsbFuncsLLT, EsCreateEsCTensorFromFile_fail_of_file_size_wrong_scalar) {
   CleanTmpFileDir();
 }
 
+TEST_F(EsbFuncsLLT, EsCreateEsCTensorFromFile_fail_of_directory_path) {
+  CleanTmpFileDir();
+  CreateTmpFileDir();
+  int64_t dims[] = {1};
+  auto es_tensor = EsCreateEsCTensorFromFile(temp_dir.c_str(), dims, 1, C_DT_INT32, C_FORMAT_ND);
+  EXPECT_EQ(es_tensor, nullptr);
+  CleanTmpFileDir();
+}
+
 TEST_F(EsbFuncsLLT, EsCreateEsCTensor_float) {
   std::vector<float> data = {5.0, 6.1};
   int64_t dims[] = {2};
