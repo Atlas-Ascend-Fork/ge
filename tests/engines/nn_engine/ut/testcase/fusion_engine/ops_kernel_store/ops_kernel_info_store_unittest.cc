@@ -5173,3 +5173,16 @@ TEST_F(FEOpsKernelInfoStoreTest, json_util_real_path_not_exist) {
   std::string result = RealPath("/non/existent/path/that/does/not/exist");
   EXPECT_TRUE(result.empty());
 }
+
+TEST_F(FEOpsKernelInfoStoreTest, test_parse_json_by_key_fail) {
+  string value;
+  Status status = tbe_adapter_ptr_->ParseJsonByKey<string>(R"({"key" : "v1"})", "missing_key", value);
+  EXPECT_EQ(fe::FAILED, status);
+}
+
+TEST_F(FEOpsKernelInfoStoreTest, test_parse_json_by_key_succ) {
+  string value;
+  Status status = tbe_adapter_ptr_->ParseJsonByKey<string>(R"({"key" : "v1"})", "key", value);
+  EXPECT_EQ(fe::SUCCESS, status);
+  EXPECT_EQ(value, "v1");
+}

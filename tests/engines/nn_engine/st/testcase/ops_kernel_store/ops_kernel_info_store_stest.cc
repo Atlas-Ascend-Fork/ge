@@ -3253,3 +3253,16 @@ TEST_F(STEST_OP_KERNEL_INFO_STORE, check_single_tensor_accurate_mode_nullptr_ten
   EXPECT_EQ(true, ret);
   EXPECT_EQ(false, check_flag);
 }
+
+TEST_F(STEST_OP_KERNEL_INFO_STORE, test_parse_json_by_key_fail) {
+  string value;
+  Status status = tbe_adapter_ptr_->ParseJsonByKey<string>(R"({"key" : "v1"})", "missing_key", value);
+  EXPECT_EQ(fe::FAILED, status);
+}
+
+TEST_F(STEST_OP_KERNEL_INFO_STORE, test_parse_json_by_key_succ) {
+  string value;
+  Status status = tbe_adapter_ptr_->ParseJsonByKey<string>(R"({"key" : "v1"})", "key", value);
+  EXPECT_EQ(fe::SUCCESS, status);
+  EXPECT_EQ(value, "v1");
+}
