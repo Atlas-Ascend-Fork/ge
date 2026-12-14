@@ -43,6 +43,7 @@ struct GraphFactory {
   static Graph HybridSingeOpGraphForHostMemInput();
   static Graph HybridSingeOpGraphAicpuForHostMemInput();
   static Graph BuildInputMergeCopyGraph();
+  static Graph BuildLargeInputBatchCopyGraph();
   static Graph BuildStaticInputGraph();
   static Graph BuildDynamicInputGraph();
   static Graph BuildDynamicInputGraphWithVarAndConst();

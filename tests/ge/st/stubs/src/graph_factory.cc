@@ -1543,6 +1543,36 @@ Graph GraphFactory::BuildInputMergeCopyGraph() {
   return ToGeGraph(graph);
 }
 
+Graph GraphFactory::BuildLargeInputBatchCopyGraph() {
+  DEF_GRAPH(graph) {
+    auto data0 = OP_DATA(0).TensorDesc(FORMAT_ND, DT_FLOAT, {64, 64, 64}).Build("data0");
+    auto data1 = OP_DATA(1).TensorDesc(FORMAT_ND, DT_FLOAT, {64, 64, 64}).Build("data1");
+    auto data2 = OP_DATA(2).TensorDesc(FORMAT_ND, DT_FLOAT, {64, 64, 64}).Build("data2");
+    auto data3 = OP_DATA(3).TensorDesc(FORMAT_ND, DT_FLOAT, {64, 64, 64}).Build("data3");
+    auto data4 = OP_DATA(4).TensorDesc(FORMAT_ND, DT_FLOAT, {64, 64, 64}).Build("data4");
+    auto data5 = OP_DATA(5).TensorDesc(FORMAT_ND, DT_FLOAT, {64, 64, 64}).Build("data5");
+    auto data6 = OP_DATA(6).TensorDesc(FORMAT_ND, DT_FLOAT, {64, 64, 64}).Build("data6");
+    auto data7 = OP_DATA(7).TensorDesc(FORMAT_ND, DT_FLOAT, {64, 64, 64}).Build("data7");
+    auto add0 = OP_CFG(ADD).InCnt(2).OutCnt(1).Build("add0");
+    auto add1 = OP_CFG(ADD).InCnt(2).OutCnt(1).Build("add1");
+    auto add2 = OP_CFG(ADD).InCnt(2).OutCnt(1).Build("add2");
+    auto add3 = OP_CFG(ADD).InCnt(2).OutCnt(1).Build("add3");
+    auto add4 = OP_CFG(ADD).InCnt(2).OutCnt(1).Build("add4");
+    auto add5 = OP_CFG(ADD).InCnt(2).OutCnt(1).Build("add5");
+    auto add6 = OP_CFG(ADD).InCnt(2).OutCnt(1).Build("add6");
+    auto netoutput = OP_CFG(NETOUTPUT).InCnt(1).OutCnt(0).Build("netoutput");
+    CHAIN(NODE(data0)->EDGE(0, 0)->NODE(add0));
+    CHAIN(NODE(data1)->EDGE(0, 1)->NODE(add0)->EDGE(0, 0)->NODE(add1));
+    CHAIN(NODE(data2)->EDGE(0, 1)->NODE(add1)->EDGE(0, 0)->NODE(add2));
+    CHAIN(NODE(data3)->EDGE(0, 1)->NODE(add2)->EDGE(0, 0)->NODE(add3));
+    CHAIN(NODE(data4)->EDGE(0, 1)->NODE(add3)->EDGE(0, 0)->NODE(add4));
+    CHAIN(NODE(data5)->EDGE(0, 1)->NODE(add4)->EDGE(0, 0)->NODE(add5));
+    CHAIN(NODE(data6)->EDGE(0, 1)->NODE(add5)->EDGE(0, 0)->NODE(add6));
+    CHAIN(NODE(data7)->EDGE(0, 1)->NODE(add6)->EDGE(0, 0)->NODE(netoutput));
+  };
+  return ToGeGraph(graph);
+}
+
 /*
 
 ┌────────┐  (0,0)   ┌────────┐  (0,0)   ┌────────┐  (0,0)   ┌─────────┐  (0,0)   ┌─────────────┐

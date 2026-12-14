@@ -27,6 +27,8 @@ class InputMergeCopy : public testing::Test {
   void SetUp() override {
     char_t npu_collect_path[MMPA_MAX_PATH] = "valid_path";
     mmSetEnv("NPU_COLLECT_PATH", &npu_collect_path[0U], MMPA_MAX_PATH);
+    AclRuntimeStub::Reset();
+    AclRuntimeStub::GetInstance()->input_mem_copy_batch_count_ = 0;
     ReInitGe();
     RuntimeStub::GetInstance()->input_mem_copy_batch_count_ = 0;
     RTS_STUB_SETUP();
@@ -34,6 +36,7 @@ class InputMergeCopy : public testing::Test {
   void TearDown() override {
     unsetenv("DUMP_GE_GRAPH");
     remove("valid_path");
+    AclRuntimeStub::Reset();
     RuntimeStub::GetInstance()->input_mem_copy_batch_count_ = 0;
     RTS_STUB_SETUP();
   }
@@ -252,5 +255,32 @@ TEST_F(InputMergeCopy, InputBatchCopyBatchFailed) {
   EXPECT_EQ(ret, SUCCESS);
   sync.WaitFor(10);
   EXPECT_NE(run_ret, SUCCESS);
+}
+
+TEST_F(InputMergeCopy, InputBatchCopyLargeInputsEndToEnd) {
+  std::map<AscendString, AscendString> options;
+  options["ge.inputBatchCpy"] = "1";
+  options["ge.exec.input_fusion_size"] = "0";
+  Session sess(options);
+
+  auto graph = GraphFactory::BuildLargeInputBatchCopyGraph();
+  EXPECT_EQ(sess.AddGraph(1, graph), SUCCESS);
+
+  std::vector<ge::Tensor> inputs;
+  for (size_t i = 0U; i < 8U; ++i) {
+    inputs.emplace_back(TensorAdapter::AsTensor(*GenerateTensor({64, 64, 64})));
+  }
+
+  Synchronizer sync;
+  Status run_ret;
+  EXPECT_EQ(sess.RunGraphAsync(1, inputs,
+                               [&run_ret, &sync](Status result, std::vector<ge::Tensor> &) {
+                                 run_ret = result;
+                                 sync.OnDone();
+                               }),
+            SUCCESS);
+  sync.WaitFor(10);
+  EXPECT_EQ(run_ret, SUCCESS);
+  EXPECT_EQ(AclRuntimeStub::GetInstance()->input_mem_copy_batch_count_, 8);
 }
 }  // namespace ge

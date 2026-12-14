@@ -66,7 +66,7 @@ class UserGraphControl {
                           EnableSliceSchedule() && IsGraphSupportSliceSchedule(graph, graph_options)})),
         compile_context_(compile_context),
         graph_manager_(graph_manager),
-        jit_exe_thread_pool_("jit_exe", kDefaultJitExeThreadPoolSize, true),
+        jit_exe_thread_pool_("jit_exe", 1U, true),
         cmc_(user_graph_id_, compile_context_, graph_manager_) {
     // 归一化"队列有任务 + 有空闲执行器"这一可推进条件：任务入队与执行器归还均在此通知
     jit_executor_pool_.SetIdleNotifier([this]() {
