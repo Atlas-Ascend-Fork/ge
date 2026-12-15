@@ -154,6 +154,32 @@ class TestCliE2E(unittest.TestCase):
                 "default",
             )
 
+    def test_local_collection_isolates_inherited_dump_path(self):
+        import os
+        from unittest.mock import patch
+
+        from ge_ms_advisor.collectors import LocalCollector
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            script = root / "dump.py"
+            script.write_text(
+                "import os\n"
+                "from pathlib import Path\n"
+                "path = os.getenv('NPU_COLLECT_PATH', os.environ['DUMP_GRAPH_PATH'])\n"
+                "Path(path, 'ge_proto_00001_Build.txt').touch()\n",
+                encoding="utf-8",
+            )
+            collector = LocalCollector(
+                f'"{sys.executable}" "{script}"', use_msprof=False
+            )
+            with patch.dict(os.environ, {"NPU_COLLECT_PATH": str(root)}):
+                artifact = collector.collect(root / "baseline")
+                self.assertEqual(os.environ["NPU_COLLECT_PATH"], str(root))
+            self.assertEqual(artifact.exit_code, 0)
+            self.assertEqual(len(artifact.proto_files), 1)
+            self.assertEqual(artifact.proto_files[0].parent, artifact.dump_dir)
+
     def test_cli_run_with_mock_collect_and_verify_extra_configs(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
