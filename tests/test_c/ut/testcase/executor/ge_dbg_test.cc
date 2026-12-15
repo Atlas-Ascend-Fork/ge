@@ -375,6 +375,25 @@ TEST_F(UtestGEDBGTest, GeParseDbgCaseWithNoDbgFile) {
   ASSERT_EQ(ret, SUCCESS);
 }
 
+TEST_F(UtestGEDBGTest, GeParseDbgHeadRejectTooSmallFile) {
+  const char *dbgFileName = "./too_small_nano.dbg";
+  uint8_t file[4] = {0, 0, 0, 0};
+  FILE *f = fopen(dbgFileName, "wb");
+  ASSERT_NE(f, nullptr);
+  size_t written = fwrite(file, sizeof(uint8_t), sizeof(file), f);
+  ASSERT_EQ(written, sizeof(file));
+  (void)fclose(f);
+
+  ModelDbgHandle dbgHandle;
+  (void)memset_s(&dbgHandle, sizeof(dbgHandle), 0, sizeof(dbgHandle));
+  uint8_t *dbgData = ParseDbgFile((char *)dbgFileName, &dbgHandle);
+  ASSERT_NE(dbgData, nullptr);
+  Status ret = ParseDbgHead(&dbgHandle);
+  ASSERT_NE(ret, SUCCESS);  // cover dumpFileLen < sizeof(DbgDataHead) in ParseDbgHead
+  free(dbgHandle.dumpFileContent);
+  remove(dbgFileName);
+}
+
 TEST_F(UtestGEDBGTest, GeParseDbgCaseWithDumpProcessMallocFail) {
   uint8_t file[] = {
       0,  0,   0,   0,  90, 90,  90,  90,  0, 0,  0, 0, 11,  0,   0,   0,   99, 111, 110, 99,  97, 116, 95,  110,

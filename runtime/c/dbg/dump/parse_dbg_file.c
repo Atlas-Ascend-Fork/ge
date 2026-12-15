@@ -106,6 +106,11 @@ Status ParseDbgTlv(ModelDbgHandle *dbgHandle) {
 }
 
 Status ParseDbgHead(ModelDbgHandle *dbgHandle) {
+  if (dbgHandle->dumpFileLen < sizeof(struct DbgDataHead)) {
+    GELOGE(ACL_ERROR_GE_PARAM_INVALID, "dbg file length %zu is smaller than header size %zu.", dbgHandle->dumpFileLen,
+           sizeof(struct DbgDataHead));
+    return ACL_ERROR_GE_INTERNAL_ERROR;
+  }
   uint32_t magic = ((struct DbgDataHead *)dbgHandle->dumpFileContent)->magic;
   if (magic != DBG_DATA_HEAD_MAGIC) {
     GELOGE(ACL_ERROR_GE_PARAM_INVALID, "dbg file check magic failed.");
