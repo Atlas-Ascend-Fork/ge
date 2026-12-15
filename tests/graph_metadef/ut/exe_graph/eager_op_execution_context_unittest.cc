@@ -50,6 +50,20 @@ class CustomOpAllocatorFaker : public gert::AllocatorFaker {
     return tensor_address;
   }
 };
+class SinkOnlyAllocatorFaker : public gert::AllocatorFaker {
+ public:
+  gert::TensorData MallocTensorDataFromL1(size_t /* size */) override {
+    ++malloc_l1_call_count_;
+    return gert::TensorData();
+  }
+
+  size_t GetMallocL1CallCount() const {
+    return malloc_l1_call_count_;
+  }
+
+ private:
+  size_t malloc_l1_call_count_{0U};
+};
 namespace gert {
 class EagerOpExecutionContextUT : public testing::Test {
  public:
@@ -428,6 +442,103 @@ TEST_F(EagerOpExecutionContextUT, MallocOutputTensorReallocWhenShapeGrows) {
   EXPECT_EQ(shrunk->GetAddr(), grown_addr);
   EXPECT_EQ(shrunk->GetSize(), 2048U + padding_size);
   EXPECT_EQ(shrunk->GetShapeSize(), 24);
+}
+
+// 模拟 OM2 静态路径：附加输出仅含 kWorkSpace/kArgsHandler 两槽、不含 kContextInfo 槽，
+// 直接按静态图复用预赋值输出，不触发 SinkOnlyAllocator 重分配。
+TEST_F(EagerOpExecutionContextUT, MallocOutputTensorReuseLogicalSizeWithoutContextInfoSlot) {
+  SinkOnlyAllocatorFaker sink_allocator;
+  int32_t stream_int = 1;
+  std::vector<gert::GertMemBlock *> workspace_mems;
+  std::vector<gert::Tensor> outputs(2);
+  constexpr size_t kLogicalSize = 48U;
+  auto *const preallocated_addr = reinterpret_cast<void *>(0x2000ULL);
+  outputs[1] = {{{1, 2, 3, 4}, {1, 2, 3, 4}}, {ge::FORMAT_ND, ge::FORMAT_ND, {}}, ge::DT_FLOAT16};
+  outputs[1].MutableTensorData() = gert::TensorData(preallocated_addr, nullptr, kLogicalSize, gert::kOnDeviceHbm);
+
+  // 附加输出仅 2 槽（kWorkSpace=0, kArgsHandler=1），与 OM2 BuildKernelContextHolder 布局一致
+  auto context_holder =
+      KernelRunContextFaker()
+          .KernelIONum(2U + static_cast<size_t>(EagerOpExecutionContext::AdditionalInputIndex::kNum), 2U + 2U)
+          .NodeIoNum(2U, 2U)
+          .IrInstanceNum({1U, 1U})
+          .Inputs({&in_2_out_2_case_.input_tensors[0], &in_2_out_2_case_.input_tensors[1], &sink_allocator,
+                   static_cast<void *>(&stream_int)})
+          .Outputs({&outputs[0], &outputs[1], &workspace_mems, nullptr})
+          .Build();
+  auto *context = context_holder.GetContext<EagerOpExecutionContext>();
+  ASSERT_NE(context, nullptr);
+
+  uint64_t is_static_model = 0U;
+  EXPECT_FALSE(context->GetContextValue(ContextParam::kStaticModel, is_static_model));
+
+  auto *output = context->MallocOutputTensor(1U, {{2, 1, 3, 4}, {1, 2, 3, 4}},
+                                             {ge::FORMAT_ND, ge::FORMAT_ND, ExpandDimsType()}, ge::DT_FLOAT16);
+  ASSERT_EQ(output, &outputs[1]);
+  EXPECT_EQ(output->GetAddr(), preallocated_addr);
+  EXPECT_EQ(output->GetSize(), kLogicalSize);
+  EXPECT_EQ(output->GetOriginShape(), Shape({2, 1, 3, 4}));
+  EXPECT_EQ(output->GetStorageShape(), Shape({1, 2, 3, 4}));
+  EXPECT_EQ(output->GetDataType(), ge::DT_FLOAT16);
+  EXPECT_EQ(sink_allocator.GetMallocL1CallCount(), 0U);
+}
+
+// kContextInfo 槽为空指针且预赋值逻辑偏移为 0（合法静态偏移）时，按静态图直接复用而不重分配
+TEST_F(EagerOpExecutionContextUT, MallocOutputTensorReuseZeroOffsetWhenContextInfoIsNull) {
+  SinkOnlyAllocatorFaker sink_allocator;
+  int32_t stream_int = 1;
+  auto workspace_mems = std::make_shared<std::vector<gert::GertMemBlock *>>();
+  std::vector<gert::Tensor> outputs(2);
+  constexpr size_t kLogicalSize = 48U;
+  outputs[1] = {{{1, 2, 3, 4}, {1, 2, 3, 4}}, {ge::FORMAT_ND, ge::FORMAT_ND, {}}, ge::DT_FLOAT16};
+  outputs[1].MutableTensorData().SetSize(kLogicalSize);
+
+  auto context_holder = EagerOpExecutionContextFaker()
+                            .IrInstanceNum({1U, 1U})
+                            .NodeIoNum(2U, 2U)
+                            .InputTensor({&in_2_out_2_case_.input_tensors[0], &in_2_out_2_case_.input_tensors[1]})
+                            .OutputTensor({&outputs[0], &outputs[1]})
+                            .OutputMem(workspace_mems)
+                            .Allocator(&sink_allocator)
+                            .Stream(static_cast<void *>(&stream_int))
+                            .Build();
+  auto *context = context_holder.GetContext<EagerOpExecutionContext>();
+  ASSERT_NE(context, nullptr);
+
+  auto *output = context->MallocOutputTensor(1U, {{2, 1, 3, 4}, {1, 2, 3, 4}},
+                                             {ge::FORMAT_ND, ge::FORMAT_ND, ExpandDimsType()}, ge::DT_FLOAT16);
+  ASSERT_EQ(output, &outputs[1]);
+  EXPECT_EQ(output->GetAddr(), nullptr);
+  EXPECT_EQ(output->GetSize(), kLogicalSize);
+  EXPECT_EQ(sink_allocator.GetMallocL1CallCount(), 0U);
+}
+
+// 无 kContextInfo 槽时即使输出为 0 字节空 Tensor（size == 0），也直接按静态图复用而不触发分配
+TEST_F(EagerOpExecutionContextUT, MallocOutputTensorReuseEmptyOutputWithoutContextInfoSlot) {
+  SinkOnlyAllocatorFaker sink_allocator;
+  int32_t stream_int = 1;
+  std::vector<gert::GertMemBlock *> workspace_mems;
+  std::vector<gert::Tensor> outputs(2);
+  outputs[1] = {{{0, 4}, {0, 4}}, {ge::FORMAT_ND, ge::FORMAT_ND, {}}, ge::DT_FLOAT16};
+
+  auto context_holder =
+      KernelRunContextFaker()
+          .KernelIONum(2U + static_cast<size_t>(EagerOpExecutionContext::AdditionalInputIndex::kNum), 2U + 2U)
+          .NodeIoNum(2U, 2U)
+          .IrInstanceNum({1U, 1U})
+          .Inputs({&in_2_out_2_case_.input_tensors[0], &in_2_out_2_case_.input_tensors[1], &sink_allocator,
+                   static_cast<void *>(&stream_int)})
+          .Outputs({&outputs[0], &outputs[1], &workspace_mems, nullptr})
+          .Build();
+  auto *context = context_holder.GetContext<EagerOpExecutionContext>();
+  ASSERT_NE(context, nullptr);
+
+  auto *output = context->MallocOutputTensor(1U, {{0, 4}, {0, 4}}, {ge::FORMAT_ND, ge::FORMAT_ND, ExpandDimsType()},
+                                             ge::DT_FLOAT16);
+  ASSERT_EQ(output, &outputs[1]);
+  EXPECT_EQ(output->GetAddr(), nullptr);
+  EXPECT_EQ(output->GetSize(), 0U);
+  EXPECT_EQ(sink_allocator.GetMallocL1CallCount(), 0U);
 }
 
 }  // namespace gert

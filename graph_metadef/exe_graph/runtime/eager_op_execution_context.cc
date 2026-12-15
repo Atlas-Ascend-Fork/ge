@@ -86,18 +86,18 @@ Tensor *EagerOpExecutionContext::MallocOutputTensor(size_t index, const StorageS
   // 已有内存可能是上一轮按更小 shape 分配的；尺寸不足时必须重新分配，否则算子会按本轮
   // shape 向过小的缓冲区写出界，且输出拷贝阶段会因 buffer 不足失败。
   // 复用时要求容量覆盖对齐后的尺寸（含设备 padding），仅覆盖逻辑字节数时仍需重新分配。
+  // 未提供 kContextInfo 槽（has_static_model_flag 为 false）时仅对应 OM2 静态图路径，直接按静态图复用。
   // 已知限制：TensorData::Free() 不重置 size_，调用方主动释放过该输出内存时本判据无法识别。
   uint64_t is_static_model = 0U;
-  GE_ASSERT_TRUE(GetContextValue(ContextParam::kStaticModel, is_static_model),
-                 "[MallocOutputTensor] failed to get context value for kIsStaticModel");
-  if (is_static_model == kIsStaticModel) {
+  const bool has_static_model_flag = GetContextValue(ContextParam::kStaticModel, is_static_model);
+  if ((!has_static_model_flag) || (is_static_model == kIsStaticModel)) {
     GELOGD(
         "MallocOutputTensor: op=%s, output_index=%zu, static model, reuse existing tensor_data. existing_size=%zu "
-        "bytes, aligned_tensor_size=%" PRIu64 " bytes",
-        GetNodeName(), index, tensor_data.GetSize(), aligned_tensor_size);
+        "bytes, aligned_tensor_size=%" PRIu64 " bytes, has_static_model_flag=%d",
+        GetNodeName(), index, tensor_data.GetSize(), aligned_tensor_size, static_cast<int32_t>(has_static_model_flag));
     return output_tensor;
   }
-  if ((tensor_data.GetSize() > 0) && (tensor_data.GetSize() >= static_cast<size_t>(aligned_tensor_size))) {
+  if ((tensor_data.GetSize() > 0U) && (tensor_data.GetSize() >= static_cast<size_t>(aligned_tensor_size))) {
     GELOGD(
         "MallocOutputTensor: op=%s, output_index=%zu, existing tensor_data is sufficient, reuse it. existing_size=%zu "
         "bytes, aligned_tensor_size=%" PRIu64 " bytes",

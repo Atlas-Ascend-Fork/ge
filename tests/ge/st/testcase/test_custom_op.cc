@@ -1748,4 +1748,39 @@ TEST_F(CustomOpFactoryStTest, base_op_creator_ctor_non_empty_registers) {
   EXPECT_TRUE(CustomOpFactory::IsExistOp("StCovRealCreatorOp"));
 }
 
+// 覆盖 OM2 静态两槽布局（不含 kContextInfo 槽）下 MallocOutputTensor 按静态图直接复用的路径
+TEST_F(CustomOpFactoryStTest, malloc_output_tensor_reuses_logical_size_without_context_info_slot) {
+  gert::memory::SinkOnlyAllocator sink_allocator;
+  int32_t stream_int = 1;
+  std::vector<gert::GertMemBlock *> workspace_mems;
+  gert::Tensor input_tensor({{1, 2, 3, 4}, {1, 2, 3, 4}}, {ge::FORMAT_ND, ge::FORMAT_ND, {}}, gert::kOnDeviceHbm,
+                            ge::DT_FLOAT16, reinterpret_cast<void *>(0x1000ULL));
+  gert::Tensor output_tensor({{1, 2, 3, 4}, {1, 2, 3, 4}}, {ge::FORMAT_ND, ge::FORMAT_ND, {}}, ge::DT_FLOAT16);
+  constexpr size_t kLogicalSize = 48U;
+  auto *const preallocated_addr = reinterpret_cast<void *>(0x2000ULL);
+  output_tensor.MutableTensorData() = gert::TensorData(preallocated_addr, nullptr, kLogicalSize, gert::kOnDeviceHbm);
+
+  auto context_holder =
+      gert::KernelRunContextFaker()
+          .NodeName("st_om2_node")
+          .NodeType("StOm2CustomNode")
+          .KernelIONum(1U + static_cast<size_t>(gert::EagerOpExecutionContext::AdditionalInputIndex::kNum), 1U + 2U)
+          .NodeIoNum(1U, 1U)
+          .IrInstanceNum({1U})
+          .Inputs({&input_tensor, &sink_allocator, static_cast<void *>(&stream_int)})
+          .Outputs({&output_tensor, &workspace_mems, nullptr})
+          .Build();
+  auto *context = context_holder.GetContext<gert::EagerOpExecutionContext>();
+  ASSERT_NE(context, nullptr);
+
+  uint64_t is_static_model = 0U;
+  EXPECT_FALSE(context->GetContextValue(gert::ContextParam::kStaticModel, is_static_model));
+
+  auto *output = context->MallocOutputTensor(0U, {{2, 1, 3, 4}, {1, 2, 3, 4}},
+                                             {ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType()}, ge::DT_FLOAT16);
+  ASSERT_EQ(output, &output_tensor);
+  EXPECT_EQ(output->GetAddr(), preallocated_addr);
+  EXPECT_EQ(output->GetSize(), kLogicalSize);
+}
+
 }  // namespace ge
