@@ -438,4 +438,4 @@ Python 和 C++ 的 pass 都会接入 GE 的统一 pass 调度流程。
 - replacement 的输入顺序是否和 pattern 边界一致？
 - 注册阶段是否合适？如果在 InferShape 后运行，replacement 是否已经处理 shape 推导？
 - pass 是否有精度风险或性能回退？是否需要声明 `PassSwitch::kOff` 默认关闭？
-- 是否能通过 `DUMP_GE_GRAPH=1` 对比替换前后的图，确认规则确实生效？
+- 是否能通过 `DUMP_GE_GRAPH=1` 对比替换前后的图，确认规则确实生效？重复运行 BMM 样例的 `quick_verify.sh` 时，从脚本打印的本次 `verify_graph.*` 目录中查看两张图。

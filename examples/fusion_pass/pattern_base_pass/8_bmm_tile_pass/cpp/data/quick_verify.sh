@@ -144,12 +144,16 @@ echo "========================================"
 echo "步骤2：ATC编译OM模型（开启融合pass）"
 echo "========================================"
 
-rm -f *.om
+rm -f model_fused.om
 
 echo "  编译融合模型..."
 export DUMP_GE_GRAPH=1
+# 每次编译独立保存图，避免重复验证时读取上次的结果。
+dump_dir=$(mktemp -d ./verify_graph.XXXXXXXX)
+echo "本次 dump 图目录: $dump_dir"
 # soc_version需根据实际芯片型号修改，可通过 npu-smi info 命令查看，如910B3对应Ascend910B3
-atc --model=./model.onnx --framework=5 --output=./model_fused --soc_version=Ascend910B3 2>&1 | grep -E "Define pattern|MeetRequirements|Created node|InferShape|success|fail" | tail -10
+env -u NPU_COLLECT_PATH DUMP_GRAPH_PATH="$dump_dir" \
+    atc --model=./model.onnx --framework=5 --output=./model_fused --soc_version=Ascend910B3 2>&1 | grep -E "Define pattern|MeetRequirements|Created node|InferShape|success|fail" | tail -10
 
 if [ ! -f model_fused.om ]; then
     echo "  ✗ OM模型编译失败"
@@ -167,8 +171,9 @@ echo "========================================"
 echo ""
 
 # 查找PreRunBegin图（融合前）
-pre_run_file=$(ls ge_proto_*_PreRunBegin.txt 2>/dev/null | head -1)
-if [ -n "$pre_run_file" ]; then
+pre_run_files=("$dump_dir"/pid_*_deviceid_*/ge_proto_*_PreRunBegin.txt)
+pre_run_file="${pre_run_files[0]}"
+if [ -f "$pre_run_file" ]; then
     echo "  【融合前图】 $pre_run_file"
     tile_count=$(grep -c "type: \"Tile\"" "$pre_run_file" 2>/dev/null || true)
     tile_count=${tile_count:-0}
@@ -186,8 +191,9 @@ else
 fi
 
 # 查找RunCustomPass_AfterInferShape图（融合后）
-after_fusion_file=$(ls ge_proto_*_RunCustomPass_AfterInferShape.txt 2>/dev/null | head -1)
-if [ -n "$after_fusion_file" ]; then
+after_fusion_files=("$dump_dir"/pid_*_deviceid_*/ge_proto_*_RunCustomPass_AfterInferShape.txt)
+after_fusion_file="${after_fusion_files[0]}"
+if [ -f "$after_fusion_file" ]; then
     echo ""
     echo "  【融合后图】 $after_fusion_file"
     tile_after=$(grep -c "type: \"Tile\"" "$after_fusion_file" 2>/dev/null || true)
