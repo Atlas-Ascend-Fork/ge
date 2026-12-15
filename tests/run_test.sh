@@ -50,6 +50,7 @@ usage() {
   echo "        =engines          Build all engines ut"
   echo "            =fe           Build fusion engine ut"
   echo "            =tefusion      Build tefusion engine ut"
+  echo "            =engine       Build acl ut, then fe, tefusion and hcce engine ut (hcce only on master/develop)"
   echo "            =dvpp         Build dvpp engine ut"
   echo "            =aicpu        Build aicpu engine ut"
   echo "            =ffts         Build ffts engine ut"
@@ -70,6 +71,7 @@ usage() {
   echo "        =engines          Build all engines st"
   echo "            =fe           Build fusion engine st"
   echo "            =tefusion      Build tefusion engine st"
+  echo "            =engine       Build fe, tefusion and hcce engine st (hcce only on master/develop)"
   echo "            =dvpp         Build dvpp engine st"
   echo "            =aicpu        Build aicpu engine st"
   echo "            =ffts         Build ffts engine st"
@@ -393,6 +395,23 @@ checkopts() {
             BUILD_METADEF="on"
             shift 2
             ;;
+          "engine")
+            # 把 fe、tefusion、hcce 和 acl 的 UT 合并在一个任务里执行
+            ENABLE_ENGINES="on"
+            ENABLE_FE="on"
+            ENABLE_TEFUSION="on"
+            if [ -n "${GIT_TARGET_BRANCH}" ] && [ "${GIT_TARGET_BRANCH}" != "master" ] && \
+                [ "${GIT_TARGET_BRANCH}" != "develop" ]; then
+              # hcce 的 UT 原来只在 master、develop 分支执行，合并后保持一致
+              echo "Skip hcce test execution for engine on non-master branch"
+            else
+              ENABLE_HCCE="on"
+            fi
+            ENABLE_ACL_UT="on"
+            # 不在这里设置 BUILD_METADEF，保持 build_acl 与 --ut=acl 的构建配置一致；
+            # 后面的 engines 模块执行时会自行把它设为 on
+            shift 2
+            ;;
           "executor_c")
             ENABLE_GE_C="on"
             shift 2
@@ -530,6 +549,21 @@ checkopts() {
           "hcce")
             ENABLE_ENGINES="on"
             ENABLE_HCCE="on"
+            BUILD_METADEF="on"
+            shift 2
+            ;;
+          "engine")
+            # 把 fe、tefusion、hcce 的 ST 合并在一个任务里执行
+            ENABLE_ENGINES="on"
+            ENABLE_FE="on"
+            ENABLE_TEFUSION="on"
+            if [ -n "${GIT_TARGET_BRANCH}" ] && [ "${GIT_TARGET_BRANCH}" != "master" ] && \
+                [ "${GIT_TARGET_BRANCH}" != "develop" ]; then
+              # hcce 的 ST 原来只在 master、develop 分支执行，合并后保持一致
+              echo "Skip hcce test execution for engine on non-master branch"
+            else
+              ENABLE_HCCE="on"
+            fi
             BUILD_METADEF="on"
             shift 2
             ;;
@@ -874,7 +908,16 @@ main() {
 
     echo "---------------- acl ut output generated ----------------"
     run_ut_acl
-    exit 0
+    # run_ut_acl 结束时当前目录已被切走，后续模块用相对路径调用构建脚本，这里切回代码根目录
+    cd "${BASEPATH}"
+    # 覆盖率报告按模块名取文件，这里按模块名单独留一份（只在带 -c 统计覆盖率时执行）
+    if [ -n "${COVERAGE}" ] && [ -f "${BASEPATH}/cov/coverage.info" ]; then
+      cp "${BASEPATH}/cov/coverage.info" "${BASEPATH}/coverage_ut_acl.info"
+    fi
+    # acl 的 UT 已并入 engine 任务：还有其它模块需要执行时，不在这里结束
+    if [ "X$ENABLE_ENGINES" != "Xon" ]; then
+      exit 0
+    fi
   fi
 
   if [ "X$ENABLE_UT" != "Xon" ] && [ "X$ENABLE_ST" != "Xon" ]; then
@@ -1076,6 +1119,24 @@ main() {
     if [ "X$ENABLE_ST" = "Xon" ]; then
       bash scripts/build_executor_c.sh -s -j $THREAD_NUM $VERBOSE $COVERAGE
     fi
+  fi
+
+  # engine 类型把多个模块放在同一个任务里执行。覆盖率报告按模块名取 coverage_<ut|st>_<模块>.info，
+  # 这里把各模块产生的覆盖率文件按模块名各留一份。
+  if [ -n "${COVERAGE}" ] && [ "X$ENABLE_FE" = "Xon" ] && [ "X$ENABLE_TEFUSION" = "Xon" ]; then
+    for cov_kind in ut st; do
+      if [ "X${cov_kind}" = "Xut" ] && [ "X$ENABLE_UT" != "Xon" ]; then
+        continue
+      fi
+      if [ "X${cov_kind}" = "Xst" ] && [ "X$ENABLE_ST" != "Xon" ]; then
+        continue
+      fi
+      for cov_module in fe tefusion hcce; do
+        if [ -f "${BASEPATH}/cov_${cov_module}_${cov_kind}/coverage.info" ]; then
+          cp "${BASEPATH}/cov_${cov_module}_${cov_kind}/coverage.info" "${BASEPATH}/coverage_${cov_kind}_${cov_module}.info"
+        fi
+      done
+    done
   fi
 
   date +"test end: %Y-%m-%d %H:%M:%S"
