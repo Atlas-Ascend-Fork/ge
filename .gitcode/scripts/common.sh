@@ -27,6 +27,13 @@ function LOG_DO() {
     "$@"
 }
 
+# 第三方库 Boost 安装时 b2 会逐文件打印 "common.copy <file>"（实测每个 UT/ST job 约 3.2 万行），
+# 对门禁排障没有价值：完整输出仍写入日志文件，只在步骤日志中剔除这类行。
+# grep 无输出时返回 1，用 || true 避免改变被包裹命令的退出码
+function FOLD_BOOST_COPY_LOG() {
+    LC_ALL=C grep -a --line-buffered -v -E '^common\.copy ' || true
+}
+
 function LOG_DO_TEE() {
     local log_file="$1"
     shift
@@ -35,8 +42,10 @@ function LOG_DO_TEE() {
     echo -e "${BPurple}[Command]${Color_Off} ${date_time} ${Purple}$*${Color_Off}"
     local old_pipefail=$(set -o | grep pipefail | awk '{print $2}')
     set -o pipefail
-    "$@" 2>&1 | tee "$log_file"
+    "$@" 2>&1 | tee "$log_file" | FOLD_BOOST_COPY_LOG
     local ret=$?
+    local fold=$(LC_ALL=C grep -a -c '^common\.copy ' "$log_file" 2>/dev/null || true)
+    [ "${fold:-0}" -gt 0 ] && echo "[LOG Fold] 已在步骤日志中折叠 ${fold} 行 Boost 安装拷贝明细(common.copy)，完整输出见 ${log_file##*/}"
     [ "$old_pipefail" = "off" ] && set +o pipefail
     return $ret
 }
