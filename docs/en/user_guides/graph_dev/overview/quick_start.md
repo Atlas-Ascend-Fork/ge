@@ -430,6 +430,8 @@ Open the "src/main.cpp" file, start with the main function to understand the cod
         const std::string ADD = "input3_add";
         GNode src_node;
         GNode dst_node;
+        bool found_src_node = false;
+        bool found_dst_node = false;
         // Obtain all nodes in the graph
         std::vector<GNode> nodes = graph.GetAllNodes();
         graphStatus ret = GRAPH_FAILED;
@@ -437,11 +439,27 @@ Open the "src/main.cpp" file, start with the main function to understand the cod
             ge::AscendString name;
             // Obtain the name of the operator in the graph
             ret = node.GetName(name);
+            if (ret != GRAPH_SUCCESS) {
+                return false;
+            }
 
             std::string node_name(name.GetString());
+            if (node_name == CONST) {
+                src_node = node;
+                found_src_node = true;
+            } else if (node_name == ADD) {
+                dst_node = node;
+                found_dst_node = true;
+            }
+        }
+        if (!found_src_node || !found_dst_node) {
+            return false;
         }
         // Delete the specified connection edge in the graph
         ret = graph.RemoveEdge(src_node, 0, dst_node, 1);
+        if (ret != GRAPH_SUCCESS) {
+            return false;
+        }
 
         auto abs = op::Abs("input3_abs");
 
@@ -450,8 +468,14 @@ Open the "src/main.cpp" file, start with the main function to understand the cod
 
        //Add a data edge to connect the newly added node
         ret = graph.AddDataEdge(src_node, 0, node_abs, 0);
+        if (ret != GRAPH_SUCCESS) {
+            return false;
+        }
 
         ret = graph.AddDataEdge(node_abs, 0, dst_node, 1);
+        if (ret != GRAPH_SUCCESS) {
+            return false;
+        }
         return true;
     }
     ```
