@@ -99,6 +99,29 @@ class TestCliE2E(unittest.TestCase):
             ["baseline", "recommended#1", "recommended#2", "user_extra", "user_extra"],
         )
 
+    def test_analyze_explicit_profile_must_be_a_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            graph = root / "ge_proto_00001_Build.txt"
+            graph.write_text(STATIC_PROTO, encoding="utf-8")
+            output = root / "out"
+            args = [
+                "analyze",
+                "--dump-dir",
+                str(graph),
+                "--soc",
+                "Ascend910B2",
+                "--output-dir",
+                str(output),
+            ]
+            for path in (root / "missing.csv", root):
+                with self.subTest(path=path):
+                    self.assertNotEqual(
+                        cli_main(args + ["--profiling-csv", str(path)]), 0
+                    )
+            self.assertFalse(list(output.glob("run_*/report.json")))
+            self.assertEqual(cli_main(args), 0)
+
     def test_cli_analyze_multi_graph_offline(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

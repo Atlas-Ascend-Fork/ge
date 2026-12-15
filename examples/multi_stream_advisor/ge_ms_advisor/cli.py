@@ -379,6 +379,13 @@ def _cmd_collect(args: argparse.Namespace) -> int:
 
 
 def _cmd_analyze(args: argparse.Namespace) -> int:
+    prof_path = Path(args.profiling_csv) if args.profiling_csv is not None else None
+    if prof_path is not None and not prof_path.is_file():
+        print(
+            f"[ge-ms-advisor] error: profiling CSV is not a file: {prof_path}",
+            file=sys.stderr,
+        )
+        return 1
     run_dir = _make_run_dir(Path(args.output_dir))
     soc = detect_soc_spec(
         soc_version=args.soc,
@@ -387,7 +394,6 @@ def _cmd_analyze(args: argparse.Namespace) -> int:
         l2_cache_mb=args.l2_cache_mb,
     )
     extra_cfgs = _parse_extra_configs(args.extra_configs)
-    prof_path = Path(args.profiling_csv) if args.profiling_csv else None
 
     payload = run_analysis_pipeline(
         Path(args.dump_dir),
