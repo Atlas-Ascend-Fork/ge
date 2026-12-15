@@ -116,22 +116,102 @@ Status InheritedOriginAttrAndOpName(const InnerSubgraphBoundary &subgraph,
   return SUCCESS;
 }
 
-Status MakeSureReplacementNodeNameUnique(const ComputeGraphPtr &replacement,
-                                         const std::vector<NodePtr> &subgraph_nodes) {
-  thread_local int64_t new_node_count = 0;
-  std::string subgraph_name_suffix;
-  for (const auto &subgraph_node : subgraph_nodes) {
-    if (!subgraph_name_suffix.empty()) {
-      subgraph_name_suffix += "_";
-    }
-    subgraph_name_suffix += subgraph_node->GetName();
+constexpr char kReplacementOriginStart[] = "_replacement_origin_start";
+constexpr char kReplacementOriginEnd[] = "_replacement_origin_end";
+
+// 被替换子图边界后缀（_start_<首节点名>_end_<尾节点名>）：子图内无前驱者为首、无后继者为尾（多个时按 OpDesc id 取
+// 最前/最后者）；上轮替换产生的节点沿用其记录的原始边界名，避免级联替换时名字嵌套增长。
+Status GetSubgraphBoundarySuffix(const std::vector<NodePtr> &subgraph_nodes, std::string &suffix,
+                                 std::string &origin_first, std::string &origin_last) {
+  suffix.clear();
+  origin_first.clear();
+  origin_last.clear();
+  std::set<Node *> subgraph_node_set;
+  for (const auto &node : subgraph_nodes) {
+    (void)subgraph_node_set.insert(node.get());
   }
+  NodePtr subgraph_first_node = nullptr;
+  NodePtr subgraph_last_node = nullptr;
+  int64_t subgraph_first_id = 0;
+  int64_t subgraph_last_id = 0;
+  for (const auto &node : subgraph_nodes) {
+    bool has_inner_input = false;
+    bool has_inner_output = false;
+    for (const auto &in_node : node->GetInDataNodes()) {
+      has_inner_input = has_inner_input || (subgraph_node_set.count(in_node.get()) != 0U);
+    }
+    for (const auto &out_node : node->GetOutDataNodesPtr()) {
+      has_inner_output = has_inner_output || (subgraph_node_set.count(out_node) != 0U);
+    }
+    const auto op_desc = node->GetOpDescBarePtr();
+    GE_ASSERT_NOTNULL(op_desc);
+    const int64_t topo_id = op_desc->GetId();
+    if (!has_inner_input && ((subgraph_first_node == nullptr) || (topo_id < subgraph_first_id))) {
+      subgraph_first_id = topo_id;
+      subgraph_first_node = node;
+    }
+    if (!has_inner_output && ((subgraph_last_node == nullptr) || (topo_id > subgraph_last_id))) {
+      subgraph_last_id = topo_id;
+      subgraph_last_node = node;
+    }
+  }
+  if ((subgraph_first_node == nullptr) || (subgraph_last_node == nullptr)) {
+    return SUCCESS;
+  }
+  std::string recorded_name;
+  origin_first = subgraph_first_node->GetName();
+  if (AttrUtils::GetStr(subgraph_first_node->GetOpDesc(), kReplacementOriginStart, recorded_name)) {
+    origin_first = recorded_name;
+  }
+  origin_last = subgraph_last_node->GetName();
+  if (AttrUtils::GetStr(subgraph_last_node->GetOpDesc(), kReplacementOriginEnd, recorded_name)) {
+    origin_last = recorded_name;
+  }
+  suffix = "_start_" + origin_first + "_end_" + origin_last;
+  return SUCCESS;
+}
+
+// 替换图节点入图命名：拼接被替换子图首尾节点名后缀（原名_start_<首>_end_<尾>，参考 SuperKernel 拼接规则）；
+// 撞名或空名时追加计数兜底（拼接名_<count>、node 基名）保证全图节点名唯一。
+Status MakeSureReplacementNodeNameUnique(const ComputeGraphPtr &target_graph, const ComputeGraphPtr &replacement,
+                                         const std::vector<NodePtr> &subgraph_nodes) {
+  thread_local int64_t node_count = 0;
+  std::unordered_set<std::string> used_names;
+  used_names.reserve(target_graph->GetDirectNodesSize());
+  for (const auto &node : target_graph->GetDirectNode()) {
+    used_names.insert(node->GetNamePtr());
+  }
+  std::string subgraph_name_suffix;
+  std::string origin_first;
+  std::string origin_last;
+  GE_ASSERT_SUCCESS(GetSubgraphBoundarySuffix(subgraph_nodes, subgraph_name_suffix, origin_first, origin_last));
   for (const auto &node : replacement->GetDirectNode()) {
     if (OpTypeUtils::IsDataNode(node->GetTypePtr()) || (strcmp(node->GetTypePtr(), NETOUTPUT) == 0)) {
       continue;
     }
-    auto name = node->GetName();
-    node->GetOpDesc()->SetName(name + "_" + subgraph_name_suffix + "_" + to_string(new_node_count++));
+    std::string base_name = node->GetName();
+    if (base_name.empty()) {
+      base_name = "node";
+    }
+    auto name = base_name + subgraph_name_suffix;
+    if (used_names.count(name) != 0U) {
+      do {
+        name = base_name + subgraph_name_suffix + "_" + to_string(node_count++);
+      } while (used_names.count(name) != 0U);
+      if (base_name != "node") {
+        GELOGW(
+            "[REPLACE][NAME_FALLBACK] node name [%s] with subgraph boundary suffix [%s] conflicts with existing node "
+            "in graph [%s], fallback to [%s] to keep uniqueness, rename the node in replacement to avoid fallback.",
+            base_name.c_str(), subgraph_name_suffix.c_str(), target_graph->GetName().c_str(), name.c_str());
+      }
+    }
+    node->GetOpDesc()->SetName(name);
+    if (!subgraph_name_suffix.empty()) {
+      // 记录原始边界名，供后续轮次替换本节点时沿用
+      (void)AttrUtils::SetStr(node->GetOpDesc(), kReplacementOriginStart, origin_first);
+      (void)AttrUtils::SetStr(node->GetOpDesc(), kReplacementOriginEnd, origin_last);
+    }
+    (void)used_names.insert(name);
   }
   return SUCCESS;
 }
@@ -245,7 +325,7 @@ Status ReplaceSubgraph(const ComputeGraphPtr &target_graph, const InnerSubgraphB
 
   const std::vector<NodePtr> r_nodes_except_io = CollectNodes(replacement);
   GE_ASSERT_SUCCESS(InheritedOriginAttrAndOpName(subgraph, r_nodes_except_io));
-  GE_ASSERT_SUCCESS(MakeSureReplacementNodeNameUnique(replacement, subgraph.GetNodes()));
+  GE_ASSERT_SUCCESS(MakeSureReplacementNodeNameUnique(target_graph, replacement, subgraph.GetNodes()));
 
   std::map<int32_t, NodePtr> r_index_2_data_node;
   std::map<int32_t, OutDataAnchorPtr> r_index_2_output_data_anchor;

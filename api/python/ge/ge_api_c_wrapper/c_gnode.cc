@@ -41,6 +41,12 @@ const char *GeApiWrapper_GNode_GetName(const GNode *node) {
   return AscendStringToChar(name);
 }
 
+ge::graphStatus GeApiWrapper_GNode_SetName(GNode *node, const char *name) {
+  GE_ASSERT_NOTNULL(node);
+  GE_ASSERT_NOTNULL(name);
+  return node->SetName(AscendString(name));
+}
+
 const char *GeApiWrapper_GNode_GetType(const GNode *node) {
   GE_ASSERT_NOTNULL(node);
   AscendString type;

@@ -173,6 +173,16 @@ graphStatus GNode::GetName(AscendString &name) const {
   return impl_->GetName(name);
 }
 
+graphStatus GNode::SetName(const AscendString &name) {
+  if (impl_ == nullptr) {
+    REPORT_INNER_ERR_MSG("E18888", "node impl is nullptr, check invalid.");
+    GELOGE(GRAPH_FAILED, "[Check][Param] SetName: node impl is nullptr.");
+    return GRAPH_FAILED;
+  }
+
+  return impl_->SetName(name);
+}
+
 std::pair<GNodePtr, int32_t> GNode::GetInDataNodesAndPortIndexs(const int32_t index) const {
   const std::pair<GNodePtr, int32_t> gnode_idx = {nullptr, 0xFF};
   if (impl_ == nullptr) {

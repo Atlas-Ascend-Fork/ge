@@ -127,4 +127,17 @@ create_acl_empty_headers() {
     fi
 }
 
+install_acl_mdl_impl_stub() {
+    local install_path="$1"
+    local stub_src="${install_path}/${pkg_arch_name}-linux/devlib/linux/${pkg_arch_name}/libacl_mdl_impl.so"
+    local lib64_dir="${install_path}/${pkg_arch_name}-linux/lib64"
+    local impl_dst="${lib64_dir}/libacl_mdl_impl.so"
+
+    if [ ! -f "${stub_src}" ] || [ ! -d "${lib64_dir}" ]; then
+        return 1
+    fi
+    cp -af "${stub_src}" "${impl_dst}"
+    return $?
+}
+
 pkg_arch_name="$(get_pkg_arch_name)"

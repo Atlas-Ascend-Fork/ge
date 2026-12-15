@@ -154,11 +154,15 @@ void GenerateExtraInfoForFusionOpContext(const std::vector<ge::Node *> &oriNodes
 
   TE_INFOLOG("maxCustAicNum is [%d], maxCustAivNum is [%d]", maxCustAicNum, maxCustAivNum);
 
-  TE_FUSION_CHECK(!SetContextItem(pyContextDict, kAicCntKeyOp, std::to_string(maxCustAicNum)),
-                  { TE_ERRLOG("Failed to set context value [%s].", kAicCntKeyOp); });
+  if (maxCustAicNum != -1) {
+    TE_FUSION_CHECK(!SetContextItem(pyContextDict, kAicCntKeyOp, std::to_string(maxCustAicNum)),
+                    { TE_ERRLOG("Failed to set context value [%s].", kAicCntKeyOp); });
+  }
 
-  TE_FUSION_CHECK(!SetContextItem(pyContextDict, kAivCntKeyOp, std::to_string(maxCustAivNum)),
-                  { TE_ERRLOG("Failed to set context value [%s].", kAivCntKeyOp); });
+  if (maxCustAivNum != -1) {
+    TE_FUSION_CHECK(!SetContextItem(pyContextDict, kAivCntKeyOp, std::to_string(maxCustAivNum)),
+                    { TE_ERRLOG("Failed to set context value [%s].", kAivCntKeyOp); });
+  }
 }
 
 void GenerateExtraInfoForContext([[maybe_unused]] const TbeOpInfo &opInfo, const ge::OpDescPtr &opDescPtr,

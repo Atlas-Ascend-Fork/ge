@@ -38,6 +38,14 @@ std::string NodeImpl::NodeContext::GetName() const {
   return compute_node != nullptr ? compute_node->GetName() : GetOpDesc()->GetName();
 }
 
+graphStatus NodeImpl::NodeContext::SetName(const std::string &name) const {
+  if (compute_node != nullptr) {
+    return compute_node->SetName(name);
+  }
+  GetOpDesc()->SetName(name);
+  return GRAPH_SUCCESS;
+}
+
 std::string NodeImpl::NodeContext::GetType() const {
   return compute_node != nullptr ? compute_node->GetType() : GetOpDesc()->GetType();
 }
@@ -142,6 +150,17 @@ graphStatus NodeImpl::GetName(AscendString &name) const {
   const AscendString ascend_name(node_name.c_str());
   name = ascend_name;
   return GRAPH_SUCCESS;
+}
+
+graphStatus NodeImpl::SetName(const AscendString &name) const {
+  const NodeContext node = ResolveNode();
+  if (!node.IsValid()) {
+    REPORT_INNER_ERR_MSG("E18888", "node ptr is nullptr, check invalid.");
+    GELOGE(GRAPH_FAILED, "[Check][Param] SetName: the node shared ptr is not valid.");
+    return GRAPH_FAILED;
+  }
+
+  return node.SetName(name.GetString());
 }
 
 graphStatus NodeImpl::GetInputIndexByName(const AscendString &name, int32_t &index) const {

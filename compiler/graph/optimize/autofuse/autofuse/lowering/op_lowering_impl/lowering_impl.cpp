@@ -654,6 +654,42 @@ graphStatus Broadcast(const std::vector<loop::Index> &indices, loop::Index &broa
   return GRAPH_SUCCESS;
 }
 
+static bool HasUnsupportedComplementaryBroadcast(const NodePtr &node, const std::vector<loop::Index> &indices,
+                                                 const std::vector<ge::DataType> &dtypes,
+                                                 const loop::Index &broadcasted) {
+  if (indices.size() != 2U || !(((node->GetType() == "LogicalAnd" || node->GetType() == "LogicalOr") &&
+                                 dtypes[0] == DT_UINT8 && dtypes[1] == DT_UINT8) ||
+                                (node->GetType() == "Equal" && dtypes[0] == DT_INT32 && dtypes[1] == DT_INT32))) {
+    return false;
+  }
+  std::string npu_arch;
+  if (ge::GetAutofusePlatform(npu_arch) != GRAPH_SUCCESS || npu_arch != "2201") {
+    return false;
+  }
+  size_t broadcast_axes[2] = {0U, 0U};
+  size_t effective_axis = 0U;
+  for (size_t axis = 0U; axis < broadcasted.size(); ++axis) {
+    if (EXPECT_SYMBOL_EQ(broadcasted[axis], Symbol(1))) {
+      continue;
+    }
+    if (effective_axis >= 2U) {
+      ++effective_axis;
+      break;
+    }
+    for (size_t input = 0U; input < indices.size(); ++input) {
+      const auto &input_dims = indices[input];
+      const size_t offset = broadcasted.size() - input_dims.size();
+      const auto &input_dim = axis < offset ? Symbol(1) : input_dims[axis - offset];
+      if (EXPECT_SYMBOL_EQ(input_dim, Symbol(1))) {
+        broadcast_axes[input] |= (1U << effective_axis);
+      }
+    }
+    ++effective_axis;
+  }
+  return effective_axis == 2U &&
+         ((broadcast_axes[0] == 1U && broadcast_axes[1] == 2U) || (broadcast_axes[0] == 2U && broadcast_axes[1] == 1U));
+}
+
 graphStatus LowerPointwise(const NodePtr &node,
                            const std::function<loop::LoopVar(const std::vector<loop::LoopVar> &)> &kernel) {
   std::vector<loop::Index> indices;
@@ -673,6 +709,8 @@ graphStatus LowerPointwise(const NodePtr &node,
   if (dtypes.size() > 1U) {
     loop::Index broadcasted;
     LOWERING_WARN_RECORD_REASON(Broadcast(indices, broadcasted) == GRAPH_SUCCESS, node, "Input broadcast failed");
+    LOWERING_WARN_RECORD_REASON(!HasUnsupportedComplementaryBroadcast(node, indices, dtypes, broadcasted), node,
+                                "LogicalAnd/LogicalOr/Equal with complementary 2D broadcast is unsupported");
     for (int32_t i = 0; i < static_cast<int32_t>(dtypes.size()); ++i) {
       vars.emplace_back(loop::Broadcast(loop::Load(node->GetInDataAnchor(i)), indices[i], broadcasted));
     }
@@ -809,7 +847,6 @@ graphStatus NormalizeSoftmaxV2Info(const NodePtr &node, SoftmaxV2Info &info) {
   LOWERING_WARN_RECORD_REASON(input_shape.size() == output_shape.size(), node,
                               "SoftmaxV2 input and output ranks differ");
   for (size_t i = 0U; i < input_shape.size(); ++i) {
-    LOWERING_WARN_RECORD_REASON(input_shape[i].IsConstExpr(), node, "SoftmaxV2 only supports static shape");
     LOWERING_WARN_RECORD_REASON(SymbolicUtils::StaticCheckEq(input_shape[i], output_shape[i]) == TriBool::kTrue, node,
                                 "SoftmaxV2 input and output shapes differ at dim %zu", i);
   }

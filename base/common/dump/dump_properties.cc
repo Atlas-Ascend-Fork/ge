@@ -137,7 +137,8 @@ Status DumpProperties::CheckDumpPathValid(const std::string &input) const {
         "E10001", std::vector<const char *>({"parameter", "value", "reason"}),
         std::vector<const char *>(
             {ge::GetContext().GetReadableName("ge.exec.dumpPath").c_str(), input.c_str(), reason.c_str()}));
-    GELOGE(PARAM_INVALID, "[Check][Param] the path:%s is not a directory.", input.c_str());
+    GELOGE(PARAM_INVALID, "[Check][Param] ge.exec.dumpPath:%s is not an existing directory, please check it.",
+           input.c_str());
     return PARAM_INVALID;
   }
   std::array<char_t, MMPA_MAX_PATH> trusted_path = {};
@@ -149,7 +150,10 @@ Status DumpProperties::CheckDumpPathValid(const std::string &input) const {
         "E10001", std::vector<const char *>({"parameter", "value", "reason"}),
         std::vector<const char *>(
             {ge::GetContext().GetReadableName("ge.exec.dumpPath").c_str(), input.c_str(), reason.c_str()}));
-    GELOGE(PARAM_INVALID, "[Check][Param] the dumpPath:%s, is invalid.", input.c_str());
+    GELOGE(PARAM_INVALID,
+           "[Check][Param] failed to get the real path of ge.exec.dumpPath:%s, "
+           "please check its access permission and length.",
+           input.c_str());
     return PARAM_INVALID;
   }
   constexpr int32_t access_flag = static_cast<int32_t>(static_cast<uint32_t>(M_R_OK) | static_cast<uint32_t>(M_W_OK));
@@ -161,7 +165,10 @@ Status DumpProperties::CheckDumpPathValid(const std::string &input) const {
         "E10001", std::vector<const char *>({"parameter", "value", "reason"}),
         std::vector<const char *>(
             {ge::GetContext().GetReadableName("ge.exec.dumpPath").c_str(), input.c_str(), reason.c_str()}));
-    GELOGE(PARAM_INVALID, "[Check][Param] the path:%s, doesn't have read, write permissions.", input.c_str());
+    GELOGE(PARAM_INVALID,
+           "[Check][Param] ge.exec.dumpPath:%s has no read or write permission, "
+           "please grant read and write permission on it.",
+           input.c_str());
     return PARAM_INVALID;
   }
   return SUCCESS;

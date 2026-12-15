@@ -3,16 +3,19 @@
     --install-path=<path>           Install product to specific dir path
     --install-for-all               Install for all user
     --pylocal                       Install python packages to install dir path
+    --feature=<feature1,feature2>   Install product with special select, current contains:static_graph,dump,hccl
   --devel                           Install devel mode
     --docker-root=<docker root fs directory>    Specify the path of docker root
     --install-path=<path>           Install product to specific dir path
     --install-for-all               Install for all user
     --pylocal                       Install python packages to install dir path
+    --feature=<feature1,feature2>   Install product with special select, current contains:static_graph,dump,hccl
   --full                            Install full mode
     --docker-root=<docker root fs directory>    Specify the path of docker root
     --install-path=<path>           Install product to specific dir path
     --install-for-all               Install for all user
     --pylocal                       Install python packages to install dir path
+    --feature=<feature1,feature2>   Install product with special select, current contains:static_graph,dump,hccl
   --uninstall                       Uninstall product
     --docker-root=<path>            Specify the path of docker root
     --install-path=<path>           Uninstall product to specific dir path
@@ -21,4 +24,5 @@
     --install-path=<path>           Install product to specific dir path
     --install-for-all               Install for all user
     --pylocal                       Install python packages to install dir path
+    --feature=<feature1,feature2>   Install product with special select, current contains:static_graph,dump,hccl
   --version                         Query the package version

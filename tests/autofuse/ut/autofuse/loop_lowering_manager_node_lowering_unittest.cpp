@@ -4405,6 +4405,84 @@ TEST_P(LoopInt64LogicalLoweringUT, BroadcastLogicalCastDoesNotFallback) {
 }
 
 INSTANTIATE_TEST_SUITE_P(Int64, LoopInt64LogicalLoweringUT, testing::Combine(testing::Bool(), testing::Bool()));
+
+class LoopLogicalBroadcastLoweringUT : public LoopNodeLoweringUT,
+                                       public testing::WithParamInterface<std::tuple<int, int, bool>> {};
+
+static const std::vector<std::vector<const char *>> kLogicalBroadcastXShapes = {{"s0", "1"},
+                                                                                {"s0", "1"},
+                                                                                {"s0", "s1"},
+                                                                                {"s1"},
+                                                                                {"s0", "1", "s2"},
+                                                                                {"2", "1"},
+                                                                                {"s1"},
+                                                                                {"s0", "1", "s2"},
+                                                                                {"1", "s1"},
+                                                                                {"1", "1"},
+                                                                                {"1", "s0", "1"},
+                                                                                {"s0", "1", "1"},
+                                                                                {"1", "1", "5155", "1"},
+                                                                                {"1", "1", "1"}};
+static const std::vector<std::vector<const char *>> kLogicalBroadcastYShapes = {{"1", "s1"},
+                                                                                {"s0", "s1"},
+                                                                                {"s0", "s1"},
+                                                                                {"s0", "1"},
+                                                                                {"s0", "s1", "s2"},
+                                                                                {"1", "3"},
+                                                                                {"1", "s1"},
+                                                                                {"1", "s1", "s2"},
+                                                                                {"s0", "1"},
+                                                                                {"s0", "s1"},
+                                                                                {"1", "1", "s1"},
+                                                                                {"1", "1", "s1"},
+                                                                                {"1", "1", "1", "5155"},
+                                                                                {"1", "1", "s1"}};
+static const std::vector<std::vector<const char *>> kLogicalBroadcastOutShapes = {{"s0", "s1"},
+                                                                                  {"s0", "s1"},
+                                                                                  {"s0", "s1"},
+                                                                                  {"s0", "s1"},
+                                                                                  {"s0", "s1", "s2"},
+                                                                                  {"2", "3"},
+                                                                                  {"1", "s1"},
+                                                                                  {"s0", "s1", "s2"},
+                                                                                  {"s0", "s1"},
+                                                                                  {"s0", "s1"},
+                                                                                  {"1", "s0", "s1"},
+                                                                                  {"s0", "1", "s1"},
+                                                                                  {"1", "1", "5155", "5155"},
+                                                                                  {"1", "1", "s1"}};
+
+TEST_P(LoopLogicalBroadcastLoweringUT, FallsBackOnlyForComplementary2DBroadcast) {
+  const int op_case = std::get<0>(GetParam());
+  const int shape_case = std::get<1>(GetParam());
+  const bool target_dtype = std::get<2>(GetParam());
+  auto x = es_graph_->CreateInput(0, "x", nullptr);
+  auto y = es_graph_->CreateInput(1, "y", nullptr);
+  x.SetSymbolShape(kLogicalBroadcastXShapes[shape_case]);
+  y.SetSymbolShape(kLogicalBroadcastYShapes[shape_case]);
+  auto logical = op_case == 0 ? es::LogicalAnd(x, y) : (op_case == 1 ? es::LogicalOr(x, y) : es::Equal(x, y));
+  logical.SetSymbolShape(kLogicalBroadcastOutShapes[shape_case]);
+  es_graph_->SetOutput(logical, 0);
+  auto graph = es_graph_->Build();
+  auto cg = GraphUtilsEx::GetComputeGraph(*graph);
+  ASSERT_NE(cg, nullptr);
+  auto node = cg->FindFirstNodeMatchType(op_case == 0 ? "LogicalAnd" : (op_case == 1 ? "LogicalOr" : "Equal"));
+  ASSERT_NE(node, nullptr);
+  const auto input_dtype = op_case == 2 ? (target_dtype ? DT_INT32 : DT_FLOAT) : (target_dtype ? DT_UINT8 : DT_INT64);
+  for (const auto &input : node->GetInDataNodes()) {
+    input->GetOpDesc()->MutableOutputDesc(0)->SetDataType(input_dtype);
+  }
+  node->GetOpDesc()->MutableOutputDesc(0)->SetDataType(DT_UINT8);
+  ASSERT_EQ(LoweringManager::LoweringGraph(cg), GRAPH_SUCCESS);
+  auto kernel = loop::GetKernelBox(node->GetOutDataAnchor(0));
+  const bool complementary = shape_case == 0 || shape_case == 3 || shape_case == 5 || shape_case == 8 ||
+                             shape_case == 10 || shape_case == 11 || shape_case == 12;
+  EXPECT_EQ(kernel.IsExternKernel(), target_dtype && complementary);
+}
+
+INSTANTIATE_TEST_SUITE_P(LogicalBroadcast, LoopLogicalBroadcastLoweringUT,
+                         testing::Combine(testing::Range(0, 3), testing::Range(0, 14), testing::Bool()));
+
 TEST_F(LoopNodeLoweringUT, LoweringLogSoftmaxV2DtypeAndAxes) {
   const auto origin = autofuse::AutoFuseConfig::LoweringConfig().experimental_lowering_reduce;
   GE_MAKE_GUARD(
@@ -4452,6 +4530,19 @@ TEST_F(LoopNodeLoweringUT, LoweringLogSoftmaxV2DtypeAndAxes) {
   ASSERT_TRUE(AttrUtils::SetListInt(node->GetOpDesc(), "axes", {1, -2}));
   EXPECT_NE(LoweringManager::Lowering(node), GRAPH_SUCCESS);
   ASSERT_TRUE(AttrUtils::SetListInt(node->GetOpDesc(), "axes", {3}));
+  EXPECT_NE(LoweringManager::Lowering(node), GRAPH_SUCCESS);
+}
+
+TEST_F(LoopNodeLoweringUT, LoweringSoftmaxV2UnmatchedDynamicShapeRejected) {
+  auto x = es_graph_->CreateInput(0, "logits", nullptr);
+  x.SetSymbolShape({"s0", "s1"});
+  auto y = es::SoftmaxV2(x, {-1});
+  y.SetSymbolShape({"s0", "s2"});
+  es_graph_->SetOutput(y, 0);
+  auto graph = es_graph_->Build();
+  auto cg = GraphUtilsEx::GetComputeGraph(*graph);
+  auto node = cg->FindNode("SoftmaxV2_0");
+  ASSERT_NE(node, nullptr);
   EXPECT_NE(LoweringManager::Lowering(node), GRAPH_SUCCESS);
 }
 

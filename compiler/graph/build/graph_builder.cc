@@ -394,7 +394,8 @@ Status GraphBuilder::BuildForKnownShapeGraph(ComputeGraphPtr &comp_graph, GeMode
   GE_COMPILE_TRACE_TIMESTAMP_END(RefreshRealStream, "GraphBuilder::RefreshRealStream");
 
   GE_TRACE_START(BuildModelDefForStream);
-  GE_ASSERT_SUCCESS(builder.BuildModelDefForStream(*model_ptr), "[Build][Model] Part two fail, Graph[%s].");
+  GE_ASSERT_SUCCESS(builder.BuildModelDefForStream(*model_ptr), "[Build][Model] Part two fail, Graph[%s].",
+                    comp_graph->GetName().c_str());
   GE_COMPILE_TRACE_TIMESTAMP_END(BuildModelDefForStream, "GraphBuilder::BuildModelDefForStream");
 
   GE_TRACE_START(ReGetTaskInfo);

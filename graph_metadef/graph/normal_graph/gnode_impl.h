@@ -37,6 +37,7 @@ class NodeImpl {
 
   graphStatus GetType(AscendString &type) const;
   graphStatus GetName(AscendString &name) const;
+  graphStatus SetName(const AscendString &name) const;
   virtual std::pair<GNodePtr, int32_t> GetInDataNodesAndPortIndexs(const int32_t index) const = 0;
   virtual std::vector<GNodePtr> GetInControlNodes() const = 0;
   virtual std::vector<GNodePtr> GetOutControlNodes() const = 0;
@@ -117,6 +118,7 @@ class NodeImpl {
     // 按需延迟取描述：高频名字/类型查询不触发 OpDescPtr 引用计数（定义见 .cc，Node/FastNode 此处不完整）
     OpDescPtr GetOpDesc() const;
     std::string GetName() const;
+    graphStatus SetName(const std::string &name) const;
     std::string GetType() const;
     const char *GetNamePtr() const;
     const char *GetTypePtr() const;

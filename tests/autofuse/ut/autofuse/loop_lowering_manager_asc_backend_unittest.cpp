@@ -1224,12 +1224,12 @@ TEST_F(LoopLoweringToAscBackendUT, LoweringSoftmaxV2InvalidAxesFallback) {
   EXPECT_TRUE(ge::loop::GetKernelBox(softmax->GetOutDataAnchor(0)).IsExternKernel());
 }
 
-TEST_F(LoopLoweringToAscBackendUT, LoweringSoftmaxV2DynamicShapeFallback) {
+TEST_F(LoopLoweringToAscBackendUT, LoweringSoftmaxV2DynamicShape) {
   [this]() {
     auto data = es_graph_->CreateInput(0, "data0", nullptr);
-    data.SetSymbolShape({"s0", "4"});
+    data.SetSymbolShape({"s0", "s1"});
     auto softmax = es::SoftmaxV2(data, {-1});
-    softmax.SetSymbolShape({"s0", "4"});
+    softmax.SetSymbolShape({"s0", "s1"});
     es_graph_->SetOutput(softmax, 0);
   }();
   auto graph = es_graph_->Build();
@@ -1237,7 +1237,15 @@ TEST_F(LoopLoweringToAscBackendUT, LoweringSoftmaxV2DynamicShapeFallback) {
   auto node = cg->FindNode("SoftmaxV2_0");
   ASSERT_NE(node, nullptr);
   ASSERT_EQ(LoweringManager::LoweringGraph(cg), GRAPH_SUCCESS);
-  EXPECT_TRUE(loop::GetKernelBox(node->GetOutDataAnchor(0)).IsExternKernel());
+  auto kernel = loop::GetKernelBox(node->GetOutDataAnchor(0));
+  ASSERT_FALSE(kernel.IsExternKernel());
+  ASSERT_TRUE(kernel.IsReduction());
+  auto asc_graph = kernel.Realize<loop::AscOverrides>("dynamic_softmax");
+  ASSERT_NE(asc_graph, nullptr);
+  const auto readable = ReadableAscGraph(asc_graph->Graph());
+  EXPECT_NE(readable.find("ascir.Max("), std::string::npos);
+  EXPECT_NE(readable.find("ascir.Sum("), std::string::npos);
+  EXPECT_NE(readable.find("ascir.TrueDiv("), std::string::npos);
 }
 
 TEST_F(LoopLoweringToAscBackendUT, LoweringSoftmaxV2DoubleUsesPrimitiveDtypeCheck) {

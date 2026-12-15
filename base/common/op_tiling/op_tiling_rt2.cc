@@ -867,6 +867,25 @@ static ge::graphStatus GetAutofuseCvPlatform(const ge::Operator &op, const fe::P
   return ge::GRAPH_SUCCESS;
 }
 
+static ge::graphStatus GetAutofuseMatmulBlockDim(const ge::Operator &op, uint64_t tiling_key, uint32_t native_blocks,
+                                                 uint32_t vector_blocks, uint32_t task_ratio, uint32_t &block_dim) {
+  const auto op_desc = ge::OpDescUtils::GetOpDescFromOperator(op);
+  GE_ASSERT_NOTNULL(op_desc);
+  const auto handle = DlopenAutofuseSo(op_desc);
+  GE_ASSERT_NOTNULL(handle);
+  GE_MAKE_GUARD(close_handle, [&handle]() { (void)mmDlclose(handle); });
+  using IsAivOnly = bool (*)(int64_t);
+  const auto is_aiv_only = reinterpret_cast<IsAivOnly>(mmDlsym(handle, "IsCVSafetyAivOnly"));
+  // The native tiler's block count is already in AIV units for these keys.
+  // Older generated libraries do not export the classifier; retain their MIX contract.
+  const bool aiv_only = is_aiv_only != nullptr && is_aiv_only(static_cast<int64_t>(tiling_key));
+  GE_ASSERT_TRUE(task_ratio != 0U);
+  block_dim =
+      aiv_only ? std::max(native_blocks, vector_blocks)
+               : std::max(native_blocks, vector_blocks / task_ratio + ((vector_blocks % task_ratio != 0U) ? 1U : 0U));
+  return ge::GRAPH_SUCCESS;
+}
+
 ge::graphStatus AutofuseNodeWithMatmulTiling(const ge::Operator &op, const fe::PlatFormInfos &ge_platform_infos,
                                              OpRunInfoV2 &run_info, ge::ConstNodePtr node) {
   ge::Operator matmul_op = ge::OpDescUtils::CreateOperatorFromNode(node);
@@ -891,7 +910,9 @@ ge::graphStatus AutofuseNodeWithMatmulTiling(const ge::Operator &op, const fe::P
     return HandleAutofuseTilingCallback(kernel_context, run_info, wk_size, aiv_num, op_desc);
   };
   GE_ASSERT_GRAPH_SUCCESS(AutofuseNodeTiling(op, cv_platform, callback2, true));
-  const uint32_t new_block_dim = std::max(aic_num, aiv_num / task_ratio + ((aiv_num % task_ratio != 0U) ? 1U : 0U));
+  uint32_t new_block_dim = 0U;
+  GE_ASSERT_GRAPH_SUCCESS(
+      GetAutofuseMatmulBlockDim(op, run_info.GetTilingKey(), aic_num, aiv_num, task_ratio, new_block_dim));
   GELOGI("Get autofuse matmul op(%s) tiling key: %llu aic_num: %u, aiv_num: %u, fuse_op_block_dim: %u",
          op_desc->GetName().c_str(), run_info.GetTilingKey(), aic_num, aiv_num, new_block_dim);
   GE_ASSERT_TRUE(new_block_dim > 0U);

@@ -10,6 +10,8 @@
 #include <gtest/gtest.h>
 #include <gmock/gmock.h>
 #include <algorithm>
+#include <regex>
+#include <unordered_set>
 #include "common/share_graph.h"
 #include "es_ge_test_ops_c.h"
 #include "es_ge_test_ops.h"
@@ -901,5 +903,190 @@ TEST_F(UtestMatchReplacer, InvalidReplacement_OutputSizeNotMatch) {
   EXPECT_NE(SubgraphRewriter::Replace(boundary, *replace_graph), SUCCESS);
   EXPECT_TRUE(runtime_stub.GetSlogStub().FindLogRegex(DLOG_ERROR, "not equal with Boundary output size") >= 0);
 }
+
+/**
+ * GNode::SetName 指定的名字作为基名入图，并参考 SuperKernel 拼接规则拼接被替换子图
+ * 拓扑首尾节点名后缀（基名_start_<首节点名>_end_<尾节点名>）；边界输入以 abs1 的输入锚点声明，
+ * abs1 属于子图内部，被替换子图为 abs1/exp/relu，按拓扑 id 取首尾（首=abs1、尾=relu）
+ */
+TEST_F(UtestMatchReplacer, ReplacementNodeName_SetNameKept) {
+  ComputeGraphPtr target_compute_graph = gert::ShareGraph::BuildStaticAbsReluExpAddNodeGraph();
+
+  SubgraphBoundary boundary;
+  for (const auto &node : target_compute_graph->GetDirectNode()) {
+    if (node->GetName() != "abs1") {
+      continue;
+    }
+    auto out_nodes = node->GetOutDataNodes();
+    EXPECT_EQ(out_nodes.size(), 2);
+    boundary = BuildBoundary({{{node, 0}}}, {{out_nodes.at(0), 0}, {out_nodes.at(1), 0}});
+  }
+
+  auto replace_graph_builder = es::EsGraphBuilder("replace");
+  auto replace_esb_graph = replace_graph_builder.GetCGraphBuilder();
+  auto data_replace = EsCreateGraphInput(replace_esb_graph, 0);
+  auto relu_r = EsRelu(data_replace);
+  auto abs_r = EsAbs(data_replace);
+  replace_esb_graph->SetGraphOutput(relu_r, 0);
+  replace_esb_graph->SetGraphOutput(abs_r, 1);
+  auto replace_graph = replace_graph_builder.BuildAndReset();
+  for (const auto &node : GraphUtilsEx::GetComputeGraph(*replace_graph)->GetDirectNode()) {
+    if (node->GetType() == "Relu") {
+      EXPECT_EQ(node->SetName("my_fused_relu"), ge::GRAPH_SUCCESS);
+    }
+    if (node->GetType() == "Abs") {
+      EXPECT_EQ(node->SetName("my_fused_abs"), ge::GRAPH_SUCCESS);
+    }
+  }
+
+  EXPECT_EQ(SubgraphRewriter::Replace(boundary, *replace_graph), SUCCESS);
+
+  bool has_my_fused_relu = false;
+  bool has_my_fused_abs = false;
+  std::string node_names;
+  for (const auto &node : target_compute_graph->GetDirectNode()) {
+    node_names += node->GetName() + ", ";
+    has_my_fused_relu = has_my_fused_relu || (node->GetName() == "my_fused_relu_start_abs1_end_relu");
+    has_my_fused_abs = has_my_fused_abs || (node->GetName() == "my_fused_abs_start_abs1_end_relu");
+  }
+  EXPECT_TRUE(has_my_fused_relu) << "actual nodes: " << node_names;
+  EXPECT_TRUE(has_my_fused_abs) << "actual nodes: " << node_names;
+}
+
+/**
+ * 撞名与空名的兜底：拼接后的全名撞图内已有名（netoutput 预占拼接全名）时追加计数
+ * （拼接名_<count>），空名以 node 为基名拼接（node_start_<首节点名>_end_<尾节点名>），
+ * 替换成功且全图名字唯一
+ */
+TEST_F(UtestMatchReplacer, ReplacementNodeName_ConflictAndEmptyNameFallBack) {
+  ComputeGraphPtr target_compute_graph = gert::ShareGraph::BuildStaticAbsReluExpAddNodeGraph();
+
+  SubgraphBoundary boundary;
+  for (const auto &node : target_compute_graph->GetDirectNode()) {
+    if (node->GetName() != "abs1") {
+      continue;
+    }
+    auto out_nodes = node->GetOutDataNodes();
+    EXPECT_EQ(out_nodes.size(), 2);
+    boundary = BuildBoundary({{{node, 0}}}, {{out_nodes.at(0), 0}, {out_nodes.at(1), 0}});
+  }
+
+  auto replace_graph_builder = es::EsGraphBuilder("replace");
+  auto replace_esb_graph = replace_graph_builder.GetCGraphBuilder();
+  auto data_replace = EsCreateGraphInput(replace_esb_graph, 0);
+  auto relu_r = EsRelu(data_replace);
+  auto abs_r = EsAbs(data_replace);
+  replace_esb_graph->SetGraphOutput(relu_r, 0);
+  replace_esb_graph->SetGraphOutput(abs_r, 1);
+  auto replace_graph = replace_graph_builder.BuildAndReset();
+  for (const auto &node : GraphUtilsEx::GetComputeGraph(*replace_graph)->GetDirectNode()) {
+    if (node->GetType() == "Relu") {
+      EXPECT_EQ(node->SetName("conflict_relu"), ge::GRAPH_SUCCESS);
+    }
+    if (node->GetType() == "Abs") {
+      EXPECT_EQ(node->SetName(""), ge::GRAPH_SUCCESS);
+    }
+  }
+
+  // boundary 外的 netoutput 已占用拼接全名（conflict_relu + 首尾后缀），替换节点名需兜底
+  for (const auto &node : target_compute_graph->GetDirectNode()) {
+    if (node->GetType() == "NetOutput") {
+      (void)node->GetOpDesc()->SetName("conflict_relu_start_abs1_end_relu");
+    }
+  }
+
+  EXPECT_EQ(SubgraphRewriter::Replace(boundary, *replace_graph), SUCCESS);
+
+  const std::regex conflict_pattern("conflict_relu_start_abs1_end_relu_[0-9]+");
+  const std::regex node_pattern("node_start_abs1_end_relu");
+  bool has_conflict_fallback = false;
+  bool has_node_fallback = false;
+  std::unordered_set<std::string> names;
+  for (const auto &node : target_compute_graph->GetDirectNode()) {
+    EXPECT_TRUE(names.insert(node->GetName()).second) << "duplicate name: " << node->GetName();
+    if (node->GetType() == "Relu") {
+      has_conflict_fallback = has_conflict_fallback || std::regex_match(node->GetName(), conflict_pattern);
+    }
+    if (node->GetType() == "Abs") {
+      EXPECT_FALSE(node->GetName().empty());
+      has_node_fallback = has_node_fallback || std::regex_match(node->GetName(), node_pattern);
+    }
+  }
+  EXPECT_TRUE(has_conflict_fallback);
+  EXPECT_TRUE(has_node_fallback);
+}
+
+namespace {
+// 构造带 in_num 个输入、out_num 个输出的普通节点（端口描述为空 GeTensorDesc）
+NodePtr AddPlainNode(const ComputeGraphPtr &graph, const std::string &name, const std::string &type, size_t in_num,
+                     size_t out_num) {
+  auto op_desc = std::make_shared<OpDesc>(name, type);
+  for (size_t i = 0U; i < in_num; ++i) {
+    (void)op_desc->AddInputDesc("x" + std::to_string(i), GeTensorDesc());
+  }
+  for (size_t i = 0U; i < out_num; ++i) {
+    (void)op_desc->AddOutputDesc("y" + std::to_string(i), GeTensorDesc());
+  }
+  return graph->AddNode(op_desc);
+}
+
+// 构造替换图 Data → Relu，并把 Relu 节点命名为 name
+std::unique_ptr<Graph> BuildReluReplacement(const std::string &name) {
+  auto replace_graph_builder = es::EsGraphBuilder("replace");
+  auto replace_esb_graph = replace_graph_builder.GetCGraphBuilder();
+  auto data_replace = EsCreateGraphInput(replace_esb_graph, 0);
+  auto relu_r = EsRelu(data_replace);
+  replace_esb_graph->SetGraphOutput(relu_r, 0);
+  auto replace_graph = replace_graph_builder.BuildAndReset();
+  for (const auto &node : GraphUtilsEx::GetComputeGraph(*replace_graph)->GetDirectNode()) {
+    if (node->GetType() == "Relu") {
+      EXPECT_EQ(node->SetName(name), ge::GRAPH_SUCCESS);
+    }
+  }
+  return replace_graph;
+}
+}  // namespace
+
+/**
+ * 首尾节点按子图内部的连接关系判定，不依赖建图顺序：先创建 b 再创建 a，连成 data1 → a → b
+ * （OpDesc id 为插入序，b 的 id 小于 a），替换 {a, b} 后入图名为 F_start_a_end_b
+ */
+TEST_F(UtestMatchReplacer, ReplacementNodeName_BoundaryByTopology) {
+  auto target_graph = std::make_shared<ComputeGraph>("g");
+  const auto data_node = AddPlainNode(target_graph, "data1", "Data", 0U, 1U);
+  const auto node_b = AddPlainNode(target_graph, "b", "Relu", 1U, 1U);
+  const auto node_a = AddPlainNode(target_graph, "a", "Abs", 1U, 1U);
+  ASSERT_EQ(GraphUtils::AddEdge(data_node->GetOutDataAnchor(0), node_a->GetInDataAnchor(0)), ge::GRAPH_SUCCESS);
+  ASSERT_EQ(GraphUtils::AddEdge(node_a->GetOutDataAnchor(0), node_b->GetInDataAnchor(0)), ge::GRAPH_SUCCESS);
+
+  auto replace_graph = BuildReluReplacement("F");
+  ASSERT_EQ(SubgraphRewriter::Replace(BuildBoundary({{{node_a, 0}}}, {{node_b, 0}}), *replace_graph), SUCCESS);
+
+  EXPECT_NE(target_graph->FindNode("F_start_a_end_b"), nullptr);
+  EXPECT_EQ(target_graph->FindNode("F_start_b_end_a"), nullptr);
+}
+
+/**
+ * 连续替换沿用原始边界名：单节点 x 先被替换为 F，F 再被替换为 G，入图名依次为 F_start_x_end_x、
+ * G_start_x_end_x，上一轮的融合节点名不会被再次拼入
+ */
+TEST_F(UtestMatchReplacer, ReplacementNodeName_CascadeKeepsOriginBoundary) {
+  auto target_graph = std::make_shared<ComputeGraph>("g");
+  const auto data_node = AddPlainNode(target_graph, "data1", "Data", 0U, 1U);
+  const auto node_x = AddPlainNode(target_graph, "x", "Abs", 1U, 1U);
+  ASSERT_EQ(GraphUtils::AddEdge(data_node->GetOutDataAnchor(0), node_x->GetInDataAnchor(0)), ge::GRAPH_SUCCESS);
+
+  auto first_replace = BuildReluReplacement("F");
+  ASSERT_EQ(SubgraphRewriter::Replace(BuildBoundary({{{node_x, 0}}}, {{node_x, 0}}), *first_replace), SUCCESS);
+  const auto fused_node = target_graph->FindNode("F_start_x_end_x");
+  ASSERT_NE(fused_node, nullptr);
+
+  auto second_replace = BuildReluReplacement("G");
+  ASSERT_EQ(SubgraphRewriter::Replace(BuildBoundary({{{fused_node, 0}}}, {{fused_node, 0}}), *second_replace), SUCCESS);
+
+  EXPECT_NE(target_graph->FindNode("G_start_x_end_x"), nullptr);
+  EXPECT_EQ(target_graph->FindNode("F_start_x_end_x"), nullptr);
+}
+
 }  // namespace fusion
 }  // namespace ge

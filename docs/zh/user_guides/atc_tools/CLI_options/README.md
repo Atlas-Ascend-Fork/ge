@@ -14,7 +14,7 @@
     - [--dynamic\_image\_size](--dynamic_image_size.md)
     - [--framework](--framework.md)
     - [--input\_format](--input_format.md)
-    <!-- npu="950,A3,910b,910,310p,310b" id3 -->
+    <!-- npu="960,950,A3,910b,910,310p,310b" id3 -->
     - [--input\_hint\_shape](--input_hint_shape.md)
     - [--input\_hint\_value](--input_hint_value.md)
     <!-- end id3 -->
@@ -75,7 +75,7 @@
     - [--topo\_sorting\_mode](--topo_sorting_mode.md)
 
   - [算子调优选项](operator_tuning_options.md)
-    <!-- npu="950,A3,910b" id1 -->
+    <!-- npu="960,950,A3,910b" id1 -->
     - [--allow\_hf32](--allow_hf32.md)
     <!-- end id1 -->
     - [--customize\_dtypes](--customize_dtypes.md)

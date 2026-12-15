@@ -2,7 +2,7 @@
 
 ## 产品支持情况
 
-<!-- npu="950,A3,910b,910,310p,310b" id15 -->
+<!-- npu="960,950,A3,910b,910,310p,310b" id15 -->
 全量芯片支持
 <!-- end id15 -->
 
@@ -23,6 +23,10 @@ IPV350：不支持
 （昇腾虚拟化实例主要是指NPU资源虚拟化的场景，其主要目的是为了通过相互隔离的vNPU虚拟实例提升物理NPU资源利用率。）
 
 昇腾虚拟化实例支持情况如下：
+
+<!-- npu="960" id16 -->
+- Ascend 960DT系列产品：不支持
+<!-- end id16 -->
 
 <!-- npu="950" id5 -->
 - Ascend 950PR&950DT系列产品：不支持
@@ -57,6 +61,26 @@ IPV350：不支持
 ## 关联参数
 
 使用该参数时，只有如下参数可以配合使用，其中[--output](--output.md)、[--soc\_version](--soc_version.md)为必填；[--mode](--mode.md)取值为7时，不支持单算子场景。
+
+<!-- npu="960" id17 -->
+- Ascend 960DT系列产品可配合使用的参数：
+  - [--output](--output.md)
+  - [--soc\_version](--soc_version.md)
+  - [--precision\_mode](--precision_mode.md)
+  - [--precision\_mode\_v2](--precision_mode_v2.md)
+  - [--op\_select\_implmode](--op_select_implmode.md)
+  - [--optypelist\_for\_implmode](--optypelist_for_implmode.md)
+  - [--enable\_small\_channel](--enable_small_channel.md)
+  - [--sparsity](--sparsity.md)
+  - [--allow\_hf32](--allow_hf32.md)
+  - [--log](--log.md)
+  - [--debug\_dir](--debug_dir.md)
+  - [--op\_compiler\_cache\_mode](--op_compiler_cache_mode.md)
+  - [--op\_compiler\_cache\_dir](--op_compiler_cache_dir.md)
+  - [--atomic\_clean\_policy](--atomic_clean_policy.md)
+  - [--customize\_dtypes](--customize_dtypes.md)
+  - [--is\_weight\_clip](--is_weight_clip.md)
+<!-- end id17 -->
 
 <!-- npu="950" id14 -->
 - Ascend 950PR&950DT系列产品可配合使用的参数：

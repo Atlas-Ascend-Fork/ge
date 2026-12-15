@@ -209,6 +209,7 @@ ge::graphStatus GeApiWrapper_GNode_GetOutputAttr(const ge::GNode *node, const ch
                                                  void *attr_value);
 void GeApiWrapper_GNode_FreeGNodeArray(ge::GNode **nodes);
 const char *GeApiWrapper_GNode_GetName(const ge::GNode *node);
+ge::graphStatus GeApiWrapper_GNode_SetName(ge::GNode *node, const char *name);
 bool GeApiWrapper_GNode_HasAttr(ge::GNode *node, const char *attr_name);
 bool GeApiWrapper_GNode_HasAttrQuiet(const ge::GNode *node, const char *attr_name);
 size_t GeApiWrapper_GNode_GetOutputsSize(const ge::GNode *node);

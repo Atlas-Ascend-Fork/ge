@@ -77,6 +77,7 @@ class Node : public std::enable_shared_from_this<Node> {
   graphStatus Init();
 
   std::string GetName() const;
+  graphStatus SetName(const std::string &name);
   const char *GetNamePtr() const;
   std::string GetType() const;
   const char *GetTypePtr() const;

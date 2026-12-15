@@ -118,7 +118,7 @@ acl自动识别om和om2，无需在应用中增加格式判断，也无需先解
 | 异步执行`aclmdlExecuteAsync` | 沿用原有流、执行与同步流程 |
 | 配置加载`aclmdlLoadWithConfig` | 更新模型路径或内存数据，并核对[OM2支持的加载配置项](#加载配置项) |
 
-<!-- npu="950,A3,910b,910,310p,310b,IPV350" id1 -->
+<!-- npu="960,950,A3,910b,910,310p,310b,IPV350" id1 -->
 可基于[ResNet-50图片分类样例](../../../../../examples/acl/1_sample_resnet50_imagenet_classification/README.md)体验OM2：
 
 1. 按样例准备环境、模型和测试图片。
@@ -206,6 +206,6 @@ auto ret = ge::aclgrphBuildModel(graph, build_options, model);
 
 ### 精度调试工具
 
-<!-- npu="950,A3,910b,910,310p" id2 -->
+<!-- npu="960,950,A3,910b,910,310p" id2 -->
 OM2 模型场景下启用dump、溢出检测功能时，需确保驱动软件包版本不低于Ascend HDK 26.3.0。
 <!-- end id2 -->

@@ -40,3 +40,4 @@ graphStatus FindOpByName(const char_t *name, ge::Operator &op) const
 
 - 此接口为非必须接口，与[AddOp](AddOp.md)搭配使用。
 - 仅计算图支持该接口：当Graph以执行图类别构造（`Graph(name, C_GRAPH_EXECUTE)`）时，调用该接口返回GRAPH_FAILED，并上报错误码E18888。
+- 算子经[SetName](../GNode/SetName.md)改名后，按改名后的名字查询，原名字不再命中。

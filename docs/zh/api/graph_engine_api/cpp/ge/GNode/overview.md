@@ -44,6 +44,7 @@ graphStatus GetInputDesc(const int32_t index, TensorDesc &tensor_desc) const
 graphStatus GetInputIndexByName(const AscendString &name, int32_t &index)
 size_t GetInputsSize() const
 graphStatus GetName(ge::AscendString &name) const
+graphStatus SetName(const ge::AscendString &name)
 std::vector<GNodePtr> GetOutControlNodes() const
 std::vector<std::pair<GNodePtr, int32_t>> GetOutDataNodesAndPortIndexs(const int32_t index) const
 graphStatus GetOutputAttr(const AscendString &name, uint32_t output_index, AttrValue &attr_value) const;

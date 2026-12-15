@@ -12,7 +12,7 @@
 
 兼容性说明：
 
-<!-- npu="950,A3,910b,910,310p,310b" id11 -->
+<!-- npu="960,950,A3,910b,910,310p,310b" id11 -->
 - **针对8.5.0及之后版本**：使用ATC工具进行模型转换时，必须安装与目标AI处理器匹配的ops算子包，否则会导致编译失败。
 <!-- end id11 -->
 - 不同产品，只要--soc\_version取值相同，则只需转换一次模型，即可分别在这些产品上进行部署运行。
@@ -23,15 +23,22 @@
 
 无。
 
-<!-- npu="950,A3,910b,910,310p,310b" id5 -->
+<!-- npu="960,950,A3,910b,910,310p,310b" id5 -->
 ## 参数取值
 
 参数值查询方法如下：
 
-<!-- npu="950" id9 -->
-- 针对Ascend 950PR&950DT系列产品，在安装AI处理器的服务器执行`npu-smi info -t board -i id`命令进行查询，获取Chip Name和NPU Name信息，实际配置值为`Chip Name_NPU Name`。例如Chip Name取值为`Ascendxxx`，NPU Name取值为`1234`，实际配置值为`Ascendxxx_1234`。
+<!-- npu="960,950" id9 -->
+- 针对如下产品，在安装AI处理器的服务器执行`npu-smi info -t board -i id`命令进行查询，获取Chip Name和NPU Name信息，实际配置值为`Chip Name_NPU Name`。例如Chip Name取值为`Ascendxxx`，NPU Name取值为`1234`，实际配置值为`Ascendxxx_1234`。其中，id为设备id，通过`npu-smi info -l`命令查出的NPU ID即为设备id。
 
-    其中，id为设备id，通过`npu-smi info -l`命令查出的NPU ID即为设备id。
+  <!-- npu="960" id12 -->
+  Ascend 960DT系列产品
+  <!-- end id12 -->
+
+  <!-- npu="950" id13 -->
+  Ascend 950PR&950DT系列产品
+  <!-- end id13 -->
+
 <!-- end id9 -->
 
 <!-- npu="A3" id8 -->
@@ -43,7 +50,7 @@
 <!-- end id8 -->
 
 <!-- npu="910b,910,310p,310b" id6 -->
-- 针对如下产品：在安装AI处理器的服务器执行`npu-smi info`命令进行查询，获取Name信息。实际配置值为`AscendName`，例如Name取值为 `xxxyy`，实际配置值为`Ascendxxxyy`。
+- 针对如下产品，在安装AI处理器的服务器执行`npu-smi info`命令进行查询，获取Name信息。实际配置值为`AscendName`，例如Name取值为 `xxxyy`，实际配置值为`Ascendxxxyy`。
 
     <!-- npu="910b" id1 -->
     Atlas A2系列产品

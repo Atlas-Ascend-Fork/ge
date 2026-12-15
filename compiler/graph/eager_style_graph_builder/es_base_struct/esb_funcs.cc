@@ -21,6 +21,8 @@
 #include "graph/utils/graph_utils_ex.h"
 #include <fstream>
 #include <iostream>
+#include <limits>
+#include <sys/stat.h>
 #include "base/err_msg.h"
 
 namespace {
@@ -199,14 +201,22 @@ EsCTensor *EsCreateEsCTensorFromFile(const char *data_file_path, const int64_t *
   const std::string real_path = GetRealPath(data_file_path);
   GE_ASSERT_TRUE(!real_path.empty(), "Data file path: %s is invalid.", data_file_path);
 
+  struct stat file_stat{};
+  GE_ASSERT_TRUE(stat(real_path.c_str(), &file_stat) == 0, "Failed to stat data file, path: %s.", data_file_path);
+  GE_ASSERT_TRUE(S_ISREG(file_stat.st_mode), "Data file path is not a regular file, path: %s.", data_file_path);
+
   std::ifstream ifs(real_path, std::ifstream::binary);
   GE_ASSERT_TRUE(ifs.is_open(), "Data file cannot be opened, path: %s.", data_file_path);
 
   (void)ifs.seekg(0, std::ifstream::end);
-  const size_t act_file_len = ifs.tellg();
+  const std::streamoff raw_file_len = ifs.tellg();
+  const bool seek_failed = ifs.fail();
   ifs.clear();
-  // 校验文件长度大于0
-  GE_ASSERT_TRUE(act_file_len > 0U, "File length %zu is not greater than 0, path: %s.", act_file_len, data_file_path);
+  constexpr std::streamoff kMaxEsTensorFileSize = 16LL * 1024LL * 1024LL * 1024LL;
+  GE_ASSERT_TRUE(!seek_failed && (raw_file_len > 0) && (raw_file_len <= kMaxEsTensorFileSize),
+                 "File length %lld is invalid (must be in (0, %lld]), path: %s.", static_cast<long long>(raw_file_len),
+                 static_cast<long long>(kMaxEsTensorFileSize), data_file_path);
+  const size_t act_file_len = static_cast<size_t>(raw_file_len);
   int64_t total_elements = 1;  // dims为空代表标量，默认值使用1
   // 如果dim非空，校验文件长度是否足够
   if (dim != nullptr) {

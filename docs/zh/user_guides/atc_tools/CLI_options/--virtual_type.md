@@ -2,9 +2,33 @@
 
 ## 产品支持情况
 
-<!-- npu="950,A3,910b,910,310p,310b" id5 -->
-全量芯片支持
+<!-- npu="960" id5 -->
+- Ascend 960DT系列产品：不支持
 <!-- end id5 -->
+
+<!-- npu="950" id6 -->
+- Ascend 950PR&950DT系列产品：不支持
+<!-- end id6 -->
+
+<!-- npu="A3" id7 -->
+- Atlas A3系列产品：不支持
+<!-- end id7 -->
+
+<!-- npu="910b" id8 -->
+- Atlas A2系列产品：支持
+<!-- end id8 -->
+
+<!-- npu="310b" id9 -->
+- Atlas 200I/500 A2推理产品：不支持
+<!-- end id9 -->
+
+<!-- npu="310p" id10 -->
+- Atlas推理系列产品：支持
+<!-- end id10 -->
+
+<!-- npu="910" id11 -->
+- Atlas训练系列产品：支持
+<!-- end id11 -->
 
 <!-- npu="IPV350" id1 -->
 IPV350：不支持
@@ -52,7 +76,7 @@ atc --virtual_type=1 ...
 
     例如aicore\_num支持配置范围为\{1,2,4,8\}，则使用[--virtual\_type](--virtual_type.md)=1参数转换后的离线模型，NPU运行核数为8。
 
-<!-- npu="950,A3,910b,910,310p,310b" id3 -->
+<!-- npu="960,950,A3,910b,910,310p,310b" id3 -->
 - [--virtual\_type](--virtual_type.md)=1时，使用ATC工具转换后的模型，如果包括如下算子，会默认使用单核，该场景下，将会导致转换后的模型推理性能下降：
 
   - DynamicRNN
@@ -62,8 +86,8 @@ atc --virtual_type=1 ...
   - DynamicRNNV3
   - DynamicGRUV
 
-    <!-- npu="950" id4 -->
-    Ascend 950PR&950DT系列产品不支持该约束。
+    <!-- npu="960,950" id4 -->
+    Ascend 950PR&950DT系列产品、 Ascend 960DT系列产品不支持该约束。
     <!-- end id4 -->
 
 <!-- end id3 -->

@@ -100,6 +100,13 @@ std::string Node::NodeImpl::GetName() const {
   return op_->GetName();
 }
 
+graphStatus Node::NodeImpl::SetName(const std::string &name) {
+  GE_CHK_BOOL_EXEC(op_ != nullptr, REPORT_INNER_ERR_MSG("E18888", "original OpDesc is nullptr");
+                   return GRAPH_FAILED, "[Check][Param] original OpDesc is nullptr");
+  op_->SetName(name);
+  return GRAPH_SUCCESS;
+}
+
 std::string Node::NodeImpl::GetType() const {
   GE_CHK_BOOL_EXEC(op_ != nullptr, REPORT_INNER_ERR_MSG("E18888", "original OpDesc is nullptr");
                    return std::string(), "[Check][Param] original OpDesc is nullptr");
@@ -827,6 +834,10 @@ graphStatus Node::Init() {
 
 GE_FUNC_DEV_VISIBILITY GE_FUNC_HOST_VISIBILITY std::string Node::GetName() const {
   return impl_->GetName();
+}
+
+GE_FUNC_DEV_VISIBILITY GE_FUNC_HOST_VISIBILITY graphStatus Node::SetName(const std::string &name) {
+  return impl_->SetName(name);
 }
 
 GE_FUNC_DEV_VISIBILITY GE_FUNC_HOST_VISIBILITY const char *Node::GetNamePtr() const {

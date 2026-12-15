@@ -10,6 +10,7 @@
 
 #include "graph/build/task_generator.h"
 #include <cinttypes>
+#include <exception>
 #include <string>
 #include "graph/passes/memory_conflict/atomic_addr_clean_pass.h"
 #include "graph/ge_context.h"
@@ -577,6 +578,18 @@ Status TaskGenerator::GenerateTaskForFftsNode(Node *ffts_node, const std::string
                     "[Check][Param] Get subgraphs of node %s failed", op_desc->GetName().c_str());
   std::map<int64_t, std::vector<domi::TaskDef>> node_id_2_node_tasks;
   std::vector<std::future<Status>> vector_future;
+  // 子任务通过引用访问局部容器 node_id_2_node_tasks, 出错或异常退出前也必须等待已提交的全部子任务结束
+  GE_MAKE_GUARD(wait_inner_tasks, [&vector_future]() {
+    for (auto &future : vector_future) {
+      if (future.valid()) {
+        try {
+          (void)future.get();
+        } catch (const std::exception &e) {
+          GELOGW("[GenTask][Ffts] inner task exit with exception: %s", e.what());
+        }
+      }
+    }
+  });
   GenTaskCall func = &TaskGenerator::GenerateTaskForNormalNode;
   for (const auto &subgraph : subgraphs) {
     for (const auto &node : subgraph->GetAllNodes()) {

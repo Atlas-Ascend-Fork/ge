@@ -164,6 +164,25 @@ class TestNode:
         assert isinstance(name, str)
         assert len(name) > 0  # 节点名称不应为空
 
+    def test_node_set_name(self, node):
+        """测试 Node.set_name 重命名及读回一致性"""
+        new_name = "my_fused_node"
+        node.set_name(new_name)
+        assert node.name == new_name
+
+    def test_node_set_name_invalid_type(self, node):
+        """测试 Node.set_name 非字符串入参抛 TypeError"""
+        with pytest.raises(TypeError):
+            node.set_name(123)
+
+    def test_node_set_name_failure(self, node, monkeypatch):
+        """测试 Node.set_name 底层失败时抛 RuntimeError"""
+        from ge._capi.pygraph_wrapper import graph_lib
+
+        monkeypatch.setattr(graph_lib, "GeApiWrapper_GNode_SetName", lambda *_: 1)
+        with pytest.raises(RuntimeError):
+            node.set_name("will_fail")
+
     def test_node_type_property(self, node):
         """测试 Node type 属性"""
         node_type = node.type

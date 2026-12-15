@@ -178,6 +178,8 @@ Result SampleRes50ImagenetClassification::Process() {
 
     aclError aclRet = aclmdlExecute(modelId_, modelInput_->GetDataSet(), modelOutput_->GetDataSet());
     if (aclRet != ACL_SUCCESS) {
+      aclrtFree(picDevBuffer);
+      ERROR_LOG("execute model failed, errorCode is %d", static_cast<int32_t>(aclRet));
       return FAILED;
     }
 

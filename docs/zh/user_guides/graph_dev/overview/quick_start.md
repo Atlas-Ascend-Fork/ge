@@ -428,6 +428,8 @@ GE的C++图引擎接口提供了两种构图方式：
         const std::string ADD = "input3_add";
         GNode src_node;
         GNode dst_node;
+        bool found_src_node = false;
+        bool found_dst_node = false;
         // 获取图中的所有节点
         std::vector<GNode> nodes = graph.GetAllNodes();
         graphStatus ret = GRAPH_FAILED;
@@ -435,11 +437,27 @@ GE的C++图引擎接口提供了两种构图方式：
             ge::AscendString name;
             // 获取图中算子的名称
             ret = node.GetName(name);
+            if (ret != GRAPH_SUCCESS) {
+                return false;
+            }
 
             std::string node_name(name.GetString());
+            if (node_name == CONST) {
+                src_node = node;
+                found_src_node = true;
+            } else if (node_name == ADD) {
+                dst_node = node;
+                found_dst_node = true;
+            }
+        }
+        if (!found_src_node || !found_dst_node) {
+            return false;
         }
         // 删除图中的指定连接边
         ret = graph.RemoveEdge(src_node, 0, dst_node, 1);
+        if (ret != GRAPH_SUCCESS) {
+            return false;
+        }
 
         auto abs = op::Abs("input3_abs");
 
@@ -448,8 +466,14 @@ GE的C++图引擎接口提供了两种构图方式：
 
        //新增数据边，连接新增的节点
         ret = graph.AddDataEdge(src_node, 0, node_abs, 0);
+        if (ret != GRAPH_SUCCESS) {
+            return false;
+        }
 
         ret = graph.AddDataEdge(node_abs, 0, dst_node, 1);
+        if (ret != GRAPH_SUCCESS) {
+            return false;
+        }
         return true;
     }
     ```
