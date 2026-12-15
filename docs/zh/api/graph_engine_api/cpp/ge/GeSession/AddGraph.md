@@ -7,7 +7,7 @@
 
 ## 功能说明
 
-向GeSession中添加Graph，GeSession内会生成唯一的Graph ID。
+向GeSession中添加Graph。调用方传入在该GeSession内唯一的Graph ID。
 
 ## 函数原型
 
@@ -28,7 +28,7 @@ Status AddGraph(uint32_t graph_id, const Graph &graph, const std::map<AscendStri
 
 | 返回值 | 类型 | 说明 |
 | --- | --- | --- |
-| - | Status | GE_CLI_GE_NOT_INITIALIZED：GE未初始化。<br>SUCCESS：图添加成功。<br>FAILED：图添加失败。 |
+| - | Status | SUCCESS：图添加成功。<br>FAILED：图添加失败。若GE未初始化，接口记录GE_CLI_GE_NOT_INITIALIZED并返回FAILED。 |
 
 ## 约束说明
 

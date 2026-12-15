@@ -9,7 +9,7 @@
 
 ## Description
 
-Adds a Graph to the **GeSession**, and a unique Graph ID is generated within the **GeSession**.
+Adds a Graph to the **GeSession**. The caller supplies a Graph ID that is unique within the session.
 
 ## Prototype
 
@@ -30,7 +30,7 @@ Status AddGraph(uint32_t graph_id, const Graph &graph, const std::map<AscendStri
 
 | Parameter | Type | Description |
 | --- | --- | --- |
-| - | Status | **GE_CLI_GE_NOT_INITIALIZED**: GE is not initialized.<br>**SUCCESS**: The graph is added successfully.<br>**FAILED**: The graph fails to be added. |
+| - | Status | **SUCCESS**: The graph is added successfully.<br>**FAILED**: The graph fails to be added. If GE is not initialized, the API logs **GE_CLI_GE_NOT_INITIALIZED** and returns **FAILED**. |
 
 ## Constraints
 
