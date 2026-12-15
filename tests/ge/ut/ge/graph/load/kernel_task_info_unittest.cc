@@ -6711,4 +6711,344 @@ TEST_F(UtestMc2FusionTaskInfo, NonAicoreSubtaskIsRejectedBeforeCcuLaunch) {
   EXPECT_TRUE(runtime_.calls.empty());
 }
 
+TEST_F(UtestKernelTaskInfo, SuperKernel_Init_Failed_WhenOutputInstanceIdxInvalid) {
+  // Parse 阶段 OutputInstanceParser 用 GetOutputsSize() 拒绝越界 o_instance。
+  // node_2 补到 100 个 output desc，使 {skn20o_instance99} 能通过 Parse；
+  // 其中仅 0..2 是有效输出，其余标记 ALWAYS_EMPTY，GetOutputAddrsValue 会跳过，
+  // 地址列表长度仍小于 99。Init 走到 OUTPUT_INSTANCE 时在输出 instance 越界处失败。
+  DEF_GRAPH(sk_out_sub) {
+    auto data_0 = OP_CFG(DATA).Attr(ATTR_NAME_PARENT_NODE_INDEX, 0);  // sub node 1 input 1
+    auto data_1 = OP_CFG(DATA).Attr(ATTR_NAME_PARENT_NODE_INDEX, 1);  // sub node 1 input 2
+    auto data_2 = OP_CFG(DATA).Attr(ATTR_NAME_PARENT_NODE_INDEX, 2);  // sub node 1 input 3
+    auto data_3 = OP_CFG(DATA).Attr(ATTR_NAME_PARENT_NODE_INDEX, 3);  // sub node 1 input 4
+    auto data_4 = OP_CFG(DATA).Attr(ATTR_NAME_PARENT_NODE_INDEX, 4);  // sub node 1 input 5
+
+    auto data_5 = OP_CFG(DATA).Attr(ATTR_NAME_PARENT_NODE_INDEX, 5);  // sub node 2 input 1
+    auto data_6 = OP_CFG(DATA).Attr(ATTR_NAME_PARENT_NODE_INDEX, 6);  // sub node 2 input 2
+    auto data_7 = OP_CFG(DATA).Attr(ATTR_NAME_PARENT_NODE_INDEX, 7);  // sub node 2 input 3
+
+    auto node_1 = OP_CFG("node_1")
+                      .Attr(ATTR_NAME_IMPLY_TYPE, static_cast<int64_t>(domi::ImplyType::TVM))
+                      .Attr(ATTR_NAME_CUBE_VECTOR_CORE_TYPE, "AIV")
+                      .Attr(TVM_ATTR_NAME_MAGIC, "RT_DEV_BINARY_MAGIC_ELF");
+    auto node_2 = OP_CFG("HcomAllReduce")
+                      .Attr(ATTR_NAME_IMPLY_TYPE, static_cast<int64_t>(domi::ImplyType::TVM))
+                      .Attr(ATTR_NAME_CUBE_VECTOR_CORE_TYPE, "AIV")
+                      .Attr(TVM_ATTR_NAME_MAGIC, "RT_DEV_BINARY_MAGIC_ELF");
+
+    CHAIN(NODE("_arg_0", data_0)->EDGE(0, 0)->NODE("node_1", node_1));
+    CHAIN(NODE("_arg_1", data_1)->EDGE(0, 1)->NODE("node_1", node_1));
+    CHAIN(NODE("_arg_2", data_2)->EDGE(0, 2)->NODE("node_1", node_1));
+    CHAIN(NODE("_arg_3", data_3)->EDGE(0, 3)->NODE("node_1", node_1));
+    CHAIN(NODE("_arg_4", data_4)->EDGE(0, 4)->NODE("node_1", node_1));
+    CHAIN(NODE("_arg_5", data_5)->EDGE(0, 0)->NODE("node_2", node_2));
+    CHAIN(NODE("_arg_6", data_6)->EDGE(0, 1)->NODE("node_2", node_2));
+    CHAIN(NODE("_arg_7", data_6)->EDGE(0, 3)->NODE("node_2", node_2));
+    CHAIN(NODE("node_1", node_1)->EDGE(0, 2)->NODE("node_2", node_2));
+    CHAIN(NODE("node_2", node_2)->EDGE(0, 0)->NODE("Node_Output", NETOUTPUT));
+    CHAIN(NODE("node_2", node_2)->EDGE(1, 1)->NODE("Node_Output", NETOUTPUT));
+    CHAIN(NODE("node_2", node_2)->EDGE(2, 2)->NODE("Node_Output", NETOUTPUT));
+  };
+
+  auto sub_graph = ToComputeGraph(sk_out_sub);
+  EXPECT_NE(sub_graph, nullptr);
+
+  {
+    // 设置data的shape和offset
+    for (auto i = 0; i < 8; ++i) {
+      GeTensorDesc output_tensor(GeShape({4, 4, 4, 4}), FORMAT_ND, DT_FLOAT);
+      const auto &data = sub_graph->FindNode("_arg_" + std::to_string(i));
+      EXPECT_NE(data, nullptr);
+      data->GetOpDesc()->UpdateOutputDesc(0, output_tensor);
+      data->GetOpDesc()->SetOutputOffset({1000 + i * 1000});
+      data->GetOpDesc()->SetOpKernelLibName("DNN_VM_GE_LOCAL_OP_STORE");
+
+      // 设置父节点属性
+      AttrUtils::SetInt(data->GetOpDesc(), ATTR_NAME_PARENT_NODE_INDEX, i);
+    }
+
+    // 设置输出的shape和offset
+    const auto &out_node = sub_graph->FindNode("Node_Output");
+    EXPECT_NE(out_node, nullptr);
+    out_node->GetOpDesc()->SetSrcName({"node_2", "node_2", "node_3"});
+    out_node->GetOpDesc()->SetSrcIndex({0, 1, 2});
+    out_node->GetOpDesc()->SetOpKernelLibName("DNN_VM_GE_LOCAL_OP_STORE");
+    GeTensorDesc input_desc(GeShape({4, 4, 4, 4}), FORMAT_ND, DT_FLOAT);
+    out_node->GetOpDesc()->UpdateInputDesc(0, input_desc);
+    out_node->GetOpDesc()->UpdateInputDesc(1, input_desc);
+    out_node->GetOpDesc()->UpdateInputDesc(2, input_desc);
+    out_node->GetOpDesc()->SetInputOffset({41000, 42000, 43000});
+    AttrUtils::SetInt(out_node->GetOpDesc()->MutableInputDesc(0), ATTR_NAME_PARENT_NODE_INDEX, 0);
+    AttrUtils::SetInt(out_node->GetOpDesc()->MutableInputDesc(1), ATTR_NAME_PARENT_NODE_INDEX, 1);
+    AttrUtils::SetInt(out_node->GetOpDesc()->MutableInputDesc(2), ATTR_NAME_PARENT_NODE_INDEX, 2);
+
+    GeShape shape({4, 4, 4, 4});
+    GeTensorDesc desc(shape);
+    GeShape scalar_shape;
+    GeTensorDesc scalar_desc(scalar_shape);
+
+    // 初始化sub node1
+    auto skt_sub_node_1 = sub_graph->FindNode("node_1");
+    EXPECT_NE(skt_sub_node_1, nullptr);
+
+    const auto op_desc_1 = skt_sub_node_1->GetOpDescBarePtr();
+    op_desc_1->AddDynamicInputDescByIndex("x", 2, 0);
+    op_desc_1->UpdateInputDesc(0, desc);
+    op_desc_1->UpdateInputDesc(1, desc);
+    op_desc_1->AddDynamicInputDescByIndex("y", 3, 2);
+    op_desc_1->UpdateInputDesc(2, scalar_desc);
+    op_desc_1->UpdateInputDesc(3, scalar_desc);
+    op_desc_1->UpdateInputDesc(4, scalar_desc);
+    op_desc_1->UpdateOutputDesc(0, desc);
+
+    op_desc_1->SetInputOffset({11000, 12000, 13000, 14000, 15000});
+    op_desc_1->SetOutputOffset({21000});
+    op_desc_1->SetWorkspace({7000});
+    op_desc_1->SetWorkspaceBytes({512});
+
+    op_desc_1->MutableAllInputName() = {{"x0", 0}, {"x1", 1}, {"y0", 2}, {"y1", 3}, {"y2", 4}};
+    op_desc_1->MutableAllOutputName() = {{"z", 0}};
+
+    op_desc_1->AppendIrInput("x", IrInputType::kIrInputDynamic);
+    op_desc_1->AppendIrInput("y", IrInputType::kIrInputDynamic);
+    op_desc_1->AppendIrOutput("z", IrOutputType::kIrOutputRequired);
+
+    op_desc_1->SetId(19);
+
+    // 初始化subnode2
+    auto skt_sub_node_2 = sub_graph->FindNode("node_2");
+    EXPECT_NE(skt_sub_node_2, nullptr);
+
+    const auto op_desc_2 = skt_sub_node_2->GetOpDescBarePtr();
+    op_desc_2->AddDynamicInputDescByIndex("x", 2, 0);
+    op_desc_2->UpdateInputDesc(0, desc);
+    op_desc_2->UpdateInputDesc(1, desc);
+
+    op_desc_2->SetSrcName({"node_1", "node_1"});
+    op_desc_2->SetSrcIndex({0});  // 内部连边的配置么？
+    op_desc_2->UpdateInputDesc(2, desc);
+
+    op_desc_2->AddDynamicInputDescByIndex("z", 1, 3);
+    op_desc_2->UpdateInputDesc(3, desc);
+    op_desc_2->UpdateOutputDesc(0, desc);
+    op_desc_2->UpdateOutputDesc(1, desc);
+    op_desc_2->UpdateOutputDesc(2, desc);
+
+    op_desc_2->SetInputOffset({31000, 32000, 21000, 33000});
+    op_desc_2->SetWorkspace({8000});
+    op_desc_2->SetWorkspaceBytes({512});
+
+    op_desc_2->MutableAllInputName() = {{"x0", 0}, {"x1", 1}, {"y0", 2}, {"z0", 3}};
+    op_desc_2->MutableAllOutputName() = {{"j0", 0}, {"j1", 1}, {"k0", 2}};
+
+    op_desc_2->AppendIrInput("x", IrInputType::kIrInputDynamic);
+    op_desc_2->AppendIrInput("y", IrInputType::kIrInputRequired);
+    op_desc_2->AppendIrInput("z", IrInputType::kIrInputDynamic);
+    op_desc_2->AppendIrOutput("j", IrOutputType::kIrOutputDynamic);
+    op_desc_2->AppendIrOutput("k", IrOutputType::kIrOutputDynamic);
+
+    // 名称不占用 j/k 的动态实例，避免放大 IR 范围；偏移用极大值，即使未跳过也无法刷新成有效地址。
+    GeTensorDesc empty_output(GeShape(), FORMAT_ND, DT_FLOAT);
+    (void)AttrUtils::SetInt(empty_output, ATTR_NAME_MEMORY_SIZE_CALC_TYPE,
+                            static_cast<int64_t>(MemorySizeCalcType::ALWAYS_EMPTY));
+    (void)AttrUtils::SetBool(empty_output, ATTR_NAME_IS_NULL_OUTPUT, true);
+    constexpr size_t kOutputDescNum = 100U;
+    for (size_t out_idx = 3U; out_idx < kOutputDescNum; ++out_idx) {
+      EXPECT_EQ(op_desc_2->AddOutputDesc("placeholder_out_" + std::to_string(out_idx), empty_output), GRAPH_SUCCESS);
+    }
+    std::vector<int64_t> output_offsets(kOutputDescNum, std::numeric_limits<int64_t>::max());
+    output_offsets[0] = 41000;
+    output_offsets[1] = 42000;
+    output_offsets[2] = 43000;
+    op_desc_2->SetOutputOffset(output_offsets);
+
+    op_desc_2->SetId(20);
+    AttrUtils::SetInt(op_desc_2, ATTR_NAME_ATTACHED_STREAM_ID, 0);
+    AttrUtils::SetInt(op_desc_2, "op_para_size", 256);
+  }
+
+  // 构造super kernel所在的图
+  DEF_GRAPH(sk_out_root) {
+    auto data_0 = OP_CFG(DATA).Attr(ATTR_NAME_PARENT_NODE_INDEX, 0);
+    auto data_1 = OP_CFG(DATA).Attr(ATTR_NAME_PARENT_NODE_INDEX, 1);
+    auto data_2 = OP_CFG(DATA).Attr(ATTR_NAME_PARENT_NODE_INDEX, 2);
+    auto data_3 = OP_CFG(DATA).Attr(ATTR_NAME_PARENT_NODE_INDEX, 3);
+    auto data_4 = OP_CFG(DATA).Attr(ATTR_NAME_PARENT_NODE_INDEX, 4);
+    auto data_5 = OP_CFG(DATA).Attr(ATTR_NAME_PARENT_NODE_INDEX, 5);
+    auto data_6 = OP_CFG(DATA).Attr(ATTR_NAME_PARENT_NODE_INDEX, 6);
+    auto data_7 = OP_CFG(DATA).Attr(ATTR_NAME_PARENT_NODE_INDEX, 6);
+
+    auto skt_node = OP_CFG("super_kernel")
+                        .Attr(ATTR_NAME_IMPLY_TYPE, static_cast<int64_t>(domi::ImplyType::TVM))
+                        .Attr(ATTR_NAME_CUBE_VECTOR_CORE_TYPE, "AIV")
+                        .Attr(TVM_ATTR_NAME_MAGIC, "RT_DEV_BINARY_MAGIC_ELF")
+                        .Attr(ATTR_NAME_KERNEL_BIN_ID, "te_superkernel_123");
+
+    CHAIN(NODE("_arg_0", data_0)->EDGE(0, 0)->NODE("super_kernel", skt_node));
+    CHAIN(NODE("_arg_1", data_1)->EDGE(0, 1)->NODE("super_kernel", skt_node));
+    CHAIN(NODE("_arg_2", data_2)->EDGE(0, 2)->NODE("super_kernel", skt_node));
+    CHAIN(NODE("_arg_3", data_3)->EDGE(0, 3)->NODE("super_kernel", skt_node));
+    CHAIN(NODE("_arg_4", data_4)->EDGE(0, 4)->NODE("super_kernel", skt_node));
+    CHAIN(NODE("_arg_5", data_5)->EDGE(0, 5)->NODE("super_kernel", skt_node));
+    CHAIN(NODE("_arg_6", data_6)->EDGE(0, 6)->NODE("super_kernel", skt_node));
+    CHAIN(NODE("_arg_7", data_7)->EDGE(0, 7)->NODE("super_kernel", skt_node));
+    CHAIN(NODE("super_kernel", skt_node)->EDGE(0, 0)->NODE("Node_Output", NETOUTPUT));
+    CHAIN(NODE("super_kernel", skt_node)->EDGE(1, 1)->NODE("Node_Output", NETOUTPUT));
+    CHAIN(NODE("super_kernel", skt_node)->EDGE(2, 2)->NODE("Node_Output", NETOUTPUT));
+  };
+
+  auto root_graph = ToComputeGraph(sk_out_root);
+  EXPECT_NE(root_graph, nullptr);
+  {
+    // 设置data的shape和offset
+    for (auto i = 0; i < 8; ++i) {
+      GeTensorDesc output_tensor(GeShape({4, 4, 4, 4}), FORMAT_ND, DT_FLOAT);
+      const auto &data = root_graph->FindNode("_arg_" + std::to_string(i));
+      EXPECT_NE(data, nullptr);
+      data->GetOpDesc()->UpdateOutputDesc(0, output_tensor);
+      data->GetOpDesc()->SetOutputOffset({1000 + i * 1000});
+      data->GetOpDesc()->SetOpKernelLibName("DNN_VM_GE_LOCAL_OP_STORE");
+    }
+
+    // 设置输出的shape和offset
+    const auto &out_node = root_graph->FindNode("Node_Output");
+    EXPECT_NE(out_node, nullptr);
+    out_node->GetOpDesc()->SetSrcName({"super_kernel", "super_kernel", "super_kernel"});
+    out_node->GetOpDesc()->SetSrcIndex({0, 1, 2});
+    out_node->GetOpDesc()->SetOpKernelLibName("DNN_VM_GE_LOCAL_OP_STORE");
+    GeTensorDesc input_desc(GeShape({4, 4, 4, 4}), FORMAT_ND, DT_FLOAT);
+    out_node->GetOpDesc()->UpdateInputDesc(0, input_desc);
+    out_node->GetOpDesc()->UpdateInputDesc(1, input_desc);
+    out_node->GetOpDesc()->UpdateInputDesc(2, input_desc);
+    out_node->GetOpDesc()->SetInputOffset({41000, 42000, 43000});
+
+    // 设置super_kernel
+    auto skt_node = root_graph->FindNode("super_kernel");
+    EXPECT_NE(skt_node, nullptr);
+
+    GeShape shape({4, 4, 4, 4});
+    GeTensorDesc desc(shape);
+    const auto op_desc = skt_node->GetOpDescBarePtr();
+    op_desc->UpdateInputDesc(0, desc);
+    op_desc->UpdateInputDesc(1, desc);
+    op_desc->UpdateInputDesc(2, desc);
+    op_desc->UpdateInputDesc(3, desc);
+    op_desc->UpdateInputDesc(4, desc);
+    op_desc->UpdateInputDesc(5, desc);
+    op_desc->UpdateInputDesc(6, desc);
+    op_desc->UpdateInputDesc(7, desc);
+    op_desc->UpdateOutputDesc(0, desc);
+    op_desc->UpdateOutputDesc(1, desc);
+    op_desc->UpdateOutputDesc(2, desc);
+
+    op_desc->SetInputOffset({11000, 12000, 13000, 14000, 15000, 31000, 32000, 33000});
+    op_desc->SetOutputOffset({41000, 42000, 43000});
+    op_desc->SetId(19);
+  }
+
+  auto super_node = root_graph->FindNode("super_kernel");
+  const auto op_desc = super_node->GetOpDescBarePtr();
+  op_desc->SetId(21);
+  op_desc->SetWorkspace({9000});
+  op_desc->SetWorkspaceBytes({512});
+
+  // 将子图填入父节点属性
+  super_node->GetOpDesc()->SetExtAttr("_sk_sub_graph", sub_graph);
+
+  std::vector<char> test_bin(64, '\0');
+  ge::TBEKernelPtr test_kernel = MakeShared<ge::OpKernelBin>("_aivtbeKernel_test", std::move(test_bin));
+  (void)AttrUtils::SetStr(super_node->GetOpDesc(), ATTR_NAME_TBE_KERNEL_NAME, test_kernel->GetName());
+  (void)super_node->GetOpDesc()->SetExtAttr(OP_EXTATTR_NAME_TBE_KERNEL, test_kernel);
+  std::shared_ptr<domi::ModelTaskDef> model_task_def = MakeShared<domi::ModelTaskDef>();
+  auto &skt_task = *model_task_def->add_task();
+
+  skt_task.set_type(static_cast<uint32_t>(ModelTaskType::MODEL_TASK_SUPER_KERNEL));
+  skt_task.set_stream_id(0);
+
+  auto aicore_kernel = skt_task.mutable_kernel();
+  domi::KernelContext &aicore_context = *aicore_kernel->mutable_context();
+  aicore_context.set_kernel_type(static_cast<int32_t>(ge::ccKernelType::TE));
+  aicore_context.set_op_id(super_node->GetOpDescBarePtr()->GetId());
+  aicore_context.set_op_index(super_node->GetOpDescBarePtr()->GetId());
+  // 只放输出 instance，避免 tiling/hcom 等更早失败，从而覆盖 OUTPUT_INSTANCE 越界。
+  aicore_context.set_args_format("{skn20o_instance99}");
+  aicore_context.set_args_count(1);
+  uint16_t args_offset = 0;
+  aicore_context.set_args_offset(&args_offset, sizeof(uint16_t));
+  size_t args_size = 128UL;
+  const std::vector<uint8_t> args_info(args_size, 0);
+  aicore_kernel->set_args(args_info.data(), args_info.size() * sizeof(uint8_t));
+  aicore_kernel->set_args_size(args_size);
+
+  GeModelPtr ge_model = MakeShared<GeModel>();
+  auto &kernel_store = ge_model->GetTBEKernelStore();
+  kernel_store.AddTBEKernel(test_kernel);
+
+  ge_model->SetGraph(root_graph);
+  ge_model->SetModelTaskDef(model_task_def);
+  EXPECT_TRUE(AttrUtils::SetInt(ge_model, ATTR_MODEL_MEMORY_SIZE, 50480));
+  EXPECT_TRUE(AttrUtils::SetInt(ge_model, ATTR_MODEL_STREAM_NUM, 1));
+  EXPECT_TRUE(AttrUtils::SetInt(ge_model, ATTR_MODEL_EVENT_NUM, 1));
+  EXPECT_TRUE(AttrUtils::SetInt(ge_model, ATTR_MODEL_LABEL_NUM, 0));
+  EXPECT_TRUE(AttrUtils::SetInt(ge_model, MODEL_ATTR_TASK_GEN_BASE_ADDR, 0));
+  EXPECT_TRUE(AttrUtils::SetInt(ge_model, MODEL_ATTR_TASK_GEN_WEIGHT_ADDR, 0));
+  EXPECT_TRUE(AttrUtils::SetInt(ge_model, ATTR_MODEL_VAR_SIZE, 0));
+  EXPECT_NE(ge_model, nullptr);
+
+  DavinciModel model(0, nullptr);
+  model.op_list_[op_desc->GetId()] = super_node->GetOpDesc();
+  const auto operator_info = std::make_shared<Operator>(OpDescUtils::CreateOperatorFromOpDesc(super_node->GetOpDesc()));
+  model.operator_list_[op_desc->GetId()] = operator_info;
+  model.runtime_param_.mem_size = 50000UL;
+  std::vector<uint8_t> memory_holder(model.runtime_param_.mem_size);  // 基址
+  model.runtime_param_.logic_mem_base = 0;
+  model.runtime_param_.mem_base = reinterpret_cast<uintptr_t>(memory_holder.data());
+  MemAllocation fm_mem_allocation = {0, static_cast<uint64_t>(model.runtime_param_.mem_base),
+                                     model.runtime_param_.mem_size, ge::MemAllocation::Type::FEATURE_MAP, 0U};
+  model.logical_mem_allocations_.emplace_back(fm_mem_allocation);
+  MemAllocation not_change_mem_item = {0, 0U, UINT64_MAX, ge::MemAllocation::Type::ABSOLUTE, 0U};
+  model.logical_mem_allocations_.emplace_back(not_change_mem_item);
+
+  rtStream_t stream1 = nullptr;
+  model.reusable_stream_allocator_ = ReusableStreamAllocator::Create();
+  model.reusable_stream_allocator_->GetOrCreateRtStream(stream1, 0, 0, 0);
+  rtStream_t stream2 = nullptr;
+  model.reusable_stream_allocator_->GetOrCreateRtStream(stream2, 0, 0, 0);
+  model.stream_list_ = {stream1, stream2};
+
+  SuperKernelV2TaskInfo super_kernel_task_info;
+  TaskRunParam task_run_param = {};
+  const auto parse_ret = super_kernel_task_info.ParseTaskRunParam(skt_task, &model, task_run_param);
+  EXPECT_EQ(parse_ret, SUCCESS);
+  if (parse_ret != SUCCESS) {
+    return;
+  }
+
+  PisToArgs args;
+  int64_t host_data[640] = {0};
+  std::vector<uint8_t> dev_mem(640, 0);
+  args[0].dev_addr = reinterpret_cast<uint64_t>(dev_mem.data());
+  args[0].host_addr = host_data;
+  args[0].len = 640;
+  PisToPersistentWorkspace persistent_workspace;
+  int64_t persist_dev[640] = {0};
+  persistent_workspace[0].dev_addr = reinterpret_cast<uint64_t>(persist_dev);
+  persistent_workspace[0].len = 640;
+
+  for (auto &addr : task_run_param.parsed_input_addrs) {
+    addr.memory_type = 1;
+  }
+  for (auto &addr : task_run_param.parsed_output_addrs) {
+    addr.memory_type = 1;
+  }
+  for (auto &addr : task_run_param.parsed_workspace_addrs) {
+    addr.memory_type = 1;
+  }
+
+  IowAddrs iow_addrs = {std::move(task_run_param.parsed_input_addrs), std::move(task_run_param.parsed_output_addrs),
+                        std::move(task_run_param.parsed_workspace_addrs)};
+  MemManager::Instance().Initialize({RT_MEMORY_HBM});
+  EXPECT_NE(super_kernel_task_info.Init(skt_task, &model, args, persistent_workspace, iow_addrs), SUCCESS);
+}
+
 }  // namespace ge
