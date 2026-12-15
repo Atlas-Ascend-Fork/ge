@@ -4315,6 +4315,26 @@ TEST_F(SymbolicShapeInferenceUT, RefDataCopyOpTest) {
   ASSERT_EQ(SymbolicShapeSymbolizer::Symbolize(cg, input_vec), SUCCESS);
 }
 
+TEST_F(SymbolicShapeInferenceUT, SkipDataWithoutIndex) {
+  auto data =
+      EsCreateGraphInputWithDetails(graph_, 0, "data", DATA, C_DataType::C_DT_FLOAT, C_Format::C_FORMAT_ND, nullptr, 0);
+  ASSERT_NE(data, nullptr);
+  ASSERT_EQ(EsSetGraphOutput(data, 0), 0);
+  auto graph = std::unique_ptr<Graph>(reinterpret_cast<Graph *>(EsBuildGraphAndReset(graph_)));
+  ASSERT_NE(graph, nullptr);
+  auto cg = GraphUtilsEx::GetComputeGraph(*graph);
+  ASSERT_NE(cg, nullptr);
+
+  SetNoStorage(cg, "data", {FORMAT_ND, DT_FLOAT, {-1, 4}}, 0);
+  auto data_node = cg->FindNode("data");
+  ASSERT_NE(data_node, nullptr);
+  auto op_desc = data_node->GetOpDesc();
+  ASSERT_EQ(op_desc->DelAttr("index"), GRAPH_SUCCESS);
+
+  ASSERT_EQ(SymbolicShapeSymbolizer::Symbolize(cg, {BuildTensor({2, 4}, FORMAT_ND, DT_FLOAT)}), SUCCESS);
+  EXPECT_EQ(op_desc->GetOutputDesc(0).GetAttrsGroup<SymbolicDescAttr>(), nullptr);
+}
+
 TEST_F(SymbolicShapeInferenceUT, DummyShapeTest) {
   auto data0 = EsCreateGraphInputWithDetails(graph_, 0, "data0", REFDATA, C_DataType::C_DT_FLOAT, C_Format::C_FORMAT_ND,
                                              nullptr, 0);

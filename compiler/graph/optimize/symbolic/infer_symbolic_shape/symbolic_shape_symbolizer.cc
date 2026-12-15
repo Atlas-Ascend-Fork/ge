@@ -43,8 +43,10 @@ struct DataSymbolizeInfo {
 Status BuildDataSymbolizeInfo(const NodePtr &data_node, const std::vector<GeTensor> &graph_inputs,
                               DataSymbolizeInfo &info) {
   auto op_desc = data_node->GetOpDescBarePtr();
-  GE_ASSERT_TRUE(AttrUtils::GetInt(op_desc, "index", info.dataIndex), "get data node %s index failed",
-                 op_desc->GetName().c_str());
+  if (!AttrUtils::GetInt(op_desc, "index", info.dataIndex)) {
+    GELOGW("Data node %s has no 'index' attr, skip symbolization.", op_desc->GetNamePtr());
+    return ge::UNSUPPORTED;
+  }
   GE_ASSERT_TRUE(static_cast<size_t>(info.dataIndex) < graph_inputs.size(),
                  "Invalid data index %d, graph inputs size %zu", info.dataIndex, graph_inputs.size());
 

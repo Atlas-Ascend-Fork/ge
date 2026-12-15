@@ -12359,4 +12359,51 @@ TEST_F(SymbolicShapeInferenceST, InferShapeForUnsortedSegmentMinFloatNumSegments
   ASSERT_EQ(ssi.Infer(cg), GRAPH_SUCCESS);
 }
 
+/**
+ * 用例描述：图中一个 Data 缺少 index 时，另一条分支仍能完成符号 Shape 推导。
+ * 预置条件：构造两个动态 Data，第二个 Data 连接 Relu，并删除第一个 Data 的 index。
+ * 测试步骤：提供两个输入 Tensor，依次执行输入符号化和符号 Shape 推导。
+ * 预期结果：第一个 Data 没有符号属性，第二个 Data 的符号 Shape 传播至 Relu 输出。
+ */
+TEST_F(SymbolicShapeInferenceST, InferShapeWithUnindexedDataOnOtherBranch) {
+  auto unindexed = builder_->CreateInput(0, "unindexed");
+  auto indexed = builder_->CreateInput(1, "indexed");
+  ASSERT_EQ(es::EsGraphBuilder::SetOutput(unindexed, 0), 0);
+  ASSERT_EQ(es::EsGraphBuilder::SetOutput(es::Relu(indexed), 1), 0);
+  auto graph = builder_->BuildAndReset();
+  ASSERT_NE(graph, nullptr);
+  auto cg = GraphUtilsEx::GetComputeGraph(*graph);
+  ASSERT_NE(cg, nullptr);
+
+  auto unindexed_node = cg->FindNode("unindexed");
+  auto indexed_node = cg->FindNode("indexed");
+  ASSERT_NE(unindexed_node, nullptr);
+  ASSERT_NE(indexed_node, nullptr);
+  SetupDataNodeTensorDesc(unindexed_node, 0, DT_FLOAT, FORMAT_ND);
+  SetupDataNodeTensorDesc(indexed_node, 1, DT_FLOAT, FORMAT_ND);
+  ASSERT_EQ(unindexed_node->GetOpDesc()->DelAttr("index"), GRAPH_SUCCESS);
+
+  const std::vector<GeTensor> inputs{MakeInputTensor({1, 1, 1, 1}, FORMAT_ND, DT_FLOAT),
+                                     MakeInputTensor({2, 3, 4, 5}, FORMAT_ND, DT_FLOAT)};
+  ASSERT_EQ(SymbolicShapeSymbolizer::Symbolize(cg, inputs), SUCCESS);
+  ASSERT_EQ(SymbolicShapeInference().Infer(cg), SUCCESS);
+
+  EXPECT_EQ(unindexed_node->GetOpDesc()->GetOutputDesc(0).GetAttrsGroup<SymbolicDescAttr>(), nullptr);
+  const auto indexed_attr = indexed_node->GetOpDesc()->GetOutputDesc(0).GetAttrsGroup<SymbolicDescAttr>();
+  ASSERT_NE(indexed_attr, nullptr);
+  const auto relu_node = cg->FindFirstNodeMatchType("Relu");
+  ASSERT_NE(relu_node, nullptr);
+  const auto relu_attr = relu_node->GetOpDesc()->GetOutputDesc(0).GetAttrsGroup<SymbolicDescAttr>();
+  ASSERT_NE(relu_attr, nullptr);
+  const auto &relu_shape = relu_attr->symbolic_tensor.GetOriginSymbolShape();
+  EXPECT_EQ(relu_shape, indexed_attr->symbolic_tensor.GetOriginSymbolShape());
+  ASSERT_EQ(relu_shape.GetDimNum(), 4U);
+  const auto shape_env = cg->GetAttrsGroup<ShapeEnvAttr>();
+  ASSERT_NE(shape_env, nullptr);
+  ShapeEnvGuarder guarder(shape_env);
+  int64_t first_dim_hint = 0;
+  ASSERT_TRUE(relu_shape.GetDim(0).GetHint(first_dim_hint));
+  EXPECT_EQ(first_dim_hint, 2);
+}
+
 }  // namespace ge
