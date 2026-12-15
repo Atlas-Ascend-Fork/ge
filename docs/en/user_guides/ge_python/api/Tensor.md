@@ -155,6 +155,7 @@ Returns Tensor object instance.
 - When constructing tensor, only one of data and file_path can be specified, cannot specify both, and cannot specify neither (when neither specified creates empty tensor).
 - Supported data types include: DT_FLOAT, DT_FLOAT16, DT_INT8, DT_INT32, DT_UINT8, DT_INT16, DT_UINT16, DT_UINT32, DT_INT64, DT_UINT64, DT_BOOL. Does not support DT_DOUBLE.
 - shape parameter must be integer list (list of int), if None indicates scalar.
+- When constructing a tensor from a data list, each dimension must be a non-negative int64 value. The list length must equal the product of the dimensions. A scalar (shape=None or shape=[]) requires exactly one element. If any dimension is zero, the list must be empty. The constructor raises ValueError if a dimension is out of range or the length does not match.
 - placement parameter must be Placement enum value.
 - Tensor does not support copy and deepcopy.
 - to_host() only applies to tensors currently on Device; to_device() only applies to tensors currently on Host.

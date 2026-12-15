@@ -135,10 +135,24 @@ class Tensor:
             raise TypeError("data should be List")
 
         c_type, normalized = self._prepare_ctypes_array(data, data_type)
-        c_data_array = (c_type * len(normalized))(*normalized)
+        dims = [int(dim) for dim in shape] if shape is not None else []
+        data_count = len(normalized)
+        shape_count = 1
+        for dim in dims:
+            if not 0 <= dim < (1 << 63):
+                raise ValueError(
+                    "Tensor data shape dimensions must be non-negative int64 values"
+                )
+            # Only a zero dimension can make an oversized product fit again.
+            shape_count = min(shape_count * dim, data_count + 1)
+        if shape_count != data_count:
+            raise ValueError(
+                f"Tensor data length {data_count} does not match shape {dims}"
+            )
 
-        dim_num = len(shape) if shape is not None else 0
-        c_dims_array = (ctypes.c_int64 * dim_num)(*shape) if dim_num > 0 else None
+        c_data_array = (c_type * data_count)(*normalized)
+        dim_num = len(dims)
+        c_dims_array = (ctypes.c_int64 * dim_num)(*dims) if dim_num > 0 else None
         self._handle = esb_lib.EsCreateEsCTensor(
             c_data_array, c_dims_array, dim_num, data_type, format
         )

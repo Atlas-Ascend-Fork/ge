@@ -84,3 +84,29 @@ def test_bool_values_do_not_bypass_unsupported_dtype(tensor_api):
     with pytest.raises(RuntimeError, match="DT_DOUBLE is not supported"):
         module.Tensor([True], data_type=types.DataType.DT_DOUBLE, shape=[1])
     module.esb_lib.EsCreateEsCTensor.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "data,shape",
+    [
+        ([1], [1, 2]),
+        ([1, 2], [1]),
+        ([], None),
+        ([1, 2], []),
+        ([1], [2, 0]),
+        ([], [1 << 32, 1 << 32]),
+    ],
+)
+def test_data_length_must_match_shape_before_native_call(tensor_api, data, shape):
+    module, _ = tensor_api
+    with pytest.raises(ValueError, match="does not match shape"):
+        module.Tensor(data, shape=shape)
+    module.esb_lib.EsCreateEsCTensor.assert_not_called()
+
+
+@pytest.mark.parametrize("dim", [-1, 1 << 63])
+def test_data_shape_requires_nonnegative_int64_dimensions(tensor_api, dim):
+    module, _ = tensor_api
+    with pytest.raises(ValueError, match="non-negative int64"):
+        module.Tensor([], shape=[0, dim])
+    module.esb_lib.EsCreateEsCTensor.assert_not_called()

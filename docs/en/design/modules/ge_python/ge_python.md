@@ -492,7 +492,7 @@ graph_id = 0
 # Add Graph
 session.add_graph(graph_id,graph)
 # Create input_tensor_list
-tensor = Tensor([1, 2, 3, 4, 5], None, [1,2,3], DataType.DT_INT8, Format.FORMAT_ND)
+tensor = Tensor([1, 2, 3, 4, 5, 6], data_type=DataType.DT_INT8, format=Format.FORMAT_ND, shape=[1, 2, 3])
 input_tensor_list = []
 input_tensor_list.append(tensor)
 # Run graph
