@@ -3360,7 +3360,7 @@ TEST_F(ExecuteGraphFacadeTest, EsExecuteOriginSymbolShapeReportsExternalError) {
   auto error = ErrorManager::GetInstance().GetErrorMessage();
   EXPECT_NE(std::string::npos, error.find("E10062"));
   EXPECT_NE(std::string::npos, error.find("EsSetOriginSymbolShape"));
-  EXPECT_EQ(std::string::npos, error.find("E18888"));
+  EXPECT_EQ(std::string::npos, error.find("E19999"));
   input.SetOriginSymbolShape({"s0"});
   error = ErrorManager::GetInstance().GetErrorMessage();
   EXPECT_NE(std::string::npos, error.find("E10062"));

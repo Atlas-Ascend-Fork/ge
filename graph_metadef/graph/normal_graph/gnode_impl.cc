@@ -64,7 +64,7 @@ const char *NodeImpl::NodeContext::GetTypePtr() const {
     const char_t *const ascend_name = name.GetString();                                  \
     const NodeContext node = ResolveNode();                                              \
     if (!node.IsValid()) {                                                               \
-      REPORT_INNER_ERR_MSG("E18888", "the node shared ptr is nullptr, check invalid.");  \
+      REPORT_INNER_ERR_MSG("E19999", "the node shared ptr is nullptr, check invalid.");  \
       GELOGE(GRAPH_FAILED, "[Check][Param] GetAttr: the node shared ptr is not valid."); \
       return GRAPH_FAILED;                                                               \
     }                                                                                    \
@@ -81,7 +81,7 @@ const char *NodeImpl::NodeContext::GetTypePtr() const {
     const char_t *const ascend_name = name.GetString();                                  \
     const NodeContext node = ResolveNode();                                              \
     if (!node.IsValid()) {                                                               \
-      REPORT_INNER_ERR_MSG("E18888", "the node shared ptr is nullptr, check invalid.");  \
+      REPORT_INNER_ERR_MSG("E19999", "the node shared ptr is nullptr, check invalid.");  \
       GELOGE(GRAPH_FAILED, "[Check][Param] SetAttr: the node shared ptr is not valid."); \
       return GRAPH_FAILED;                                                               \
     }                                                                                    \
@@ -128,7 +128,7 @@ NODE_ATTR_SET_IMP(ge::DataType)
 graphStatus NodeImpl::GetType(AscendString &type) const {
   const NodeContext node = ResolveNode();
   if (!node.IsValid()) {
-    REPORT_INNER_ERR_MSG("E18888", "node ptr is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "node ptr is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] GetType: the node shared ptr is not valid.");
     return GRAPH_FAILED;
   }
@@ -142,7 +142,7 @@ graphStatus NodeImpl::GetType(AscendString &type) const {
 graphStatus NodeImpl::GetName(AscendString &name) const {
   const NodeContext node = ResolveNode();
   if (!node.IsValid()) {
-    REPORT_INNER_ERR_MSG("E18888", "node ptr is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "node ptr is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] GetName: the node shared ptr is not valid.");
     return GRAPH_FAILED;
   }
@@ -155,7 +155,7 @@ graphStatus NodeImpl::GetName(AscendString &name) const {
 graphStatus NodeImpl::SetName(const AscendString &name) const {
   const NodeContext node = ResolveNode();
   if (!node.IsValid()) {
-    REPORT_INNER_ERR_MSG("E18888", "node ptr is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "node ptr is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] SetName: the node shared ptr is not valid.");
     return GRAPH_FAILED;
   }
@@ -167,14 +167,14 @@ graphStatus NodeImpl::GetInputIndexByName(const AscendString &name, int32_t &ind
   const char_t *const ascend_name = name.GetString();
   const NodeContext node = ResolveNode();
   if (!node.IsValid()) {
-    REPORT_INNER_ERR_MSG("E18888", "the node shared ptr is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "the node shared ptr is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] GetInputIndexByName: the node shared ptr is not valid.");
     return GRAPH_FAILED;
   }
 
   const OpDescPtr op_desc = node.GetOpDesc();
   if (op_desc == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "get Op desc of node[%s] failed.", node.GetName().c_str());
+    REPORT_INNER_ERR_MSG("E19999", "get Op desc of node[%s] failed.", node.GetName().c_str());
     GELOGE(GRAPH_FAILED, "[Get][OpDesc] of node[%s] failed.", node.GetName().c_str());
     return GRAPH_FAILED;
   }
@@ -189,14 +189,14 @@ graphStatus NodeImpl::GetOutputIndexByName(const AscendString &name, int32_t &in
   const char_t *const ascend_name = name.GetString();
   const NodeContext node = ResolveNode();
   if (!node.IsValid()) {
-    REPORT_INNER_ERR_MSG("E18888", "the node shared ptr is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "the node shared ptr is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] GetOutputIndexByName: the node shared ptr is not valid.");
     return GRAPH_FAILED;
   }
 
   const OpDescPtr op_desc = node.GetOpDesc();
   if (op_desc == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "Get op desc of node[%s] failed.", node.GetName().c_str());
+    REPORT_INNER_ERR_MSG("E19999", "Get op desc of node[%s] failed.", node.GetName().c_str());
     GELOGE(GRAPH_FAILED, "[Get][OpDesc] of node[%s] failed.", node.GetName().c_str());
     return GRAPH_FAILED;
   }
@@ -211,14 +211,14 @@ graphStatus NodeImpl::GetDynamicInputIndexesByName(const AscendString &name, std
   const std::string node_name = name.GetString();
   const NodeContext node = ResolveNode();
   if (!node.IsValid()) {
-    REPORT_INNER_ERR_MSG("E18888", "the node shared ptr is nullptr");
+    REPORT_INNER_ERR_MSG("E19999", "the node shared ptr is nullptr");
     GELOGE(GRAPH_FAILED, "[Check][Param] the node shared ptr is not valid.");
     return GRAPH_FAILED;
   }
 
   const OpDescPtr op_desc = node.GetOpDesc();
   if (op_desc == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "get op desc of node[%s] failed.", node.GetName().c_str());
+    REPORT_INNER_ERR_MSG("E19999", "get op desc of node[%s] failed.", node.GetName().c_str());
     GELOGE(GRAPH_FAILED, "[Get][OpDesc] of node[%s] failed.", node.GetName().c_str());
     return GRAPH_FAILED;
   }
@@ -227,7 +227,7 @@ graphStatus NodeImpl::GetDynamicInputIndexesByName(const AscendString &name, std
     const char *const error_message = indexes.empty()
                                           ? "the dynamic input indexes are empty, input name is invalid."
                                           : "get dynamic input index by name failed, input name is invalid.";
-    REPORT_INNER_ERR_MSG("E18888", "%s", error_message);
+    REPORT_INNER_ERR_MSG("E19999", "%s", error_message);
     GELOGE(GRAPH_FAILED, "[Check][Param] %s", error_message);
     return GRAPH_FAILED;
   }
@@ -239,14 +239,14 @@ graphStatus NodeImpl::GetDynamicOutputIndexesByName(const AscendString &name, st
   const std::string node_name = name.GetString();
   const NodeContext node = ResolveNode();
   if (!node.IsValid()) {
-    REPORT_INNER_ERR_MSG("E18888", "the node shared ptr is nullptr.");
+    REPORT_INNER_ERR_MSG("E19999", "the node shared ptr is nullptr.");
     GELOGE(GRAPH_FAILED, "[Check][Param] the node shared ptr is nullptr.");
     return GRAPH_FAILED;
   }
 
   const OpDescPtr op_desc = node.GetOpDesc();
   if (op_desc == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "get op desc of node[%s] failed.", node.GetName().c_str());
+    REPORT_INNER_ERR_MSG("E19999", "get op desc of node[%s] failed.", node.GetName().c_str());
     GELOGE(GRAPH_FAILED, "[Get][OpDesc] of node[%s] failed.", node.GetName().c_str());
     return GRAPH_FAILED;
   }
@@ -255,7 +255,7 @@ graphStatus NodeImpl::GetDynamicOutputIndexesByName(const AscendString &name, st
     const char *const error_message = indexes.empty()
                                           ? "the dynamic output indexes are empty, output name is invalid."
                                           : "get dynamic output index by name failed, output name is invalid.";
-    REPORT_INNER_ERR_MSG("E18888", "%s", error_message);
+    REPORT_INNER_ERR_MSG("E19999", "%s", error_message);
     GELOGE(GRAPH_FAILED, "[Check][Param] %s", error_message);
     return GRAPH_FAILED;
   }
@@ -266,14 +266,14 @@ graphStatus NodeImpl::GetDynamicOutputIndexesByName(const AscendString &name, st
 size_t NodeImpl::GetInputsSize() const {
   const NodeContext node = ResolveNode();
   if (!node.IsValid()) {
-    REPORT_INNER_ERR_MSG("E18888", "the node shared ptr is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "the node shared ptr is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] GetInputsSize: the node shared ptr is not valid.");
     return GRAPH_FAILED;
   }
 
   const OpDescPtr op_desc = node.GetOpDesc();
   if (op_desc == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "Get op desc of node[%s] failed.", node.GetName().c_str());
+    REPORT_INNER_ERR_MSG("E19999", "Get op desc of node[%s] failed.", node.GetName().c_str());
     GELOGE(GRAPH_FAILED, "[Get][OpDesc] of node[%s] failed.", node.GetName().c_str());
     return GRAPH_FAILED;
   }
@@ -284,14 +284,14 @@ size_t NodeImpl::GetInputsSize() const {
 size_t NodeImpl::GetOutputsSize() const {
   const NodeContext node = ResolveNode();
   if (!node.IsValid()) {
-    REPORT_INNER_ERR_MSG("E18888", "the node shared ptr is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "the node shared ptr is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] GetOutputsSize: the node shared ptr is not valid.");
     return GRAPH_FAILED;
   }
 
   const OpDescPtr op_desc = node.GetOpDesc();
   if (op_desc == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "Get op desc of node[%s] failed.", node.GetName().c_str());
+    REPORT_INNER_ERR_MSG("E19999", "Get op desc of node[%s] failed.", node.GetName().c_str());
     GELOGE(GRAPH_FAILED, "[Get][OpDesc] of node[%s] failed.", node.GetName().c_str());
     return GRAPH_FAILED;
   }
@@ -310,19 +310,19 @@ graphStatus NodeImpl::UpdateDesc(const int32_t index, const TensorDesc &tensor_d
 graphStatus NodeImpl::GetInputDescInner(const int32_t index, TensorDesc &tensor_desc) const {
   const NodeContext node = ResolveNode();
   if (!node.IsValid()) {
-    REPORT_INNER_ERR_MSG("E18888", "the node shared ptr is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "the node shared ptr is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] GetInputDesc: the node shared ptr is not valid.");
     return GRAPH_FAILED;
   }
 
   const OpDescPtr op_desc = node.GetOpDesc();
   if (op_desc == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "Get op desc of node[%s] failed.", node.GetName().c_str());
+    REPORT_INNER_ERR_MSG("E19999", "Get op desc of node[%s] failed.", node.GetName().c_str());
     GELOGE(GRAPH_FAILED, "[Get][OpDesc] of node[%s] failed.", node.GetName().c_str());
     return GRAPH_FAILED;
   }
   if (static_cast<size_t>(index) >= op_desc->GetAllInputsSize()) {
-    REPORT_INNER_ERR_MSG("E18888", "Get tensor desc of node[%s] failed.", node.GetName().c_str());
+    REPORT_INNER_ERR_MSG("E19999", "Get tensor desc of node[%s] failed.", node.GetName().c_str());
     GELOGE(GRAPH_FAILED, "[Get][TensorDesc] of node[%s] failed, invalid index is %d and valid range should be [0, %d)",
            node.GetName().c_str(), index, op_desc->GetAllInputsSize());
     return GRAPH_FAILED;
@@ -341,21 +341,21 @@ graphStatus NodeImpl::GetInputDescInner(const int32_t index, TensorDesc &tensor_
 graphStatus NodeImpl::GetOutputDescInner(const int32_t index, TensorDesc &tensor_desc) const {
   const NodeContext node = ResolveNode();
   if (!node.IsValid()) {
-    REPORT_INNER_ERR_MSG("E18888", "the node shared ptr is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "the node shared ptr is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] GetOutputDesc: the node shared ptr is not valid.");
     return GRAPH_FAILED;
   }
 
   const OpDescPtr op_desc = node.GetOpDesc();
   if (op_desc == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "Get op desc of node[%s] failed.", node.GetName().c_str());
+    REPORT_INNER_ERR_MSG("E19999", "Get op desc of node[%s] failed.", node.GetName().c_str());
     GELOGE(GRAPH_FAILED, "[Get][OpDesc] of node[%s] failed.", node.GetName().c_str());
     return GRAPH_FAILED;
   }
 
   const ConstGeTensorDescPtr ge_tensor_desc = op_desc->GetOutputDescPtr(static_cast<uint32_t>(index));
   if (ge_tensor_desc == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "Get tensor desc of node[%s] failed.", node.GetName().c_str());
+    REPORT_INNER_ERR_MSG("E19999", "Get tensor desc of node[%s] failed.", node.GetName().c_str());
     GELOGE(GRAPH_FAILED, "[Get][TensorDesc] of node[%s] failed.", node.GetName().c_str());
     return GRAPH_FAILED;
   }
@@ -367,21 +367,21 @@ graphStatus NodeImpl::GetOutputDescInner(const int32_t index, TensorDesc &tensor
 graphStatus NodeImpl::UpdateInputDescInner(const int32_t index, const TensorDesc &tensor_desc) const {
   const NodeContext node = ResolveNode();
   if (!node.IsValid()) {
-    REPORT_INNER_ERR_MSG("E18888", "the node shared ptr is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "the node shared ptr is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] UpdateInputDesc: the node shared ptr is not valid.");
     return GRAPH_FAILED;
   }
 
   const OpDescPtr op_desc = node.GetOpDesc();
   if (op_desc == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "Get op desc of node[%s] failed.", node.GetName().c_str());
+    REPORT_INNER_ERR_MSG("E19999", "Get op desc of node[%s] failed.", node.GetName().c_str());
     GELOGE(GRAPH_FAILED, "[Get][OpDesc] of node[%s] failed.", node.GetName().c_str());
     return GRAPH_FAILED;
   }
 
   const GeTensorDesc ge_tensor_desc = TensorAdapter::TensorDesc2GeTensorDesc(tensor_desc);
   if (op_desc->UpdateInputDesc(static_cast<uint32_t>(index), ge_tensor_desc) != GRAPH_SUCCESS) {
-    REPORT_INNER_ERR_MSG("E18888", "Update input desc of node[%s] failed.", node.GetName().c_str());
+    REPORT_INNER_ERR_MSG("E19999", "Update input desc of node[%s] failed.", node.GetName().c_str());
     GELOGE(GRAPH_FAILED, "[Update][InputDesc] of node[%s] failed.", node.GetName().c_str());
     return GRAPH_FAILED;
   }
@@ -392,21 +392,21 @@ graphStatus NodeImpl::UpdateInputDescInner(const int32_t index, const TensorDesc
 graphStatus NodeImpl::UpdateOutputDescInner(const int32_t index, const TensorDesc &tensor_desc) const {
   const NodeContext node = ResolveNode();
   if (!node.IsValid()) {
-    REPORT_INNER_ERR_MSG("E18888", "the node shared ptr is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "the node shared ptr is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] UpdateOutputDesc: the node shared ptr is not valid.");
     return GRAPH_FAILED;
   }
 
   const OpDescPtr op_desc = node.GetOpDesc();
   if (op_desc == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "Get op desc of node[%s] failed.", node.GetName().c_str());
+    REPORT_INNER_ERR_MSG("E19999", "Get op desc of node[%s] failed.", node.GetName().c_str());
     GELOGE(GRAPH_FAILED, "[Get][OpDesc] of node[%s] failed.", node.GetName().c_str());
     return GRAPH_FAILED;
   }
 
   const GeTensorDesc ge_tensor_desc = TensorAdapter::TensorDesc2GeTensorDesc(tensor_desc);
   if (op_desc->UpdateOutputDesc(static_cast<uint32_t>(index), ge_tensor_desc) != GRAPH_SUCCESS) {
-    REPORT_INNER_ERR_MSG("E18888", "Update input desc of node[%s] failed.", node.GetName().c_str());
+    REPORT_INNER_ERR_MSG("E19999", "Update input desc of node[%s] failed.", node.GetName().c_str());
     GELOGE(GRAPH_FAILED, "[Update][InputDesc] of node[%s] failed.", node.GetName().c_str());
     return GRAPH_FAILED;
   }
@@ -418,7 +418,7 @@ graphStatus NodeImpl::GetAttr(const AscendString &name, AscendString &attr_value
   const char_t *const ascend_name = name.GetString();
   const NodeContext node = ResolveNode();
   if (!node.IsValid()) {
-    REPORT_INNER_ERR_MSG("E18888", "the node shared ptr is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "the node shared ptr is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] GetAttr: the node shared ptr is not valid.");
     return GRAPH_FAILED;
   }
@@ -441,7 +441,7 @@ graphStatus NodeImpl::GetAttr(const AscendString &name, std::vector<AscendString
   const char_t *const ascend_name = name.GetString();
   const NodeContext node = ResolveNode();
   if (!node.IsValid()) {
-    REPORT_INNER_ERR_MSG("E18888", "the node shared ptr is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "the node shared ptr is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] GetAttr: the node shared ptr is not valid.");
     return GRAPH_FAILED;
   }
@@ -466,7 +466,7 @@ graphStatus NodeImpl::SetAttr(const AscendString &name, AscendString &attr_value
   const char_t *const ascend_name = name.GetString();
   const NodeContext node = ResolveNode();
   if (!node.IsValid()) {
-    REPORT_INNER_ERR_MSG("E18888", "the shared ptr is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "the shared ptr is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] SetAttr: the shared ptr is not valid.");
     return GRAPH_FAILED;
   }
@@ -482,7 +482,7 @@ graphStatus NodeImpl::SetAttr(const AscendString &name, std::vector<AscendString
   const char_t *const ascend_name = name.GetString();
   const NodeContext node = ResolveNode();
   if (!node.IsValid()) {
-    REPORT_INNER_ERR_MSG("E18888", "the node shared ptr is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "the node shared ptr is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] SetAttr: the node shared ptr is not valid.");
     return GRAPH_FAILED;
   }
@@ -503,14 +503,14 @@ graphStatus NodeImpl::SetAttr(const AscendString &name, std::vector<AscendString
 graphStatus NodeImpl::GetAllAttrs(std::map<AscendString, AttrValue> &attr_values) const {
   const NodeContext node = ResolveNode();
   if (!node.IsValid()) {
-    REPORT_INNER_ERR_MSG("E18888", "the node shared ptr is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "the node shared ptr is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] GetAllAttrs: the node shared ptr is not valid.");
     return GRAPH_FAILED;
   }
 
   const OpDescPtr op_desc = node.GetOpDesc();
   if (op_desc == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "Get op desc of node[%s] failed.", node.GetName().c_str());
+    REPORT_INNER_ERR_MSG("E19999", "Get op desc of node[%s] failed.", node.GetName().c_str());
     GELOGE(GRAPH_FAILED, "[Get][OpDesc] of node[%s] failed.", node.GetName().c_str());
     return GRAPH_FAILED;
   }
@@ -522,7 +522,7 @@ graphStatus NodeImpl::GetAllAttrs(std::map<AscendString, AttrValue> &attr_values
     }
     AttrValue attr_value;
     if (op.GetAttr(attr.first.c_str(), attr_value) != GRAPH_SUCCESS) {
-      REPORT_INNER_ERR_MSG("E18888", "Get attr[%s] of node[%s] failed.", attr.first.c_str(), node.GetName().c_str());
+      REPORT_INNER_ERR_MSG("E19999", "Get attr[%s] of node[%s] failed.", attr.first.c_str(), node.GetName().c_str());
       GELOGE(GRAPH_FAILED, "[Get][Attr] %s of node[%s] failed.", attr.first.c_str(), node.GetName().c_str());
       attr_values.clear();
       return GRAPH_FAILED;
@@ -535,14 +535,14 @@ graphStatus NodeImpl::GetAllAttrs(std::map<AscendString, AttrValue> &attr_values
 graphStatus NodeImpl::SetAttrs(const std::map<AscendString, AttrValue> &attr_values) const {
   const NodeContext node = ResolveNode();
   if (!node.IsValid()) {
-    REPORT_INNER_ERR_MSG("E18888", "the node shared ptr is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "the node shared ptr is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] SetAttrs: the node shared ptr is not valid.");
     return GRAPH_FAILED;
   }
 
   const OpDescPtr op_desc = node.GetOpDesc();
   if (op_desc == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "Get op desc of node[%s] failed.", node.GetName().c_str());
+    REPORT_INNER_ERR_MSG("E19999", "Get op desc of node[%s] failed.", node.GetName().c_str());
     GELOGE(GRAPH_FAILED, "[Get][OpDesc] of node[%s] failed.", node.GetName().c_str());
     return GRAPH_FAILED;
   }
@@ -550,7 +550,7 @@ graphStatus NodeImpl::SetAttrs(const std::map<AscendString, AttrValue> &attr_val
   for (const auto &attr : attr_values) {
     const char_t *const ascend_name = attr.first.GetString();
     if (ascend_name == nullptr || ascend_name[0] == '\0') {
-      REPORT_INNER_ERR_MSG("E18888", "ascend string error.");
+      REPORT_INNER_ERR_MSG("E19999", "ascend string error.");
       GELOGE(GRAPH_PARAM_INVALID, "[Check][Param] SetAttrs: ascend string error.");
       return GRAPH_PARAM_INVALID;
     }
@@ -559,7 +559,7 @@ graphStatus NodeImpl::SetAttrs(const std::map<AscendString, AttrValue> &attr_val
   for (const auto &attr : attr_values) {
     const std::string attr_name(attr.first.GetString());
     if (op_desc->SetAttr(attr_name, attr.second.impl->MutableAnyValue()) != GRAPH_SUCCESS) {
-      REPORT_INNER_ERR_MSG("E18888", "Set attr[%s] of node[%s] failed.", attr_name.c_str(), node.GetName().c_str());
+      REPORT_INNER_ERR_MSG("E19999", "Set attr[%s] of node[%s] failed.", attr_name.c_str(), node.GetName().c_str());
       GELOGE(GRAPH_FAILED, "[Set][Attr] %s of node[%s] failed.", attr_name.c_str(), node.GetName().c_str());
       return GRAPH_FAILED;
     }
@@ -571,7 +571,7 @@ graphStatus NodeImpl::SetAttr(const AscendString &name, AttrValue &attr_value) c
   const char_t *const ascend_name = name.GetString();
   const NodeContext node = ResolveNode();
   if (!node.IsValid()) {
-    REPORT_INNER_ERR_MSG("E18888", "the node shared ptr is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "the node shared ptr is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] SetAttr: the shared ptr is not valid.");
     return GRAPH_FAILED;
   }
@@ -586,14 +586,14 @@ bool NodeImpl::HasAttr(const AscendString &name) const {
   const char_t *const ascend_name = name.GetString();
   const NodeContext node = ResolveNode();
   if (!node.IsValid()) {
-    REPORT_INNER_ERR_MSG("E18888", "the node shared ptr is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "the node shared ptr is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] HasAttr: the node shared ptr is not valid.");
     return false;
   }
 
   const OpDescPtr op_desc = node.GetOpDesc();
   if (op_desc == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "Get op desc of node[%s] failed.", node.GetName().c_str());
+    REPORT_INNER_ERR_MSG("E19999", "Get op desc of node[%s] failed.", node.GetName().c_str());
     GELOGE(GRAPH_FAILED, "[Get][OpDesc] of node[%s] failed.", node.GetName().c_str());
     return false;
   }
@@ -640,21 +640,21 @@ graphStatus NodeImpl::SetPortAttr(const AscendString &name, const uint32_t index
 graphStatus NodeImpl::GetSubgraph(const uint32_t index, GraphPtr &graph) const {
   const NodeContext node = ResolveNode();
   if (!node.IsValid()) {
-    REPORT_INNER_ERR_MSG("E18888", "the node shared ptr is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "the node shared ptr is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] GetSubgraph: the node shared ptr is not valid.");
     return GRAPH_FAILED;
   }
 
   const GraphContext subgraph = LookupSubgraph(node, index);
   if (!subgraph.IsValid()) {
-    REPORT_INNER_ERR_MSG("E18888", "get subgraph[%u] failed from node[%s].", index, node.GetName().c_str());
+    REPORT_INNER_ERR_MSG("E19999", "get subgraph[%u] failed from node[%s].", index, node.GetName().c_str());
     GELOGE(GRAPH_FAILED, "[Get][SubGraph] subgraph[%u] from node[%s] is nullptr.", index, node.GetName().c_str());
     return GRAPH_FAILED;
   }
 
   graph = WrapGraph(subgraph);
   if (graph == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "create %s graph failed from %s.",
+    REPORT_INNER_ERR_MSG("E19999", "create %s graph failed from %s.",
                          subgraph.compute_graph != nullptr ? "compute" : "execute", node.GetName().c_str());
     GELOGE(GRAPH_FAILED, "[Create][Graph] failed from %s.", node.GetName().c_str());
     return GRAPH_FAILED;
@@ -666,33 +666,33 @@ graphStatus NodeImpl::GetSubgraph(const uint32_t index, GraphPtr &graph) const {
 graphStatus NodeImpl::GetAllSubgraphs(std::vector<GraphPtr> &graph_list) const {
   const NodeContext node = ResolveNode();
   if (!node.IsValid()) {
-    REPORT_INNER_ERR_MSG("E18888", "the node shared ptr is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "the node shared ptr is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] GetALLSubgraphs: the node shared ptr is not valid.");
     return GRAPH_FAILED;
   }
 
   const GraphContext root = LookupRootGraph(node);
   if (!root.IsValid()) {
-    REPORT_INNER_ERR_MSG("E18888", "Failed to find root graph from node %s ", node.GetName().c_str());
+    REPORT_INNER_ERR_MSG("E19999", "Failed to find root graph from node %s ", node.GetName().c_str());
     GELOGE(GRAPH_FAILED, "[Get][RootGraph] Failed to find root graph from node %s ", node.GetName().c_str());
     return GRAPH_FAILED;
   }
   const auto sub_graphs = ListSubgraphs(root);
   if (sub_graphs.empty()) {
-    REPORT_INNER_ERR_MSG("E18888", "get all subgraphs failed from node[%s].", node.GetName().c_str());
+    REPORT_INNER_ERR_MSG("E19999", "get all subgraphs failed from node[%s].", node.GetName().c_str());
     GELOGE(GRAPH_FAILED, "[Get][ALLSubGraphs] failed from node[%s].", node.GetName().c_str());
     return GRAPH_FAILED;
   }
 
   for (const auto &sub_graph : sub_graphs) {
     if (!sub_graph.IsValid()) {
-      REPORT_INNER_ERR_MSG("E18888", "get subgraph failed from node[%s].", node.GetName().c_str());
+      REPORT_INNER_ERR_MSG("E19999", "get subgraph failed from node[%s].", node.GetName().c_str());
       GELOGE(GRAPH_FAILED, "[Get][SubGraph] failed from node[%s].", node.GetName().c_str());
       return GRAPH_FAILED;
     }
     GraphPtr graph = WrapGraph(sub_graph);
     if (graph == nullptr) {
-      REPORT_INNER_ERR_MSG("E18888", "create %s graph failed from node[%s].",
+      REPORT_INNER_ERR_MSG("E19999", "create %s graph failed from node[%s].",
                            sub_graph.compute_graph != nullptr ? "compute" : "execute", node.GetName().c_str());
       GELOGE(GRAPH_FAILED, "[Create][%s] failed from node[%s].",
              sub_graph.compute_graph != nullptr ? "ComputeGraph" : "ExecuteGraph", node.GetName().c_str());
@@ -711,7 +711,7 @@ graphStatus NodeImpl::GetAllSubgraphs(std::vector<GraphPtr> &graph_list) const {
 graphStatus NodeImpl::GetInputConstData(const int32_t index, Tensor &data) const {
   const NodeContext node = ResolveNode();
   if (!node.IsValid()) {
-    REPORT_INNER_ERR_MSG("E18888", "the node shared ptr is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "the node shared ptr is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] GetInputConstData: the node shared ptr is not valid.");
     return GRAPH_FAILED;
   }
@@ -728,7 +728,7 @@ graphStatus NodeImpl::GetInputConstData(const int32_t index, Tensor &data) const
 
   const Operator const_op = CreateOperator(source);
   if (const_op.GetAttr(ATTR_NAME_WEIGHTS.c_str(), data) != GRAPH_SUCCESS) {
-    REPORT_INNER_ERR_MSG("E18888", "Input data node[%s] of node[%s] get data failed.", source.GetName().c_str(),
+    REPORT_INNER_ERR_MSG("E19999", "Input data node[%s] of node[%s] get data failed.", source.GetName().c_str(),
                          node.GetName().c_str());
     GELOGE(GRAPH_FAILED, "[Get][Attr] Input data node[%s] of node[%s] get data failed.", source.GetName().c_str(),
            node.GetName().c_str());

@@ -81,14 +81,14 @@ std::pair<GNodePtr, int32_t> ComputeNodeBackend::GetInDataNodesAndPortIndexs(con
   const std::pair<GNodePtr, int32_t> gnode_idx = {nullptr, 0xFF};
   const std::shared_ptr<Node> node_ptr = node_ptr_.lock();
   if (node_ptr == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "the node ptr is not valid.");
+    REPORT_INNER_ERR_MSG("E19999", "the node ptr is not valid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] Gnode: the node shared ptr is not valid.");
     return gnode_idx;
   }
 
   const auto in_anchor = node_ptr->GetInDataAnchor(index);
   if (in_anchor == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888",
+    REPORT_INNER_ERR_MSG("E19999",
                          "Failed to get in data node of index[%d] from node[%s], "
                          "the anchor does not exist",
                          index, node_ptr->GetName().c_str());
@@ -119,7 +119,7 @@ std::pair<GNodePtr, int32_t> ComputeNodeBackend::GetInDataNodesAndPortIndexs(con
 std::vector<GNodePtr> ComputeNodeBackend::GetInControlNodes() const {
   const std::shared_ptr<Node> node_ptr = node_ptr_.lock();
   if (node_ptr == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "Gnode node impl is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "Gnode node impl is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] Gnode: node impl is nullptr.");
     return {};
   }
@@ -141,7 +141,7 @@ std::vector<GNodePtr> ComputeNodeBackend::GetInControlNodes() const {
 std::vector<GNodePtr> ComputeNodeBackend::GetOutControlNodes() const {
   const std::shared_ptr<Node> node_ptr = node_ptr_.lock();
   if (node_ptr == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "GetOutControlNodes node impl is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "GetOutControlNodes node impl is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] GetOutControlNodes: node impl is nullptr.");
     return {};
   }
@@ -163,14 +163,14 @@ std::vector<GNodePtr> ComputeNodeBackend::GetOutControlNodes() const {
 std::vector<std::pair<GNodePtr, int32_t>> ComputeNodeBackend::GetOutDataNodesAndPortIndexs(const int32_t index) const {
   const std::shared_ptr<Node> node_ptr = node_ptr_.lock();
   if (node_ptr == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "node ptr is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "node ptr is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] Gnode: the node shared ptr is not valid.");
     return {};
   }
 
   const auto out_anchor = node_ptr->GetOutDataAnchor(index);
   if (out_anchor == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888",
+    REPORT_INNER_ERR_MSG("E19999",
                          "Failed to get out data node of index %d from node %s, "
                          "the anchor does not exist",
                          index, node_ptr->GetName().c_str());
@@ -185,7 +185,7 @@ std::vector<std::pair<GNodePtr, int32_t>> ComputeNodeBackend::GetOutDataNodesAnd
   const auto in_data_anchors = out_anchor->GetPeerInDataAnchorsPtr();
   for (auto &in_data_anchor : in_data_anchors) {
     if (in_data_anchor == nullptr) {
-      REPORT_INNER_ERR_MSG("E18888", "In data anchor of node[%s] is nullptr.", node_ptr->GetName().c_str());
+      REPORT_INNER_ERR_MSG("E19999", "In data anchor of node[%s] is nullptr.", node_ptr->GetName().c_str());
       GELOGE(GRAPH_FAILED, "[Check][Param] In data anchor of node[%s] is nullptr.", node_ptr->GetName().c_str());
       return {};
     }

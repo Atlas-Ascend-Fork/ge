@@ -83,7 +83,7 @@ graphStatus EsMoveSubgraphToRoot(Graph &root_graph) {
       GE_ASSERT_GRAPH_SUCCESS(subgraph->GetName(subgraph_name));
       const char *subgraph_name_cstr = subgraph_name.GetString();
       if (root_graph.GetSubGraph(subgraph_name_cstr) != nullptr) {
-        REPORT_INNER_ERR_MSG("E18888", "Es move subgraph %s to root graph %s failed: subgraph existed",
+        REPORT_INNER_ERR_MSG("E19999", "Es move subgraph %s to root graph %s failed: subgraph existed",
                              subgraph_name_cstr, root_graph_name.GetString());
         GELOGE(GRAPH_FAILED, "[EsRemove][SubgraphToRoot] The subgraph %s existed in root graph %s ", subgraph_name_cstr,
                root_graph_name.GetString());

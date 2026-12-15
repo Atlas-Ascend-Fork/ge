@@ -108,7 +108,7 @@ Status ProcessUtils::DoMkdir(const char_t *tmp_dir_path, mmMode_t mode) {
       auto create_errno = errno;
       // may create dir multi thread
       if (mmAccess2(tmp_dir_path, M_F_OK) != EN_OK) {
-        REPORT_INNER_ERR_MSG("E18888",
+        REPORT_INNER_ERR_MSG("E19999",
                              "Cannot create directory %s. Make sure the directory "
                              "exists and writable. errmsg:%s",
                              tmp_dir_path, GetErrorNumStr(create_errno).c_str());
@@ -130,7 +130,7 @@ Status ProcessUtils::CreateDir(const std::string &directory_path) {
 
 Status ProcessUtils::CreateDir(const std::string &directory_path, uint32_t mode) {
   if (directory_path.empty()) {
-    REPORT_INNER_ERR_MSG("E18888", "directory path is empty, check invalid");
+    REPORT_INNER_ERR_MSG("E19999", "directory path is empty, check invalid");
     GELOGE(FAILED, "[Check][Param] directory path is empty.");
     return FAILED;
   }

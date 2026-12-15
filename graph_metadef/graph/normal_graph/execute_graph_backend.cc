@@ -51,7 +51,7 @@ graphStatus ExecuteGraphBackend::RegisterSubgraph(const Graph &subgraph) {
 }
 
 graphStatus ExecuteGraphBackend::RecoverOperators() {
-  REPORT_INNER_ERR_MSG("E18888", "graph.impl_->compute_graph_ is nullptr, check invalid.");
+  REPORT_INNER_ERR_MSG("E19999", "graph.impl_->compute_graph_ is nullptr, check invalid.");
   GELOGE(GRAPH_FAILED, "[Check][Param] graph.impl_->compute_graph_ is nullptr, check invalid.");
   return GRAPH_FAILED;
 }
@@ -78,7 +78,7 @@ void ExecuteGraphBackend::BuildGraphFromInputs(const std::vector<Operator> &inpu
 
 std::vector<GNode> ExecuteGraphBackend::GetDirectNode() const {
   if (graph_ == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "impl execute graph is nullptr.");
+    REPORT_INNER_ERR_MSG("E19999", "impl execute graph is nullptr.");
     GELOGE(GRAPH_FAILED, "[Get][Graph] GetDirectNode: execute graph ptr is nullptr, graph %s", name_.c_str());
     return {};
   }
@@ -87,7 +87,7 @@ std::vector<GNode> ExecuteGraphBackend::GetDirectNode() const {
 
 std::vector<GNode> ExecuteGraphBackend::GetAllNodes() const {
   if (graph_ == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "impl execute graph is nullptr.");
+    REPORT_INNER_ERR_MSG("E19999", "impl execute graph is nullptr.");
     GELOGE(GRAPH_FAILED, "[Get][Graph] GetAllNodes: execute graph ptr is nullptr, graph %s", name_.c_str());
     return {};
   }

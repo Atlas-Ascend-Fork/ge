@@ -62,7 +62,7 @@ GuardedExecutionPoint *GuardCheckCache::FindOrCreateGuarded(const std::vector<ge
     return gep;
   }
 
-  REPORT_INNER_ERR_MSG("W18888", "There is no hint GEP, cache size(%" PRIu64 "). Guard miss reason in info log",
+  REPORT_INNER_ERR_MSG("W29999", "There is no hint GEP, cache size(%" PRIu64 "). Guard miss reason in info log",
                        cache_models_.size());
   gep = new GuardedExecutionPoint(owner_point_);
   GE_ASSERT_SUCCESS(AddCompiledCompiledGraph(gep));

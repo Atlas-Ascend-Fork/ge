@@ -375,7 +375,7 @@ After compilation completes, `GraphLint` performs final read-write conflict veri
    - Collect all write nodes and read nodes
    - Check whether any two write nodes have control dependency (judge reachability through connection matrix)
    - Check whether each write node and each read node have control dependency
-   - If no control dependency exists, execution order is uncertain, issue `W18888` warning
+   - If no control dependency exists, execution order is uncertain, issue `W29999` warning
 
 ---
 

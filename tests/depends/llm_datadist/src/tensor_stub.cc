@@ -130,7 +130,7 @@ int64_t Shape::GetShapeSize() const {
       }
 
       if (!Int64MulNotOverflow(size, i)) {
-        REPORT_INNER_ERR_MSG("E18888", "mul overflow: %" PRId64 ", %" PRId64, size, i);
+        REPORT_INNER_ERR_MSG("E19999", "mul overflow: %" PRId64 ", %" PRId64, size, i);
         LLMLOGE(GRAPH_FAILED, "[Check][Overflow] mul overflow: %" PRId64 ", %" PRId64, size, i);
         size = 0;
         return size;
@@ -311,7 +311,7 @@ const uint8_t *TensorImpl::MallocAlignedPtr(const size_t size) {
   if (aligned_ptr_ == nullptr) {
     aligned_ptr_ = llm::MakeShared<AlignedPtr>(length_);
     if (aligned_ptr_ == nullptr) {
-      REPORT_INNER_ERR_MSG("E18888", "create AlignedPtr failed.");
+      REPORT_INNER_ERR_MSG("E19999", "create AlignedPtr failed.");
       LLMLOGE(GRAPH_FAILED, "[Create][AlignedPtr] failed.");
       return nullptr;
     }
@@ -371,7 +371,7 @@ graphStatus TensorImpl::SetData(const uint8_t *const data, const size_t size) {
   while (remain_size > SECUREC_MEM_MAX_LEN) {
     if (memcpy_s(llm::ValueToPtr(dst_addr), SECUREC_MEM_MAX_LEN, llm::ValueToPtr(src_addr), SECUREC_MEM_MAX_LEN) !=
         EOK) {
-      REPORT_INNER_ERR_MSG("E18888", "memcpy failed, size = %" PRIu64 "", SECUREC_MEM_MAX_LEN);
+      REPORT_INNER_ERR_MSG("E19999", "memcpy failed, size = %" PRIu64 "", SECUREC_MEM_MAX_LEN);
       LLMLOGE(GRAPH_FAILED, "[Memcpy][Data] failed, size = %" PRIu64 "", SECUREC_MEM_MAX_LEN);
       return GRAPH_FAILED;
     }
@@ -380,7 +380,7 @@ graphStatus TensorImpl::SetData(const uint8_t *const data, const size_t size) {
     src_addr += SECUREC_MEM_MAX_LEN;
   }
   if (memcpy_s(llm::ValueToPtr(dst_addr), remain_size, llm::ValueToPtr(src_addr), remain_size) != EOK) {
-    REPORT_INNER_ERR_MSG("E18888", "memcpy failed, size=%zu", remain_size);
+    REPORT_INNER_ERR_MSG("E19999", "memcpy failed, size=%zu", remain_size);
     LLMLOGE(GRAPH_FAILED, "[Memcpy][Data] failed, size=%zu", remain_size);
     return GRAPH_FAILED;
   }
@@ -402,7 +402,7 @@ graphStatus TensorImpl::SetData(const std::string &data) {
     const size_t total_size = data.size() + sizeof(StringHead) + 1U;
     const std::unique_ptr<char_t[]> buff = ComGraphMakeUnique<char_t[]>(total_size);
     if (buff == nullptr) {
-      REPORT_INNER_ERR_MSG("E18888", "allocate string raw data buff failed, size:%zu", total_size);
+      REPORT_INNER_ERR_MSG("E19999", "allocate string raw data buff failed, size:%zu", total_size);
       LLMLOGE(GRAPH_FAILED, "[New][Buffer] allocate string raw data buff failed");
       return GRAPH_FAILED;
     }
@@ -414,7 +414,7 @@ graphStatus TensorImpl::SetData(const std::string &data) {
     string_head->len = static_cast<int64_t>(data.size());
     const int32_t memcpy_ret = memcpy_s(raw_data, total_size - sizeof(StringHead), data.c_str(), data.size() + 1U);
     if (memcpy_ret != EOK) {
-      REPORT_INNER_ERR_MSG("E18888", "memcpy data failed, ret:%d, size:%zu.", memcpy_ret, data.size() + 1U);
+      REPORT_INNER_ERR_MSG("E19999", "memcpy data failed, ret:%d, size:%zu.", memcpy_ret, data.size() + 1U);
       LLMLOGE(GRAPH_FAILED, "[Copy][Data] failed, ret:%d", memcpy_ret);
       return GRAPH_FAILED;
     }
@@ -426,7 +426,7 @@ graphStatus TensorImpl::SetData(const std::string &data) {
 
 graphStatus TensorImpl::SetData(const std::vector<std::string> &data) {
   if (data.empty()) {
-    REPORT_INNER_ERR_MSG("E18888", "there is no data, please check the input variable");
+    REPORT_INNER_ERR_MSG("E19999", "there is no data, please check the input variable");
     LLMLOGE(GRAPH_FAILED, "[Check][Param] there is no data, please check the input variable");
     return GRAPH_FAILED;
   }
@@ -440,7 +440,7 @@ graphStatus TensorImpl::SetData(const std::vector<std::string> &data) {
 
   const std::unique_ptr<char_t[]> buff = ComGraphMakeUnique<char_t[]>(total_size);
   if (buff == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "allocate string raw data buff failed, size:%zu", total_size);
+    REPORT_INNER_ERR_MSG("E19999", "allocate string raw data buff failed, size:%zu", total_size);
     LLMLOGE(GRAPH_FAILED, "[New][Buffer] allocate string raw data buff failed");
     return GRAPH_FAILED;
   }
@@ -452,7 +452,7 @@ graphStatus TensorImpl::SetData(const std::vector<std::string> &data) {
     llm::PtrAdd<StringHead>(string_head, data.size(), i)->addr = static_cast<int64_t>(ptr_size);
     llm::PtrAdd<StringHead>(string_head, data.size(), i)->len = static_cast<int64_t>(data[i].size());
     if (total_size < ptr_size) {
-      REPORT_INNER_ERR_MSG("E18888", "Subtraction invalid, total_size:%zu, ptr_size:%" PRIu64, total_size, ptr_size);
+      REPORT_INNER_ERR_MSG("E19999", "Subtraction invalid, total_size:%zu, ptr_size:%" PRIu64, total_size, ptr_size);
       LLMLOGE(GRAPH_FAILED, "[Check][Param] Subtraction invalid, total_size: %zu, ptr_size: %" PRIu64, total_size,
               ptr_size);
       return GRAPH_FAILED;
@@ -572,7 +572,7 @@ graphStatus Tensor::SetData(const std::vector<AscendString> &datas) {
     std::vector<std::string> tensor_data;
     for (auto &data : datas) {
       if (data.GetString() == nullptr) {
-        REPORT_INNER_ERR_MSG("E18888", "Data is nullptr. check invalid");
+        REPORT_INNER_ERR_MSG("E19999", "Data is nullptr. check invalid");
         LLMLOGE(GRAPH_FAILED, "[Check][Param] Data is nullptr.");
         return GRAPH_FAILED;
       }

@@ -36,12 +36,12 @@
   graphStatus GNode::GetAttr(const AscendString &name, ArgType &attr_value) const {     \
     const char_t *const ascend_name = name.GetString();                                 \
     if (std::string(ascend_name).empty()) {                                             \
-      REPORT_INNER_ERR_MSG("E18888", "ascend std::string error.");                      \
+      REPORT_INNER_ERR_MSG("E19999", "ascend std::string error.");                      \
       GELOGE(GRAPH_PARAM_INVALID, "[Check][Param] GetAttr: ascend std::string error."); \
       return GRAPH_PARAM_INVALID;                                                       \
     }                                                                                   \
     if (impl_ == nullptr) {                                                             \
-      REPORT_INNER_ERR_MSG("E18888", "node impl is nullptr, check invalid.");           \
+      REPORT_INNER_ERR_MSG("E19999", "node impl is nullptr, check invalid.");           \
       GELOGE(GRAPH_FAILED, "[Check][Param] GetAttr: node impl is nullptr.");            \
       return GRAPH_FAILED;                                                              \
     }                                                                                   \
@@ -52,12 +52,12 @@
   graphStatus GNode::SetAttr(const AscendString &name, ArgType &attr_value) const {     \
     const char_t *const ascend_name = name.GetString();                                 \
     if (std::string(ascend_name).empty()) {                                             \
-      REPORT_INNER_ERR_MSG("E18888", "ascend std::string error.");                      \
+      REPORT_INNER_ERR_MSG("E19999", "ascend std::string error.");                      \
       GELOGE(GRAPH_PARAM_INVALID, "[Check][Param] SetAttr: ascend std::string error."); \
       return GRAPH_PARAM_INVALID;                                                       \
     }                                                                                   \
     if (impl_ == nullptr) {                                                             \
-      REPORT_INNER_ERR_MSG("E18888", "node impl is nullptr, check invalid.");           \
+      REPORT_INNER_ERR_MSG("E19999", "node impl is nullptr, check invalid.");           \
       GELOGE(GRAPH_FAILED, "[Check][Param] SetAttr: node impl is nullptr.");            \
       return GRAPH_FAILED;                                                              \
     }                                                                                   \
@@ -100,7 +100,7 @@ NodePtr NodeAdapter::GNode2Node(const ge::GNode &node) {
     return nullptr;
   }
   if (node.impl_ == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "param graph_node.impl_ is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "param graph_node.impl_ is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] GNode2Node: gnode impl is nullptr.");
     return nullptr;
   }
@@ -109,7 +109,7 @@ NodePtr NodeAdapter::GNode2Node(const ge::GNode &node) {
 
 GNode NodeAdapter::Node2GNode(const ge::NodePtr &node) {
   if (node == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "param node is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "param node is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] Node2GNode: node is nullptr");
     return GNode();
   }
@@ -126,14 +126,14 @@ GNode NodeAdapter::Node2GNode(const ge::NodePtr &node) {
 
 GNodePtr NodeAdapter::Node2GNodePtr(const ge::NodePtr &node) {
   if (node == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "param node is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "param node is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] Node2GNodePtr: node is nullptr");
     return nullptr;
   }
 
   const GNodePtr gnode = MakeShared<GNode>();
   if (gnode == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "create GNode failed.");
+    REPORT_INNER_ERR_MSG("E19999", "create GNode failed.");
     GELOGE(GRAPH_FAILED, "[Create][GNode] Node2GNodePtr: gnode is nullptr, node[%s].", node->GetName().c_str());
     return nullptr;
   }
@@ -155,7 +155,7 @@ GNode::GNode() {
 
 graphStatus GNode::GetType(AscendString &type) const {
   if (impl_ == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "impl_ is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "impl_ is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] GetType: node impl is nullptr.");
     return GRAPH_FAILED;
   }
@@ -165,7 +165,7 @@ graphStatus GNode::GetType(AscendString &type) const {
 
 graphStatus GNode::GetName(AscendString &name) const {
   if (impl_ == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "node impl is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "node impl is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] GetName: node impl is nullptr.");
     return GRAPH_FAILED;
   }
@@ -175,7 +175,7 @@ graphStatus GNode::GetName(AscendString &name) const {
 
 graphStatus GNode::SetName(const AscendString &name) {
   if (impl_ == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "node impl is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "node impl is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] SetName: node impl is nullptr.");
     return GRAPH_FAILED;
   }
@@ -186,7 +186,7 @@ graphStatus GNode::SetName(const AscendString &name) {
 std::pair<GNodePtr, int32_t> GNode::GetInDataNodesAndPortIndexs(const int32_t index) const {
   const std::pair<GNodePtr, int32_t> gnode_idx = {nullptr, 0xFF};
   if (impl_ == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "node impl is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "node impl is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] Gnode: node impl is nullptr.");
     return gnode_idx;
   }
@@ -196,7 +196,7 @@ std::pair<GNodePtr, int32_t> GNode::GetInDataNodesAndPortIndexs(const int32_t in
 
 std::vector<GNodePtr> GNode::GetInControlNodes() const {
   if (impl_ == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "Gnode node impl is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "Gnode node impl is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] Gnode: node impl is nullptr.");
     return {};
   }
@@ -206,7 +206,7 @@ std::vector<GNodePtr> GNode::GetInControlNodes() const {
 
 std::vector<std::pair<GNodePtr, int32_t>> GNode::GetOutDataNodesAndPortIndexs(const int32_t index) const {
   if (impl_ == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "node impl is nullptr, check invalid");
+    REPORT_INNER_ERR_MSG("E19999", "node impl is nullptr, check invalid");
     GELOGE(GRAPH_FAILED, "[Check][Param] Gnode: node impl is nullptr.");
     return {};
   }
@@ -216,7 +216,7 @@ std::vector<std::pair<GNodePtr, int32_t>> GNode::GetOutDataNodesAndPortIndexs(co
 
 std::vector<GNodePtr> GNode::GetOutControlNodes() const {
   if (impl_ == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "GetOutControlNodes node impl is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "GetOutControlNodes node impl is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] GetOutControlNodes: node impl is nullptr.");
     return {};
   }
@@ -226,7 +226,7 @@ std::vector<GNodePtr> GNode::GetOutControlNodes() const {
 
 graphStatus GNode::GetInputConstData(const int32_t index, Tensor &data) const {
   if (impl_ == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "node impl is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "node impl is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] GetInputConstData: node impl is nullptr.");
     return GRAPH_FAILED;
   }
@@ -237,13 +237,13 @@ graphStatus GNode::GetInputConstData(const int32_t index, Tensor &data) const {
 graphStatus GNode::GetInputIndexByName(const AscendString &name, int32_t &index) {
   const char_t *const ascend_name = name.GetString();
   if (std::string(ascend_name).empty()) {
-    REPORT_INNER_ERR_MSG("E18888", "ascend string error.");
+    REPORT_INNER_ERR_MSG("E19999", "ascend string error.");
     GELOGE(GRAPH_PARAM_INVALID, "[Check][Param] GetInputIndexByName: ascend string error.");
     return GRAPH_PARAM_INVALID;
   }
 
   if (impl_ == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "node impl is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "node impl is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] GetInputIndexByName: node impl is nullptr.");
     return GRAPH_FAILED;
   }
@@ -254,13 +254,13 @@ graphStatus GNode::GetInputIndexByName(const AscendString &name, int32_t &index)
 graphStatus GNode::GetOutputIndexByName(const AscendString &name, int32_t &index) {
   const char_t *const ascend_name = name.GetString();
   if (std::string(ascend_name).empty()) {
-    REPORT_INNER_ERR_MSG("E18888", "ascend string error.");
+    REPORT_INNER_ERR_MSG("E19999", "ascend string error.");
     GELOGE(GRAPH_PARAM_INVALID, "[Check][Param] GetOutputIndexByName: ascend string error.");
     return GRAPH_PARAM_INVALID;
   }
 
   if (impl_ == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "node impl is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "node impl is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] GetOutputIndexByName: node impl is nullptr.");
     return GRAPH_FAILED;
   }
@@ -271,13 +271,13 @@ graphStatus GNode::GetOutputIndexByName(const AscendString &name, int32_t &index
 graphStatus GNode::GetDynamicInputIndexesByName(const AscendString &name, std::vector<int32_t> &indexes) {
   const std::string node_name = name.GetString();
   if (node_name.empty()) {
-    REPORT_INNER_ERR_MSG("E18888", "input name is empty.");
+    REPORT_INNER_ERR_MSG("E19999", "input name is empty.");
     GELOGE(GRAPH_PARAM_INVALID, "[Check][Param] input name is empty.");
     return GRAPH_PARAM_INVALID;
   }
 
   if (impl_ == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "node impl is nullptr.");
+    REPORT_INNER_ERR_MSG("E19999", "node impl is nullptr.");
     GELOGE(GRAPH_FAILED, "[Check][Param] node impl is nullptr.");
     return GRAPH_FAILED;
   }
@@ -288,13 +288,13 @@ graphStatus GNode::GetDynamicInputIndexesByName(const AscendString &name, std::v
 graphStatus GNode::GetDynamicOutputIndexesByName(const AscendString &name, std::vector<int32_t> &indexes) {
   const std::string node_name = name.GetString();
   if (node_name.empty()) {
-    REPORT_INNER_ERR_MSG("E18888", "output name is empty.");
+    REPORT_INNER_ERR_MSG("E19999", "output name is empty.");
     GELOGE(GRAPH_PARAM_INVALID, "[Check][Param] output name is empty.");
     return GRAPH_PARAM_INVALID;
   }
 
   if (impl_ == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "node impl is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "node impl is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] node impl is nullptr.");
     return GRAPH_FAILED;
   }
@@ -304,7 +304,7 @@ graphStatus GNode::GetDynamicOutputIndexesByName(const AscendString &name, std::
 
 size_t GNode::GetInputsSize() const {
   if (impl_ == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "node impl is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "node impl is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] GetInputsSize: node impl is nullptr.");
     return GRAPH_FAILED;
   }
@@ -314,7 +314,7 @@ size_t GNode::GetInputsSize() const {
 
 size_t GNode::GetOutputsSize() const {
   if (impl_ == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "node impl is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "node impl is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] GetOutputsSize: node impl is nullptr.");
     return GRAPH_FAILED;
   }
@@ -324,13 +324,13 @@ size_t GNode::GetOutputsSize() const {
 
 graphStatus GNode::GetInputDesc(const int32_t index, TensorDesc &tensor_desc) const {
   if (index < 0) {
-    REPORT_INNER_ERR_MSG("E18888", "index:%d cannot be less than zero, check invalid.", index);
+    REPORT_INNER_ERR_MSG("E19999", "index:%d cannot be less than zero, check invalid.", index);
     GELOGE(GRAPH_PARAM_INVALID, "[Check][Param] GetInputDesc: index[%d] cannot be less than zero.", index);
     return GRAPH_PARAM_INVALID;
   }
 
   if (impl_ == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "node impl is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "node impl is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] GetInputDesc: node impl is nullptr.");
     return GRAPH_FAILED;
   }
@@ -340,13 +340,13 @@ graphStatus GNode::GetInputDesc(const int32_t index, TensorDesc &tensor_desc) co
 
 graphStatus GNode::UpdateInputDesc(const int32_t index, const TensorDesc &tensor_desc) {
   if (index < 0) {
-    REPORT_INNER_ERR_MSG("E18888", "index:%d cannot be less than zero.", index);
+    REPORT_INNER_ERR_MSG("E19999", "index:%d cannot be less than zero.", index);
     GELOGE(GRAPH_PARAM_INVALID, "[Check][Param] UpdateInputDesc: index[%d] cannot be less than zero.", index);
     return GRAPH_PARAM_INVALID;
   }
 
   if (impl_ == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "node impl is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "node impl is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] UpdateInputDesc: node impl is nullptr.");
     return GRAPH_FAILED;
   }
@@ -356,13 +356,13 @@ graphStatus GNode::UpdateInputDesc(const int32_t index, const TensorDesc &tensor
 
 graphStatus GNode::GetOutputDesc(const int32_t index, TensorDesc &tensor_desc) const {
   if (index < 0) {
-    REPORT_INNER_ERR_MSG("E18888", "index:%d cannot be less than zero.", index);
+    REPORT_INNER_ERR_MSG("E19999", "index:%d cannot be less than zero.", index);
     GELOGE(GRAPH_PARAM_INVALID, "[Check][Param] GetOutputDesc: index[%d] cannot be less than zero.", index);
     return GRAPH_PARAM_INVALID;
   }
 
   if (impl_ == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "node impl is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "node impl is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] GetOutputDesc: node impl is nullptr.");
     return GRAPH_FAILED;
   }
@@ -372,13 +372,13 @@ graphStatus GNode::GetOutputDesc(const int32_t index, TensorDesc &tensor_desc) c
 
 graphStatus GNode::UpdateOutputDesc(const int32_t index, const TensorDesc &tensor_desc) {
   if (index < 0) {
-    REPORT_INNER_ERR_MSG("E18888", "index:%d cannot be less than zero.", index);
+    REPORT_INNER_ERR_MSG("E19999", "index:%d cannot be less than zero.", index);
     GELOGE(GRAPH_PARAM_INVALID, "[Check][Param] GNode: index[%d] cannot be less than zero.", index);
     return GRAPH_PARAM_INVALID;
   }
 
   if (impl_ == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "node impl is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "node impl is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] UpdateOutputDesc: node impl is nullptr.");
     return GRAPH_FAILED;
   }
@@ -407,13 +407,13 @@ NODE_ATTR_GET_IMP(AttrValue)
 graphStatus GNode::GetAttr(const AscendString &name, AscendString &attr_value) const {
   const char_t *const ascend_name = name.GetString();
   if (std::string(ascend_name).empty()) {
-    REPORT_INNER_ERR_MSG("E18888", "name ascend string error");
+    REPORT_INNER_ERR_MSG("E19999", "name ascend string error");
     GELOGE(GRAPH_PARAM_INVALID, "GetAttr: name ascend string error.");
     return GRAPH_PARAM_INVALID;
   }
 
   if (impl_ == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "node impl is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "node impl is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] GetAttr: node impl is nullptr.");
     return GRAPH_FAILED;
   }
@@ -424,13 +424,13 @@ graphStatus GNode::GetAttr(const AscendString &name, AscendString &attr_value) c
 graphStatus GNode::GetAttr(const AscendString &name, std::vector<AscendString> &attr_values) const {
   const char_t *const ascend_name = name.GetString();
   if (std::string(ascend_name).empty()) {
-    REPORT_INNER_ERR_MSG("E18888", "name ascend string error");
+    REPORT_INNER_ERR_MSG("E19999", "name ascend string error");
     GELOGE(GRAPH_PARAM_INVALID, "[Check][Param] GetAttr: name ascend string error.");
     return GRAPH_PARAM_INVALID;
   }
 
   if (impl_ == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "node impl is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "node impl is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] GetAttr: node impl is nullptr.");
     return GRAPH_FAILED;
   }
@@ -441,7 +441,7 @@ graphStatus GNode::GetAttr(const AscendString &name, std::vector<AscendString> &
 graphStatus GNode::GetAllAttrs(std::map<AscendString, AttrValue> &attr_values) const {
   attr_values.clear();
   if (impl_ == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "node impl is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "node impl is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] GetAllAttrs: node impl is nullptr.");
     return GRAPH_FAILED;
   }
@@ -469,13 +469,13 @@ NODE_ATTR_SET_IMP(ge::DataType)
 graphStatus GNode::SetAttr(const AscendString &name, AttrValue &attr_value) const {
   const char_t *const ascend_name = name.GetString();
   if (std::string(ascend_name).empty()) {
-    REPORT_INNER_ERR_MSG("E18888", "ascend string error.");
+    REPORT_INNER_ERR_MSG("E19999", "ascend string error.");
     GELOGE(GRAPH_PARAM_INVALID, "[Check][Param] SetAttr: ascend string error.");
     return GRAPH_PARAM_INVALID;
   }
 
   if (impl_ == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "node impl is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "node impl is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] SetAttr: node impl is nullptr.");
     return GRAPH_FAILED;
   }
@@ -486,13 +486,13 @@ graphStatus GNode::SetAttr(const AscendString &name, AttrValue &attr_value) cons
 graphStatus GNode::SetAttr(const AscendString &name, AscendString &attr_value) const {
   const char_t *const ascend_name = name.GetString();
   if (std::string(ascend_name).empty()) {
-    REPORT_INNER_ERR_MSG("E18888", "name ascend string error");
+    REPORT_INNER_ERR_MSG("E19999", "name ascend string error");
     GELOGE(GRAPH_PARAM_INVALID, "[Check][Param] SetAttr: name ascend string error.");
     return GRAPH_PARAM_INVALID;
   }
 
   if (impl_ == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "node impl is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "node impl is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] SetAttr: node impl is nullptr.");
     return GRAPH_FAILED;
   }
@@ -503,7 +503,7 @@ graphStatus GNode::SetAttr(const AscendString &name, AscendString &attr_value) c
 graphStatus GNode::SetAttr(const AscendString &name, std::vector<AscendString> &attr_values) const {
   const char_t *const ascend_name = name.GetString();
   if (std::string(ascend_name).empty()) {
-    REPORT_INNER_ERR_MSG("E18888", "name ascend string error");
+    REPORT_INNER_ERR_MSG("E19999", "name ascend string error");
     GELOGE(GRAPH_PARAM_INVALID, "[Check][Param] SetAttr: name ascend string error.");
     return GRAPH_PARAM_INVALID;
   }
@@ -511,14 +511,14 @@ graphStatus GNode::SetAttr(const AscendString &name, std::vector<AscendString> &
   for (auto &attr_val : attr_values) {
     const char_t *const ascend_attr_value = attr_val.GetString();
     if (std::string(ascend_attr_value).empty()) {
-      REPORT_INNER_ERR_MSG("E18888", "param attr values are invalid");
+      REPORT_INNER_ERR_MSG("E19999", "param attr values are invalid");
       GELOGE(GRAPH_PARAM_INVALID, "[Check][Param] SetAttr: attr val error.");
       return GRAPH_PARAM_INVALID;
     }
   }
 
   if (impl_ == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "node impl is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "node impl is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] SetAttr: node impl is nullptr.");
     return GRAPH_FAILED;
   }
@@ -528,7 +528,7 @@ graphStatus GNode::SetAttr(const AscendString &name, std::vector<AscendString> &
 
 graphStatus GNode::SetAttrs(const std::map<AscendString, AttrValue> &attr_values) const {
   if (impl_ == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "node impl is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "node impl is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] SetAttrs: node impl is nullptr.");
     return GRAPH_FAILED;
   }
@@ -539,13 +539,13 @@ graphStatus GNode::SetAttrs(const std::map<AscendString, AttrValue> &attr_values
 bool GNode::HasAttr(const AscendString &name) {
   const char_t *const ascend_name = name.GetString();
   if (std::string(ascend_name).empty()) {
-    REPORT_INNER_ERR_MSG("E18888", "ascend string error.");
+    REPORT_INNER_ERR_MSG("E19999", "ascend string error.");
     GELOGE(GRAPH_PARAM_INVALID, "[Check][Param] HasAttr: ascend string error.");
     return false;
   }
 
   if (impl_ == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "node impl is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "node impl is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] HasAttr: node impl is nullptr.");
     return false;
   }
@@ -555,7 +555,7 @@ bool GNode::HasAttr(const AscendString &name) {
 
 graphStatus GNode::GetSubgraph(uint32_t index, GraphPtr &graph) const {
   if (impl_ == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "node impl is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "node impl is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] GetSubgraph: node impl is nullptr.");
     return GRAPH_FAILED;
   }
@@ -565,7 +565,7 @@ graphStatus GNode::GetSubgraph(uint32_t index, GraphPtr &graph) const {
 
 graphStatus GNode::GetALLSubgraphs(std::vector<GraphPtr> &graph_list) const {
   if (impl_ == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "node impl is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "node impl is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] GetALLSubgraphs: node impl is nullptr.");
     return GRAPH_FAILED;
   }
@@ -575,7 +575,7 @@ graphStatus GNode::GetALLSubgraphs(std::vector<GraphPtr> &graph_list) const {
 
 graphStatus GNode::SetSubgraph(const AscendString &subgraph_ir_name, const Graph &subgraph) {
   if (impl_ == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "node impl is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "node impl is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] SetSubgraph: node impl is nullptr.");
     return PARAM_INVALID;  // 保持原 GE_ASSERT_NOTNULL(impl_) 的 ErrorResult 返回语义
   }
@@ -585,7 +585,7 @@ graphStatus GNode::SetSubgraph(const AscendString &subgraph_ir_name, const Graph
 
 graphStatus GNode::SetSubgraphs(const AscendString &subgraph_ir_name, const std::vector<Graph> &subgraphs) {
   if (impl_ == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "node impl is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "node impl is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] SetSubgraphs: node impl is nullptr.");
     return PARAM_INVALID;  // 保持原 GE_ASSERT_NOTNULL(impl_) 的 ErrorResult 返回语义
   }
@@ -596,7 +596,7 @@ graphStatus GNode::SetSubgraphs(const AscendString &subgraph_ir_name, const std:
 // 实现新的AttrValue接口
 graphStatus GNode::GetOutputAttr(const AscendString &name, uint32_t output_index, AttrValue &attr_value) const {
   if (impl_ == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "node impl is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "node impl is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] PortAttr: node impl is nullptr.");
     return PARAM_INVALID;  // 保持原 GE_ASSERT_NOTNULL(impl_) 的 ErrorResult 返回语义
   }
@@ -606,7 +606,7 @@ graphStatus GNode::GetOutputAttr(const AscendString &name, uint32_t output_index
 
 graphStatus GNode::SetOutputAttr(const AscendString &name, uint32_t output_index, const AttrValue &attr_value) {
   if (impl_ == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "node impl is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "node impl is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] SetPortAttr: node impl is nullptr.");
     return PARAM_INVALID;  // 保持原 GE_ASSERT_NOTNULL(impl_) 的 ErrorResult 返回语义
   }
@@ -616,7 +616,7 @@ graphStatus GNode::SetOutputAttr(const AscendString &name, uint32_t output_index
 
 graphStatus GNode::GetInputAttr(const AscendString &name, uint32_t input_index, AttrValue &attr_value) const {
   if (impl_ == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "node impl is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "node impl is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] PortAttr: node impl is nullptr.");
     return PARAM_INVALID;  // 保持原 GE_ASSERT_NOTNULL(impl_) 的 ErrorResult 返回语义
   }
@@ -626,7 +626,7 @@ graphStatus GNode::GetInputAttr(const AscendString &name, uint32_t input_index, 
 
 graphStatus GNode::SetInputAttr(const AscendString &name, uint32_t input_index, const AttrValue &attr_value) {
   if (impl_ == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "node impl is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "node impl is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] SetPortAttr: node impl is nullptr.");
     return PARAM_INVALID;  // 保持原 GE_ASSERT_NOTNULL(impl_) 的 ErrorResult 返回语义
   }

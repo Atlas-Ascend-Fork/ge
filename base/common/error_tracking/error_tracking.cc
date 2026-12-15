@@ -179,7 +179,7 @@ void ErrorTrackingCallback(rtExceptionInfo *const exception_data) {
   if (founded) {
     GELOGE(FAILED, "Error happened, origin_op_name [%s], op_name [%s], task_id %u, stream_id %u.",
            op_info.op_origin_name.c_str(), op_info.op_name.c_str(), exception_data->taskid, exception_data->streamid);
-    REPORT_INNER_ERR_MSG("E18888",
+    REPORT_INNER_ERR_MSG("E19999",
                          "Op execute failed. origin_op_name [%s], op_name [%s], "
                          "error_info: task_id %u, stream_id %u, tid %u, device_id %u, retcode 0x%x",
                          op_info.op_origin_name.c_str(), op_info.op_name.c_str(), exception_data->taskid,

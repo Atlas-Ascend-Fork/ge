@@ -21,7 +21,7 @@ namespace {
 constexpr size_t kAnchorTypeMaxLen = 1024U;
 bool CanAddPeer(const ge::AnchorPtr &anchor) {
   if (anchor->IsTypeIdOf<ge::InDataAnchor>() && (anchor->GetPeerAnchorsSize() != 0U)) {
-    REPORT_INNER_ERR_MSG("E18888", "anchor is type of InDataAnchor, its peer is not empty.");
+    REPORT_INNER_ERR_MSG("E19999", "anchor is type of InDataAnchor, its peer is not empty.");
     GELOGE(ge::GRAPH_FAILED, "[Check][Param] anchor is type of InDataAnchor, its peer is not empty.");
     return false;
   }
@@ -195,7 +195,7 @@ void Anchor::UnlinkAll() noexcept {
 
 graphStatus Anchor::Unlink(const AnchorPtr &peer) {
   if (peer == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "param peer is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "param peer is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] peer anchor is invalid.");
     return GRAPH_FAILED;
   }
@@ -237,7 +237,7 @@ graphStatus Anchor::Insert(const AnchorPtr &old_peer, const AnchorPtr &first_pee
   GE_CHECK_NOTNULL(impl_);
 
   if (!IsSameType(old_peer->GetSelfType(), first_peer->GetSelfType())) {
-    REPORT_INNER_ERR_MSG("E18888", "the type of old_peer[%s] and first_peer[%s] is not the same.",
+    REPORT_INNER_ERR_MSG("E19999", "the type of old_peer[%s] and first_peer[%s] is not the same.",
                          old_peer->GetSelfType(), first_peer->GetSelfType());
     GELOGE(GRAPH_FAILED, "[Check][Param] the type of old_peer[%s] and first_peer[%s] is not the same.",
            old_peer->GetSelfType(), first_peer->GetSelfType());
@@ -245,7 +245,7 @@ graphStatus Anchor::Insert(const AnchorPtr &old_peer, const AnchorPtr &first_pee
   }
 
   if (!IsSameType(second_peer->GetSelfType(), this->GetSelfType())) {
-    REPORT_INNER_ERR_MSG("E18888", "the type of second_peer[%s] and current anchor[%s] is not the same.",
+    REPORT_INNER_ERR_MSG("E19999", "the type of second_peer[%s] and current anchor[%s] is not the same.",
                          second_peer->GetSelfType(), this->GetSelfType());
     GELOGE(GRAPH_FAILED, "[Check][Param] the type of second_peer[%s] and current anchor[%s] is not the same.",
            second_peer->GetSelfType(), this->GetSelfType());
@@ -253,7 +253,7 @@ graphStatus Anchor::Insert(const AnchorPtr &old_peer, const AnchorPtr &first_pee
   }
 
   if ((!CanAddPeer(first_peer)) || (!CanAddPeer(second_peer))) {
-    REPORT_INNER_ERR_MSG("E18888", "first_peer[%s] or second_peer[%s] check failed", first_peer->GetSelfType(),
+    REPORT_INNER_ERR_MSG("E19999", "first_peer[%s] or second_peer[%s] check failed", first_peer->GetSelfType(),
                          second_peer->GetSelfType());
     GELOGE(GRAPH_FAILED, "[Check][Param] first_peer[%s] or second_peer[%s] check failed", first_peer->GetSelfType(),
            second_peer->GetSelfType());
@@ -292,7 +292,7 @@ graphStatus Anchor::ReplacePeer(const AnchorPtr &old_peer, const AnchorPtr &new_
   GE_CHECK_NOTNULL(new_peer);
   GE_CHECK_NOTNULL(impl_);
   if (!IsSameType(old_peer->GetSelfType(), new_peer->GetSelfType())) {
-    REPORT_INNER_ERR_MSG("E18888", "the type of old_peer[%s] and new_peer[%s] is not the same.",
+    REPORT_INNER_ERR_MSG("E19999", "the type of old_peer[%s] and new_peer[%s] is not the same.",
                          old_peer->GetSelfType(), new_peer->GetSelfType());
     GELOGE(GRAPH_FAILED, "[Check][Param] the type of old_peer[%s] and new_peer[%s] is not the same.",
            old_peer->GetSelfType(), new_peer->GetSelfType());
@@ -300,7 +300,7 @@ graphStatus Anchor::ReplacePeer(const AnchorPtr &old_peer, const AnchorPtr &new_
   }
 
   if (!CanAddPeer(new_peer)) {
-    REPORT_INNER_ERR_MSG("E18888", "new_peer[%s] check failed.", new_peer->GetSelfType());
+    REPORT_INNER_ERR_MSG("E19999", "new_peer[%s] check failed.", new_peer->GetSelfType());
     GELOGE(GRAPH_FAILED, "[Check][Param] new_peer[%s] check failed.", new_peer->GetSelfType());
     return GRAPH_FAILED;
   }
@@ -394,7 +394,7 @@ OutDataAnchorPtr InDataAnchor::GetPeerOutAnchor() const {
 graphStatus InDataAnchor::LinkFrom(const OutDataAnchorPtr &src) {
   // InDataAnchor must be only linkfrom once
   if ((src == nullptr) || (src->impl_ == nullptr) || (impl_ == nullptr) || (!impl_->peer_anchors_.empty())) {
-    REPORT_INNER_ERR_MSG("E18888", "src anchor is invalid or the peerAnchors is not empty.");
+    REPORT_INNER_ERR_MSG("E19999", "src anchor is invalid or the peerAnchors is not empty.");
     GELOGE(GRAPH_FAILED, "[Check][Param] src anchor is invalid or the peerAnchors is not empty.");
     return GRAPH_FAILED;
   }
@@ -498,12 +498,12 @@ OutDataAnchor::Vistor<InControlAnchorPtr> OutDataAnchor::GetPeerInControlAnchors
 
 graphStatus OutDataAnchor::LinkTo(const InDataAnchorPtr &dest) {
   if ((dest == nullptr) || (dest->impl_ == nullptr) || (!dest->impl_->peer_anchors_.empty())) {
-    REPORT_INNER_ERR_MSG("E18888", "dest anchor is nullptr or the peerAnchors is not empty.");
+    REPORT_INNER_ERR_MSG("E19999", "dest anchor is nullptr or the peerAnchors is not empty.");
     GELOGE(GRAPH_FAILED, "[Check][Param] dest anchor is nullptr or the peerAnchors is not empty.");
     return GRAPH_FAILED;
   }
   if (impl_ == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "anchor param is nullptr, check invalid");
+    REPORT_INNER_ERR_MSG("E19999", "anchor param is nullptr, check invalid");
     GELOGE(GRAPH_FAILED, "[Check][Param] owner anchor is invalid.");
     return GRAPH_FAILED;
   }
@@ -518,7 +518,7 @@ graphStatus OutDataAnchor::LinkTo(const InDataAnchorPtr &dest) {
 
 graphStatus OutDataAnchor::LinkTo(const InControlAnchorPtr &dest) {
   if ((dest == nullptr) || (dest->impl_ == nullptr)) {
-    REPORT_INNER_ERR_MSG("E18888", "param dest is nullptr, check invalid");
+    REPORT_INNER_ERR_MSG("E19999", "param dest is nullptr, check invalid");
     GELOGE(GRAPH_FAILED, "[Check][Param] dest anchor is invalid.");
     return GRAPH_FAILED;
   }
@@ -537,12 +537,12 @@ graphStatus OutDataAnchor::LinkTo(const InControlAnchorPtr &dest) {
 
 graphStatus OutControlAnchor::LinkTo(const InDataAnchorPtr &dest) {
   if ((dest == nullptr) || (dest->impl_ == nullptr)) {
-    REPORT_INNER_ERR_MSG("E18888", "param dest is nullptr, check invalid");
+    REPORT_INNER_ERR_MSG("E19999", "param dest is nullptr, check invalid");
     GELOGE(GRAPH_FAILED, "[Check][Param] dest anchor is invalid.");
     return GRAPH_FAILED;
   }
   if (impl_ == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "anchor param is nullptr, check invalid");
+    REPORT_INNER_ERR_MSG("E19999", "anchor param is nullptr, check invalid");
     GELOGE(GRAPH_FAILED, "[Check][Param] owner anchor is invalid.");
     return GRAPH_FAILED;
   }
@@ -660,12 +660,12 @@ InControlAnchor::Vistor<OutDataAnchorPtr> InControlAnchor::GetPeerOutDataAnchors
 
 graphStatus InControlAnchor::LinkFrom(const OutControlAnchorPtr &src) {
   if ((src == nullptr) || (src->impl_ == nullptr)) {
-    REPORT_INNER_ERR_MSG("E18888", "param src is nullptr, check invalid");
+    REPORT_INNER_ERR_MSG("E19999", "param src is nullptr, check invalid");
     GELOGE(GRAPH_FAILED, "[Check][Param] src anchor is invalid.");
     return GRAPH_FAILED;
   }
   if (impl_ == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "anchor param is nullptr, check invalid");
+    REPORT_INNER_ERR_MSG("E19999", "anchor param is nullptr, check invalid");
     GELOGE(GRAPH_FAILED, "[Check][Param] owner anchor is invalid.");
     return GRAPH_FAILED;
   }
@@ -679,7 +679,7 @@ graphStatus InControlAnchor::LinkFrom(const OutControlAnchorPtr &src) {
 }
 
 bool InControlAnchor::Equal(const AnchorPtr anchor) const {
-  CHECK_FALSE_EXEC(anchor != nullptr, REPORT_INNER_ERR_MSG("E18888", "param anchor is nullptr, check invalid");
+  CHECK_FALSE_EXEC(anchor != nullptr, REPORT_INNER_ERR_MSG("E19999", "param anchor is nullptr, check invalid");
                    GELOGE(GRAPH_FAILED, "[Check][Param] anchor is invalid."); return false);
   const auto in_control_anchor = Anchor::DynamicAnchorCast<InControlAnchor>(anchor);
   if (in_control_anchor != nullptr) {
@@ -755,12 +755,12 @@ OutControlAnchor::Vistor<InDataAnchorPtr> OutControlAnchor::GetPeerInDataAnchors
 
 graphStatus OutControlAnchor::LinkTo(const InControlAnchorPtr &dest) {
   if ((dest == nullptr) || (dest->impl_ == nullptr)) {
-    REPORT_INNER_ERR_MSG("E18888", "param dest is nullptr, check invalid");
+    REPORT_INNER_ERR_MSG("E19999", "param dest is nullptr, check invalid");
     GELOGE(GRAPH_FAILED, "[Check][Param] dest anchor is invalid.");
     return GRAPH_FAILED;
   }
   if (impl_ == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "anchor param is nullptr, check invalid");
+    REPORT_INNER_ERR_MSG("E19999", "anchor param is nullptr, check invalid");
     GELOGE(GRAPH_FAILED, "[Check][Param] owner anchor is invalid.");
     return GRAPH_FAILED;
   }

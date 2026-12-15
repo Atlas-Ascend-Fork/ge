@@ -128,7 +128,7 @@ GE_FUNC_DEV_VISIBILITY GE_FUNC_HOST_VISIBILITY bool AttrUtils::GetInt(ConstAttrH
   }
   if (!IntegerChecker<int32_t>::Compat(int64_val)) {
     const std::string reason = GetOverflowDescribeOfInt(name, int64_val);
-    REPORT_INNER_ERR_MSG("E18888", "%s", reason.c_str());
+    REPORT_INNER_ERR_MSG("E19999", "%s", reason.c_str());
     GELOGE(GRAPH_FAILED, "[Check][Param] %s", reason.c_str());
     return false;
   }
@@ -144,7 +144,7 @@ GE_FUNC_DEV_VISIBILITY GE_FUNC_HOST_VISIBILITY bool AttrUtils::GetInt(ConstAttrH
   }
   if (!IntegerChecker<uint32_t>::Compat(int64_val)) {
     const std::string reason = GetOverflowDescribeOfInt(name, int64_val);
-    REPORT_INNER_ERR_MSG("E18888", "%s", reason.c_str());
+    REPORT_INNER_ERR_MSG("E19999", "%s", reason.c_str());
     GELOGE(GRAPH_FAILED, "[Check][Param] %s", reason.c_str());
     return false;
   }
@@ -504,7 +504,7 @@ GE_FUNC_DEV_VISIBILITY GE_FUNC_HOST_VISIBILITY bool AttrUtils::GetListInt(ConstA
   for (size_t i = 0UL; i < int64_list.size(); ++i) {
     if (!IntegerChecker<int32_t>::Compat(int64_list[i])) {
       const std::string reason = GetOverflowDescribeOfListint(name, i, int64_list[i]);
-      REPORT_INNER_ERR_MSG("E18888", "%s", reason.c_str());
+      REPORT_INNER_ERR_MSG("E19999", "%s", reason.c_str());
       GELOGE(GRAPH_FAILED, "[Check][Param] %s", reason.c_str());
       return false;
     }
@@ -524,7 +524,7 @@ GE_FUNC_DEV_VISIBILITY GE_FUNC_HOST_VISIBILITY bool AttrUtils::GetListInt(ConstA
   for (size_t i = 0UL; i < int64_list.size(); ++i) {
     if (!IntegerChecker<uint32_t>::Compat(int64_list[i])) {
       const std::string reason = GetOverflowDescribeOfListint(name, i, int64_list[i]);
-      REPORT_INNER_ERR_MSG("E18888", "%s", reason.c_str());
+      REPORT_INNER_ERR_MSG("E19999", "%s", reason.c_str());
       GELOGE(GRAPH_FAILED, "[Check][Param] %s", reason.c_str());
       return false;
     }
@@ -719,7 +719,7 @@ GE_FUNC_DEV_VISIBILITY GE_FUNC_HOST_VISIBILITY bool AttrUtils::SetGraph(AttrUtil
   }
   const ModelSerializeImp imp;
   if (!imp.SerializeGraph(value, graph_def)) {
-    REPORT_INNER_ERR_MSG("E18888", "SerializeGraph failed when add ComputeGraph to attr %s", name.c_str());
+    REPORT_INNER_ERR_MSG("E19999", "SerializeGraph failed when add ComputeGraph to attr %s", name.c_str());
     GELOGE(GRAPH_FAILED, "[Serialize][Graph] Failed when add ComputeGraph to attr %s", name.c_str());
     (void)obj->MutableAttrMap().Delete(name);
     return false;
@@ -743,7 +743,7 @@ GE_FUNC_DEV_VISIBILITY GE_FUNC_HOST_VISIBILITY bool AttrUtils::SetListGraph(Attr
   for (size_t i = 0UL; i < value.size(); ++i) {
     const ModelSerializeImp imp;
     if (!imp.SerializeGraph(value[i], &attr_graphs->at(i))) {
-      REPORT_INNER_ERR_MSG("E18888", "SerializeGraph failed when add ComputeGraph to attr %s", name.c_str());
+      REPORT_INNER_ERR_MSG("E19999", "SerializeGraph failed when add ComputeGraph to attr %s", name.c_str());
       GELOGE(GRAPH_FAILED, "[Serialize][Graph] Failed when add ComputeGraph to attr %s", name.c_str());
       (void)obj->MutableAttrMap().Delete(name);
       return false;
@@ -765,7 +765,7 @@ GE_FUNC_DEV_VISIBILITY GE_FUNC_HOST_VISIBILITY bool AttrUtils::GetGraph(AttrUtil
   // 下一步对这里做整改，直接传入attr_graph_def，避免这一次拷贝
   const auto graph_def = ComGraphMakeShared<proto::GraphDef>(*attr_graph_def);
   if (graph_def == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "create proto::GraphDef failed.");
+    REPORT_INNER_ERR_MSG("E19999", "create proto::GraphDef failed.");
     GELOGE(GRAPH_FAILED, "[Create][GraphDef] proto::GraphDef make shared failed");
     return false;
   }
@@ -773,7 +773,7 @@ GE_FUNC_DEV_VISIBILITY GE_FUNC_HOST_VISIBILITY bool AttrUtils::GetGraph(AttrUtil
   ModelSerializeImp imp;
   imp.SetProtobufOwner(graph_def);
   if (!imp.UnserializeGraph(value, *graph_def)) {
-    REPORT_INNER_ERR_MSG("E18888", "UnserializeGraph failed when get attr ComputeGraph by name %s", name.c_str());
+    REPORT_INNER_ERR_MSG("E19999", "UnserializeGraph failed when get attr ComputeGraph by name %s", name.c_str());
     GELOGE(GRAPH_FAILED, "[Unserialize][Graph] Failed when get attr ComputeGraph by name %s", name.c_str());
     return false;
   }
@@ -796,7 +796,7 @@ GE_FUNC_DEV_VISIBILITY GE_FUNC_HOST_VISIBILITY bool AttrUtils::GetListGraph(Attr
     std::shared_ptr<proto::GraphDef> graph_def;
     graph_def = ComGraphMakeShared<proto::GraphDef>(graph_defs->at(i));
     if (graph_def == nullptr) {
-      REPORT_INNER_ERR_MSG("E18888", "create proto::GraphDef failed.");
+      REPORT_INNER_ERR_MSG("E19999", "create proto::GraphDef failed.");
       GELOGE(GRAPH_FAILED, "[Create][GraphDef] proto::GraphDef make shared failed");
       graph_def = nullptr;
       return false;
@@ -805,7 +805,7 @@ GE_FUNC_DEV_VISIBILITY GE_FUNC_HOST_VISIBILITY bool AttrUtils::GetListGraph(Attr
       ModelSerializeImp imp;
       imp.SetProtobufOwner(static_cast<const ProtoMsgOwner &>(graph_def));
       if (!imp.UnserializeGraph(graph, *graph_def)) {
-        REPORT_INNER_ERR_MSG("E18888", "UnserializeGraph failed.");
+        REPORT_INNER_ERR_MSG("E19999", "UnserializeGraph failed.");
         GELOGE(GRAPH_FAILED, "[Unserialize][Graph] Failed");
         return false;
       }
@@ -1024,7 +1024,7 @@ std::string AttrUtils::ValueTypeToSerialString(const AnyValue::ValueType value_t
   if (it != kAttrTypesMap.end()) {
     return it->second;
   } else {
-    REPORT_INNER_ERR_MSG("E18888", "value_type %d is not supported", value_type);
+    REPORT_INNER_ERR_MSG("E19999", "value_type %d is not supported", value_type);
     GELOGE(GRAPH_FAILED, "[Check][Param] value_type %d is not supported", value_type);
     return "";
   }
@@ -1035,7 +1035,7 @@ AnyValue::ValueType AttrUtils::SerialStringToValueType(const string &value_type_
   if (it != kAttrStrTypesMap.end()) {
     return it->second;
   } else {
-    REPORT_INNER_ERR_MSG("E18888", "value_type_string %s is not supported", value_type_string.c_str());
+    REPORT_INNER_ERR_MSG("E19999", "value_type_string %s is not supported", value_type_string.c_str());
     GELOGE(GRAPH_FAILED, "[Check][Param] value_type_string %s is not supported", value_type_string.c_str());
     return AnyValue::VT_NONE;
   }
