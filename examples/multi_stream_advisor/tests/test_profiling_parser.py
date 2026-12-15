@@ -24,6 +24,24 @@ from ge_ms_advisor.parsers.profiling_parser import (
 
 
 class TestProfilingParser(unittest.TestCase):
+    def test_zero_start_is_timed_but_missing_start_is_not(self):
+        headers = (
+            "Op Name,Task Start Time(us),Task Duration(us)",
+            "Name,Start Time(us),Duration(us)",
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "profile.csv"
+            for header in headers:
+                with self.subTest(header=header):
+                    path.write_text(
+                        header + "\nfirst,0,20\nsecond,30,10\nuntimed,,100\n",
+                        encoding="utf-8",
+                    )
+                    ds = parse_profiling_csv(path)
+                    self.assertEqual(ds.total_wall_us, 40.0)
+                    self.assertEqual(ds.bubble_us, 10.0)
+                    self.assertEqual(ds.match("untimed").median_duration_us, 100.0)
+
     def test_parse_op_summary_and_export_for_multistream(self):
         csv_content = (
             "Model ID,Task ID,Stream ID,Op Name,OP Type,Task Type,Task Start Time(us),"
