@@ -18,7 +18,7 @@ GraphProcessPoint constructor, which returns a GraphProcessPoint object.
 ## Prototype
 
 ```python
-GraphProcessPoint(framework, graph_file, load_params={}, compile_config_path="", name=None)
+GraphProcessPoint(framework, graph_file, load_params=None, compile_config_path="", name=None)
 ```
 
 ## Parameters
@@ -28,7 +28,7 @@ GraphProcessPoint(framework, graph_file, load_params={}, compile_config_path="",
 | framework | Framework | Framework type of the IR file. For details, see [dataflow.Framework](dataflow-Framework.md). |
 | graph_file | str | Path of the IR file. |
 | load_params | Dict[str, str] | Map of configuration parameters. The key is the parameter type and the value is the parameter value, both in String format. It is used to describe the parsing parameters of the original model. |
-| compile_config_path | str | Path of the configuration file used when compiling the graph.<br>The following is an example of the configuration file:<br>{"build_option":{},"inputs_tensor_desc":[{"data_type":"DT_UINT32","shape":[3]},{"data_type":"DT_UINT32","shape":[3]}]} |
+| compile_config_path | str | Path of the configuration file used when compiling the graph.<br>The following is an example of the configuration file:<br>{"build_options":{},"inputs_tensor_desc":[{"data_type":"DT_UINT32","shape":[3]},{"data_type":"DT_UINT32","shape":[3]}]} |
 | name | str | Name of the processing point. The framework automatically ensures the uniqueness of the name. If it is not set, names such as GraphProcessPoint, GraphProcessPoint_1, GraphProcessPoint_2, ... are automatically generated. |
 
 **Table 1** JSON configuration file of GraphProcessPoint
