@@ -18,6 +18,7 @@
 #include "graph/preprocess/insert_op/insert_aipp_op_util.h"
 
 #include "utils/model_factory.h"
+#include "utils/mock_ops_kernel_builder.h"
 #include "parser/common/op_registration_tbe.h"
 #include "ge_graph_dsl/assert/graph_assert.h"
 #include "framework/omg/parser/parser_inner_ctx.h"
@@ -126,13 +127,42 @@ class AtcCommonSTest : public AtcTest {
     cmd = "cp -rf " + fmk_path + " " + base_path + "/tests/ge/opp/built-in/framework/tensorflow/";
     system(cmd.c_str());
     dlopen(fmk_path.c_str(), RTLD_NOW | RTLD_GLOBAL);
+    SetUpAiCoreBuilder();
+  }
+
+  void SetUpAiCoreBuilder() {
+    const auto &builders = OpsKernelBuilderRegistry::GetInstance().GetAll();
+    if (builders.count("AIcoreEngine") == 0U) {
+      aicore_builder_ = MockForAiCoreGenerateTask();
+      ReInitGeTestHook() = [this]() {
+        auto &registry = OpsKernelBuilderRegistry::GetInstance();
+        if (registry.GetAll().count("AIcoreEngine") == 0U) {
+          registry.Register("AIcoreEngine", aicore_builder_);
+        }
+      };
+    }
   }
 
   void TearDown() override {
+    TearDownAiCoreBuilder();
     // 用于重置Flags_<option_name>
     AtcTest::TearDown();
     EnvPath().RemoveRfCaseTmpPath(test_case_name);
   }
+
+  void TearDownAiCoreBuilder() {
+    if (aicore_builder_ != nullptr) {
+      ReInitGeTestHook() = {};
+      const auto &builders = OpsKernelBuilderRegistry::GetInstance().GetAll();
+      const auto it = builders.find("AIcoreEngine");
+      if (it != builders.end() && it->second == aicore_builder_) {
+        TearDownForAiCoreGenerateTask();
+      }
+      aicore_builder_.reset();
+    }
+  }
+
+  MockOpsKernelBuilderPtr aicore_builder_;
 
  public:
   std::string WriteRawOptionsJson(const std::string &file_name, const std::string &content) const {

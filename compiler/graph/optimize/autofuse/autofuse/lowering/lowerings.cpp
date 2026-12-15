@@ -437,6 +437,9 @@ OpDescPtr LoweringManager::BuildOpDescForKernelBox(loop::KernelBox &kernel_box,
 
   GE_WARN_ASSERT_GRAPH_SUCCESS(LoweringUtils::CheckSpecialFuseType(kernel_box, asc_graph),
                                "Fall back lowering, reason is shown above.");
+  if (!kernel_box.IsCube()) {
+    asc_graph->AddScalarSchedulingAxis();
+  }
   LoweringUtils::PrintReadableAscGraph(*asc_graph->SharedGraph());
   origin_inputs = asc_graph->GetInputs();
   af::Operator asc_op;
