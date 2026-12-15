@@ -61,7 +61,6 @@ class UserGraphControl {
   UserGraphControl(uint32_t user_graph_id, const ComputeGraphPtr &graph, CompileContext &compile_context,
                    GraphManager &graph_manager, const std::map<std::string, std::string> &graph_options)
       : user_graph_id_(user_graph_id),
-        compute_graph_(graph),
         order_(UserGraph({user_graph_id, graph, graph_options,
                           EnableSliceSchedule() && IsGraphSupportSliceSchedule(graph, graph_options)})),
         compile_context_(compile_context),
@@ -117,13 +116,10 @@ class UserGraphControl {
   void ExecuteUserGraph();
   void SetLoadOptions(const std::map<AscendString, AscendString> &load_options);
   Status CompileCompleteGraph(uint64_t session_id, const std::vector<ge::Tensor> &inputs);
-  Status EnsureWholeGraphAdded();
-  Status EnsureWholeGraphLoaded(const std::map<AscendString, AscendString> &options, void *stream);
   Status RunGraphJit(const std::vector<gert::Tensor> &inputs, std::vector<gert::Tensor> &outputs, uint64_t session_id);
   Status GetCompiledGraphId(uint32_t &graph_id);
 
   uint32_t user_graph_id_;
-  ComputeGraphPtr compute_graph_;
   ExecutionOrder order_;
   CompileContext &compile_context_;
   GraphManager &graph_manager_;
@@ -152,9 +148,6 @@ class UserGraphControl {
   // set true only when Session::CompileGraph is called
   // only set or check in ge_api.cc
   bool compiled_flag_{false};
-  uint32_t whole_graph_instance_id_{0U};
-  bool whole_graph_added_{false};
-  bool whole_graph_loaded_{false};
   // AutoFuse 用户图级别的构建/加载状态：仅供 GetBuildFlag/GetLoadFlag 判断是否需要预编译/预加载，
   // 首次 CompileGraph/LoadGraph/Execute 成功后置 true，不随 AddGraph 多实例重置
   std::atomic_bool user_graph_loaded_{false};

@@ -64,6 +64,7 @@ struct UserGraphExecution {
   std::vector<gert::Tensor> input_tensors_holder;
   const std::vector<gert::Tensor> *external_rt_inputs{nullptr};
   std::vector<gert::Tensor> *rt_outputs{nullptr};
+  bool auto_load_compiled_graph{false};
   std::map<AscendString, AscendString> load_options;
 };
 using UserGraphExecutionQueue = std::queue<std::unique_ptr<UserGraphExecution>>;

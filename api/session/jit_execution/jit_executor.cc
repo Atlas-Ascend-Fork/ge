@@ -414,6 +414,7 @@ Status JitExecutor::GetOrCompileGuardedExecutionPoint(UserGraphExecution &task,
                                                       ExecutionPoint *ep, rtStream_t stream,
                                                       GuardedExecutionInfo &execution_info) {
   GuardedExecutionCacheEntry cache_entry;
+  const bool auto_load = task.callback != nullptr || task.auto_load_compiled_graph;
   {
     const auto cache_it = guarded_execution_cache_.find(ep);
     if (cache_it != guarded_execution_cache_.end()) {
@@ -425,7 +426,7 @@ Status JitExecutor::GetOrCompileGuardedExecutionPoint(UserGraphExecution &task,
     execution_info.gep = ep->FindGuardedByCompiledGraphId(cache_entry.compiled_graph_id, compile_inputs);
     if (JIT_GEP_COMPILED(execution_info.gep)) {
       execution_info.instance_id = cache_entry.instance_id;
-      if ((task.callback != nullptr) && !graph_manager_.GetLoadFlag(execution_info.instance_id)) {
+      if (auto_load && !graph_manager_.GetLoadFlag(execution_info.instance_id)) {
         GE_ASSERT_SUCCESS(ApplyFixedFeatureMemory(execution_info.instance_id));
         GE_ASSERT_SUCCESS(compile_context_.Load(execution_info.instance_id, task.load_options, stream));
       }
@@ -443,7 +444,7 @@ Status JitExecutor::GetOrCompileGuardedExecutionPoint(UserGraphExecution &task,
          task.session_id);
 
   JIT_ASSERT_SUCCESS(CompileAndLoad(compile_inputs, execution_info.gep, execution_info.instance_id, stream,
-                                    task.load_options, task.session_id, task.callback != nullptr),
+                                    task.load_options, task.session_id, auto_load),
                      task);
   guarded_execution_cache_[ep] = {true, execution_info.gep->GetCompiledGraphId(), execution_info.instance_id};
   return SUCCESS;

@@ -717,6 +717,31 @@ TEST_F(UserGraphsManagerlUT,
   dlog_setlevel(GE_MODULE_NAME, 3, 1);
 }
 
+TEST_F(UserGraphsManagerlUT, CopiedGraphRunsWithStreamAfterDuplicateIdRejected) {
+  // slow_test_limit=3000，首次执行需要编译 Guard 并加载模型。
+  constexpr uint32_t graph_id = 3U;
+  auto graph = JitShareGraph::AllNormalNodesStaticShape();
+  ASSERT_NE(graph, nullptr);
+  aclrtStream stream = nullptr;
+  ASSERT_EQ(aclrtCreateStream(&stream), ACL_SUCCESS);
+  GE_MAKE_GUARD(destroy_stream, [&stream]() { (void)aclrtDestroyStream(stream); });
+  Session session(std::map<AscendString, AscendString>{});
+  ASSERT_EQ(session.AddGraphWithCopy(graph_id, *graph), SUCCESS);
+  EXPECT_NE(session.AddGraphWithCopy(graph_id, *graph), SUCCESS);
+
+  alignas(32) float data[36] = {};
+  TensorDesc desc(Shape({2, 3, 3, 2}), FORMAT_NCHW, DT_FLOAT);
+  desc.SetPlacement(kPlacementDevice);
+  std::vector<Tensor> inputs{Tensor(desc)};
+  ASSERT_EQ(inputs[0].SetData(reinterpret_cast<uint8_t *>(data), sizeof(data), [](uint8_t *) {}), GRAPH_SUCCESS);
+  std::vector<Tensor> outputs;
+  ASSERT_EQ(session.RunGraphWithStreamAsync(graph_id, stream, inputs, outputs), SUCCESS);
+  ASSERT_EQ(aclrtSynchronizeStream(stream), ACL_SUCCESS);
+  ASSERT_EQ(outputs.size(), 1U);
+  EXPECT_NE(outputs[0].GetData(), nullptr);
+  EXPECT_EQ(outputs[0].GetTensorDesc().GetShape().GetDims(), desc.GetShape().GetDims());
+}
+
 TEST_F(UserGraphsManagerlUT, set_memory_skip_by_slice_scheduler_enable) {
   mmSetEnv("AUTOFUSE_FLAGS", "--enable_autofuse=true;--experimental_enable_jit_executor_v2=true", 1);  // 开启自动融合
   uint32_t graph_id = 1;
@@ -882,6 +907,9 @@ TEST_F(UserGraphsManagerlUT, graph_skip_slice_schedule_dynamic_batch) {
   // 动态分档场景 - 不支持 slice schedule，降级到传统模式
   options["ge.dynamicDims"] = "1,1,1;2,2,2;3,3,3";
   EXPECT_EQ(user_graph_manager.AddGraph(user_graph_id, *graph, options), SUCCESS);
+  auto ctrl = user_graph_manager.GetUserGraphControl(user_graph_id);
+  ASSERT_NE(ctrl, nullptr);
+  EXPECT_FALSE(ctrl->order_.GetUserGraph().slice_supported);
   EXPECT_EQ(user_graph_manager.RemoveGraph(user_graph_id), SUCCESS);
 
   EXPECT_EQ(user_graph_manager.Finalize(), SUCCESS);
@@ -908,6 +936,9 @@ TEST_F(UserGraphsManagerlUT, graph_skip_slice_schedule_aoe_mode) {
   // aoe 场景 - 不支持 slice schedule，降级到传统模式
   options["ge.buildMode"] = "tuning";
   EXPECT_EQ(user_graph_manager.AddGraph(user_graph_id, *graph, options), SUCCESS);
+  auto ctrl = user_graph_manager.GetUserGraphControl(user_graph_id);
+  ASSERT_NE(ctrl, nullptr);
+  EXPECT_FALSE(ctrl->order_.GetUserGraph().slice_supported);
   EXPECT_EQ(user_graph_manager.RemoveGraph(user_graph_id), SUCCESS);
 
   EXPECT_EQ(user_graph_manager.Finalize(), SUCCESS);
@@ -943,6 +974,9 @@ TEST_F(UserGraphsManagerlUT, graph_skip_slice_schedule_unsupported_op) {
   std::map<std::string, std::string> options;
   // 包含不支持算子 - 不支持 slice schedule，降级到传统模式
   EXPECT_EQ(user_graph_manager.AddGraph(user_graph_id, *graph, options), SUCCESS);
+  auto ctrl = user_graph_manager.GetUserGraphControl(user_graph_id);
+  ASSERT_NE(ctrl, nullptr);
+  EXPECT_FALSE(ctrl->order_.GetUserGraph().slice_supported);
   EXPECT_EQ(user_graph_manager.RemoveGraph(user_graph_id), SUCCESS);
 
   EXPECT_EQ(user_graph_manager.Finalize(), SUCCESS);
@@ -978,6 +1012,9 @@ TEST_F(UserGraphsManagerlUT, graph_skip_slice_schedule_resource_op) {
   std::map<std::string, std::string> options;
   // 包含资源算子 - 不支持 slice schedule，降级到传统模式
   EXPECT_EQ(user_graph_manager.AddGraph(user_graph_id, *graph, options), SUCCESS);
+  auto ctrl = user_graph_manager.GetUserGraphControl(user_graph_id);
+  ASSERT_NE(ctrl, nullptr);
+  EXPECT_FALSE(ctrl->order_.GetUserGraph().slice_supported);
   EXPECT_EQ(user_graph_manager.RemoveGraph(user_graph_id), SUCCESS);
 
   EXPECT_EQ(user_graph_manager.Finalize(), SUCCESS);

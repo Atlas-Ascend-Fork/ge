@@ -9,6 +9,7 @@
  */
 
 #include "user_graph_ctrl.h"
+#include <algorithm>
 #include "common/memory/tensor_trans_utils.h"
 #include "graph/utils/graph_utils_ex.h"
 #include "graph/utils/tensor_adapter.h"
@@ -138,49 +139,14 @@ Status UserGraphControl::Finalize() {
     }
   }
   StopQueue();
-  if (whole_graph_added_) {
-    (void)graph_manager_.RemoveGraph(whole_graph_instance_id_);
-    whole_graph_added_ = false;
-  }
   GE_ASSERT_SUCCESS(jit_executor_pool_.Finalize());
   GE_ASSERT_SUCCESS(cmc_.SaveCache(order_));
   return SUCCESS;
 }
 
-Status UserGraphControl::EnsureWholeGraphAdded() {
-  if (whole_graph_added_) {
-    return SUCCESS;
-  }
-  whole_graph_instance_id_ = compile_context_.GenNewGraphId();
-  const auto graph = GraphUtilsEx::CreateGraphFromComputeGraph(compute_graph_);
-  GE_ASSERT_SUCCESS(graph_manager_.AddGraph(whole_graph_instance_id_, graph, order_.GetUserGraph().graph_options,
-                                            domi::GetContext()));
-  whole_graph_added_ = true;
-  return SUCCESS;
-}
-
-Status UserGraphControl::EnsureWholeGraphLoaded(const std::map<AscendString, AscendString> &options, void *stream) {
-  GE_ASSERT_SUCCESS(EnsureWholeGraphAdded());
-  if (whole_graph_loaded_ || graph_manager_.GetLoadFlag(whole_graph_instance_id_)) {
-    whole_graph_loaded_ = true;
-    return SUCCESS;
-  }
-  GE_ASSERT_SUCCESS(graph_manager_.LoadGraph(whole_graph_instance_id_, options, stream));
-  whole_graph_loaded_ = true;
-  return SUCCESS;
-}
-
 Status UserGraphControl::DumpDebugJSONPrint(uint32_t flags, AscendString &json_result) {
   uint32_t graph_instance_id = 0U;
-  if (whole_graph_added_) {
-    graph_instance_id = whole_graph_instance_id_;
-  } else {
-    const auto iter = user_graph_id_to_ins_id.find(user_graph_id_);
-    if (iter == user_graph_id_to_ins_id.end()) {
-      return GE_GRAPH_NOT_BUILT;
-    }
-    graph_instance_id = iter->second;
-  }
+  GE_CHK_STATUS_RET_NOLOG(GetCompiledGraphId(graph_instance_id));
   return graph_manager_.DumpDebugJSONPrint(graph_instance_id, flags, json_result);
 }
 
@@ -228,8 +194,21 @@ Status UserGraphControl::RunGraphJit(const std::vector<gert::Tensor> &inputs, st
 
 Status UserGraphControl::RunGraphWithStreamAsync(void *stream, const std::vector<GeTensor> &inputs,
                                                  std::vector<GeTensor> &outputs, uint64_t session_id) {
-  GE_ASSERT_SUCCESS(EnsureWholeGraphAdded());
-  return graph_manager_.RunGraphWithStreamAsync(whole_graph_instance_id_, stream, session_id, inputs, outputs);
+  std::vector<gert::Tensor> rt_inputs;
+  std::vector<gert::Tensor> rt_outputs;
+  GE_ASSERT_SUCCESS(TensorTransUtils::GeTensors2GertTensors(inputs, rt_inputs));
+  GE_ASSERT_SUCCESS(TensorTransUtils::GeTensors2GertTensors(outputs, rt_outputs));
+  auto task = MakeUnique<UserGraphExecution>(user_graph_id_, rt_inputs, nullptr, session_id);
+  GE_ASSERT_NOTNULL(task);
+  task->stream = stream;
+  task->rt_outputs = &rt_outputs;
+  task->auto_load_compiled_graph = true;
+  task->load_options = GetLoadOptions();
+  GE_ASSERT_SUCCESS(ExecuteGraphWithStreamAsync(std::move(task)));
+  if (outputs.empty()) {
+    GE_ASSERT_SUCCESS(TensorTransUtils::GertTensors2GeTensors(rt_outputs, outputs));
+  }
+  return SUCCESS;
 }
 
 RunGraphMode UserGraphControl::GetRunGraphMode() const {

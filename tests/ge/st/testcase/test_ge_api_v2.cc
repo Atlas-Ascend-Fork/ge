@@ -772,6 +772,52 @@ TEST_F(GeApiV2Test, CheckOptionsKeyInvalid_test) {
 }
 
 /**
+ * 用例描述：开启 AutoFuse 和 JIT 后，克隆添加的静态图应支持异步执行。
+ * 预置条件：独立进程中构造双输入直连输出图和两个 float32 设备输入。
+ * 测试步骤：使用图 ID 3 调用 AddGraphClone 和 RunGraphAsync，提交成功后等待回调。
+ * 预期结果：添加、异步提交和回调状态均为 SUCCESS。
+ */
+TEST_F(GeApiV2Test, AddGraphCloneAutoFuseRunGraphAsync) {
+  // slow_test_limit=2000，独立进程首次执行包含 Guard 编译和模型加载。
+  const char *flags = getenv("AUTOFUSE_FLAGS");
+  const std::string old_flags = flags == nullptr ? "" : flags;
+  const char *opp = getenv("ASCEND_OPP_PATH");
+  const bool had_opp = opp != nullptr;
+  const std::string old_opp = had_opp ? opp : "";
+  GE_MAKE_GUARD(restore_flags, [&]() {
+    if (flags == nullptr) {
+      unsetenv("AUTOFUSE_FLAGS");
+    } else {
+      setenv("AUTOFUSE_FLAGS", old_flags.c_str(), 1);
+    }
+    if (had_opp) {
+      setenv("ASCEND_OPP_PATH", old_opp.c_str(), 1);
+    } else {
+      unsetenv("ASCEND_OPP_PATH");
+    }
+  });
+  ASSERT_EQ(setenv("AUTOFUSE_FLAGS", "--enable_autofuse=true;--experimental_enable_jit_executor_v2=true", 1), 0);
+  ASSERT_EQ(GEInitializeV2(std::map<AscendString, AscendString>{}), SUCCESS);
+  GE_MAKE_GUARD(finalize, []() { (void)GEFinalizeV2(); });
+  ASSERT_EQ(setenv("ASCEND_OPP_PATH", (EnvPath().GetAscendInstallPath() + "/opp").c_str(), 1), 0);
+  auto graph = gert::ShareGraph::OnlyDataGraph({1, 2, 3, 4}, {1, 2, 3, 4});
+  std::vector<float> data(48, 3.0F);
+  std::vector<gert::Tensor> inputs(2);
+  for (size_t i = 0; i < inputs.size(); ++i) {
+    inputs[i] = {gert::StorageShape({1, 2, 3, 4}, {1, 2, 3, 4}), gert::StorageFormat(FORMAT_NCHW, FORMAT_NCHW, {}),
+                 gert::kOnDeviceHbm, DT_FLOAT, data.data() + i * 24};
+  }
+  GeSession session(std::map<AscendString, AscendString>{});
+  ASSERT_EQ(session.AddGraphClone(3U, graph, {}), SUCCESS);
+  auto done = std::make_shared<std::promise<Status>>();
+  auto result = done->get_future();
+  const RunAsyncCallbackV2 callback = [done](Status status, std::vector<gert::Tensor> &) { done->set_value(status); };
+  ASSERT_EQ(session.RunGraphAsync(3U, inputs, callback), SUCCESS);
+  ASSERT_EQ(result.wait_for(std::chrono::seconds(60)), std::future_status::ready);
+  EXPECT_EQ(result.get(), SUCCESS);
+}
+
+/**
  * 用例描述：异步执行提交失败后，仍可提交有效图并收到执行失败的回调。
  * 预置条件：MockGenerateTask，注册一张空图。
  * 测试步骤：提交不存在的图并检查返回值，再提交已注册的图并限时等待回调。
