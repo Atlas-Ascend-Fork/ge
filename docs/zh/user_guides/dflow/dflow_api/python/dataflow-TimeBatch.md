@@ -20,7 +20,7 @@ TimeBatch功能是基于UDF为前提的。
 ## 函数原型
 
 ```python
-TimeBatch(time_window=0, batch_dim=0, drop_remainder=False)
+TimeBatch(time_window=0, batch_dim=-1, drop_remainder=False)
 ```
 
 ## 参数说明

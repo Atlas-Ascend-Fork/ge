@@ -22,7 +22,7 @@ In the ASR\(Automatic Speech Recognition\) automatic speech recognition (ASR) sc
 ## Prototype
 
 ```python
-TimeBatch(time_window=0, batch_dim=0, drop_remainder=False)
+TimeBatch(time_window=0, batch_dim=-1, drop_remainder=False)
 ```
 
 ## Parameters
