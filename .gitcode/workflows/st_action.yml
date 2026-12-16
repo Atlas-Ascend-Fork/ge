@@ -20,7 +20,7 @@ on:
 
 jobs:
   JOB_st:
-    name: st
+    name: ST
     steps:
       - name: Checkout
         identifier: process_checkout_st

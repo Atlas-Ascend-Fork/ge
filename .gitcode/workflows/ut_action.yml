@@ -20,7 +20,7 @@ on:
 
 jobs:
   JOB_ut:
-    name: ut
+    name: UT
     steps:
       - name: Checkout
         identifier: process_checkout
