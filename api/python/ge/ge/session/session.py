@@ -46,6 +46,13 @@ def _is_default_allocator_owner(session, stream: int) -> bool:
     return owner is session
 
 
+def _validate_graph_id(graph_id: int) -> None:
+    if not isinstance(graph_id, int):
+        raise TypeError("Graph_id must be an integer")
+    if graph_id < 0 or graph_id > 0xFFFFFFFF:
+        raise ValueError("Graph_id must be in the range [0, 4294967295]")
+
+
 def _str_list_to_c_array(python_list: list):
     """
     Convert python list to c array
@@ -167,8 +174,7 @@ class Session:
             raise_ge_error("UnregisterExternalAllocator", ret, stream=f"0x{stream:x}")
 
     def add_graph(self, graph_id: int, add_graph: Graph, options: dict = None) -> None:
-        if not isinstance(graph_id, int):
-            raise TypeError("Graph_id must be an integer")
+        _validate_graph_id(graph_id)
         if not isinstance(add_graph, Graph):
             raise TypeError("Add_graph must be a Graph")
         if options is None:
@@ -199,8 +205,7 @@ class Session:
         return ret
 
     def remove_graph(self, graph_id: int) -> None:
-        if not isinstance(graph_id, int):
-            raise TypeError("Graph_id must be an integer")
+        _validate_graph_id(graph_id)
         ret = session_lib.GeApiWrapper_Session_RemoveGraph(
             self._handle, ctypes.c_uint32(graph_id)
         )
@@ -208,8 +213,7 @@ class Session:
             raise_ge_error("RemoveGraph", ret, graph_id=graph_id)
 
     def run_graph(self, graph_id: int, inputs: List[Tensor]) -> List[Tensor]:
-        if not isinstance(graph_id, int):
-            raise TypeError("Graph_id must be an integer")
+        _validate_graph_id(graph_id)
         if not isinstance(inputs, list):
             raise TypeError("inputs must be a list of Tensor")
         if not all(isinstance(input_tensor, Tensor) for input_tensor in inputs):
@@ -252,8 +256,7 @@ class Session:
         Returns:
             List of output tensors.
         """
-        if not isinstance(graph_id, int):
-            raise TypeError("Graph_id must be an integer")
+        _validate_graph_id(graph_id)
         if not isinstance(stream, int):
             raise TypeError("Stream must be an integer")
         if not isinstance(inputs, list):

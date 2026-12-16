@@ -154,6 +154,21 @@ class TestSession:
             session.remove_graph("test")
 
     @staticmethod
+    def test_graph_id_out_of_uint32_range():
+        session = Session()
+        graph = Graph("test_graph")
+        tensor = Tensor([1.0], shape=[1])
+        for graph_id in (-1, 2**32):
+            with pytest.raises(ValueError, match="Graph_id must be in the range"):
+                session.add_graph(graph_id, graph)
+            with pytest.raises(ValueError, match="Graph_id must be in the range"):
+                session.remove_graph(graph_id)
+            with pytest.raises(ValueError, match="Graph_id must be in the range"):
+                session.run_graph(graph_id, [tensor])
+            with pytest.raises(ValueError, match="Graph_id must be in the range"):
+                session.run_graph_with_stream_async(graph_id, 0, [tensor])
+
+    @staticmethod
     def test_run_graph_with_stream_async_invalid_graph_id():
         session = Session()
         tensor = Tensor([1], None, DataType.DT_INT32, Format.FORMAT_ND, [])
