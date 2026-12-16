@@ -46,7 +46,7 @@ int32_t CheckAndMkdir(const char_t *tmp_dir_path, mmMode_t mode) {
   if (mmAccess2(tmp_dir_path, M_F_OK) != EN_OK) {
     const int32_t ret = mmMkdir(tmp_dir_path, mode);
     if (ret != 0 && errno != EEXIST) {
-      REPORT_INNER_ERR_MSG("E18888",
+      REPORT_INNER_ERR_MSG("E19999",
                            "Cannot create directory %s. Make sure the directory "
                            "exists and writable. errmsg:%s",
                            tmp_dir_path, strerror(errno));
@@ -61,7 +61,7 @@ int32_t CheckAndMkdir(const char_t *tmp_dir_path, mmMode_t mode) {
 }
 
 int32_t CreateDir(const std::string &directory_path, uint32_t mode) {
-  GE_CHK_BOOL_EXEC(!directory_path.empty(), REPORT_INNER_ERR_MSG("E18888", "directory path is empty, check invalid");
+  GE_CHK_BOOL_EXEC(!directory_path.empty(), REPORT_INNER_ERR_MSG("E19999", "directory path is empty, check invalid");
                    return -1, "[Check][Param] directory path is empty.");
   const auto dir_path_len = directory_path.length();
   if (dir_path_len >= static_cast<size_t>(MMPA_MAX_PATH)) {

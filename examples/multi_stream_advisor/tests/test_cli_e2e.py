@@ -99,6 +99,29 @@ class TestCliE2E(unittest.TestCase):
             ["baseline", "recommended#1", "recommended#2", "user_extra", "user_extra"],
         )
 
+    def test_analyze_explicit_profile_must_be_a_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            graph = root / "ge_proto_00001_Build.txt"
+            graph.write_text(STATIC_PROTO, encoding="utf-8")
+            output = root / "out"
+            args = [
+                "analyze",
+                "--dump-dir",
+                str(graph),
+                "--soc",
+                "Ascend910B2",
+                "--output-dir",
+                str(output),
+            ]
+            for path in (root / "missing.csv", root):
+                with self.subTest(path=path):
+                    self.assertNotEqual(
+                        cli_main(args + ["--profiling-csv", str(path)]), 0
+                    )
+            self.assertFalse(list(output.glob("run_*/report.json")))
+            self.assertEqual(cli_main(args), 0)
+
     def test_cli_analyze_multi_graph_offline(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -153,6 +176,32 @@ class TestCliE2E(unittest.TestCase):
                 by_name["DynamicSubModel"]["recommendation"]["recommended_config"],
                 "default",
             )
+
+    def test_local_collection_isolates_inherited_dump_path(self):
+        import os
+        from unittest.mock import patch
+
+        from ge_ms_advisor.collectors import LocalCollector
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            script = root / "dump.py"
+            script.write_text(
+                "import os\n"
+                "from pathlib import Path\n"
+                "path = os.getenv('NPU_COLLECT_PATH', os.environ['DUMP_GRAPH_PATH'])\n"
+                "Path(path, 'ge_proto_00001_Build.txt').touch()\n",
+                encoding="utf-8",
+            )
+            collector = LocalCollector(
+                f'"{sys.executable}" "{script}"', use_msprof=False
+            )
+            with patch.dict(os.environ, {"NPU_COLLECT_PATH": str(root)}):
+                artifact = collector.collect(root / "baseline")
+                self.assertEqual(os.environ["NPU_COLLECT_PATH"], str(root))
+            self.assertEqual(artifact.exit_code, 0)
+            self.assertEqual(len(artifact.proto_files), 1)
+            self.assertEqual(artifact.proto_files[0].parent, artifact.dump_dir)
 
     def test_cli_run_with_mock_collect_and_verify_extra_configs(self):
         with tempfile.TemporaryDirectory() as tmp:

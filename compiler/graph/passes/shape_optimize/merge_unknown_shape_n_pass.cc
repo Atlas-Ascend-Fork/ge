@@ -86,7 +86,7 @@ Status MergeUnknownShapeNPass::MergeShapeN(const ComputeGraphPtr &graph) {
 Status MergeUnknownShapeNPass::ReplaceMergeNodeAnchors(const NodePtr &node, const NodePtr &new_node,
                                                        size_t &input_index, size_t &output_index) {
   if (new_node == nullptr || node == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "[Check][Param] Parameter is nullptr");
+    REPORT_INNER_ERR_MSG("E19999", "[Check][Param] Parameter is nullptr");
     GELOGE(FAILED, "[Check][Param] Parameter is nullptr");
     return FAILED;
   }

@@ -892,11 +892,13 @@ def summary_row(summary: ConfigSummary) -> Dict[str, object]:
         "trials": summary.trials,
         "valid_trials": summary.valid_trials,
         "steps": summary.steps,
-        "mean_us": round(summary.mean_us, 2) if summary.mean_us else None,
-        "median_us": round(summary.median_us, 2) if summary.median_us else None,
+        "mean_us": round(summary.mean_us, 2) if summary.mean_us is not None else None,
+        "median_us": round(summary.median_us, 2)
+        if summary.median_us is not None
+        else None,
         "p90_us": summary.p90_us,
-        "cv": round(summary.cv, 4) if summary.cv else None,
-        "speedup": round(summary.speedup, 4) if summary.speedup else None,
+        "cv": round(summary.cv, 4) if summary.cv is not None else None,
+        "speedup": round(summary.speedup, 4) if summary.speedup is not None else None,
         "verdict": verdict(summary),
         "reasons": "; ".join(summary.reasons),
     }

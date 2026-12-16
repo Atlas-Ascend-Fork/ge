@@ -310,7 +310,7 @@ def select_steady_step_records(
     repeated graph executions in ``msprof`` ``op_summary*.csv`` (which omits ``Step Id``).
     """
     filtered = filter_model_records(records)
-    timed = [r for r in filtered if r.start_us > 0 and r.duration_us > 0]
+    timed = [r for r in filtered if r.start_us >= 0 and r.duration_us > 0]
     if not timed:
         return []
 
@@ -413,11 +413,8 @@ def parse_profiling_csv(
                     _first_present(row, ("Task Type",)) or ""
                 )
                 duration = _parse_float_opt(_first_present(row, ("Task Duration(us)",)))
-                start = (
-                    _parse_float_opt(
-                        _first_present(row, ("Task Start Time(us)", "Task Start Time"))
-                    )
-                    or 0.0
+                start = _parse_float_opt(
+                    _first_present(row, ("Task Start Time(us)", "Task Start Time"))
                 )
                 wait = (
                     _parse_float_opt(_first_present(row, ("Task Wait Time(us)",)))
@@ -447,9 +444,7 @@ def parse_profiling_csv(
                     _first_present(row, ("Accelerator Core", "Task Type")) or ""
                 )
                 duration = _parse_float_opt(_first_present(row, ("Duration(us)",)))
-                start = (
-                    _parse_float_opt(_first_present(row, ("Start Time(us)",))) or 0.0
-                )
+                start = _parse_float_opt(_first_present(row, ("Start Time(us)",)))
                 wait = _parse_float_opt(_first_present(row, ("Wait Time(us)",))) or 0.0
                 block_num = _parse_int_opt(
                     _first_present(row, ("Block Dim", "Block Num")), 0
@@ -489,7 +484,7 @@ def parse_profiling_csv(
                     op_type=op_type,
                     task_type=task_type,
                     stream_id=stream_id,
-                    start_us=start,
+                    start_us=start if start is not None else -1.0,
                     duration_us=duration,
                     wait_us=wait,
                     block_num=block_num,

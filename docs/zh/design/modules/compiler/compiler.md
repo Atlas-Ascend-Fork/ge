@@ -336,6 +336,8 @@ Python 层会自动创建 ES `GraphBuilder`、图输入、图输出和 pattern c
 
 实例化 Pass 前，`FusionPassExecutor` 按来源选择开关判断方式：内置融合 Pass 检查编译级别，自定义 Pass 由 `PassOptionUtils::IsPassEnable` 按运行时开关和注册默认值判定。优先级和开发步骤见[融合 Pattern Pass 机制](../../features/fusion_pattern_pass.md)。
 
+验证 InferShape 后的自定义融合时，应对比同一次编译的 `PreRunBegin` 和 `RunCustomPass_AfterInferShape` 图。MMOE 和 BMM 样例的快速验证脚本为每次 ATC 调用单独设置 [DUMP_GRAPH_PATH](../../../user_guides/env_vars/DUMP_GRAPH_PATH.md)，保留各轮的图以供复查。
+
 为了降低自定义 `FusionBasePass` 的接入成本，`ge/fusion/graph_fuse_inspector_utils.h` 增加了 `GraphFuseInspectorUtils` 对外工具类。它将原来分散在 `ComputeGraph::IsSupportFuse`、`FusionUtils::WillCauseCycleIfFuse`、`FusionUtils::UpdateToCycleDetector` 与融合统计逻辑中的关键步骤收敛成两个开放能力：
 
 - `CanFuse(nodes_before_fuse, failed_reason)`：执行可融合性校验（属性一致性 + 成环检测），失败原因通过 `failed_reason` 返回。

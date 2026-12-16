@@ -84,19 +84,19 @@ Graph::Graph(const char_t *name, GraphKind kind) {
 }
 
 graphStatus Graph::AddOp(const ge::Operator &op) {
-  GE_CHK_BOOL_EXEC(impl_ != nullptr, REPORT_INNER_ERR_MSG("E18888", "graph cannot be used, impl is nullptr.");
+  GE_CHK_BOOL_EXEC(impl_ != nullptr, REPORT_INNER_ERR_MSG("E19999", "graph cannot be used, impl is nullptr.");
                    return GRAPH_FAILED, "[Check][Param] AddOp failed: graph cannot be used, impl is nullptr.");
   return impl_->AddOp(op);
 }
 
 graphStatus Graph::GetAllOpName(std::vector<std::string> &op_name) const {
-  GE_CHK_BOOL_EXEC(impl_ != nullptr, REPORT_INNER_ERR_MSG("E18888", "graph cannot be used, impl is nullptr.");
+  GE_CHK_BOOL_EXEC(impl_ != nullptr, REPORT_INNER_ERR_MSG("E19999", "graph cannot be used, impl is nullptr.");
                    return GRAPH_FAILED, "[Check][Param] GetAllOpName failed: graph cannot be used, impl is nullptr.");
   return impl_->GetAllOpName(op_name);
 }
 
 graphStatus Graph::GetAllOpName(std::vector<AscendString> &names) const {
-  GE_CHK_BOOL_EXEC(impl_ != nullptr, REPORT_INNER_ERR_MSG("E18888", "graph cannot be used, impl is nullptr.");
+  GE_CHK_BOOL_EXEC(impl_ != nullptr, REPORT_INNER_ERR_MSG("E19999", "graph cannot be used, impl is nullptr.");
                    return GRAPH_FAILED, "[Check][Param] GetAllOpName failed: graph cannot be used, impl is nullptr.");
   std::vector<std::string> op_names;
   if (impl_->GetAllOpName(op_names) != GRAPH_SUCCESS) {
@@ -114,20 +114,20 @@ graphStatus Graph::GetAllOpName(std::vector<AscendString> &names) const {
 graphStatus Graph::FindOpByName(const std::string &name, Operator &op) const {
   const Operator op_find_op_def("NULL");
   op = op_find_op_def;
-  GE_CHK_BOOL_EXEC(impl_ != nullptr, REPORT_INNER_ERR_MSG("E18888", "graph cannot be used, impl is nullptr.");
+  GE_CHK_BOOL_EXEC(impl_ != nullptr, REPORT_INNER_ERR_MSG("E19999", "graph cannot be used, impl is nullptr.");
                    return GRAPH_FAILED, "[Check][Param] FindOpByName failed: graph cannot be used, impl is nullptr.");
   return impl_->FindOpByName(name, op);
 }
 
 graphStatus Graph::FindOpByName(const char_t *name, Operator &op) const {
   if (name == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "param name is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "param name is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] FindOpByName: name is nullptr.");
     return GRAPH_FAILED;
   }
   const Operator op_find_op_def("NULL");
   op = op_find_op_def;
-  GE_CHK_BOOL_EXEC(impl_ != nullptr, REPORT_INNER_ERR_MSG("E18888", "graph cannot be used, impl is nullptr.");
+  GE_CHK_BOOL_EXEC(impl_ != nullptr, REPORT_INNER_ERR_MSG("E19999", "graph cannot be used, impl is nullptr.");
                    return GRAPH_FAILED, "[Check][Param] FindOpByName failed: graph cannot be used, impl is nullptr.");
   const std::string op_name = name;
   return impl_->FindOpByName(op_name, op);
@@ -140,7 +140,7 @@ graphStatus Graph::FindOpByType(const std::string &type, std::vector<ge::Operato
 
 graphStatus Graph::FindOpByType(const char_t *type, std::vector<ge::Operator> &ops) const {
   if (type == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "param type is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "param type is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] FindOpByType: type is nullptr.");
     return GRAPH_FAILED;
   }
@@ -150,9 +150,9 @@ graphStatus Graph::FindOpByType(const char_t *type, std::vector<ge::Operator> &o
 }
 
 Graph &Graph::SetInputs(const std::vector<ge::Operator> &inputs) {
-  GE_CHK_BOOL_EXEC(impl_ != nullptr, REPORT_INNER_ERR_MSG("E18888", "graph cannot be used, impl is nullptr.");
+  GE_CHK_BOOL_EXEC(impl_ != nullptr, REPORT_INNER_ERR_MSG("E19999", "graph cannot be used, impl is nullptr.");
                    return *this, "[Check][Param] SetInputs failed: graph cannot be used, impl is nullptr.");
-  GE_CHK_BOOL_EXEC(!inputs.empty(), REPORT_INNER_ERR_MSG("E18888", "input operator size cannot be 0");
+  GE_CHK_BOOL_EXEC(!inputs.empty(), REPORT_INNER_ERR_MSG("E19999", "input operator size cannot be 0");
                    return *this, "[Check][Param] SetInputs failed: input operator size cannot be 0, graph: %s",
                           impl_->GetName().c_str());
   (void)impl_->SetInputs(inputs);
@@ -161,7 +161,7 @@ Graph &Graph::SetInputs(const std::vector<ge::Operator> &inputs) {
 
 Graph &Graph::SetOutputs(const std::vector<ge::Operator> &outputs) {
   if (impl_ == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "graph cannot be used, impl is nullptr.");
+    REPORT_INNER_ERR_MSG("E19999", "graph cannot be used, impl is nullptr.");
     GELOGE(GRAPH_FAILED, "[Check][Param] SetOutputs failed: graph cannot be used, impl is nullptr.");
     return *this;
   }
@@ -176,7 +176,7 @@ graphStatus Graph::SetOutputs(const std::vector<std::pair<GNode, int32_t>> &outp
 
 Graph &Graph::SetOutputs(const std::vector<std::pair<Operator, std::vector<size_t>>> &output_indexs) {
   if (impl_ == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "graph cannot be used, impl is nullptr.");
+    REPORT_INNER_ERR_MSG("E19999", "graph cannot be used, impl is nullptr.");
     GELOGE(GRAPH_FAILED, "[Check][Param] SetOutputs failed: graph cannot be used, impl is nullptr.");
     return *this;
   }
@@ -185,14 +185,14 @@ Graph &Graph::SetOutputs(const std::vector<std::pair<Operator, std::vector<size_
 }
 
 Graph &Graph::SetOutputs(const std::vector<std::pair<Operator, std::string>> &outputs) {
-  GE_CHK_BOOL_EXEC(impl_ != nullptr, REPORT_INNER_ERR_MSG("E18888", "graph cannot be used, impl is nullptr.");
+  GE_CHK_BOOL_EXEC(impl_ != nullptr, REPORT_INNER_ERR_MSG("E19999", "graph cannot be used, impl is nullptr.");
                    return *this, "[Check][Param] SetOutputs failed: graph cannot be used, impl is nullptr.");
   (void)impl_->SetOutputs(outputs);
   return *this;
 }
 
 Graph &Graph::SetOutputs(const std::vector<std::pair<ge::Operator, AscendString>> &outputs) {
-  GE_CHK_BOOL_EXEC(impl_ != nullptr, REPORT_INNER_ERR_MSG("E18888", "graph cannot be used, impl is nullptr.");
+  GE_CHK_BOOL_EXEC(impl_ != nullptr, REPORT_INNER_ERR_MSG("E19999", "graph cannot be used, impl is nullptr.");
                    return *this, "[Check][Param] SetOutputs failed: graph cannot be used, impl is nullptr.");
   (void)impl_->SetOutputs(outputs);
   return *this;
@@ -200,7 +200,7 @@ Graph &Graph::SetOutputs(const std::vector<std::pair<ge::Operator, AscendString>
 
 Graph &Graph::SetTargets(const std::vector<ge::Operator> &targets) {
   if (impl_ == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "graph cannot be used, impl is nullptr.");
+    REPORT_INNER_ERR_MSG("E19999", "graph cannot be used, impl is nullptr.");
     GELOGE(GRAPH_FAILED, "[Check][Param] SetTargets failed: graph cannot be used, impl is nullptr.");
     return *this;
   }
@@ -217,7 +217,7 @@ bool Graph::IsValid() const {
 
 void Graph::SetNeedIteration(bool need_iteration) {
   if (impl_ == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "graph cannot be used, impl is nullptr.");
+    REPORT_INNER_ERR_MSG("E19999", "graph cannot be used, impl is nullptr.");
     GELOGE(GRAPH_FAILED, "[Check][Param] Set need iteration failed, as impl is null.");
     return;
   }
@@ -227,7 +227,7 @@ void Graph::SetNeedIteration(bool need_iteration) {
 std::vector<GNode> Graph::GetAllNodes() const {
   std::vector<GNode> graph_nodes;
   if (impl_ == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "graph cannot be used, impl is nullptr.");
+    REPORT_INNER_ERR_MSG("E19999", "graph cannot be used, impl is nullptr.");
     GELOGE(GRAPH_FAILED, "[Check][Param] GetAllNodes: graph cannot be used, impl is nullptr.");
     return graph_nodes;
   }
@@ -259,7 +259,7 @@ graphStatus Graph::RemoveSubgraph(const char *name) {
 std::vector<GNode> Graph::GetDirectNode() const {
   std::vector<GNode> graph_nodes;
   if (impl_ == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "graph cannot be used, impl is nullptr.");
+    REPORT_INNER_ERR_MSG("E19999", "graph cannot be used, impl is nullptr.");
     GELOGE(GRAPH_FAILED, "[Check][Param] GetDirectNode: graph cannot be used, impl is nullptr.");
     return graph_nodes;
   }
@@ -279,7 +279,7 @@ graphStatus Graph::RemoveNode(GNode &node, bool contain_subgraph) {
 graphStatus Graph::RemoveEdge(GNode &src_node, const int32_t src_port_index, GNode &dst_node,
                               const int32_t dst_port_index) {
   if (impl_ == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "graph cannot be used, impl is nullptr.");
+    REPORT_INNER_ERR_MSG("E19999", "graph cannot be used, impl is nullptr.");
     GELOGE(GRAPH_FAILED, "[Check][Param] graph cannot be used, impl is nullptr.");
     return GRAPH_FAILED;
   }
@@ -289,7 +289,7 @@ graphStatus Graph::RemoveEdge(GNode &src_node, const int32_t src_port_index, GNo
 
 GNode Graph::AddNodeByOp(const Operator &op) {
   if (impl_ == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "graph cannot be used, impl is nullptr.");
+    REPORT_INNER_ERR_MSG("E19999", "graph cannot be used, impl is nullptr.");
     GELOGE(GRAPH_FAILED, "[Check][Param] graph cannot be used, impl is nullptr.");
     return GNode();
   }
@@ -300,7 +300,7 @@ GNode Graph::AddNodeByOp(const Operator &op) {
 graphStatus Graph::AddDataEdge(GNode &src_node, const int32_t src_port_index, GNode &dst_node,
                                const int32_t dst_port_index) {
   if (impl_ == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "graph cannot be used, impl is nullptr.");
+    REPORT_INNER_ERR_MSG("E19999", "graph cannot be used, impl is nullptr.");
     GELOGE(GRAPH_FAILED, "[Check][Param] graph cannot be used, impl is nullptr.");
     return GRAPH_FAILED;
   }
@@ -310,7 +310,7 @@ graphStatus Graph::AddDataEdge(GNode &src_node, const int32_t src_port_index, GN
 
 graphStatus Graph::AddControlEdge(GNode &src_node, GNode &dst_node) {
   if (impl_ == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "graph cannot be used, impl is nullptr.");
+    REPORT_INNER_ERR_MSG("E19999", "graph cannot be used, impl is nullptr.");
     GELOGE(GRAPH_FAILED, "[Check][Param] graph cannot be used, impl is nullptr.");
     return GRAPH_FAILED;
   }
@@ -332,7 +332,7 @@ graphStatus Graph::SaveToFile(const std::string &file_name) const {
 
 graphStatus Graph::SaveToFile(const char_t *file_name) const {
   if (file_name == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "file name is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "file name is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] file name is nullptr.");
     return GRAPH_FAILED;
   }
@@ -357,7 +357,7 @@ graphStatus Graph::LoadFromFile(const std::string &file_name) {
 
 graphStatus Graph::LoadFromFile(const char_t *file_name) {
   if (file_name == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "param file name is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "param file name is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] file name is nullptr.");
     return GRAPH_FAILED;
   }
@@ -411,7 +411,7 @@ graphStatus Graph::LoadFromMem(const uint8_t *data, const size_t len) {
 
 GE_FUNC_DEV_VISIBILITY GE_FUNC_HOST_VISIBILITY const std::string &Graph::GetName() const {
   if (impl_ == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "impl is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "impl is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] impl is nullptr.");
     static const std::string kEmptyName;
     return kEmptyName;
@@ -421,7 +421,7 @@ GE_FUNC_DEV_VISIBILITY GE_FUNC_HOST_VISIBILITY const std::string &Graph::GetName
 
 graphStatus Graph::GetName(AscendString &name) const {
   if (impl_ == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "impl is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "impl is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] impl is nullptr.");
     return GRAPH_FAILED;
   }
@@ -440,7 +440,7 @@ graphStatus Graph::CopyFrom(const Graph &src_graph) {
   if (res != GRAPH_SUCCESS) {
     AscendString name;
     (void)src_graph.GetName(name);
-    REPORT_INNER_ERR_MSG("E18888", "copy graph from %s failed.", name.GetString());
+    REPORT_INNER_ERR_MSG("E19999", "copy graph from %s failed.", name.GetString());
     GELOGE(GRAPH_FAILED, "[Copy][Graph] from %s failed.", name.GetString());
     return GRAPH_FAILED;
   }
@@ -476,7 +476,7 @@ graphStatus Graph::DumpToFile(Graph::DumpFormat format, const AscendString &suff
 
 GNodePtr Graph::FindNodeByName(const AscendString &node_name) const {
   if (!IsValid()) {
-    REPORT_INNER_ERR_MSG("E18888", "current graph is invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "current graph is invalid.");
     GELOGE(GRAPH_FAILED, "[Find][Node] impl is invalid.");
     return nullptr;
   }
@@ -485,7 +485,7 @@ GNodePtr Graph::FindNodeByName(const AscendString &node_name) const {
 
 ConstGraphPtr Graph::GetParentGraph() const {
   if (!IsValid()) {
-    REPORT_INNER_ERR_MSG("E18888", "current graph is invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "current graph is invalid.");
     GELOGE(GRAPH_FAILED, "[Get][ParentGraph] current impl is invalid.");
     return nullptr;
   }
@@ -494,7 +494,7 @@ ConstGraphPtr Graph::GetParentGraph() const {
 
 GNodePtr Graph::GetParentNode() const {
   if (!IsValid()) {
-    REPORT_INNER_ERR_MSG("E18888", "current graph is invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "current graph is invalid.");
     GELOGE(GRAPH_FAILED, "[Get][ParentNode] current impl is invalid.");
     return nullptr;
   }

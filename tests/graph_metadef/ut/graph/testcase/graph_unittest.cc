@@ -3132,7 +3132,7 @@ TEST_F(UtestGraph, ComputeOperatorBuilderStableTopoSubgraphMountFailedReportsInn
   const auto graph = GraphUtilsEx::CreateComputeGraphFromOperatorWithStableTopo("stable_mount_failed", {parent});
   EXPECT_EQ(nullptr, graph);
   const auto raw_errors = error_message::GetErrMgrRawErrorMessages();
-  EXPECT_TRUE(HasReportedError(raw_errors, "E18888", "Node: parent, Build graph failed."));
+  EXPECT_TRUE(HasReportedError(raw_errors, "E19999", "Node: parent, Build graph failed."));
   EXPECT_TRUE(
       HasReportedError(raw_errors, "E19999", "Assert ((WalkAllSubgraphs(node, op_impl)) == ge::SUCCESS) failed"));
 }

@@ -77,6 +77,7 @@ class LocalCollector(BaselineCollector):
         for stale_key in (
             "GE_AUTO_MULTISTREAM_PARALLEL_MODE",
             "MINIDAG_PROFILING_PATH",
+            "NPU_COLLECT_PATH",
         ):
             env.pop(stale_key, None)
         env["DUMP_GE_GRAPH"] = "2"

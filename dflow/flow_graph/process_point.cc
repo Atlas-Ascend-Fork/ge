@@ -65,7 +65,7 @@ ProcessPoint::~ProcessPoint() {}
 ProcessPointType ProcessPoint::GetProcessPointType() const {
   if (impl_ == nullptr) {
     GELOGE(GRAPH_FAILED, "[Check][Param] ProcessPointImpl is nullptr, check failed");
-    REPORT_INNER_ERR_MSG("E18888", "GetProcessPointType failed: ProcessPoint cannot be used, impl is nullptr.");
+    REPORT_INNER_ERR_MSG("E19999", "GetProcessPointType failed: ProcessPoint cannot be used, impl is nullptr.");
     return ProcessPointType::INVALID;
   }
   return impl_->GetProcessPointType();
@@ -74,7 +74,7 @@ ProcessPointType ProcessPoint::GetProcessPointType() const {
 const char_t *ProcessPoint::GetProcessPointName() const {
   if (impl_ == nullptr) {
     GELOGE(GRAPH_FAILED, "[Check][Param] ProcessPointImpl is nullptr, check failed");
-    REPORT_INNER_ERR_MSG("E18888", "GetProcessPointName failed: ProcessPoint cannot be used, impl is nullptr.");
+    REPORT_INNER_ERR_MSG("E19999", "GetProcessPointName failed: ProcessPoint cannot be used, impl is nullptr.");
     return nullptr;
   }
   return impl_->GetProcessPointName();
@@ -83,14 +83,14 @@ const char_t *ProcessPoint::GetProcessPointName() const {
 void ProcessPoint::SetCompileConfigFile(const char_t *json_file_path) {
   if (impl_ == nullptr) {
     GELOGE(GRAPH_PARAM_INVALID, "[Check][Param] ProcessPointImpl is nullptr, check failed");
-    REPORT_INNER_ERR_MSG("E18888", "SetCompileConfigFile failed: ProcessPoint cannot be used, impl is nullptr.");
+    REPORT_INNER_ERR_MSG("E19999", "SetCompileConfigFile failed: ProcessPoint cannot be used, impl is nullptr.");
     return;
   }
   if (json_file_path == nullptr) {
     GELOGE(GRAPH_PARAM_INVALID, "[Check][Param] ProcessPoint(%s)'s compile config json is nullptr.",
            this->GetProcessPointName());
     REPORT_INNER_ERR_MSG(
-        "E18888", "SetCompileConfigFile failed: [Check][Param] ProcessPoint(%s)'s compile config json is nullptr.",
+        "E19999", "SetCompileConfigFile failed: [Check][Param] ProcessPoint(%s)'s compile config json is nullptr.",
         this->GetProcessPointName());
     return;
   }
@@ -150,13 +150,13 @@ GraphPp::~GraphPp() = default;
 GraphPp &GraphPp::SetCompileConfig(const char_t *json_file_path) {
   if (impl_ == nullptr) {
     GELOGE(GRAPH_FAILED, "[Check][Param] GraphPpImpl is nullptr, check failed");
-    REPORT_INNER_ERR_MSG("E18888", "SetCompileConfig failed: GraphPp cannot be used, impl is nullptr.");
+    REPORT_INNER_ERR_MSG("E19999", "SetCompileConfig failed: GraphPp cannot be used, impl is nullptr.");
     return *this;
   }
   if (json_file_path == nullptr) {
     GELOGE(GRAPH_FAILED, "[Check][Param] ProcessPoint(%s)'s compile config json is nullptr.",
            this->GetProcessPointName());
-    REPORT_INNER_ERR_MSG("E18888",
+    REPORT_INNER_ERR_MSG("E19999",
                          "SetCompileConfig failed: [Check][Param] ProcessPoint(%s)'s compile config json is nullptr.",
                          this->GetProcessPointName());
     return *this;
@@ -170,7 +170,7 @@ GraphPp &GraphPp::SetCompileConfig(const char_t *json_file_path) {
 void GraphPp::Serialize(ge::AscendString &str) const {
   if (impl_ == nullptr) {
     GELOGE(GRAPH_PARAM_INVALID, "[Check][Param] GraphPpImpl is nullptr, check failed");
-    REPORT_INNER_ERR_MSG("E18888", "Serialize failed: GraphPp cannot be used, impl is nullptr.");
+    REPORT_INNER_ERR_MSG("E19999", "Serialize failed: GraphPp cannot be used, impl is nullptr.");
     return;
   }
   dataflow::ProcessPoint process_point;
@@ -187,7 +187,7 @@ void GraphPp::Serialize(ge::AscendString &str) const {
 GraphBuilder GraphPp::GetGraphBuilder() const {
   if (impl_ == nullptr) {
     GELOGE(GRAPH_FAILED, "[Check][Param] GraphPpImpl is nullptr, check failed");
-    REPORT_INNER_ERR_MSG("E18888", "GetGraphBuilder failed: GraphPp cannot be used, impl is nullptr.");
+    REPORT_INNER_ERR_MSG("E19999", "GetGraphBuilder failed: GraphPp cannot be used, impl is nullptr.");
     return nullptr;
   }
   return impl_->GetGraphBuilder();
@@ -241,13 +241,13 @@ FlowGraphPp::~FlowGraphPp() = default;
 FlowGraphPp &FlowGraphPp::SetCompileConfig(const char_t *json_file_path) {
   if (impl_ == nullptr) {
     GELOGE(GRAPH_FAILED, "[Check][Param] FlowGraphPpImpl is nullptr, check failed");
-    REPORT_INNER_ERR_MSG("E18888", "SetCompileConfig failed: FlowGraphPp cannot be used, impl is nullptr.");
+    REPORT_INNER_ERR_MSG("E19999", "SetCompileConfig failed: FlowGraphPp cannot be used, impl is nullptr.");
     return *this;
   }
   if (json_file_path == nullptr) {
     GELOGE(GRAPH_FAILED, "[Check][Param] ProcessPoint(%s)'s compile config json is nullptr.",
            this->GetProcessPointName());
-    REPORT_INNER_ERR_MSG("E18888",
+    REPORT_INNER_ERR_MSG("E19999",
                          "SetCompileConfig failed: [Check][Param] ProcessPoint(%s)'s compile config json is nullptr.",
                          this->GetProcessPointName());
     return *this;
@@ -261,7 +261,7 @@ FlowGraphPp &FlowGraphPp::SetCompileConfig(const char_t *json_file_path) {
 void FlowGraphPp::Serialize(ge::AscendString &str) const {
   if (impl_ == nullptr) {
     GELOGE(GRAPH_PARAM_INVALID, "[Check][Param] FlowGraphPpImpl is nullptr, check failed");
-    REPORT_INNER_ERR_MSG("E18888", "Serialize failed: FlowGraphPpImpl cannot be used, impl is nullptr.");
+    REPORT_INNER_ERR_MSG("E19999", "Serialize failed: FlowGraphPpImpl cannot be used, impl is nullptr.");
     return;
   }
   dataflow::ProcessPoint process_point;
@@ -278,7 +278,7 @@ void FlowGraphPp::Serialize(ge::AscendString &str) const {
 GraphBuilder FlowGraphPp::GetGraphBuilder() const {
   if (impl_ == nullptr) {
     GELOGE(GRAPH_FAILED, "[Check][Param] FlowGraphPpImpl is nullptr, check failed");
-    REPORT_INNER_ERR_MSG("E18888", "GetGraphBuilder failed: FlowGraphPp cannot be used, impl is nullptr.");
+    REPORT_INNER_ERR_MSG("E19999", "GetGraphBuilder failed: FlowGraphPp cannot be used, impl is nullptr.");
     return nullptr;
   }
   return impl_->GetGraphBuilder();
@@ -480,13 +480,13 @@ FunctionPp::~FunctionPp() = default;
 FunctionPp &FunctionPp::SetCompileConfig(const char_t *json_file_path) {
   if (impl_ == nullptr) {
     GELOGE(GRAPH_FAILED, "[Check][Param] FunctionPpImpl is nullptr, check failed.");
-    REPORT_INNER_ERR_MSG("E18888", "SetCompileConfig failed: FunctionPp cannot be used, impl is nullptr.");
+    REPORT_INNER_ERR_MSG("E19999", "SetCompileConfig failed: FunctionPp cannot be used, impl is nullptr.");
     return *this;
   }
   if (json_file_path == nullptr) {
     GELOGE(GRAPH_FAILED, "[Check][Param] ProcessPoint(%s)'s compile config json is nullptr.",
            this->GetProcessPointName());
-    REPORT_INNER_ERR_MSG("E18888",
+    REPORT_INNER_ERR_MSG("E19999",
                          "SetCompileConfig failed: [Check][Param] ProcessPoint(%s)'s compile config json is nullptr.",
                          this->GetProcessPointName());
     return *this;
@@ -500,7 +500,7 @@ FunctionPp &FunctionPp::SetCompileConfig(const char_t *json_file_path) {
 FunctionPp &FunctionPp::SetInitParam(const char_t *attr_name, const ge::AscendString &value) {
   if (impl_ == nullptr) {
     GELOGE(GRAPH_FAILED, "[Check][Param] FunctionPpImpl is nullptr, check failed.");
-    REPORT_INNER_ERR_MSG("E18888", "SetInitParam failed: FunctionPp cannot be used, impl is nullptr.");
+    REPORT_INNER_ERR_MSG("E19999", "SetInitParam failed: FunctionPp cannot be used, impl is nullptr.");
     return *this;
   }
 
@@ -508,7 +508,7 @@ FunctionPp &FunctionPp::SetInitParam(const char_t *attr_name, const ge::AscendSt
   if (!impl_->SetAttrValue(attr_name, str_value)) {
     const std::string name = (attr_name == nullptr) ? "nullptr" : attr_name;
     GELOGE(GRAPH_FAILED, "set attr name(%s) failed.", name.c_str());
-    REPORT_INNER_ERR_MSG("E18888", "SetInitParam failed: set attr name(%s) failed.", name.c_str());
+    REPORT_INNER_ERR_MSG("E19999", "SetInitParam failed: set attr name(%s) failed.", name.c_str());
   }
 
   return *this;
@@ -517,13 +517,13 @@ FunctionPp &FunctionPp::SetInitParam(const char_t *attr_name, const ge::AscendSt
 FunctionPp &FunctionPp::SetInitParam(const char_t *attr_name, const char_t *value) {
   if (impl_ == nullptr) {
     GELOGE(GRAPH_FAILED, "[Check][Param] FunctionPpImpl is nullptr, check failed.");
-    REPORT_INNER_ERR_MSG("E18888", "SetInitParam failed: FunctionPp cannot be used, impl is nullptr.");
+    REPORT_INNER_ERR_MSG("E19999", "SetInitParam failed: FunctionPp cannot be used, impl is nullptr.");
     return *this;
   }
 
   if (value == nullptr) {
     GELOGE(GRAPH_FAILED, "[Check][Param] Set init param value is nullptr, check failed.");
-    REPORT_INNER_ERR_MSG("E18888",
+    REPORT_INNER_ERR_MSG("E19999",
                          "SetInitParam failed: [Check][Param] Set init param value is nullptr, check failed.");
     return *this;
   }
@@ -532,7 +532,7 @@ FunctionPp &FunctionPp::SetInitParam(const char_t *attr_name, const char_t *valu
   if (!impl_->SetAttrValue(attr_name, str_value)) {
     const std::string name = (attr_name == nullptr) ? "nullptr" : attr_name;
     GELOGE(GRAPH_FAILED, "set attr name(%s) failed.", name.c_str());
-    REPORT_INNER_ERR_MSG("E18888", "SetInitParam failed: set attr name(%s) failed.", name.c_str());
+    REPORT_INNER_ERR_MSG("E19999", "SetInitParam failed: set attr name(%s) failed.", name.c_str());
   }
 
   return *this;
@@ -541,7 +541,7 @@ FunctionPp &FunctionPp::SetInitParam(const char_t *attr_name, const char_t *valu
 FunctionPp &FunctionPp::SetInitParam(const char_t *attr_name, const std::vector<ge::AscendString> &value) {
   if (impl_ == nullptr) {
     GELOGE(GRAPH_FAILED, "[Check][Param] FunctionPpImpl is nullptr, check failed.");
-    REPORT_INNER_ERR_MSG("E18888", "SetInitParam failed: FunctionPp cannot be used, impl is nullptr.");
+    REPORT_INNER_ERR_MSG("E19999", "SetInitParam failed: FunctionPp cannot be used, impl is nullptr.");
     return *this;
   }
 
@@ -552,7 +552,7 @@ FunctionPp &FunctionPp::SetInitParam(const char_t *attr_name, const std::vector<
   if (!impl_->SetAttrValue(attr_name, vec_value)) {
     const std::string name = (attr_name == nullptr) ? "nullptr" : attr_name;
     GELOGE(GRAPH_FAILED, "set attr name(%s) failed.", name.c_str());
-    REPORT_INNER_ERR_MSG("E18888", "SetInitParam failed: set attr name(%s) failed.", name.c_str());
+    REPORT_INNER_ERR_MSG("E19999", "SetInitParam failed: set attr name(%s) failed.", name.c_str());
   }
 
   return *this;
@@ -561,14 +561,14 @@ FunctionPp &FunctionPp::SetInitParam(const char_t *attr_name, const std::vector<
 FunctionPp &FunctionPp::SetInitParam(const char_t *attr_name, const int64_t &value) {
   if (impl_ == nullptr) {
     GELOGE(GRAPH_FAILED, "[Check][Param] FunctionPpImpl is nullptr, check failed.");
-    REPORT_INNER_ERR_MSG("E18888", "SetInitParam failed: FunctionPp cannot be used, impl is nullptr.");
+    REPORT_INNER_ERR_MSG("E19999", "SetInitParam failed: FunctionPp cannot be used, impl is nullptr.");
     return *this;
   }
 
   if (!impl_->SetAttrValue(attr_name, value)) {
     const std::string name = (attr_name == nullptr) ? "nullptr" : attr_name;
     GELOGE(GRAPH_FAILED, "set attr name(%s) failed.", name.c_str());
-    REPORT_INNER_ERR_MSG("E18888", "SetInitParam failed: set attr name(%s) failed.", name.c_str());
+    REPORT_INNER_ERR_MSG("E19999", "SetInitParam failed: set attr name(%s) failed.", name.c_str());
   }
 
   return *this;
@@ -577,14 +577,14 @@ FunctionPp &FunctionPp::SetInitParam(const char_t *attr_name, const int64_t &val
 FunctionPp &FunctionPp::SetInitParam(const char_t *attr_name, const std::vector<int64_t> &value) {
   if (impl_ == nullptr) {
     GELOGE(GRAPH_FAILED, "[Check][Param] FunctionPpImpl is nullptr, check failed.");
-    REPORT_INNER_ERR_MSG("E18888", "SetInitParam failed: FunctionPp cannot be used, impl is nullptr.");
+    REPORT_INNER_ERR_MSG("E19999", "SetInitParam failed: FunctionPp cannot be used, impl is nullptr.");
     return *this;
   }
 
   if (!impl_->SetAttrValue(attr_name, value)) {
     const std::string name = (attr_name == nullptr) ? "nullptr" : attr_name;
     GELOGE(GRAPH_FAILED, "set attr name(%s) failed.", name.c_str());
-    REPORT_INNER_ERR_MSG("E18888", "SetInitParam failed: set attr name(%s) failed.", name.c_str());
+    REPORT_INNER_ERR_MSG("E19999", "SetInitParam failed: set attr name(%s) failed.", name.c_str());
   }
 
   return *this;
@@ -593,14 +593,14 @@ FunctionPp &FunctionPp::SetInitParam(const char_t *attr_name, const std::vector<
 FunctionPp &FunctionPp::SetInitParam(const char_t *attr_name, const std::vector<std::vector<int64_t>> &value) {
   if (impl_ == nullptr) {
     GELOGE(GRAPH_FAILED, "[Check][Param] FunctionPpImpl is nullptr, check failed.");
-    REPORT_INNER_ERR_MSG("E18888", "SetInitParam failed: FunctionPp cannot be used, impl is nullptr.");
+    REPORT_INNER_ERR_MSG("E19999", "SetInitParam failed: FunctionPp cannot be used, impl is nullptr.");
     return *this;
   }
 
   if (!impl_->SetAttrValue(attr_name, value)) {
     const std::string name = (attr_name == nullptr) ? "nullptr" : attr_name;
     GELOGE(GRAPH_FAILED, "set attr name(%s) failed.", name.c_str());
-    REPORT_INNER_ERR_MSG("E18888", "SetInitParam failed: set attr name(%s) failed.", name.c_str());
+    REPORT_INNER_ERR_MSG("E19999", "SetInitParam failed: set attr name(%s) failed.", name.c_str());
   }
 
   return *this;
@@ -609,14 +609,14 @@ FunctionPp &FunctionPp::SetInitParam(const char_t *attr_name, const std::vector<
 FunctionPp &FunctionPp::SetInitParam(const char_t *attr_name, const float &value) {
   if (impl_ == nullptr) {
     GELOGE(GRAPH_FAILED, "[Check][Param] FunctionPpImpl is nullptr, check failed.");
-    REPORT_INNER_ERR_MSG("E18888", "SetInitParam failed: FunctionPp cannot be used, impl is nullptr.");
+    REPORT_INNER_ERR_MSG("E19999", "SetInitParam failed: FunctionPp cannot be used, impl is nullptr.");
     return *this;
   }
 
   if (!impl_->SetAttrValue(attr_name, value)) {
     const std::string name = (attr_name == nullptr) ? "nullptr" : attr_name;
     GELOGE(GRAPH_FAILED, "set attr name(%s) failed.", name.c_str());
-    REPORT_INNER_ERR_MSG("E18888", "SetInitParam failed: set attr name(%s) failed.", name.c_str());
+    REPORT_INNER_ERR_MSG("E19999", "SetInitParam failed: set attr name(%s) failed.", name.c_str());
   }
 
   return *this;
@@ -625,14 +625,14 @@ FunctionPp &FunctionPp::SetInitParam(const char_t *attr_name, const float &value
 FunctionPp &FunctionPp::SetInitParam(const char_t *attr_name, const std::vector<float> &value) {
   if (impl_ == nullptr) {
     GELOGE(GRAPH_FAILED, "[Check][Param] FunctionPpImpl is nullptr, check failed.");
-    REPORT_INNER_ERR_MSG("E18888", "SetInitParam failed: FunctionPp cannot be used, impl is nullptr.");
+    REPORT_INNER_ERR_MSG("E19999", "SetInitParam failed: FunctionPp cannot be used, impl is nullptr.");
     return *this;
   }
 
   if (!impl_->SetAttrValue(attr_name, value)) {
     const std::string name = (attr_name == nullptr) ? "nullptr" : attr_name;
     GELOGE(GRAPH_FAILED, "set attr name(%s) failed.", name.c_str());
-    REPORT_INNER_ERR_MSG("E18888", "SetInitParam failed: set attr name(%s) failed.", name.c_str());
+    REPORT_INNER_ERR_MSG("E19999", "SetInitParam failed: set attr name(%s) failed.", name.c_str());
   }
 
   return *this;
@@ -641,14 +641,14 @@ FunctionPp &FunctionPp::SetInitParam(const char_t *attr_name, const std::vector<
 FunctionPp &FunctionPp::SetInitParam(const char_t *attr_name, const bool &value) {
   if (impl_ == nullptr) {
     GELOGE(GRAPH_FAILED, "[Check][Param] FunctionPpImpl is nullptr, check failed.");
-    REPORT_INNER_ERR_MSG("E18888", "SetInitParam failed: FunctionPp cannot be used, impl is nullptr.");
+    REPORT_INNER_ERR_MSG("E19999", "SetInitParam failed: FunctionPp cannot be used, impl is nullptr.");
     return *this;
   }
 
   if (!impl_->SetAttrValue(attr_name, value)) {
     const std::string name = (attr_name == nullptr) ? "nullptr" : attr_name;
     GELOGE(GRAPH_FAILED, "set attr name(%s) failed.", name.c_str());
-    REPORT_INNER_ERR_MSG("E18888", "SetInitParam failed: set attr name(%s) failed.", name.c_str());
+    REPORT_INNER_ERR_MSG("E19999", "SetInitParam failed: set attr name(%s) failed.", name.c_str());
   }
 
   return *this;
@@ -657,14 +657,14 @@ FunctionPp &FunctionPp::SetInitParam(const char_t *attr_name, const bool &value)
 FunctionPp &FunctionPp::SetInitParam(const char_t *attr_name, const std::vector<bool> &value) {
   if (impl_ == nullptr) {
     GELOGE(GRAPH_FAILED, "[Check][Param] FunctionPpImpl is nullptr, check failed.");
-    REPORT_INNER_ERR_MSG("E18888", "SetInitParam failed: FunctionPp cannot be used, impl is nullptr.");
+    REPORT_INNER_ERR_MSG("E19999", "SetInitParam failed: FunctionPp cannot be used, impl is nullptr.");
     return *this;
   }
 
   if (!impl_->SetAttrValue(attr_name, value)) {
     const std::string name = (attr_name == nullptr) ? "nullptr" : attr_name;
     GELOGE(GRAPH_FAILED, "set attr name(%s) failed.", name.c_str());
-    REPORT_INNER_ERR_MSG("E18888", "SetInitParam failed: set attr name(%s) failed.", name.c_str());
+    REPORT_INNER_ERR_MSG("E19999", "SetInitParam failed: set attr name(%s) failed.", name.c_str());
   }
 
   return *this;
@@ -673,14 +673,14 @@ FunctionPp &FunctionPp::SetInitParam(const char_t *attr_name, const std::vector<
 FunctionPp &FunctionPp::SetInitParam(const char_t *attr_name, const ge::DataType &value) {
   if (impl_ == nullptr) {
     GELOGE(GRAPH_FAILED, "[Check][Param] FunctionPpImpl is nullptr, check failed.");
-    REPORT_INNER_ERR_MSG("E18888", "SetInitParam failed: FunctionPp cannot be used, impl is nullptr.");
+    REPORT_INNER_ERR_MSG("E19999", "SetInitParam failed: FunctionPp cannot be used, impl is nullptr.");
     return *this;
   }
 
   if (!impl_->SetAttrValue(attr_name, value)) {
     const std::string name = (attr_name == nullptr) ? "nullptr" : attr_name;
     GELOGE(GRAPH_FAILED, "set attr name(%s) failed.", name.c_str());
-    REPORT_INNER_ERR_MSG("E18888", "SetInitParam failed: set attr name(%s) failed.", name.c_str());
+    REPORT_INNER_ERR_MSG("E19999", "SetInitParam failed: set attr name(%s) failed.", name.c_str());
   }
 
   return *this;
@@ -689,14 +689,14 @@ FunctionPp &FunctionPp::SetInitParam(const char_t *attr_name, const ge::DataType
 FunctionPp &FunctionPp::SetInitParam(const char_t *attr_name, const std::vector<ge::DataType> &value) {
   if (impl_ == nullptr) {
     GELOGE(GRAPH_FAILED, "[Check][Param] FunctionPpImpl is nullptr, check failed.");
-    REPORT_INNER_ERR_MSG("E18888", "SetInitParam failed: FunctionPp cannot be used, impl is nullptr.");
+    REPORT_INNER_ERR_MSG("E19999", "SetInitParam failed: FunctionPp cannot be used, impl is nullptr.");
     return *this;
   }
 
   if (!impl_->SetAttrValue(attr_name, value)) {
     const std::string name = (attr_name == nullptr) ? "nullptr" : attr_name;
     GELOGE(GRAPH_FAILED, "set attr name(%s) failed.", name.c_str());
-    REPORT_INNER_ERR_MSG("E18888", "SetInitParam failed: set attr name(%s) failed.", name.c_str());
+    REPORT_INNER_ERR_MSG("E19999", "SetInitParam failed: set attr name(%s) failed.", name.c_str());
   }
 
   return *this;
@@ -705,12 +705,12 @@ FunctionPp &FunctionPp::SetInitParam(const char_t *attr_name, const std::vector<
 FunctionPp &FunctionPp::AddInvokedClosure(const char_t *name, const GraphPp &graph_pp) {
   if (impl_ == nullptr) {
     GELOGE(GRAPH_FAILED, "[Check][Param] FunctionPpImpl is nullptr, check failed.");
-    REPORT_INNER_ERR_MSG("E18888", "AddInvokedClosure failed: FunctionPp cannot be used, impl is nullptr.");
+    REPORT_INNER_ERR_MSG("E19999", "AddInvokedClosure failed: FunctionPp cannot be used, impl is nullptr.");
     return *this;
   }
 
   if (impl_->AddInvokedClosure(name, graph_pp) != GRAPH_SUCCESS) {
-    REPORT_INNER_ERR_MSG("E18888", "AddInvokedClosure failed.");
+    REPORT_INNER_ERR_MSG("E19999", "AddInvokedClosure failed.");
   }
   return *this;
 }
@@ -718,24 +718,24 @@ FunctionPp &FunctionPp::AddInvokedClosure(const char_t *name, const GraphPp &gra
 FunctionPp &FunctionPp::AddInvokedClosure(const char_t *name, const FlowGraphPp &graph_pp) {
   if (impl_ == nullptr) {
     GELOGE(GRAPH_FAILED, "[Check][Param] FunctionPpImpl is nullptr, check failed.");
-    REPORT_INNER_ERR_MSG("E18888", "AddInvokedClosure failed: FunctionPp cannot be used, impl is nullptr.");
+    REPORT_INNER_ERR_MSG("E19999", "AddInvokedClosure failed: FunctionPp cannot be used, impl is nullptr.");
     return *this;
   }
 
   if (impl_->AddInvokedClosure(name, graph_pp) != GRAPH_SUCCESS) {
-    REPORT_INNER_ERR_MSG("E18888", "AddInvokedClosure failed.");
+    REPORT_INNER_ERR_MSG("E19999", "AddInvokedClosure failed.");
   }
   return *this;
 }
 
 FunctionPp &FunctionPp::AddInvokedClosure(const char_t *name, const ProcessPoint &pp) {
   if (impl_ == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "AddInvokedClosure failed: FunctionPp cannot be used, impl is nullptr.");
+    REPORT_INNER_ERR_MSG("E19999", "AddInvokedClosure failed: FunctionPp cannot be used, impl is nullptr.");
     return *this;
   }
 
   if (impl_->AddInvokedClosure(name, pp) != GRAPH_SUCCESS) {
-    REPORT_INNER_ERR_MSG("E18888", "AddInvokedClosure failed.");
+    REPORT_INNER_ERR_MSG("E19999", "AddInvokedClosure failed.");
   }
   return *this;
 }
@@ -752,7 +752,7 @@ const std::map<const std::string, const GraphPp> &FunctionPp::GetInvokedClosures
 void FunctionPp::Serialize(ge::AscendString &str) const {
   if (impl_ == nullptr) {
     GELOGE(GRAPH_PARAM_INVALID, "[Check][Param] FunctionPpImpl is nullptr, check failed");
-    REPORT_INNER_ERR_MSG("E18888", "Serialize failed: FunctionPp cannot be used, impl is nullptr.");
+    REPORT_INNER_ERR_MSG("E19999", "Serialize failed: FunctionPp cannot be used, impl is nullptr.");
     return;
   }
   dataflow::ProcessPoint process_point;

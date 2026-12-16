@@ -82,4 +82,20 @@ TEST_F(PreTaskStatusUnittest, MoveAssginOk2) {
   ASSERT_FALSE(success.IsSuccess());
   EXPECT_EQ(strcmp(success.GetErrorMessage(), "This is a error message Hello, int 10"), 0);
 }
+
+TEST_F(PreTaskStatusUnittest, CopyAssignSelfOk) {
+  auto error = PreTaskStatus::ErrorStatus("This is a error message %s, int %d", "Hello", 10);
+  const auto &self_ref = error;
+  error = self_ref;
+  ASSERT_FALSE(error.IsSuccess());
+  EXPECT_EQ(strcmp(error.GetErrorMessage(), "This is a error message Hello, int 10"), 0);
+}
+
+TEST_F(PreTaskStatusUnittest, MoveAssignSelfOk) {
+  auto error = PreTaskStatus::ErrorStatus("This is a error message %s, int %d", "Hello", 10);
+  auto *self_ptr = &error;
+  *self_ptr = std::move(error);
+  ASSERT_FALSE(error.IsSuccess());
+  EXPECT_EQ(strcmp(error.GetErrorMessage(), "This is a error message Hello, int 10"), 0);
+}
 }  // namespace ge

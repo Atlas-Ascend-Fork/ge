@@ -80,13 +80,13 @@ void ComputeGraphBackend::AdoptGraph(const ComputeGraphPtr &compute_graph) {
 GraphPtr ComputeGraphBackend::ConstructFromInputs(const std::vector<Operator> &inputs, const AscendString &name) {
   const char_t *const ascend_name = name.GetString();
   if (ascend_name == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "ascend string error");
+    REPORT_INNER_ERR_MSG("E19999", "ascend string error");
     GELOGE(GRAPH_PARAM_INVALID, "[Check][Param] ascend string error.");
     return nullptr;
   }
 
   if (inputs.empty()) {
-    REPORT_INNER_ERR_MSG("E18888", "inputs size cannot be 0.");
+    REPORT_INNER_ERR_MSG("E19999", "inputs size cannot be 0.");
     GELOGE(GRAPH_FAILED, "[Check][Param] inputs size cannot be 0, graph: %s", ascend_name);
     return nullptr;
   }
@@ -94,7 +94,7 @@ GraphPtr ComputeGraphBackend::ConstructFromInputs(const std::vector<Operator> &i
   const std::string graph_name = ascend_name;
   const ComputeGraphPtr compute_graph = GraphUtilsEx::CreateGraphFromOperator(graph_name, inputs);
   if (compute_graph == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "create compute graph from op failed, name:%s", graph_name.c_str());
+    REPORT_INNER_ERR_MSG("E19999", "create compute graph from op failed, name:%s", graph_name.c_str());
     GELOGE(GRAPH_FAILED, "[Create][ComputeGraph] failed, name:%s.", graph_name.c_str());
     return nullptr;
   }
@@ -102,7 +102,7 @@ GraphPtr ComputeGraphBackend::ConstructFromInputs(const std::vector<Operator> &i
   compute_graph->SetInputSize(static_cast<uint32_t>(inputs.size()));
   const GraphPtr graph_ptr = GraphUtilsEx::CreateGraphPtrFromComputeGraph(compute_graph);
   if (graph_ptr == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "create graph from compute graph:%s failed.", compute_graph->GetName().c_str());
+    REPORT_INNER_ERR_MSG("E19999", "create graph from compute graph:%s failed.", compute_graph->GetName().c_str());
     GELOGE(GRAPH_FAILED, "[Create][Graph] from compute graph:%s failed.", compute_graph->GetName().c_str());
     return nullptr;
   }
@@ -254,7 +254,7 @@ graphStatus ComputeGraphBackend::FindOpByName(const std::string &name, ge::Opera
       return GRAPH_SUCCESS;
     }
   }
-  REPORT_INNER_ERR_MSG("E18888", "there is no op: %s.", name.c_str());
+  REPORT_INNER_ERR_MSG("E19999", "there is no op: %s.", name.c_str());
   GELOGE(GRAPH_FAILED, "[Find][Op] there is no op: %s.", name.c_str());
   return GRAPH_FAILED;
 }
@@ -279,7 +279,7 @@ graphStatus ComputeGraphBackend::FindOpByType(const std::string &type, std::vect
 
 void ComputeGraphBackend::SetNeedIteration(bool need_iteration) {
   if (compute_graph_ == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "Set need iteration failed, as compute graph is null.");
+    REPORT_INNER_ERR_MSG("E19999", "Set need iteration failed, as compute graph is null.");
     GELOGE(GRAPH_FAILED, "[Check][Param] Set need iteration failed, as compute graph is null.");
     return;
   }
@@ -288,7 +288,7 @@ void ComputeGraphBackend::SetNeedIteration(bool need_iteration) {
 
 std::vector<GNode> ComputeGraphBackend::GetAllNodes() const {
   if (compute_graph_ == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "impl compute graph is nullptr.");
+    REPORT_INNER_ERR_MSG("E19999", "impl compute graph is nullptr.");
     GELOGE(GRAPH_FAILED, "[Get][Graph] GetAllNodes: compute graph ptr is nullptr, graph %s", name_.c_str());
     return {};
   }
@@ -297,7 +297,7 @@ std::vector<GNode> ComputeGraphBackend::GetAllNodes() const {
 
 std::vector<GNode> ComputeGraphBackend::GetDirectNode() const {
   if (compute_graph_ == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "impl compute graph is nullptr.");
+    REPORT_INNER_ERR_MSG("E19999", "impl compute graph is nullptr.");
     GELOGE(GRAPH_FAILED, "[Get][Graph] GetDirectNode: compute graph ptr is nullptr, graph %s", name_.c_str());
     return {};
   }
@@ -311,7 +311,7 @@ graphStatus ComputeGraphBackend::RemoveEdgeByAnchor(const NodePtr &src_node_ptr,
   }
 
   if (src_node_ptr->GetOutDataAnchor(src_port_index) == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "src node[%s] out data anchor[%d] is null.", src_node_ptr->GetName().c_str(),
+    REPORT_INNER_ERR_MSG("E19999", "src node[%s] out data anchor[%d] is null.", src_node_ptr->GetName().c_str(),
                          src_port_index);
     GELOGE(GRAPH_FAILED, "[Get][Anchor] src node[%s] out data anchor[%d] is null.", src_node_ptr->GetName().c_str(),
            src_port_index);
@@ -328,14 +328,14 @@ graphStatus ComputeGraphBackend::RemoveEdgeByAnchor(const NodePtr &src_node_ptr,
 graphStatus ComputeGraphBackend::RemoveControlEdgeByAnchor(const NodePtr &src_node_ptr,
                                                            const NodePtr &dst_node_ptr) const {
   if (src_node_ptr->GetOutControlAnchor() == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "src node:%s out control anchor is null.", src_node_ptr->GetName().c_str());
+    REPORT_INNER_ERR_MSG("E19999", "src node:%s out control anchor is null.", src_node_ptr->GetName().c_str());
     GELOGE(GRAPH_FAILED, "[Get][Anchor] src node:%s out control anchor is null.", src_node_ptr->GetName().c_str());
     return GRAPH_FAILED;
   }
   const graphStatus res =
       GraphUtils::RemoveEdge(src_node_ptr->GetOutControlAnchor(), dst_node_ptr->GetInControlAnchor());
   if (res != GRAPH_SUCCESS) {
-    REPORT_INNER_ERR_MSG("E18888", "remove control edge between [%s] and [%s] failed.", src_node_ptr->GetName().c_str(),
+    REPORT_INNER_ERR_MSG("E19999", "remove control edge between [%s] and [%s] failed.", src_node_ptr->GetName().c_str(),
                          dst_node_ptr->GetName().c_str());
     GELOGE(GRAPH_FAILED, "[Remove][ControlEdge] between [%s] and [%s] failed.", src_node_ptr->GetName().c_str(),
            dst_node_ptr->GetName().c_str());
@@ -350,7 +350,7 @@ graphStatus ComputeGraphBackend::RemoveDataControlEdgeByAnchor(const NodePtr &sr
   const graphStatus res =
       GraphUtils::RemoveEdge(src_node_ptr->GetOutDataAnchor(src_port_index), dst_node_ptr->GetInControlAnchor());
   if (res != GRAPH_SUCCESS) {
-    REPORT_INNER_ERR_MSG("E18888", "remove data-control edge between [%s] and [%s] failed.",
+    REPORT_INNER_ERR_MSG("E19999", "remove data-control edge between [%s] and [%s] failed.",
                          src_node_ptr->GetName().c_str(), dst_node_ptr->GetName().c_str());
     GELOGE(GRAPH_FAILED, "[Remove][Edge] between [%s] and [%s] failed.", src_node_ptr->GetName().c_str(),
            dst_node_ptr->GetName().c_str());
@@ -365,7 +365,7 @@ graphStatus ComputeGraphBackend::RemoveDataEdgeByAnchor(const NodePtr &src_node_
   const graphStatus res = GraphUtils::RemoveEdge(src_node_ptr->GetOutDataAnchor(src_port_index),
                                                  dst_node_ptr->GetInDataAnchor(dst_port_index));
   if (res != GRAPH_SUCCESS) {
-    REPORT_INNER_ERR_MSG("E18888", "remove data edge between [%s] and [%s] failed.", src_node_ptr->GetName().c_str(),
+    REPORT_INNER_ERR_MSG("E19999", "remove data edge between [%s] and [%s] failed.", src_node_ptr->GetName().c_str(),
                          dst_node_ptr->GetName().c_str());
     GELOGE(GRAPH_FAILED, "[Remove][Edge] between [%s] and [%s] failed.", src_node_ptr->GetName().c_str(),
            dst_node_ptr->GetName().c_str());
@@ -436,14 +436,14 @@ graphStatus ComputeGraphBackend::CopyOperatorsTo(GraphImpl &dst, const std::map<
 
   auto ret = OpDescUtils::CopyOperators(dst_compute_graph, node_old_2_new, op_desc_old_2_new, src_op_list, dst_op_list);
   if (ret != GRAPH_SUCCESS) {
-    REPORT_INNER_ERR_MSG("E18888", "copy operators to graph:%s failed.", dst_compute_graph->GetName().c_str());
+    REPORT_INNER_ERR_MSG("E19999", "copy operators to graph:%s failed.", dst_compute_graph->GetName().c_str());
     GELOGE(GRAPH_FAILED, "[Copy][Operators] to graph:%s failed.", dst_compute_graph->GetName().c_str());
     return GRAPH_FAILED;
   }
 
   ret = OpDescUtils::CopyOperatorLinks(src_op_list, dst_op_list);
   if (ret != GRAPH_SUCCESS) {
-    REPORT_INNER_ERR_MSG("E18888", "copy operator links failed, ret:%u.", ret);
+    REPORT_INNER_ERR_MSG("E19999", "copy operator links failed, ret:%u.", ret);
     GELOGE(GRAPH_FAILED, "[Copy][OperatorLinks] failed, ret:%u.", ret);
     return GRAPH_FAILED;
   }

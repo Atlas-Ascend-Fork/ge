@@ -221,10 +221,10 @@ After compilation is complete, users can perform developer testing.
   `cann-ge-executor_<version>_<arch>.run` supports installing only the selected features to reduce disk usage. Use `--feature=<f1,f2>` to specify the feature set; if omitted, the installation is the same as the full installation above.
 
   | Feature | Description |
-  |---|---|
+  | --- | --- |
   | `static_graph` | Static-shape execution of OM2 offline models |
-  | `dump` | Dump capability (add-on feature; must be used with `static_graph`; when not installed, dump is disabled and services run normally) |
-  | `hccl` | HCCL communication (add-on feature; must be used with `static_graph`; required by models containing HCCL operators) |
+  | `dump` | OM2 scenario dump capability (add-on feature; must be used with `static_graph`; when not installed, dump is disabled and services run normally) |
+  | `hccl` | OM2 scenario HCCL communication (add-on feature; must be used with `static_graph`; required by models containing HCCL operators) |
 
   ```shell
   # Static-shape execution only
@@ -238,10 +238,10 @@ After compilation is complete, users can perform developer testing.
   ```
 
   > [!NOTE]Notes
-  > * `dump` and `hccl` cannot be specified alone; they must be used together with `static_graph`, for example `--feature=static_graph,dump`.
-  > * A trimmed installation only supports executing static-shape OM2 models; dynamic shape models, custom op models, and applications using the single-op execution (`aclop*`) or BLAS (`aclblas*`) APIs require the full installation (omit `--feature`).
-  > * In a trimmed installation, loading a legacy `.om` model makes APIs such as `aclmdlLoadFromFile` and `aclmdlLoadFromMem` return `ACL_ERROR_API_NOT_SUPPORT`; to run such models, use the full installation instead.
-  > * An upgrade installs based on whether `--feature` is specified this time: if specified, only the selected features are installed; if omitted, the full package is installed. Uninstallation always removes the full package and does not require this parameter.
+  > - `dump` and `hccl` cannot be specified alone; they must be used together with `static_graph`, for example `--feature=static_graph,dump`.
+  > - A trimmed installation only supports executing static-shape OM2 models; dynamic shape models, custom op models, and applications using the single-op execution (`aclop*`) or BLAS (`aclblas*`) APIs require the full installation (omit `--feature`).
+  > - In a trimmed installation, loading a legacy `.om` model makes APIs such as `aclmdlLoadFromFile` and `aclmdlLoadFromMem` return `ACL_ERROR_API_NOT_SUPPORT`; to run such models, use the full installation instead.
+  > - An upgrade installs based on whether `--feature` is specified this time: if specified, only the selected features are installed; if omitted, the full package is installed. Uninstallation always removes the full package and does not require this parameter.
 
 - Uninstallation
 

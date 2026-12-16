@@ -287,17 +287,17 @@ class ExecuteGraphBuilderImpl {
     std::vector<OperatorImplPtr> vec_inputs;
     for (const auto &input : inputs) {
       const auto src_op_impl = input.operator_impl_;
-      GE_CHK_BOOL_EXEC(src_op_impl != nullptr, REPORT_INNER_ERR_MSG("E18888", "src_op_impl is nullptr, check invalid.");
+      GE_CHK_BOOL_EXEC(src_op_impl != nullptr, REPORT_INNER_ERR_MSG("E19999", "src_op_impl is nullptr, check invalid.");
                        return nullptr, "[Check][Param] Operator Impl is null.");
       GE_CHK_BOOL_EXEC(src_op_impl->GetOpDescImpl() != nullptr,
-                       REPORT_INNER_ERR_MSG("E18888", "impl's opdesc is nullptr, check invalid.");
+                       REPORT_INNER_ERR_MSG("E19999", "impl's opdesc is nullptr, check invalid.");
                        return nullptr, "[Check][Param] Operator impl's opdesc is null.");
       const auto *type = src_op_impl->GetOpDescImpl()->GetTypePtr();
       GE_ASSERT_TRUE(gert::IsTypeGraphInput(type) || gert::IsTypeConst(type),
                      "Execution graph source type must be Data, AippData, ConstData or Const");
       vec_inputs.emplace_back(src_op_impl);
     }
-    GE_CHK_BOOL_EXEC(!vec_inputs.empty(), REPORT_INNER_ERR_MSG("E18888", "Input operators are empty.");
+    GE_CHK_BOOL_EXEC(!vec_inputs.empty(), REPORT_INNER_ERR_MSG("E19999", "Input operators are empty.");
                      return nullptr, "[Check][Param] Input operators are empty.");
     auto ret = builder_.WalkAllOperators(vec_inputs);
     GE_CHK_BOOL_EXEC(ret == GRAPH_SUCCESS, return nullptr, "[Call][WalkAllOperators] failed, ret:%d.", ret);
@@ -325,7 +325,7 @@ static inline bool HasSameNameNode(const std::shared_ptr<ExecuteGraph> &execute_
     std::set<std::string> node_names;
     for (const auto *node : graph->GetDirectNode()) {
       if (!node_names.insert(node->GetName()).second) {
-        REPORT_INNER_ERR_MSG("E18888", "[Check][Param] graph %s has same name node %s", graph->GetName().c_str(),
+        REPORT_INNER_ERR_MSG("E19999", "[Check][Param] graph %s has same name node %s", graph->GetName().c_str(),
                              node->GetName().c_str());
         GELOGE(GRAPH_FAILED, "[Check][Param] graph %s has same name node %s", graph->GetName().c_str(),
                node->GetName().c_str());
@@ -340,7 +340,7 @@ std::shared_ptr<ExecuteGraph> GraphUtilsEx::CreateExecuteGraphFromOperator(const
                                                                            const std::vector<Operator> &inputs) {
   auto graph_builder_impl = ExecuteGraphBuilderImpl(name);
   auto execute_graph = graph_builder_impl.BuildGraph(inputs);
-  GE_CHK_BOOL_EXEC(execute_graph != nullptr, REPORT_INNER_ERR_MSG("E18888", "BuildGraph failed, as return nullptr.");
+  GE_CHK_BOOL_EXEC(execute_graph != nullptr, REPORT_INNER_ERR_MSG("E19999", "BuildGraph failed, as return nullptr.");
                    return execute_graph, "[Build][Graph] Execute graph is nullptr");
   if (HasSameNameNode(execute_graph)) {
     GELOGW("[CreateGraph][Check] Nodes with same name exist in one execute graph is not allowed, graph_name: %s",

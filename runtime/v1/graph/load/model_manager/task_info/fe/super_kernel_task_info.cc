@@ -504,7 +504,7 @@ Status SuperKernelV2TaskInfo::AppendInputOutputAddrByInstanceIndex(size_t node_i
     AppendIoAddr(sub_node_input_addrs_list_[node_idx][ins_idx], sub_node_input_mem_types_list_[node_idx][ins_idx]);
   } else {
     GE_ASSERT_TRUE(ins_idx < sub_node_output_addrs_list_[node_idx].size(),
-                   "Node idx [%zu] instance idx [%zu] is invalid, output_size:[%zu]", node_idx,
+                   "Node idx [%zu] instance idx [%zu] is invalid, output_size:[%zu]", node_idx, ins_idx,
                    sub_node_output_addrs_list_[node_idx].size());
     InsertL0DumpList(node_idx, ins_idx, is_input);
     InsertCustToRelevantOffset(node_idx, ins_idx, is_input);

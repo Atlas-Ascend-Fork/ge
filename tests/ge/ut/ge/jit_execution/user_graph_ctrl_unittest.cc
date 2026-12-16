@@ -232,7 +232,17 @@ TEST_F(UserGraphControlUT, RunGraph_GeTensor_StaticShape_Success) {
   EXPECT_EQ(graph_manager.Finalize(), SUCCESS);
 }
 
+TEST_F(UserGraphControlUT, DumpDebugJSONPrintBeforeCompileReturnsNotBuilt) {
+  GraphManager graph_manager;
+  CompileContext compile_context(graph_manager);
+  auto graph = JitShareGraph::AllNormalNodesStaticShape();
+  UserGraphControl ctrl(0U, GraphUtilsEx::GetComputeGraph(*graph), compile_context, graph_manager, {});
+  AscendString result;
+  EXPECT_EQ(ctrl.DumpDebugJSONPrint(0U, result), GE_GRAPH_NOT_BUILT);
+}
+
 TEST_F(UserGraphControlUT, RunGraphWithStreamAsync_GeTensor_Success) {
+  // slow_test_limit=3000，首次执行包含 Guard 编译和模型加载。
   ModelExecutor model_executor;
   model_executor.Initialize({}, 0);
   GraphManager graph_manager;
@@ -242,16 +252,24 @@ TEST_F(UserGraphControlUT, RunGraphWithStreamAsync_GeTensor_Success) {
   CompileContext compile_context(graph_manager);
   auto ctrl = MakeUnique<UserGraphControl>(0U, compute_graph, compile_context, graph_manager,
                                            std::map<std::string, std::string>{});
+  ASSERT_EQ(ctrl->AddGraphInstance(), SUCCESS);
 
   GeTensorDesc tensor_desc(GeShape({2, 3, 3, 2}), FORMAT_NCHW, DT_FLOAT);
+  tensor_desc.SetPlacement(kPlacementHost);
   std::vector<float> input_data(2U * 3U * 3U * 2U, 0.0F);
   std::vector<GeTensor> inputs{
       GeTensor(tensor_desc, reinterpret_cast<uint8_t *>(input_data.data()), input_data.size() * sizeof(float))};
-  std::vector<float> output_data(2U * 3U * 3U * 2U, 0.0F);
-  std::vector<GeTensor> outputs{
-      GeTensor(tensor_desc, reinterpret_cast<uint8_t *>(output_data.data()), output_data.size() * sizeof(float))};
+  GeTensorDesc output_desc(tensor_desc);
+  output_desc.SetPlacement(kPlacementDevice);
+  alignas(32) float output_data[36] = {};
+  std::vector<GeTensor> outputs(1U);
+  outputs[0].SetTensorDesc(output_desc);
+  auto *output_addr = reinterpret_cast<uint8_t *>(output_data);
+  ASSERT_EQ(outputs[0].SetData(output_addr, sizeof(output_data), [](uint8_t *) {}), GRAPH_SUCCESS);
   EXPECT_EQ(ctrl->RunGraphWithStreamAsync(nullptr, inputs, outputs, 0U), SUCCESS);
-  EXPECT_FALSE(outputs.empty());
+  ASSERT_EQ(outputs.size(), 1U);
+  EXPECT_EQ(outputs[0].GetData().data(), output_addr);
+  EXPECT_TRUE(ctrl->GetLoadFlag());
 
   EXPECT_EQ(ctrl->Finalize(), SUCCESS);
   EXPECT_EQ(graph_manager.Finalize(), SUCCESS);

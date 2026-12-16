@@ -48,7 +48,7 @@ class OperatorGraphBuilder {
   graphStatus WalkAllOperators(const std::vector<OperatorImplPtr> &inputs) {
     if (graph_ == nullptr) {
       GELOGE(GRAPH_FAILED, "[Check][Param] graph_ is null.");
-      REPORT_INNER_ERR_MSG("E18888", "graph_ is nullptr, check invalid.");
+      REPORT_INNER_ERR_MSG("E19999", "graph_ is nullptr, check invalid.");
       return GRAPH_FAILED;
     }
     std::queue<std::vector<OperatorImplPtr>> pending;
@@ -59,7 +59,7 @@ class OperatorGraphBuilder {
       for (const auto &op_impl : operators) {
         if (op_impl == nullptr) {
           GELOGE(GRAPH_FAILED, "[Check][Param] Operator Impl is null.");
-          REPORT_INNER_ERR_MSG("E18888", "op_impl is nullptr, check invalid.");
+          REPORT_INNER_ERR_MSG("E19999", "op_impl is nullptr, check invalid.");
           return GRAPH_FAILED;
         }
         if (all_nodes_info_.find(op_impl) != all_nodes_info_.end()) {
@@ -109,14 +109,14 @@ class OperatorGraphBuilder {
       const auto desc = op_impl->GetOpDescImpl();
       if (desc == nullptr) {
         GELOGE(GRAPH_FAILED, "[Check][Param] Src operator impl's op_desc is null.");
-        REPORT_INNER_ERR_MSG("E18888", "Src operator impl's op_desc is nullptr, check invalid.");
+        REPORT_INNER_ERR_MSG("E19999", "Src operator impl's op_desc is nullptr, check invalid.");
         return GRAPH_FAILED;
       }
       for (const auto &output : out_links) {
         const auto index = desc->GetOutputIndexByName(output.first);
         if (index < 0) {
           GELOGE(GRAPH_FAILED, "[Get][Index] Find output index by name:%s failed", output.first.c_str());
-          REPORT_INNER_ERR_MSG("E18888", "Find output index by name:%s in op:%s failed", output.first.c_str(),
+          REPORT_INNER_ERR_MSG("E19999", "Find output index by name:%s in op:%s failed", output.first.c_str(),
                                desc->GetNamePtr());
           return GRAPH_FAILED;
         }
@@ -128,7 +128,7 @@ class OperatorGraphBuilder {
           const auto dst = all_nodes_info_.find(peer.GetOwner());
           if (dst == all_nodes_info_.end()) {
             GELOGE(GRAPH_FAILED, "[Check][Param] Find Dst node failed.");
-            REPORT_INNER_ERR_MSG("E18888", "Find Dst node failed, op:%s.", desc->GetNamePtr());
+            REPORT_INNER_ERR_MSG("E19999", "Find Dst node failed, op:%s.", desc->GetNamePtr());
             return GRAPH_FAILED;
           }
           if (dst->second == nullptr) {
@@ -143,7 +143,7 @@ class OperatorGraphBuilder {
       for (const auto &peer : op_impl->control_output_link_) {
         const auto dst = all_nodes_info_.find(peer.lock());
         if (dst == all_nodes_info_.end()) {
-          REPORT_INNER_ERR_MSG("E18888", "Find Dst node failed.");
+          REPORT_INNER_ERR_MSG("E19999", "Find Dst node failed.");
           GELOGE(GRAPH_FAILED, "[Check][Param] Find Dst node failed.");
           return GRAPH_FAILED;
         }
@@ -166,7 +166,7 @@ class OperatorGraphBuilder {
     node = GraphOps::CreateNode(graph_, op_impl->GetOpDescImpl());
     if (node == nullptr) {
       GELOGE(GRAPH_FAILED, "[Add][Node] failed.");
-      REPORT_INNER_ERR_MSG("E18888", "add node failed.");
+      REPORT_INNER_ERR_MSG("E19999", "add node failed.");
       return GRAPH_FAILED;
     }
     (void)all_nodes_info_.emplace(op_impl, node);

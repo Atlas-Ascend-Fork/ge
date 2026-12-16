@@ -38,6 +38,9 @@ PreTaskStatus::PreTaskStatus(const PreTaskStatus &other) : status_{nullptr} {
 }
 
 PreTaskStatus &PreTaskStatus::operator=(const PreTaskStatus &other) {
+  if (this == &other) {
+    return *this;
+  }
   delete[] status_;
   if (other.status_ == nullptr) {
     status_ = nullptr;
@@ -60,6 +63,9 @@ PreTaskStatus::PreTaskStatus(PreTaskStatus &&other) noexcept {
 }
 
 PreTaskStatus &PreTaskStatus::operator=(PreTaskStatus &&other) noexcept {
+  if (this == &other) {
+    return *this;
+  }
   delete[] status_;
   status_ = other.status_;
   other.status_ = nullptr;

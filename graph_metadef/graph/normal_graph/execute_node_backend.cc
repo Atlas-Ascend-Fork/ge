@@ -151,13 +151,13 @@ std::pair<GNodePtr, int32_t> ExecuteNodeBackend::GetInDataNodesAndPortIndexs(con
   const auto owner = owner_.lock();
   auto *node = owner != nullptr ? owner->ResolveNode(handle_) : nullptr;
   if (node == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "the node ptr is not valid.");
+    REPORT_INNER_ERR_MSG("E19999", "the node ptr is not valid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] Gnode: the node shared ptr is not valid.");
     return gnode_idx;
   }
 
   if ((index < 0) || (static_cast<size_t>(index) >= node->GetDataInNum())) {
-    REPORT_INNER_ERR_MSG("E18888",
+    REPORT_INNER_ERR_MSG("E19999",
                          "Failed to get in data node of index[%d] from node[%s], "
                          "the port does not exist",
                          index, node->GetName().c_str());
@@ -187,13 +187,13 @@ std::vector<std::pair<GNodePtr, int32_t>> ExecuteNodeBackend::GetOutDataNodesAnd
   const auto owner = owner_.lock();
   auto *node = owner != nullptr ? owner->ResolveNode(handle_) : nullptr;
   if (node == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "node ptr is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "node ptr is nullptr, check invalid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] Gnode: the node shared ptr is not valid.");
     return {};
   }
 
   if ((index < 0) || (static_cast<size_t>(index) >= node->GetDataOutNum())) {
-    REPORT_INNER_ERR_MSG("E18888",
+    REPORT_INNER_ERR_MSG("E19999",
                          "Failed to get out data node of index %d from node %s, "
                          "the port does not exist",
                          index, node->GetName().c_str());
@@ -238,7 +238,7 @@ std::vector<GNodePtr> ExecuteNodeBackend::GetControlNodes(bool input) const {
   const auto owner = owner_.lock();
   auto *node = owner != nullptr ? owner->ResolveNode(handle_) : nullptr;
   if (node == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "Gnode: node ptr is not valid.");
+    REPORT_INNER_ERR_MSG("E19999", "Gnode: node ptr is not valid.");
     GELOGE(GRAPH_FAILED, "[Check][Param] Gnode: the node shared ptr is not valid.");
     return {};
   }

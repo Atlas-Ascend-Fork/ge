@@ -399,10 +399,26 @@ Status InnerSession::LoadGraph(const uint32_t graph_id, const std::map<AscendStr
 Status InnerSession::AddGraphWithCopy(uint32_t graph_id, const Graph &graph,
                                       const std::map<std::string, std::string> &options) {
   std::lock_guard<std::mutex> lock(resource_mutex_);
-  GE_ASSERT_SUCCESS(SetSessionGraphId(graph, session_id_, graph_id));
   PrintOptionsWithLengthLimit(options, "AddGraphWithCopy option");
   UpdateGlobalSessionContext();
-  Status ret = graph_manager_.AddGraphWithCopy(graph_id, graph, options, domi::GetContext());
+  Status ret;
+  if (EnableAutoFuse() && !GraphUtilsEx::IsExecuteGraph(graph)) {
+    RunGraphMode mode;
+    if (GetRunGraphMode(graph_id, mode) == SUCCESS) {
+      GELOGE(GE_GRAPH_GRAPH_ALREADY_EXIST, "Graph already exists, graph_id:%u.", graph_id);
+      return GE_GRAPH_GRAPH_ALREADY_EXIST;
+    }
+    AscendString name;
+    GE_ASSERT_GRAPH_SUCCESS(graph.GetName(name));
+    Graph copy(name.GetString());
+    GE_ASSERT_GRAPH_SUCCESS(copy.CopyFrom(graph));
+    GE_ASSERT_SUCCESS(SetSessionGraphId(copy, session_id_, graph_id));
+    GE_ASSERT_NOTNULL(user_hybrid_graph_manager_);
+    ret = user_hybrid_graph_manager_->AddGraph(graph_id, copy, options);
+  } else {
+    GE_ASSERT_SUCCESS(SetSessionGraphId(graph, session_id_, graph_id));
+    ret = graph_manager_.AddGraphWithCopy(graph_id, graph, options, domi::GetContext());
+  }
   if (ret != SUCCESS) {
     GELOGE(ret, "[Add][Graph] failed, InnerSession:%" PRIu64 " graphid: %u.", session_id_, graph_id);
     REPORT_INNER_ERR_MSG("E19999", "GraphManager AddGraphWithCopy failed, InnerSession:%" PRIu64 " graphid: %u.",

@@ -576,7 +576,16 @@ add_subdirectory(autofuse)
 
 include(CTest)
 enable_testing()
-add_test(NAME st_graph_engine_test COMMAND graph_engine_test --gtest_output=xml:${CMAKE_INSTALL_PREFIX}/report/st/graph_engine_test.xml)
+# EnableAutoFuse caches the first flag value for the lifetime of the process.
+set(copy_graph_tests GeApiTest.AddGraphWithCopyAutoFuseRunGraphAsync GeApiV2Test.AddGraphCloneAutoFuseRunGraphAsync)
+list(JOIN copy_graph_tests ":" copy_graph_filter)
+foreach(case_name IN LISTS copy_graph_tests)
+    add_test(NAME ${case_name} COMMAND graph_engine_test --gtest_filter=${case_name}
+             --gtest_output=xml:${CMAKE_INSTALL_PREFIX}/report/st/${case_name}.xml)
+    set_tests_properties(${case_name} PROPERTIES LABELS "st;st_ge;st_graph_engine_test"
+                         WORKING_DIRECTORY "${CMAKE_BINARY_DIR}" RUN_SERIAL TRUE TIMEOUT 120)
+endforeach()
+add_test(NAME st_graph_engine_test COMMAND graph_engine_test --gtest_filter=-${copy_graph_filter} --gtest_output=xml:${CMAKE_INSTALL_PREFIX}/report/st/graph_engine_test.xml)
 set_tests_properties(st_graph_engine_test PROPERTIES
         LABELS "st;st_ge;st_graph_engine_test"
         WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"

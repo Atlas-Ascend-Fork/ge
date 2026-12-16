@@ -18,7 +18,7 @@ A DataFlow graph, which consists of input nodes (FlowData) and compute nodes (Fl
 ## Prototype
 
 ```python
-FlowGraph(outputs, graph_options={}, name=None, graphpp_builder_async = False)
+FlowGraph(outputs, graph_options=None, name=None, graphpp_builder_async = False)
 ```
 
 ## Parameters

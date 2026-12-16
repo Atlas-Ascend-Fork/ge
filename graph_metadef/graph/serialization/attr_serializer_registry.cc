@@ -77,7 +77,7 @@ GeIrAttrSerializer *AttrSerializerRegistry::GetSerializer(const TypeId obj_type)
   const std::map<TypeId, GeIrAttrSerializer *>::const_iterator iter = serializer_map_.find(obj_type);
   if (iter == serializer_map_.cend()) {
     // print type
-    REPORT_INNER_ERR_MSG("E18888", "Serializer for type has not been registered");
+    REPORT_INNER_ERR_MSG("E19999", "Serializer for type has not been registered");
     GELOGE(FAILED, "Serializer for type[%zu] has not been registered", std::hash<const void *>{}(obj_type));
     return nullptr;
   }
@@ -88,7 +88,7 @@ GeIrAttrSerializer *AttrSerializerRegistry::GetDeserializer(const proto::AttrDef
   const std::map<proto::AttrDef::ValueCase, GeIrAttrSerializer *>::const_iterator iter =
       deserializer_map_.find(proto_type);
   if (iter == deserializer_map_.cend()) {
-    REPORT_INNER_ERR_MSG("E18888", "Deserializer for type [%d] has not been registered",
+    REPORT_INNER_ERR_MSG("E19999", "Deserializer for type [%d] has not been registered",
                          static_cast<int32_t>(proto_type));
     GELOGE(FAILED, "Deserializer for type [%d] has not been registered", static_cast<int32_t>(proto_type));
     return nullptr;

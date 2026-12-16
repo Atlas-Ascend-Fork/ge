@@ -16,7 +16,7 @@ GraphProcessPoint构造函数，返回一个GraphProcessPoint对象。
 ## 函数原型
 
 ```python
-GraphProcessPoint(framework, graph_file, load_params={}, compile_config_path="", name=None)
+GraphProcessPoint(framework, graph_file, load_params=None, compile_config_path="", name=None)
 ```
 
 ## 参数说明

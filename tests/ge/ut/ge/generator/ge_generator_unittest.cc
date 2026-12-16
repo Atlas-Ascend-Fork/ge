@@ -10,6 +10,8 @@
 
 #include <gtest/gtest.h>
 
+#include <cstdlib>
+
 #include "macro_utils/dt_public_scope.h"
 #include "generator/ge_generator.h"
 #include "graph/utils/tensor_utils.h"
@@ -47,6 +49,38 @@ Status CountCustomPassRun(GraphPtr &, CustomPassContext &) {
   g_custom_pass_run_count++;
   return SUCCESS;
 }
+
+class ScopedEnvVar {
+ public:
+  ScopedEnvVar(const std::string &name, const char *value) : name_(name) {
+    const char *old_value = std::getenv(name_.c_str());
+    if (old_value != nullptr) {
+      has_old_value_ = true;
+      old_value_ = old_value;
+    }
+    if (value != nullptr) {
+      (void)setenv(name_.c_str(), value, 1);
+    } else {
+      (void)unsetenv(name_.c_str());
+    }
+  }
+
+  ~ScopedEnvVar() {
+    if (has_old_value_) {
+      (void)setenv(name_.c_str(), old_value_.c_str(), 1);
+    } else {
+      (void)unsetenv(name_.c_str());
+    }
+  }
+
+  ScopedEnvVar(const ScopedEnvVar &) = delete;
+  ScopedEnvVar &operator=(const ScopedEnvVar &) = delete;
+
+ private:
+  std::string name_;
+  std::string old_value_;
+  bool has_old_value_{false};
+};
 }  // namespace
 const char *const kKernelLibName = "DNN_VM_GE_LOCAL";
 class UtestGeGenerator : public testing::Test {
@@ -287,34 +321,27 @@ TEST_F(UtestGeGenerator, test_generate_online_model) {
   EXPECT_NE(generator.GenerateOfflineModel(graph, name, inputs), SUCCESS);
 }
 
-// This UT process has no usable Python pass bridge.
+// Isolate the UT process from host Python/CANN environments so bridge lookup and
+// fallback codegen cannot accidentally succeed or dlopen host libraries.
 TEST_F(UtestGeGenerator, PassPluginsLoadWithoutPythonBridgeWhenNoUserPluginPath) {
-  const char *env_name = "ASCEND_GE_PY_PASS_PATH";
-  const char *old_value = std::getenv(env_name);
-  const std::string backup = (old_value == nullptr) ? "" : old_value;
-  (void)unsetenv(env_name);
+  ScopedEnvVar scoped_py_pass_path("ASCEND_GE_PY_PASS_PATH", nullptr);
+  ScopedEnvVar scoped_python_path("PYTHONPATH", nullptr);
+  ScopedEnvVar scoped_ascend_home("ASCEND_HOME_PATH", "/__ut_no_cann_root__");
+  ScopedEnvVar scoped_path("PATH", "/__ut_no_python_bin__");
   EXPECT_EQ(fusion::LoadPassPlugins(), SUCCESS);
   EXPECT_EQ(fusion::UnloadPassPlugins(), SUCCESS);
-  if (old_value != nullptr) {
-    (void)setenv(env_name, backup.c_str(), 1);
-  }
 }
 
 TEST_F(UtestGeGenerator, PassPluginsLoadFailsWithoutPythonBridgeWhenUserPluginPathSet) {
-  const char *env_name = "ASCEND_GE_PY_PASS_PATH";
-  const char *old_value = std::getenv(env_name);
-  const std::string backup = (old_value == nullptr) ? "" : old_value;
-  (void)setenv(env_name, "/tmp", 1);
+  ScopedEnvVar scoped_py_pass_path("ASCEND_GE_PY_PASS_PATH", "/tmp");
+  ScopedEnvVar scoped_python_path("PYTHONPATH", nullptr);
+  ScopedEnvVar scoped_ascend_home("ASCEND_HOME_PATH", "/__ut_no_cann_root__");
+  ScopedEnvVar scoped_path("PATH", "/__ut_no_python_bin__");
   const auto ret = fusion::LoadPassPlugins();
   if (ret == SUCCESS) {
     (void)fusion::UnloadPassPlugins();
   }
   EXPECT_NE(ret, SUCCESS);
-  if (old_value != nullptr) {
-    (void)setenv(env_name, backup.c_str(), 1);
-  } else {
-    (void)unsetenv(env_name);
-  }
 }
 
 TEST_F(UtestGeGenerator, InitializeFailedReleasesPassPluginsImmediately) {

@@ -13,7 +13,7 @@ Generating the `.om2` file completes model compilation. At runtime, the user pas
 ### Key Features
 
 - **Transparent model structure**: The model structure, execution source code, weights, and operator binaries can be viewed with a general-purpose decompression tool, turning the compilation artifact from a "black box" into a model package that can be directly analyzed.
-- **Improved loading performance**: Compared with OM, model loading performance is improved by 80%. Model-specific loading and execution code is generated at compile time, eliminating the overhead of Protobuf parsing and graph and Task structure restoration at load time.
+- **Improved loading performance**: Compared with OM, model loading performance has been significantly improved. Model-specific loading and execution code is generated at compile time, eliminating the overhead of Protobuf parsing and graph and Task structure restoration at load time.
 - **Locatable issues**: The generated source code clearly presents the operator scheduling order, resource management, and address usage logic. Combined with model debug information, it helps developers locate precision and performance issues.
 - **Small runtime dependency**: Only the minimum dependencies required for model scheduling are retained, and the dump function can be trimmed on demand, facilitating lightweight deployment in resource-constrained edge and device-side environments.
 - **Reuse of acl APIs**: Existing aclmdl loading, execution, and unload APIs are reused. Regular migration only requires adjusting the model compilation parameters and load path, reducing integration costs.

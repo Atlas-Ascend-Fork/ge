@@ -996,7 +996,7 @@ bool IsExternalDataLocationSafe(const std::string &location) {
 // 仅 ONNX 规范允许子图 initializer/Constant 也使用 external data，根图之外同样需要绝对化。
 Status SetExternalPathForGraph(ge::onnx::GraphProto &onnx_graph, const std::string &dir, int32_t depth) {
   if (depth > kMaxSubgraphDepth) {
-    REPORT_INNER_ERR_MSG("E18888", "subgraph nesting depth:%d exceeds limit:%d, abort.", depth, kMaxSubgraphDepth);
+    REPORT_INNER_ERR_MSG("E19999", "subgraph nesting depth:%d exceeds limit:%d, abort.", depth, kMaxSubgraphDepth);
     GELOGE(PARAM_INVALID, "[Check][Param] subgraph nesting depth:%d exceeds limit:%d.", depth, kMaxSubgraphDepth);
     return PARAM_INVALID;
   }

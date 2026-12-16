@@ -227,7 +227,7 @@ graphStatus GraphLint::VerifyRwConflictPerOutAnchor(const OutDataAnchorPtr &out_
         GELOGW("There is no control relation between write node[%s] and other write node[%s].",
                write_node->GetNamePtr(), other_write_node->GetNamePtr());
         REPORT_INNER_ERR_MSG(
-            "W18888",
+            "W29999",
             "There is no control relation between write node[%s] and other write node[%s]. Please check "
             "the graph and make it valid; sometimes it may cause problems (e.g. precision problems).",
             write_node->GetNamePtr(), other_write_node->GetNamePtr());
@@ -241,7 +241,7 @@ graphStatus GraphLint::VerifyRwConflictPerOutAnchor(const OutDataAnchorPtr &out_
       if (!is_connect) {
         GELOGW("There is no control relation between write node[%s] and read node[%s].", write_node->GetNamePtr(),
                other_read_node->GetNamePtr());
-        REPORT_INNER_ERR_MSG("W18888",
+        REPORT_INNER_ERR_MSG("W29999",
                              "There is no control relation between write node[%s] and read node[%s]. Please check "
                              "the graph and make it valid; sometimes it may cause problems (e.g. precision problems).",
                              write_node->GetNamePtr(), other_read_node->GetNamePtr());

@@ -48,6 +48,8 @@
 #include "graph/optimize/autofuse/autofuse_optimize.h"
 #include "depends/runtime/src/runtime_stub.h"
 #include "ge/ge_api.h"
+#include "acl/acl_rt.h"
+#include "exe_graph/runtime/infer_shape_context.h"
 #include "ge_running_env/fake_engine.h"
 #include "ge_running_env/ge_running_env_faker.h"
 #include "ge_running_env/fake_op.h"
@@ -686,17 +688,17 @@ std::set<int64_t> ParseJitSlicedGraphIdx(const std::set<std::string> &files) {
 
 class JitValueDependentExecuteSTBase : public testing::Test {
  protected:
-  void SetUpEnv(bool enable_rt2) {
+  void SetUpEnv(bool enable_rt2, bool register_pointwise_ops = false) {
     g_jit_backup_creators_v2 = ge::OperatorFactoryImpl::operator_creators_v2_;
     g_jit_backup_creators = ge::OperatorFactoryImpl::operator_creators_;
     EXPECT_EQ(GEInitialize(std::map<AscendString, AscendString>{}), SUCCESS);
-    gert::LoadDefaultSpaceRegistry();
-    gert::SpaceRegistryFaker::UpdateOpImplToDefaultSpaceRegistry();
+    // 直接注册桩库，避免连跑时覆盖上一用例仍映射的 OPP 文件。
+    gert::SpaceRegistryFaker::CreateDefaultSpaceRegistry(false);
 
     auto fe_optimizer = MakeShared<JitFakeAiCoreEngineOptimizer>();
     auto fe_ops_kernel_builder = MakeShared<JitFakeAiCoreOpsKernelBuilder>("AIcoreEngine");
-    GeRunningEnvFaker()
-        .Reset()
+    GeRunningEnvFaker env;
+    env.Reset()
         .Install(FakeEngine("DNN_VM_GE_LOCAL").KernelInfoStore("DNN_VM_GE_LOCAL_OP_STORE"))
         .Install(FakeEngine("AIcoreEngine")
                      .KernelInfoStore("AIcoreEngine")
@@ -747,6 +749,15 @@ class JitValueDependentExecuteSTBase : public testing::Test {
         .Install(FakeOp(EXIT).InfoStoreAndBuilder("DNN_VM_RTS_OP_STORE"))
         .Install(FakeOp(RECV).InfoStoreAndBuilder("DNN_VM_RTS_OP_STORE"))
         .Install(FakeOp(SEND).InfoStoreAndBuilder("DNN_VM_RTS_OP_STORE"));
+    if (register_pointwise_ops) {
+      for (const char *type : {"Abs", "Exp"}) {
+        env.Install(FakeOp(type)
+                        .Inputs({"x"})
+                        .Outputs({"y"})
+                        .InfoStoreAndBuilder("AIcoreEngine")
+                        .InferShape(JitSingleIOForwardInfer));
+      }
+    }
 
     auto ascend_install_path = EnvPath().GetAscendInstallPath();
     setenv("ASCEND_OPP_PATH", (ascend_install_path + "/opp").c_str(), 1);
@@ -912,6 +923,143 @@ TEST_F(JitValueDependentExecuteST, ExecuteGraphWithStreamAsyncValueDependentBoun
   EXPECT_EQ(session.RemoveGraph(graph_id), SUCCESS);
 }
 
+/**
+ * 用例描述：RT2 动态图的带流执行应通过 JIT 使用 Host 上的 Reshape 目标形状。
+ * 预置条件：开启 AutoFuse 和切片调度，Device 数据为 [4, 8]，Host 输入为一维 int64 Tensor。
+ * 测试步骤：在同一用户流上依次传入 [2, 16] 和 [8, 4]，每次执行后同步流。
+ * 预期结果：两次均进入 JIT 执行路径，输出形状随 Host 输入值变化。
+ */
+TEST_F(JitValueDependentExecuteST, RunGraphWithStreamAsyncDynamicHostShapeUsesJit) {
+  // slow_test_limit=4000，包含首次 Guard 编译和两次 RT2 执行。
+  DEF_GRAPH(dynamic_reshape) {
+    auto x = OP_CFG(DATA).InCnt(1).OutCnt(1).Attr(ATTR_NAME_INDEX, 0).TensorDesc(FORMAT_ND, DT_FLOAT, {-1, -1});
+    auto shape = OP_CFG(DATA).InCnt(1).OutCnt(1).Attr(ATTR_NAME_INDEX, 1).TensorDesc(FORMAT_ND, DT_INT64, {2});
+    auto reshape = OP_CFG(RESHAPE).InCnt(2).OutCnt(1).TensorDesc(FORMAT_ND, DT_FLOAT, {-1, -1});
+    auto relu = OP_CFG("Relu").InCnt(1).OutCnt(1).TensorDesc(FORMAT_ND, DT_FLOAT, {-1, -1});
+    CHAIN(NODE("x", x)->NODE("relu", relu)->EDGE(0, 0)->NODE("reshape", reshape)->NODE("Node_Output", NETOUTPUT));
+    CHAIN(NODE("shape", shape)->EDGE(0, 1)->NODE("reshape", reshape));
+  };
+  auto graph = ToGeGraph(dynamic_reshape);
+  auto cg = GraphUtilsEx::GetComputeGraph(graph);
+  ASSERT_NE(cg, nullptr);
+  auto reshape_desc = cg->FindNode("reshape")->GetOpDesc();
+  reshape_desc->MutableInputDesc(1)->SetDataType(DT_INT64);
+  reshape_desc->MutableInputDesc(1)->SetOriginDataType(DT_INT64);
+  reshape_desc->AppendIrInput("x", kIrInputRequired);
+  reshape_desc->AppendIrInput("shape", kIrInputRequired);
+
+  aclrtStream stream = nullptr;
+  ASSERT_EQ(aclrtCreateStream(&stream), ACL_SUCCESS);
+  GE_MAKE_GUARD(destroy_stream, [&stream]() { (void)aclrtDestroyStream(stream); });
+  Session session(std::map<AscendString, AscendString>{});
+  constexpr uint32_t graph_id = 4325U;
+  ASSERT_EQ(session.AddGraph(graph_id, graph), SUCCESS);
+  alignas(32) float data[32] = {1.0F, -2.0F};
+  TensorDesc device_desc(Shape({4, 8}), FORMAT_ND, DT_FLOAT);
+  device_desc.SetPlacement(kPlacementDevice);
+  TensorDesc host_desc(Shape({2}), FORMAT_ND, DT_INT64);
+  host_desc.SetPlacement(kPlacementHost);
+  std::vector<Tensor> inputs{Tensor(device_desc), Tensor(host_desc)};
+  ASSERT_EQ(inputs[0].SetData(reinterpret_cast<uint8_t *>(data), sizeof(data), [](uint8_t *) {}), GRAPH_SUCCESS);
+  auto &logs = runtime_stub_.GetSlogStub();
+  for (const std::vector<int64_t> &target : {std::vector<int64_t>{2, 16}, std::vector<int64_t>{8, 4}}) {
+    ASSERT_EQ(inputs[1].SetData(reinterpret_cast<const uint8_t *>(target.data()), target.size() * sizeof(int64_t)),
+              GRAPH_SUCCESS);
+    std::vector<Tensor> outputs;
+    logs.Clear();
+    ASSERT_EQ(session.RunGraphWithStreamAsync(graph_id, stream, inputs, outputs), SUCCESS);
+    ASSERT_EQ(aclrtSynchronizeStream(stream), ACL_SUCCESS);
+    ASSERT_EQ(outputs.size(), 1U);
+    EXPECT_EQ(outputs[0].GetTensorDesc().GetShape().GetDims(), target);
+    EXPECT_NE(logs.FindLog(-1, "ExecuteGraphWithStreamAsync USER_GRAPH[4325]"), -1);
+    EXPECT_EQ(logs.CountLog(-1, "input[1] need copy data to host"), 0);
+  }
+}
+
+class JitUniqueStreamST : public JitValueDependentExecuteST {
+ protected:
+  void SetUp() override {
+    SetUpEnv(true, true);
+  }
+};
+
+/**
+ * 用例描述：V1 带流执行应从 Unique 所在的 EP0 推进到 Exp、Abs 所在的 EP1。
+ * 预置条件：开启 AutoFuse 和切片调度，输入为 24 个 float，Unique 的输出长度依赖输入值。
+ * 测试步骤：AddGraph 后用预分配输出执行 RunGraphWithStreamAsync 并同步流。
+ * 预期结果：JIT 依次提交 EP0、EP1，保留用户输出地址。
+ */
+TEST_F(JitUniqueStreamST, RunGraphWithStreamAsyncContinuesAfterUnique) {
+  // slow_test_limit=5000，首次执行需要分别编译并加载两个 EP。
+  // 编译时去重长度未知，运行时全 1 输入只产生一个不同值。
+  const auto *funcs = gert::KernelRegistry::GetInstance().FindKernelFuncs("CompatibleInferShape");
+  ASSERT_NE(funcs, nullptr);
+  ASSERT_NE(funcs->run_func, nullptr);
+  static const auto infer = funcs->run_func;
+  runtime_stub_.GetKernelStub().SetUp("CompatibleInferShape", [](gert::KernelContext *ctx) -> graphStatus {
+    auto *context = reinterpret_cast<gert::InferShapeContext *>(ctx);
+    if (std::string(context->GetNodeType()) != "Unique") {
+      return infer(ctx);
+    }
+    *context->GetOutputShape(0) = gert::Shape({1});
+    *context->GetOutputShape(1) = gert::Shape({24});
+    return GRAPH_SUCCESS;
+  });
+  DEF_GRAPH(unique_slice) {
+    auto data = OP_CFG(DATA).InCnt(1).OutCnt(1).Attr(ATTR_NAME_INDEX, 0).TensorDesc(FORMAT_ND, DT_FLOAT, {24});
+    auto abs = OP_CFG("Abs").InCnt(1).OutCnt(1).TensorDesc(FORMAT_ND, DT_FLOAT, {24});
+    auto unique = OP_CFG("Unique").InCnt(1).OutCnt(2).TensorDesc(FORMAT_ND, DT_FLOAT, {-1});
+    auto exp = OP_CFG("Exp").InCnt(1).OutCnt(1).TensorDesc(FORMAT_ND, DT_FLOAT, {-1});
+    auto last = OP_CFG("Abs").InCnt(1).OutCnt(1).TensorDesc(FORMAT_ND, DT_FLOAT, {-1});
+    CHAIN(NODE("placeholder_01", data)
+              ->NODE("abs_01", abs)
+              ->NODE("relu_01", abs)
+              ->NODE("unique01", unique)
+              ->EDGE(0, 0)
+              ->NODE("exp_01", exp)
+              ->NODE("abs_02", last)
+              ->NODE("Node_Output", NETOUTPUT));
+  };
+  auto graph = ToGeGraph(unique_slice);
+  auto cg = GraphUtilsEx::GetComputeGraph(graph);
+  ASSERT_NE(cg, nullptr);
+  cg->FindNode("placeholder_01")->GetOpDesc()->AppendIrInput("x", kIrInputRequired);
+  cg->FindNode("unique01")->GetOpDesc()->AddInferFunc([](Operator &op) -> graphStatus {
+    auto desc = OpDescUtils::GetOpDescFromOperator(op);
+    desc->MutableOutputDesc(0)->SetShape(GeShape({-1}));
+    desc->MutableOutputDesc(0)->SetShapeRange({{0, 24}});
+    desc->MutableOutputDesc(1)->SetShape(GeShape({24}));
+    desc->MutableOutputDesc(1)->SetDataType(DT_INT32);
+    return GRAPH_SUCCESS;
+  });
+  ASSERT_NE(cg->AddOutputNodeByIndex(cg->FindNode("abs_02"), 0), nullptr);
+  aclrtStream stream = nullptr;
+  ASSERT_EQ(aclrtCreateStream(&stream), ACL_SUCCESS);
+  GE_MAKE_GUARD(destroy_stream, [&stream]() { (void)aclrtDestroyStream(stream); });
+  Session session(std::map<AscendString, AscendString>{});
+  ASSERT_EQ(session.AddGraph(0U, graph), SUCCESS);
+  auto &logs = runtime_stub_.GetSlogStub();
+  logs.Clear();
+  TensorDesc desc(Shape({24}), FORMAT_ND, DT_FLOAT);
+  desc.SetPlacement(kPlacementDevice);
+  std::vector<float> values(24, 1.0F);
+  std::vector<float> buffer(24);
+  std::vector<Tensor> inputs{Tensor(desc)};
+  std::vector<Tensor> outputs(1);
+  auto *output_addr = reinterpret_cast<uint8_t *>(buffer.data());
+  ASSERT_EQ(
+      inputs[0].SetData(reinterpret_cast<uint8_t *>(values.data()), values.size() * sizeof(float), [](uint8_t *) {}),
+      GRAPH_SUCCESS);
+  ASSERT_EQ(outputs[0].SetData(output_addr, buffer.size() * sizeof(float), [](uint8_t *) {}), GRAPH_SUCCESS);
+  ASSERT_EQ(session.RunGraphWithStreamAsync(0U, stream, inputs, outputs), SUCCESS);
+  ASSERT_EQ(aclrtSynchronizeStream(stream), ACL_SUCCESS);
+  EXPECT_EQ(outputs[0].GetData(), output_addr);
+  EXPECT_NE(logs.FindLog(-1, "Start to compile GEP[1] for EP[1]"), -1);
+  EXPECT_EQ(logs.CountLog(-1, "ExecuteGraphWithStreamAsync GEP[ins_id:"), 2);
+  EXPECT_NE(logs.FindLog(-1, "of EP[0] USER_GRAPH[0]"), -1);
+  EXPECT_NE(logs.FindLog(-1, "of EP[1] USER_GRAPH[0]"), -1);
+}
+
 class JitValueDependentStaticExecuteST : public JitValueDependentExecuteSTBase {
  protected:
   void SetUp() override {
@@ -993,6 +1141,63 @@ TEST_F(JitValueDependentStaticExecuteST, PrecompiledStaticGraphReuseZeroCopyHost
   outputs.clear();
   inputs.clear();
   EXPECT_EQ(session.RemoveGraph(graph_id), SUCCESS);
+}
+
+/**
+ * 用例描述：V1 带流执行静态 Add -> Relu 图时，Host 偏置输入不应使执行绕过 JIT。
+ * 预置条件：开启 AutoFuse 和切片调度，特征和输出在 Device，偏置在 Host。
+ * 测试步骤：编译后在 LoadGraph 指定 Host 输入索引 1，在同一用户流执行并同步。
+ * 预期结果：JIT 复用已加载的图，偏置走随路拷贝，保留用户预分配的输出地址。
+ */
+TEST_F(JitValueDependentStaticExecuteST, RunGraphWithStreamAsyncMixedHostDeviceInputsUsesJit) {
+  // slow_test_limit=4000，包含 Guard 编译、模型加载和带流执行。
+  DEF_GRAPH(bias_relu) {
+    auto x = OP_CFG(DATA).InCnt(1).OutCnt(1).Attr(ATTR_NAME_INDEX, 0).TensorDesc(FORMAT_ND, DT_FLOAT, {16});
+    auto bias = OP_CFG(DATA).InCnt(1).OutCnt(1).Attr(ATTR_NAME_INDEX, 1).TensorDesc(FORMAT_ND, DT_FLOAT, {16});
+    auto add = OP_CFG(ADD).InCnt(2).OutCnt(1).TensorDesc(FORMAT_ND, DT_FLOAT, {16});
+    auto relu = OP_CFG("Relu").InCnt(1).OutCnt(1).TensorDesc(FORMAT_ND, DT_FLOAT, {16});
+    CHAIN(NODE("x", x)->EDGE(0, 0)->NODE("add", add)->NODE("relu", relu)->NODE("Node_Output", NETOUTPUT));
+    CHAIN(NODE("bias", bias)->EDGE(0, 1)->NODE("add", add));
+  };
+  auto graph = ToGeGraph(bias_relu);
+  auto cg = GraphUtilsEx::GetComputeGraph(graph);
+  ASSERT_NE(cg, nullptr);
+  ASSERT_NE(cg->AddOutputNodeByIndex(cg->FindNode("relu"), 0), nullptr);
+  aclrtStream stream = nullptr;
+  ASSERT_EQ(aclrtCreateStream(&stream), ACL_SUCCESS);
+  GE_MAKE_GUARD(destroy_stream, [&stream]() { (void)aclrtDestroyStream(stream); });
+  Session session(std::map<AscendString, AscendString>{});
+  constexpr uint32_t graph_id = 4324U;
+  ASSERT_EQ(session.AddGraph(graph_id, graph), SUCCESS);
+  ASSERT_EQ(session.CompileGraph(graph_id), SUCCESS);
+  ASSERT_EQ(session.LoadGraph(graph_id, {{"ge.exec.hostInputIndexes", "1"}}, stream), SUCCESS);
+
+  alignas(32) float features[16] = {1.0F, -2.0F};
+  float bias_data[16] = {-0.5F, 1.0F};
+  alignas(32) float output[16] = {};
+  TensorDesc device_desc(Shape({16}), FORMAT_ND, DT_FLOAT);
+  device_desc.SetPlacement(kPlacementDevice);
+  TensorDesc host_desc(Shape({16}), FORMAT_ND, DT_FLOAT);
+  host_desc.SetPlacement(kPlacementHost);
+  std::vector<Tensor> inputs{Tensor(device_desc), Tensor(host_desc)};
+  std::vector<Tensor> outputs{Tensor(device_desc)};
+  auto *output_addr = reinterpret_cast<uint8_t *>(output);
+  ASSERT_EQ(inputs[0].SetData(reinterpret_cast<uint8_t *>(features), sizeof(features), [](uint8_t *) {}),
+            GRAPH_SUCCESS);
+  ASSERT_EQ(inputs[1].SetData(reinterpret_cast<uint8_t *>(bias_data), sizeof(bias_data), [](uint8_t *) {}),
+            GRAPH_SUCCESS);
+  ASSERT_EQ(outputs[0].SetData(output_addr, sizeof(output), [](uint8_t *) {}), GRAPH_SUCCESS);
+
+  auto &logs = runtime_stub_.GetSlogStub();
+  ASSERT_NE(logs.FindLog(-1, "host input index:1"), -1);
+  logs.Clear();
+  ASSERT_EQ(session.RunGraphWithStreamAsync(graph_id, stream, inputs, outputs), SUCCESS);
+  ASSERT_EQ(aclrtSynchronizeStream(stream), ACL_SUCCESS);
+  ASSERT_EQ(outputs.size(), 1U);
+  EXPECT_EQ(outputs[0].GetData(), output_addr);
+  EXPECT_NE(logs.FindLog(-1, "ExecuteGraphWithStreamAsync USER_GRAPH[4324]"), -1);
+  EXPECT_EQ(logs.CountLog(-1, "Build model start, graph id ="), 0);
+  EXPECT_EQ(logs.CountLog(-1, "pls:host, is copy host:1"), 1);
 }
 
 }  // namespace ge

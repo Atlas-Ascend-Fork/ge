@@ -25,6 +25,9 @@
 #include "lowering/op_lowering_impl/lowering_impl.h"
 #include "fusion/autofuse_attrs.h"
 #include "utils/auto_fuse_config.h"
+#include "common/autofuse_platform_api.h"
+#include "can_fuse/backend/backend_utils.h"
+#include "post_process/scheduler_adapter/asc_backend_scheduler_adapter.h"
 
 #include "op_creator_register.h"
 #include "all_ops_cpp.h"
@@ -1520,13 +1523,28 @@ tmp2 = ge.NetOutput(NetOutput, [tmp1])
 )");
 }
 
-TEST_F(LoopGraphLoweringStrategyUT, DropLowerResultForScalarGraph) {
+class ScalarGraphLoweringStrategyUT : public LoopGraphLoweringStrategyUT {
+ protected:
+  void SetUp() override {
+    LoopGraphLoweringStrategyUT::SetUp();
+    ResetAutofusePlatform();
+    ASSERT_EQ(SetAutofusePlatform("2201"), GRAPH_SUCCESS);
+  }
+  void TearDown() override {
+    ResetAutofusePlatform();
+    LoopGraphLoweringStrategyUT::TearDown();
+  }
+};
+
+TEST_F(ScalarGraphLoweringStrategyUT, KeepLowerResultForScalarGraph) {
   [this]() {
     auto data = es_graph_->CreateInput(0, "data0", nullptr);
     data.SetSymbolShape({});
     auto abs = es::Abs(data);
     abs.SetSymbolShape({});
-    es_graph_->SetOutput(abs, 0);
+    auto abs2 = es::Abs(abs);
+    abs2.SetSymbolShape({});
+    es_graph_->SetOutput(abs2, 0);
   }();
 
   auto graph = es_graph_->Build();
@@ -1536,18 +1554,32 @@ TEST_F(LoopGraphLoweringStrategyUT, DropLowerResultForScalarGraph) {
   ASSERT_EQ(LoweringManager::FusedLoopToAscBackendOp(cg), GRAPH_SUCCESS);
   EXPECT_EQ(ReadableComputeGraph(cg), R"(ComputeGraph(graph)
 tmp0 = ge.Data(data0, [])
-tmp1 = ge.Abs(Abs_0, [tmp0])
+tmp1 = ge.AscBackend(autofuse_pointwise_0_Abs_Abs, [tmp0])
 tmp2 = ge.NetOutput(NetOutput, [tmp1])
 )");
+  const auto backend = cg->FindNode("autofuse_pointwise_0_Abs_Abs");
+  ASSERT_NE(backend, nullptr);
+  const auto attrs = backend->GetOpDesc()->GetAttrsGroup<AutoFuseAttrs>();
+  ASSERT_NE(attrs, nullptr);
+  ASSERT_NE(attrs->GetAscGraph(), nullptr);
+  TensorAttrInfo graph_attr;
+  ASSERT_EQ(BackendUtils::GetGraphAttrInfo(*attrs->GetAscGraph(), graph_attr), SUCCESS);
+  ASSERT_EQ(graph_attr.axis.size(), 1U);
+  ASSERT_EQ(graph_attr.repeats.size(), 1U);
+  EXPECT_TRUE(BackendUtils::IsEqOne(graph_attr.repeats[0]));
+  AscBackendSchedulerAdapter adapter;
+  EXPECT_EQ(adapter.DoBeforePass(cg), SUCCESS);
 }
 
-TEST_F(LoopGraphLoweringStrategyUT, DropLowerResultForScalarGraphShape1) {
+TEST_F(ScalarGraphLoweringStrategyUT, KeepLowerResultForScalarGraphShape1) {
   [this]() {
     auto data = es_graph_->CreateInput(0, "data0", nullptr);
     data.SetSymbolShape({"1"});
     auto abs = es::Abs(data);
     abs.SetSymbolShape({"1"});
-    es_graph_->SetOutput(abs, 0);
+    auto abs2 = es::Abs(abs);
+    abs2.SetSymbolShape({"1"});
+    es_graph_->SetOutput(abs2, 0);
   }();
 
   auto graph = es_graph_->Build();
@@ -1557,7 +1589,30 @@ TEST_F(LoopGraphLoweringStrategyUT, DropLowerResultForScalarGraphShape1) {
   ASSERT_EQ(LoweringManager::FusedLoopToAscBackendOp(cg), GRAPH_SUCCESS);
   EXPECT_EQ(ReadableComputeGraph(cg), R"(ComputeGraph(graph)
 tmp0 = ge.Data(data0, [])
-tmp1 = ge.Abs(Abs_0, [tmp0])
+tmp1 = ge.AscBackend(autofuse_pointwise_0_Abs_Abs, [tmp0])
+tmp2 = ge.NetOutput(NetOutput, [tmp1])
+)");
+}
+
+TEST_F(ScalarGraphLoweringStrategyUT, KeepLowerResultForScalarGraphShape111) {
+  [this]() {
+    auto data = es_graph_->CreateInput(0, "data0", nullptr);
+    data.SetSymbolShape({"1", "1", "1"});
+    auto abs = es::Abs(data);
+    abs.SetSymbolShape({"1", "1", "1"});
+    auto abs2 = es::Abs(abs);
+    abs2.SetSymbolShape({"1", "1", "1"});
+    es_graph_->SetOutput(abs2, 0);
+  }();
+
+  auto graph = es_graph_->Build();
+  auto cg = GraphUtilsEx::GetComputeGraph(*graph);
+
+  ASSERT_EQ(LoweringManager::LoweringGraph(cg), GRAPH_SUCCESS);
+  ASSERT_EQ(LoweringManager::FusedLoopToAscBackendOp(cg), GRAPH_SUCCESS);
+  EXPECT_EQ(ReadableComputeGraph(cg), R"(ComputeGraph(graph)
+tmp0 = ge.Data(data0, [])
+tmp1 = ge.AscBackend(autofuse_pointwise_0_Abs_Abs, [tmp0])
 tmp2 = ge.NetOutput(NetOutput, [tmp1])
 )");
 }

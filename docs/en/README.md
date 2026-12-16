@@ -59,3 +59,22 @@
 - [Development Guide](./contributions/precommit_guide.md)
 
   Records key design principles, constraint summary and coding red lines during the development process, guiding code writing and review.
+
+## Precautions
+
+The Chinese versions are authoritative for the documents in the following product documentation directory. A professional team translates and reviews the English versions before release. Because of translation and release cycles, the English versions may lag behind the Chinese versions. If the Chinese and English versions differ, use the Chinese versions.
+
+- [docs/zh/api](../zh/api/)
+- [docs/zh/user_guides/atc_tools](../zh/user_guides/atc_tools/)
+- [docs/zh/user_guides/dflow](../zh/user_guides/dflow/)
+- [docs/zh/user_guides/env_vars](../zh/user_guides/env_vars/)
+- [docs/zh/user_guides/error_codes](../zh/user_guides/error_codes/)
+- [docs/zh/user_guides/graph_dev](../zh/user_guides/graph_dev/)
+- [docs/zh/user_guides/llm_datadist](../zh/user_guides/llm_datadist/)
+- [docs/en/api（translate from docs/zh/api）](./api/)
+- [docs/en/user_guides/atc_tools（translate from docs/zh/user_guides/atc_tools）](./user_guides/atc_tools/)
+- [docs/en/user_guides/dflow（translate from docs/zh/user_guides/dflow）](./user_guides/dflow/)
+- [docs/en/user_guides/env_vars（translate from docs/zh/user_guides/env_vars）](./user_guides/env_vars/)
+- [docs/en/user_guides/error_codes（translate from docs/zh/user_guides/error_codes）](./user_guides/error_codes/)
+- [docs/en/user_guides/graph_dev（translate from docs/zh/user_guides/graph_dev）](./user_guides/graph_dev/)
+- [docs/en/user_guides/llm_datadist（translate from docs/zh/user_guides/llm_datadist）](./user_guides/llm_datadist/)

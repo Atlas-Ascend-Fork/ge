@@ -282,11 +282,11 @@ FlowNode &FlowNode::MapInput(uint32_t node_input_index, const ProcessPoint &pp, 
                              const std::vector<DataFlowInputAttr> &attrs) {
   if (impl_ == nullptr) {
     GELOGE(GRAPH_FAILED, "[Check][Param] MapInput:FlowNodeImpl is nullptr, check failed.");
-    REPORT_INNER_ERR_MSG("E18888", "MapInput failed: FlowNode cannot be used, impl is nullptr.");
+    REPORT_INNER_ERR_MSG("E19999", "MapInput failed: FlowNode cannot be used, impl is nullptr.");
     return *this;
   }
   if (impl_->MapInput(node_input_index, pp, pp_input_index, attrs) != GRAPH_SUCCESS) {
-    REPORT_INNER_ERR_MSG("E18888", "MapInput failed.");
+    REPORT_INNER_ERR_MSG("E19999", "MapInput failed.");
   }
   return *this;
 }
@@ -294,11 +294,11 @@ FlowNode &FlowNode::MapInput(uint32_t node_input_index, const ProcessPoint &pp, 
 FlowNode &FlowNode::MapOutput(uint32_t node_output_index, const ProcessPoint &pp, uint32_t pp_output_index) {
   if (impl_ == nullptr) {
     GELOGE(GRAPH_FAILED, "[Check][Param] MapOutput:FlowNodeImpl is nullptr, check failed.");
-    REPORT_INNER_ERR_MSG("E18888", "MapOutput failed: FlowNode cannot be used, impl is nullptr.");
+    REPORT_INNER_ERR_MSG("E19999", "MapOutput failed: FlowNode cannot be used, impl is nullptr.");
     return *this;
   }
   if (impl_->MapOutput(node_output_index, pp, pp_output_index) != GRAPH_SUCCESS) {
-    REPORT_INNER_ERR_MSG("E18888", "MapOutput failed.");
+    REPORT_INNER_ERR_MSG("E19999", "MapOutput failed.");
   }
   return *this;
 }
@@ -306,7 +306,7 @@ FlowNode &FlowNode::MapOutput(uint32_t node_output_index, const ProcessPoint &pp
 FlowNode &FlowNode::AddPp(const ProcessPoint &pp) {
   if (impl_ == nullptr) {
     GELOGE(GRAPH_FAILED, "[Check][Param] FlowNodeImpl is nullptr, check failed.");
-    REPORT_INNER_ERR_MSG("E18888", "AddPp failed: FlowNode cannot be used, impl is nullptr.");
+    REPORT_INNER_ERR_MSG("E19999", "AddPp failed: FlowNode cannot be used, impl is nullptr.");
     return *this;
   }
 
@@ -314,7 +314,7 @@ FlowNode &FlowNode::AddPp(const ProcessPoint &pp) {
     const FunctionPp *function_pp = dynamic_cast<const FunctionPp *>(&pp);
     if (function_pp == nullptr) {
       GELOGE(GRAPH_FAILED, "ProcessPoint(%s) cast failed.", pp.GetProcessPointName());
-      REPORT_INNER_ERR_MSG("E18888", "AddPp failed: ProcessPoint(%s) cast failed.", pp.GetProcessPointName());
+      REPORT_INNER_ERR_MSG("E19999", "AddPp failed: ProcessPoint(%s) cast failed.", pp.GetProcessPointName());
       return *this;
     }
 
@@ -341,7 +341,7 @@ FlowNode &FlowNode::AddPp(const ProcessPoint &pp) {
     const GraphPp *graph_pp = dynamic_cast<const GraphPp *>(&pp);
     if (graph_pp == nullptr) {
       GELOGE(GRAPH_FAILED, "ProcessPoint(%s) cast failed.", pp.GetProcessPointName());
-      REPORT_INNER_ERR_MSG("E18888", "AddPp failed: ProcessPoint(%s) cast failed.", pp.GetProcessPointName());
+      REPORT_INNER_ERR_MSG("E19999", "AddPp failed: ProcessPoint(%s) cast failed.", pp.GetProcessPointName());
       return *this;
     }
 
@@ -350,14 +350,14 @@ FlowNode &FlowNode::AddPp(const ProcessPoint &pp) {
     GraphBuilder builder = graph_pp->GetGraphBuilder();
     if (builder == nullptr) {
       GELOGE(GRAPH_FAILED, "GraphPp(%s)'s graph builder is nullptr.", graph_pp->GetProcessPointName());
-      REPORT_INNER_ERR_MSG("E18888", "AddPp failed: GraphPp(%s)'s graph builder is nullptr.",
+      REPORT_INNER_ERR_MSG("E19999", "AddPp failed: GraphPp(%s)'s graph builder is nullptr.",
                            graph_pp->GetProcessPointName());
       return *this;
     }
     this->SetSubgraphBuilder(pp.GetProcessPointName(), 0, builder);
   } else {
     GELOGE(GRAPH_FAILED, "process point type[%u] is invalid.", static_cast<uint32_t>(pp.GetProcessPointType()));
-    REPORT_INNER_ERR_MSG("E18888", "AddPp failed: Process point type[%u] is invalid.",
+    REPORT_INNER_ERR_MSG("E19999", "AddPp failed: Process point type[%u] is invalid.",
                          static_cast<uint32_t>(pp.GetProcessPointType()));
     return *this;
   }
@@ -369,13 +369,13 @@ FlowNode &FlowNode::AddPp(const ProcessPoint &pp) {
 FlowNode &FlowNode::SetBalanceScatter() {
   if (impl_ == nullptr) {
     GELOGE(GRAPH_FAILED, "[Check][Param] FlowNodeImpl is nullptr, check failed, failed to set balance scatter.");
-    REPORT_INNER_ERR_MSG("E18888", "set balance scatter failed: FlowNode cannot be used, impl is nullptr.");
+    REPORT_INNER_ERR_MSG("E19999", "set balance scatter failed: FlowNode cannot be used, impl is nullptr.");
     return *this;
   }
   graphStatus set_ret = impl_->SetBalanceScatter();
   if (set_ret != GRAPH_SUCCESS) {
     GELOGE(set_ret, "Set balance scatter failed.");
-    REPORT_INNER_ERR_MSG("E18888", "Set balance scatter failed.");
+    REPORT_INNER_ERR_MSG("E19999", "Set balance scatter failed.");
   }
   return *this;
 }
@@ -383,13 +383,13 @@ FlowNode &FlowNode::SetBalanceScatter() {
 FlowNode &FlowNode::SetBalanceGather() {
   if (impl_ == nullptr) {
     GELOGE(GRAPH_FAILED, "[Check][Param] FlowNodeImpl is nullptr, check failed, failed to set balance gather.");
-    REPORT_INNER_ERR_MSG("E18888", "set balance gather failed: FlowNode cannot be used, impl is nullptr.");
+    REPORT_INNER_ERR_MSG("E19999", "set balance gather failed: FlowNode cannot be used, impl is nullptr.");
     return *this;
   }
   graphStatus set_ret = impl_->SetBalanceGather();
   if (set_ret != GRAPH_SUCCESS) {
     GELOGE(set_ret, "Set balance gather failed.");
-    REPORT_INNER_ERR_MSG("E18888", "Set balance gather failed.");
+    REPORT_INNER_ERR_MSG("E19999", "Set balance gather failed.");
   }
   return *this;
 }
@@ -446,7 +446,7 @@ class FlowGraphImpl {
         if (index >= out_size) {
           GELOGE(GRAPH_FAILED, "[SetOutputs]Defined index:%zu is equal or bigger than node output size: %zu", index,
                  out_size);
-          REPORT_INNER_ERR_MSG("E18888", "Defined output index should be smaller than node output size.");
+          REPORT_INNER_ERR_MSG("E19999", "Defined output index should be smaller than node output size.");
         }
       }
     }
@@ -508,7 +508,7 @@ const ge::Graph &FlowGraph::ToGeGraph() const {
   if (impl_ == nullptr) {
     static ge::Graph graph;
     GELOGE(GRAPH_FAILED, "ToGeGraph failed: graph cannot be used, impl is nullptr.");
-    REPORT_INNER_ERR_MSG("E18888", "ToGeGraph failed: graph cannot be used, impl is nullptr.");
+    REPORT_INNER_ERR_MSG("E19999", "ToGeGraph failed: graph cannot be used, impl is nullptr.");
     return graph;
   }
 
@@ -524,13 +524,13 @@ void FlowGraph::SetGraphPpBuilderAsync(bool graphpp_builder_async) {
 FlowGraph &FlowGraph::SetInputs(const std::vector<FlowOperator> &inputs) {
   if (impl_ == nullptr) {
     GELOGE(GRAPH_FAILED, "SetInputs failed: graph cannot be used, impl is nullptr.");
-    REPORT_INNER_ERR_MSG("E18888", "SetInputs failed: graph cannot be used, impl is nullptr.");
+    REPORT_INNER_ERR_MSG("E19999", "SetInputs failed: graph cannot be used, impl is nullptr.");
     return *this;
   }
 
   if (inputs.empty()) {
     GELOGE(GRAPH_FAILED, "SetInputs failed: input operator size cannot be 0.");
-    REPORT_INNER_ERR_MSG("E18888", "SetInputs failed: input operator size cannot be 0.");
+    REPORT_INNER_ERR_MSG("E19999", "SetInputs failed: input operator size cannot be 0.");
     return *this;
   }
 
@@ -541,13 +541,13 @@ FlowGraph &FlowGraph::SetInputs(const std::vector<FlowOperator> &inputs) {
 FlowGraph &FlowGraph::SetOutputs(const std::vector<FlowOperator> &outputs) {
   if (impl_ == nullptr) {
     GELOGE(GRAPH_FAILED, "SetOutputs failed: graph cannot be used, impl is nullptr.");
-    REPORT_INNER_ERR_MSG("E18888", "SetOutputs failed: graph cannot be used, impl is nullptr.");
+    REPORT_INNER_ERR_MSG("E19999", "SetOutputs failed: graph cannot be used, impl is nullptr.");
     return *this;
   }
 
   if (outputs.empty()) {
     GELOGE(GRAPH_FAILED, "SetOutputs failed: outputs operator size cannot be 0.");
-    REPORT_INNER_ERR_MSG("E18888", "SetOutputs failed: outputs operator size cannot be 0.");
+    REPORT_INNER_ERR_MSG("E19999", "SetOutputs failed: outputs operator size cannot be 0.");
     return *this;
   }
 
@@ -562,13 +562,13 @@ FlowGraph &FlowGraph::SetOutputs(const std::vector<FlowOperator> &outputs) {
 FlowGraph &FlowGraph::SetOutputs(const std::vector<std::pair<FlowOperator, std::vector<size_t>>> &output_indexes) {
   if (impl_ == nullptr) {
     GELOGE(GRAPH_FAILED, "SetOutputs failed: graph cannot be used, impl is nullptr.");
-    REPORT_INNER_ERR_MSG("E18888", "SetOutputs failed: graph cannot be used, impl is nullptr.");
+    REPORT_INNER_ERR_MSG("E19999", "SetOutputs failed: graph cannot be used, impl is nullptr.");
     return *this;
   }
 
   if (output_indexes.empty()) {
     GELOGE(GRAPH_FAILED, "SetOutputs failed: output_indexes size cannot be 0.");
-    REPORT_INNER_ERR_MSG("E18888", "SetOutputs failed: output_indexes size cannot be 0.");
+    REPORT_INNER_ERR_MSG("E19999", "SetOutputs failed: output_indexes size cannot be 0.");
     return *this;
   }
 
@@ -588,7 +588,7 @@ const char *FlowGraph::GetName() const {
 FlowGraph &FlowGraph::SetContainsNMappingNode(bool contains_n_mapping_node) {
   if (impl_ == nullptr) {
     GELOGE(GRAPH_FAILED, "SetContainsNMappingNode failed: graph cannot be used, impl is nullptr.");
-    REPORT_INNER_ERR_MSG("E18888", "SetContainsNMappingNode failed: graph cannot be used, impl is nullptr.");
+    REPORT_INNER_ERR_MSG("E19999", "SetContainsNMappingNode failed: graph cannot be used, impl is nullptr.");
     return *this;
   }
   impl_->SetContainsNMappingNode(contains_n_mapping_node);
@@ -599,7 +599,7 @@ FlowGraph &FlowGraph::SetInputsAlignAttrs(uint32_t align_max_cache_num, int32_t 
                                           bool dropout_when_not_align) {
   if (impl_ == nullptr) {
     GELOGE(GRAPH_FAILED, "SetInputsAlignAttrs failed: graph cannot be used, impl is nullptr.");
-    REPORT_INNER_ERR_MSG("E18888", "SetInputsAlignAttrs failed: graph cannot be used, impl is nullptr.");
+    REPORT_INNER_ERR_MSG("E19999", "SetInputsAlignAttrs failed: graph cannot be used, impl is nullptr.");
     return *this;
   }
   impl_->SetInputsAlignAttrs(align_max_cache_num, align_timeout, dropout_when_not_align);
@@ -609,7 +609,7 @@ FlowGraph &FlowGraph::SetInputsAlignAttrs(uint32_t align_max_cache_num, int32_t 
 FlowGraph &FlowGraph::SetExceptionCatch(bool enable_exception_catch) {
   if (impl_ == nullptr) {
     GELOGE(GRAPH_FAILED, "SetExceptionCatch failed: graph cannot be used, impl is nullptr.");
-    REPORT_INNER_ERR_MSG("E18888", "SetExceptionCatch failed: graph cannot be used, impl is nullptr.");
+    REPORT_INNER_ERR_MSG("E19999", "SetExceptionCatch failed: graph cannot be used, impl is nullptr.");
     return *this;
   }
   impl_->SetExceptionCatch(enable_exception_catch);

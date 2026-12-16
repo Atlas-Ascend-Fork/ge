@@ -78,7 +78,7 @@ std::string TuningUtils::PrintCheckLog() {
 
 std::string TuningUtils::GetNodeNameByAnchor(const Anchor *const anchor) {
   if (anchor == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "Anchor is nullptr, check invalid");
+    REPORT_INNER_ERR_MSG("E19999", "Anchor is nullptr, check invalid");
     GELOGE(GRAPH_FAILED, "[Check][Param] Anchor is nullptr");
     return "Null";
   }
@@ -136,7 +136,7 @@ graphStatus TuningUtils::ConvertConstToWeightAttr(const ComputeGraphPtr &exe_gra
       continue;
     }
     if (!ge::AttrUtils::SetTensor(op_desc, ATTR_NAME_WEIGHTS, weight[0U])) {
-      REPORT_INNER_ERR_MSG("E18888", "Set tensor to node[%s] failed", op_desc->GetName().c_str());
+      REPORT_INNER_ERR_MSG("E19999", "Set tensor to node[%s] failed", op_desc->GetName().c_str());
       GELOGE(FAILED, "[Set][Tensor] to node[%s] failed", op_desc->GetName().c_str());
       return FAILED;
     }
@@ -171,7 +171,7 @@ graphStatus TuningUtils::MakeExeGraph(ComputeGraphPtr &exe_graph, const HelpInfo
   graphStatus ret = exe_graph->TopologicalSortingGraph(true);
   if (ret != SUCCESS) {
     GraphUtils::DumpGEGraphToOnnx(*exe_graph, "black_box");
-    REPORT_INNER_ERR_MSG("E18888", "TopologicalSortingGraph [%s] failed, saved to file black_box ret:%u.",
+    REPORT_INNER_ERR_MSG("E19999", "TopologicalSortingGraph [%s] failed, saved to file black_box ret:%u.",
                          exe_graph->GetName().c_str(), ret);
     GELOGE(ret, "[Sort][Graph] Graph[%s] topological sort failed, saved to file black_box ret:%u.",
            exe_graph->GetName().c_str(), ret);
@@ -183,7 +183,7 @@ graphStatus TuningUtils::MakeExeGraph(ComputeGraphPtr &exe_graph, const HelpInfo
   // if not make exe, just dump and return
   if (!help_info.exe_flag_) {
     if (ConvertConstToWeightAttr(exe_graph) != SUCCESS) {
-      REPORT_INNER_ERR_MSG("E18888", "Convert const to weight attr of graph %s failed", exe_graph->GetName().c_str());
+      REPORT_INNER_ERR_MSG("E19999", "Convert const to weight attr of graph %s failed", exe_graph->GetName().c_str());
       GELOGE(FAILED, "[Convert][Const] to weight attr of graph %s failed", exe_graph->GetName().c_str());
       return FAILED;
     }
@@ -423,7 +423,7 @@ graphStatus TuningUtils::CreateDataNode(NodePtr &node, const std::string &aoe_pa
   GE_CHECK_NOTNULL(data_node);
   if (data_node->GetType() == CONSTANT) {
     if (OpDescUtils::SetWeights(data_node, weight) != GRAPH_SUCCESS) {
-      REPORT_INNER_ERR_MSG("E18888", "TUU:const node %s add weight failed", data_op_desc->GetName().c_str());
+      REPORT_INNER_ERR_MSG("E19999", "TUU:const node %s add weight failed", data_op_desc->GetName().c_str());
       GELOGE(FAILED, "[Set][Weights] TUU:const node %s add weight failed", data_op_desc->GetName().c_str());
       return FAILED;
     }
@@ -442,7 +442,7 @@ graphStatus TuningUtils::AddAttrToDataNodeForMergeGraph(const NodePtr &pld, cons
   // a.  set `end's input node type` as attr
   const std::string *parent_op_type = AttrUtils::GetStr(pld_desc, "parentOpType");
   if (parent_op_type == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "TUU:pld %s get parentOpType failed", pld_desc->GetName().c_str());
+    REPORT_INNER_ERR_MSG("E19999", "TUU:pld %s get parentOpType failed", pld_desc->GetName().c_str());
     GELOGE(FAILED, "[Invoke][GetStr] TUU:pld %s get parentOpType failed", pld_desc->GetName().c_str());
     return FAILED;
   }
@@ -450,7 +450,7 @@ graphStatus TuningUtils::AddAttrToDataNodeForMergeGraph(const NodePtr &pld, cons
   // b. set `end's input node name` as attr
   const std::string *parent_op_name = AttrUtils::GetStr(pld_desc, parent_node_name_attr);
   if (parent_op_name == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "TUU:pld %s get _parentNodeName failed", pld_desc->GetName().c_str());
+    REPORT_INNER_ERR_MSG("E19999", "TUU:pld %s get _parentNodeName failed", pld_desc->GetName().c_str());
     GELOGE(FAILED, "[Invoke][GetStr] TUU:pld %s get _parentNodeName failed", pld_desc->GetName().c_str());
     return FAILED;
   }
@@ -458,7 +458,7 @@ graphStatus TuningUtils::AddAttrToDataNodeForMergeGraph(const NodePtr &pld, cons
   // c. set `end's input node's out anchor index` as attr
   int32_t parent_node_anchor_index;
   if (!AttrUtils::GetInt(pld_desc, "anchorIndex", parent_node_anchor_index)) {
-    REPORT_INNER_ERR_MSG("E18888", "TUU:pld %s get anchorIndex failed", pld_desc->GetName().c_str());
+    REPORT_INNER_ERR_MSG("E19999", "TUU:pld %s get anchorIndex failed", pld_desc->GetName().c_str());
     GELOGE(FAILED, "[Invoke][GetStr] TUU:pld %s get anchorIndex failed", pld_desc->GetName().c_str());
     return FAILED;
   }
@@ -468,7 +468,7 @@ graphStatus TuningUtils::AddAttrToDataNodeForMergeGraph(const NodePtr &pld, cons
   // d. set `end node name` as attr
   const std::string *peer_end_name = AttrUtils::GetStr(pld_desc, peer_node_name_attr);
   if (peer_end_name == nullptr) {
-    REPORT_INNER_ERR_MSG("E18888", "TUU:pld %s get _peerNodeName failed", pld_desc->GetName().c_str());
+    REPORT_INNER_ERR_MSG("E19999", "TUU:pld %s get _peerNodeName failed", pld_desc->GetName().c_str());
     GELOGE(FAILED, "[Invoke][GetStr] TUU:pld %s get _peerNodeName failed", pld_desc->GetName().c_str());
     return FAILED;
   }
@@ -482,7 +482,7 @@ graphStatus TuningUtils::ChangePld2Data(const NodePtr &node, const NodePtr &data
   const auto type_pld = node->GetType();
   const auto type_data = data_node->GetType();
   if ((type_pld != PLACEHOLDER) || (kExeTypes.count(type_data) == 0U)) {
-    REPORT_INNER_ERR_MSG("E18888", "TUU:Failed to change node %s from type %s to type %s", node->GetName().c_str(),
+    REPORT_INNER_ERR_MSG("E19999", "TUU:Failed to change node %s from type %s to type %s", node->GetName().c_str(),
                          type_pld.c_str(), type_data.c_str());
     GELOGE(FAILED, "[Check][Param] TUU:Failed to change node %s from type %s to type %s", node->GetName().c_str(),
            type_pld.c_str(), type_data.c_str());
@@ -497,7 +497,7 @@ graphStatus TuningUtils::ChangePld2Data(const NodePtr &node, const NodePtr &data
 
   const auto ret = GraphUtils::ReplaceNodeAnchors(data_node, node, {}, output_map);
   if (ret != GRAPH_SUCCESS) {
-    REPORT_INNER_ERR_MSG("E18888", "TUU:Failed to replace node %s by node %s, ret:%u", node->GetName().c_str(),
+    REPORT_INNER_ERR_MSG("E19999", "TUU:Failed to replace node %s by node %s, ret:%u", node->GetName().c_str(),
                          data_node->GetName().c_str(), ret);
     GELOGE(FAILED, "[Replace][Node] %s by node %s failed, ret:%u", node->GetName().c_str(),
            data_node->GetName().c_str(), ret);
@@ -545,7 +545,7 @@ graphStatus TuningUtils::CreateNetOutput(const NodePtr &node, NodePtr &out_node)
   GE_CHECK_NOTNULL(graph);
   const auto search = create_output_.find(graph);
   if (search == create_output_.end()) {
-    REPORT_INNER_ERR_MSG("E18888", "TUU:node %s's owner sub graph %s does not exist in create_output map",
+    REPORT_INNER_ERR_MSG("E19999", "TUU:node %s's owner sub graph %s does not exist in create_output map",
                          node->GetName().c_str(), graph->GetName().c_str());
     GELOGE(FAILED, "[Check][Param] TUU:node %s's owner sub graph %s does not exist in create_output map",
            node->GetName().c_str(), graph->GetName().c_str());
@@ -561,7 +561,7 @@ graphStatus TuningUtils::CreateNetOutput(const NodePtr &node, NodePtr &out_node)
   out_node = graph->AddNode(out_op_desc);
   GE_CHECK_NOTNULL(out_node);
   if (out_node->SetOwnerComputeGraph(graph) != GRAPH_SUCCESS) {
-    REPORT_INNER_ERR_MSG("E18888", "TUU:SetOwnerComputeGraph failed, graph:%s", graph->GetName().c_str());
+    REPORT_INNER_ERR_MSG("E19999", "TUU:SetOwnerComputeGraph failed, graph:%s", graph->GetName().c_str());
     GELOGE(FAILED, "[Set][Graph] TUU:SetOwnerComputeGraph failed, graph:%s", graph->GetName().c_str());
     return FAILED;
   }
@@ -600,7 +600,7 @@ graphStatus TuningUtils::LinkEnd2NetOutput(NodePtr &end_node, NodePtr &out_node)
   const auto src_anchor = end_in_anchor->GetFirstPeerAnchor();  // src_anchor should be only 1
   GE_CHECK_NOTNULL(src_anchor);
   if (GraphUtils::RemoveEdge(src_anchor, end_in_anchor) != GRAPH_SUCCESS) {
-    REPORT_INNER_ERR_MSG("E18888",
+    REPORT_INNER_ERR_MSG("E19999",
                          "TUU:remove end input edge from %s(%d) to %s(%d) failed. "
                          "node_name:%s, graph_name:%s",
                          GetNodeNameByAnchor(src_anchor.get()).c_str(), src_anchor->GetIdx(),
@@ -622,7 +622,7 @@ graphStatus TuningUtils::LinkEnd2NetOutput(NodePtr &end_node, NodePtr &out_node)
     GE_CHECK_NOTNULL(out_node->impl_);
     out_node->impl_->in_data_anchors_.push_back(anchor);
     if (GraphUtils::AddEdge(src_anchor, anchor) != GRAPH_SUCCESS) {
-      REPORT_INNER_ERR_MSG("E18888", "TUU:add edge from %s(%d) to %s(%d) failed. node_name:%s, graph_name:%s",
+      REPORT_INNER_ERR_MSG("E19999", "TUU:add edge from %s(%d) to %s(%d) failed. node_name:%s, graph_name:%s",
                            GetNodeNameByAnchor(src_anchor.get()).c_str(), src_anchor->GetIdx(),
                            GetNodeNameByAnchor(anchor.get()).c_str(), anchor->GetIdx(), end_node->GetName().c_str(),
                            end_node->GetOwnerComputeGraph()->GetName().c_str());
@@ -638,7 +638,7 @@ graphStatus TuningUtils::LinkEnd2NetOutput(NodePtr &end_node, NodePtr &out_node)
     GE_CHECK_NOTNULL(out_node_op_desc);
     // end node always has one input
     if (out_node_op_desc->AddInputDesc(end_op_desc->GetInputDesc(0U)) != GRAPH_SUCCESS) {
-      REPORT_INNER_ERR_MSG("E18888", "TUU:node %s add input desc failed.", out_node_op_desc->GetName().c_str());
+      REPORT_INNER_ERR_MSG("E19999", "TUU:node %s add input desc failed.", out_node_op_desc->GetName().c_str());
       GELOGE(FAILED, "[Add][InputDesc] failed, TUU:node %s .", out_node_op_desc->GetName().c_str());
       return FAILED;
     }
@@ -657,7 +657,7 @@ graphStatus TuningUtils::LinkEnd2NetOutput(NodePtr &end_node, NodePtr &out_node)
     const auto out_in_anchor = out_node->GetInControlAnchor();
     if ((GraphUtils::AddEdge(src_anchor, noop_node->GetInControlAnchor()) != GRAPH_SUCCESS) ||
         (GraphUtils::AddEdge(noop_node->GetOutControlAnchor(), out_in_anchor) != GRAPH_SUCCESS)) {
-      REPORT_INNER_ERR_MSG("E18888", "TUU:add edge from %s(%d) to %s(%d) failed. node_name:%s, graph_name:%s",
+      REPORT_INNER_ERR_MSG("E19999", "TUU:add edge from %s(%d) to %s(%d) failed. node_name:%s, graph_name:%s",
                            GetNodeNameByAnchor(src_anchor.get()).c_str(), src_anchor->GetIdx(),
                            GetNodeNameByAnchor(noop_node->GetInControlAnchor().get()).c_str(),
                            noop_node->GetInControlAnchor()->GetIdx(), end_node->GetName().c_str(),
@@ -676,7 +676,7 @@ graphStatus TuningUtils::LinkEnd2NetOutput(NodePtr &end_node, NodePtr &out_node)
       return FAILED;
     }
   } else {
-    REPORT_INNER_ERR_MSG("E18888", "TUU: node_name:%s, graph_name:%s handle failed", end_node->GetName().c_str(),
+    REPORT_INNER_ERR_MSG("E19999", "TUU: node_name:%s, graph_name:%s handle failed", end_node->GetName().c_str(),
                          end_node->GetOwnerComputeGraph()->GetName().c_str());
     GELOGE(FAILED, "[Handle][Node] TUU: node_name:%s, graph_name:%s handle failed", end_node->GetName().c_str(),
            end_node->GetOwnerComputeGraph()->GetName().c_str());
@@ -692,7 +692,7 @@ graphStatus TuningUtils::ChangeEnd2NetOutput(NodePtr &end_node, NodePtr &out_nod
   const auto type_end = end_node->GetType();
   const auto type_out = out_node->GetType();
   if ((type_end != END) || (type_out != NETOUTPUT)) {
-    REPORT_INNER_ERR_MSG("E18888", "[Tuning]Failed to change end_node %s from type %s to type %s",
+    REPORT_INNER_ERR_MSG("E19999", "[Tuning]Failed to change end_node %s from type %s to type %s",
                          end_node->GetName().c_str(), type_end.c_str(), type_out.c_str());
     GELOGE(FAILED, "[Check][Param] TUU:Failed to change end_node %s from type %s to type %s",
            end_node->GetName().c_str(), type_end.c_str(), type_out.c_str());
@@ -788,7 +788,7 @@ graphStatus TuningUtils::LinkSubgraph(ComputeGraphPtr &root_graph, const Compute
     for (const auto &subgraph_name : op_desc->GetSubgraphInstanceNames()) {
       const auto iter = name_to_merged_subgraph.find(subgraph_name);
       if (iter == name_to_merged_subgraph.end()) {
-        REPORT_INNER_ERR_MSG("E18888", "cannot find subgraph with name:%s for op:%s.", subgraph_name.c_str(),
+        REPORT_INNER_ERR_MSG("E19999", "cannot find subgraph with name:%s for op:%s.", subgraph_name.c_str(),
                              op_desc->GetName().c_str());
         GELOGE(GRAPH_FAILED, "cannot find subgraph with name:%s for op:%s", subgraph_name.c_str(),
                op_desc->GetName().c_str());
@@ -831,7 +831,7 @@ graphStatus TuningUtils::LoadGraphFromFile(const std::map<int64_t, std::string> 
   for (const auto &pair : options) {
     auto compute_graph = ComGraphMakeShared<ComputeGraph>(std::to_string(pair.first));
     if (!ge::GraphUtils::LoadGEGraph(pair.second.c_str(), compute_graph)) {
-      REPORT_INNER_ERR_MSG("E18888", "LoadGEGraph from file:%s failed", pair.second.c_str());
+      REPORT_INNER_ERR_MSG("E19999", "LoadGEGraph from file:%s failed", pair.second.c_str());
       GELOGE(FAILED, "[Load][Graph] from file:%s failed", pair.second.c_str());
     }
     bool is_root_graph = false;
@@ -840,7 +840,7 @@ graphStatus TuningUtils::LoadGraphFromFile(const std::map<int64_t, std::string> 
     } else {
       const std::string *parent_graph_name = ge::AttrUtils::GetStr(compute_graph, ATTR_NAME_PARENT_GRAPH_NAME);
       if (parent_graph_name == nullptr) {
-        REPORT_INNER_ERR_MSG("E18888", "TUU:get attr ATTR_NAME_PARENT_GRAPH_NAME failed for subgraph.");
+        REPORT_INNER_ERR_MSG("E19999", "TUU:get attr ATTR_NAME_PARENT_GRAPH_NAME failed for subgraph.");
         GELOGE(GRAPH_FAILED, "get attr ATTR_NAME_PARENT_GRAPH_NAME failed for subgraph:%s",
                compute_graph->GetName().c_str());
         return GRAPH_FAILED;
@@ -850,7 +850,7 @@ graphStatus TuningUtils::LoadGraphFromFile(const std::map<int64_t, std::string> 
   }
 
   if (root_graphs.empty()) {
-    REPORT_INNER_ERR_MSG("E18888", "root graph has no subgraphs, cannot merge.");
+    REPORT_INNER_ERR_MSG("E19999", "root graph has no subgraphs, cannot merge.");
     GELOGE(GRAPH_FAILED, "root graph has no subgraphs, cannot merge");
     return GRAPH_FAILED;
   }
@@ -919,7 +919,7 @@ graphStatus TuningUtils::MergeAllSubGraph(const std::vector<ComputeGraphPtr> &su
   }
   const graphStatus ret = output_merged_compute_graph->TopologicalSorting();
   if (ret != SUCCESS) {
-    REPORT_INNER_ERR_MSG("E18888", "Graph[%s] topological sort failed, ret:%u.",
+    REPORT_INNER_ERR_MSG("E19999", "Graph[%s] topological sort failed, ret:%u.",
                          output_merged_compute_graph->GetName().c_str(), ret);
     GELOGE(ret, "[Sort][Graph] Graph[%s] topological sort failed, ret:%u.",
            output_merged_compute_graph->GetName().c_str(), ret);
@@ -933,7 +933,7 @@ graphStatus TuningUtils::MergeAllSubGraph(const std::vector<ComputeGraphPtr> &su
 graphStatus TuningUtils::MergeSubGraph(const ComputeGraphPtr &subgraph) {
   for (auto &node : subgraph->GetDirectNode()) {
     if (kPartitionOpTypes.count(node->GetType()) > 0UL) {
-      REPORT_INNER_ERR_MSG("E18888", "TUU:subgraph passed in should not contain nodes of end or pld type");
+      REPORT_INNER_ERR_MSG("E19999", "TUU:subgraph passed in should not contain nodes of end or pld type");
       GELOGE(FAILED, "[Check][Param] TUU:subgraph passed in should not contain nodes of end or pld type");
       return FAILED;
     }
@@ -1026,7 +1026,7 @@ graphStatus TuningUtils::RemoveDataNetoutputEdge(ComputeGraphPtr &graph) {
           // remove noop node
           NodeUtils::UnlinkAll(*noop_node);
           if (GraphUtils::RemoveJustNode(graph, noop_node) != SUCCESS) {
-            REPORT_INNER_ERR_MSG("E18888", "TUU:noop node [%s] RemoveNodeWithoutRelink failed.",
+            REPORT_INNER_ERR_MSG("E19999", "TUU:noop node [%s] RemoveNodeWithoutRelink failed.",
                                  noop_node->GetName().c_str());
             GELOGE(FAILED, "[Remove][Node]TUU:noop node [%s] RemoveNodeWithoutRelink failed.",
                    noop_node->GetName().c_str());
@@ -1047,7 +1047,7 @@ graphStatus TuningUtils::RemoveDataNetoutputEdge(ComputeGraphPtr &graph) {
     GE_CHECK_NOTNULL(data_out_anchor);
     for (const auto &peer_in_anchor : data_out_anchor->GetPeerAnchors()) {
       if (GraphUtils::RemoveEdge(data_out_anchor, peer_in_anchor) != GRAPH_SUCCESS) {
-        REPORT_INNER_ERR_MSG("E18888",
+        REPORT_INNER_ERR_MSG("E19999",
                              "[Remove][Edge] from %s(%d) to %s(%d) failed. "
                              "node_name:(data:%s;netoutput:%s), graph_name:%s",
                              GetNodeNameByAnchor(data_out_anchor.get()).c_str(), data_out_anchor->GetIdx(),
@@ -1060,7 +1060,7 @@ graphStatus TuningUtils::RemoveDataNetoutputEdge(ComputeGraphPtr &graph) {
         return FAILED;
       }
       if (GraphUtils::AddEdge(src_out_anchor, peer_in_anchor) != GRAPH_SUCCESS) {
-        REPORT_INNER_ERR_MSG("E18888",
+        REPORT_INNER_ERR_MSG("E19999",
                              "TUU:add edge from %s(%d) to %s(%d) failed. "
                              "node_name:(data:%s;netoutput:%s), graph_name:%s",
                              GetNodeNameByAnchor(src_out_anchor.get()).c_str(), src_out_anchor->GetIdx(),
@@ -1078,7 +1078,7 @@ graphStatus TuningUtils::RemoveDataNetoutputEdge(ComputeGraphPtr &graph) {
   for (auto &node : netoutput_nodes_) {
     NodeUtils::UnlinkAll(*node);
     if (GraphUtils::RemoveNodeWithoutRelink(graph, node) != GRAPH_SUCCESS) {
-      REPORT_INNER_ERR_MSG("E18888", "TUU:Failed to remove node %s from graph", node->GetName().c_str());
+      REPORT_INNER_ERR_MSG("E19999", "TUU:Failed to remove node %s from graph", node->GetName().c_str());
       GELOGE(FAILED, "[Remove][Node] %s from graph failed.", node->GetName().c_str());
       return FAILED;
     }

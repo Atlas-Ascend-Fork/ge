@@ -16,7 +16,7 @@ DataFlow的graph，由输入节点FlowData和计算节点FlowNode构成。
 ## 函数原型
 
 ```python
-FlowGraph(outputs, graph_options={}, name=None, graphpp_builder_async = False)
+FlowGraph(outputs, graph_options=None, name=None, graphpp_builder_async = False)
 ```
 
 ## 参数说明

@@ -155,6 +155,7 @@ to_device() -> Tensor
 - 构造张量时，data 和 file_path 只能指定其中一个，不能同时指定，也不能都不指定（都不指定时创建空张量）。
 - 支持的数据类型包括：DT_FLOAT、DT_FLOAT16、DT_INT8、DT_INT32、DT_UINT8、DT_INT16、DT_UINT16、DT_UINT32、DT_INT64、DT_UINT64、DT_BOOL。不支持 DT_DOUBLE。
 - shape 参数必须为整数列表（list of int），若为 None 则表示标量。
+- 用data列表构造时，各维必须在非负int64范围内，元素数必须等于各维乘积。shape=None或shape=[]需要一个元素，任一维为0时需要空列表。维度超出范围或元素数不符时抛出ValueError。
 - placement 参数必须为 Placement 枚举值。
 - Tensor 不支持拷贝（copy）和深拷贝（deepcopy）。
 - to_host() 仅适用于当前位于 Device 的张量；to_device() 仅适用于当前位于 Host 的张量。

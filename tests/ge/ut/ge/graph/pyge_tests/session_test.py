@@ -121,7 +121,7 @@ class TestSession:
         session = Session()
         graph_id = "test"
         tensor = Tensor(
-            [1, 2, 3, 4, 5], None, DataType.DT_INT8, Format.FORMAT_ND, [1, 2, 3]
+            [1, 2, 3, 4, 5, 6], None, DataType.DT_INT8, Format.FORMAT_ND, [1, 2, 3]
         )
         inputs = [tensor]
         with pytest.raises(TypeError, match="Graph_id must be an integer"):

@@ -20,7 +20,7 @@ GNode GraphImpl::AddNodeByOp(const Operator &op) {
   if (op_desc == nullptr) {
     AscendString name;
     (void)op.GetName(name);
-    REPORT_INNER_ERR_MSG("E18888", "get op desc from op:%s failed", name.GetString());
+    REPORT_INNER_ERR_MSG("E19999", "get op desc from op:%s failed", name.GetString());
     GELOGE(GRAPH_FAILED, "[Get][OpDesc] from op[%s] failed.", name.GetString());
     return GNode();
   }
@@ -41,25 +41,25 @@ GNodePtr GraphImpl::FindNodeByName(const AscendString &node_name) const {
 graphStatus GraphImpl::ResolveEdgeNodes(const GNode &src, const GNode &dst, NodeContext &src_context,
                                         NodeContext &dst_context) const {
   if (!ResolveNode(src, src_context)) {
-    REPORT_INNER_ERR_MSG("E18888", "src gnode to node failed.");
+    REPORT_INNER_ERR_MSG("E19999", "src gnode to node failed.");
     GELOGE(GRAPH_FAILED, "[Get][Node] src gnode to node failed.");
     return GRAPH_FAILED;
   }
   if (!ResolveNode(dst, dst_context)) {
-    REPORT_INNER_ERR_MSG("E18888", "dst gnode to node failed.");
+    REPORT_INNER_ERR_MSG("E19999", "dst gnode to node failed.");
     GELOGE(GRAPH_FAILED, "[Get][Node] dst gnode to node failed.");
     return GRAPH_FAILED;
   }
   const char *const owner_word = IsComputeGraphKind() ? "compute graph" : "execute graph";
   if (!src_context.HasOwner()) {
     const std::string node_name = GetNodeName(src_context);
-    REPORT_INNER_ERR_MSG("E18888", "src node[%s] owner %s is nullptr.", node_name.c_str(), owner_word);
+    REPORT_INNER_ERR_MSG("E19999", "src node[%s] owner %s is nullptr.", node_name.c_str(), owner_word);
     GELOGE(GRAPH_FAILED, "[Get][Graph] src node[%s] owner %s is nullptr.", node_name.c_str(), owner_word);
     return GRAPH_FAILED;
   }
   if (!dst_context.HasOwner()) {
     const std::string node_name = GetNodeName(dst_context);
-    REPORT_INNER_ERR_MSG("E18888", "dst node[%s] owner %s is nullptr.", node_name.c_str(), owner_word);
+    REPORT_INNER_ERR_MSG("E19999", "dst node[%s] owner %s is nullptr.", node_name.c_str(), owner_word);
     GELOGE(GRAPH_FAILED, "[Get][Graph] dst node[%s] owner %s is nullptr.", node_name.c_str(), owner_word);
     return GRAPH_FAILED;
   }
@@ -81,7 +81,7 @@ graphStatus GraphImpl::AddDataEdge(GNode &src_node, const int32_t src_port_index
 
   const graphStatus res = LinkDataEdge(src_context, src_port_index, dst_context, dst_port_index);
   if (res != GRAPH_SUCCESS) {
-    REPORT_INNER_ERR_MSG("E18888", "add data edge from %s(%d) to %s(%d) failed.", GetNodeName(src_context).c_str(),
+    REPORT_INNER_ERR_MSG("E19999", "add data edge from %s(%d) to %s(%d) failed.", GetNodeName(src_context).c_str(),
                          src_port_index, GetNodeName(dst_context).c_str(), dst_port_index);
     GELOGE(GRAPH_FAILED, "[Add][DataEdge] from %s(%d) to %s(%d) failed.", GetNodeName(src_context).c_str(),
            src_port_index, GetNodeName(dst_context).c_str(), dst_port_index);
@@ -100,7 +100,7 @@ graphStatus GraphImpl::AddControlEdge(GNode &src_node, GNode &dst_node) {
 
   const graphStatus res = LinkControlEdge(src_context, dst_context);
   if (res != GRAPH_SUCCESS) {
-    REPORT_INNER_ERR_MSG("E18888", "add control edge from %s to %s failed.", GetNodeName(src_context).c_str(),
+    REPORT_INNER_ERR_MSG("E19999", "add control edge from %s to %s failed.", GetNodeName(src_context).c_str(),
                          GetNodeName(dst_context).c_str());
     GELOGE(GRAPH_FAILED, "[Add][ControlEdge] from %s to %s failed.", GetNodeName(src_context).c_str(),
            GetNodeName(dst_context).c_str());
@@ -113,7 +113,7 @@ graphStatus GraphImpl::AddControlEdge(GNode &src_node, GNode &dst_node) {
 graphStatus GraphImpl::RemoveEdge(GNode &src_node, const int32_t src_port_index, GNode &dst_node,
                                   const int32_t dst_port_index) {
   if ((src_port_index == -1) && (dst_port_index != -1)) {
-    REPORT_INNER_ERR_MSG("E18888", "src_port_index == -1 and dst_port_index != -1, check invalid .");
+    REPORT_INNER_ERR_MSG("E19999", "src_port_index == -1 and dst_port_index != -1, check invalid .");
     GELOGE(GRAPH_FAILED, "[Check][Param] src control anchor link to dst data anchor does not exist.");
     return GRAPH_FAILED;
   }
@@ -125,7 +125,7 @@ graphStatus GraphImpl::RemoveEdge(GNode &src_node, const int32_t src_port_index,
   }
 
   if (UnlinkEdge(src_context, src_port_index, dst_context, dst_port_index) != GRAPH_SUCCESS) {
-    REPORT_INNER_ERR_MSG("E18888", "remove edge between %s(%d) and %s(%d) failed.", GetNodeName(src_context).c_str(),
+    REPORT_INNER_ERR_MSG("E19999", "remove edge between %s(%d) and %s(%d) failed.", GetNodeName(src_context).c_str(),
                          src_port_index, GetNodeName(dst_context).c_str(), dst_port_index);
     GELOGE(GRAPH_FAILED, "[Remove][Edge] between %s(%d) and %s(%d) failed.", GetNodeName(src_context).c_str(),
            src_port_index, GetNodeName(dst_context).c_str(), dst_port_index);
@@ -155,10 +155,10 @@ graphStatus GraphImpl::RemoveNode(GNode &node, bool contain_subgraph) {
   if (!IsNodeInScope(context, contain_subgraph)) {
     const std::string node_name = GetNodeName(context);
     if (contain_subgraph) {
-      REPORT_INNER_ERR_MSG("E18888", "node[%s] is not in the graph[%s] or not in subgraph.", node_name.c_str(),
+      REPORT_INNER_ERR_MSG("E19999", "node[%s] is not in the graph[%s] or not in subgraph.", node_name.c_str(),
                            GetNativeName().c_str());
     } else {
-      REPORT_INNER_ERR_MSG("E18888", "node[%s] is not in the graph[%s].", node_name.c_str(), GetNativeName().c_str());
+      REPORT_INNER_ERR_MSG("E19999", "node[%s] is not in the graph[%s].", node_name.c_str(), GetNativeName().c_str());
     }
     GELOGE(GRAPH_FAILED, "[Check][Param] node[%s] is not in the graph[%s].", node_name.c_str(),
            GetNativeName().c_str());
@@ -166,7 +166,7 @@ graphStatus GraphImpl::RemoveNode(GNode &node, bool contain_subgraph) {
   }
   UnlinkNode(context);
   if (EraseNode(context) != GRAPH_SUCCESS) {
-    REPORT_INNER_ERR_MSG("E18888", "graph:%s remove node:%s failed", context.owner_name.c_str(),
+    REPORT_INNER_ERR_MSG("E19999", "graph:%s remove node:%s failed", context.owner_name.c_str(),
                          GetNodeName(context).c_str());
     GELOGE(GRAPH_FAILED, "[Remove][Node] %s from graph:%s failed.", GetNodeName(context).c_str(),
            context.owner_name.c_str());
@@ -210,7 +210,7 @@ graphStatus GraphImpl::AddSubGraph(const Graph &subgraph) {
   if (RegisterSubgraph(subgraph) != GRAPH_SUCCESS) {
     const std::string native_name = GetNativeName();
     const std::string sub_native_name = GetSubgraphNativeName(subgraph);
-    REPORT_INNER_ERR_MSG("E18888", "graph:%s add subgraph:%s failed", native_name.c_str(), sub_native_name.c_str());
+    REPORT_INNER_ERR_MSG("E19999", "graph:%s add subgraph:%s failed", native_name.c_str(), sub_native_name.c_str());
     GELOGE(GRAPH_FAILED, "[Add][Subgraph] %s to graph:%s failed.", sub_native_name.c_str(), native_name.c_str());
     return GRAPH_FAILED;
   }
@@ -229,7 +229,7 @@ std::string GraphImpl::GetSubgraphNativeName(const Graph &subgraph) const {
 graphStatus GraphImpl::SetOutputs(const std::vector<Operator> &outputs) {
   if (!IsValid()) {
     const bool is_compute = IsComputeGraphKind();
-    REPORT_INNER_ERR_MSG("E18888", "%s is nullptr, check invalid.", is_compute ? "compute graph" : "execute graph");
+    REPORT_INNER_ERR_MSG("E19999", "%s is nullptr, check invalid.", is_compute ? "compute graph" : "execute graph");
     GELOGE(GRAPH_FAILED, "[Check][Param] set %s failed.", is_compute ? "ComputeGraph" : "ExecuteGraph");
     return GRAPH_FAILED;
   }
@@ -247,7 +247,7 @@ graphStatus GraphImpl::SetOutputs(const std::vector<Operator> &outputs) {
 graphStatus GraphImpl::SetOutputs(const std::vector<std::pair<Operator, std::vector<size_t>>> &output_indexes) {
   if (!IsValid()) {
     const bool is_compute = IsComputeGraphKind();
-    REPORT_INNER_ERR_MSG("E18888", "%s is nullptr, check invalid.", is_compute ? "compute graph" : "execute graph");
+    REPORT_INNER_ERR_MSG("E19999", "%s is nullptr, check invalid.", is_compute ? "compute graph" : "execute graph");
     GELOGE(GRAPH_FAILED, "[Check][Param] set %s failed.", is_compute ? "ComputeGraph" : "ExecuteGraph");
     return GRAPH_FAILED;
   }
@@ -343,7 +343,7 @@ graphStatus GraphImpl::AppendUserOutput(const Operator &output, const std::vecto
   if (node == nullptr) {
     GELOGE(GRAPH_FAILED, "[SetOutputs][Get][GNode] wrap out_node (%s) to gnode failed in graph:%s.",
            out_name.GetString(), GetName().c_str());
-    REPORT_INNER_ERR_MSG("E18888", "wrap out_node (%s) to gnode failed in graph:%s.", out_name.GetString(),
+    REPORT_INNER_ERR_MSG("E19999", "wrap out_node (%s) to gnode failed in graph:%s.", out_name.GetString(),
                          GetName().c_str());
     return GRAPH_FAILED;
   }
@@ -380,7 +380,7 @@ graphStatus GraphImpl::AppendNamedUserOutput(const Operator &output, const std::
   bool found = false;
   const auto node = FindDirectNode(out_name, found);
   if (!found) {
-    REPORT_INNER_ERR_MSG("E18888", "designated out_node (%s) does not exist in graph:%s, this out_node ignored!",
+    REPORT_INNER_ERR_MSG("E19999", "designated out_node (%s) does not exist in graph:%s, this out_node ignored!",
                          out_name.GetString(), GetNativeName().c_str());
     GELOGE(GRAPH_FAILED,
            "[Check][Param] Warning, user designated out_node (%s) does not exist in graph:%s, "
@@ -391,7 +391,7 @@ graphStatus GraphImpl::AppendNamedUserOutput(const Operator &output, const std::
   if (node == nullptr) {
     GELOGE(GRAPH_FAILED, "[SetOutputs][Get][GNode] wrap out_node (%s) to gnode failed in graph:%s.",
            out_name.GetString(), GetName().c_str());
-    REPORT_INNER_ERR_MSG("E18888", "wrap out_node (%s) to gnode failed in graph:%s.", out_name.GetString(),
+    REPORT_INNER_ERR_MSG("E19999", "wrap out_node (%s) to gnode failed in graph:%s.", out_name.GetString(),
                          GetName().c_str());
     return GRAPH_FAILED;
   }
@@ -409,7 +409,7 @@ graphStatus GraphImpl::AppendNamedUserOutput(const Operator &output, const std::
   } else {
     const int32_t index = op_desc->GetOutputIndexByName(output_name);
     if (index < 0) {
-      REPORT_INNER_ERR_MSG("E18888",
+      REPORT_INNER_ERR_MSG("E19999",
                            "user designated out_node (%s):(%s) does not exist in graph:%s, this out_node ignored!",
                            out_name.GetString(), output_name.c_str(), GetNativeName().c_str());
       GELOGE(GRAPH_FAILED,

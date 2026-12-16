@@ -88,7 +88,7 @@ Status CopyInDataEdgeToPeerOutAsCtrlEdge(const NodePtr &src_node) {
 
     const auto ret = GraphUtils::AddEdge(in_node->GetOutControlAnchor(), dst_ctrl);
     if (ret != GRAPH_SUCCESS) {
-      REPORT_INNER_ERR_MSG("E18888",
+      REPORT_INNER_ERR_MSG("E19999",
                            "Add ControlEdge from %s to %s failed, when copy control dependencies from %s to %s",
                            in_node->GetName().c_str(), dst_node->GetName().c_str(), src_node->GetName().c_str(),
                            dst_node->GetName().c_str());
