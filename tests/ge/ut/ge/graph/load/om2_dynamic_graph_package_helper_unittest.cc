@@ -10,6 +10,7 @@
 
 #include <gtest/gtest.h>
 #include <cstring>
+#include <dlfcn.h>
 #include <limits>
 #include "exe_graph/lowering/exe_graph_attrs.h"
 #include "common/om2/dynamic_codegen/info_collect/kernel_code_builder.h"
@@ -28,6 +29,7 @@
 #include "graph/utils/execute_graph_utils.h"
 #include "graph/utils/graph_utils_ex.h"
 #include "graph_metadef/graph/stage/stage_splitter.h"
+#include "register/kernel_registry.h"
 
 namespace ge {
 namespace {
@@ -211,7 +213,6 @@ TEST(Om2GraphPackageHelperUT, CustomKernelWithoutLibraryPathDoesNotPublishOutput
   auto graph = std::make_shared<ExecuteGraph>("incomplete_custom_kernel");
   ASSERT_NO_FATAL_FAILURE(SetEmptyModelIo(*graph));
   const auto desc = std::make_shared<OpDesc>("custom", "CustomKernelWithoutSoPath");
-  ASSERT_TRUE(AttrUtils::SetStr(desc, gert::attr::kCustomKernelName, desc->GetType()));
   ASSERT_TRUE(AttrUtils::SetStr(desc, gert::attr::kCustomRunFuncSymbol, "RunCustomKernel"));
   ASSERT_NE(graph->AddNode(desc), nullptr);
   ExpectResourceFailure(graph, "Custom kernel CustomKernelWithoutSoPath is missing its shared library path");
@@ -221,7 +222,6 @@ TEST(Om2GraphPackageHelperUT, CustomKernelWithUnreachableLibraryIsRejected) {
   auto graph = std::make_shared<ExecuteGraph>("custom_kernel_unreachable_library");
   ASSERT_NO_FATAL_FAILURE(SetEmptyModelIo(*graph));
   const auto desc = std::make_shared<OpDesc>("custom", "CustomKernelBadLibrary");
-  ASSERT_TRUE(AttrUtils::SetStr(desc, gert::attr::kCustomKernelName, desc->GetType()));
   ASSERT_TRUE(AttrUtils::SetStr(desc, gert::attr::kCustomKernelSoPath, "/nonexistent_dir_xyz/libcustom_kernel.so"));
   ASSERT_TRUE(AttrUtils::SetStr(desc, gert::attr::kCustomRunFuncSymbol, "RunCustomKernel"));
   ASSERT_TRUE(AttrUtils::SetStr(desc, gert::attr::kCustomOutputsCreatorSymbol, "CreateCustomKernelOutputs"));
@@ -230,16 +230,29 @@ TEST(Om2GraphPackageHelperUT, CustomKernelWithUnreachableLibraryIsRejected) {
 }
 
 namespace {
-ge::FastNode *AddLoadableCustomKernel(const std::shared_ptr<ExecuteGraph> &graph, const char *name,
-                                      const char *so_path) {
+ge::FastNode *AddLoadableCustomKernel(const std::shared_ptr<ExecuteGraph> &graph, const char *name, const char *so_path,
+                                      const char *category = nullptr) {
   const auto desc = std::make_shared<OpDesc>("custom", name);
-  if (!AttrUtils::SetStr(desc, gert::attr::kCustomKernelName, desc->GetType()) ||
-      !AttrUtils::SetStr(desc, gert::attr::kCustomKernelSoPath, so_path) ||
+  if (!AttrUtils::SetStr(desc, gert::attr::kCustomKernelSoPath, so_path) ||
       !AttrUtils::SetStr(desc, gert::attr::kCustomRunFuncSymbol, "GetFakeCustomOpSoMark") ||
-      !AttrUtils::SetStr(desc, gert::attr::kCustomOutputsCreatorSymbol, "GetRegisteredCustomOpCreators")) {
+      !AttrUtils::SetStr(desc, gert::attr::kCustomOutputsCreatorSymbol, "GetRegisteredCustomOpCreators") ||
+      ((category != nullptr) && !AttrUtils::SetStr(desc, gert::attr::kCustomKernelCategory, category))) {
     return nullptr;
   }
   return graph->AddNode(desc);
+}
+
+// 保留实际的注册和模型组装流程，用编译桩替代生成代码的外部编译。
+void BuildCustomKernelModel(const char *name, const char *category) {
+  om2_test::Om2CompileStub compiler;
+  auto graph = std::make_shared<ExecuteGraph>("custom_kernel_category");
+  ASSERT_NO_FATAL_FAILURE(SetEmptyModelIo(*graph));
+  ASSERT_NE(AddLoadableCustomKernel(graph, name, FAKE_CUSTOM_OP_CONFLICT_SO_A_PATH, category), nullptr);
+  ASSERT_NO_FATAL_FAILURE(AddModelOutput(graph));
+  const auto facade = GraphUtilsEx::ExecuteGraph2Graph(graph);
+  ASSERT_NE(facade, nullptr);
+  gert::GertModelData data;
+  ASSERT_EQ(Om2PackageHelper().BuildGertModelDataFromGraph(*facade, data), SUCCESS);
 }
 }  // namespace
 
@@ -287,13 +300,140 @@ TEST(Om2GraphPackageHelperUT, CustomKernelWithUnresolvableSymbolsIsRejected) {
     auto graph = std::make_shared<ExecuteGraph>("custom_kernel_bad_symbols");
     ASSERT_NO_FATAL_FAILURE(SetEmptyModelIo(*graph));
     const auto desc = std::make_shared<OpDesc>("custom", "CustomKernelBadSymbols");
-    ASSERT_TRUE(AttrUtils::SetStr(desc, gert::attr::kCustomKernelName, desc->GetType()));
     ASSERT_TRUE(AttrUtils::SetStr(desc, gert::attr::kCustomKernelSoPath, FAKE_CUSTOM_OP_CONFLICT_SO_A_PATH));
     ASSERT_TRUE(AttrUtils::SetStr(desc, gert::attr::kCustomRunFuncSymbol, bad_case.run_func_symbol));
     ASSERT_TRUE(AttrUtils::SetStr(desc, gert::attr::kCustomOutputsCreatorSymbol, "NoSuchCreatorXyz"));
     ASSERT_NE(graph->AddNode(desc), nullptr);
     ExpectResourceFailure(graph, bad_case.expected_log);
   }
+}
+
+TEST(Om2GraphPackageHelperUT, CustomKernelCategoryIsConvertedToCriticalSection) {
+  struct CategoryCase {
+    const char *category;
+    const char *critical_section;
+    const char *unknown;  // 期望出现在警告中的类别名，空指针表示不期望警告
+  };
+  const CategoryCase cases[] = {
+      {"launch", "launch", nullptr},
+      {"memory", "memory", nullptr},
+      {"tiling", "", nullptr},
+      {"infer_shape", "", nullptr},
+      {"memory,launch", "launch", nullptr},
+      {"memory,tiling", "memory", nullptr},
+      {" memory , launch ", "launch", nullptr},
+      {"launch,,launch", "launch", nullptr},
+      {"launchh,memory", "memory", "launchh"},
+      {"launchh", "", "launchh"},
+  };
+  gert::GertRuntimeStub runtime_stub;
+  runtime_stub.GetSlogStub().SetLevel(DLOG_WARN);
+  // 已加载的自定义 kernel 在进程内缓存，警告只在首次加载时打印。每轮执行使用不同的 kernel 名，
+  // 日志断言在重复执行时仍然成立。
+  static size_t round = 0U;
+  const std::string prefix = "CustomKernelCategory" + std::to_string(round++) + "_";
+  size_t index = 0U;
+  for (const auto &item : cases) {
+    SCOPED_TRACE(item.category);
+    const std::string name = prefix + std::to_string(index++);
+    ASSERT_NO_FATAL_FAILURE(BuildCustomKernelModel(name.c_str(), item.category));
+    const auto *info = gert::KernelRegistry::GetInstance().FindKernelInfo(name);
+    ASSERT_NE(info, nullptr);
+    EXPECT_EQ(info->critical_section, item.critical_section);
+    const std::string warning = "Custom kernel " + name + " has unknown category";
+    EXPECT_EQ(runtime_stub.GetSlogStub().FindLog(DLOG_WARN, warning.c_str()) != -1, item.unknown != nullptr);
+    if (item.unknown != nullptr) {
+      EXPECT_NE(runtime_stub.GetSlogStub().FindLog(DLOG_WARN, (warning + " " + item.unknown + ",").c_str()), -1);
+    }
+  }
+}
+
+TEST(Om2GraphPackageHelperUT, CustomKernelWithDifferentCategoryDeclarationsIsRejected) {
+  ASSERT_NO_FATAL_FAILURE(BuildCustomKernelModel("CustomKernelCategoryConflict", "launch"));
+  auto conflict = std::make_shared<ExecuteGraph>("custom_kernel_category_conflict");
+  ASSERT_NO_FATAL_FAILURE(SetEmptyModelIo(*conflict));
+  ASSERT_NE(
+      AddLoadableCustomKernel(conflict, "CustomKernelCategoryConflict", FAKE_CUSTOM_OP_CONFLICT_SO_A_PATH, "memory"),
+      nullptr);
+  ExpectResourceFailure(conflict, "Conflicting custom registration metadata for kernel CustomKernelCategoryConflict");
+}
+
+namespace {
+// 把动态库中以 symbol 为符号名的函数，按给定的并发声明值直接登记到注册表，
+// 模拟通过非自定义 kernel 的途径登记同名条目的情况。返回登记的函数指针，失败时返回 nullptr。
+gert::KernelRegistry::KernelFunc RegisterNatively(const char *name, const char *symbol, const char *critical_section) {
+  void *const handle = dlopen(FAKE_CUSTOM_OP_CONFLICT_SO_A_PATH, RTLD_NOW | RTLD_LOCAL);
+  EXPECT_NE(handle, nullptr);
+  if (handle == nullptr) {
+    return nullptr;
+  }
+  auto *const entry = dlsym(handle, symbol);
+  EXPECT_NE(entry, nullptr);
+  if (entry == nullptr) {
+    (void)dlclose(handle);
+    return nullptr;
+  }
+  const auto run_func = reinterpret_cast<gert::KernelRegistry::KernelFunc>(entry);
+  gert::KernelRegistry::KernelFuncs funcs{};
+  funcs.run_func = run_func;
+  gert::KernelRegistry::GetInstance().RegisterKernel(name, {funcs, critical_section});
+  (void)dlclose(handle);
+  return run_func;
+}
+}  // namespace
+
+// 与现有注册项的类别冲突时应拒绝构建，修正类别后可在同一进程重试。
+TEST(Om2GraphPackageHelperUT, RetriesCustomKernelAfterCategoryConflictWithRegisteredEntry) {
+  static size_t round = 0U;
+  const std::string name = "CustomKernelNativelyRegisteredWithoutCategory" + std::to_string(round++);
+  // 保留动态库的加载引用，使原生注册的函数指针在首次构建之前有效。
+  const std::unique_ptr<void, int (*)(void *)> library(dlopen(FAKE_CUSTOM_OP_CONFLICT_SO_A_PATH, RTLD_NOW | RTLD_LOCAL),
+                                                       dlclose);
+  ASSERT_NE(library, nullptr);
+  ASSERT_NE(RegisterNatively(name.c_str(), "GetFakeCustomOpSoMark", ""), nullptr);
+  auto graph = std::make_shared<ExecuteGraph>("custom_kernel_category_conflicts_with_registry");
+  ASSERT_NO_FATAL_FAILURE(SetEmptyModelIo(*graph));
+  ASSERT_NE(AddLoadableCustomKernel(graph, name.c_str(), FAKE_CUSTOM_OP_CONFLICT_SO_A_PATH, "memory"), nullptr);
+  ASSERT_NO_FATAL_FAILURE(ExpectResourceFailure(graph, ("Conflicting critical section for kernel " + name).c_str()));
+
+  ASSERT_NO_FATAL_FAILURE(BuildCustomKernelModel(name.c_str(), nullptr));
+}
+
+// 注册表中已有条目的并发声明值与声明的类别一致时，不报冲突。
+TEST(Om2GraphPackageHelperUT, CustomKernelCategoryMatchingRegisteredEntryIsAccepted) {
+  constexpr const char *const name = "CustomKernelNativelyRegisteredWithCategory";
+  ASSERT_NO_FATAL_FAILURE(RegisterNatively(name, "GetFakeCustomOpSoMark", "memory"));
+  auto graph = std::make_shared<ExecuteGraph>("custom_kernel_category_matches_registry");
+  ASSERT_NO_FATAL_FAILURE(SetEmptyModelIo(*graph));
+  ASSERT_NE(AddLoadableCustomKernel(graph, name, FAKE_CUSTOM_OP_CONFLICT_SO_A_PATH, "memory"), nullptr);
+  ASSERT_NO_FATAL_FAILURE(AddModelOutput(graph));
+  gert::GertRuntimeStub runtime_stub;
+  gert::GertModelData data;
+  gert::InitGertModelData(data);
+  gert::InitGertModelDataUnit(data);
+  const auto facade = GraphUtilsEx::ExecuteGraph2Graph(graph);
+  ASSERT_NE(facade, nullptr);
+  runtime_stub.GetSlogStub().Clear();
+  (void)Om2PackageHelper().BuildGertModelDataFromGraph(*facade, data);
+  EXPECT_EQ(runtime_stub.GetSlogStub().FindLog(DLOG_ERROR, "Conflicting critical section"), -1);
+  const auto *const info = gert::KernelRegistry::GetInstance().FindKernelInfo(name);
+  ASSERT_NE(info, nullptr);
+  EXPECT_EQ(info->critical_section, "memory");
+}
+
+// 注册表中已经有同名的其他实现时，自定义 kernel 不覆盖它，模型生成失败，已有的条目保持不变。
+TEST(Om2GraphPackageHelperUT, CustomKernelDoesNotOverrideKernelWithDifferentImplementation) {
+  constexpr const char *const name = "CustomKernelConflictsWithOtherImplementation";
+  // 自定义 kernel 的执行函数是 GetFakeCustomOpSoMark，这里登记的是同一个动态库中的另一个函数。
+  const auto registered = RegisterNatively(name, "GetRegisteredCustomOpCreators", "");
+  ASSERT_NE(registered, nullptr);
+  auto graph = std::make_shared<ExecuteGraph>("custom_kernel_conflicts_with_other_implementation");
+  ASSERT_NO_FATAL_FAILURE(SetEmptyModelIo(*graph));
+  ASSERT_NE(AddLoadableCustomKernel(graph, name, FAKE_CUSTOM_OP_CONFLICT_SO_A_PATH), nullptr);
+  ExpectResourceFailure(graph, "Failed to register custom kernel CustomKernelConflictsWithOtherImplementation");
+  const auto *const info = gert::KernelRegistry::GetInstance().FindKernelInfo(name);
+  ASSERT_NE(info, nullptr);
+  EXPECT_EQ(info->func.run_func, registered);
 }
 
 TEST(Om2GraphPackageHelperUT, StageInputContinuityIsRelaxedOnlyForDeferredBindings) {

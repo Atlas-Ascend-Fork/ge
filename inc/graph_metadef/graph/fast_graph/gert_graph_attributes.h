@@ -55,10 +55,10 @@ extern "C" {
 #define GERT_ATTR_BINARY_PREFIX "gert.binary."
 
 /* Custom Kernel registration metadata. */
-#define GERT_ATTR_CUSTOM_KERNEL_NAME "_custom_kernel_name"
 #define GERT_ATTR_CUSTOM_KERNEL_SO_PATH "_custom_kernel_so_path"
 #define GERT_ATTR_CUSTOM_RUN_FUNC_SYMBOL "_custom_run_func_symbol"
 #define GERT_ATTR_CUSTOM_OUTPUTS_CREATOR_SYMBOL "_custom_outputs_creator_symbol"
+#define GERT_ATTR_CUSTOM_KERNEL_CATEGORY "_custom_kernel_category"
 
 #ifdef __cplusplus
 }
@@ -91,10 +91,10 @@ constexpr const char *kSourceOp = GERT_ATTR_SOURCE_OP;
 constexpr const char *kBinaryIds = GERT_ATTR_BINARY_IDS;
 constexpr const char *kBinaryPrefix = GERT_ATTR_BINARY_PREFIX;
 
-constexpr const char *kCustomKernelName = GERT_ATTR_CUSTOM_KERNEL_NAME;
 constexpr const char *kCustomKernelSoPath = GERT_ATTR_CUSTOM_KERNEL_SO_PATH;
 constexpr const char *kCustomRunFuncSymbol = GERT_ATTR_CUSTOM_RUN_FUNC_SYMBOL;
 constexpr const char *kCustomOutputsCreatorSymbol = GERT_ATTR_CUSTOM_OUTPUTS_CREATOR_SYMBOL;
+constexpr const char *kCustomKernelCategory = GERT_ATTR_CUSTOM_KERNEL_CATEGORY;
 
 // 外部执行图属性是否无条件必填。资源前缀表示按 ID 展开的属性族。
 enum class Presence { kRequired, kOptional };
@@ -116,10 +116,10 @@ constexpr AttrSpec kNodeAttrs[] = {
     {kSourceOp, Presence::kOptional},
     {kRefFromNode, Presence::kOptional},  // 输出 TensorDesc 上的引用属性。
     {kRefFromIndex, Presence::kOptional},
-    {kCustomKernelName, Presence::kOptional},
     {kCustomKernelSoPath, Presence::kOptional},
     {kCustomRunFuncSymbol, Presence::kOptional},
     {kCustomOutputsCreatorSymbol, Presence::kOptional},
+    {kCustomKernelCategory, Presence::kOptional},
 };
 }  // namespace attr
 }  // namespace gert

@@ -87,7 +87,6 @@ class ConstantGraph {
     ASSERT_EQ(consumer->AddInputDesc(ge::GeTensorDesc()), ge::GRAPH_SUCCESS);
     ASSERT_TRUE(ge::AttrUtils::SetInt(consumer, "test_value_type", static_cast<int64_t>(type)));
     if (custom_symbol != nullptr) {
-      ASSERT_TRUE(ge::AttrUtils::SetStr(consumer, attr::kCustomKernelName, consumer->GetType()));
       ASSERT_TRUE(ge::AttrUtils::SetStr(consumer, attr::kCustomRunFuncSymbol, custom_symbol));
     }
     auto *node = graph.AddNode(consumer);

@@ -12,6 +12,7 @@
 #define AIR_CXX_RUNTIME_V2_CORE_BUILDER_NODE_TYPES_H_
 #include <string>
 #include "common/framework_types_internal.h"
+#include "core/builder/custom_kernel_category.h"
 #include "core/executor/multi_thread_topological/executor/schedule/producer/producers/kernel_tags/critical_section_config.h"
 #include "graph/utils/node_utils.h"
 #include "exe_graph/lowering/builtin_node_types.h"
@@ -231,9 +232,13 @@ inline bool IsLaunchOrHasSubGraphNode(const ge::FastNode *const node) {
   if (IsLaunchNode(node->GetTypePtr())) {
     return true;
   }
-  const auto kernel_info = KernelRegistry::GetInstance().FindKernelInfo(node->GetTypePtr());
-  if ((kernel_info != nullptr) && (kernel_info->critical_section == kKernelLaunch)) {
-    return true;
+  // 自定义 kernel 的类别只决定它执行所在的线程。这里不把自定义 kernel 识别为 launch 节点，
+  // 所以它不参与节点优先级的计算，也不参与多线程执行器在相邻节点之间补充保序控制边的处理。
+  if (!IsCustomKernelNode(node)) {
+    const auto kernel_info = KernelRegistry::GetInstance().FindKernelInfo(node->GetTypePtr());
+    if ((kernel_info != nullptr) && (kernel_info->critical_section == kKernelLaunch)) {
+      return true;
+    }
   }
   const auto &subgraph_names = node->GetOpDescBarePtr()->GetSubgraphInstanceNames();
   return !subgraph_names.empty();

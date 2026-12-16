@@ -10,11 +10,14 @@
 
 #include "split_mixed_launch_memory.h"
 
+#include <algorithm>
 #include <limits>
 #include <map>
+#include <string>
 #include "common/checker.h"
 #include "exe_graph/lowering/exe_graph_attrs.h"
 #include "graph/fast_graph/gert_graph_attributes.h"
+#include "graph/utils/attr_utils.h"
 #include "graph/utils/fast_node_utils.h"
 #include "graph/utils/execute_graph_utils.h"
 #include "graph/utils/graph_dump_utils.h"
@@ -22,6 +25,7 @@
 #include "kernel/common_kernel_impl/copy_flow_launch.h"
 #include "kernel/memory/memory_kernel.h"
 #include "common/compile_profiling/ge_call_wrapper.h"
+#include "core/builder/custom_kernel_category.h"
 #include "core/builder/node_types.h"
 #include "core/executor/multi_thread_topological/executor/schedule/producer/producers/kernel_tags/critical_section_config.h"
 #include "register/kernel_registry.h"
@@ -35,6 +39,15 @@ constexpr const char *kFreeMemory = "FreeMemory";
 bool IsLaunchConsumer(const ge::FastNode *const node) {
   if (gert::IsLaunchNode(node->GetTypePtr())) {
     return true;
+  }
+  if (IsCustomKernelNode(node)) {
+    // 自定义 kernel 在收集执行计划时才注册，图优化阶段查不到它的类别，所以这里读取节点上的类别属性。
+    // 这样首次构建和同一进程内的后续构建得到相同的控制边。
+    // 控制边取决于 kernel 是否向设备下发任务，所以这里只依据声明中是否含有 launch，
+    // 不使用线程优先级选出的类别。调整线程优先级不影响这里的判断。
+    const auto *const declared = ge::AttrUtils::GetStr(node->GetOpDescBarePtr(), attr::kCustomKernelCategory);
+    const auto categories = SplitCustomKernelCategories(declared == nullptr ? std::string() : *declared);
+    return std::find(categories.cbegin(), categories.cend(), kCustomKernelLaunchCategory) != categories.cend();
   }
   const auto kernel_info = KernelRegistry::GetInstance().FindKernelInfo(node->GetTypePtr());
   return (kernel_info != nullptr) && (kernel_info->critical_section == kKernelLaunch);

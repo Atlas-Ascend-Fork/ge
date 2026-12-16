@@ -757,6 +757,13 @@ void ConfigureIneligibleBranchFree(const char *type, ProgramBlock &program, std:
   } else if (scenario == "MixedProducers") {
     program.kernels[2U].outputs = free.inputs;
     program.kernels[2U].kernel_type = "AllocMemHost";
+  } else if (scenario == "CustomMemoryProducer") {
+    // A custom kernel may output host memory even when it declares the memory category.
+    program.kernels[0U].is_custom_kernel = true;
+  } else if (scenario == "CustomKernelOnLaunchLane") {
+    // Kernel 3 is the launch kernel of the first branch. GE cannot confirm that a custom kernel only submits
+    // asynchronous work, so the Free keeps its wait for the LAUNCH lane.
+    program.kernels[3U].is_custom_kernel = true;
   } else if (scenario == "TwoThreads") {
     threads = 2U;
     // Keep this free between the two Ifs so the next selector entry cannot satisfy the wait.
@@ -767,9 +774,10 @@ void ConfigureIneligibleBranchFree(const char *type, ProgramBlock &program, std:
 }
 
 TEST(MultithreadProgramPlanTest, KeepsBranchControlWaitWhenFreeOrItsProducersAreIneligible) {
-  for (const auto *type : {"AllocMemHost", "AccessMemCrossStream", "NormalProducer", "UnknownProducer", "NoInputs",
-                           "LateProducer", "FreeTensorMemory", "EnsureTensorAtOutMemory", "NormalConsumer",
-                           "LaunchDependency", "LaunchOutput", "MixedProducers", "TwoThreads"}) {
+  for (const auto *type :
+       {"AllocMemHost", "AccessMemCrossStream", "NormalProducer", "UnknownProducer", "NoInputs", "LateProducer",
+        "FreeTensorMemory", "EnsureTensorAtOutMemory", "NormalConsumer", "LaunchDependency", "LaunchOutput",
+        "MixedProducers", "CustomMemoryProducer", "CustomKernelOnLaunchLane", "TwoThreads"}) {
     SCOPED_TRACE(type);
     auto program = BranchControlledFreeProgram();
     auto types = BranchControlledFreeTypes();
@@ -797,6 +805,112 @@ TEST(MultithreadProgramPlanTest, DeferredBranchFreeAloneRequiresSubmissionWait) 
   EXPECT_FALSE(plan.RequiresSubmissionWait());
   plan.deferred_branch_free_edges = 1U;
   EXPECT_TRUE(plan.RequiresSubmissionWait());
+}
+
+// Builds the device order program with a root launch kernel between the two dispatches. Kernel 10 consumes an
+// output of kernel 2, and the first dispatch has a control dependency that leads to the second.
+ProgramBlock DeviceOrderProgramWithRootLaunch() {
+  auto program = DeviceOrderDispatchProgram();
+  auto &dependencies = program.kernel_dependencies;
+  dependencies.erase(
+      std::remove_if(dependencies.begin(), dependencies.end(),
+                     [](const KernelDependency &edge) { return edge.predecessor == 9U && edge.successor == 10U; }),
+      dependencies.end());
+  program.kernels[10U].inputs = program.kernels[2U].outputs;
+  dependencies.push_back({2U, 10U});
+  program.regions[0U].step_control_dependencies.push_back({1U, 3U});
+  return program;
+}
+
+// Returns the unit of the given dispatch on the selector lane, or nullptr when the plan holds no such unit.
+const PlannedExecutionUnit *FindDispatchUnitOnSelectorLane(const MultiThreadProgramPlan &plan, const uint32_t index) {
+  const auto &units = plan.workers[2U].units;
+  const auto iter = std::find_if(units.begin(), units.end(), [index](const PlannedExecutionUnit &unit) {
+    return (unit.kind == ExecutionUnitKind::kBranchDispatch) && (unit.dispatch_index == index);
+  });
+  return iter == units.end() ? nullptr : &*iter;
+}
+
+// Returns the root launch kernel 16 on the LAUNCH lane, or nullptr when the plan holds no such unit.
+const PlannedExecutionUnit *FindRootLaunchUnit(const MultiThreadProgramPlan &plan) {
+  const auto &units = plan.workers[1U].units;
+  const auto iter = std::find_if(units.begin(), units.end(),
+                                 [](const PlannedExecutionUnit &unit) { return unit.kernel_index == 16U; });
+  return iter == units.end() ? nullptr : &*iter;
+}
+
+// The control dependency from a root launch kernel to a device order successor is relaxed, because a launch
+// kernel only submits asynchronous work. A custom kernel declared as launch only selects its worker lane, so the
+// dependency from it is kept.
+TEST(MultithreadProgramPlanTest, KeepsControlDependencyFromCustomLaunchPredecessor) {
+  auto program = DeviceOrderProgramWithRootLaunch();
+  program.kernels[16U].is_custom_kernel = true;
+
+  const auto types = DeviceOrderDispatchTypes();
+  MultiThreadProgramPlan plan;
+  ASSERT_TRUE(BuildMultiThreadProgramPlan(program, types, 3U, plan));
+  ASSERT_EQ(plan.branch_dispatches.size(), 2U);
+  // The dependency between the two dispatches is still relaxed. The one from the custom kernel is kept.
+  EXPECT_EQ(plan.relaxed_device_order_branch_edges, 1U);
+  const auto *const launch = FindRootLaunchUnit(plan);
+  const auto *const dispatch = FindDispatchUnitOnSelectorLane(plan, 1U);
+  ASSERT_NE(launch, nullptr);
+  ASSERT_NE(dispatch, nullptr);
+  const auto wait = std::find_if(dispatch->waits.begin(), dispatch->waits.end(),
+                                 [](const WorkerProgressRequirement &entry) { return entry.worker_index == 1U; });
+  ASSERT_NE(wait, dispatch->waits.end());
+  EXPECT_EQ(wait->progress, launch->progress);
+}
+
+TEST(MultithreadProgramPlanTest, KeepsControlDependencyFromBranchWithCustomMemoryOrLaunchKernel) {
+  for (const uint32_t custom_kernel : {2U, 3U}) {
+    SCOPED_TRACE(custom_kernel);
+    auto program = DeviceOrderProgramWithRootLaunch();
+    program.kernels[custom_kernel].is_custom_kernel = true;
+    program.kernels[custom_kernel].kernel_type = "CustomKernel";
+
+    MultiThreadProgramPlan plan;
+    ASSERT_TRUE(BuildMultiThreadProgramPlan(program, DeviceOrderDispatchTypes(), 3U, plan));
+    ASSERT_EQ(plan.branch_dispatches.size(), 2U);
+    EXPECT_EQ(plan.relaxed_device_order_branch_edges, 1U);
+    const auto *const dispatch = FindDispatchUnitOnSelectorLane(plan, 1U);
+    ASSERT_NE(dispatch, nullptr);
+    const auto worker = custom_kernel == 2U ? 0U : 1U;
+    const auto wait =
+        std::find_if(dispatch->waits.cbegin(), dispatch->waits.cend(),
+                     [worker](const WorkerProgressRequirement &entry) { return entry.worker_index == worker; });
+    ASSERT_NE(wait, dispatch->waits.cend());
+    EXPECT_EQ(wait->progress, plan.branch_dispatches[0U].exit_progress[worker]);
+  }
+}
+
+// GE cannot tell whether device order alone keeps a custom kernel behind a dispatch. When a branch holds a custom
+// kernel, its dispatch is not a device order successor, and the control dependencies that lead to it are kept.
+TEST(MultithreadProgramPlanTest, KeepsControlDependenciesWhenABranchHoldsACustomKernel) {
+  auto program = DeviceOrderProgramWithRootLaunch();
+  // Kernel 10 is the launch kernel in the first branch of the second dispatch.
+  program.kernels[10U].is_custom_kernel = true;
+
+  const auto types = DeviceOrderDispatchTypes();
+  MultiThreadProgramPlan plan;
+  ASSERT_TRUE(BuildMultiThreadProgramPlan(program, types, 3U, plan));
+  ASSERT_EQ(plan.branch_dispatches.size(), 2U);
+  EXPECT_EQ(plan.relaxed_device_order_branch_edges, 0U);
+  const auto *const launch = FindRootLaunchUnit(plan);
+  const auto *const dispatch = FindDispatchUnitOnSelectorLane(plan, 1U);
+  ASSERT_NE(launch, nullptr);
+  ASSERT_NE(dispatch, nullptr);
+  // The dispatch waits for the root launch kernel on the LAUNCH lane and for the first dispatch on the MEMORY lane.
+  const auto launch_wait =
+      std::find_if(dispatch->waits.begin(), dispatch->waits.end(),
+                   [](const WorkerProgressRequirement &entry) { return entry.worker_index == 1U; });
+  ASSERT_NE(launch_wait, dispatch->waits.end());
+  EXPECT_EQ(launch_wait->progress, launch->progress);
+  const auto memory_wait =
+      std::find_if(dispatch->waits.begin(), dispatch->waits.end(),
+                   [](const WorkerProgressRequirement &entry) { return entry.worker_index == 0U; });
+  ASSERT_NE(memory_wait, dispatch->waits.end());
+  EXPECT_EQ(memory_wait->progress, plan.branch_dispatches[0U].exit_progress[0U]);
 }
 
 TEST(MultithreadProgramPlanTest, RelaxesDeviceOrderWithoutRemovingDataWaits) {
