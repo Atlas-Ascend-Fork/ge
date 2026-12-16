@@ -113,6 +113,39 @@ def _write_proto_text(path, graph_name, extra_nodes="", graph_attrs=""):
 
 class TestPrReviewRegressions(unittest.TestCase):
     def test_p1_01_multigraph_e2e_rejects_regression(self):
+        rep = self._verify_multigraph(second_steps=6)
+        self.assertTrue(rep.verified)
+        self.assertEqual(rep.measurement_scope, "multi_graph_e2e")
+        self.assertEqual(len(rep.measured_objects), 2)
+        self.assertEqual(rep.winner_label, "default")
+        self.assertTrue(rep.rolled_back_to_default)
+        lb_entry = next(e for e in rep.entries if e.label == "LoadBalance:2")
+        self.assertAlmostEqual(lb_entry.median_us, 400.0, places=2)
+        self.assertAlmostEqual(lb_entry.actual_speedup, 0.5, places=2)
+
+    def test_incomplete_multigraph_candidate_cannot_trigger_early_stop(self):
+        rep = self._verify_multigraph(second_steps=3)
+        self.assertFalse(rep.early_stopped)
+        self.assertEqual(rep.winner_label, "default")
+        entries = {e.label: e for e in rep.entries}
+        self.assertEqual(entries["default"].median_us, 200.0)
+        self.assertEqual(entries["MainStream:2"].median_us, 400.0)
+        incomplete = entries["LoadBalance:2"]
+        self.assertEqual((incomplete.valid_runs, incomplete.steps), (0, 0))
+        self.assertIsNone(incomplete.median_us)
+        self.assertIsNone(incomplete.actual_speedup)
+        self.assertIn("multi-graph", incomplete.reasons)
+
+    def test_missing_second_graph_does_not_reduce_batch_to_single_graph(self):
+        rep = self._verify_multigraph(second_steps=0)
+        self.assertEqual(rep.measurement_scope, "multi_graph_e2e")
+        self.assertFalse(rep.early_stopped)
+        self.assertEqual(rep.winner_label, "default")
+        self.assertIsNone(
+            next(e for e in rep.entries if e.label == "LoadBalance:2").median_us
+        )
+
+    def _verify_multigraph(self, second_steps):
         with tempfile.TemporaryDirectory() as tmp:
             driver = Path(tmp) / "fake_driver.py"
             driver.write_text(
@@ -135,17 +168,26 @@ class TestPrReviewRegressions(unittest.TestCase):
                         "        g1, g2 = 100.0, 100.0",
                         "    else:",
                         "        g1, g2 = 50.0, 350.0",
-                        "    rows = ['mode,key,step,cost_us,ret,sync_ret']",
+                        "    rows = ['execution,api,mode,step,start_us,end_us,cost_us,sync_us,ret,sync_ret']",
                         "    for s in range(0, 6):",
-                        "        rows.append(f'{cfg},graph_1,{s},{g1},0,0')",
-                        "        rows.append(f'{cfg},graph_2,{s},{g2},0,0')",
+                        "        rows.append(f'model:1,NnExecute,{cfg},{s},{s*1000},{s*1000+g1},{g1},0,0,0')",
+                        f"        if cfg == 'LoadBalance:2' and s >= {second_steps}:",
+                        "            continue",
+                        "        rows.append(f'model:2,NnExecute,{cfg},{s},{s*1000+500},{s*1000+500+g2},{g2},0,0,0')",
                         "    (tdir / 'steps.csv').write_text('\\n'.join(rows) + '\\n')",
                         "    # Driver summary mistakenly reports only graph_1 (2.0x)",
                         "    summaries.append(",
                         "        {'config': cfg, 'valid_trials': 1, 'steps': 5,",
                         "         'median_us': g1, 'speedup': 100.0 / g1}",
                         "    )",
-                        "(run_dir / 'summary.json').write_text(json.dumps({'summaries': summaries}))",
+                        "trials = [{'config': cfg, 'exit_code': 0} for cfg in cfgs]",
+                        "failed = run_dir / f'trial_{len(cfgs):03d}_default_r2'",
+                        "failed.mkdir()",
+                        "(failed / 'steps.csv').write_text('execution,mode,step,cost_us\\n' +",
+                        "    ''.join(f'model:{k},default,{s},900\\n' for k in (1, 2) for s in range(6)))",
+                        "trials.append({'valid': False, 'exit_code': 1})",
+                        "payload = {'summaries': summaries, 'trials': trials}",
+                        "(run_dir / 'summary.json').write_text(json.dumps(payload))",
                     ]
                 ),
                 encoding="utf-8",
@@ -162,27 +204,27 @@ class TestPrReviewRegressions(unittest.TestCase):
                         "ge_mode": "LoadBalance:2",
                         "use_profiling": False,
                         "weighted_predicted_speedup": 1.50,
-                    }
+                    },
+                    {
+                        "config": "MainStream:2",
+                        "ge_mode": "MainStream:2",
+                        "use_profiling": False,
+                        "weighted_predicted_speedup": 1.25,
+                    },
                 ],
-                top_candidates=["LoadBalance:2"],
+                top_candidates=["LoadBalance:2", "MainStream:2"],
             )
-            rep = run_board_verification(
+            return run_board_verification(
                 "echo ok",
                 g_rec,
                 Path(tmp) / "verify",
                 autotune_script=driver,
                 repeat=1,
                 drop_first=1,
-                min_steps=3,
+                min_steps=5,
+                early_stop=True,
+                verify_top_k=2,
             )
-            self.assertTrue(rep.verified)
-            self.assertEqual(rep.measurement_scope, "multi_graph_e2e")
-            self.assertEqual(len(rep.measured_objects), 2)
-            self.assertEqual(rep.winner_label, "default")
-            self.assertTrue(rep.rolled_back_to_default)
-            lb_entry = next(e for e in rep.entries if e.label == "LoadBalance:2")
-            self.assertAlmostEqual(lb_entry.median_us, 400.0, places=2)
-            self.assertAlmostEqual(lb_entry.actual_speedup, 0.5, places=2)
 
     def test_p1_02_cross_batch_baseline_normalization_no_false_early_stop(self):
         with tempfile.TemporaryDirectory() as tmp:

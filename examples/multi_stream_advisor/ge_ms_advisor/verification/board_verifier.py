@@ -255,6 +255,7 @@ def _aggregate_multigraph_steps(
     *,
     drop_first: int,
     min_steps: int,
+    trials: Sequence[dict] = (),
 ) -> Tuple[Dict[str, Dict[str, object]], str, List[str]]:
     """Aggregate end-to-end STEP sums across all execution objects when multiple exist."""
     trial_dirs = sorted(run_dir.glob("trial_*"))
@@ -266,6 +267,14 @@ def _aggregate_multigraph_steps(
     all_keys: set[str] = set()
 
     for tdir in trial_dirs:
+        # The driver writes steps.csv even when it rejects a trial.
+        index = tdir.name.split("_")[1]
+        if index.isdecimal() and int(index) < len(trials):
+            trial = trials[int(index)]
+            if isinstance(trial, dict) and (
+                trial.get("valid") is False or trial.get("exit_code", 0) != 0
+            ):
+                continue
         steps_csv = tdir / "steps.csv"
         if not steps_csv.is_file():
             continue
@@ -295,7 +304,7 @@ def _aggregate_multigraph_steps(
                 bad_trial = True
                 break
             m_val = (row.get("mode") or "").strip()
-            k_val = (row.get("key") or "").strip()
+            k_val = (row.get("execution") or row.get("key") or "").strip()
             if not m_val or not k_val:
                 continue
             if mode_seen is None:
@@ -311,27 +320,21 @@ def _aggregate_multigraph_steps(
     if len(all_keys) <= 1 or not per_mode_trials:
         return by_mode, "single_graph", sorted(all_keys)
 
-    # Identify execution keys measured in common across default and at least one candidate
+    # A short candidate must not shrink the baseline graph set for the whole batch.
     default_trials = per_mode_trials.get("default", [])
     if not default_trials:
         return by_mode, "single_graph", sorted(all_keys)
     common_keys = set(default_trials[0].keys())
     for td in default_trials[1:]:
         common_keys &= set(td.keys())
-    for mode, tlist in per_mode_trials.items():
-        if mode == "default":
-            continue
-        for td in tlist:
-            common_keys &= set(td.keys())
     ordered_keys = sorted(common_keys)
     if len(ordered_keys) <= 1:
         return by_mode, "single_graph", ordered_keys
 
     # Recompute end-to-end total cost across all common execution objects per step
     updated = {k: dict(v) for k, v in by_mode.items()}
-    for mode, tlist in per_mode_trials.items():
-        if mode not in updated:
-            continue
+    for mode, row in updated.items():
+        tlist = per_mode_trials.get(mode, [])
         e2e_samples: List[float] = []
         valid_trials = 0
         for td in tlist:
@@ -341,19 +344,32 @@ def _aggregate_multigraph_steps(
             valid_trials += 1
             for s_idx in range(min_len):
                 e2e_samples.append(sum(td[k][s_idx] for k in ordered_keys))
-        if valid_trials > 0 and e2e_samples:
+        if not e2e_samples:
+            # Never compare a primary-graph fallback against an end-to-end baseline.
+            row.update(
+                valid_trials=0,
+                steps=0,
+                mean_us=None,
+                median_us=None,
+                p90_us=None,
+                cv=None,
+                speedup=None,
+            )
+            reason = "Insufficient multi-graph STEP samples."
+            row["reasons"] = f"{row.get('reasons') or ''} {reason}".strip()
+        else:
             ordered_s = sorted(e2e_samples)
             mean_v = statistics.mean(ordered_s)
             med_v = statistics.median(ordered_s)
             p90_v = ordered_s[max(0, math.ceil(0.9 * len(ordered_s)) - 1)]
             std_v = statistics.pstdev(ordered_s) if len(ordered_s) > 1 else 0.0
             cv_v = (std_v / mean_v) if mean_v > 0 else 0.0
-            updated[mode]["valid_trials"] = valid_trials
-            updated[mode]["steps"] = len(ordered_s)
-            updated[mode]["mean_us"] = round(mean_v, 2)
-            updated[mode]["median_us"] = round(med_v, 2)
-            updated[mode]["p90_us"] = round(p90_v, 2)
-            updated[mode]["cv"] = round(cv_v, 4)
+            row["valid_trials"] = valid_trials
+            row["steps"] = len(ordered_s)
+            row["mean_us"] = round(mean_v, 2)
+            row["median_us"] = round(med_v, 2)
+            row["p90_us"] = round(p90_v, 2)
+            row["cv"] = round(cv_v, 4)
     return updated, "multi_graph_e2e", ordered_keys
 
 
@@ -464,6 +480,7 @@ def _run_autotune_batch(
         by_mode,
         drop_first=drop_first,
         min_steps=min_steps,
+        trials=payload.get("trials") or [],
     )
     meta["measurement_scope"] = scope
     meta["measured_objects"] = measured_objs
@@ -782,11 +799,10 @@ def run_board_verification(
             if c.config.ge_mode in batch_out:
                 raw_results[c.config.label] = batch_out[c.config.ge_mode]
                 # Normalize every candidate strictly against its OWN batch's default baseline.
-                if batch_def_med is not None:
-                    batch_base_medians[c.config.label] = batch_def_med
+                batch_base_medians[c.config.label] = batch_def_med
 
     def _get_base_median(label: Optional[str] = None) -> Optional[float]:
-        if label and label in batch_base_medians and batch_base_medians[label]:
+        if label and label in batch_base_medians:
             return batch_base_medians[label]
         return _extract_valid_median(raw_results.get("default"))
 
