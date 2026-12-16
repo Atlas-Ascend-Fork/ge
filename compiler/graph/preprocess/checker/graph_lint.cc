@@ -228,8 +228,9 @@ graphStatus GraphLint::VerifyRwConflictPerOutAnchor(const OutDataAnchorPtr &out_
                write_node->GetNamePtr(), other_write_node->GetNamePtr());
         REPORT_INNER_ERR_MSG(
             "W29999",
-            "There is no control relation between write node[%s] and other write node[%s]. Please check "
-            "the graph and make it valid; sometimes it may cause problems (e.g. precision problems).",
+            "There is no control relation between write node[%s] and other write node[%s]. Add a control edge (or "
+            "data dependency) between the two nodes so that their execution order is deterministic; otherwise it may "
+            "cause problems (e.g. precision problems).",
             write_node->GetNamePtr(), other_write_node->GetNamePtr());
         return GRAPH_FAILED;
       }
@@ -242,8 +243,9 @@ graphStatus GraphLint::VerifyRwConflictPerOutAnchor(const OutDataAnchorPtr &out_
         GELOGW("There is no control relation between write node[%s] and read node[%s].", write_node->GetNamePtr(),
                other_read_node->GetNamePtr());
         REPORT_INNER_ERR_MSG("W29999",
-                             "There is no control relation between write node[%s] and read node[%s]. Please check "
-                             "the graph and make it valid; sometimes it may cause problems (e.g. precision problems).",
+                             "There is no control relation between write node[%s] and read node[%s]. Add a control "
+                             "edge (or data dependency) between the two nodes so that their execution order is "
+                             "deterministic; otherwise it may cause problems (e.g. precision problems).",
                              write_node->GetNamePtr(), other_read_node->GetNamePtr());
         return GRAPH_FAILED;
       }
