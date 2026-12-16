@@ -39,7 +39,8 @@ Status KernelUtils::ConstructTensorDescWithData(const GeTensorDesc &out_desc, co
     for (size_t i = 0U; i < dim_size; i++) {
       if (data[i] >= INT_MAX) {
         REPORT_INNER_ERR_MSG("E19999", "Param data:%s will overflow after multi", ToString(data).c_str());
-        GELOGE(PARAM_INVALID, "[Check][Param] int32 overflow, data[%zu]:%ld, valid range: < %d", i, data[i], INT_MAX);
+        GELOGE(PARAM_INVALID, "[Check][Param] int32 overflow, data[%zu]:%" PRId64 ", valid range: < %d", i, data[i],
+               INT_MAX);
         return PARAM_INVALID;
       }
       buf[i] = static_cast<int32_t>(data[i]);

@@ -176,12 +176,14 @@ ge::Status TransFormatNchwToFzC04(const TransArgs &args, TransResult &result) {
   if (dst == nullptr) {
     GELOGE(ACL_ERROR_GE_MEMORY_ALLOCATION,
            "Failed to alloc the memory for dst buf %" PRId64
+           " bytes"
            " "
            "when trans format from %s to %s",
            dst_size, TypeUtilsInner::FormatToSerialString(args.src_format).c_str(),
            TypeUtilsInner::FormatToSerialString(args.dst_format).c_str());
     REPORT_INNER_ERR_MSG("E19999",
                          "Failed to alloc the memory for dst buf %" PRId64
+                         " bytes"
                          " "
                          "when trans format from %s to %s",
                          dst_size, TypeUtilsInner::FormatToSerialString(args.src_format).c_str(),
@@ -190,9 +192,9 @@ ge::Status TransFormatNchwToFzC04(const TransArgs &args, TransResult &result) {
   }
   const auto retMem = memset_s(dst.get(), static_cast<size_t>(dst_size), 0, static_cast<size_t>(dst_size));
   if (retMem != EOK) {
-    GELOGE(ACL_ERROR_GE_MEMORY_OPERATE_FAILED, "[Set][Memory]Failed, dst buf %" PRId64 ", error_code %d", dst_size,
-           retMem);
-    REPORT_INNER_ERR_MSG("E19999", "Set memory failed, dst buf %" PRId64 ", error_code %d", dst_size, retMem);
+    GELOGE(ACL_ERROR_GE_MEMORY_OPERATE_FAILED, "[Set][Memory]Failed, dst buf %" PRId64 " bytes, error_code %d",
+           dst_size, retMem);
+    REPORT_INNER_ERR_MSG("E19999", "Set memory failed, dst buf %" PRId64 " bytes, error_code %d", dst_size, retMem);
     return ACL_ERROR_GE_MEMORY_OPERATE_FAILED;
   }
   // copy data

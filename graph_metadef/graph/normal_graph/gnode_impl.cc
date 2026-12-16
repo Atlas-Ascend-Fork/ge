@@ -728,10 +728,10 @@ graphStatus NodeImpl::GetInputConstData(const int32_t index, Tensor &data) const
 
   const Operator const_op = CreateOperator(source);
   if (const_op.GetAttr(ATTR_NAME_WEIGHTS.c_str(), data) != GRAPH_SUCCESS) {
-    REPORT_INNER_ERR_MSG("E19999", "Input data node[%s] of node[%s] get data failed.", source.GetName().c_str(),
+    REPORT_INNER_ERR_MSG("E19999", "Failed to get data from input data node[%s] of node[%s].", source.GetName().c_str(),
                          node.GetName().c_str());
-    GELOGE(GRAPH_FAILED, "[Get][Attr] Input data node[%s] of node[%s] get data failed.", source.GetName().c_str(),
-           node.GetName().c_str());
+    GELOGE(GRAPH_FAILED, "[Get][Attr] Failed to get data from input data node[%s] of node[%s].",
+           source.GetName().c_str(), node.GetName().c_str());
     return GRAPH_FAILED;
   }
   return GRAPH_SUCCESS;

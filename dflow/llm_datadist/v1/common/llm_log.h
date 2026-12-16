@@ -216,14 +216,14 @@ inline ge::Status ConvertAclError2Ge(int32_t ret) {
 }
 
 // If expr is not 0, print the log and return
-#define LLM_CHK_ACL_RET(expr)                                                                        \
-  do {                                                                                               \
-    const int32_t _ret = static_cast<int32_t>(expr);                                                 \
-    if (_ret != ACL_SUCCESS) {                                                                       \
-      REPORT_INNER_ERR_MSG("E19999", "Call %s fail, ret: 0x%X", #expr, static_cast<uint32_t>(_ret)); \
-      LLMLOGE(ge::FAILED, "Call aclrt api failed, ret: 0x%X", static_cast<uint32_t>(_ret));          \
-      return llm::ConvertAclError2Ge(_ret);                                                          \
-    }                                                                                                \
+#define LLM_CHK_ACL_RET(expr)                                                                          \
+  do {                                                                                                 \
+    const int32_t _ret = static_cast<int32_t>(expr);                                                   \
+    if (_ret != ACL_SUCCESS) {                                                                         \
+      REPORT_INNER_ERR_MSG("E19999", "Call %s failed, ret: 0x%X", #expr, static_cast<uint32_t>(_ret)); \
+      LLMLOGE(ge::FAILED, "Call aclrt api failed, ret: 0x%X", static_cast<uint32_t>(_ret));            \
+      return llm::ConvertAclError2Ge(_ret);                                                            \
+    }                                                                                                  \
   } while (false)
 }  // namespace llm
 

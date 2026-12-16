@@ -1307,7 +1307,7 @@ GE_FUNC_DEV_VISIBILITY GE_FUNC_HOST_VISIBILITY void GraphUtils::WriteProtoToText
                                                   static_cast<uint32_t>(O_TRUNC)),
                              FILE_AUTHORITY);
   if (fd < 0) {
-    REPORT_INNER_ERR_MSG("E19999", "open file:%s failed, errormessage:%s", real_path, strerror(errno));
+    REPORT_INNER_ERR_MSG("E19999", "open file:%s failed, error message:%s", real_path, strerror(errno));
     GELOGE(GRAPH_FAILED, "[Open][File] failed for %s, reason:%s", real_path, strerror(errno));
     return;
   }
@@ -1338,7 +1338,7 @@ GE_FUNC_DEV_VISIBILITY GE_FUNC_HOST_VISIBILITY void GraphUtils::WriteProtoToText
 
   FILE *const file = fopen(real_path, "rb");
   if (file == nullptr) {
-    REPORT_INNER_ERR_MSG("E19999", "open file:%s failed, errormessage:%s", real_path, strerror(errno));
+    REPORT_INNER_ERR_MSG("E19999", "open file:%s failed, error message:%s", real_path, strerror(errno));
     GELOGE(GRAPH_FAILED, "[Invoke][FOpen] fail to open the file: %s, %s", real_path, strerror(errno));
     return;
   }
@@ -1363,7 +1363,7 @@ GE_FUNC_DEV_VISIBILITY GE_FUNC_HOST_VISIBILITY void GraphUtils::WriteProtoToText
     }
   }
   GE_CHK_BOOL_EXEC(fclose(file) == 0,
-                   REPORT_INNER_ERR_MSG("E19999", "close file:%s failed error:%s", real_path, strerror(errno));
+                   REPORT_INNER_ERR_MSG("E19999", "close file:%s failed, error:%s", real_path, strerror(errno));
                    return, "[FClose][File] %s failed error:%s", real_path, strerror(errno));
 #else
   (void)proto;
@@ -1381,7 +1381,7 @@ GE_FUNC_DEV_VISIBILITY GE_FUNC_HOST_VISIBILITY void GraphUtils::WriteReadableDum
                                                   static_cast<uint32_t>(O_TRUNC)),
                              FILE_AUTHORITY);
   if (fd < 0) {
-    REPORT_INNER_ERR_MSG("E19999", "open file:%s failed, errormessage:%s", real_path, strerror(errno));
+    REPORT_INNER_ERR_MSG("E19999", "open file:%s failed, error message:%s", real_path, strerror(errno));
     GELOGE(GRAPH_FAILED, "[Open][File] failed for %s, reason:%s", real_path, strerror(errno));
     return;
   }
@@ -1392,7 +1392,7 @@ GE_FUNC_DEV_VISIBILITY GE_FUNC_HOST_VISIBILITY void GraphUtils::WriteReadableDum
   while (written < len) {
     const mmSsize_t mmpa_ret = mmWrite(fd, const_cast<char_t *>(data + written), len - written);
     if (mmpa_ret <= 0) {
-      REPORT_INNER_ERR_MSG("E19999", "write file:%s failed, errormessage:%s", real_path, strerror(errno));
+      REPORT_INNER_ERR_MSG("E19999", "write file:%s failed, error message:%s", real_path, strerror(errno));
       GELOGE(GRAPH_FAILED, "[Write][File] failed for %s, reason:%s", real_path, strerror(errno));
       (void)mmClose(fd);
       return;
@@ -2978,7 +2978,7 @@ graphStatus GraphUtils::CopyTensorAttrs(const OpDescPtr &dst_desc, const NodePtr
     return GRAPH_FAILED;
   }
   if ((src_node == nullptr) || (src_node->GetOpDesc() == nullptr)) {
-    REPORT_INNER_ERR_MSG("E19999", "param src_node is nullptr or it's opdesc is nullptr, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "Parameter src_node is nullptr or its opdesc is nullptr.");
     GELOGE(GRAPH_FAILED, "[Check][Param] Input param src node not valid");
     return GRAPH_FAILED;
   }
@@ -3016,7 +3016,7 @@ graphStatus GraphUtils::CopyTensorAttrs(const OpDescPtr &dst_desc, const NodePtr
 GE_FUNC_DEV_VISIBILITY GE_FUNC_HOST_VISIBILITY graphStatus GraphUtils::RelinkGraphEdges(
     const NodePtr &node, const std::string &suffix, const std::unordered_map<std::string, NodePtr> &all_nodes) {
   if ((node == nullptr) || (node->GetOpDesc() == nullptr)) {
-    REPORT_INNER_ERR_MSG("E19999", "param node is nullptr or it's opdesc is nullptr. check invalid");
+    REPORT_INNER_ERR_MSG("E19999", "Parameter node is nullptr or its opdesc is nullptr.");
     GELOGE(GRAPH_FAILED, "[Check][Param] Input node not valid");
     return GRAPH_FAILED;
   }

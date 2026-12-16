@@ -535,8 +535,8 @@ void ExceptionDumper::LogExceptionArgs(const OpDescInfo &op_desc_info) const {
   aclError ret =
       ge::AclrtMallocHost(PtrToPtr<uint8_t *, void *>(&host_addr), op_desc_info.args_size, GE_MODULE_NAME_U16);
   if (ret != ACL_SUCCESS) {
-    REPORT_INNER_ERR_MSG("E19999", "Call AclrtMallocHost failed, size:%zu, ret:%d", op_desc_info.args_size, ret);
-    GELOGE(FAILED, "[Call][RtMallocHost] failed, size:%zu, ret:%d", op_desc_info.args_size, ret);
+    REPORT_INNER_ERR_MSG("E19999", "Call AclrtMallocHost failed, size:%zu bytes, ret:%d", op_desc_info.args_size, ret);
+    GELOGE(FAILED, "[Call][RtMallocHost] failed, size:%zu bytes, ret:%d", op_desc_info.args_size, ret);
     return;
   }
   GE_MAKE_GUARD_RTMEM(host_addr);
@@ -544,8 +544,8 @@ void ExceptionDumper::LogExceptionArgs(const OpDescInfo &op_desc_info) const {
       aclrtMemcpy(host_addr, static_cast<uint64_t>(op_desc_info.args_size), reinterpret_cast<void *>(op_desc_info.args),
                   static_cast<uint64_t>(op_desc_info.args_size), ACL_MEMCPY_DEVICE_TO_HOST);
   if (ret != ACL_SUCCESS) {
-    REPORT_INNER_ERR_MSG("E19999", "Call aclrtMemcpy failed, size:%zu, ret:%d", op_desc_info.args_size, ret);
-    GELOGE(FAILED, "[Call][aclrtMemcpy] failed, size:%zu, ret:%d", op_desc_info.args_size, ret);
+    REPORT_INNER_ERR_MSG("E19999", "Call aclrtMemcpy failed, size:%zu bytes, ret:%d", op_desc_info.args_size, ret);
+    GELOGE(FAILED, "[Call][aclrtMemcpy] failed, size:%zu bytes, ret:%d", op_desc_info.args_size, ret);
     return;
   }
 
@@ -762,15 +762,15 @@ Status ExceptionDumper::DumpDevMem(const ge::char_t *const file, const void *con
   uint8_t *host_addr = nullptr;
   aclError ret = ge::AclrtMallocHost(PtrToPtr<uint8_t *, void *>(&host_addr), size, GE_MODULE_NAME_U16);
   if (ret != ACL_SUCCESS) {
-    REPORT_INNER_ERR_MSG("E19999", "Call AclrtMallocHost failed, size:%" PRIu64 ", ret:%d", size, ret);
-    GELOGE(FAILED, "[Call][AclrtMallocHost] failed, size:%zu, ret:%d", size, ret);
+    REPORT_INNER_ERR_MSG("E19999", "Call AclrtMallocHost failed, size:%" PRIu64 " bytes, ret:%d", size, ret);
+    GELOGE(FAILED, "[Call][AclrtMallocHost] failed, size:%" PRIu64 " bytes, ret:%d", size, ret);
     return FAILED;
   }
   GE_MAKE_GUARD_RTMEM(host_addr);
   ret = aclrtMemcpy(host_addr, size, addr, size, ACL_MEMCPY_DEVICE_TO_HOST);
   if (ret != ACL_SUCCESS) {
-    REPORT_INNER_ERR_MSG("E19999", "Call aclrtMemcpy failed, size:%" PRIu64 ", ret:%d", size, ret);
-    GELOGE(FAILED, "[Call][aclrtMemcpy] failed, size:%zu, ret:%d", size, ret);
+    REPORT_INNER_ERR_MSG("E19999", "Call aclrtMemcpy failed, size:%" PRIu64 " bytes, ret:%d", size, ret);
+    GELOGE(FAILED, "[Call][aclrtMemcpy] failed, size:%" PRIu64 " bytes, ret:%d", size, ret);
     return FAILED;
   }
 

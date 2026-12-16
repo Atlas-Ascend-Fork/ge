@@ -152,8 +152,8 @@ ge::Status ProfilingInit::InitProfOptions(const std::map<std::string, std::strin
 
 ge::Status ProfilingInit::ParseOptions(const std::string &options) {
   if (options.empty()) {
-    GELOGE(ge::PARAM_INVALID, "[Check][Param]Profiling options is empty");
-    REPORT_INNER_ERR_MSG("E19999", "Profiling options is empty");
+    GELOGE(ge::PARAM_INVALID, "[Check][Param]Profiling options are empty");
+    REPORT_INNER_ERR_MSG("E19999", "Profiling options are empty.");
     return ge::PARAM_INVALID;
   }
   try {
@@ -187,8 +187,8 @@ ge::Status ProfilingInit::ParseOptions(const std::string &options) {
     ProfilingProperties::Instance().SetTrainingTrace(true);
     ProfilingProperties::Instance().SetFpBpPoint(fp_point, bp_point);
   } catch (Json::exception &e) {
-    GELOGE(FAILED, "[Check][Param]Json prof_conf options is invalid, catch exception:%s", e.what());
-    REPORT_INNER_ERR_MSG("E19999", "Json prof_conf options is invalid, catch exception:%s", e.what());
+    GELOGE(FAILED, "[Check][Param]JSON prof_conf options are invalid, exception:%s", e.what());
+    REPORT_INNER_ERR_MSG("E19999", "JSON prof_conf options are invalid, exception:%s", e.what());
     return ge::PARAM_INVALID;
   }
   return ge::SUCCESS;

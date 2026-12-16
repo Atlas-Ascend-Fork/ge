@@ -193,8 +193,8 @@ bool DumpConfigValidator::NeedDump(const DumpConfig &cfg) {
 
 bool DumpConfigValidator::ParseDumpConfig(const char *dumpData, int32_t size, DumpConfig &dumpConfig) {
   if (dumpData == nullptr || size <= 0) {
-    GELOGE(ACL_GE_INVALID_DUMP_CONFIG, "[Parse][DumpConfig]Invalid dump data: data=%p, size=%d", dumpData, size);
-    REPORT_INNER_ERR_MSG("E19999", "Invalid dump data: data=%p, size=%d", dumpData, size);
+    GELOGE(ACL_GE_INVALID_DUMP_CONFIG, "[Parse][DumpConfig]Invalid dump data: data=%p, size=%d bytes", dumpData, size);
+    REPORT_INNER_ERR_MSG("E19999", "Invalid dump data: data=%p, size=%d bytes", dumpData, size);
     return false;
   }
   try {
@@ -501,7 +501,7 @@ bool DumpConfigValidator::DumpDebugCheck(const nlohmann::json &jsDumpConfig) {
   }
 
   if (dumpPath.empty() || (!CheckDumpPath(jsDumpConfig))) {
-    GELOGE(ACL_GE_INVALID_DUMP_CONFIG, "[Check][DumpDebug]dump path is invalid in dump config");
+    GELOGE(ACL_GE_INVALID_DUMP_CONFIG, "[Check][DumpDebug]dump_path is empty in dump config");
     REPORT_INNER_ERR_MSG("E19999", "dump path is invalid in dump config");
     return false;
   }

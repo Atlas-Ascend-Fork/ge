@@ -181,15 +181,14 @@ ge::Status GetDstDataAfterTransOfNchw2Nc1hwc0(const TransArgs &args, TransResult
                            static_cast<size_t>(protected_size), 0, static_cast<size_t>(size));
               if (ret != EOK) {
                 GELOGE(ACL_ERROR_GE_MEMORY_OPERATE_FAILED,
-                       "[Operate][Memory]Failed to set to 0 to NC1HWC0[%" PRId64 ", %" PRId64 ", %" PRId64
+                       "[Operate][Memory]Failed to set NC1HWC0[%" PRId64 ", %" PRId64 ", %" PRId64
                        ", "
-                       "%" PRId64 ", %" PRId64 "] offset %" PRId64 ", err-code %d",
+                       "%" PRId64 ", %" PRId64 "] offset %" PRId64 " to 0, err-code %d",
                        n_idx, c1_idx, h_idx, w_idx, c0_idx, dst_offset, ret);
                 REPORT_INNER_ERR_MSG("E19999",
-                                     "Failed to set to 0 to "
-                                     "NC1HWC0[%" PRId64 ", %" PRId64 ", %" PRId64 ", %" PRId64 ", %" PRId64
-                                     "] "
-                                     "offset %" PRId64 ", err-code %d",
+                                     "Failed to set NC1HWC0[%" PRId64 ", %" PRId64 ", %" PRId64 ", %" PRId64
+                                     ", "
+                                     "%" PRId64 "] offset %" PRId64 " to 0, err-code %d",
                                      n_idx, c1_idx, h_idx, w_idx, c0_idx, dst_offset, ret);
                 return ACL_ERROR_GE_MEMORY_OPERATE_FAILED;
               }

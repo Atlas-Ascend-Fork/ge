@@ -129,8 +129,8 @@ void TBEHandleStore::ReferTBEHandle(const std::string &name) {
   const std::lock_guard<std::recursive_mutex> lock(mutex_);
   const auto it = bin_key_to_handle_.find(name);
   if (it == bin_key_to_handle_.end()) {
-    REPORT_INNER_ERR_MSG("E19999", "Kernel:%s not found in stored check invalid", name.c_str());
-    GELOGE(INTERNAL_ERROR, "[Check][Param] Kernel[%s] not found in stored.", name.c_str());
+    REPORT_INNER_ERR_MSG("E19999", "Kernel %s is not found in the TBE handle store.", name.c_str());
+    GELOGE(INTERNAL_ERROR, "[Check][Param] Kernel[%s] is not found in the TBE handle store.", name.c_str());
     return;
   }
   it->second->used_inc();
@@ -147,8 +147,8 @@ void TBEHandleStore::EraseTBEHandle(const std::map<std::string, uint32_t> &names
   for (auto &item : names) {
     const auto it = bin_key_to_handle_.find(item.first);
     if (it == bin_key_to_handle_.end()) {
-      REPORT_INNER_ERR_MSG("E19999", "Kernel:%s not found in stored check invalid", item.first.c_str());
-      GELOGE(INTERNAL_ERROR, "[Check][Param] Kernel[%s] not found in stored.", item.first.c_str());
+      REPORT_INNER_ERR_MSG("E19999", "Kernel %s is not found in the TBE handle store.", item.first.c_str());
+      GELOGE(INTERNAL_ERROR, "[Check][Param] Kernel[%s] is not found in the TBE handle store.", item.first.c_str());
       continue;
     }
 

@@ -633,15 +633,15 @@ Status DataDumper::DumpOutputWithTask(const InnerDumpInfo &inner_dump_info, tool
     if ((output_descs.size() - no_need_dump_output_num) < output_addrs.size()) {
       REPORT_INNER_ERR_MSG(
           "E19999",
-          "The number of output does not match in op:%s(%s). The size[%zu] of output which is "
-          "no need to dump should not be greater than the size[%zu] of output descs minus the size[%zu] of "
-          "output which is need to dump.",
+          "The number of outputs does not match in op:%s(%s). The number[%zu] of outputs that need not be "
+          "dumped should not be greater than the number[%zu] of output descs minus the number[%zu] of outputs "
+          "that need to be dumped.",
           inner_dump_info.op->GetName().c_str(), inner_dump_info.op->GetType().c_str(), no_need_dump_output_num,
           output_descs.size(), output_addrs.size());
       GELOGE(PARAM_INVALID,
-             "[Check][Param] The number of output does not match in op:%s(%s). The size[%zu] of output "
-             "which is no need to dump should not be greater than the size[%zu] of output descs minus the size[%zu] "
-             "of output which is need to dump.",
+             "[Check][Param] The number of outputs does not match in op:%s(%s). The number[%zu] of outputs "
+             "that need not be dumped should not be greater than the number[%zu] of output descs minus the "
+             "number[%zu] of outputs that need to be dumped.",
              inner_dump_info.op->GetName().c_str(), inner_dump_info.op->GetType().c_str(), no_need_dump_output_num,
              output_descs.size(), output_addrs.size());
       return PARAM_INVALID;
@@ -1067,8 +1067,8 @@ Status DataDumper::ExecuteUnLoadDumpInfo(const toolkit::aicpu::dump::OpMappingIn
 
   rt_ret = rtDatadumpInfoLoad(dev_mem_unload_, static_cast<uint32_t>(proto_size));
   if (rt_ret != RT_ERROR_NONE) {
-    REPORT_INNER_ERR_MSG("E19999", "Call rtDatadumpInfoLoad failed, length:%zu, ret:%d", proto_size, rt_ret);
-    GELOGE(RT_FAILED, "[Call][RtDatadumpInfoLoad] failed, length:%zu, ret:%d", proto_size, rt_ret);
+    REPORT_INNER_ERR_MSG("E19999", "Call rtDatadumpInfoLoad failed, length:%zu bytes, ret:%d", proto_size, rt_ret);
+    GELOGE(RT_FAILED, "[Call][RtDatadumpInfoLoad] failed, length:%zu bytes, ret:%d", proto_size, rt_ret);
     return RT_ERROR_TO_GE_STATUS(rt_ret);
   }
   load_flag_ = false;

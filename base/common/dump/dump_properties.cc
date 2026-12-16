@@ -99,8 +99,8 @@ Status DumpProperties::CheckDumpStep(const std::string &dump_step) const {
                                      "In range steps, the first step must be greater than or equal to the second step. "
                                      "Valid format: '0|5|10-20'."}));
       GELOGE(PARAM_INVALID,
-             "[Check][Param] get dump_step value:%s, in range steps, the first step is >= second step, "
-             "correct example:'0|5|10-20'.",
+             "[Check][Param] get dump_step value:%s, in a step range, the first step must be less than the second "
+             "step, correct example:'0|5|10-20'.",
              dump_step.c_str());
       ret = PARAM_INVALID;
       break;

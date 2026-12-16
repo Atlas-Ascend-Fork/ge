@@ -294,8 +294,8 @@ Status CopyBlocksToDevice(const void *const curr_dev_ptr, const std::string &fil
     auto copy_len_once = static_cast<size_t>(ifs.gcount());
     // read 失败(如 I/O 错误)时可能既不推进读指针也不置 eofbit, 必须显式退出避免死循环
     if (copy_len_once == 0U) {
-      GELOGE(FAILED, "Read file[%s] failed or got no data at used memory[%zu].", file_path.c_str(), used_memory);
-      REPORT_INNER_ERR_MSG("E19999", "Read weight file[%s] failed at used memory[%zu].", file_path.c_str(),
+      GELOGE(FAILED, "Read file[%s] failed or got no data at used memory[%zu bytes].", file_path.c_str(), used_memory);
+      REPORT_INNER_ERR_MSG("E19999", "Read weight file[%s] failed at used memory[%zu bytes].", file_path.c_str(),
                            used_memory);
       return FAILED;
     }

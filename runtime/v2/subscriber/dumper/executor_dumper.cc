@@ -192,10 +192,11 @@ ge::Status CheckOverflow(const Node &node, const aclrtStream stream, bool &is_ov
            compute_node_type);
     return ge::SUCCESS;
   } else if (rt_ret == ACL_ERROR_RT_STREAM_SYNC_TIMEOUT) {
-    GELOGE(rt_ret, "[Invoke][aclrtSynchronizeStreamWithTimeout] failed, stream synchronize timeout:%d, ret:%d.",
+    GELOGE(rt_ret, "[Invoke][aclrtSynchronizeStreamWithTimeout] failed, stream synchronize timeout:%d ms, ret:%d.",
            timeout, rt_ret);
-    REPORT_INNER_ERR_MSG("E19999", "aclrtSynchronizeStreamWithTimeout failed, stream synchronize timeout:%d, ret:%d.",
-                         timeout, rt_ret);
+    REPORT_INNER_ERR_MSG("E19999",
+                         "aclrtSynchronizeStreamWithTimeout failed, stream synchronize timeout:%d ms, ret:%d.", timeout,
+                         rt_ret);
     return ge::FAILED;
   } else {
     GE_ASSERT_RT_OK(rt_ret);

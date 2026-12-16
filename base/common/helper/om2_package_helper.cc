@@ -89,10 +89,10 @@ Status GetDynamicBatchInfo(const OpDescPtr &op_desc, JsonFile::json &batch_info,
     std::vector<int64_t> batch_shape;
     const std::string attr_name = ATTR_NAME_PRED_VALUE + "_" + std::to_string(i);
     if (!AttrUtils::GetListInt(op_desc, attr_name, batch_shape)) {
-      REPORT_INNER_ERR_MSG("E19999", "Get Attr:%s from op:%s(%s) fail", attr_name.c_str(), op_desc->GetName().c_str(),
-                           op_desc->GetType().c_str());
-      GELOGE(FAILED, "[Get][Attr] %s from op:%s(%s) fail", attr_name.c_str(), op_desc->GetName().c_str(),
-             op_desc->GetType().c_str());
+      REPORT_INNER_ERR_MSG("E19999", "Failed to get attribute %s from op %s(%s).", attr_name.c_str(),
+                           op_desc->GetName().c_str(), op_desc->GetType().c_str());
+      GELOGE(FAILED, "[Get][Attr] Failed to get attribute %s from op %s(%s).", attr_name.c_str(),
+             op_desc->GetName().c_str(), op_desc->GetType().c_str());
       batch_info.clear();
       return FAILED;
     }
@@ -734,7 +734,7 @@ Status Om2PackageHelper::ExtractVisualJson(const void *model_data, size_t model_
     const auto report_extract_failed = [](const char *reason) {
       (void)REPORT_PREDEFINED_ERR_MSG("E10059", std::vector<const char *>({"stage", "reason"}),
                                       std::vector<const char *>({"ExtractVisualJson", reason}));
-      GELOGE(FAILED, "[OM2] ExtractVisualJson failed. Reason: %s", reason);
+      GELOGE(FAILED, "[OM2] Extracting the visual JSON from the OM2 model failed. Reason: %s", reason);
     };
     report_extract_failed("Failed to extract visual JSON from OM2 archive");
     return FAILED;

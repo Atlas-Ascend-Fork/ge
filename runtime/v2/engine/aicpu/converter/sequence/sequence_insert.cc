@@ -48,7 +48,7 @@ bg::ValueHolderPtr SequenceInsertCompute(bg::ValueHolderPtr session_id, bg::Valu
 
 LowerResult LoweringSequenceInsert(const ge::NodePtr &node, const LowerInput &lower_input) {
   if ((node == nullptr) || (node->GetOpDescBarePtr() == nullptr)) {
-    GELOGE(ge::PARAM_INVALID, "[Check][Op]Can not find op.");
+    GELOGE(ge::PARAM_INVALID, "[Check][Op]The node or its op desc is nullptr.");
     REPORT_INNER_ERR_MSG("E39999", "Can not find op.");
     return {HyperStatus::ErrorStatus(static_cast<const char *>("Can not find op")), {}, {}, {}};
   }

@@ -98,12 +98,12 @@ Status Om2AicpuExtInfoHandler::Parse(const std::string &ext_info) {
 
   GE_IF_BOOL_EXEC(offset != ext_info_len_,
                   REPORT_INNER_ERR_MSG("E19999",
-                                       "[OM2] Node[%s] ext_info format error, parse not reach end,"
-                                       " offset=%zu, ext_info_len=%zu.",
+                                       "[OM2] Node[%s] ext_info format error: parsing did not reach the end,"
+                                       " offset=%zu bytes, ext_info_len=%zu bytes.",
                                        node_name_.c_str(), offset, ext_info_len_);
                   GELOGE(ACL_ERROR_GE_PARAM_INVALID,
-                         "[OM2] [Check][Size]Node[%s] ext_info format error,"
-                         " parse not reach end, offset=%zu, ext_info_len=%zu.",
+                         "[OM2] [Check][Size]Node[%s] ext_info format error: parsing did not reach the end,"
+                         " offset=%zu bytes, ext_info_len=%zu bytes.",
                          node_name_.c_str(), offset, ext_info_len_);
                   return ACL_ERROR_GE_PARAM_INVALID;);
   GELOGI("[OM2] Node[%s] parse ext info end.", node_name_.c_str());

@@ -193,8 +193,8 @@ bool ReadBytesFromBinaryFile(const char_t *const file_name, char_t **const buffe
 
   *buffer = new (std::nothrow) char[static_cast<size_t>(length)]();
   if (*buffer == nullptr) {
-    REPORT_INNER_ERR_MSG("E19999", "Failed to allocate buffer, size=%zu.", static_cast<size_t>(length));
-    GELOGE(FAILED, "Failed to allocate buffer, size=%zu.", static_cast<size_t>(length));
+    REPORT_INNER_ERR_MSG("E19999", "Failed to allocate buffer, size=%zu bytes.", static_cast<size_t>(length));
+    GELOGE(FAILED, "Failed to allocate buffer, size=%zu bytes.", static_cast<size_t>(length));
     file.close();
     return false;
   }
@@ -433,7 +433,7 @@ Status ConvertToInt32(const std::string &str, int32_t &val) {
     size_t pos = 0;
     val = std::stoi(str, &pos);
     if (pos != str.size()) {
-      GELOGE(FAILED, "[Parse][Param]Failed, digit str:%s cannot change to int", str.c_str());
+      GELOGE(FAILED, "[Parse][Param]Failed, digit string %s cannot be converted to int", str.c_str());
       REPORT_INNER_ERR_MSG("E19999", "Parse param failed, digit str:%s cannot change to int", str.c_str());
       return FAILED;
     }
@@ -442,11 +442,11 @@ Status ConvertToInt32(const std::string &str, int32_t &val) {
     REPORT_INNER_ERR_MSG("E19999", "Parse param failed, digit str:%s is invalid", str.c_str());
     return FAILED;
   } catch (std::out_of_range &) {
-    GELOGE(FAILED, "[Parse][Param]Failed, digit str:%s cannot change to int", str.c_str());
+    GELOGE(FAILED, "[Parse][Param]Failed, digit string %s cannot be converted to int", str.c_str());
     REPORT_INNER_ERR_MSG("E19999", "Parse param failed, digit str:%s cannot change to int", str.c_str());
     return FAILED;
   } catch (...) {
-    GELOGE(FAILED, "[Parse][Param]Failed, digit str:%s cannot change to int", str.c_str());
+    GELOGE(FAILED, "[Parse][Param]Failed, digit string %s cannot be converted to int", str.c_str());
     REPORT_INNER_ERR_MSG("E19999", "Parse param failed, digit str:%s cannot change to int", str.c_str());
     return FAILED;
   }
@@ -462,7 +462,7 @@ Status ConvertToInt64(const std::string &str, int64_t &val) {
     REPORT_INNER_ERR_MSG("E19999", "Parse param failed, digit str:%s is invalid", str.c_str());
     return FAILED;
   } catch (std::out_of_range &) {
-    GELOGE(FAILED, "[Parse][Param]Failed, digit str:%s cannot change to int", str.c_str());
+    GELOGE(FAILED, "[Parse][Param]Failed, digit string %s cannot be converted to int64", str.c_str());
     REPORT_INNER_ERR_MSG("E19999", "Parse param failed, digit str:%s cannot change to int", str.c_str());
     return FAILED;
   }
@@ -477,7 +477,7 @@ Status ConvertToUint64(const std::string &str, uint64_t &val) {
     REPORT_INNER_ERR_MSG("E19999", "Parse param failed, digit str:%s is invalid", str.c_str());
     return FAILED;
   } catch (std::out_of_range &) {
-    GELOGE(FAILED, "[Parse][Param]Failed, digit str:%s cannot change to uint64 result of out of range", str.c_str());
+    GELOGE(FAILED, "[Parse][Param]Failed, digit string %s is out of range for uint64", str.c_str());
     REPORT_INNER_ERR_MSG("E19999", "Parse param failed, digit str:%s cannot change to uint64", str.c_str());
     return FAILED;
   }

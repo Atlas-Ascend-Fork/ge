@@ -110,7 +110,7 @@ Status HeterogeneousExchangeService::EnsureInitialized(int32_t device_id) {
     GELOGI("[InitQueue] start, device id = %d", device_id);
     auto ret = rtMemQueueInit(device_id);
     if (ret != RT_ERROR_NONE && ret != ACL_ERROR_RT_REPEATED_INIT) {
-      REPORT_INNER_ERR_MSG("E19999", "Call rtMemQueueInit fail, ret: 0x%X", static_cast<uint32_t>(ret));
+      REPORT_INNER_ERR_MSG("E19999", "Failed to call rtMemQueueInit, ret: 0x%X", static_cast<uint32_t>(ret));
       GELOGE(RT_FAILED, "[InitQueue] failed, rt_err = %d, device id = %d", ret, device_id);
       return RT_ERROR_TO_GE_STATUS(ret);
     }

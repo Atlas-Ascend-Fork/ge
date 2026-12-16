@@ -173,7 +173,7 @@ Status ExecutorUtils::UpdateHostMemInputArgs(const hybrid::TaskContext &context,
       if (memcpy_s(host_mem_input_data_ptr, dst_length_left, input_data->GetData(), input_data->GetSize()) != EOK) {
         GELOGE(ACL_ERROR_GE_MEMORY_OPERATE_FAILED, "[Update][Args]failed, dst length is %zu, src length is %zu.",
                dst_length_left, input_data->GetSize());
-        REPORT_INNER_ERR_MSG("E19999", "update kernel args failed of %s.", context.GetNodeName());
+        REPORT_INNER_ERR_MSG("E19999", "Failed to update kernel args of %s.", context.GetNodeName());
         return ACL_ERROR_GE_MEMORY_OPERATE_FAILED;
       }
       rtHostInputInfo_t host_input = {};

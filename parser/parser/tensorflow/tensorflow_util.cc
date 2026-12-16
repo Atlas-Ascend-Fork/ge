@@ -242,8 +242,8 @@ FMK_FUNC_HOST_VISIBILITY FMK_FUNC_DEV_VISIBILITY bool TensorFlowUtil::ParseFromA
   // bool 返回函数里不能用 GE_CHK_BOOL_RET_STATUS：宏 return 的是 Status 枚举值（非 0），
   // 隐式转 bool 恒为 true，会把"dtype 转换失败"伪装成成功。这里必须显式 return false。
   if (type == ge::DataType::DT_UNDEFINED) {
-    REPORT_INNER_ERR_MSG("E19999", "In FrameworkOp translate datatype:%d failed, domi can't support.", tf_datatype);
-    GELOGE(PARAM_INVALID, "In FrameworkOp translate datatype:%d failed, domi can't support.", tf_datatype);
+    REPORT_INNER_ERR_MSG("E19999", "The data type %d of the framework op is not supported.", tf_datatype);
+    GELOGE(PARAM_INVALID, "The data type %d of the framework op is not supported.", tf_datatype);
     return false;
   }
   ge_desc.SetDataType(type);

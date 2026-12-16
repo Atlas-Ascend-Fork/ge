@@ -176,7 +176,7 @@ Status TaskContext::AllocateWorkspaces() {
   for (const auto work_size : workspace_sizes) {
     void *workspace = execution_context_->allocator->Allocate(static_cast<size_t>(work_size));
     if (workspace == nullptr) {
-      REPORT_INNER_ERR_MSG("E19999", "node:%s(%s) Allocate workspace failed, size: %" PRId64 "",
+      REPORT_INNER_ERR_MSG("E19999", "node:%s(%s) Allocate workspace failed, size: %" PRId64 " bytes",
                            node_item_->NodeName().c_str(), node_item_->NodeType().c_str(), work_size);
       GELOGE(ACL_ERROR_GE_DEVICE_MEMORY_OPERATE_FAILED, "[Allocate][workspace] failed for node:%s(%s), size: %ld bytes",
              node_item_->NodeName().c_str(), node_item_->NodeType().c_str(), work_size);
@@ -233,7 +233,7 @@ Status TaskContext::AllocateTensor(const GeTensorDesc &tensor_desc_in, TensorVal
 
   auto buffer_tensor = TensorBuffer::Create(execution_context_->allocator, static_cast<size_t>(size_out), attr);
   if (buffer_tensor == nullptr) {
-    REPORT_INNER_ERR_MSG("E19999", "tensor:%s Allocate tensor failed, size: %" PRId64 "",
+    REPORT_INNER_ERR_MSG("E19999", "tensor:%s Allocate tensor failed, size: %" PRId64 " bytes",
                          tensor_desc_in.GetName().c_str(), size_out);
     GELOGE(ACL_ERROR_GE_DEVICE_MEMORY_OPERATE_FAILED, "[Allocate][workspace] failed for tensor:%s, size: %ld bytes",
            tensor_desc_in.GetName().c_str(), size_out);
@@ -412,8 +412,8 @@ Status TaskContext::AllocateWorkspace(const size_t alloc_size, void *&alloc_buff
   }
 
   if (alloc_buffer == nullptr) {
-    REPORT_INNER_ERR_MSG("E19999", "Allocate Workspace failed, size = %zu", alloc_size);
-    GELOGE(MEMALLOC_FAILED, "[Allocate][Workspace] failed, size = %zu", alloc_size);
+    REPORT_INNER_ERR_MSG("E19999", "Allocate Workspace failed, size = %zu bytes", alloc_size);
+    GELOGE(MEMALLOC_FAILED, "[Allocate][Workspace] failed, size = %zu bytes", alloc_size);
     return MEMALLOC_FAILED;
   }
 

@@ -116,7 +116,7 @@ static bool CheckDigitStr(std::string &str) {
   for (char c : str) {
     if (!isdigit(c)) {
       REPORT_INNER_ERR_MSG("E19999", "param str:%s is not positive integer", str.c_str());
-      GELOGE(domi::FAILED, "[Check][Param] Value[%s] is not positive integer", str.c_str());
+      GELOGE(domi::FAILED, "[Check][Param] Value[%s] is not a non-negative integer", str.c_str());
       return false;
     }
   }

@@ -116,11 +116,11 @@ Status FileSaver::SaveWithFileHeader(const std::string &file_path, const ModelFi
   if ((data == nullptr) || (len == 0)) {
     GELOGE(FAILED,
            "[Check][Param]Failed, model_data is null or the "
-           "length[%" PRIu64 "] is less than 1.",
+           "length[%" PRIu64 "] bytes is 0, which is invalid.",
            len);
     REPORT_INNER_ERR_MSG("E19999",
-                         "Save file failed, model_data is null or the "
-                         "length:%" PRIu64 " is less than 1.",
+                         "Save file failed, model_data is null or "
+                         "its length:%" PRIu64 " bytes is 0, which is invalid.",
                          len);
     return FAILED;
   }
@@ -453,11 +453,11 @@ Status FileSaver::SaveToFile(const std::string &file_path, const void *const dat
   if ((data == nullptr) || (len <= 0)) {
     GELOGE(FAILED,
            "[Check][Param]Failed, model_data is null or the "
-           "length[%lu] is less than 1.",
+           "length[%" PRIu64 "] bytes is 0, which is invalid.",
            len);
     REPORT_INNER_ERR_MSG("E19999",
                          "Save file failed, the model_data is null or "
-                         "its length:%" PRIu64 " is less than 1.",
+                         "its length:%" PRIu64 " bytes is 0, which is invalid.",
                          len);
     return FAILED;
   }

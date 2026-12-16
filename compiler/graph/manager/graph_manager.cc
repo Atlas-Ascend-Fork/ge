@@ -4599,7 +4599,7 @@ Status GraphManager::SaveVariables(const Graph &graph, const std::vector<std::st
   if (!var_names.empty()) {
     for (const auto &var_name : var_names) {
       if (var_results.count(var_name) == 0) {
-        REPORT_INNER_ERR_MSG("E19999", "Fetch Var:%s result value fail", var_name.c_str());
+        REPORT_INNER_ERR_MSG("E19999", "Failed to fetch the result value of variable %s.", var_name.c_str());
         GELOGE(FAILED, "[Check][Param] Fetch var[%s] value failed.", var_name.c_str());
         return FAILED;
       } else {

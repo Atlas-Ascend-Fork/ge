@@ -579,7 +579,7 @@ Status ModelUtils::GetInputOutputDescAddrs(const RuntimeParam &model_param, cons
     }
 
     if (tensor_cnt >= v_addrs.size()) {
-      GELOGE(FAILED, "[OM2][Check] update tensor desc addr failed, tensor_cnt:%zu, size:%zu", tensor_cnt,
+      GELOGE(FAILED, "[OM2][Check] update tensor desc addr failed, tensor_cnt:%zu, addr num:%zu", tensor_cnt,
              v_addrs.size());
       return FAILED;
     }
@@ -587,8 +587,8 @@ Status ModelUtils::GetInputOutputDescAddrs(const RuntimeParam &model_param, cons
     GE_CHK_STATUS_RET_NOLOG(FillSinkTensorDesc(sink_tensor_desc, tensor_desc, PtrToValue(v_addrs[tensor_cnt])));
     const aclError rt_ret = aclrtMemcpy(mem_addr, size, &sink_tensor_desc, size, ACL_MEMCPY_HOST_TO_DEVICE);
     if (rt_ret != ACL_SUCCESS) {
-      REPORT_INNER_ERR_MSG("E19999", "[OM2]Call aclrtMemcpy failed, size:%zu, ret:%d", size, rt_ret);
-      GELOGE(RT_FAILED, "[OM2][Call][aclrtMemcpy] copy data_addr failed, size:%zu, ret:%d", size, rt_ret);
+      REPORT_INNER_ERR_MSG("E19999", "[OM2]Call aclrtMemcpy failed, size:%zu bytes, ret:%d", size, rt_ret);
+      GELOGE(RT_FAILED, "[OM2][Call][aclrtMemcpy] copy data_addr failed, size:%zu bytes, ret:%d", size, rt_ret);
       return RT_ERROR_TO_GE_STATUS(rt_ret);
     }
     v_addrs[tensor_cnt] = mem_addr;

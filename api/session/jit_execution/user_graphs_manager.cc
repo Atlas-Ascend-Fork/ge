@@ -304,8 +304,8 @@ bool UserGraphsManager::IsGraphNeedRebuild(uint32_t user_graph_id) {
   std::lock_guard<std::mutex> locker(user_graph_ctrl_mutex_);
   auto iter = ids_to_user_graph_ctrl_.find(user_graph_id);
   if (iter == ids_to_user_graph_ctrl_.end()) {
-    REPORT_INNER_ERR_MSG("E19999", "Graph:%u does not exist, check rebuild invalid", user_graph_id);
-    GELOGE(PARAM_INVALID, "Graph %u needs rebuild when it does not exist.", user_graph_id);
+    REPORT_INNER_ERR_MSG("E19999", "Graph %u does not exist and needs to be rebuilt.", user_graph_id);
+    GELOGE(PARAM_INVALID, "Graph %u does not exist and needs to be rebuilt.", user_graph_id);
     return true;
   }
   return iter->second->IsUserGraphNeedRebuild();

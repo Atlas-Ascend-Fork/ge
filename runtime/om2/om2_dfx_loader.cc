@@ -56,13 +56,13 @@ T Sym(void *lib, const char *name) {
 }
 
 // Check if the parameter is null. If yes, return PARAM_INVALID and record the error
-#define GE_CHECK_NOTNULL(val, ...)                                                            \
-  do {                                                                                        \
-    if ((val) == nullptr) {                                                                   \
-      REPORT_INNER_ERR_MSG("E19999", "Param:" #val " is nullptr, check invalid" __VA_ARGS__); \
-      GELOGE(ge::FAILED, "[Check][Param:" #val "]null is invalid" __VA_ARGS__);               \
-      return ge::PARAM_INVALID;                                                               \
-    }                                                                                         \
+#define GE_CHECK_NOTNULL(val, ...)                                               \
+  do {                                                                           \
+    if ((val) == nullptr) {                                                      \
+      REPORT_INNER_ERR_MSG("E19999", "Param:" #val " is nullptr" __VA_ARGS__);   \
+      GELOGE(ge::FAILED, "[Check][Param:" #val "] null is invalid" __VA_ARGS__); \
+      return ge::PARAM_INVALID;                                                  \
+    }                                                                            \
   } while (false)
 
 #define RESOLVE_SYMBOL(VAR, LIB, SYM)                                     \

@@ -380,7 +380,7 @@ Status ExecutionEngine::ValidateInputTensors(const NodeState &node_state, const 
             input_tensor->GetSize());
         REPORT_INNER_ERR_MSG("E19999",
                              "[%s(%s)] Input[%d]: tensor size mismatches. expected: "
-                             "%" PRId64 ", but given %zu.",
+                             "%" PRId64 " bytes, but given %zu bytes.",
                              task_context.GetNodeName(), task_context.GetNodeItem().NodeType().c_str(), i,
                              expected_size, input_tensor->GetSize());
         return INTERNAL_ERROR;

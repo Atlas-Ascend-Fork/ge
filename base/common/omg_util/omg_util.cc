@@ -30,10 +30,10 @@ Status GetOriginalType(const ge::NodePtr &node, std::string &type) {
   GE_CHECK_NOTNULL(node->GetOpDesc());
   const std::string *type_ptr = ge::AttrUtils::GetStr(node->GetOpDesc(), ATTR_NAME_FRAMEWORK_ORIGINAL_TYPE);
   if (type_ptr == nullptr) {
-    REPORT_INNER_ERR_MSG("E19999", "Get Attr:%s fail from op:%s(%s)", ATTR_NAME_FRAMEWORK_ORIGINAL_TYPE.c_str(),
-                         node->GetName().c_str(), node->GetType().c_str());
-    GELOGE(INTERNAL_ERROR, "[Get][Attr] %s fail from op:%s(%s)", ATTR_NAME_FRAMEWORK_ORIGINAL_TYPE.c_str(),
-           node->GetName().c_str(), node->GetType().c_str());
+    REPORT_INNER_ERR_MSG("E19999", "Failed to get attribute %s from op %s(%s).",
+                         ATTR_NAME_FRAMEWORK_ORIGINAL_TYPE.c_str(), node->GetName().c_str(), node->GetType().c_str());
+    GELOGE(INTERNAL_ERROR, "[Get][Attr] Failed to get attribute %s from op %s(%s).",
+           ATTR_NAME_FRAMEWORK_ORIGINAL_TYPE.c_str(), node->GetName().c_str(), node->GetType().c_str());
     return INTERNAL_ERROR;
   }
   type = *type_ptr;
@@ -53,10 +53,10 @@ Status SetStreamLabel(const ge::NodePtr &node, const std::string &label) {
   GE_CHECK_NOTNULL(tmp_desc);
 
   if (!AttrUtils::SetStr(tmp_desc, ge::ATTR_NAME_STREAM_LABEL, label)) {
-    REPORT_INNER_ERR_MSG("E19999", "Set Attr:%s fail for op:%s(%s)", ATTR_NAME_STREAM_LABEL.c_str(),
+    REPORT_INNER_ERR_MSG("E19999", "Failed to set attribute %s for op %s(%s).", ATTR_NAME_STREAM_LABEL.c_str(),
                          node->GetName().c_str(), node->GetType().c_str());
-    GELOGE(FAILED, "[Set][Attr] %s fail for op:%s(%s)", ATTR_NAME_STREAM_LABEL.c_str(), node->GetName().c_str(),
-           node->GetType().c_str());
+    GELOGE(FAILED, "[Set][Attr] Failed to set attribute %s for op %s(%s).", ATTR_NAME_STREAM_LABEL.c_str(),
+           node->GetName().c_str(), node->GetType().c_str());
     return FAILED;
   }
 
@@ -73,9 +73,9 @@ Status SetCycleEvent(const ge::NodePtr &node) {
   const OpDescPtr tmp_desc = node->GetOpDesc();
   GE_CHECK_NOTNULL(tmp_desc);
   if (!AttrUtils::SetBool(tmp_desc, ge::ATTR_NAME_STREAM_CYCLE_EVENT_FLAG, true)) {
-    REPORT_INNER_ERR_MSG("E19999", "Set Attr:%s fail for op:%s(%s)", ATTR_NAME_STREAM_CYCLE_EVENT_FLAG.c_str(),
-                         node->GetName().c_str(), node->GetType().c_str());
-    GELOGE(FAILED, "[Set][Attr] %s fail for op:%s(%s)", ATTR_NAME_STREAM_CYCLE_EVENT_FLAG.c_str(),
+    REPORT_INNER_ERR_MSG("E19999", "Failed to set attribute %s for op %s(%s).",
+                         ATTR_NAME_STREAM_CYCLE_EVENT_FLAG.c_str(), node->GetName().c_str(), node->GetType().c_str());
+    GELOGE(FAILED, "[Set][Attr] Failed to set attribute %s for op %s(%s).", ATTR_NAME_STREAM_CYCLE_EVENT_FLAG.c_str(),
            node->GetName().c_str(), node->GetType().c_str());
     return FAILED;
   }
@@ -94,10 +94,10 @@ Status SetActiveLabelList(const ge::NodePtr &node, const std::vector<std::string
   const OpDescPtr tmp_desc = node->GetOpDesc();
   GE_CHECK_NOTNULL(tmp_desc);
   if (!AttrUtils::SetListStr(tmp_desc, ge::ATTR_NAME_ACTIVE_LABEL_LIST, active_label_list)) {
-    REPORT_INNER_ERR_MSG("E19999", "Set Attr:%s fail for op:%s(%s)", ATTR_NAME_ACTIVE_LABEL_LIST.c_str(),
+    REPORT_INNER_ERR_MSG("E19999", "Failed to set attribute %s for op %s(%s).", ATTR_NAME_ACTIVE_LABEL_LIST.c_str(),
                          node->GetName().c_str(), node->GetType().c_str());
-    GELOGE(FAILED, "[Set][Attr] %s fail for op:%s(%s)", ATTR_NAME_ACTIVE_LABEL_LIST.c_str(), node->GetName().c_str(),
-           node->GetType().c_str());
+    GELOGE(FAILED, "[Set][Attr] Failed to set attribute %s for op %s(%s).", ATTR_NAME_ACTIVE_LABEL_LIST.c_str(),
+           node->GetName().c_str(), node->GetType().c_str());
     return FAILED;
   }
 
@@ -115,9 +115,9 @@ Status SetSwitchBranchNodeLabel(const ge::NodePtr &node, const std::string &bran
   const OpDescPtr tmp_desc = node->GetOpDesc();
   GE_CHECK_NOTNULL(tmp_desc);
   if (!AttrUtils::SetStr(tmp_desc, ge::ATTR_NAME_SWITCH_BRANCH_NODE_LABEL, branch_label)) {
-    REPORT_INNER_ERR_MSG("E19999", "Set Attr:%s fail for op:%s(%s)", ATTR_NAME_SWITCH_BRANCH_NODE_LABEL.c_str(),
-                         node->GetName().c_str(), node->GetType().c_str());
-    GELOGE(FAILED, "[Set][Attr] %s fail for op:%s(%s)", ATTR_NAME_SWITCH_BRANCH_NODE_LABEL.c_str(),
+    REPORT_INNER_ERR_MSG("E19999", "Failed to set attribute %s for op %s(%s).",
+                         ATTR_NAME_SWITCH_BRANCH_NODE_LABEL.c_str(), node->GetName().c_str(), node->GetType().c_str());
+    GELOGE(FAILED, "[Set][Attr] Failed to set attribute %s for op %s(%s).", ATTR_NAME_SWITCH_BRANCH_NODE_LABEL.c_str(),
            node->GetName().c_str(), node->GetType().c_str());
     return FAILED;
   }
@@ -136,9 +136,9 @@ Status SetSwitchTrueBranchFlag(const ge::NodePtr &node, const bool value) {
   const OpDescPtr tmp_desc = node->GetOpDesc();
   GE_CHECK_NOTNULL(tmp_desc);
   if (!AttrUtils::SetBool(tmp_desc, ge::ATTR_NAME_SWITCH_TRUE_BRANCH_FLAG, value)) {
-    REPORT_INNER_ERR_MSG("E19999", "Set Attr:%s fail for op:%s(%s)", ATTR_NAME_SWITCH_TRUE_BRANCH_FLAG.c_str(),
-                         node->GetName().c_str(), node->GetType().c_str());
-    GELOGE(FAILED, "[Set][Attr] %s fail for op:%s(%s)", ATTR_NAME_SWITCH_TRUE_BRANCH_FLAG.c_str(),
+    REPORT_INNER_ERR_MSG("E19999", "Failed to set attribute %s for op %s(%s).",
+                         ATTR_NAME_SWITCH_TRUE_BRANCH_FLAG.c_str(), node->GetName().c_str(), node->GetType().c_str());
+    GELOGE(FAILED, "[Set][Attr] Failed to set attribute %s for op %s(%s).", ATTR_NAME_SWITCH_TRUE_BRANCH_FLAG.c_str(),
            node->GetName().c_str(), node->GetType().c_str());
     return FAILED;
   }
@@ -157,10 +157,10 @@ Status SetOriginalNodeName(const ge::NodePtr &node, const std::string &orig_name
   const OpDescPtr tmp_desc = node->GetOpDesc();
   GE_CHECK_NOTNULL(tmp_desc);
   if (!AttrUtils::SetStr(tmp_desc, ge::ATTR_NAME_ORIG_NODE_NAME, orig_name)) {
-    REPORT_INNER_ERR_MSG("E19999", "Set Attr:%s fail for op:%s(%s)", ATTR_NAME_ORIG_NODE_NAME.c_str(),
+    REPORT_INNER_ERR_MSG("E19999", "Failed to set attribute %s for op %s(%s).", ATTR_NAME_ORIG_NODE_NAME.c_str(),
                          node->GetName().c_str(), node->GetType().c_str());
-    GELOGE(FAILED, "[Set][Attr] %s fail for op:%s(%s)", ATTR_NAME_ORIG_NODE_NAME.c_str(), node->GetName().c_str(),
-           node->GetType().c_str());
+    GELOGE(FAILED, "[Set][Attr] Failed to set attribute %s for op %s(%s).", ATTR_NAME_ORIG_NODE_NAME.c_str(),
+           node->GetName().c_str(), node->GetType().c_str());
     return FAILED;
   }
 
@@ -177,9 +177,9 @@ Status SetCyclicDependenceFlag(const ge::NodePtr &node) {
   const OpDescPtr tmp_desc = node->GetOpDesc();
   GE_CHECK_NOTNULL(tmp_desc);
   if (!AttrUtils::SetBool(tmp_desc, ge::ATTR_NAME_CYCLIC_DEPENDENCE_FLAG, true)) {
-    REPORT_INNER_ERR_MSG("E19999", "Set Attr:%s fail for op:%s(%s)", ATTR_NAME_CYCLIC_DEPENDENCE_FLAG.c_str(),
-                         node->GetName().c_str(), node->GetType().c_str());
-    GELOGE(FAILED, "[Set][Attr] %s fail for op:%s(%s)", ATTR_NAME_CYCLIC_DEPENDENCE_FLAG.c_str(),
+    REPORT_INNER_ERR_MSG("E19999", "Failed to set attribute %s for op %s(%s).",
+                         ATTR_NAME_CYCLIC_DEPENDENCE_FLAG.c_str(), node->GetName().c_str(), node->GetType().c_str());
+    GELOGE(FAILED, "[Set][Attr] Failed to set attribute %s for op %s(%s).", ATTR_NAME_CYCLIC_DEPENDENCE_FLAG.c_str(),
            node->GetName().c_str(), node->GetType().c_str());
     return FAILED;
   }
@@ -201,10 +201,10 @@ Status SetNextIteration(const NodePtr &node, const NodePtr &next_node) {
 
   const auto SetIterationName = [](const OpDescPtr &op_desc, const std::string &name) -> Status {
     if (!AttrUtils::SetStr(op_desc, ATTR_NAME_NEXT_ITERATION, name)) {
-      REPORT_INNER_ERR_MSG("E19999", "Set Attr:%s fail for op:%s(%s)", ATTR_NAME_NEXT_ITERATION.c_str(),
+      REPORT_INNER_ERR_MSG("E19999", "Failed to set attribute %s for op %s(%s).", ATTR_NAME_NEXT_ITERATION.c_str(),
                            op_desc->GetName().c_str(), op_desc->GetType().c_str());
-      GELOGE(FAILED, "[Set][Attr] %s fail for op:%s(%s)", ATTR_NAME_NEXT_ITERATION.c_str(), op_desc->GetName().c_str(),
-             op_desc->GetType().c_str());
+      GELOGE(FAILED, "[Set][Attr] Failed to set attribute %s for op %s(%s).", ATTR_NAME_NEXT_ITERATION.c_str(),
+             op_desc->GetName().c_str(), op_desc->GetType().c_str());
       return FAILED;
     }
     return SUCCESS;
@@ -267,10 +267,10 @@ void SetControlFlowGroup(const NodePtr &node, const int64_t group) {
   // op_desc as AttrHolderAdapter valid, Set attribute always success, just log for check.
   GELOGD("[%s] Set control flow group index: %ld", node->GetName().c_str(), group);
   if (!AttrUtils::SetInt(op_desc, ATTR_NAME_CONTROL_FLOW_GROUP, group)) {
-    REPORT_INNER_ERR_MSG("E19999", "Set Attr:%s fail for op:%s(%s)", ATTR_NAME_CONTROL_FLOW_GROUP.c_str(),
+    REPORT_INNER_ERR_MSG("E19999", "Failed to set attribute %s for op %s(%s).", ATTR_NAME_CONTROL_FLOW_GROUP.c_str(),
                          node->GetName().c_str(), node->GetType().c_str());
-    GELOGE(FAILED, "[Set][Attr] %s fail for op:%s(%s)", ATTR_NAME_CONTROL_FLOW_GROUP.c_str(), node->GetName().c_str(),
-           node->GetType().c_str());
+    GELOGE(FAILED, "[Set][Attr] Failed to set attribute %s for op %s(%s).", ATTR_NAME_CONTROL_FLOW_GROUP.c_str(),
+           node->GetName().c_str(), node->GetType().c_str());
   }
 }
 }  // namespace ge

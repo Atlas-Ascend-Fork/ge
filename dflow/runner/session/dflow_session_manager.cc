@@ -47,8 +47,9 @@ void DFlowSessionManager::Finalize() {
 
 SessionPtr DFlowSessionManager::CreateSession(const std::map<std::string, std::string> &options, uint64_t &session_id) {
   if (!init_flag_) {
-    GELOGE(GE_SESSION_MANAGER_NOT_INIT, "[Create][Session]fail for DFlowSession manager is not initialized.");
-    REPORT_INNER_ERR_MSG("E19999", "CreateSession fail for DFlowSession manager is not initialized.");
+    GELOGE(GE_SESSION_MANAGER_NOT_INIT,
+           "[Create][Session]CreateSession failed because the DFlowSession manager is not initialized.");
+    REPORT_INNER_ERR_MSG("E19999", "CreateSession failed because the DFlowSession manager is not initialized.");
     return nullptr;
   }
 
@@ -96,16 +97,20 @@ Status DFlowSessionManager::DestroySession(uint64_t session_id) {
 SessionPtr DFlowSessionManager::GetSession(uint64_t session_id) {
   if (!init_flag_) {
     GELOGE(GE_SESSION_MANAGER_NOT_INIT,
-           "[Get][Session]fail for DFlowSession manager is not initialized, session_id:%" PRIu64 ".", session_id);
+           "[Get][Session]GetSession failed because the DFlowSession manager is not initialized, "
+           "session_id:%" PRIu64 ".",
+           session_id);
     REPORT_INNER_ERR_MSG(
-        "E19999", "GetSession fail for DFlowSession manager is not initialized, session_id:%" PRIu64 ".", session_id);
+        "E19999", "GetSession failed because the DFlowSession manager is not initialized, session_id:%" PRIu64 ".",
+        session_id);
     return nullptr;
   }
   const std::lock_guard<std::mutex> lock(mutex_);
   const auto it = session_manager_map_.find(session_id);
   if (it == session_manager_map_.end()) {
-    GELOGE(GE_SESSION_NOT_EXIST, "[Find][InnerSession] fail for %" PRIu64 " does not exist", session_id);
-    REPORT_INNER_ERR_MSG("E19999", "GetSession fail for InnerSession does not exist, session_id:%" PRIu64 ".",
+    GELOGE(GE_SESSION_NOT_EXIST,
+           "[Find][InnerSession]GetSession failed because the inner session %" PRIu64 " does not exist.", session_id);
+    REPORT_INNER_ERR_MSG("E19999", "GetSession failed because the inner session %" PRIu64 " does not exist.",
                          session_id);
     return nullptr;
   }

@@ -158,7 +158,7 @@ void ConstructSession(const std::map<std::string, std::string> &options, Session
   GE_DISMISSABLE_GUARD(create_failed,
                        ([tmp_session_id]() { g_dflow_session_manager->DestroySession(tmp_session_id); }));
   if (session_impl == nullptr) {
-    GELOGE(FAILED, "Construct session failed.");
+    GELOGE(FAILED, "Construct session failed, check the CreateSession error logs above.");
     REPORT_INNER_ERR_MSG("E19999", "Construct session failed.");
     return;
   }

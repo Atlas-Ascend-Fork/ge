@@ -159,7 +159,7 @@ class TensorImpl {
       const size_t total_size = data.size() + sizeof(StringHead) + 1U;
       const std::unique_ptr<char_t[]> buff = ComGraphMakeUnique<char_t[]>(total_size);
       if (buff == nullptr) {
-        REPORT_INNER_ERR_MSG("E19999", "allocate string raw data buff failed, size:%zu", total_size);
+        REPORT_INNER_ERR_MSG("E19999", "allocate string raw data buff failed, size:%zu bytes", total_size);
         GELOGE(GRAPH_FAILED, "[New][Buffer] allocate string raw data buff failed");
         return GRAPH_FAILED;
       }
@@ -171,7 +171,7 @@ class TensorImpl {
       string_head->len = static_cast<int64_t>(data.size());
       const int32_t memcpy_ret = memcpy_s(raw_data, total_size - sizeof(StringHead), data.c_str(), data.size() + 1U);
       if (memcpy_ret != EOK) {
-        REPORT_INNER_ERR_MSG("E19999", "memcpy data failed, ret:%d, size:%zu.", memcpy_ret, data.size() + 1U);
+        REPORT_INNER_ERR_MSG("E19999", "memcpy data failed, ret:%d, size:%zu bytes.", memcpy_ret, data.size() + 1U);
         GELOGE(GRAPH_FAILED, "[Copy][Data] failed, ret:%d", memcpy_ret);
         return GRAPH_FAILED;
       }
@@ -197,7 +197,7 @@ class TensorImpl {
 
     const std::unique_ptr<char_t[]> buff = ComGraphMakeUnique<char_t[]>(total_size);
     if (buff == nullptr) {
-      REPORT_INNER_ERR_MSG("E19999", "allocate string raw data buff failed, size:%zu", total_size);
+      REPORT_INNER_ERR_MSG("E19999", "allocate string raw data buff failed, size:%zu bytes", total_size);
       GELOGE(GRAPH_FAILED, "[New][Buffer] allocate string raw data buff failed");
       return GRAPH_FAILED;
     }
@@ -210,8 +210,8 @@ class TensorImpl {
       PtrAdd<StringHead>(string_head, data.size(), i)->len = static_cast<int64_t>(data[i].size());
       if (total_size < ptr_size) {
         REPORT_INNER_ERR_MSG("E19999", "Subtraction invalid, total_size:%zu, ptr_size:%" PRIu64, total_size, ptr_size);
-        GELOGE(GRAPH_FAILED, "[Check][Param] Subtraction invalid, total_size: %zu, ptr_size: %" PRIu64, total_size,
-               ptr_size);
+        GELOGE(GRAPH_FAILED, "[Check][Param] Subtraction invalid, total_size: %zu bytes, ptr_size: %" PRIu64 " bytes",
+               total_size, ptr_size);
         return GRAPH_FAILED;
       }
       const int32_t memcpy_ret =
@@ -314,7 +314,11 @@ int64_t Shape::GetShapeSize() const {
 
       if (!Int64MulNotOverflow(size, i)) {
         REPORT_INNER_ERR_MSG("E19999", "mul overflow: %" PRId64 ", %" PRId64, size, i);
-        GELOGE(GRAPH_FAILED, "[Check][Overflow] mul overflow: %" PRId64 ", %" PRId64, size, i);
+        GELOGE(GRAPH_FAILED,
+               "[Check][Overflow] mul overflow: %" PRId64 ", %" PRId64
+               ", the product exceeds "
+               "INT64_MAX.",
+               size, i);
         size = 0;
         return size;
       }

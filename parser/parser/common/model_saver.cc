@@ -34,7 +34,7 @@ FMK_FUNC_HOST_VISIBILITY FMK_FUNC_DEV_VISIBILITY Status ModelSaver::SaveJsonToFi
                                                                                    const Json &model) {
   Status ret = SUCCESS;
   if ((file_path == nullptr) || (CheckPath(file_path) != SUCCESS)) {
-    REPORT_INNER_ERR_MSG("E19999", "param file_path is nullptr or checkpath not return success");
+    REPORT_INNER_ERR_MSG("E19999", "Parameter file_path is nullptr or the path check failed.");
     GELOGE(FAILED, "[Check][Param]Check output file failed.");
     return FAILED;
   }

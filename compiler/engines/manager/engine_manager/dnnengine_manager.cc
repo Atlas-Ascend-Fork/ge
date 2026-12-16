@@ -829,15 +829,15 @@ Status DNNEngineManager::ParserEngineMessage(const json engines_json, const std:
         engine_conf_ptr->scheduler_id = scheduler_mark;
         std::map<std::string, EngineConfPtr>::const_iterator it = engines.find(engine_id);
         if (it != engines.cend()) {
-          GELOGE(FAILED, "[Check][Param]There is the same engine %s message in the json file", engine_id.c_str());
-          REPORT_INNER_ERR_MSG("E19999", "There are the same engine %s message in the json file", engine_id.c_str());
+          GELOGE(FAILED, "[Check][Param]Engine %s is defined more than once in the json file", engine_id.c_str());
+          REPORT_INNER_ERR_MSG("E19999", "Engine %s is defined more than once in the json file.", engine_id.c_str());
           return FAILED;
         }
         engines.emplace(engine_id, engine_conf_ptr);
       }
     } else {
-      GELOGE(FAILED, "[Check][Param]The message of cal_engines is not array in the json file");
-      REPORT_INNER_ERR_MSG("E19999", "The message of cal_engines is not array in the json file");
+      GELOGE(FAILED, "[Check][Param]The value of cal_engines in the json file is not an array");
+      REPORT_INNER_ERR_MSG("E19999", "The value of cal_engines in the json file is not an array.");
       return FAILED;
     }
   } catch (const json::exception &e) {

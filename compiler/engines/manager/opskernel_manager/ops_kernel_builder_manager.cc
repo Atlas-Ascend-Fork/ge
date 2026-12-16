@@ -118,7 +118,7 @@ Status OpsKernelBuilderManager::CalcOpRunningParam(Node &node) const {
     GELOGE(INTERNAL_ERROR, "[Find][LibName] fail for libName = %s, node = %s.", lib_name.c_str(),
            op_desc->GetName().c_str());
     REPORT_INNER_ERR_MSG("E19999",
-                         "find LibName for CalcOpRunningParam failed, libName = %s, node = %s does not exist.",
+                         "Failed to find LibName for CalcOpRunningParam: libName = %s does not exist, node = %s.",
                          lib_name.c_str(), op_desc->GetName().c_str());
     return INTERNAL_ERROR;
   }
@@ -145,7 +145,7 @@ Status OpsKernelBuilderManager::GenerateTask(const Node &node, RunContext &conte
   if (it == ops_kernel_builders.end()) {
     GELOGE(INTERNAL_ERROR, "[Find][LibName]fail for libName = %s, node:%s", lib_name.c_str(),
            op_desc->GetName().c_str());
-    REPORT_INNER_ERR_MSG("E19999", "find LibName for GenerateTask failed, libName = %s, node = %s does not exist",
+    REPORT_INNER_ERR_MSG("E19999", "Failed to find LibName for GenerateTask: libName = %s does not exist, node = %s.",
                          lib_name.c_str(), op_desc->GetName().c_str());
     return INTERNAL_ERROR;
   }

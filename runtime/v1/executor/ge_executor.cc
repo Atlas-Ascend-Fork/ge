@@ -138,7 +138,7 @@ void SetDynamicInputDataFlag(const ge::RunModelData &input_data, const std::vect
 
 bool IsDynamicBatchSizeMatchModel(const uint64_t batch_size, const std::vector<std::vector<int64_t>> &batch_info) {
   if (batch_info.empty()) {
-    REPORT_INNER_ERR_MSG("E19999", "param Dynamic batch info is empty, check invalid.");
+    REPORT_INNER_ERR_MSG("E19999", "Parameter dynamic batch info is empty.");
     GELOGE(ge::FAILED, "[Check][Param] Dynamic batch info is empty.");
     return false;
   }
@@ -163,8 +163,8 @@ bool IsDynamicBatchSizeMatchModel(const uint64_t batch_size, const std::vector<s
 bool IsDynamicImageSizeMatchModel(const uint64_t image_height, const uint64_t image_width,
                                   const std::vector<std::vector<int64_t>> &batch_info) {
   if (batch_info.empty()) {
-    REPORT_INNER_ERR_MSG("E19999", "ParamDynamic batch info is empty. check invalid");
-    GELOGE(ge::FAILED, "[Check][Param] Dynamic batch info is empty.");
+    REPORT_INNER_ERR_MSG("E19999", "[Check][Param] Dynamic image size info is empty.");
+    GELOGE(ge::FAILED, "[Check][Param] Dynamic image size info is empty.");
     return false;
   }
 

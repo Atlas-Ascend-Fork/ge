@@ -39,12 +39,12 @@ bool KernelStore::Build() {
   try {
     buffer_.resize(total_len);
   } catch (std::bad_alloc &e) {
-    GELOGE(ge::MEMALLOC_FAILED, "All build memory failed, memory size %zu", total_len);
+    GELOGE(ge::MEMALLOC_FAILED, "All build memory failed, memory size %zu bytes", total_len);
     GELOGE(ge::MEMALLOC_FAILED,
-           "[Malloc][Memory]Resize buffer failed, memory size %zu, "
+           "[Malloc][Memory]Resize buffer failed, memory size %zu bytes, "
            "exception %s",
            total_len, e.what());
-    REPORT_INNER_ERR_MSG("E19999", "Resize buffer failed, memory size %zu, exception %s", total_len, e.what());
+    REPORT_INNER_ERR_MSG("E19999", "Resize buffer failed, memory size %zu bytes, exception %s", total_len, e.what());
     return false;
   }
 
