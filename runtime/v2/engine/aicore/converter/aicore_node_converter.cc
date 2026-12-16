@@ -24,6 +24,7 @@
 #include "aicore_compile_results.h"
 #include "exe_graph/runtime/tiling_context.h"
 #include "common/hyper_status.h"
+#include "common/ge_common/scope_guard.h"
 #include "rt_external_model.h"
 #include "aicore/launch_kernel/rt_kernel_launch_args_ex.h"
 #include "exe_graph/runtime/gert_tensor_data.h"
@@ -923,6 +924,8 @@ static std::vector<bg::DevMemValueHolderPtr> RollbackAiCpuProc(const ge::NodePtr
       bg::AllocOutputMemory(kOnDeviceHbm, node, output_sizes, lower_input.input_addrs, *(lower_input.global_data));
   auto op_desc = node->GetOpDesc();
   // todo need common interface
+  const auto origin_lib = op_desc->GetOpKernelLibName();
+  GE_MAKE_GUARD(restore_kernel_lib, [&]() { op_desc->SetOpKernelLibName(origin_lib); });
   std::string kernel_lib_name;
   ge::AttrUtils::GetStr(op_desc, ge::kAICpuKernelLibName, kernel_lib_name);
   op_desc->SetOpKernelLibName(kernel_lib_name);
