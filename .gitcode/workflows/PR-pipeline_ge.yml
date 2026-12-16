@@ -289,6 +289,7 @@ stages:
           repository: read
           id-token: write
         name: UT_Test_engine
+        if: env.TARGET_BRANCH == 'master' || env.TARGET_BRANCH == 'develop'
         uses: .gitcode/workflows/ut_action.yml
         with:
           ut_type: 'engine'
@@ -412,6 +413,7 @@ stages:
           repository: read
           id-token: write
         name: ST_Test_engine
+        if: env.TARGET_BRANCH == 'master' || env.TARGET_BRANCH == 'develop'
         uses: .gitcode/workflows/st_action.yml
         with:
           st_type: 'engine'
