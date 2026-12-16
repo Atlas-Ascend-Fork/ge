@@ -234,8 +234,46 @@ graphStatus InferShape4AddRmsNorm(gert::InferSymbolContext *context) {
   return GRAPH_SUCCESS;
 }
 
+/**
+ * InplaceAddRmsNorm 的符号 Shape 推导。
+ * 【算子功能】将 x1 和 x2 相加后执行均方根归一化，以 in-place 方式输出：输出 x1 为归一化结果 y，
+ *             输出 rstd 为反向标准差，输出 x2 为中间结果 x1+x2。
+ * 【算子约束】gamma 的秩不能大于 x1 的秩；rstd 在 x1 的末尾 gamma 秩个维度上保留维度 1。
+ * 【推导逻辑】读取 x1 和 gamma 的符号 Shape，输出 x1、x2 逐维复制 x1 的 Shape；根据 gamma 的秩确定归一化尾部维度，
+ *             将 rstd 对应维度替换为 1，其余前置维度保留 x1 的符号维度。
+ * 【举例】x1=[B,S,H]、x2=[B,S,H]、gamma=[H] 时，输出 x1=[B,S,H]、rstd=[B,S,1]、x2=[B,S,H]。
+ */
+graphStatus InferShape4InplaceAddRmsNorm(gert::InferSymbolContext *context) {
+  const auto x1_shape = context->GetInputSymbolShape(kAddRmsNormX1Idx);
+  GE_UNSUPPORTED_IF_NULL(x1_shape);
+  const auto gamma_shape = context->GetInputSymbolShape(kAddRmsNormGammaIdx);
+  GE_UNSUPPORTED_IF_NULL(gamma_shape);
+  const auto x1_out_shape = context->GetOutputSymbolShape(kAddRmsNormYIdx);
+  GE_ASSERT_NOTNULL(x1_out_shape);
+  const auto rstd_shape = context->GetOutputSymbolShape(kAddRmsNormRstdIdx);
+  GE_ASSERT_NOTNULL(rstd_shape);
+  const auto x2_out_shape = context->GetOutputSymbolShape(kAddRmsNormXIdx);
+  GE_ASSERT_NOTNULL(x2_out_shape);
+
+  const auto x_dim_num = x1_shape->GetDimNum();
+  const auto gamma_dim_num = gamma_shape->GetDimNum();
+  GE_ASSERT(gamma_dim_num <= x_dim_num,
+            "InplaceAddRmsNorm failed, gamma rank[%zu] must not be greater than x rank[%zu]. node %s[%s]",
+            gamma_dim_num, x_dim_num, context->GetNodeName(), context->GetNodeType());
+
+  *x1_out_shape = *x1_shape;
+  *x2_out_shape = *x1_shape;
+  *rstd_shape = *x1_shape;
+  const auto norm_begin = x_dim_num - gamma_dim_num;
+  for (size_t i = norm_begin; i < x_dim_num; ++i) {
+    rstd_shape->SetDim(i, ge::kSymbolOne);
+  }
+  return GRAPH_SUCCESS;
+}
+
 IMPL_OP_INFER_SYMBOL_SHAPE_INNER(RmsNorm).InferSymbolShape(InferShape4RmsNorm);
 IMPL_OP_INFER_SYMBOL_SHAPE_INNER(AddRmsNorm).InferSymbolShape(InferShape4AddRmsNorm);
+IMPL_OP_INFER_SYMBOL_SHAPE_INNER(InplaceAddRmsNorm).InferSymbolShape(InferShape4InplaceAddRmsNorm);
 IMPL_OP_INFER_SYMBOL_SHAPE_INNER(LayerNorm).InferSymbolShape(InferShape4LayerNorm);
 IMPL_OP_INFER_SYMBOL_SHAPE_INNER(AddLayerNorm).InferSymbolShape(InferShape4AddLayerNorm);
 IMPL_OP_INFER_SYMBOL_SHAPE_INNER(SoftmaxCrossEntropyWithLogits)

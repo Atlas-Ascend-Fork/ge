@@ -10267,4 +10267,147 @@ TEST_F(SymbolicShapeInferFuncUT, InferSymbolicShapeForRotaryPositionEmbeddingGra
   EXPECT_EQ(*infer_context->GetOutputSymbolShape(2), gert::SymbolShape({Symbol(1), s, h}));
 }
 
+// InplaceAddRmsNorm 动态 Shape：输出 x1/x2 与输入 x1 同 Shape，rstd 末尾 gamma 秩个维度置 1
+TEST_F(SymbolicShapeInferFuncUT, InferSymbolicShapeForInplaceAddRmsNorm) {
+  auto func = GetInferFunc("InplaceAddRmsNorm");
+  ASSERT_NE(func, nullptr);
+  ShapeEnvAttr shape_env;
+  ShapeEnvGuarder guarder(&shape_env);
+  const auto s0 = shape_env.CreateSymbol(2, MakeShared<InputShapeSource>(0, 0));
+  const auto s1 = shape_env.CreateSymbol(3, MakeShared<InputShapeSource>(0, 1));
+  const auto s2 = shape_env.CreateSymbol(4, MakeShared<InputShapeSource>(0, 2));
+  const auto x1_shape = gert::SymbolShape({s0, s1, s2});
+  InferSymbolShapeContextTestBuilder builder("InplaceAddRmsNorm", "inplace_add_rms_norm");
+  auto infer_context = builder.AppendInputSymbolTensor(x1_shape)
+                           .AppendInputSymbolTensor(x1_shape)
+                           .AppendInputSymbolTensor(gert::SymbolShape({s2}))
+                           .OutputNum(3)
+                           .Build();
+  ASSERT_EQ(func(infer_context), ge::GRAPH_SUCCESS);
+  ASSERT_EQ(*infer_context->GetOutputSymbolShape(0), x1_shape);
+  ASSERT_EQ(*infer_context->GetOutputSymbolShape(1), gert::SymbolShape({s0, s1, ge::Symbol(1)}));
+  ASSERT_EQ(*infer_context->GetOutputSymbolShape(2), x1_shape);
+  EXPECT_EQ(shape_env.GetAllSymbolCheckInfos().size(), 0);
+}
+
+// InplaceAddRmsNorm 静态 Shape：不引入额外 Guard
+TEST_F(SymbolicShapeInferFuncUT, InferSymbolicShapeForInplaceAddRmsNormStatic) {
+  auto func = GetInferFunc("InplaceAddRmsNorm");
+  ASSERT_NE(func, nullptr);
+  ShapeEnvAttr shape_env;
+  ShapeEnvGuarder guarder(&shape_env);
+  const auto x1_shape = gert::SymbolShape({ge::Symbol(2), ge::Symbol(3), ge::Symbol(4)});
+  InferSymbolShapeContextTestBuilder builder("InplaceAddRmsNorm", "inplace_add_rms_norm_static");
+  auto infer_context = builder.AppendInputSymbolTensor(x1_shape)
+                           .AppendInputSymbolTensor(x1_shape)
+                           .AppendInputSymbolTensor(gert::SymbolShape({ge::Symbol(4)}))
+                           .OutputNum(3)
+                           .Build();
+  ASSERT_EQ(func(infer_context), ge::GRAPH_SUCCESS);
+  ASSERT_EQ(*infer_context->GetOutputSymbolShape(0), x1_shape);
+  ASSERT_EQ(*infer_context->GetOutputSymbolShape(1), gert::SymbolShape({ge::Symbol(2), ge::Symbol(3), ge::Symbol(1)}));
+  ASSERT_EQ(*infer_context->GetOutputSymbolShape(2), x1_shape);
+  EXPECT_EQ(shape_env.GetAllSymbolCheckInfos().size(), 0);
+}
+
+// InplaceAddRmsNorm gamma 秩大于 x1 秩：违反算子约束
+TEST_F(SymbolicShapeInferFuncUT, InferSymbolicShapeForInplaceAddRmsNormGammaRankExceed) {
+  auto func = GetInferFunc("InplaceAddRmsNorm");
+  ASSERT_NE(func, nullptr);
+  ShapeEnvAttr shape_env;
+  ShapeEnvGuarder guarder(&shape_env);
+  const auto s0 = shape_env.CreateSymbol(2, MakeShared<InputShapeSource>(0, 0));
+  const auto s1 = shape_env.CreateSymbol(3, MakeShared<InputShapeSource>(0, 1));
+  InferSymbolShapeContextTestBuilder builder("InplaceAddRmsNorm", "inplace_add_rms_norm_gamma_rank_exceed");
+  auto infer_context = builder.AppendInputSymbolTensor(gert::SymbolShape({s0}))
+                           .AppendInputSymbolTensor(gert::SymbolShape({s0}))
+                           .AppendInputSymbolTensor(gert::SymbolShape({s0, s1}))
+                           .OutputNum(3)
+                           .Build();
+  ASSERT_EQ(func(infer_context), ge::PARAM_INVALID);
+}
+
+// InplaceAddRmsNorm 输入符号缺失：按未提供降级
+TEST_F(SymbolicShapeInferFuncUT, InferSymbolicShapeForInplaceAddRmsNormInputSymbolMissing) {
+  auto func = GetInferFunc("InplaceAddRmsNorm");
+  ASSERT_NE(func, nullptr);
+  ShapeEnvAttr shape_env;
+  ShapeEnvGuarder guarder(&shape_env);
+  const auto s0 = shape_env.CreateSymbol(2, MakeShared<InputShapeSource>(0, 0));
+  InferSymbolShapeContextTestBuilder builder("InplaceAddRmsNorm", "inplace_add_rms_norm_input_missing");
+  auto infer_context = builder.AppendInputSymbolTensor(gert::SymbolShape({s0})).OutputNum(3).Build();
+  ASSERT_EQ(func(infer_context), ge::UNSUPPORTED);
+}
+
+// RotaryMul：输出 y 与输入 x 同 Shape
+TEST_F(SymbolicShapeInferFuncUT, InferSymbolicShapeForRotaryMul) {
+  auto func = GetInferFunc("RotaryMul");
+  ASSERT_NE(func, nullptr);
+  ShapeEnvAttr shape_env;
+  ShapeEnvGuarder guarder(&shape_env);
+  const auto s0 = shape_env.CreateSymbol(1, MakeShared<InputShapeSource>(0, 0));
+  const auto s1 = shape_env.CreateSymbol(16, MakeShared<InputShapeSource>(0, 1));
+  const auto s2 = shape_env.CreateSymbol(1040, MakeShared<InputShapeSource>(0, 2));
+  const auto s3 = shape_env.CreateSymbol(64, MakeShared<InputShapeSource>(0, 3));
+  const auto x_shape = gert::SymbolShape({s0, s1, s2, s3});
+  const auto r_shape = gert::SymbolShape({s0, s1, ge::Symbol(1), s3});
+  InferSymbolShapeContextTestBuilder builder("RotaryMul", "rotary_mul");
+  auto infer_context = builder.AppendInputSymbolTensor(x_shape)
+                           .AppendInputSymbolTensor(r_shape)
+                           .AppendInputSymbolTensor(r_shape)
+                           .OutputNum(1)
+                           .Build();
+  ASSERT_EQ(func(infer_context), ge::GRAPH_SUCCESS);
+  ASSERT_EQ(*infer_context->GetOutputSymbolShape(0), x_shape);
+  EXPECT_EQ(shape_env.GetAllSymbolCheckInfos().size(), 0);
+}
+
+// ChunkGatedDeltaRule：out 与 value 同 Shape，final_state 与 initial_state 同 Shape
+TEST_F(SymbolicShapeInferFuncUT, InferSymbolicShapeForChunkGatedDeltaRule) {
+  auto func = GetInferFunc("ChunkGatedDeltaRule");
+  ASSERT_NE(func, nullptr);
+  ShapeEnvAttr shape_env;
+  ShapeEnvGuarder guarder(&shape_env);
+  const auto s0 = shape_env.CreateSymbol(1, MakeShared<InputShapeSource>(0, 0));
+  const auto s1 = shape_env.CreateSymbol(1040, MakeShared<InputShapeSource>(0, 1));
+  const auto s2 = shape_env.CreateSymbol(2048, MakeShared<InputShapeSource>(0, 2));
+  const auto qkv_shape = gert::SymbolShape({s0, s1, s2});
+  const auto beta_shape = gert::SymbolShape({s0, s1});
+  const auto initial_state_shape = gert::SymbolShape({ge::Symbol(1), ge::Symbol(16), ge::Symbol(128), ge::Symbol(128)});
+  InferSymbolShapeContextTestBuilder builder("ChunkGatedDeltaRule", "chunk_gated_delta_rule");
+  auto infer_context = builder.AppendInputSymbolTensor(qkv_shape)
+                           .AppendInputSymbolTensor(qkv_shape)
+                           .AppendInputSymbolTensor(qkv_shape)
+                           .AppendInputSymbolTensor(beta_shape)
+                           .AppendInputSymbolTensor(initial_state_shape)
+                           .AppendInputSymbolTensor(gert::SymbolShape({ge::Symbol(1)}))
+                           .AppendInputSymbolTensor(beta_shape)
+                           .OutputNum(2)
+                           .Build();
+  ASSERT_EQ(func(infer_context), ge::GRAPH_SUCCESS);
+  ASSERT_EQ(*infer_context->GetOutputSymbolShape(0), qkv_shape);
+  ASSERT_EQ(*infer_context->GetOutputSymbolShape(1), initial_state_shape);
+  EXPECT_EQ(shape_env.GetAllSymbolCheckInfos().size(), 0);
+}
+
+// ChunkGatedDeltaRule initial_state 符号缺失：按未提供降级
+TEST_F(SymbolicShapeInferFuncUT, InferSymbolicShapeForChunkGatedDeltaRuleStateMissing) {
+  auto func = GetInferFunc("ChunkGatedDeltaRule");
+  ASSERT_NE(func, nullptr);
+  ShapeEnvAttr shape_env;
+  ShapeEnvGuarder guarder(&shape_env);
+  const auto s0 = shape_env.CreateSymbol(1, MakeShared<InputShapeSource>(0, 0));
+  const auto s1 = shape_env.CreateSymbol(1040, MakeShared<InputShapeSource>(0, 1));
+  const auto s2 = shape_env.CreateSymbol(2048, MakeShared<InputShapeSource>(0, 2));
+  const auto qkv_shape = gert::SymbolShape({s0, s1, s2});
+  InferSymbolShapeContextTestBuilder builder("ChunkGatedDeltaRule", "chunk_gated_delta_rule_state_missing");
+  auto infer_context = builder.AppendInputSymbolTensor(qkv_shape)
+                           .AppendInputSymbolTensor(qkv_shape)
+                           .AppendInputSymbolTensor(qkv_shape)
+                           .AppendInputSymbolTensor(gert::SymbolShape({s0, s1}))
+                           .OutputNum(2)
+                           .Build();
+  ASSERT_EQ(func(infer_context), ge::UNSUPPORTED);
+}
+
 }  // namespace ge

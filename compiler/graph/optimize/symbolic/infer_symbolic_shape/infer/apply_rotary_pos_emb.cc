@@ -93,6 +93,24 @@ graphStatus ApplyRotaryPosEmbInferSymbolShape(gert::InferSymbolContext *context)
 
 IMPL_OP_INFER_SYMBOL_SHAPE_INNER(ApplyRotaryPosEmb).InferSymbolShape(ApplyRotaryPosEmbInferSymbolShape);
 
+/**
+ * RotaryMul 的符号 Shape 推导。
+ * 【算子功能】对 x 应用旋转位置编码：y = x * r1 + rotate_half(x) * r2，其中 r1/r2 为 cos/sin，
+ *             沿 x 的前导维度广播，输出 y 与输入 x 同 Shape。
+ * 【推导逻辑】透传输入 x 的符号 Shape 到输出 y。
+ * 【算子约束】输入 x 的符号 Shape 必须存在。
+ * 【举例】x=[B,N,S,D]、r1=r2=[B,N,1,D] 时，y=[B,N,S,D]。
+ */
+graphStatus InferShape4RotaryMul(gert::InferSymbolContext *context) {
+  const auto x_shape = context->GetInputSymbolShape(0U);
+  GE_UNSUPPORTED_IF_NULL(x_shape);
+  auto y_shape = context->GetOutputSymbolShape(0U);
+  GE_ASSERT_NOTNULL(y_shape);
+  *y_shape = *x_shape;
+  return GRAPH_SUCCESS;
+}
+IMPL_OP_INFER_SYMBOL_SHAPE_INNER(RotaryMul).InferSymbolShape(InferShape4RotaryMul);
+
 namespace {
 /**
  * RotaryPositionEmbeddingGrad 的符号 Shape 推导。
