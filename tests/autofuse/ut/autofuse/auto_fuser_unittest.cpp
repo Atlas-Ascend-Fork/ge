@@ -164,6 +164,8 @@ ComputeGraphPtr BuildGraphWithSubGraph() {
 
   auto sub_builder1 = GraphBuilder("sub1");
   const auto &data1 = sub_builder1.AddNode("data1", "Data", 0, 1);
+  const auto &output1 = sub_builder1.AddNode("output1", "NetOutput", 1, 1);
+  sub_builder1.AddDataEdge(data1, 0, output1, 0);
   const auto &sub_graph1 = sub_builder1.GetGraph();
   root_graph->AddSubGraph(sub_graph1);
   sub_graph1->SetParentNode(case0);
@@ -173,6 +175,8 @@ ComputeGraphPtr BuildGraphWithSubGraph() {
 
   auto sub_builder2 = GraphBuilder("sub2");
   const auto &data2 = sub_builder2.AddNode("data2", "Data", 0, 1);
+  const auto &output2 = sub_builder2.AddNode("output2", "NetOutput", 1, 1);
+  sub_builder2.AddDataEdge(data2, 0, output2, 0);
   const auto &sub_graph2 = sub_builder2.GetGraph();
   root_graph->AddSubGraph(sub_graph2);
   sub_graph2->SetParentNode(case0);

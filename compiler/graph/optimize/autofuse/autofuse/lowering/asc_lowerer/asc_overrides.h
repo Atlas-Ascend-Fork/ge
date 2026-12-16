@@ -224,12 +224,14 @@ class AscOverrides final : public OpOverrides {
     }
   }
 
-  [[nodiscard]] bool IsScalarGraph() const {
-    return asc_axis_.empty() ||
-           (!asc_axis_.empty() &&
-            std::all_of(asc_axis_repeats_.begin(), asc_axis_repeats_.end(), [](const Expression &exp) -> bool {
-              return (SymbolicUtils::StaticCheckEq(exp, sym::kSymbolOne) == TriBool::kTrue);
-            }));
+  void AddScalarSchedulingAxis() {
+    if (!asc_axis_.empty()) {
+      return;
+    }
+    const auto size = sym::kSymbolOne.Str();
+    const auto axis_id = af::AscGraphCreateAxisBySerializedExpr(*graph_, "scalar_axis", size.get());
+    asc_axis_.push_back(axis_id);
+    asc_axis_repeats_.push_back(sym::kSymbolOne);
   }
 
   [[nodiscard]] bool IsAscAxisEmpty() const {
