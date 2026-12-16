@@ -4468,7 +4468,7 @@ TEST_P(LoopLogicalBroadcastLoweringUT, FallsBackOnlyForComplementary2DBroadcast)
   ASSERT_NE(cg, nullptr);
   auto node = cg->FindFirstNodeMatchType(op_case == 0 ? "LogicalAnd" : (op_case == 1 ? "LogicalOr" : "Equal"));
   ASSERT_NE(node, nullptr);
-  const auto input_dtype = op_case == 2 ? (target_dtype ? DT_INT32 : DT_FLOAT) : (target_dtype ? DT_UINT8 : DT_INT64);
+  const auto input_dtype = op_case == 2 ? (target_dtype ? DT_INT32 : DT_FLOAT) : (target_dtype ? DT_BOOL : DT_INT64);
   for (const auto &input : node->GetInDataNodes()) {
     input->GetOpDesc()->MutableOutputDesc(0)->SetDataType(input_dtype);
   }
