@@ -63,7 +63,7 @@ stages:
     name: Compile
     jobs:
       # ==================== Code Check ====================
-      JOB_CodeCheck_action:
+      JOB_codecheck_action:
         permissions:
           repository: read
           id-token: write
@@ -76,7 +76,7 @@ stages:
           doccheck_image_version: ${{ jobs.JOB_image.outputs.Compile_X86_compiler }}
 
       # ==================== X86 Compile ====================
-      JOB_x86_compiler_ubuntu24:
+      JOB_Compile_X86_compiler_ubuntu24:
         permissions:
           repository: read
           id-token: write
@@ -87,7 +87,7 @@ stages:
           image_version: ${{ jobs.JOB_image.outputs.Compile_X86_compiler_ubuntu24 }}
           arch: 'x64'
 
-      JOB_x86_executor_ubuntu24:
+      JOB_Compile_X86_executor_ubuntu24:
         permissions:
           repository: read
           id-token: write
@@ -98,7 +98,7 @@ stages:
           image_version: ${{ jobs.JOB_image.outputs.Compile_X86_executor_ubuntu24 }}
           arch: 'x64'
 
-      JOB_x86_dflow_ubuntu24:
+      JOB_Compile_X86_dflow_ubuntu24:
         permissions:
           repository: read
           id-token: write
@@ -109,7 +109,7 @@ stages:
           image_version: ${{ jobs.JOB_image.outputs.Compile_X86_dflow_ubuntu24 }}
           arch: 'x64'
 
-      JOB_x86_compiler:
+      JOB_Compile_X86_compiler:
         permissions:
           repository: read
           id-token: write
@@ -120,7 +120,7 @@ stages:
           image_version: ${{ jobs.JOB_image.outputs.Compile_X86_compiler }}
           arch: 'x64'
 
-      JOB_x86_executor:
+      JOB_Compile_X86_executor:
         permissions:
           repository: read
           id-token: write
@@ -131,7 +131,7 @@ stages:
           image_version: ${{ jobs.JOB_image.outputs.Compile_X86_executor }}
           arch: 'x64'
 
-      JOB_x86_dflow:
+      JOB_Compile_X86_dflow:
         permissions:
           repository: read
           id-token: write
@@ -143,7 +143,7 @@ stages:
           arch: 'x64'
 
       # ==================== ARM Compile ====================
-      JOB_arm_compiler:
+      JOB_Compile_ARM_compiler:
         permissions:
           repository: read
           id-token: write
@@ -154,7 +154,7 @@ stages:
           image_version: ${{ jobs.JOB_image.outputs.Compile_ARM_compiler }}
           arch: 'arm64'
 
-      JOB_arm_executor:
+      JOB_Compile_ARM_executor:
         permissions:
           repository: read
           id-token: write
@@ -165,7 +165,7 @@ stages:
           image_version: ${{ jobs.JOB_image.outputs.Compile_ARM_executor }}
           arch: 'arm64'
 
-      JOB_arm_dflow:
+      JOB_Compile_ARM_dflow:
         permissions:
           repository: read
           id-token: write
@@ -176,7 +176,7 @@ stages:
           image_version: ${{ jobs.JOB_image.outputs.Compile_ARM_dflow }}
           arch: 'arm64'
 
-      JOB_arm_compiler_ubuntu24:
+      JOB_Compile_ARM_compiler_ubuntu24:
         permissions:
           repository: read
           id-token: write
@@ -187,7 +187,7 @@ stages:
           image_version: ${{ jobs.JOB_image.outputs.Compile_ARM_compiler_ubuntu24 }}
           arch: 'arm64'
 
-      JOB_arm_executor_ubuntu24:
+      JOB_Compile_ARM_executor_ubuntu24:
         permissions:
           repository: read
           id-token: write
@@ -198,7 +198,7 @@ stages:
           image_version: ${{ jobs.JOB_image.outputs.Compile_ARM_executor_ubuntu24 }}
           arch: 'arm64'
 
-      JOB_arm_dflow_ubuntu24:
+      JOB_Compile_ARM_dflow_ubuntu24:
         permissions:
           repository: read
           id-token: write
@@ -1155,9 +1155,9 @@ stages:
                 set -e
                 # set env
                 export WORKSPACE=${{ steps.process_checkout.outputs.path }}
-                export dflow_url=${{jobs.JOB_arm_dflow_ubuntu24.outputs.compile_run_url}}
-                export executor_url=${{jobs.JOB_arm_executor_ubuntu24.outputs.compile_run_url}}
-                export compiler_url=${{jobs.JOB_arm_compiler_ubuntu24.outputs.compile_run_url}}
+                export dflow_url=${{jobs.JOB_Compile_ARM_dflow_ubuntu24.outputs.compile_run_url}}
+                export executor_url=${{jobs.JOB_Compile_ARM_executor_ubuntu24.outputs.compile_run_url}}
+                export compiler_url=${{jobs.JOB_Compile_ARM_compiler_ubuntu24.outputs.compile_run_url}}
                 export repo_name=${{env.repo_name}}
                 export pr_id=${{ env.MERGE_ID }}
                 export obs_path=${{env.obs_path}}
@@ -1216,9 +1216,9 @@ stages:
                 set -e
                 # set env
                 export WORKSPACE=${{ steps.process_checkout.outputs.path }}
-                export dflow_url=${{jobs.JOB_x86_dflow_ubuntu24.outputs.compile_run_url}}
-                export executor_url=${{jobs.JOB_x86_executor_ubuntu24.outputs.compile_run_url}}
-                export compiler_url=${{jobs.JOB_x86_compiler_ubuntu24.outputs.compile_run_url}}
+                export dflow_url=${{jobs.JOB_Compile_X86_dflow_ubuntu24.outputs.compile_run_url}}
+                export executor_url=${{jobs.JOB_Compile_X86_executor_ubuntu24.outputs.compile_run_url}}
+                export compiler_url=${{jobs.JOB_Compile_X86_compiler_ubuntu24.outputs.compile_run_url}}
                 export repo_name=${{env.repo_name}}
                 export pr_id=${{ env.MERGE_ID }}
                 export obs_path=${{env.obs_path}}
