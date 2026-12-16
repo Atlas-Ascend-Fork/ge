@@ -16,16 +16,19 @@ enum ProfilingAicoreMetrics {
 };
 ```
 
-<!-- npu="950,A3,910b,310b" id1 -->
+<!-- npu="960,950,A3,910b,310b" id1 -->
 kAicoreL2Cache参数支持的产品为：
 
-Atlas 200I/500 A2推理产品
+Ascend 960DT系列产品
 
-Atlas A2系列产品
+Ascend 950PR&950DT系列产品
 
 Atlas A3系列产品
 
-Ascend 950PR&950DT系列产品
+Atlas A2系列产品
+
+Atlas 200I/500 A2推理产品
+
 <!-- end id1 -->
 
 <!-- npu="310b" id2 -->

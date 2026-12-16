@@ -109,7 +109,7 @@ AI处理器部分内置算子有高精度和高性能实现方式，用户可以
 
 列举算子optype的列表，该列表中的算子使用ge.opSelectImplmode参数指定的模式。
 
-**参数值约束：**
+**参数值约束**：
 
 - 列表中的算子使用ge.opSelectImplmode参数指定的模式，当前仅支持指定为high\_precision、high\_performance两种模式，多个算子使用英文逗号进行分隔。
 - 该参数需要与ge.opSelectImplmode参数配合使用，且仅对指定的算子生效，不指定的算子按照默认实现方式选择。例如：ge.opSelectImplmode配置为high\_precision；ge.optypelistForImplmode配置为Pooling、SoftmaxV2。表示对Pooling、SoftmaxV2算子使用统一的高精度模式，未指定算子使用算子的默认实现方式。

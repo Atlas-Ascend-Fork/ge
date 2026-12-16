@@ -4,7 +4,7 @@
 
 用于配置算子编译时使用的AI Core核数。
 
-**参数取值：**"整数1|整数2"（中间使用“|”分隔）或"整数1"，参数值的含义只取决于取值形式，以及AI处理器本身的Cube:Vector核数比例。整数1表示算子编译时使用的AI Core中的Cube Core核数。整数2表示算子编译时使用的Vector Core核数。
+**参数取值**："整数1|整数2"（中间使用“|”分隔）或"整数1"，参数值的含义只取决于取值形式，以及AI处理器本身的Cube:Vector核数比例。整数1表示算子编译时使用的AI Core中的Cube Core核数。整数2表示算子编译时使用的Vector Core核数。
 
 - 取值场景1（成对写法）："整数1|整数2"形式，直接按配置分配，不做派生；整数1和整数2要满足1:1或者1:2关系。
 
@@ -25,7 +25,7 @@ AI处理器的Cube:Vector核数比例可从`${INSTALL_DIR}/<arch>-linux/data/pla
     ```
 如上所示，说明AI处理器上最多存在24个Cube Core，48个Vector Core，Cube:Vector核数比例为1:2，按照取值场景2，"整数1"配置为12时，派生24个Vector Core核数，若未配置`cube_core_cnt`，则以`ai_core_cnt`作为Cube Core数量计算比例。
 
-**参数值约束：**
+**参数值约束**：
 
 - 成对写法中右侧配置为0（如"整数1|0"）或留空（如"整数1|"）时，等同于只配置整数1，会按单值写法参与Vector Core核数派生；只配置"0"（单值0）时等同于不配置该参数，不做派生。
 - 整个参数值需大于等于0、小于等于对应核数的最大值；单值写法的取值范围为1~最大Cube Core核数（无独立Cube Core的产品为最大AI Core核数）。超出范围或格式非法（如带“+”、前导零、空格、小数、非数字、溢出）时，解析阶段仅打印告警、不派生，初始化阶段上报参数非法（E10001）。
@@ -34,7 +34,7 @@ AI处理器的Cube:Vector核数比例可从`${INSTALL_DIR}/<arch>-linux/data/pla
 
 其中，$\{INSTALL\_DIR\}请替换为CANN软件安装后文件存储路径。以root用户安装为例，安装后文件默认存储路径为：/usr/local/Ascend/cann。<arch\>表示具体操作系统架构，xxx请根据实际产品进行选择。
 
-**配置示例：**
+**配置示例**：
 
 - 场景1配置示例：
 
@@ -84,17 +84,17 @@ AI处理器的Cube:Vector核数比例可从`${INSTALL_DIR}/<arch>-linux/data/pla
 
 用于控制同一个Session内多线程并行编译多张图的能力。如果配置为"1"，会禁止变量转换格式（参考ge.exec.variable\_acc说明）。
 
-**参数取值：**
+**参数取值**：
 
 - "0"，默认值，同一个Session内一个线程编译多张图。
 - "1"，表示允许用户在一个Session内使用多个线程并发编译多张图。
 
-**使用约束：**
+**使用约束**：
 
 - 如果配置为"1"，不能同时配置ge.exec.variable\_acc为"True"，否则会校验报错。
 - 如果配置为"1"，资源类算子如果导致其他图重编译，立即报错。
 
-**配置示例：**
+**配置示例**：
 
 ```c++
 {"ge.AllowMultiGraphParallelCompile", "1"};
@@ -117,9 +117,9 @@ AI处理器的Cube:Vector核数比例可从`${INSTALL_DIR}/<arch>-linux/data/pla
 
 第一组在模型开始计算前完成拷贝；其余组在模型计算过程中拷贝，与模型计算重叠执行。
 
-**参数取值：**
+**参数取值**：
 
-- "0"：关闭重叠。所有输入完成H2D拷贝后，模型才开始计算。默认值。
+- "0"：（默认值）关闭重叠。所有输入完成H2D拷贝后，模型才开始计算。
 - "1"：开启自动规划。GE自动对输入分组，并在模型计算过程中拷贝部分输入。
 - 逗号分隔的分组边界，例如"44,64,68"：手动指定输入如何分组。
 
@@ -141,7 +141,7 @@ AI处理器的Cube:Vector核数比例可从`${INSTALL_DIR}/<arch>-linux/data/pla
     [InputH2DOverlap] H2D overlap groups: mode=manual, boundaries=[44,64,68]
     ```
 
-**推荐配置：**
+**推荐配置**：
 
 适用于静态shape、单流图，并且模型包含较多Host输入、H2D拷贝开销较大、模型前段计算能够覆盖部分输入拷贝场景。
 
@@ -151,7 +151,7 @@ AI处理器的Cube:Vector核数比例可从`${INSTALL_DIR}/<arch>-linux/data/pla
 
 > 注：GE INFO日志通过环境变量`ASCEND_GLOBAL_LOG_LEVEL`设置，取值为`1`表示INFO级别（0=DEBUG，1=INFO，2=WARN，3=ERROR），详细说明请参见《[环境变量参考](https://gitcode.com/cann/docs/blob/master/docs/en/env-vars/README.md)》。
 
-**配置示例：**
+**配置示例**：
 
 - 自动规划：
 
@@ -165,7 +165,7 @@ AI处理器的Cube:Vector核数比例可从`${INSTALL_DIR}/<arch>-linux/data/pla
     {"ge.compile.h2dOverlappedWithCompute", "44,64,68"};
     ```
 
-**使用约束：**
+**使用约束**：
 
 - 当前仅对静态shape模型生效。
 - 当前仅支持单流图。
@@ -203,13 +203,13 @@ AI处理器的Cube:Vector核数比例可从`${INSTALL_DIR}/<arch>-linux/data/pla
 
 用于配置算子编译磁盘缓存模式。
 
-**参数取值：**
+**参数取值**：
 
 - enable：（默认值）表示启用算子编译缓存。启用后可以避免针对相同编译参数及算子参数的算子重复编译，从而提升编译速度。
 - force：启用算子编译缓存功能，区别于enable模式，force模式下会强制刷新缓存，即先删除已有缓存，再重新编译并加入缓存。比如当用户的python变更、依赖库变更、算子调优后知识库变更等，需要先指定为force用于先清理已有的缓存，后续再修改为enable模式，以避免每次编译时都强制刷新缓存。
 - disable：表示禁用算子编译缓存，算子重新编译。
 
-**使用约束：**
+**使用约束**：
 
 - 如果要自行指定算子编译磁盘缓存的路径，则需要与ge.op\_compiler\_cache\_dir配合使用。
 - 由于force选项会先删除已有缓存，所以不建议在程序并行编译时设置，否则可能会导致其他模型使用的缓存内容被清除而导致失败。
@@ -260,7 +260,7 @@ AI处理器的Cube:Vector核数比例可从`${INSTALL_DIR}/<arch>-linux/data/pla
 
     **若同时配置了op\_cache.ini文件和环境变量，则优先读取op\_cache.ini文件中的配置项，若op\_cache.ini文件和环境变量都未设置，则读取系统默认值：默认磁盘空间大小500MB，默认保留缓存空间的50%。**
 
-**配置示例：**
+**配置示例**：
 
 ```c++
 {"ge.op_compiler_cache_mode", "enable"};
@@ -276,7 +276,7 @@ AI处理器的Cube:Vector核数比例可从`${INSTALL_DIR}/<arch>-linux/data/pla
 
 **参数值格式**：路径支持大小写字母（a-z，A-Z）、数字（0-9）、下划线（\_）、中划线（-）、句点（.）、中文字符。
 
-**默认值：**$HOME/atc\_data
+**默认值**：$HOME/atc\_data
 
 - 如果参数指定的路径存在且有效，则在指定的路径下自动创建子目录kernel\_cache；如果指定的路径不存在但路径有效，则先自动创建目录，然后在该路径下自动创建子目录kernel\_cache。
 - 用户请不要在**默认缓存目录**下存放其他自有内容，自有内容在软件包安装或升级时会同默认缓存目录一并被删除。
@@ -293,9 +293,9 @@ AI处理器的Cube:Vector核数比例可从`${INSTALL_DIR}/<arch>-linux/data/pla
 
 该参数与ge.fusionSwitchFile的区别是：ge.fusionSwitchFile仅能关闭图融合和UB融合的规则，并且需要单独配置JSON文件，而该参数适用于所有规则，通过参数就能指定融合规则，不需要再单独设置JSON文件。如果两个参数都配置，且配置了同一个融合规则，则以ge.optimizationSwitch参数配置的为准。
 
-**参数取值：**"Passname1:on;Passname2:off"，可以拼接多个key-value键值对，key为Pass名称，value为on（表示开）或off（表示关），不支持大小写模式匹配，多组配置使用英文分号分隔。可配置的融合规则请参见[融合规则列表](../../../../../user_guides/graph_dev/appendix/fusion_rule_list.md)。
+**参数取值**："Passname1:on;Passname2:off"，可以拼接多个key-value键值对，key为Pass名称，value为on（表示开）或off（表示关），不支持大小写模式匹配，多组配置使用英文分号分隔。可配置的融合规则请参见[融合规则列表](../../../../../user_guides/graph_dev/appendix/fusion_rule_list.md)。
 
-**配置示例：**
+**配置示例**：
 
 ```c++
 {"ge.optimizationSwitch", "Passname1:on;Passname2:off"};
@@ -309,14 +309,14 @@ AI处理器的Cube:Vector核数比例可从`${INSTALL_DIR}/<arch>-linux/data/pla
 
 对算子进行图模式编译时，可选择的不同的图遍历模式。主要面向在线推理场景。
 
-**参数取值：**
+**参数取值**：
 
 - 0：BFS，Breadth First Search，广度优先遍历策略。
 - 1：（默认值）DFS，Depth First Search，深度优先遍历策略。
 - 2：RDFS，Reverse DFS，反向深度优先遍历策略。
 - 3：StableRDFS，稳定拓扑序策略，针对图里已有的算子，不会改变其计算顺序；针对图里新增的算子，使用RDFS遍历策略。
 
-**配置示例：**
+**配置示例**：
 
 ```c++
 {"ge.topoSortingMode", "1"};
@@ -332,12 +332,12 @@ AI处理器的Cube:Vector核数比例可从`${INSTALL_DIR}/<arch>-linux/data/pla
 
 与[ge.aicoreNum](#geaicorenum)配套使用：ge.aicoreNum支持“AI Core数\|Vector Core数”成对写法；当ge.aicoreNum仅配置单值（或成对写法右侧为空、0）时，GE按AI处理器Cube:Vector比例自动派生本参数并写回options；显式配置本参数时优先生效，ge.aicoreNum不再触发派生覆盖。
 
-**参数取值：**
+**参数取值**：
 
 - 正整数n：1~AI处理器包含的最大Vector Core核数（`${INSTALL_DIR}/<arch>-linux/data/platform_config/xxx.ini`文件中的`vector_core_cnt`取值）。
 - 0或空：表示未配置，按默认的`vector_core_cnt`生效。
 
-**参数值约束：**
+**参数值约束**：
 
 - 仅支持非负十进制数字字符串，不支持前导零、空格、正负号、小数点等；格式非法报E10001。
 - 显式配置的取值优先于ge.aicoreNum派生：ge.aicoreNum单值写法（含"6\|"、"6\|0"）不再派生覆盖；ge.aicoreNum成对写法右侧为空或0时保留本参数显式值。
@@ -345,7 +345,7 @@ AI处理器的Cube:Vector核数比例可从`${INSTALL_DIR}/<arch>-linux/data/pla
 - 自动派生仅在AI处理器Cube:Vector比例为1:1或1:2时进行，比例为1:1时派生值等于AI Core数，为1:2时派生值为AI Core数的2倍；比例不支持、AI处理器无独立Vector Core、AI Core数超过Cube核数时不派生，仅打印告警信息。
 - 核数生效优先级：算子级属性`_op_vectorcore_num` > 本参数 > 默认`vector_core_cnt`。
 
-**配置示例：**
+**配置示例**：
 
 ```c++
 {"ge.vectorcoreNum", "12"};

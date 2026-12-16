@@ -97,6 +97,9 @@ AI处理器的Cube:Vector核数比例可从`${INSTALL_DIR}/<arch>-linux/data/pla
 
 **产品支持情况：**
 
+<!-- npu="960" id1 -->
+- Ascend 960DT系列产品：不支持
+<!-- end id1 -->
 <!-- npu="950" id17 -->
 - Ascend 950PR&950DT系列产品：不支持
 <!-- end id17 -->

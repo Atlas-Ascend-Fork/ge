@@ -4,17 +4,17 @@
 
 数据缓存优化开关。
 
-**参数取值：**
+**参数取值**：
 
 - l1\_optimize：表示开启l1优化。当前版本该参数无效，等同于off\_optimize。
 - l2\_optimize：（默认值）表示开启l2优化。
 - off\_optimize：表示关闭数据缓存优化。
 
-**使用建议：**
+**使用建议**：
 
 建议打开数据缓存优化功能：开启数据缓存优化可提高计算效率、提升性能，但由于部分算子在实现上可能存在未考虑的场景，导致影响精度，因此在出现精度问题时可以尝试关闭数据缓存优化。如果关闭数据缓存优化功能后，精度达标，则需要识别出问题算子，进一步分析、解决算子问题；解决算子问题后，建议仍旧保持开启数据缓存优化功能。
 
-**配置示例：**
+**配置示例**：
 
 ```c++
 {"ge.bufferOptimize", "l2_optimize"};
@@ -31,7 +31,7 @@
 - 1：开启dump功能，从dump\_path读取dump文件保存路径，dump\_path为None时会产生异常。
 - 0：（默认值）关闭dump功能。
 
-**配置示例：**
+**配置示例**：
 
 ```c++
 {"ge.exec.enableDump", "0"};
@@ -41,14 +41,14 @@
 
 **生效级别**：全局/session
 
-**使用约束：**
+**使用约束**：
 
 - 该参数与ge.exec.enableDumpDebug参数，全局场景以及同一个Session内场景，不能同时设置。
 - 若“ge.exec.enableDump/ge.exec.enableDumpDebug（二选一）”参数配置为“1”，同时“ge.exec.enable\_exception\_dump”配置为“1”（即开启普通ExceptionDump），此时：
   - 针对动态shape网络，仅“ge.exec.enable\_exception\_dump”生效。
   - 针对静态shape网络，“ge.exec.enable\_exception\_dump”与“ge.exec.enableDump/ge.exec.enableDumpDebug（二选一）”都生效。
-<!-- npu="950,A3,910b,910,310p" id6 -->
-- OM2 模型场景下启用dump功能时，需确保驱动软件包版本不低于Ascend HDK 26.3.0。
+<!-- npu="960,950,A3,910b,910,310p" id6 -->
+- OM2模型场景下启用dump功能时，需确保驱动软件包版本不低于Ascend HDK 26.3.0。
 <!-- end id6 -->
 
 ## ge.exec.enableDumpDebug
@@ -58,7 +58,7 @@
 - 1：开启溢出检测功能，从ge.exec.dumpPath读取Dump文件保存路径，路径配置为None时会产生异常。
 - 0：（默认值）关闭溢出检测功能。
 
-**配置示例：**
+**配置示例**：
 
 ```c++
 {"ge.exec.enableDumpDebug", "0"};
@@ -68,14 +68,14 @@
 
 **生效级别**：全局/session
 
-**使用约束：**
+**使用约束**：
 
 - 该参数与ge.exec.enableDump参数，全局场景以及同一个Session内场景，不能同时设置。
 - 若“ge.exec.enableDump/ge.exec.enableDumpDebug（二选一）”参数配置为“1”，同时“ge.exec.enable\_exception\_dump”配置为“1”（即开启普通ExceptionDump），此时：
   - 针对动态shape网络，仅“ge.exec.enable\_exception\_dump”生效。
   - 针对静态shape网络，“ge.exec.enable\_exception\_dump”与“ge.exec.enableDump/ge.exec.enableDumpDebug（二选一）”都生效。
-<!-- npu="950,A3,910b,910,310p" id7 -->
-- OM2 模型场景下启用溢出检测功能时，需确保驱动软件包版本不低于Ascend HDK 26.3.0。
+<!-- npu="960,950,A3,910b,910,310p" id7 -->
+- OM2模型场景下启用溢出检测功能时，需确保驱动软件包版本不低于Ascend HDK 26.3.0。
 <!-- end id7 -->
 
 ## ge.exec.dumpData
@@ -85,7 +85,7 @@
 - tensor：（默认值）dump算子数据。
 - stats：dump算子统计数据，保存结果为csv格式。一般情况下dump算子数据量大，用户可以尝试dump算子统计数据。
 
-**配置示例：**
+**配置示例**：
 
 ```c++
 {"ge.exec.dumpData", "tensor"};
@@ -99,7 +99,7 @@
 
 溢出检测模式。
 
-**参数取值：**
+**参数取值**：
 
 - aicore\_overflow：AI Core算子溢出检测，检测在算子输入数据正常的情况下，输出是否不正常的极大值（如float16下65500,38400,51200这些值）。一旦检测出这类问题，需要根据网络实际需求和算子逻辑来分析溢出原因并修改算子实现。
 - atomic\_overflow：Atomic Add溢出检测，即除了AI Core之外，还有其他涉及浮点计算的模块，比如SDMA，检测这些部分出现的溢出问题。
@@ -117,7 +117,7 @@ Atlas A3系列产品
 <!-- end id3 -->
 <!-- end id1 -->
 
-**配置示例：**
+**配置示例**：
 
 ```c++
 {"ge.exec.dumpDebugMode", "all"};
@@ -151,13 +151,13 @@ dump模式，用于指定dump算子输入数据还是输出数据。取值如下
 - output：（默认值）仅dump算子输出数据。
 - all：dump算子输入和输出数据。
 
-**配置示例：**
+**配置示例**：
 
 ```c++
 {"ge.exec.dumpMode", "input"};
 ```
 
-**使用约束：**
+**使用约束**：
 
 配置为all时，由于部分算子在执行过程中会修改输入数据，例如集合通信类算子HcomAllGather、HcomAllReduce等，因此系统在进行dump时，会在算子执行前dump算子输入，在算子执行后dump算子输出，这样，针对同一个算子，算子输入、输出的dump数据是分开落盘，会出现多个dump文件，在解析dump文件后，用户可通过文件内容判断是输入还是输出。
 
@@ -186,7 +186,7 @@ dump文件生成在该参数指定的目录下，即\{dump\_path\}/\{time\}/\{de
 
 多个迭代用“|”分隔，例如：0|5|10；也可以用"-"指定迭代范围，例如：0|3-5|10。
 
-**配置示例：**
+**配置示例**：
 
 ```c++
 {"ge.exec.dumpStep", "None"};
@@ -228,8 +228,8 @@ dump文件生成在该参数指定的目录下，即\{dump\_path\}/\{time\}/\{de
     }
 }
 ```
-<!-- npu="950" id4 -->
-**Ascend 950PR&950DT系列产品不支持UB融合，可以不配置UBFusion。**
+<!-- npu="960,950" id4 -->
+**Ascend 950PR&950DT系列产品、Ascend 960DT系列产品不支持UB融合，可以不配置UBFusion。**
 <!-- end id4 -->
 
 同时支持用户一键关闭融合规则：
@@ -248,8 +248,8 @@ dump文件生成在该参数指定的目录下，即\{dump\_path\}/\{time\}/\{de
     }
 }
 ```
-<!-- npu="950" id5 -->
-**Ascend 950PR&950DT系列产品不支持UB融合，可以不配置UBFusion。**
+<!-- npu="960,950" id5 -->
+**Ascend 950PR&950DT系列产品、Ascend 960DT系列产品不支持UB融合，可以不配置UBFusion。**
 <!-- end id5 -->
 
 需要注意的是：
@@ -273,7 +273,7 @@ dump文件生成在该参数指定的目录下，即\{dump\_path\}/\{time\}/\{de
     }
     ```
 
-**配置示例：**
+**配置示例**：
 
 ```c++
 {"ge.fusionSwitchFile", "/home/test/fusion_switch.cfg"};

@@ -2,6 +2,8 @@
 
 本节所列属性名为通过[SetAttr](./GNode/SetAttr.md)接口可设置的属性名称，级别都为算子级，头文件位于CANN软件安装后文件存储路径下的include/ge/ge\_api\_types.h。
 
+其中\_op\_aicore\_num、\_op\_vectorcore\_num为算子级控核属性，优先级高于options参数[ge.aicoreNum](./options_params/operator_and_graph_compilation.md#geaicorenum)、[ge.vectorcoreNum](./options_params/operator_and_graph_compilation.md#gevectorcorenum)，算子最终生效核数按“算子级 \> 全局选项 \> 平台默认”的顺序确定。
+
 ## \_enable\_inner\_parallel
 
 是否允许\_user\_stream\_label内的算子按照GE原有的并发策略分流。
@@ -19,12 +21,11 @@
 
 全量芯片支持。
 
-<!-- npu="950,A3,910b" id1 -->
 ## \_op\_aicore\_num
 
 用于配置算子编译时使用的AI Core中的Cube Core核数。
 
-参数取值：整数类型，整数需要大于等于0，小于等于AI处理器包含的最大Cube Core数量。配置为0不会报错，但会被当作未配置处理，不产生控核效果。
+**参数取值**：整数类型，整数需要大于等于0，小于等于AI处理器包含的最大Cube Core数量。配置为0不会报错，但会被当作未配置处理，不产生控核效果。
 
 不同AI处理器包含的最大Cube Core的数量可从`${INSTALL_DIR}/<arch>-linux/data/platform_config/xxx.ini`文件查看，如下所示，说明AI处理器上存在24个Cube Core。
 
@@ -40,20 +41,37 @@ vector_core_cnt=48
 
 **产品支持情况：**
 
+<!-- npu="960" id9 -->
+- Ascend 960DT系列产品：支持
+<!-- end id9 -->
+<!-- npu="950" id10 -->
 - Ascend 950PR&950DT系列产品：支持
+<!-- end id10 -->
+<!-- npu="A3" id11 -->
 - Atlas A3系列产品：支持
+<!-- end id11 -->
+<!-- npu="910b" id12 -->
 - Atlas A2系列产品：支持
+<!-- end id12 -->
+<!-- npu="310p" id13 -->
 - Atlas推理系列产品：不支持
+<!-- end id13 -->
+<!-- npu="910" id14 -->
 - Atlas训练系列产品：不支持
+<!-- end id14 -->
+<!-- npu="310b" id15 -->
 - Atlas 200I/500 A2推理产品：不支持
-<!-- end id1 -->
+<!-- end id15 -->
+<!-- npu="IPV350" id16 -->
+- IPV350：不支持
+<!-- end id16 -->
+<!-- @ref: ge/res/docs/zh/api/graph_engine_api/cpp/ge/attribute_name_list_res.md#id2 -->
 
-<!-- npu="950,A3,910b" id2 -->
 ## \_op\_vectorcore\_num
 
 用于配置算子编译时使用的AI Core中的Vector Core核数。
 
-参数取值：整数类型，整数需要大于等于0，小于等于AI处理器包含的最大Vector Core数量。配置为`0`不会报错，但会被当作未配置处理，不产生控核效果。
+**参数取值**：整数类型，整数需要大于等于0，小于等于AI处理器包含的最大Vector Core数量。配置为`0`不会报错，但会被当作未配置处理，不产生控核效果。
 
 不同AI处理器包含的最大Vector Core的数量可从`${INSTALL_DIR}/<arch>-linux/data/platform_config/xxx.ini`文件查看，如下所示，说明AI处理器上存在48个Vector Core。
 
@@ -69,13 +87,31 @@ vector_core_cnt=48
 
 **产品支持情况：**
 
+<!-- npu="960" id1 -->
+- Ascend 960DT系列产品：支持
+<!-- end id1 -->
+<!-- npu="950" id2 -->
 - Ascend 950PR&950DT系列产品：支持
-- Atlas A3系列产品：支持
-- Atlas A2系列产品：支持
-- Atlas推理系列产品：不支持
-- Atlas训练系列产品：不支持
-- Atlas 200I/500 A2推理产品：不支持
 <!-- end id2 -->
+<!-- npu="A3" id3 -->
+- Atlas A3系列产品：支持
+<!-- end id3 -->
+<!-- npu="910b" id4 -->
+- Atlas A2系列产品：支持
+<!-- end id4 -->
+<!-- npu="310p" id5 -->
+- Atlas推理系列产品：不支持
+<!-- end id5 -->
+<!-- npu="910" id6 -->
+- Atlas训练系列产品：不支持
+<!-- end id6 -->
+<!-- npu="310b" id7 -->
+- Atlas 200I/500 A2推理产品：不支持
+<!-- end id7 -->
+<!-- npu="IPV350" id8 -->
+- IPV350：不支持
+<!-- end id8 -->
+<!-- @ref: ge/res/docs/zh/api/graph_engine_api/cpp/ge/attribute_name_list_res.md#id1 -->
 
 ## \_op\_exec\_never\_timeout
 
