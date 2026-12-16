@@ -202,8 +202,8 @@ bash scripts/check_env.sh
   ```
 
   > [!CAUTION]注意
-  > * 此处的安装路径（无论默认还是指定）需与前面安装toolkit包时的路径保持一致。安装完成后，用户编译生成的`GE`软件包会替换已安装CANN开发套件包中的`GE`相关软件。
-  > * `cann-dflow-executor_<version>_<arch>.run`软件包仅在使用[dflow特性](https://hiascend.com/document/redirect/CannCommunityDataflow)时需要，若仅使用GE图编译和执行功能，可选择不安装。该包中含有`cann-udf-compat.tar.gz`(UDF兼容升级包)，会在业务启动时加载至Device侧，加载过程中驱动默认会进行安全验签，以确保包的可信性。开发者通过本仓源码自行编译产生的`cann-udf-compat.tar.gz`不含签名头，因此必须关闭驱动的安全验签机制才能使用。关闭验签方式：
+  > - 此处的安装路径（无论默认还是指定）需与前面安装toolkit包时的路径保持一致。安装完成后，用户编译生成的`GE`软件包会替换已安装CANN开发套件包中的`GE`相关软件。
+  > - `cann-dflow-executor_<version>_<arch>.run`软件包仅在使用[dflow特性](https://hiascend.com/document/redirect/CannCommunityDataflow)时需要，若仅使用GE图编译和执行功能，可选择不安装。该包中含有`cann-udf-compat.tar.gz`(UDF兼容升级包)，会在业务启动时加载至Device侧，加载过程中驱动默认会进行安全验签，以确保包的可信性。开发者通过本仓源码自行编译产生的`cann-udf-compat.tar.gz`不含签名头，因此必须关闭驱动的安全验签机制才能使用。关闭验签方式：
   >
   >   关闭验签功能依赖Ascend NPU驱动软件包（Ascend HDK 25.5.T2.B001及以上版本），可以通过该Ascend HDK配套的npu-smi工具查询版本和关闭验签，详见[查询基本信息](https://support.huawei.com/enterprise/zh/doc/EDOC1100540362/4a8adb57?idPath=23710424|251366513|254884019|261408772|252764743)，[设置自定义验签能力使能状态](https://support.huawei.com/enterprise/zh/doc/EDOC1100540362/3152813c?idPath=23710424|251366513|254884019|261408772|252764743)，[设置验签模式](https://support.huawei.com/enterprise/zh/doc/EDOC1100540362/a484ba7b?idPath=23710424|251366513|254884019|261408772|252764743)命令文档，需要以root用户在物理机上执行（由于权限问题，WebIDE暂不支持）。
   >    以device 0为例 （其中 -i 后面的参数是device id）：
@@ -216,13 +216,13 @@ bash scripts/check_env.sh
 
 - 特性化安装（可选）
 
-  `cann-ge-executor_<version>_<arch>.run` 支持按特性裁剪安装，减少磁盘占用。使用 `--feature=<f1,f2>` 指定特性集合；不指定时与上述全量安装一致。
+  `cann-ge-executor_<version>_<arch>.run`支持按特性裁剪安装，减少磁盘占用。使用`--feature=<f1,f2>`指定特性集合；不指定时与上述全量安装一致。
 
   | 特性 | 说明 |
-  |---|---|
-  | `static_graph` | OM2 离线模型的静态 shape 执行 |
-  | `dump` | dump 能力（附加特性，需与 `static_graph` 一起使用；未安装时 dump 不使能，业务正常） |
-  | `hccl` | HCCL 通信（附加特性，需与 `static_graph` 一起使用；含 HCCL 算子的模型需要） |
+  | --- | --- |
+  | `static_graph` | OM2离线模型的静态shape执行 |
+  | `dump` | OM2场景dump能力（附加特性，需与`static_graph`一起使用；未安装时dump不使能，业务正常） |
+  | `hccl` | OM2场景HCCL集合通信（附加特性，需与`static_graph`一起使用；含HCCL算子的模型需要） |
 
   ```shell
   # 仅静态图执行
@@ -236,10 +236,10 @@ bash scripts/check_env.sh
   ```
 
   > [!NOTE]说明
-  > * `dump`、`hccl` 不能单独指定，必须与 `static_graph` 一起使用，例如 `--feature=static_graph,dump`。
-  > * 裁剪安装仅支持执行静态 shape 的 OM2 模型；动态 shape 模型、custom op 模型，以及使用单算子执行（`aclop*`）或 BLAS（`aclblas*`）接口的应用，需要全量安装（不指定 `--feature`）。
-  > * 裁剪安装环境下，加载传统 `.om` 模型时，`aclmdlLoadFromFile`、`aclmdlLoadFromMem` 等接口返回 `ACL_ERROR_API_NOT_SUPPORT`；如需执行此类模型，请改为全量安装。
-  > * 升级时按本次是否指定 `--feature` 决定安装形态：指定则按该特性集合裁剪安装，不指定则升级为全量安装；卸载时始终全量卸载，无需指定该参数。
+  > - `dump`、`hccl`不能单独指定，必须与`static_graph`一起使用，例如`--feature=static_graph,dump`。
+  > - 裁剪安装仅支持执行静态shape的OM2模型；动态shape模型、custom op模型，以及使用单算子执行（`aclop*`）或BLAS（`aclblas*`）接口的应用，需要全量安装（不指定`--feature`）。
+  > - 裁剪安装环境下，加载传统`.om`模型时，`aclmdlLoadFromFile`、`aclmdlLoadFromMem`等接口返回`ACL_ERROR_API_NOT_SUPPORT`；如需执行此类模型，请改为全量安装。
+  > - 升级时按本次是否指定`--feature`决定安装形态：指定则按该特性集合裁剪安装，不指定则升级为全量安装；卸载时始终全量卸载，无需指定该参数。
 
 - 卸载
 

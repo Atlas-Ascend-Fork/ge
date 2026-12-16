@@ -59,3 +59,22 @@
 - [开发指南](./contributions/)
 
   记录开发过程中的关键设计原则、约束汇总和编码红线，指导代码编写和检视。
+
+## 注意事项
+
+以下产品文档目录中的文档以中文版本为准。英文版本由专业团队翻译和审校后发布，受翻译与发布周期影响，可能滞后于中文版本。如中英文版本存在差异，请以中文版本为准。
+
+- [docs/zh/api](./api/)
+- [docs/zh/user_guides/atc_tools](./user_guides/atc_tools/)
+- [docs/zh/user_guides/dflow](./user_guides/dflow/)
+- [docs/zh/user_guides/env_vars](./user_guides/env_vars/)
+- [docs/zh/user_guides/error_codes](./user_guides/error_codes/)
+- [docs/zh/user_guides/graph_dev](./user_guides/graph_dev/)
+- [docs/zh/user_guides/llm_datadist](./user_guides/llm_datadist/)
+- [docs/en/api（译自docs/zh/api）](../en/api/)
+- [docs/en/user_guides/atc_tools（译自docs/zh/user_guides/atc_tools）](../en/user_guides/atc_tools/)
+- [docs/en/user_guides/dflow（译自docs/zh/user_guides/dflow）](../en/user_guides/dflow/)
+- [docs/en/user_guides/env_vars（译自docs/zh/user_guides/env_vars）](../en/user_guides/env_vars/)
+- [docs/en/user_guides/error_codes（译自docs/zh/user_guides/error_codes）](../en/user_guides/error_codes/)
+- [docs/en/user_guides/graph_dev（译自docs/zh/user_guides/graph_dev）](../en/user_guides/graph_dev/)
+- [docs/en/user_guides/llm_datadist（译自docs/zh/user_guides/llm_datadist）](../en/user_guides/llm_datadist/)
