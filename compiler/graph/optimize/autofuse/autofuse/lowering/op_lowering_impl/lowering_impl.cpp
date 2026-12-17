@@ -657,9 +657,10 @@ graphStatus Broadcast(const std::vector<loop::Index> &indices, loop::Index &broa
 static bool HasUnsupportedComplementaryBroadcast(const NodePtr &node, const std::vector<loop::Index> &indices,
                                                  const std::vector<ge::DataType> &dtypes,
                                                  const loop::Index &broadcasted) {
-  if (indices.size() != 2U || !(((node->GetType() == "LogicalAnd" || node->GetType() == "LogicalOr") &&
-                                 dtypes[0] == DT_UINT8 && dtypes[1] == DT_UINT8) ||
-                                (node->GetType() == "Equal" && dtypes[0] == DT_INT32 && dtypes[1] == DT_INT32))) {
+  if (indices.size() != 2U ||
+      !(((node->GetType() == "LogicalAnd" || node->GetType() == "LogicalOr") &&
+         (dtypes[0] == DT_BOOL || dtypes[0] == DT_UINT8) && (dtypes[1] == DT_BOOL || dtypes[1] == DT_UINT8)) ||
+        (node->GetType() == "Equal" && dtypes[0] == DT_INT32 && dtypes[1] == DT_INT32))) {
     return false;
   }
   std::string npu_arch;

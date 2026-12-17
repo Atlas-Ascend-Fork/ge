@@ -77,6 +77,38 @@ class AutofuseCounter : public Counter {
 };
 }  // namespace
 
+// 把只读取 shape 的算子（GatherShapes / Shape）的输入 desc dtype 对齐到生产者输出 dtype。
+// 目的：GatherShapes 仅用输入的 shape、不消费数据；若其输入 desc 声明为 FLOAT 而生产者是 BF16，
+// GE 在 FeInsertTransNode 阶段会为此插入 BF16->FLOAT 的 Cast（纯浪费）。
+Status AlignShapeOnlyOpInputDtype(const ComputeGraphPtr &graph, uint32_t &changed) {
+  GE_ASSERT_NOTNULL(graph);
+  for (const auto &node : graph->GetAllNodes()) {
+    GE_ASSERT_NOTNULL(node);
+    const auto op_desc = node->GetOpDesc();
+    GE_ASSERT_NOTNULL(op_desc);
+    const auto &type = op_desc->GetType();
+    if ((type != "GatherShapes") && (type != "Shape")) {
+      continue;
+    }
+    for (const auto &in_anchor : node->GetAllInDataAnchors()) {
+      if ((in_anchor == nullptr) || (in_anchor->GetPeerOutAnchor() == nullptr)) {
+        continue;
+      }
+      const auto peer = in_anchor->GetPeerOutAnchor();
+      const auto peer_desc = peer->GetOwnerNode()->GetOpDesc();
+      GE_ASSERT_NOTNULL(peer_desc);
+      const auto peer_dtype = peer_desc->GetOutputDesc(peer->GetIdx()).GetDataType();
+      const auto in_desc = op_desc->MutableInputDesc(static_cast<uint32_t>(in_anchor->GetIdx()));
+      if ((in_desc == nullptr) || (in_desc->GetDataType() == peer_dtype)) {
+        continue;
+      }
+      in_desc->SetDataType(peer_dtype);
+      ++changed;
+    }
+  }
+  return SUCCESS;
+}
+
 Status AutoFusePass::Run(ComputeGraphPtr graph) {
   const char *kSuffix = (graph->GetParentGraph() != nullptr) ? "_Subgraph" : "";
   GE_DUMP(graph, std::string("AutoFuser_BeforeAutoFuse") + kSuffix);
@@ -105,6 +137,11 @@ Status AutoFusePass::Run(ComputeGraphPtr graph) {
     auto autofuse_counter = MakeUnique<AutofuseCounter>();
     GE_ASSERT_NOTNULL(autofuse_counter);
     GE_ASSERT_SUCCESS(LoweringAndCanFuseWithCounter(graph, autofuse_counter.get()));
+    // 把只读 shape 的算子（GatherShapes/Shape）的输入 dtype 对齐到生产者，
+    // 避免 GE 在 FeInsertTransNode 阶段为其插入 BF16->FLOAT 的 Cast（GatherShapes 只取 shape，不消费数据）。
+    uint32_t shapeop_changed = 0U;
+    GE_ASSERT_SUCCESS(AlignShapeOnlyOpInputDtype(graph, shapeop_changed));
+    GELOGI("[AutoFuseOpt] align shape-op input dtype: %u", shapeop_changed);
     GE_ASSERT_SUCCESS(MarkEngineAttrForAutofuseNode(graph));
   }
   GE_DUMP(graph, std::string("AutoFuser_AfterAllFuse") + kSuffix);
