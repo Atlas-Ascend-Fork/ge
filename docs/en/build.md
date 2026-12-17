@@ -112,7 +112,16 @@ If your compilation environment can access the network, or has completed [Offlin
   bash build.sh --<pkg_type>
   ```
 
---\<pkg_type> (optional): Represents sub-package type, values include `ge_compiler`, `ge_executor` and `dflow`. Different compilation parameters compile different sub-packages. If not set, all three sub-packages will be compiled simultaneously.
+--\<pkg_type> (optional): Represents sub-package type, values include `ge_compiler`, `ge_executor` and `dflow`. Different compilation parameters compile different sub-packages. If not set, all three sub-packages will be compiled simultaneously. The mapping between sub-packages and source directories / artifacts is as follows:
+
+| Option | Output Package | Primary Source Directories & Artifacts |
+| --- | --- | --- |
+| `--ge_compiler` | `cann-ge-compiler_<version>_<arch>.run` | `compiler/` (FE/FFTS/AICPU/DVPP/RTS/HCCE/GE Local engines), `parser/`, `api/` (`atc`, `ge_runner`, `acl_op_compiler`, `ge_python`), host-side `dflow/runner/` (`libdflow_runner.so`, `flow_graph`, `llm_engine`) |
+| `--ge_executor` | `cann-ge-executor_<version>_<arch>.run` | `runtime/` (`davinci_executor`, `hybrid_executor`, `gert`, `om2_executor`, `custom_op_runtime`), `base/`, `graph_metadef/`, `api/acl/`, host-side `dflow/base/` & `dflow/deployer/` (`data_flow_base`, `model_deployer`) |
+| `--dflow` | `cann-dflow-executor_<version>_<arch>.run` | Device-side and executor process components: `dflow/deployer/daemon/` (`deployer_daemon`), `dflow/udf/` (`npu_executor_main`, `host_cpu_executor_main`, `udf_executor`, `flow_func`, `cann-udf-compat.tar.gz`) |
+
+> [!NOTE]Note
+> Host-side `dflow/runner/` (`libdflow_runner.so`) belongs to `--ge_compiler`, and host-side `dflow/base/` & `dflow/deployer/` libraries belong to `--ge_executor`. When modifying those host-side source files, build with the corresponding option (or default all-package build); running `bash build.sh --dflow` alone will not rebuild those host-side libraries.
 
 More compilation parameters can be viewed through `bash build.sh -h`. After successful compilation, `cann-<component>_<version>_<arch>.run` software package will be generated in the `build_out` directory.
 
@@ -177,18 +186,24 @@ After compilation is complete, users can perform developer testing.
 
   ```bash
   # UT/ST testing will stub some dependent .so files, need to clear LD_LIBRARY_PATH and ASCEND_OPP_PATH environment variables to avoid interference from CANN/Ascend environment already installed on host machine
+  # Setting ASCEND_COREDUMP_SIGNAL=none also avoids secondary asc_dumper shared-library errors when LD_LIBRARY_PATH is unset
   unset LD_LIBRARY_PATH
   unset ASCEND_OPP_PATH
+  export ASCEND_COREDUMP_SIGNAL=none
   ./build_ut/tests/ge/ut/ge/ut_libge_multiparts_utest # You can view included individual cases through --gtest_list_tests, and execute individual cases through --gtest_filter parameter
+  # ST executables are located under build_st/tests/ge/st/testcase/, e.g. ./build_st/tests/ge/st/testcase/graph_engine_test --gtest_filter=...
   ```
 
 - Clean build artifacts:
 
-  `UT/ST` test case compilation output directories are `build_ut` and `build_st`. If you want to clear historical compilation records, you can execute the following operations:
+  `UT/ST` test case compilation output directories are `build_ut` and `build_st`. If you want to clear historical compilation records (and any leftover core dumps), you can execute the following operations:
 
   ```bash
-  rm -rf build_ut/ build_st/ output/ build/ build_out/ cov/
+  rm -rf build_ut/ build_st/ output/ build/ build_out/ cov/ core.*
   ```
+
+  > [!NOTE]Note
+  > `tests/run_test.sh` disables core dump generation by default (`ulimit -c 0`) and sets `ASCEND_COREDUMP_SIGNAL=none` to prevent crashing tests from leaving multi-GB core files or secondary `asc_dumper` error noise. To keep core dumps for debugging, run `GE_TEST_KEEP_CORE=1 bash tests/run_test.sh ...`.
 
 > [!NOTE]Note
 > Detailed command parameters supported by `tests/run_test.sh` script can be viewed through `bash tests/run_test.sh -h`.

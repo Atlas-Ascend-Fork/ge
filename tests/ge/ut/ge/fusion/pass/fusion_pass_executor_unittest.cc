@@ -27,6 +27,7 @@
 #include "common/python_runtime/python_fallback_codegen_helper.h"
 #include "common/util/error_manager/error_manager.h"
 #include "es_ge_test_ops.h"
+#include "ge_running_env/python_host_env.h"
 #include "graph/debug/ge_attr_define.h"
 #include "graph/operator_factory_impl.h"
 #include "graph/utils/graph_utils_ex.h"
@@ -85,11 +86,21 @@ constexpr const char *kConfiguredNativeBridgeModule =
     "def clear_loaded_pass_modules():\n"
     "    pass\n";
 
+int QueryRealPyIsInitializedForUt();
+
+// Mirrors the ST exit order in test_main.cc: GE-side Python bridge cleanup first, then the host
+// interpreter is finalized. The interpreter must be down afterwards and nothing may touch it again.
 class PythonPassProcessShutdownEnvironment final : public ::testing::Environment {
  public:
+  void SetUp() override {
+    test_python_host::EnsureHostPythonInitialized(false);
+  }
+
   void TearDown() override {
     (void)unsetenv(kEnvPythonPassPath);
     ShutdownPythonPassesForProcess();
+    test_python_host::FinalizeHostPython();
+    EXPECT_EQ(QueryRealPyIsInitializedForUt(), 0);
   }
 };
 
@@ -696,6 +707,43 @@ void ForgetNativeModuleForUt() {
       "        sys.modules.pop(name, None)\n");
 }
 
+// FusionPassExecutor's EnsureBridgeReady() calls py::initialize_interpreter() before acquiring
+// the GIL whenever Py_IsInitialized() reports 0; pybind11's precheck then touches
+// PyErr_Occurred(), which requires the calling thread to own a PyThreadState. The ST host
+// (test_main.cc) pre-initializes Python and releases the main-thread GIL, so a test that
+// deliberately mocks Py_IsInitialized() == 0 must hold the GIL for that call.
+class ScopedMainThreadGilForUt {
+ public:
+  ScopedMainThreadGilForUt() {
+    if (QueryRealPyIsInitializedForUt() == 0) {
+      return;
+    }
+    using PyGILStateEnsureFn = int (*)();
+    auto *gil_ensure = reinterpret_cast<PyGILStateEnsureFn>(dlsym(RTLD_DEFAULT, "PyGILState_Ensure"));
+    if (gil_ensure != nullptr) {
+      state_ = gil_ensure();
+      held_ = true;
+    }
+  }
+  ~ScopedMainThreadGilForUt() {
+    if (!held_) {
+      return;
+    }
+    using PyGILStateReleaseFn = void (*)(int);
+    auto *gil_release = reinterpret_cast<PyGILStateReleaseFn>(dlsym(RTLD_DEFAULT, "PyGILState_Release"));
+    if (gil_release != nullptr) {
+      gil_release(state_);
+    }
+  }
+
+  ScopedMainThreadGilForUt(const ScopedMainThreadGilForUt &) = delete;
+  ScopedMainThreadGilForUt &operator=(const ScopedMainThreadGilForUt &) = delete;
+
+ private:
+  int state_{0};
+  bool held_{false};
+};
+
 class ScopedLoadedPythonPassForUt {
  public:
   ~ScopedLoadedPythonPassForUt() {
@@ -955,13 +1003,17 @@ class UtestFusionPassExecutor : public testing::Test {
     if (old_python_path != nullptr) {
       has_python_path_bak_ = true;
       python_path_bak_ = old_python_path;
-      if (python_path_bak_.find(ST_FUSION_PASS_PY_INSTALL_DIR) == std::string::npos) {
+      const std::string wrapped_bak = ":" + python_path_bak_ + ":";
+      const std::string wrapped_target = ":" + std::string(ST_FUSION_PASS_PY_INSTALL_DIR) + ":";
+      if (wrapped_bak.find(wrapped_target) == std::string::npos) {
         const std::string new_python_path = std::string(ST_FUSION_PASS_PY_INSTALL_DIR) + ":" + python_path_bak_;
         (void)setenv("PYTHONPATH", new_python_path.c_str(), 1);
+        added_python_path_entry_ = true;
       }
       PrependPythonPathForUt(ST_FUSION_PASS_PY_INSTALL_DIR);
       return;
     }
+    added_python_path_entry_ = true;
     (void)setenv("PYTHONPATH", ST_FUSION_PASS_PY_INSTALL_DIR, 1);
     PrependPythonPathForUt(ST_FUSION_PASS_PY_INSTALL_DIR);
 #endif
@@ -969,7 +1021,9 @@ class UtestFusionPassExecutor : public testing::Test {
 
   void RestorePythonPathForSt() {
 #ifdef ST_FUSION_PASS_PY_INSTALL_DIR
-    RemovePythonPathForUt(ST_FUSION_PASS_PY_INSTALL_DIR);
+    if (added_python_path_entry_) {
+      RemovePythonPathForUt(ST_FUSION_PASS_PY_INSTALL_DIR);
+    }
     if (has_python_path_bak_) {
       (void)setenv("PYTHONPATH", python_path_bak_.c_str(), 1);
     } else {
@@ -977,6 +1031,7 @@ class UtestFusionPassExecutor : public testing::Test {
     }
     python_path_bak_.clear();
     has_python_path_bak_ = false;
+    added_python_path_entry_ = false;
 #endif
   }
 
@@ -985,6 +1040,7 @@ class UtestFusionPassExecutor : public testing::Test {
   std::map<std::string, std::string> session_options_bak_;
   std::string python_path_bak_;
   bool has_python_path_bak_{false};
+  bool added_python_path_entry_{false};
   bool data_infer_registered_{false};
   bool netoutput_infer_registered_{false};
 };
@@ -1632,8 +1688,7 @@ TEST_F(UtestFusionPassExecutor, PythonFallbackCodegen_ReportsInProcessErrorAndKe
   PythonFusionPassRegistrar registrar = {&RecordPythonPassFromDirectBridge,
                                          &RecordPythonResourcePlanPassFromDirectBridge};
   // Initialize Python with its normal search path, without importing a native module.
-  api->reset_bridge_state();
-  ForgetNativeModuleForUt();
+  CleanupBridgeStateForUt(*api);
   PythonFusionPassBridgeArtifactConfig empty_config = {nullptr, nullptr};
   ASSERT_EQ(api->set_artifact_config(&empty_config), SUCCESS);
   EXPECT_EQ(api->register_passes(&registrar), FAILED);
@@ -1713,8 +1768,7 @@ TEST_F(UtestFusionPassExecutor, PythonPassBridgeCApi_ConfiguredNativeModulePathF
   ASSERT_NE(api->register_passes, nullptr);
   ASSERT_NE(api->reset_bridge_state, nullptr);
 
-  api->reset_bridge_state();
-  ForgetNativeModuleForUt();
+  CleanupBridgeStateForUt(*api);
 
   PythonFusionPassRegistrar registrar = {&RecordPythonPassFromDirectBridge,
                                          &RecordPythonResourcePlanPassFromDirectBridge};
@@ -1795,6 +1849,7 @@ TEST_F(UtestFusionPassExecutor, PythonPassPybindBridge_InterpreterInitialization
   g_direct_bridge_registered_count = 0;
   {
     ScopedPyIsInitializedInitFailureForUt scoped_init_failure;
+    ScopedMainThreadGilForUt scoped_main_thread_gil;
     EXPECT_EQ(api->register_passes(&registrar), FAILED);
     EXPECT_GE(g_py_is_initialized_call_count.load(std::memory_order_acquire), 2U);
   }
@@ -2028,6 +2083,25 @@ TEST_F(UtestFusionPassExecutor, LoadPassPlugins_PythonPass) {
 
   EXPECT_EQ(LoadPassPlugins(), SUCCESS);
   EXPECT_EQ(UnloadPassPlugins(), SUCCESS);
+}
+
+TEST_F(UtestFusionPassExecutor, LoadPassPlugins_PythonPass_ReloadAndRunAfterUnload) {
+  EnsureSharedPybindPassFile();
+  const auto &marker_file = GetSharedPybindMarkerFilePath();
+  ScopedEnvVar scoped_py_pass_path(kEnvPythonPassPath, GetSharedPybindPassFilePath());
+
+  for (int round = 0; round < 2; ++round) {
+    (void)remove(marker_file.c_str());
+    ASSERT_EQ(LoadPassPlugins(), SUCCESS);
+    {
+      auto target_compute_graph = gert::ShareGraph::BuildSingleNodeGraph();
+      const auto expected_graph_name = target_compute_graph->GetName();
+      FusionPassExecutor pass_executor;
+      EXPECT_EQ(pass_executor.RunPasses(target_compute_graph, CustomPassStage::kAfterInferShape), SUCCESS);
+      EXPECT_EQ(ReadFile(marker_file), expected_graph_name + "|PythonPybindBridgePass");
+    }
+    EXPECT_EQ(UnloadPassPlugins(), SUCCESS);
+  }
 }
 
 TEST_F(UtestFusionPassExecutor, PythonPatternFusionPass_CreateRunHooksAndDestroy) {

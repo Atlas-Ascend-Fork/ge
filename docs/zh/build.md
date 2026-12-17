@@ -112,7 +112,16 @@ bash scripts/check_env.sh
   bash build.sh --<pkg_type>
   ```
 
---\<pkg_type>（可选）：表示子包类型，取值包括`ge_compiler`、`ge_executor`与`dflow`，不同编译参数编译不同子包，不设置则同时编译三种子包。
+--\<pkg_type>（可选）：表示子包类型，取值包括`ge_compiler`、`ge_executor`与`dflow`，不同编译参数编译不同子包，不设置则同时编译三种子包。各子包与源码目录/产物范围的对应关系如下：
+
+| 编译参数 | 生成子包 | 主要源码目录与核心产物 |
+| --- | --- | --- |
+| `--ge_compiler` | `cann-ge-compiler_<version>_<arch>.run` | `compiler/`（含 FE/FFTS/AICPU/DVPP/RTS/HCCE/GE Local 引擎）、`parser/`、`api/`（`atc`、`ge_runner`、`acl_op_compiler`、`ge_python`）、Host 侧 `dflow/runner/`（`libdflow_runner.so`、`flow_graph`、`llm_engine`） |
+| `--ge_executor` | `cann-ge-executor_<version>_<arch>.run` | `runtime/`（`davinci_executor`、`hybrid_executor`、`gert`、`om2_executor`、`custom_op_runtime`）、`base/`、`graph_metadef/`、`api/acl/`、Host 侧 `dflow/base/` 与 `dflow/deployer/`（`data_flow_base`、`model_deployer`） |
+| `--dflow` | `cann-dflow-executor_<version>_<arch>.run` | Device 侧与执行进程组件：`dflow/deployer/daemon/`（`deployer_daemon`）、`dflow/udf/`（`npu_executor_main`、`host_cpu_executor_main`、`udf_executor`、`flow_func`、`cann-udf-compat.tar.gz`） |
+
+> [!NOTE]说明
+> Host 侧 `dflow/runner/`（`libdflow_runner.so`）归属 `--ge_compiler` 子包，Host 侧 `dflow/base/` 与 `dflow/deployer/` 库归属 `--ge_executor` 子包；修改上述 Host 侧源码时请使用对应参数（或默认全量编译），仅执行 `bash build.sh --dflow` 不会重新编译这些 Host 侧库。
 
 更多编译参数可以通过`bash build.sh -h`查看；编译成功后，会在`build_out`目录下生成`cann-<component>_<version>_<arch>.run`软件包。
 
@@ -175,18 +184,24 @@ bash scripts/check_env.sh
 
   ```bash
   # 测试UT/ST会对部分依赖so进行打桩处理，需要清除LD_LIBRARY_PATH和ASCEND_OPP_PATH环境变量，避免宿主机已安装的 CANN/Ascend 环境干扰测试
+  # 同时建议设置 ASCEND_COREDUMP_SIGNAL=none，避免异常退出时 CANN asc_dumper 因缺少 LD_LIBRARY_PATH 输出额外报错干扰日志
   unset LD_LIBRARY_PATH
   unset ASCEND_OPP_PATH
+  export ASCEND_COREDUMP_SIGNAL=none
   ./build_ut/tests/ge/ut/ge/ut_libge_multiparts_utest # 可以通过 --gtest_list_tests 查看包含的单用例，并通过 --gtest_filter 参数执行单用例
+  # ST 可执行文件位于 build_st/tests/ge/st/testcase/ 下，例如：./build_st/tests/ge/st/testcase/graph_engine_test --gtest_filter=...
   ```
 
 - 清理产物：
 
-  `UT/ST`测试用例编译输出目录为`build_ut`和`build_st`，如果想清除历史编译记录，可执行如下操作：
+  `UT/ST`测试用例编译输出目录为`build_ut`和`build_st`，如果想清除历史编译记录（及可能残留的 core 转储文件），可执行如下操作：
 
   ```bash
-  rm -rf build_ut/ build_st/ output/ build/ build_out/ cov/
+  rm -rf build_ut/ build_st/ output/ build/ build_out/ cov/ core.*
   ```
+
+  > [!NOTE]说明
+  > `tests/run_test.sh` 默认关闭 core 转储（`ulimit -c 0`）并默认设置 `ASCEND_COREDUMP_SIGNAL=none`，以避免异常用例在 `build_ut/`、`build_st/` 或仓库根目录生成 GB 级 core 文件及二次报错污染。如需保留 core 文件用于调试，可执行 `GE_TEST_KEEP_CORE=1 bash tests/run_test.sh ...`。
 
 > [!NOTE]说明
 > `tests/run_test.sh`脚本支持的详细命令参数可通过`bash tests/run_test.sh -h`查看。
