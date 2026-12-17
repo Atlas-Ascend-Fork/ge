@@ -85,6 +85,16 @@ UINT32 InferBuiltinSymbolShape(gert::InferSymbolContext *context) {
   return GRAPH_SUCCESS;
 }
 
+UINT32 ComputeHostSymbolFailed(gert::InferSymbolComputeContext *context) {
+  (void)context;
+  return GRAPH_FAILED;
+}
+
+UINT32 InferBuiltinSymbolShapeFailed(gert::InferSymbolContext *context) {
+  (void)context;
+  return GRAPH_FAILED;
+}
+
 UINT32 ComputeHostSymbol(gert::InferSymbolComputeContext *context) {
   (void)context;
   ++g_host_compute_call_count;
@@ -93,8 +103,10 @@ UINT32 ComputeHostSymbol(gert::InferSymbolComputeContext *context) {
 
 IMPL_OP_INFER_SYMBOL_SHAPE_INNER(BuiltinSymbolShapeForContextTest).InferSymbolShape(InferBuiltinSymbolShape);
 IMPL_OP_INFER_SYMBOL_SHAPE_INNER(CustomSymbolNotChangedWithBuiltinOp).InferSymbolShape(InferBuiltinSymbolShape);
+IMPL_OP_INFER_SYMBOL_SHAPE_INNER(InferSymbolShapeFailOp).InferSymbolShape(InferBuiltinSymbolShapeFailed);
 REGISTER_SYMBOLIC_KERNEL(CustomSymbolicInferCapabilityOp, ComputeHostSymbol);
 REGISTER_SYMBOLIC_KERNEL(CustomSymbolNotChangedWithBuiltinOp, ComputeHostSymbol);
+REGISTER_SYMBOLIC_KERNEL(HostComputeFailOp, ComputeHostSymbolFailed);
 
 class TestSymbolicInferOp final : public SymbolicInferOp {
  public:
@@ -6293,5 +6305,37 @@ TEST_F(SymbolicShapeInferenceUT, InferCustomSymbolFailedDiscardsOutput) {
   EXPECT_EQ(SymbolicShapeInference().Infer(graph), ge::PARAM_INVALID);
   EXPECT_EQ(g_custom_symbol_call_count, 1U);
   EXPECT_EQ(op_desc->GetOutputDesc(0).GetAttrsGroup<SymbolicDescAttr>(), nullptr);
+}
+
+TEST_F(SymbolicShapeInferenceUT, InferSymbolShapeFunc_Failed_WhenRetNeitherSuccessNorUnsupported) {
+  // 打到 DoInferAndUpdate 中对 infer_ret 的断言（修复漏传 ret）
+  auto graph = std::make_shared<ComputeGraph>("InferSymbolShapeFailGraph");
+  auto op_desc = std::make_shared<OpDesc>("fail_op", "InferSymbolShapeFailOp");
+  GeTensorDesc tensor_desc(GeShape({-1}), FORMAT_ND, DT_FLOAT);
+  tensor_desc.SetOriginShape(GeShape({-1}));
+  ASSERT_EQ(op_desc->AddInputDesc(tensor_desc), GRAPH_SUCCESS);
+  ASSERT_EQ(op_desc->AddOutputDesc(tensor_desc), GRAPH_SUCCESS);
+  auto input_attr = op_desc->MutableInputDesc(0)->GetOrCreateAttrsGroup<SymbolicDescAttr>();
+  ASSERT_NE(input_attr, nullptr);
+  input_attr->symbolic_tensor.SetOriginSymbolShape(gert::SymbolShape({Symbol("d0")}));
+  ASSERT_NE(graph->AddNode(op_desc), nullptr);
+
+  EXPECT_NE(SymbolicShapeInference().Infer(graph), SUCCESS);
+}
+
+TEST_F(SymbolicShapeInferenceUT, InferSymbolCompute_Failed_WhenRetNeitherSuccessNorUnsupported) {
+  // 打到 DoComputeAndUpdate 中对 ret 的断言（修复漏传 ret）
+  auto graph = std::make_shared<ComputeGraph>("HostComputeFailGraph");
+  auto op_desc = std::make_shared<OpDesc>("host_fail", "HostComputeFailOp");
+  GeTensorDesc tensor_desc(GeShape({-1}), FORMAT_ND, DT_FLOAT);
+  tensor_desc.SetOriginShape(GeShape({-1}));
+  ASSERT_EQ(op_desc->AddInputDesc(tensor_desc), GRAPH_SUCCESS);
+  ASSERT_EQ(op_desc->AddOutputDesc(tensor_desc), GRAPH_SUCCESS);
+  auto input_attr = op_desc->MutableInputDesc(0)->GetOrCreateAttrsGroup<SymbolicDescAttr>();
+  ASSERT_NE(input_attr, nullptr);
+  input_attr->symbolic_tensor.SetOriginSymbolShape(gert::SymbolShape({Symbol("d0")}));
+  ASSERT_NE(graph->AddNode(op_desc), nullptr);
+
+  EXPECT_NE(SymbolicShapeInference().Infer(graph), SUCCESS);
 }
 }  // namespace ge
