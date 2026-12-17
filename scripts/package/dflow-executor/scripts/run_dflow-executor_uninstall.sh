@@ -12,7 +12,7 @@
 username="$(id -un)"
 usergroup="$(id -gn)"
 is_quiet=n
-curpath=$(dirname $(readlink -f "$0"))
+curpath="$(dirname "$(readlink -f "$0")")"
 common_func_path="${curpath}/common_func.inc"
 pkg_version_path="${curpath}/../version.info"
 

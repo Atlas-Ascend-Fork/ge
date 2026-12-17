@@ -12,7 +12,7 @@
 username="$(id -un)"
 usergroup="$(id -gn)"
 is_quiet=n
-curpath=$(dirname $(readlink -f "$0"))
+curpath="$(dirname "$(readlink -f "$0")")"
 ge_compiler_func_path="${curpath}/ge-compiler_func.sh"
 common_func_path="${curpath}/common_func.inc"
 pkg_version_path="${curpath}/../version.info"

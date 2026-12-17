@@ -10,7 +10,7 @@
 # -----------------------------------------------------------------------------------------------------------
 
 USER_ID=$(id -u)
-CURRENT_DIR=$(dirname $(readlink -f $0))
+CURRENT_DIR="$(dirname "$(readlink -f "$0")")"
 SOURCE_DIR=${CURRENT_DIR}/packages
 
 if [ "${USER_ID}" != "0" ]; then
