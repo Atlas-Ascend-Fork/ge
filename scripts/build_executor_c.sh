@@ -270,7 +270,12 @@ generate_package()
 
   for lib in "${RUNTIME_LIB[@]}";
   do
-    find ${OUTPUT_PATH}/${LIB_PATH} -maxdepth 1 -name "$lib" -exec cp -f {} ${OUTPUT_PATH}/${RUNTIME_PATH} \;
+    local source_lib="${OUTPUT_PATH}/${LIB_PATH}/${lib}"
+    if [[ ! -f "$source_lib" || ! -s "$source_lib" ]]; then
+      echo "Missing or empty runtime library: $source_lib" >&2
+      return 1
+    fi
+    cp -f "$source_lib" "${OUTPUT_PATH}/${RUNTIME_PATH}/"
   done
 
   tar -zcf ge_executor_lib.tar runtime
