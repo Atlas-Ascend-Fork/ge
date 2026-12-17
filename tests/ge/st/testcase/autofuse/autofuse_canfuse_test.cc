@@ -16,7 +16,6 @@
 #include "ge_graph_dsl/assert/graph_assert.h"
 #include "ge_graph_dsl/graph_dsl.h"
 #include "graph/optimize/autofuse/autofuse_optimize.h"
-#include "compiler/graph/passes/feature/auto_fuse_pass.h"
 #include "graph/option/optimization_option.h"
 #include "register/optimization_option_registry.h"
 #include "compiler/graph/build/model_builder.h"
@@ -1349,10 +1348,10 @@ TEST(AscIrExpressionTypeIdTest, StableForAscIrSerialization) {
  *   1. RuntimeStub 返回 NpuArch=2201，自动融合开启。
  * 测试步骤：
  *   1. 手动将 experimental_lowering_transpose/gather/slice/split 置为 true（模拟环境变量使能）。
- *   2. 构造一张静态 elementwise 图，直接运行 AutoFusePass（避免 Session 全量编译开销）。
- *   3. 融合结束后检查上述四个开关。
+ *   2. 构造并编译一张静态 elementwise 图。
+ *   3. 编译结束后检查上述四个开关。
  * 预期结果：
- *   1. AutoFusePass 执行成功。
+ *   1. 图编译成功。
  *   2. transpose/gather/slice/split 四个开关均被强制置为 false。
  */
 TEST_F(TestCanfusePass, test_force_disable_lowering_passes_on_npu_arch_2201) {
@@ -1376,8 +1375,10 @@ TEST_F(TestCanfusePass, test_force_disable_lowering_passes_on_npu_arch_2201) {
   lowering_config.experimental_lowering_slice = true;
   lowering_config.experimental_lowering_split = true;
 
-  AutoFusePass pass;
-  const auto run_ret = pass.Run(graph);
+  std::map<AscendString, AscendString> options = {{"ge.oo.level", "O3"}};
+  Session session(options);
+  const auto add_ret = session.AddGraph(1, *graph, options);
+  const auto compile_ret = (add_ret == SUCCESS) ? session.CompileGraph(1) : add_ret;
 
   const bool transpose_disabled = !lowering_config.experimental_lowering_transpose;
   const bool gather_disabled = !lowering_config.experimental_lowering_gather;
@@ -1388,7 +1389,8 @@ TEST_F(TestCanfusePass, test_force_disable_lowering_passes_on_npu_arch_2201) {
   lowering_config.experimental_lowering_slice = false;
   lowering_config.experimental_lowering_split = false;
 
-  EXPECT_EQ(run_ret, SUCCESS);
+  EXPECT_EQ(add_ret, SUCCESS);
+  EXPECT_EQ(compile_ret, SUCCESS);
   EXPECT_TRUE(transpose_disabled);
   EXPECT_TRUE(gather_disabled);
   EXPECT_TRUE(slice_disabled);
