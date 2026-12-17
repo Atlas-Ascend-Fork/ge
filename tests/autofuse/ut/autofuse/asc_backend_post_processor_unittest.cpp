@@ -33,6 +33,21 @@
 
 namespace ge {
 using namespace autofuse;
+
+// 测试桩：使"算子支持 Scalar 输入"的查询返回 true。同时重写 IsScalarInputSupportedIfExchangeInputs 是为了兼容
+// 新版 libaihac_codegen 的 vtable 槽位（上游 ascir_registry.h 新增 IsScalarInputDtypeSupported 后槽位后移一个）。
+class ScalarInputSupportedCodegenStub : public af::ascir::AscIrCodegen {
+ public:
+  bool IsScalarInputSupported(const std::vector<bool> &is_scalar_list) const override {
+    (void)is_scalar_list;
+    return true;
+  }
+
+  bool IsScalarInputSupportedIfExchangeInputs(const std::vector<bool> &is_scalar_list) const override {
+    (void)is_scalar_list;
+    return true;
+  }
+};
 class AscBackendPostProcessorTest : public testing::Test {
  protected:
   void SetUp() override {
@@ -19409,13 +19424,7 @@ TEST_F(AscBackendPostProcessorTest, BroadcastBackward_ScalarNotOK) {
 
 // Broadcast后移判断Scalar节点后的Brc在其后计算节点支持Scalar时也支持后移
 TEST_F(AscBackendPostProcessorTest, BroadcastBackward_ScalarOK) {
-  // 添加自定义AscIrCodegen实现，使IsScalarInputSupported返回true
-  class TestAscIrCodegenStub : public af::ascir::AscIrCodegen {
-   public:
-    bool IsScalarInputSupported(const std::vector<bool> &is_scalar_list) const override {
-      return true;
-    }
-  };
+  // 使用文件级桩，使 IsScalarInputSupported 查询返回 true
 
   // 获取当前平台信息
   std::string platform_name;
@@ -19427,7 +19436,7 @@ TEST_F(AscBackendPostProcessorTest, BroadcastBackward_ScalarOK) {
 
   // 创建AscIrImpl对象，设置codegen创建函数
   af::ascir::AscIrImpl ir_impl;
-  ir_impl.codegen = []() { return std::unique_ptr<af::ascir::AscIrCodegen>(new TestAscIrCodegenStub()); };
+  ir_impl.codegen = []() { return std::unique_ptr<af::ascir::AscIrCodegen>(new ScalarInputSupportedCodegenStub()); };
 
   // 创建AscIrDef对象并添加实现
   af::ascir::AscIrDef ir_def;
@@ -19598,13 +19607,7 @@ TEST_F(AscBackendPostProcessorTest, BroadcastBackward_ScalarMulRefsNOK2) {
 
 // Broadcast后移判断Scalar节点后的Brc多引用场景在其后计算节点支持Scalar时也支持后移（Broadcast多引用）
 TEST_F(AscBackendPostProcessorTest, BroadcastBackward_ScalarMulRefsOK) {
-  // 添加自定义AscIrCodegen实现，使IsScalarInputSupported返回true
-  class TestAscIrCodegenStub : public af::ascir::AscIrCodegen {
-   public:
-    bool IsScalarInputSupported(const std::vector<bool> &is_scalar_list) const override {
-      return true;
-    }
-  };
+  // 使用文件级桩，使 IsScalarInputSupported 查询返回 true
 
   // 获取当前平台信息
   std::string platform_name;
@@ -19616,7 +19619,7 @@ TEST_F(AscBackendPostProcessorTest, BroadcastBackward_ScalarMulRefsOK) {
 
   // 创建AscIrImpl对象，设置codegen创建函数
   af::ascir::AscIrImpl ir_impl;
-  ir_impl.codegen = []() { return std::unique_ptr<af::ascir::AscIrCodegen>(new TestAscIrCodegenStub()); };
+  ir_impl.codegen = []() { return std::unique_ptr<af::ascir::AscIrCodegen>(new ScalarInputSupportedCodegenStub()); };
 
   // 创建AscIrDef对象并添加实现
   af::ascir::AscIrDef ir_def;
@@ -19688,13 +19691,7 @@ TEST_F(AscBackendPostProcessorTest, BroadcastBackward_ScalarMulRefsOK) {
 
 // Broadcast后移判断Scalar节点后的Brc在其后计算节点支持Scalar时也支持后移（Scalar多引用）
 TEST_F(AscBackendPostProcessorTest, BroadcastBackward_ScalarMulRefsOK2) {
-  // 添加自定义AscIrCodegen实现，使IsScalarInputSupported返回true
-  class TestAscIrCodegenStub : public af::ascir::AscIrCodegen {
-   public:
-    bool IsScalarInputSupported(const std::vector<bool> &is_scalar_list) const override {
-      return true;
-    }
-  };
+  // 使用文件级桩，使 IsScalarInputSupported 查询返回 true
 
   // 获取当前平台信息
   std::string platform_name;
@@ -19706,7 +19703,7 @@ TEST_F(AscBackendPostProcessorTest, BroadcastBackward_ScalarMulRefsOK2) {
 
   // 创建AscIrImpl对象，设置codegen创建函数
   af::ascir::AscIrImpl ir_impl;
-  ir_impl.codegen = []() { return std::unique_ptr<af::ascir::AscIrCodegen>(new TestAscIrCodegenStub()); };
+  ir_impl.codegen = []() { return std::unique_ptr<af::ascir::AscIrCodegen>(new ScalarInputSupportedCodegenStub()); };
 
   // 创建AscIrDef对象并添加实现
   af::ascir::AscIrDef ir_def;
@@ -19773,13 +19770,7 @@ TEST_F(AscBackendPostProcessorTest, BroadcastBackward_ScalarMulRefsOK2) {
 
 // Broadcast后移判断Scalar节点后的Brc在其后计算节点不支持Scalar时不支持后移（Brc多引用+多输入公共Brc触发后移但多引用部分无法后移）
 TEST_F(AscBackendPostProcessorTest, BroadcastBackward_ScalarMulRefsOK3) {
-  // 添加自定义AscIrCodegen实现，使IsScalarInputSupported返回true
-  class TestAscIrCodegenStub : public af::ascir::AscIrCodegen {
-   public:
-    bool IsScalarInputSupported(const std::vector<bool> &is_scalar_list) const override {
-      return true;
-    }
-  };
+  // 使用文件级桩，使 IsScalarInputSupported 查询返回 true
 
   // 获取当前平台信息
   std::string platform_name;
@@ -19791,7 +19782,7 @@ TEST_F(AscBackendPostProcessorTest, BroadcastBackward_ScalarMulRefsOK3) {
 
   // 创建AscIrImpl对象，设置codegen创建函数
   af::ascir::AscIrImpl ir_impl;
-  ir_impl.codegen = []() { return std::unique_ptr<af::ascir::AscIrCodegen>(new TestAscIrCodegenStub()); };
+  ir_impl.codegen = []() { return std::unique_ptr<af::ascir::AscIrCodegen>(new ScalarInputSupportedCodegenStub()); };
 
   // 创建AscIrDef对象并添加实现
   af::ascir::AscIrDef ir_def;
@@ -19861,13 +19852,7 @@ TEST_F(AscBackendPostProcessorTest, BroadcastBackward_ScalarMulRefsOK3) {
 
 // Broadcast后移判断Scalar节点后的Brc在其后计算节点不支持Scalar时不支持后移（Scalar多引用+多输入公共Brc触发后移）
 TEST_F(AscBackendPostProcessorTest, BroadcastBackward_ScalarMulRefsOK4) {
-  // 添加自定义AscIrCodegen实现，使IsScalarInputSupported返回true
-  class TestAscIrCodegenStub : public af::ascir::AscIrCodegen {
-   public:
-    bool IsScalarInputSupported(const std::vector<bool> &is_scalar_list) const override {
-      return true;
-    }
-  };
+  // 使用文件级桩，使 IsScalarInputSupported 查询返回 true
 
   // 获取当前平台信息
   std::string platform_name;
@@ -19882,7 +19867,7 @@ TEST_F(AscBackendPostProcessorTest, BroadcastBackward_ScalarMulRefsOK4) {
 
   // 创建AscIrImpl对象，设置codegen创建函数
   af::ascir::AscIrImpl ir_impl;
-  ir_impl.codegen = []() { return std::unique_ptr<af::ascir::AscIrCodegen>(new TestAscIrCodegenStub()); };
+  ir_impl.codegen = []() { return std::unique_ptr<af::ascir::AscIrCodegen>(new ScalarInputSupportedCodegenStub()); };
 
   // 创建AscIrDef对象并添加实现
   af::ascir::AscIrDef ir_def;
