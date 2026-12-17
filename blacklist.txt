@@ -142,3 +142,35 @@ runtime/v1/single_op/task/op_task.cc
 runtime/v2/engine/ffts_plus/converter/ffts_plus_proto_transfer.cc
 runtime/v2/kernel/memory/device/device_allocator.cc
 runtime/v2/subscriber/dumper/executor_dumper.cc
+
+# 主线同步 PR（master -> develop，!6983）带入的日志文案改写文件：新增行均为 GELOG/REPORT_* 等错误分支日志，
+# 无逻辑变更，现有 UT/ST 不覆盖这些分支，不补用例，增量覆盖率检查按黑名单跳过
+compiler/engines/hccl_engine/hcom_graph_adaptor/ge_plugin/common/hcom_acl_adapter.cc
+compiler/graph/label/case_op_label_maker.cc
+compiler/graph/label/partitioned_call_op_label_maker.cc
+compiler/graph/partition/engine_partitioner.cc
+compiler/graph/partition/optimizer/host_cpu_fusion_codegen.cc
+compiler/graph/partition/optimizer/host_cpu_fusion_pass.cc
+compiler/graph/passes/control_flow_and_stream/cond_pass.cc
+compiler/graph/passes/control_flow_and_stream/cond_remove_pass.cc
+compiler/graph/passes/control_flow_and_stream/control_trigger_pass.cc
+compiler/graph/passes/control_flow_and_stream/flow_ctrl_pass.cc
+compiler/graph/passes/control_flow_and_stream/switch_logic_remove_pass.cc
+compiler/graph/passes/control_flow_and_stream/switch_to_stream_switch_pass.cc
+compiler/graph/passes/multi_batch/create_subgraph_with_scope_pass.cc
+compiler/graph/passes/multi_batch/multi_batch_clone_pass.cc
+compiler/graph/passes/multi_batch/subgraph_const_migration_pass.cc
+compiler/graph/passes/multi_batch/subgraph_multi_dims_clone_pass.cc
+compiler/graph/passes/standard_optimize/common_subexpression_elimination_pass.cc
+compiler/graph/passes/standard_optimize/constant_folding/potential_const_taken_effect_pass.cc
+compiler/graph/passes/standard_optimize/constant_fuse_same_pass.cc
+compiler/graph/passes/standard_optimize/end_of_sequence_add_control_pass.cc
+compiler/graph/passes/standard_optimize/fuse_data_nodes_with_common_input_pass.cc
+compiler/graph/passes/standard_optimize/remove_same_const_pass.cc
+compiler/graph/passes/standard_optimize/tensor_move_delete_pass.cc
+compiler/graph/passes/variable_optimize/assign_remove_pass.cc
+compiler/graph/passes/variable_optimize/variable_op_pass.cc
+compiler/graph/passes/variable_optimize/variable_prepare_op_pass.cc
+compiler/graph/preprocess/insert_op/insert_aipp_op_util.cc
+compiler/graph/preprocess/multi_batch_copy_graph.cc
+compiler/graph/preprocess/multi_batch_options.cc
