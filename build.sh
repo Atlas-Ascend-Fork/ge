@@ -97,6 +97,10 @@ parse_cmake_extra_args() {
         return 0
     fi
 
+    if [[ "$args_str" == *$'\n'* || "$args_str" == *$'\r'* ]]; then
+        echo "Invalid --extra-cmake-args: expected a single line of comma-separated key=value pairs." >&2
+        return 1
+    fi
     IFS=',' read -ra kv_pairs <<< "$args_str"
 
     for kv_pair in "${kv_pairs[@]}"; do
