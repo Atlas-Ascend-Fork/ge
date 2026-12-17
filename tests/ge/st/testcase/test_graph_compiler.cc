@@ -7645,6 +7645,13 @@ TEST_F(GraphCompilerTest, test_graph_with_autofuse_op_precisious) {
   ge::GetThreadLocalContext().SetSessionOption(session_options);
 }
 
+static void CheckAutofuseSubgraphNodeTypes(const ComputeGraphPtr &graph) {
+  for (const auto &subgraph : graph->GetAllSubgraphs()) {
+    EXPECT_EQ(gert::SummaryChecker(subgraph).StrictDirectNodeTypes({{"Data", 1}, {"Relu", 1}, {"NetOutput", 1}}),
+              "success");
+  }
+}
+
 TEST_F(GraphCompilerTest, test_graph_with_autofuse_op_precisious_with_subgraph) {
   char old_opp_path_env[MMPA_MAX_PATH] = {'\0'};
   (void)mmGetEnv("ASCEND_OPP_PATH", old_opp_path_env, MMPA_MAX_PATH);
@@ -7675,18 +7682,17 @@ TEST_F(GraphCompilerTest, test_graph_with_autofuse_op_precisious_with_subgraph) 
   td1.SetShape((GeShape({4, 4})));
   td1.SetOriginShape((GeShape({4, 4})));
   inputs.emplace_back(td1);
-  inputs.emplace_back(td1);
+  GeTensorDesc td2;
+  td2.SetShape((GeShape({4, 4})));
+  td2.SetOriginShape((GeShape({4, 4})));
+  inputs.emplace_back(td2);
   AutofuseOptimize autofuser;
   ASSERT_EQ(autofuser.Run(graph, inputs), ge::GRAPH_SUCCESS);
 
-  EXPECT_EQ(gert::SummaryChecker(graph).StrictDirectNodeTypes(
-                {{"Data", 3}, {"Add", 1}, {"If", 1}, {"AscBackend", 1}, {"NetOutput", 1}}),
+  EXPECT_EQ(gert::SummaryChecker(graph).StrictDirectNodeTypes({{"Data", 3}, {"Add", 1}, {"If", 1}, {"NetOutput", 1}}),
             "success");
 
-  for (const auto &subgraph : graph->GetAllSubgraphs()) {
-    EXPECT_EQ(gert::SummaryChecker(subgraph).StrictDirectNodeTypes({{"Data", 1}, {"Relu", 1}, {"NetOutput", 1}}),
-              "success");
-  }
+  CheckAutofuseSubgraphNodeTypes(graph);
   session_0_var_manager->Destroy();
   VarManagerPool::Instance().RemoveVarManager(0);
   unsetenv("AUTOFUSE_FLAGS");

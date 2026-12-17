@@ -12,15 +12,9 @@
 #define AIR_CXX_TESTS_ST_TESTCASE_INIT_GE_H_
 #include <map>
 #include <iostream>
-#include <functional>
 #include "ge/ge_api.h"
 #include "ge_running_env/ge_running_env_faker.h"
 namespace ge {
-inline std::function<void()> &ReInitGeTestHook() {
-  static std::function<void()> hook;
-  return hook;
-}
-
 inline void ReInitGe() {
   // init the logging
   ge::GEFinalize();
@@ -44,9 +38,6 @@ inline void ReInitGe() {
 
   GeRunningEnvFaker ge_env;
   ge_env.InstallDefault();
-  if (ReInitGeTestHook()) {
-    ReInitGeTestHook()();
-  }
 }
 }  // namespace ge
 #endif  // AIR_CXX_TESTS_ST_TESTCASE_INIT_GE_H_

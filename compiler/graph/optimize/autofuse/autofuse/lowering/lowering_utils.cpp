@@ -261,7 +261,18 @@ std::string LoweringUtils::GetConstructDumpGraphName(const NodePtr &node) {
 
 graphStatus LoweringUtils::CheckSpecialFuseType(loop::KernelBox &kernel_box,
                                                 std::shared_ptr<ge::loop::AscOverrides> &asc_graph) {
-  if (kernel_box.Type() == ge::loop::FuseType::kSliceSplit) {
+  if (!kernel_box.IsCube() && !(kernel_box.Type() == ge::loop::FuseType::kSliceSplit)) {
+    if (asc_graph->IsScalarGraph()) {
+      for (const auto &node : kernel_box.GetAscendIrNodes()) {
+        GraphFusionReasonStore::CountNodeFuseFailReason(
+            node->GetName(), "Unsupported scalar AscendC IR graph.",
+            GraphFusionReasonStore::FailReasonCategory::BACKEND_NOT_SUPPORTED);
+      }
+      GE_WARN_ASSERT(false,
+                     "Fall back lowering for node scope: %s. As unsupported scalar AscendC IR graph for kernel box %s",
+                     kernel_box.DebugString().c_str(), kernel_box.Name().c_str());
+    }
+  } else if (kernel_box.Type() == ge::loop::FuseType::kSliceSplit) {
     if (asc_graph->IsAscAxisEmpty()) {
       for (const auto &node : kernel_box.GetAscendIrNodes()) {
         GraphFusionReasonStore::CountNodeFuseFailReason(
