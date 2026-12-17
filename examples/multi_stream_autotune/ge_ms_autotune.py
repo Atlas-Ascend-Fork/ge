@@ -616,7 +616,7 @@ def compile_candidates(
         slug = config.replace(":", "")
         prefix = args.om_dir / "model_{}".format(slug)
         om_path = prefix.with_suffix(".om")
-        argv = [item.format(om_prefix=str(prefix)) for item in args.compile_argv]
+        argv = [item.replace("{om_prefix}", str(prefix)) for item in args.compile_argv]
         environment = os.environ.copy()
         environment[MODE_ENV] = config
         print("[build] candidate={} -> {}".format(config, om_path.name))
@@ -726,7 +726,7 @@ def remote_script(target: Target, remote_om: str, remote_plog: str) -> str:
         lines.append(". {}".format(target.cann_env))
     lines.append("export ASCEND_PROCESS_LOG_PATH={}".format(remote_plog))
     lines.append("export ASCEND_SLOG_PRINT_TO_STDOUT=0")
-    lines.append(target.run_command.format(om=remote_om))
+    lines.append(target.run_command.replace("{om}", remote_om))
     return "\n".join(lines)
 
 
