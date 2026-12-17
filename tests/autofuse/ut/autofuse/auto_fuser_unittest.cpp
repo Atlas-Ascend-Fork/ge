@@ -565,7 +565,7 @@ TEST_F(AutofuserTest, ForceDisableLoweringPassesByNpuArch) {
   platform_info_manager.platform_infos_map_["Ascend910B1"] = platform_infos;
   GetThreadLocalContext().SetGraphOption({{SOC_VERSION, "Ascend910B1"}});
 
-  auto &lowering_config = autofuse::AutoFuseConfig::MutableLoweringConfig();
+  auto &lowering_config = AutoFuseConfig::MutableLoweringConfig();
   const bool old_transpose = lowering_config.experimental_lowering_transpose;
   const bool old_gather = lowering_config.experimental_lowering_gather;
   const bool old_slice = lowering_config.experimental_lowering_slice;
