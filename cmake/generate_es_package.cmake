@@ -10,7 +10,18 @@
 
 # 定义 es_gen_esb_serial job pool
 # 用于串行化 gen_esb 及其依赖的构建，避免 ar 和 ld 的文件竞态
-set_property(GLOBAL PROPERTY JOB_POOLS es_gen_esb_serial=1)
+function(_es_register_serial_job_pool)
+    get_property(_es_pools_set GLOBAL PROPERTY JOB_POOLS SET)
+    if(_es_pools_set)
+        get_property(_es_pools GLOBAL PROPERTY JOB_POOLS)
+    else()
+        set(_es_pools "${CMAKE_JOB_POOLS}")
+    endif()
+    list(FILTER _es_pools EXCLUDE REGEX "^es_gen_esb_serial=")
+    list(APPEND _es_pools es_gen_esb_serial=1)
+    set_property(GLOBAL PROPERTY JOB_POOLS "${_es_pools}")
+endfunction()
+_es_register_serial_job_pool()
 
 # 在函数外部获取当前 cmake 文件的路径（函数内部 CMAKE_CURRENT_LIST_FILE 会指向调用者）
 # 每次 include 时都重新设置，确保路径正确
