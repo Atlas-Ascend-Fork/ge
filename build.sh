@@ -485,8 +485,8 @@ build_single_pkg() {
     cmake_args+=("-DRULE_LAUNCH=${RULE_LAUNCH_ARG}")
   fi
   execute_command cmake "${cmake_args[@]}" "${BASEPATH}"
-  execute_command cmake --build . --target "${component}" --parallel "${THREAD_NUM}" ${VERBOSE:+"${VERBOSE}"}
-  execute_command cpack
+  execute_command cmake --build . --config "${CMAKE_BUILD_TYPE}" --target "${component}" --parallel "${THREAD_NUM}" ${VERBOSE:+"${VERBOSE}"}
+  execute_command cpack -C "${CMAKE_BUILD_TYPE}"
   if [ "${PACKAGE_TYPE}" = "run" ]; then
     copy_pkg "${component}" || return 1
   fi
