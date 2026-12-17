@@ -42,6 +42,11 @@ static Status LoadExeModel(ModelLoadParam *paramPtr) {
     return ret;
   }
 
+  if (paramPtr->mdlDesc->part.modelDescPtr == NULL) {
+    GELOGE(ACL_ERROR_GE_EXEC_LOAD_MODEL_PARTITION_FAILED, "model desc partition is missing.");
+    return ACL_ERROR_GE_EXEC_LOAD_MODEL_PARTITION_FAILED;
+  }
+
   rtMdlLoad_t mdlLoad = {0};
   CreateRtMdlDesc(paramPtr->mdlDesc, &mdlLoad);
   ModelFileHeader *header = (ModelFileHeader *)paramPtr->modelData->modelData;

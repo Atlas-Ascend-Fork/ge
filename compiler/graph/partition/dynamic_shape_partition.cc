@@ -474,15 +474,15 @@ Status DynamicShapePartitioner::Partition() {
                       GetRootGraph()->GetName().c_str());
 
     auto status = PartitionImpl();
-    GELOGD("%s", DebugString().c_str());
     if (status != SUCCESS) {
       REPORT_INNER_ERR_MSG("E19999", "Call partition impl failed in dynamic shape partition, graph:%s",
                            GetRootGraph()->GetName().c_str());
-      GELOGE(status, "[Call][PartitionImpl] Failed dynamic shape partition graph:%s, ret:%s",
-             GetRootGraph()->GetName().c_str(), DebugString().c_str());
+      GELOGE(status, "[Call][PartitionImpl] Failed dynamic shape partition graph:%s, ret:%u",
+             GetRootGraph()->GetName().c_str(), status);
       ClearResource();
       return status;
     }
+    GELOGD("%s", DebugString().c_str());
     GELOGD("Finish dynamic shape partition graph %s.", GetRootGraph()->GetName().c_str());
     ClearResource();
   }
@@ -619,10 +619,10 @@ Status DynamicShapePartitioner::MarkUnknownShapeNodes() {
                       "[Call][CollectSpreadUnknownShapeNodes] for node:%s failed.", node->GetName().c_str());
   }
   for (const auto &unknown_shape_node : unknown_shape_nodes_) {
-    GELOGI("Collect unknown shape node:%s.", unknown_shape_node->GetNamePtr());
+    GELOGD("Collect unknown shape node:%s.", unknown_shape_node->GetNamePtr());
   }
   for (const auto &unknown_shape_no_tiling_node : unknown_shape_no_tiling_nodes_) {
-    GELOGI("Collect unknown shape no tiling node:%s.", unknown_shape_no_tiling_node->GetNamePtr());
+    GELOGD("Collect unknown shape no tiling node:%s.", unknown_shape_no_tiling_node->GetNamePtr());
   }
   if (!unknown_shape_nodes_.empty() && !unknown_shape_no_tiling_nodes_.empty()) {
     GELOGW("Graph cannot support no tiling, cause [%zu] no tiling nodes and [%zu] unknown shape nodes coexist.",
@@ -673,13 +673,20 @@ Status DynamicShapePartitioner::InitClusters() {
       control_node.emplace_back(node);
     }
 
-    // Already sorted topologically, so access to the parent cluster is safe
-    for (const auto &parent : node->GetInAllNodes()) {
-      cluster->AddInput(GetCluster(parent));
-    }
+    GE_CHK_STATUS_RET(LinkClusterInputs(node, *cluster));
   }
   for (const auto &node : graph->GetDirectNode()) {
     GELOGD("Make cluster for node %s : %s.", node->GetNamePtr(), GetCluster(node)->DebugString().c_str());
+  }
+  return SUCCESS;
+}
+
+Status DynamicShapePartitioner::LinkClusterInputs(const NodePtr &node, BaseCluster &cluster) {
+  for (const auto &parent : node->GetInAllNodes()) {
+    const auto &parent_cluster = GetCluster(parent);
+    GE_ASSERT_NOTNULL(parent_cluster, "[Check][ClusterInput] graph:%s node:%s parent:%s has no cluster.",
+                      GetRootGraph()->GetName().c_str(), node->GetNamePtr(), parent->GetNamePtr());
+    cluster.AddInput(parent_cluster);
   }
   return SUCCESS;
 }
@@ -753,7 +760,7 @@ Status DynamicShapePartitioner::MergeClustersInputData() {
 }
 
 Status DynamicShapePartitioner::TryMergeClusters(const ClusterFilter &cluster_filter) {
-  GE_CHECK_NOTNULL(cluster_filter, "cluster filter cannot be nullptr");
+  GE_CHECK_NOTNULL(cluster_filter, " cluster filter cannot be nullptr");
   // Merge known shape clusters
   for (const auto &cluster : GetOrderedClusters()) {
     if (cluster->IsIndependent()) {
@@ -840,7 +847,7 @@ Status DynamicShapePartitioner::MergeRefVariableCluster() {
   };
   const auto unique_cluster = GetUniqueClusters(filter);
   for (size_t i = 0UL; i < unique_cluster.size(); i++) {
-    GELOGI("Variable cluster: %zu should merge with its input", i);
+    GELOGD("Variable cluster: %zu should merge with its input", i);
     auto cluster = unique_cluster[i];
     GE_ASSERT_NOTNULL(cluster);
     auto in_cluster = *(cluster->Inputs().begin());

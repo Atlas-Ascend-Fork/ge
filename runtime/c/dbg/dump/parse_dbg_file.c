@@ -38,25 +38,31 @@ static void UpdateTaskDumpEnable(void *taskDescBaseAddr, size_t taskDescSize, ui
 
 static Status ProcOptTlvList(uint32_t len, uint8_t *tlvValue, void *appInfo) {
   Status ret = SUCCESS;
+  if (len < sizeof(struct DbgOpDescTlv1)) {
+    GELOGE(ACL_ERROR_GE_PARAM_INVALID, "dbg file op desc tlv len[%u] is too small, header size %zu.", len,
+           sizeof(struct DbgOpDescTlv1));
+    return ACL_ERROR_GE_INTERNAL_ERROR;
+  }
   struct DbgOpDescTlv1 *desc = (struct DbgOpDescTlv1 *)tlvValue;
   GELOGI("desc->num is %d", desc->num);
   uint8_t *tlvValueTmp = tlvValue + sizeof(struct DbgOpDescTlv1);
+  uint32_t paramsLen = len - (uint32_t)sizeof(struct DbgOpDescTlv1);
   ModelDbgHandle *modelDbgHandle = (ModelDbgHandle *)appInfo;
   uint32_t offset = 0U;
   static uint32_t subTlvList[] = {DBG_L2_TLV_TYPE_OP_NAME, DBG_L2_TLV_TYPE_ORI_OP_NAME};
   static uint32_t subTlvNum = sizeof(subTlvList) / sizeof(subTlvList[0]);
-  for (; offset < len;) {
+  for (; offset < paramsLen;) {
     struct DbgOpDescParamTlv1 *opDesc = (struct DbgOpDescParamTlv1 *)(tlvValueTmp + offset);
-    if (!CheckTlvLenValid(len, offset, sizeof(struct DbgOpDescParamTlv1))) {
+    if (!CheckTlvLenValid(paramsLen, offset, sizeof(struct DbgOpDescParamTlv1))) {
       break;
     }
     offset += sizeof(struct DbgOpDescParamTlv1);
-    GELOGI("taskId[%d] taskNum[%u].", opDesc->task_id, modelDbgHandle->totalTaskNum);
+    GELOGD("taskId[%u] taskNum[%u].", opDesc->task_id, modelDbgHandle->totalTaskNum);
     if (opDesc->task_id >= modelDbgHandle->totalTaskNum) {
       return ACL_ERROR_GE_INTERNAL_ERROR;
     }
     struct TlvHead *parseSubTlvList[2] = {NULL};
-    if (!CheckTlvLenValid(len, offset, opDesc->l2_tlv_list_len)) {
+    if (!CheckTlvLenValid(paramsLen, offset, opDesc->l2_tlv_list_len)) {
       ret = ACL_ERROR_GE_INTERNAL_ERROR;
       GELOGE(ACL_ERROR_GE_PARAM_INVALID, "dbg file tlv len check failed.");
       break;
@@ -106,6 +112,11 @@ Status ParseDbgTlv(ModelDbgHandle *dbgHandle) {
 }
 
 Status ParseDbgHead(ModelDbgHandle *dbgHandle) {
+  if (dbgHandle->dumpFileLen < sizeof(struct DbgDataHead)) {
+    GELOGE(ACL_ERROR_GE_PARAM_INVALID, "dbg file length %zu is smaller than header size %zu.", dbgHandle->dumpFileLen,
+           sizeof(struct DbgDataHead));
+    return ACL_ERROR_GE_INTERNAL_ERROR;
+  }
   uint32_t magic = ((struct DbgDataHead *)dbgHandle->dumpFileContent)->magic;
   if (magic != DBG_DATA_HEAD_MAGIC) {
     GELOGE(ACL_ERROR_GE_PARAM_INVALID, "dbg file check magic failed.");

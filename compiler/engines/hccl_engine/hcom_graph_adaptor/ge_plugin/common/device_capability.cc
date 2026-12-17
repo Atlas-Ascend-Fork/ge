@@ -63,6 +63,7 @@ const std::unordered_map<std::string, CapabilityFlags> kSocMap = {
     {"Ascend950", {true, true, false, false, true, 6}},           // DEV_TYPE_950
     {"Ascend910_95", {true, true, false, false, true, 6}},        // DEV_TYPE_950
     {"Ascend350_355e", {true, true, false, false, true, 6}},      // DEV_TYPE_950
+    {"Ascend350_354f", {true, true, false, false, true, 6}},      // DEV_TYPE_950
     {"Ascend960", {true, true, false, false, true, 8}},           // DEV_TYPE_960
     {"ascend960", {true, true, false, false, true, 8}},           // DEV_TYPE_960
     {"Ascend910_96", {true, true, false, false, true, 8}},        // DEV_TYPE_960

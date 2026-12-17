@@ -375,6 +375,25 @@ TEST_F(UtestGEDBGTest, GeParseDbgCaseWithNoDbgFile) {
   ASSERT_EQ(ret, SUCCESS);
 }
 
+TEST_F(UtestGEDBGTest, GeParseDbgHeadRejectTooSmallFile) {
+  const char *dbgFileName = "./too_small_nano.dbg";
+  uint8_t file[4] = {0, 0, 0, 0};
+  FILE *f = fopen(dbgFileName, "wb");
+  ASSERT_NE(f, nullptr);
+  size_t written = fwrite(file, sizeof(uint8_t), sizeof(file), f);
+  ASSERT_EQ(written, sizeof(file));
+  (void)fclose(f);
+
+  ModelDbgHandle dbgHandle;
+  (void)memset_s(&dbgHandle, sizeof(dbgHandle), 0, sizeof(dbgHandle));
+  uint8_t *dbgData = ParseDbgFile((char *)dbgFileName, &dbgHandle);
+  ASSERT_NE(dbgData, nullptr);
+  Status ret = ParseDbgHead(&dbgHandle);
+  ASSERT_NE(ret, SUCCESS);  // cover dumpFileLen < sizeof(DbgDataHead) in ParseDbgHead
+  free(dbgHandle.dumpFileContent);
+  remove(dbgFileName);
+}
+
 TEST_F(UtestGEDBGTest, GeParseDbgCaseWithDumpProcessMallocFail) {
   uint8_t file[] = {
       0,  0,   0,   0,  90, 90,  90,  90,  0, 0,  0, 0, 11,  0,   0,   0,   99, 111, 110, 99,  97, 116, 95,  110,
@@ -893,6 +912,61 @@ TEST_F(UtestGEDBGTest, GeDumpPostProcessCaseWithDumpOn) {
   ret = DbgDumpDeInit();
   ASSERT_EQ(ret, SUCCESS);
   remove(fileName.c_str());
+}
+
+static Status WriteAndParseDbgFile(const uint8_t *data, size_t size, uint32_t totalTaskNum) {
+  const char *dbgFileName = "./op_desc_len_test.dbg";
+  FILE *f = fopen(dbgFileName, "wb");
+  if (f == nullptr) {
+    return ACL_ERROR_GE_INTERNAL_ERROR;
+  }
+  (void)fwrite(data, sizeof(uint8_t), size, f);
+  (void)fclose(f);
+
+  ModelDbgHandle dbgHandle;
+  (void)memset_s(&dbgHandle, sizeof(dbgHandle), 0, sizeof(dbgHandle));
+  dbgHandle.totalTaskNum = totalTaskNum;
+  Status ret = ACL_ERROR_GE_INTERNAL_ERROR;
+  uint8_t *dbgData = ParseDbgFile((char *)dbgFileName, &dbgHandle);
+  if (dbgData != nullptr) {
+    if (ParseDbgHead(&dbgHandle) == SUCCESS) {
+      ret = ParseDbgTlv(&dbgHandle);
+    }
+    free(dbgHandle.dumpFileContent);
+  }
+  remove(dbgFileName);
+  return ret;
+}
+
+TEST_F(UtestGEDBGTest, GeParseDbgTlvWithTooSmallOpDesc) {
+  // OP_DESC TLV declared len is 0, smaller than sizeof(struct DbgOpDescTlv1)
+  uint8_t tooSmall[sizeof(struct DbgDataHead) + sizeof(struct TlvHead)] = {0};
+  struct DbgDataHead *head = (struct DbgDataHead *)tooSmall;
+  head->version_id = 0U;
+  head->magic = DBG_DATA_HEAD_MAGIC;
+  struct TlvHead *tlv = (struct TlvHead *)(tooSmall + sizeof(struct DbgDataHead));
+  tlv->type = DBG_L1_TLV_TYPE_OP_DESC;
+  tlv->len = 0U;
+  ASSERT_NE(WriteAndParseDbgFile(tooSmall, sizeof(tooSmall), 1U), SUCCESS);  // cover len check in ProcOptTlvList
+}
+
+TEST_F(UtestGEDBGTest, GeParseDbgTlvWithOpDescParam) {
+  // OP_DESC TLV declared len covers one DbgOpDescParamTlv1, exercises paramsLen bound
+  uint8_t withParam[sizeof(struct DbgDataHead) + sizeof(struct TlvHead) + sizeof(struct DbgOpDescTlv1) +
+                    sizeof(struct DbgOpDescParamTlv1)] = {0};
+  struct DbgDataHead *head = (struct DbgDataHead *)withParam;
+  head->version_id = 0U;
+  head->magic = DBG_DATA_HEAD_MAGIC;
+  struct TlvHead *tlv = (struct TlvHead *)(withParam + sizeof(struct DbgDataHead));
+  tlv->type = DBG_L1_TLV_TYPE_OP_DESC;
+  tlv->len = (uint32_t)(sizeof(struct DbgOpDescTlv1) + sizeof(struct DbgOpDescParamTlv1));
+  struct DbgOpDescTlv1 *desc = (struct DbgOpDescTlv1 *)tlv->data;
+  desc->num = 1U;
+  struct DbgOpDescParamTlv1 *param = (struct DbgOpDescParamTlv1 *)desc->param;
+  param->task_id = 0U;
+  param->l2_tlv_list_len = 0U;
+  // l2_tlv_list_len is 0, ParseSubTlvListU16 returns 0 but paramsLen bound is exercised
+  ASSERT_NE(WriteAndParseDbgFile(withParam, sizeof(withParam), 1U), SUCCESS);
 }
 
 TEST_F(UtestGEDBGTest, GeDumpOverFlowCaseWithEmptyList) {

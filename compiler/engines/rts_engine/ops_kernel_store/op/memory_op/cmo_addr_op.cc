@@ -44,7 +44,7 @@ Status CmoAddrOp::Run(vector<TaskDef> &tasks) {
     int32_t cmoOpCode = RT_CMO_RESERVED;
 
     ge::AttrUtils::GetInt(op_desc_, "type", cmoOpCode);
-    RTS_LOGD("CmoAddrOp run, input data addr num(%zu), cmoOpCode:%u, cmoAddrInfo=%p", v_input_data_addr_.size(),
+    RTS_LOGD("CmoAddrOp run, input data addr num(%zu), cmoOpCode:%d, cmoAddrInfo=%p", v_input_data_addr_.size(),
              cmoOpCode, v_input_data_addr_[index]);
     TaskDef taskDef = {};
     taskDef.set_type(ACL_RT_MODEL_TASK_CMO_ADDR);

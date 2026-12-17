@@ -102,8 +102,8 @@ Status StreamSwitchNOp::Init() {
 
 Status StreamSwitchNOp::Run(vector<TaskDef> &tasks) {
   if (v_input_data_addr_.size() < STREAM_SWITCH_N_MIN_NUM) {
-    RTS_REPORT_CALL_ERROR("v_input_data_addr_ invalid, valid address size range is [%u, %#" PRIx64 "].",
-                          STREAM_SWITCH_N_MIN_NUM, MAX_UINT64_NUM);
+    RTS_REPORT_CALL_ERROR("v_input_data_addr_=%zu invalid, valid address size range is [%u, %#" PRIx64 "].",
+                          v_input_data_addr_.size(), STREAM_SWITCH_N_MIN_NUM, MAX_UINT64_NUM);
     return INTERNAL_ERROR;
   }
   RTS_LOGI("StreamSwitchNOp run start, node: %s.", name_.c_str());

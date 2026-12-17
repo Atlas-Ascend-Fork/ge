@@ -753,7 +753,7 @@ bool IsMemoryReuseAllowed(int32_t src_out_idx, const std::string &node_name) {
     }
   }
 
-  GELOGI("Memory reuse check not pass: input index %d not found in any reuse config, node %s cannot be deleted.",
+  GELOGI("Memory reuse check failed: input index %d not found in any reuse config, node %s cannot be deleted.",
          src_out_idx, node_name.c_str());
   return false;
 }

@@ -59,12 +59,13 @@ static void LayersDestroy(void *base) {
 static bool CheckDumpPath(char *dumpPath) {
   char trustPath[PATH_MAX] = {};
   if (mmRealPath(dumpPath, trustPath, PATH_MAX) != EN_OK) {
-    GELOGE(ACL_ERROR_GE_PARAM_INVALID, "realPath is invalid.");
+    GELOGE(ACL_ERROR_GE_PARAM_INVALID, "realPath of dump path %s is invalid.", dumpPath);
     return false;
   }
   const uint32_t accessMode = (uint32_t)MM_R_OK | (uint32_t)MM_W_OK;
   if (mmAccess(trustPath, (int32_t)accessMode) != EN_OK) {
-    GELOGE(ACL_ERROR_GE_PARAM_INVALID, "accessMode is invalid.");
+    GELOGE(ACL_ERROR_GE_PARAM_INVALID, "accessMode check failed for dump path %s, accessMode %u.", trustPath,
+           accessMode);
     return false;
   }
   return true;
@@ -72,7 +73,9 @@ static bool CheckDumpPath(char *dumpPath) {
 
 static bool DumpPathCheck(DumpConfig *config) {
   if (!CheckDumpPath(config->dumpPath)) {
-    GELOGE(ACL_ERROR_GE_PARAM_INVALID, "[check][dumpPath] field in dump config is invalid");
+    GELOGE(ACL_ERROR_GE_PARAM_INVALID,
+           "[check][dumpPath] value[%s] in dump config is invalid, expect a valid readable/writable path.",
+           config->dumpPath);
     return false;
   }
   return true;
@@ -150,8 +153,9 @@ static bool DumpListCheck(DumpConfig *config) {
     }
     if (!isValidList) {
       GELOGE(ACL_ERROR_GE_PARAM_INVALID,
-             "[check][ValidDumpList] dump_list is not null ,but dump_list field invalid, "
-             "dump config is invalid.");
+             "[check][ValidDumpList] dump_list size[%zu] is not empty, but layers of all models are empty, "
+             "dump config is invalid.",
+             dumpListSize);
       return false;
     }
     GELOGI("dump_list is valid, dump_op_switch is only dump model.");
@@ -368,7 +372,7 @@ static Status GetModelLayerDumpConfig(CJsonObj *jsonObjIt, ModelDumpConfig *mode
     if (layerName == NULL) {
       return ACL_ERROR_GE_MEMORY_OPERATE_FAILED;
     }
-    GELOGI("dump list index:%zu  i:%zu layerName= %s.", index, i, layerName);
+    GELOGD("dump list index:%zu  i:%zu layerName= %s.", index, i, layerName);
     EmplaceBackVector(&modelDumpConfig->layers, &layerName);
   }
   return SUCCESS;

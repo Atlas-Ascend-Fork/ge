@@ -69,7 +69,7 @@ ge::Status RtsGraphOptimizer::OptimizeGraphPrepare(ComputeGraph &graph) {
   TraceOwnerGuard guard("RTS", "OptPrepare", graph.GetName());
   for (auto nodePtr : graph.GetDirectNode()) {
     if (!nodePtr) {
-      RTS_LOGW("OptimizeGraphPrepare: null node exits");
+      RTS_LOGW("OptimizeGraphPrepare: null node exists");
       continue;
     }
     std::string nodeName = nodePtr->GetName();
@@ -421,7 +421,7 @@ ge::Status RtsGraphOptimizer::SetMemTypeInputRange(const ge::NodePtr &node, uint
   }
 
   if (index >= opDesc->GetInputsSize()) {
-    RTS_LOGW("Index[%u] large than input size[%zu]", index, opDesc->GetInputsSize());
+    RTS_LOGW("Index[%u] is greater than or equal to input size[%zu]", index, opDesc->GetInputsSize());
     return FAILED;
   }
 
@@ -454,7 +454,7 @@ ge::Status RtsGraphOptimizer::SetMemTypeOutputRange(const ge::NodePtr &node, uin
   }
 
   if (index >= opDesc->GetOutputsSize()) {
-    RTS_LOGW("Index[%u] large than output size[%zu]", index, opDesc->GetOutputsSize());
+    RTS_LOGW("Index[%u] is greater than or equal to output size[%zu]", index, opDesc->GetOutputsSize());
     return FAILED;
   }
 

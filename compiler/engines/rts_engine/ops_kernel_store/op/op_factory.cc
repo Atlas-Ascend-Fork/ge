@@ -66,7 +66,7 @@ void OpFactory::RegisterCreator(const std::string &type, const OP_CREATOR_FUNC &
 
   auto iter = op_creator_map_.find(type);
   if (iter != op_creator_map_.end()) {
-    RTS_LOGW("%s creator already exist", type.c_str());
+    RTS_LOGW("%s creator already exists", type.c_str());
     return;
   }
 

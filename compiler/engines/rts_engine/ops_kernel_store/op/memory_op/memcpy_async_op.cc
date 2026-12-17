@@ -127,7 +127,7 @@ Status MemcpyAsyncOp::Run(vector<TaskDef> &tasks) {
     if (CheckInputSize(index, inputSize) != SUCCESS) {
       continue;
     }
-    RTS_LOGI("MemcpyAsyncOp run, index:%zu, outSize:%" PRId64 ", inSize:%" PRId64, index, v_output_size_[index],
+    RTS_LOGD("MemcpyAsyncOp run, index:%zu, outSize:%" PRId64 ", inSize:%" PRId64, index, v_output_size_[index],
              inputSize);
 
     rtMemcpyKind_t copyType = RT_MEMCPY_DEVICE_TO_DEVICE;
@@ -135,7 +135,7 @@ Status MemcpyAsyncOp::Run(vector<TaskDef> &tasks) {
     bool getAttrSucc = AttrUtils::GetInt(op_desc_, "_rt_memcpy_kind", kind);
     if (getAttrSucc) {
       copyType = static_cast<rtMemcpyKind_t>(kind);
-      RTS_LOGI("Get memory copy type success, type = %d", copyType);
+      RTS_LOGD("Get memory copy type success, type = %d", copyType);
     }
     const uint64_t sqSize = CalculateMemcpyAsyncSingleMaxSize(copyType);
     copyType = (copyType == RT_MEMCPY_HOST_TO_DEVICE_EX) ? RT_MEMCPY_HOST_TO_DEVICE : copyType;
