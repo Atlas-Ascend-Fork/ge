@@ -11,6 +11,8 @@
 #include <cerrno>
 #include <fstream>
 #include <algorithm>
+#include <cstdint>
+#include <limits>
 #include "graph/types.h"
 #include "common/ge_common/debug/ge_log.h"
 #include "common/ge_common/scope_guard.h"
@@ -163,7 +165,15 @@ std::unique_ptr<char_t[]> GetBinDataFromFile(const std::string &path, uint32_t &
   }
 
   (void)ifs.seekg(0, std::ifstream::end);
-  const uint32_t len = static_cast<uint32_t>(ifs.tellg());
+  const std::streamoff file_size = static_cast<std::streamoff>(ifs.tellg());
+  if ((file_size < 0) || (static_cast<std::uintmax_t>(file_size) > std::numeric_limits<uint32_t>::max())) {
+    data_len = 0U;
+    GELOGE(FAILED, "File size[%lld] is invalid or exceeds uint32_t range, path:%s", static_cast<long long>(file_size),
+           path.c_str());
+    ifs.close();
+    return nullptr;
+  }
+  const uint32_t len = static_cast<uint32_t>(file_size);
   (void)ifs.seekg(0, std::ifstream::beg);
   auto bin_data = std::unique_ptr<char_t[]>(new (std::nothrow) char_t[len]);
   if (bin_data == nullptr) {
@@ -185,7 +195,9 @@ std::unique_ptr<char[]> GetBinFromFile(const std::string &path, size_t offset, s
   GE_ASSERT_TRUE(ifs.is_open(), "Read file %s failed.", real_path.c_str());
   GE_MAKE_GUARD(close_ifs, [&ifs]() { ifs.close(); });
   (void)ifs.seekg(0, std::ifstream::end);
-  const size_t act_file_len = static_cast<size_t>(ifs.tellg());
+  const std::streamoff file_size = static_cast<std::streamoff>(ifs.tellg());
+  GE_ASSERT_TRUE(file_size >= 0, "Get file size failed, path:%s", real_path.c_str());
+  const size_t act_file_len = static_cast<size_t>(file_size);
   GE_ASSERT_TRUE((offset <= (SIZE_MAX - data_len)) && ((offset + data_len) <= act_file_len),
                  "Offset add length overflow size_t or file length");
   ifs.clear();
