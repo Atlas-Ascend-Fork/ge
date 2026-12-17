@@ -28,7 +28,7 @@ EOF
 }
 
 # 默认目标
-TARGET="sample"
+TARGET="sample_and_run_python"
 
 # ---------- 解析命令行参数 ----------
 while [[ $# -gt 0 ]]; do

@@ -32,7 +32,7 @@ EOF
 }
 
 # 默认目标
-TARGET="sample"
+TARGET="sample_and_run_python"
 # 默认测试用例
 CASE_NAME="transformer_nz"
 
