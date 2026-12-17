@@ -122,6 +122,45 @@ class TestCliE2E(unittest.TestCase):
             self.assertFalse(list(output.glob("run_*/report.json")))
             self.assertEqual(cli_main(args), 0)
 
+    def test_report_inputs_survive_a_change_of_working_directory(self):
+        import os
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            dump = root / "ge_proto_00010_Build.txt"
+            dump.write_text(STATIC_PROTO, encoding="utf-8")
+            profile = root / "op_summary.csv"
+            profile.write_text(SAMPLE_PROF, encoding="utf-8")
+            original = Path.cwd()
+            try:
+                os.chdir(root)
+                rc = cli_main(
+                    [
+                        "analyze",
+                        "--dump-dir",
+                        dump.name,
+                        "--profiling-csv",
+                        profile.name,
+                        "--soc",
+                        "Ascend910B2",
+                        "--output-dir",
+                        "out",
+                    ]
+                )
+            finally:
+                os.chdir(original)
+            self.assertEqual(rc, 0)
+            report = next(root.glob("out/run_*/report.json"))
+            data = json.loads(report.read_text(encoding="utf-8"))
+            self.assertEqual(Path(data["profiling_source"]), profile.resolve())
+            self.assertEqual(
+                Path(data["graphs"][0]["primary_proto_path"]), dump.resolve()
+            )
+            self.assertEqual(
+                Path(data["clean_profiling_csv"]),
+                report.resolve().parent / "analysis/op_profile_clean.csv",
+            )
+
     def test_cli_analyze_multi_graph_offline(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

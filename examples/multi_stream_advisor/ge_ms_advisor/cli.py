@@ -106,6 +106,11 @@ def run_analysis_pipeline(
     collection_artifact: Optional[CollectionArtifact] = None,
 ) -> Dict[str, Any]:
     """Execute Step 2 (parse/classify) + Step 3 (main & side analysis) + Step 4 (report)."""
+    # A separate verify invocation may read the report from another directory.
+    dump_dir = dump_dir.absolute()
+    run_dir = run_dir.absolute()
+    if profiling_csv is not None:
+        profiling_csv = profiling_csv.absolute()
     analysis_dir = run_dir / "analysis"
     analysis_dir.mkdir(parents=True, exist_ok=True)
 
