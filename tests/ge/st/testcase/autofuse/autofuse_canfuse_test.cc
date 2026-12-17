@@ -1370,8 +1370,6 @@ TEST_F(TestCanfusePass, test_force_disable_lowering_passes_on_npu_arch_2201) {
   const auto compute_graph = gert::ShareGraph::BuildStaticAbsExpReluNodeGraph();
   ASSERT_NE(compute_graph, nullptr);
   auto graph = GraphUtilsEx::CreateGraphPtrFromComputeGraph(compute_graph);
-  auto fused_graph = GraphUtilsEx::GetComputeGraph(*graph);
-  ASSERT_NE(fused_graph, nullptr);
 
   lowering_config.experimental_lowering_transpose = true;
   lowering_config.experimental_lowering_gather = true;
@@ -1379,7 +1377,7 @@ TEST_F(TestCanfusePass, test_force_disable_lowering_passes_on_npu_arch_2201) {
   lowering_config.experimental_lowering_split = true;
 
   AutoFusePass pass;
-  const auto run_ret = pass.Run(fused_graph);
+  const auto run_ret = pass.Run(graph);
 
   const bool transpose_disabled = !lowering_config.experimental_lowering_transpose;
   const bool gather_disabled = !lowering_config.experimental_lowering_gather;
