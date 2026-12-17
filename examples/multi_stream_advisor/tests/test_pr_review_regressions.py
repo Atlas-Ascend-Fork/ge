@@ -54,6 +54,7 @@ from ge_ms_advisor.parsers.profiling_parser import (
 from ge_ms_advisor.parsers.soc_detector import SocSpec, detect_soc_spec
 from ge_ms_advisor.reporting.md_reporter import render_markdown_report
 from ge_ms_advisor.verification.board_verifier import (
+    _aggregate_multigraph_steps,
     _compute_realized_gain_ratio,
     build_verification_candidates,
     run_board_verification,
@@ -144,6 +145,28 @@ class TestPrReviewRegressions(unittest.TestCase):
         self.assertIsNone(
             next(e for e in rep.entries if e.label == "LoadBalance:2").median_us
         )
+
+    def test_multigraph_counts_only_matching_step_ids(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            trial = Path(tmp) / "trial_000"
+            trial.mkdir()
+            rows = ["execution,mode,step,cost_us"]
+            for model, steps in ((1, (1, 2, 4)), (2, (1, 3, 4))):
+                rows.extend(
+                    f"model:{model},default,{step},{step * 10}" for step in steps
+                )
+            (trial / "steps.csv").write_text("\n".join(rows), encoding="utf-8")
+
+            def aggregate(min_steps):
+                result, _, _ = _aggregate_multigraph_steps(
+                    Path(tmp), {"default": {}}, drop_first=1, min_steps=min_steps
+                )
+                return result["default"]
+
+            self.assertEqual(aggregate(3)["valid_trials"], 0)
+            retained = aggregate(2)
+            self.assertEqual(retained["steps"], 2)
+            self.assertEqual(retained["mean_us"], 50.0)
 
     def _verify_multigraph(self, second_steps):
         with tempfile.TemporaryDirectory() as tmp:

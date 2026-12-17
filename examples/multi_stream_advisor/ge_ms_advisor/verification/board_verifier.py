@@ -262,8 +262,8 @@ def _aggregate_multigraph_steps(
     if not trial_dirs:
         return by_mode, "single_graph", []
 
-    # Map mode -> list of per-trial {exec_key: [valid cost_us, ...]}
-    per_mode_trials: Dict[str, List[Dict[str, List[float]]]] = defaultdict(list)
+    # Map mode -> list of per-trial {exec_key: {step: cost_us}}
+    per_mode_trials: Dict[str, List[Dict[str, Dict[int, float]]]] = defaultdict(list)
     all_keys: set[str] = set()
 
     for tdir in trial_dirs:
@@ -287,7 +287,7 @@ def _aggregate_multigraph_steps(
             continue
         # Group valid retained steps by (mode, key)
         mode_seen: Optional[str] = None
-        key_costs: Dict[str, List[float]] = defaultdict(list)
+        key_costs: Dict[str, Dict[int, float]] = defaultdict(dict)
         bad_trial = False
         for row in rows:
             try:
@@ -312,7 +312,7 @@ def _aggregate_multigraph_steps(
             elif mode_seen != m_val:
                 bad_trial = True
                 break
-            key_costs[k_val].append(cost_v)
+            key_costs[k_val][step_num] = cost_v
             all_keys.add(k_val)
         if not bad_trial and mode_seen and key_costs:
             per_mode_trials[mode_seen].append(dict(key_costs))
@@ -338,12 +338,13 @@ def _aggregate_multigraph_steps(
         e2e_samples: List[float] = []
         valid_trials = 0
         for td in tlist:
-            min_len = min(len(td.get(k, [])) for k in ordered_keys)
-            if min_len < min_steps:
+            # A missing STEP must not shift the remaining costs onto different steps.
+            common_steps = set.intersection(*(set(td.get(k, {})) for k in ordered_keys))
+            if len(common_steps) < min_steps:
                 continue
             valid_trials += 1
-            for s_idx in range(min_len):
-                e2e_samples.append(sum(td[k][s_idx] for k in ordered_keys))
+            for step in common_steps:
+                e2e_samples.append(sum(td[k][step] for k in ordered_keys))
         if not e2e_samples:
             # Never compare a primary-graph fallback against an end-to-end baseline.
             row.update(
