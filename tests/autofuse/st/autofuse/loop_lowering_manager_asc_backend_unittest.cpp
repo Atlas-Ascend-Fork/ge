@@ -138,28 +138,9 @@ class LoopLoweringToAscBackendUT : public testing::Test {
     dlog_setlevel(GE_MODULE_NAME, DLOG_INFO, 0);
     es_graph_ = std::unique_ptr<es::Graph>(new es::Graph("graph"));
     RegisterAllOpCreator();
-    auto &lowering_config = AutoFuseConfig::MutableLoweringConfig();
-    origin_lowering_split_ = lowering_config.experimental_lowering_split;
-    origin_lowering_slice_ = lowering_config.experimental_lowering_slice;
-    origin_lowering_transpose_ = lowering_config.experimental_lowering_transpose;
-    origin_lowering_gather_ = lowering_config.experimental_lowering_gather;
-    lowering_config.experimental_lowering_split = true;
-    lowering_config.experimental_lowering_slice = true;
-    lowering_config.experimental_lowering_transpose = true;
-    lowering_config.experimental_lowering_gather = true;
   }
-  void TearDown() override {
-    auto &lowering_config = AutoFuseConfig::MutableLoweringConfig();
-    lowering_config.experimental_lowering_split = origin_lowering_split_;
-    lowering_config.experimental_lowering_slice = origin_lowering_slice_;
-    lowering_config.experimental_lowering_transpose = origin_lowering_transpose_;
-    lowering_config.experimental_lowering_gather = origin_lowering_gather_;
-  }
+  void TearDown() override {}
   std::unique_ptr<es::Graph> es_graph_;
-  bool origin_lowering_split_{false};
-  bool origin_lowering_slice_{false};
-  bool origin_lowering_transpose_{false};
-  bool origin_lowering_gather_{false};
 };
 
 class LoopLoweringToAscBackendUTV1 : public testing::Test {
