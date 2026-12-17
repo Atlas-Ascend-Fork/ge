@@ -1448,12 +1448,13 @@ endforeach()
 
     # 22.6. 依赖管理：防止多个 ES packages 并发构建共享依赖
     # 如果有多个 ES packages，让后续的包依赖第一个包，确保 gen_esb 等共享依赖只构建一次
-    if (NOT DEFINED FIRST_ES_LINKABLE_AND_ALL_TARGET)
-        set(FIRST_ES_LINKABLE_AND_ALL_TARGET ${SMART_BUILD_TARGET} CACHE INTERNAL "First ES package build target")
+    get_property(first_es_build_target GLOBAL PROPERTY GE_FIRST_ES_BUILD_TARGET)
+    if (NOT first_es_build_target)
+        set_property(GLOBAL PROPERTY GE_FIRST_ES_BUILD_TARGET ${SMART_BUILD_TARGET})
         message(STATUS "add_es_package: '${SMART_BUILD_TARGET}' is the first ES package (will be built first)")
     else ()
-        add_dependencies(${SMART_BUILD_TARGET} ${FIRST_ES_LINKABLE_AND_ALL_TARGET})
-        message(STATUS "add_es_package: '${SMART_BUILD_TARGET}' depends on '${FIRST_ES_LINKABLE_AND_ALL_TARGET}' to avoid concurrent builds of shared dependencies")
+        add_dependencies(${SMART_BUILD_TARGET} ${first_es_build_target})
+        message(STATUS "add_es_package: '${SMART_BUILD_TARGET}' depends on '${first_es_build_target}' to avoid concurrent builds of shared dependencies")
     endif ()
 
     # 23. 创建对外接口库（供使用方链接）
