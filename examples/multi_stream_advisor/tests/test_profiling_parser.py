@@ -24,6 +24,18 @@ from ge_ms_advisor.parsers.profiling_parser import (
 
 
 class TestProfilingParser(unittest.TestCase):
+    def test_truncated_last_step_is_not_a_full_steady_window(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "op_summary.csv"
+            rows = ["Op Name,Task Start Time(us),Task Duration(us)"]
+            for base, count, duration in ((0, 3, 30), (1000, 3, 10), (2000, 2, 40)):
+                for i in range(count):
+                    rows.append(f"op{i},{base + i * duration},{duration}")
+            path.write_text("\n".join(rows), encoding="utf-8")
+            dataset = parse_profiling_csv(path)
+            self.assertEqual(dataset.total_wall_us, 30)
+            self.assertEqual(dataset.sum_kernel_duration_us, 30)
+
     def test_zero_start_is_timed_but_missing_start_is_not(self):
         headers = (
             "Op Name,Task Start Time(us),Task Duration(us)",

@@ -357,7 +357,7 @@ def select_steady_step_records(
 
     # Keep full-length steps (at least 70% of max op count per step), drop first warmup step
     max_len = max(len(s) for s in steps)
-    full_steps = [s for s in steps if len(s) >= max(1, int(max_len * 0.7))]
+    full_steps = [s for s in steps if len(s) >= math.ceil(max_len * 0.7)]
     steady_steps = full_steps[1:] if len(full_steps) > 1 else full_steps
 
     # Pick the step with median wall duration among steady steps for stability
