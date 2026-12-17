@@ -395,6 +395,41 @@ class TestPrReviewRegressions(unittest.TestCase):
             self.assertNotIn("经上板实测验证", md)
             self.assertIn("验证失败", md)
 
+            self.assertNotIn("实测胜出配置", md)
+
+    def test_verify_without_driver_never_announces_a_winner(self):
+        import io
+        import json
+        from contextlib import redirect_stdout
+
+        with tempfile.TemporaryDirectory() as tmp:
+            report = Path(tmp) / "report.json"
+            rec = GlobalRecommendation("default", "default", False, 1.0, "high")
+            report.write_text(
+                json.dumps({"global_recommendation": rec.to_dict(), "graphs": []}),
+                encoding="utf-8",
+            )
+            args = [
+                "verify",
+                "--report-json",
+                str(report),
+                "--command",
+                "echo ok",
+                "--autotune-script",
+                str(Path(tmp) / "missing.py"),
+            ]
+            for extras, expected in (([], 0), (["--extra-configs", "MainStream:2"], 1)):
+                with self.subTest(extras=extras), redirect_stdout(io.StringIO()) as out:
+                    rc = cli_main(args + extras)
+                    self.assertEqual(rc, expected)
+                    self.assertNotIn("verification winner", out.getvalue())
+                    result = json.loads(report.read_text(encoding="utf-8"))[
+                        "verification"
+                    ]
+                    self.assertFalse(result["executed"])
+                    self.assertFalse(result["verified"])
+                    self.assertTrue(result["skipped_reason"])
+
     def test_p1_04_current_ge_filename_with_graph_id_and_aclop(self):
         seq1, gid1, st1 = extract_filename_metadata(
             "ge_proto_00010_graph_7_ComputeGraphBeforeLowering.txt"

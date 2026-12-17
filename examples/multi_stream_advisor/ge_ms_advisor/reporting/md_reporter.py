@@ -392,15 +392,16 @@ def render_markdown_report(payload: Dict[str, Any]) -> str:
         if not verify.get("executed"):
             lines.append(f"- **未执行上板验证**：{verify.get('skipped_reason', '')}")
         else:
-            lines.append(
-                f"- **实测胜出配置**：`{verify['winner_label']}`（实测加速比 **{verify['winner_speedup']:.2f}x**）"
-            )
-            if verify.get("early_stopped"):
+            if verify.get("verified", True):
+                lines.append(
+                    f"- **实测胜出配置**：`{verify['winner_label']}`（实测加速比 **{verify['winner_speedup']:.2f}x**）"
+                )
+            if verify.get("verified", True) and verify.get("early_stopped"):
                 lines.append(
                     f"- **达标即停（Early-Stop）**：{verify.get('early_stop_reason', '')}"
                 )
             audit = verify.get("early_stop_audit") or {}
-            if audit.get("suggestion"):
+            if verify.get("verified", True) and audit.get("suggestion"):
                 lines.append(
                     f"- **早停阈值评估（`{audit.get('status', '')}`）**：{audit['suggestion']}"
                 )

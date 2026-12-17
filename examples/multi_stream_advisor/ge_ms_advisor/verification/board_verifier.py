@@ -690,6 +690,7 @@ def run_board_verification(
     if len(candidates) <= 1:
         return VerificationReport(
             executed=False,
+            verified=False,
             skipped_reason="All static graphs recommended 'default' and no --extra-configs were provided.",
             candidates=candidates,
             early_stop_enabled=early_stop,
@@ -700,6 +701,8 @@ def run_board_verification(
     if not autotune_script.is_file():
         return VerificationReport(
             executed=False,
+            verified=False,
+            failure_reason=f"ge_ms_autotune.py not found at {autotune_script}.",
             skipped_reason=f"ge_ms_autotune.py not found at {autotune_script}.",
             candidates=candidates,
             early_stop_enabled=early_stop,
