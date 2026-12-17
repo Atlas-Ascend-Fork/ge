@@ -202,7 +202,7 @@ ge::Status FormatTransferFracZNchw::TransFormat(const TransArgs &args, TransResu
            ShapeToString(args.dst_shape).c_str(), total_size);
     REPORT_INNER_ERR_MSG("E19999",
                          "Failed to get data after trans, src shape %s, "
-                         "data type %s, dst shape %s, memory size %" PRId64 "",
+                         "data type %s, dst shape %s, memory size %" PRId64 " bytes",
                          ShapeToString(args.src_shape).c_str(),
                          TypeUtilsInner::DataTypeToSerialString(args.src_data_type).c_str(),
                          ShapeToString(args.dst_shape).c_str(), total_size);

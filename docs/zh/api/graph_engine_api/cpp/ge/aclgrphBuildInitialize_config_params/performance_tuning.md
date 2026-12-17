@@ -19,7 +19,7 @@
 
 全量芯片支持。
 
-<!-- npu="950,A3,910b,910,310p,310b,IPV350" id8 -->
+<!-- npu="960,950,A3,910b,910,310p,310b,IPV350" id8 -->
 ## TILING\_SCHEDULE\_OPTIMIZE
 
 Tiling下沉调度优化开关。此参数实际对应的options参数为`ge.tiling_schedule_optimize`。
@@ -46,6 +46,9 @@ Tiling下沉调度优化开关。此参数实际对应的options参数为`ge.til
 
 **产品支持情况：**
 
+<!-- npu="960" id9 -->
+- Ascend 960DT系列产品：支持
+<!-- end id9 -->
 <!-- npu="950" id1 -->
 - Ascend 950PR&950DT系列产品：支持
 <!-- end id1 -->

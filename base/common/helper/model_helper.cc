@@ -1296,8 +1296,9 @@ Status ModelHelper::SaveOriginalGraphToOmModel(const ge::Graph &graph, const std
   name_size = (name_size > (MODEL_NAME_LENGTH - 1U)) ? (MODEL_NAME_LENGTH - 1U) : name_size;
   err = memcpy_s(model_header.name, MODEL_NAME_LENGTH, model_ptr->GetName().c_str(), name_size);
   if (err != EOK) {
-    GELOGE(FAILED, "[Save][Model]Failed for memory copy %s failed, errno %d", model_ptr->GetName().c_str(), err);
-    REPORT_INNER_ERR_MSG("E19999", "Save model failed for memory copy %s failed, errno %d",
+    GELOGE(FAILED, "[Save][Model]Failed to save model %s because memory copy failed, errno %d",
+           model_ptr->GetName().c_str(), err);
+    REPORT_INNER_ERR_MSG("E19999", "Failed to save model %s because memory copy failed, errno %d",
                          model_ptr->GetName().c_str(), err);
     return FAILED;
   }
@@ -1501,11 +1502,11 @@ Status ModelHelper::CheckOsCpuInfoAndOppVersion() const {
     // opp_kernel独立升级之后，单算子动态shape离线模型记录的opp_version和算子实际选择的不同，不做强校验
     if ((GetOppVersion(cur_version) == SUCCESS) && (version.compare(cur_version) != 0)) {
       REPORT_INNER_ERR_MSG("E19999",
-                           "The opp version of the model does not match the current opp run package,"
+                           "The operator package (opp) version of the model does not match the current opp run package,"
                            " Model is[%s], opp run package is[%s], try to convert the om again!",
                            version.c_str(), cur_version.c_str());
       GELOGE(FAILED,
-             "The opp version of the model does not match the current opp run package,"
+             "The operator package (opp) version of the model does not match the current opp run package,"
              " Model is[%s], opp run package is[%s]",
              version.c_str(), cur_version.c_str());
       return FAILED;

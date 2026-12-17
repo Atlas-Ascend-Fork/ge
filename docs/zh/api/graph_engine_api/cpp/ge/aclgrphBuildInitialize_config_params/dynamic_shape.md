@@ -2,7 +2,7 @@
 
 ## AC\_PARALLEL\_ENABLE
 
-<!-- npu="950,A3,910b,910,310p" id1 -->
+<!-- npu="960,950,A3,910b,910,310p" id1 -->
 动态shape图中，是否允许AI CPU算子和AI Core算子并行运行。此参数实际对应的options参数为`ac_parallel_enable`。
 
 动态shape图中，开关开启时，系统自动识别图中可以和AI Core并发的AI CPU算子，不同引擎的算子下发到不同流上，实现多引擎间的并行，从而提升资源利用效率和动态shape执行性能。
@@ -26,6 +26,9 @@
 
 **产品支持情况：**
 
+<!-- npu="960" id9 -->
+- Ascend 960DT系列产品：支持
+<!-- end id9 -->
 <!-- npu="950" id2 -->
 - Ascend 950PR&950DT系列产品：支持
 <!-- end id2 -->

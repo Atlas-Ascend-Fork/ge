@@ -20,6 +20,7 @@
 #include "securec.h"
 #include "common/checker.h"
 #include "common/helper/om2/om2_utils.h"
+#include "core/builder/custom_kernel_category.h"
 #include "core/builder/node_types.h"
 #include "exe_graph/lowering/exe_graph_attrs.h"
 #include "exec_const_packer.h"
@@ -28,7 +29,6 @@
 #include "ge/ge_ir_build.h"
 #include "graph/buffer.h"
 #include "graph/debug/ge_attr_define.h"
-#include "graph/fast_graph/gert_graph_attributes.h"
 #include "graph/utils/attr_utils.h"
 #include "graph/utils/tensor_utils.h"
 #include "special_kernel_rules.h"
@@ -36,18 +36,10 @@
 namespace gert {
 namespace om2 {
 namespace {
-bool IsCustomKernel(const ge::FastNode *node) {
-  if (node == nullptr || node->GetOpDescBarePtr() == nullptr) {
-    return false;
-  }
-  const std::string *const kernel_name = ge::AttrUtils::GetStr(node->GetOpDescBarePtr(), attr::kCustomKernelName);
-  return (kernel_name != nullptr) && !kernel_name->empty();
-}
-
 bool HasCustomDataUser(const ge::FastNode &node) {
   for (const auto &edges : node.GetAllOutDataEdgesRef()) {
     for (const auto *const edge : edges) {
-      if ((edge != nullptr) && IsCustomKernel(edge->dst)) {
+      if ((edge != nullptr) && IsCustomKernelNode(edge->dst)) {
         return true;
       }
     }

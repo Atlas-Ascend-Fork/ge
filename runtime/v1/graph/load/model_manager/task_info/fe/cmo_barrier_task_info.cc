@@ -26,7 +26,7 @@ Status CmoBarrierTaskInfo::Init(const domi::TaskDef &task_def, DavinciModel *con
   barrier_task_info_.logicIdNum = static_cast<uint8_t>(cmo_barrier_task_def.logic_id_num());
   const int32_t barrier_info_size = cmo_barrier_task_def.barrier_info_size();
   if (barrier_info_size > static_cast<int32_t>(RT_CMO_MAX_BARRIER_NUM)) {
-    GELOGE(PARAM_INVALID, "Current barrier info size is %d, should not > %d", barrier_info_size,
+    GELOGE(PARAM_INVALID, "Current barrier info size is %d, should not be greater than %d", barrier_info_size,
            static_cast<int32_t>(RT_CMO_MAX_BARRIER_NUM));
     return PARAM_INVALID;
   }

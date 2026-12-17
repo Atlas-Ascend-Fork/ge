@@ -264,8 +264,8 @@ Status ShapeInferenceEngine::UpdatePeerNodeShape(const Node &node) const {
       if (peer_input_desc == nullptr) {
         GELOGE(GRAPH_FAILED, "[Call][MutableInputDesc] for %s(%s) return nullptr.", peer_op_desc->GetName().c_str(),
                peer_op_desc->GetType().c_str());
-        REPORT_INNER_ERR_MSG("E19999", "%s(%s) call MutableInputDesc return nullptr.", peer_op_desc->GetName().c_str(),
-                             peer_op_desc->GetType().c_str());
+        REPORT_INNER_ERR_MSG("E19999", "MutableInputDesc of peer node %s(%s) returns nullptr.",
+                             peer_op_desc->GetName().c_str(), peer_op_desc->GetType().c_str());
         continue;
       }
 

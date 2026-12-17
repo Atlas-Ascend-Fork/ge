@@ -1271,18 +1271,21 @@ class Om2ModelExecutor::Impl {
     constexpr uint64_t real_aipp_params_size = sizeof(kAippDynamicPara) - sizeof(kAippDynamicBatchPara);
     const uint64_t struct_len = (batch_num * sizeof(kAippDynamicBatchPara)) + real_aipp_params_size;
     if (struct_len > length) {
-      REPORT_INNER_ERR_MSG("E19999", "input dynamic aipp param len:%" PRIu64 " is larger than aipp_data size:%" PRIu64,
-                           struct_len, length);
+      REPORT_INNER_ERR_MSG(
+          "E19999", "input dynamic aipp param len:%" PRIu64 " bytes is larger than aipp_data size:%" PRIu64 " bytes",
+          struct_len, length);
       GELOGE(ACL_ERROR_GE_DYNAMIC_INPUT_LENGTH_INVALID,
-             "[Check][Param] input dynamic aipp param len [%" PRIu64 "] is larger than aipp_data size [%" PRIu64 "]",
+             "[Check][Param] input dynamic aipp param len [%" PRIu64 "] bytes is larger than aipp_data size [%" PRIu64
+             "] bytes",
              struct_len, length);
       return ACL_ERROR_GE_DYNAMIC_INPUT_LENGTH_INVALID;
     }
     aclError rt_ret =
         aclrtMemcpy(dynamic_input_addr, length, &aipp_parms, real_aipp_params_size, ACL_MEMCPY_HOST_TO_DEVICE);
     if (rt_ret != ACL_SUCCESS) {
-      REPORT_INNER_ERR_MSG("E19999", "Call aclrtMemcpy failed, size:%" PRIu64 ", ret:%d", length, rt_ret);
-      GELOGE(ge::FAILED, "[Call][aclrtMemcpy] memcpy aipp_parms failed! size:%" PRIu64 ", ret:%d", length, rt_ret);
+      REPORT_INNER_ERR_MSG("E19999", "Call aclrtMemcpy failed, size:%" PRIu64 " bytes, ret:%d", length, rt_ret);
+      GELOGE(ge::FAILED, "[Call][aclrtMemcpy] memcpy aipp_parms failed! size:%" PRIu64 " bytes, ret:%d", length,
+             rt_ret);
       return ge::FAILED;
     }
     for (uint64_t i = 0U; i < batch_num; ++i) {

@@ -358,8 +358,8 @@ Status AippUtils::GetOrigInputInfo(const std::map<uint32_t, OriginInputInfo> &or
                                    OriginInputInfo &orig_input_info) {
   const auto it = orig_input_info_map.find(index);
   if (it == orig_input_info_map.end()) {
-    REPORT_INNER_ERR_MSG("E19999", "Get index:%u from orig_input_info_map fail", index);
-    GELOGE(ACL_ERROR_GE_AIPP_NOT_EXIST, "[Check][Param] Get index:%u from orig_input_info_map fail", index);
+    REPORT_INNER_ERR_MSG("E19999", "Failed to get index:%u from orig_input_info_map.", index);
+    GELOGE(ACL_ERROR_GE_AIPP_NOT_EXIST, "[Check][Param] Failed to get index:%u from orig_input_info_map.", index);
     return ACL_ERROR_GE_AIPP_NOT_EXIST;
   }
 
@@ -376,8 +376,8 @@ Status AippUtils::GetAllAippInputOutputDims(
     const uint32_t index, std::vector<InputOutputDims> &input_dims, std::vector<InputOutputDims> &output_dims) {
   const auto it = aipp_dims_info.find(index);
   if (it == aipp_dims_info.end()) {
-    REPORT_INNER_ERR_MSG("E19999", "Get index:%u from aipp_dims_info fail", index);
-    GELOGE(ACL_ERROR_GE_AIPP_NOT_EXIST, "[Check][Param] Get index:%u from aipp_dims_info fail", index);
+    REPORT_INNER_ERR_MSG("E19999", "Failed to get index:%u from aipp_dims_info.", index);
+    GELOGE(ACL_ERROR_GE_AIPP_NOT_EXIST, "[Check][Param] Failed to get index:%u from aipp_dims_info.", index);
     return ACL_ERROR_GE_AIPP_NOT_EXIST;
   }
 

@@ -231,10 +231,12 @@ ge::Status FftsPlusProtoTransfer::InitPersistentCacheCtx(const domi::FftsPlusCtx
 
   if (ctx_def.successor_list_size() > RT_CTX_SUCCESSOR_NUM) {
     REPORT_INNER_ERR_MSG("E19999",
-                         "Size of successor_list in FftsPlusPersistentCacheCtxDef should not > %d, it is %d actually",
+                         "Size of successor_list in FftsPlusPersistentCacheCtxDef should not be greater than %d, "
+                         "but is %d",
                          RT_CTX_SUCCESSOR_NUM, ctx_def.successor_list_size());
     GELOGE(ge::FAILED,
-           "[Check][Param] Size of successor_list in FftsPlusPersistentCacheCtxDef should not > %d, it is %d actually",
+           "[Check][Param] Size of successor_list in FftsPlusPersistentCacheCtxDef should not be greater than %d, "
+           "but is %d",
            RT_CTX_SUCCESSOR_NUM, ctx_def.successor_list_size());
     return ge::FAILED;
   }
@@ -259,9 +261,11 @@ ge::Status FftsPlusProtoTransfer::InitAicAivCtx(const domi::FftsPlusCtxDef &task
   ctx->predCntInit = static_cast<uint8_t>(ctx_def.pred_cnt_init());
   ctx->predCnt = static_cast<uint8_t>(ctx_def.pred_cnt());
   if (ctx_def.successor_list_size() > RT_CTX_SUCCESSOR_NUM) {
-    REPORT_INNER_ERR_MSG("E19999", "Size of successor_list in FftsPlusAicAivCtxDef should not > %d, but %d exactly",
+    REPORT_INNER_ERR_MSG("E19999",
+                         "Size of successor_list in FftsPlusAicAivCtxDef should not be greater than %d, but is %d",
                          RT_CTX_SUCCESSOR_NUM, ctx_def.successor_list_size());
-    GELOGE(ge::FAILED, "[Check][Param] Size of successor_list in FftsPlusAicAivCtxDef should not > %d, but %d exactly",
+    GELOGE(ge::FAILED,
+           "[Check][Param] Size of successor_list in FftsPlusAicAivCtxDef should not be greater than %d, but is %d",
            RT_CTX_SUCCESSOR_NUM, ctx_def.successor_list_size());
     return ge::FAILED;
   }
@@ -286,9 +290,10 @@ ge::Status FftsPlusProtoTransfer::InitAicAivCtx(const domi::FftsPlusCtxDef &task
   ctx->tailBlockdim = static_cast<uint16_t>(ctx_def.tail_block_dim());
 
   if (ctx_def.src_slot_size() > kSrcSlotNum) {
-    REPORT_INNER_ERR_MSG("E19999", "Size of src_slot in FftsPlusAicAivCtxDef should not > %d, but %d exactly",
+    REPORT_INNER_ERR_MSG("E19999", "Size of src_slot in FftsPlusAicAivCtxDef should not be greater than %d, but is %d",
                          kSrcSlotNum, ctx_def.src_slot_size());
-    GELOGE(ge::FAILED, "[Check][Param] Size of src_slot in FftsPlusAicAivCtxDef should not > %d, but %d exactly",
+    GELOGE(ge::FAILED,
+           "[Check][Param] Size of src_slot in FftsPlusAicAivCtxDef should not be greater than %d, but is %d",
            kSrcSlotNum, ctx_def.src_slot_size());
     return ge::FAILED;
   }
@@ -398,9 +403,11 @@ ge::Status FftsPlusProtoTransfer::InitNotifyCtx(const domi::FftsPlusCtxDef &task
   ctx->predCnt = static_cast<uint8_t>(ctx_def.pred_cnt());
 
   if (ctx_def.successor_list_size() > RT_CTX_SUCCESSOR_NUM) {
-    REPORT_INNER_ERR_MSG("E19999", "Size of successor_list in FftsPlusNotifyCtxDef should not > %d, but %d exactly",
+    REPORT_INNER_ERR_MSG("E19999",
+                         "Size of successor_list in FftsPlusNotifyCtxDef should not be greater than %d, but is %d",
                          RT_CTX_SUCCESSOR_NUM, ctx_def.successor_list_size());
-    GELOGE(ge::FAILED, "[Check][Param] Size of successor_list in FftsPlusNotifyCtxDef should not > %d, but %d exactly",
+    GELOGE(ge::FAILED,
+           "[Check][Param] Size of successor_list in FftsPlusNotifyCtxDef should not be greater than %d, but is %d",
            RT_CTX_SUCCESSOR_NUM, ctx_def.successor_list_size());
     return ge::FAILED;
   }
@@ -416,9 +423,10 @@ ge::Status FftsPlusProtoTransfer::InitNotifyCtx(const domi::FftsPlusCtxDef &task
   ctx->autoWindow = static_cast<uint8_t>(ctx_def.auto_window());
 
   if (ctx_def.notify_id_size() > kNotifyIdNum) {
-    REPORT_INNER_ERR_MSG("E19999", "Size of notify_id in FftsPlusNotifyCtxDef should not > %d, but %d exactly",
+    REPORT_INNER_ERR_MSG("E19999", "Size of notify_id in FftsPlusNotifyCtxDef should not be greater than %d, but is %d",
                          kNotifyIdNum, ctx_def.notify_id_size());
-    GELOGE(ge::FAILED, "[Check][Param] Size of notify_id in FftsPlusNotifyCtxDef should not > %d, but %d exactly",
+    GELOGE(ge::FAILED,
+           "[Check][Param] Size of notify_id in FftsPlusNotifyCtxDef should not be greater than %d, but is %d",
            kNotifyIdNum, ctx_def.notify_id_size());
     return ge::FAILED;
   }
@@ -440,9 +448,11 @@ ge::Status FftsPlusProtoTransfer::InitWriteValueCtx(const domi::FftsPlusCtxDef &
   ctx->predCnt = static_cast<uint8_t>(ctx_def.pred_cnt());
 
   if (ctx_def.successor_list_size() > RT_CTX_SUCCESSOR_NUM) {
-    REPORT_INNER_ERR_MSG("E19999", "Size of successor_list in FftsPlusWriteValueCtxDef should not > %d, but %d exactly",
+    REPORT_INNER_ERR_MSG("E19999",
+                         "Size of successor_list in FftsPlusWriteValueCtxDef should not be greater than %d, but is %d",
                          RT_CTX_SUCCESSOR_NUM, ctx_def.successor_list_size());
-    GELOGE(ge::FAILED, "[Check][Param] Size of list in FftsPlusWriteValueCtxDef should not > %d, but %d exactly",
+    GELOGE(ge::FAILED,
+           "[Check][Param] Size of successor_list in FftsPlusWriteValueCtxDef should not be greater than %d, but is %d",
            RT_CTX_SUCCESSOR_NUM, ctx_def.successor_list_size());
     return ge::FAILED;
   }
@@ -476,9 +486,11 @@ ge::Status FftsPlusProtoTransfer::InitWriteValueCtx(const domi::FftsPlusCtxDef &
   ctx->writeAddressOffset = ctx_def.write_addr_offset();
 
   if (ctx_def.write_value_size() > kWriteValueNum) {
-    REPORT_INNER_ERR_MSG("E19999", "Size of write_value in FftsPlusWriteValueCtxDef should not > %d, but %d exactly",
+    REPORT_INNER_ERR_MSG("E19999",
+                         "Size of write_value in FftsPlusWriteValueCtxDef should not be greater than %d, but is %d",
                          kWriteValueNum, ctx_def.write_value_size());
-    GELOGE(ge::FAILED, "[Check][Param] Size of write_value in FftsPlusWriteValueCtxDef should not > %d, but %d exactly",
+    GELOGE(ge::FAILED,
+           "[Check][Param] Size of write_value in FftsPlusWriteValueCtxDef should not be greater than %d, but is %d",
            kWriteValueNum, ctx_def.write_value_size());
     return ge::FAILED;
   }
@@ -500,9 +512,11 @@ ge::Status FftsPlusProtoTransfer::InitMixAicAivCtx(const domi::FftsPlusCtxDef &t
   ctx->predCntInit = static_cast<uint8_t>(ctx_def.pred_cnt_init());
   ctx->predCnt = static_cast<uint8_t>(ctx_def.pred_cnt());
   if (ctx_def.successor_list_size() > RT_CTX_SUCCESSOR_NUM) {
-    REPORT_INNER_ERR_MSG("E19999", "Size of successor_list in FftsPlusMixAicAivCtxDef should not > %d, but %d exactly",
+    REPORT_INNER_ERR_MSG("E19999",
+                         "Size of successor_list in FftsPlusMixAicAivCtxDef should not be greater than %d, but is %d",
                          RT_CTX_SUCCESSOR_NUM, ctx_def.successor_list_size());
-    GELOGE(ge::FAILED, "[Check][Param] Size of list in FftsPlusMixAicAivCtxDef should not > %d, but %d exactly",
+    GELOGE(ge::FAILED,
+           "[Check][Param] Size of successor_list in FftsPlusMixAicAivCtxDef should not be greater than %d, but is %d",
            RT_CTX_SUCCESSOR_NUM, ctx_def.successor_list_size());
     return ge::FAILED;
   }
@@ -550,9 +564,11 @@ ge::Status FftsPlusProtoTransfer::InitMixAicAivCtx(const domi::FftsPlusCtxDef &t
   }
 
   if (ctx_def.src_slot_size() > kSrcSlotNum) {
-    REPORT_INNER_ERR_MSG("E19999", "Size of src_slot in FftsPlusMixAicAivCtxDef should not > %d, but %d exactly",
+    REPORT_INNER_ERR_MSG("E19999",
+                         "Size of src_slot in FftsPlusMixAicAivCtxDef should not be greater than %d, but is %d",
                          kSrcSlotNum, ctx_def.src_slot_size());
-    GELOGE(ge::FAILED, "[Check][Param] Size of src_slot in FftsPlusMixAicAivCtxDef should not > %d, but %d exactly",
+    GELOGE(ge::FAILED,
+           "[Check][Param] Size of src_slot in FftsPlusMixAicAivCtxDef should not be greater than %d, but is %d",
            kSrcSlotNum, ctx_def.src_slot_size());
     return ge::FAILED;
   }
@@ -714,9 +730,11 @@ ge::Status FftsPlusProtoTransfer::InitSdmaCtx(const domi::FftsPlusCtxDef &task_d
   ctx->predCntInit = static_cast<uint8_t>(ctx_def.pred_cnt_init());
   ctx->predCnt = static_cast<uint8_t>(ctx_def.pred_cnt());
   if (ctx_def.successor_list_size() > RT_CTX_SUCCESSOR_NUM) {
-    REPORT_INNER_ERR_MSG("E19999", "Size of successor_list in FftsPlusSdmaCtxDef should not > %d, but %d exactly",
+    REPORT_INNER_ERR_MSG("E19999",
+                         "Size of successor_list in FftsPlusSdmaCtxDef should not be greater than %d, but is %d",
                          RT_CTX_SUCCESSOR_NUM, ctx_def.successor_list_size());
-    GELOGE(ge::FAILED, "[Check][Param] Size of successor_list in FftsPlusSdmaCtxDef should not > %d, but %d exactly",
+    GELOGE(ge::FAILED,
+           "[Check][Param] Size of successor_list in FftsPlusSdmaCtxDef should not be greater than %d, but is %d",
            RT_CTX_SUCCESSOR_NUM, ctx_def.successor_list_size());
     return ge::FAILED;
   }
@@ -774,9 +792,11 @@ ge::Status FftsPlusProtoTransfer::InitDataCtx(const domi::FftsPlusCtxDef &task_d
   ctx->cntInit = static_cast<uint8_t>(ctx_def.cnt_init());
   ctx->cnt = static_cast<uint8_t>(ctx_def.cnt());
   if (ctx_def.successor_list_size() > RT_CTX_SUCCESSOR_NUM) {
-    REPORT_INNER_ERR_MSG("E19999", "Size of successor_list in FftsPlusDataCtxDef should not > %d, but %d exactly",
+    REPORT_INNER_ERR_MSG("E19999",
+                         "Size of successor_list in FftsPlusDataCtxDef should not be greater than %d, but is %d",
                          RT_CTX_SUCCESSOR_NUM, ctx_def.successor_list_size());
-    GELOGE(ge::FAILED, "[Check][Param] Size of successor_list in FftsPlusDataCtxDef should not > %d, but %d exactly",
+    GELOGE(ge::FAILED,
+           "[Check][Param] Size of successor_list in FftsPlusDataCtxDef should not be greater than %d, but is %d",
            RT_CTX_SUCCESSOR_NUM, ctx_def.successor_list_size());
     return ge::FAILED;
   }
@@ -830,9 +850,11 @@ ge::Status FftsPlusProtoTransfer::InitAicpuCtx(const domi::FftsPlusCtxDef &task_
   ctx->predCnt = static_cast<uint8_t>(ctx_def.pred_cnt());
 
   if (ctx_def.successor_list_size() > RT_CTX_SUCCESSOR_NUM) {
-    REPORT_INNER_ERR_MSG("E19999", "Size of successor_list in FftsPlusAicpuCtxDef should not > %d, but %d exactly",
+    REPORT_INNER_ERR_MSG("E19999",
+                         "Size of successor_list in FftsPlusAicpuCtxDef should not be greater than %d, but is %d",
                          RT_CTX_SUCCESSOR_NUM, ctx_def.successor_list_size());
-    GELOGE(ge::FAILED, "[Check][Param] Size of successor_list in FftsPlusAicpuCtxDef should not > %d, but %d exactly",
+    GELOGE(ge::FAILED,
+           "[Check][Param] Size of successor_list in FftsPlusAicpuCtxDef should not be greater than %d, but is %d",
            RT_CTX_SUCCESSOR_NUM, ctx_def.successor_list_size());
     return ge::FAILED;
   }
@@ -932,10 +954,12 @@ ge::Status FftsPlusProtoTransfer::InitCondSwitchCtx(const domi::FftsPlusCtxDef &
 
   if (ctx_def.true_successor_list_size() > RT_CTX_TRUE_SUCCESSOR_NUM) {
     REPORT_INNER_ERR_MSG("E19999",
-                         "Size of true_successor_list in FftsPlusCondSwitchCtxDef should not > %d, but %d exactly",
+                         "Size of true_successor_list in FftsPlusCondSwitchCtxDef should not be greater than %d, "
+                         "but is %d",
                          RT_CTX_TRUE_SUCCESSOR_NUM, ctx_def.true_successor_list_size());
     GELOGE(ge::FAILED,
-           "[Check][Param] Size of true_successor_list in FftsPlusCondSwitchCtxDef should not > %d, but %d exactly",
+           "[Check][Param] Size of true_successor_list in FftsPlusCondSwitchCtxDef should not be greater than %d, "
+           "but is %d",
            RT_CTX_TRUE_SUCCESSOR_NUM, ctx_def.true_successor_list_size());
     return ge::FAILED;
   }
@@ -945,10 +969,12 @@ ge::Status FftsPlusProtoTransfer::InitCondSwitchCtx(const domi::FftsPlusCtxDef &
 
   if (ctx_def.false_successor_list_size() > RT_CTX_FALSE_SUCCESSOR_NUM) {
     REPORT_INNER_ERR_MSG("E19999",
-                         "Size of false_successor_list in FftsPlusCondSwitchCtxDef should not > %d, but %d exactly",
+                         "Size of false_successor_list in FftsPlusCondSwitchCtxDef should not be greater than %d, "
+                         "but is %d",
                          RT_CTX_FALSE_SUCCESSOR_NUM, ctx_def.false_successor_list_size());
     GELOGE(ge::FAILED,
-           "[Check][Param] Size of false_successor_list in FftsPlusCondSwitchCtxDef should not > %d, but %d exactly",
+           "[Check][Param] Size of false_successor_list in FftsPlusCondSwitchCtxDef should not be greater than %d, "
+           "but is %d",
            RT_CTX_FALSE_SUCCESSOR_NUM, ctx_def.false_successor_list_size());
     return ge::FAILED;
   }
@@ -1007,9 +1033,12 @@ ge::Status FftsPlusProtoTransfer::InitCaseSwitchCtx(const domi::FftsPlusCtxDef &
 
   if (ctx_def.successor_list_size() > RT_CTX_SUCCESSOR_NUM) {
     REPORT_INNER_ERR_MSG("E19999",
-                         "Size of successor_list in FftsPlusCaseDefaultCtxDef should not > %d, but %d exactly",
+                         "Size of successor_list in FftsPlusCaseDefaultCtxDef should not be greater than %d, "
+                         "but is %d",
                          RT_CTX_SUCCESSOR_NUM, ctx_def.successor_list_size());
-    GELOGE(ge::FAILED, "[Check][Param] Size of list in FftsPlusCaseDefaultCtxDef should not > %d, but %d exactly",
+    GELOGE(ge::FAILED,
+           "[Check][Param] Size of successor_list in FftsPlusCaseDefaultCtxDef should not be greater than %d, "
+           "but is %d",
            RT_CTX_SUCCESSOR_NUM, ctx_def.successor_list_size());
     return ge::FAILED;
   }
@@ -1065,9 +1094,12 @@ ge::Status FftsPlusProtoTransfer::InitCaseDefaultCtx(const domi::FftsPlusCtxDef 
 
   if (ctx_def.successor_list_size() > RT_CTX_SUCCESSOR_NUM) {
     REPORT_INNER_ERR_MSG("E19999",
-                         "Size of successor_list in FftsPlusCaseDefaultCtxDef should not > %d, but %d exactly",
+                         "Size of successor_list in FftsPlusCaseDefaultCtxDef should not be greater than %d, "
+                         "but is %d",
                          RT_CTX_SUCCESSOR_NUM, ctx_def.successor_list_size());
-    GELOGE(ge::FAILED, "[Check][Param] Size of list in FftsPlusCaseDefaultCtxDef should not > %d, but %d exactly",
+    GELOGE(ge::FAILED,
+           "[Check][Param] Size of successor_list in FftsPlusCaseDefaultCtxDef should not be greater than %d, "
+           "but is %d",
            RT_CTX_SUCCESSOR_NUM, ctx_def.successor_list_size());
     return ge::FAILED;
   }

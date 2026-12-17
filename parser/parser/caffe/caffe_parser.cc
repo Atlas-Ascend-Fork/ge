@@ -449,7 +449,7 @@ Status CaffeModelParser::ReadModelWithoutWarning(const char *model_path, google:
     char_t err_buf[kMaxErrStrLen + 1U] = {};
     const auto err_msg = mmGetErrorFormatMessage(mmGetErrorCode(), &err_buf[0], kMaxErrStrLen);
     const std::string reason = FormatErrnoReason(mmGetErrorCode(), err_msg);
-    REPORT_INNER_ERR_MSG("E19999", "Duplicate to file STDERR_FILENO failed, reason:%s", reason.c_str());
+    REPORT_INNER_ERR_MSG("E19999", "Failed to duplicate file descriptor STDERR_FILENO, reason:%s", reason.c_str());
     GELOGE(FAILED, "[Invoke][Dup] failed:%d, reason:%s", copy_fd, err_msg);
     return FAILED;
   }
@@ -472,7 +472,7 @@ Status CaffeModelParser::ReadModelWithoutWarning(const char *model_path, google:
     char_t err_buf[kMaxErrStrLen + 1U] = {};
     const auto err_msg = mmGetErrorFormatMessage(mmGetErrorCode(), &err_buf[0], kMaxErrStrLen);
     const std::string reason = FormatErrnoReason(mmGetErrorCode(), err_msg);
-    REPORT_INNER_ERR_MSG("E19999", "Duplicate to file STDERR_FILENO failed, reason:%s", reason.c_str());
+    REPORT_INNER_ERR_MSG("E19999", "Failed to redirect stderr to /dev/null, reason:%s", reason.c_str());
     GELOGE(FAILED, "[Invoke][Dup2] Re-orient failed. reason:%s", err_msg);
     return FAILED;
   }
@@ -492,7 +492,8 @@ Status CaffeModelParser::ReadModelWithoutWarning(const char *model_path, google:
     char_t err_buf[kMaxErrStrLen + 1U] = {};
     const auto err_msg = mmGetErrorFormatMessage(mmGetErrorCode(), &err_buf[0], kMaxErrStrLen);
     const std::string reason = FormatErrnoReason(mmGetErrorCode(), err_msg);
-    REPORT_INNER_ERR_MSG("E19999", "Duplicate to file STDERR_FILENO failed, reason:%s", reason.c_str());
+    REPORT_INNER_ERR_MSG("E19999", "Failed to restore stderr from the saved file descriptor, reason:%s",
+                         reason.c_str());
     GELOGE(FAILED, "[Invoke][Dup2] Re-orient failed. reason:%s", err_msg);
     return FAILED;
   }
@@ -1307,12 +1308,12 @@ Status CaffeModelParser::ParseFromMemory(const char *data, uint32_t size, ge::Co
 
     CHECK_FALSE_EXEC(!((layer.type() == ge::parser::DATA_TYPE) && input_data_flag), has_error = true;
                      REPORT_INNER_ERR_MSG("E19999",
-                                          "net %s has input and data layer simultaneously, check invalid."
-                                          "layer name:%s, layer type:%s",
+                                          "Net %s contains both an input layer and a data layer, "
+                                          "which is invalid. Layer name:%s, layer type:%s.",
                                           proto_message.name().c_str(), layer.name().c_str(), layer.type().c_str());
                      GELOGE(FAILED,
-                            "[Check][Layer]net %s has input and data layer simultaneously, check invalid."
-                            "layer name:%s, layer type:%s",
+                            "[Check][Layer]Net %s contains both an input layer and a data layer, "
+                            "which is invalid. Layer name:%s, layer type:%s.",
                             proto_message.name().c_str(), layer.name().c_str(), layer.type().c_str()));
 
     // All layer names cannot be duplicate
@@ -1505,8 +1506,8 @@ Status CaffeModelParser::Parse(const char *model_path, ge::ComputeGraphPtr &grap
   GE_RETURN_IF_ERROR(PreCheck(proto_message));
 
   if (PreChecker::Instance().HasError()) {
-    REPORT_INNER_ERR_MSG("E19999", "Precheck failed. a report of json format will be created, Please read it.");
-    GELOGE(INTERNAL_ERROR, "[Has][Error]Precheck failed. a report of json format will be created, Please read it.");
+    REPORT_INNER_ERR_MSG("E19999", "Precheck failed. A report in JSON format will be created; please read it.");
+    GELOGE(INTERNAL_ERROR, "[Has][Error]Precheck failed. A report in JSON format will be created; please read it.");
     return FAILED;
   }
 
@@ -1778,8 +1779,8 @@ Status CaffeWeightsParser::Parse(const char *file, ge::ComputeGraphPtr &graph) {
   string fusion_proto_path = ge::parser::RealPath(fusion_proto_file.c_str());
   GELOGI("Get fusion proto file[%s]-[%s].", fusion_proto_file.c_str(), fusion_proto_path.c_str());
   if (fusion_proto_path.empty()) {
-    REPORT_INNER_ERR_MSG("E19999", "Fusion proto file path [%s] is not real existed.", fusion_proto_file.c_str());
-    GELOGE(FAILED, "[Invoke][RealPath]Fusion proto file path [%s]-[%s] is not real existed.", fusion_proto_file.c_str(),
+    REPORT_INNER_ERR_MSG("E19999", "Fusion proto file path [%s] does not exist.", fusion_proto_file.c_str());
+    GELOGE(FAILED, "[Invoke][RealPath]Fusion proto file path [%s]-[%s] does not exist.", fusion_proto_file.c_str(),
            fusion_proto_path.c_str());
     return FAILED;
   }
@@ -2246,7 +2247,7 @@ Status CaffeWeightsParser::CheckNodes(ge::ComputeGraphPtr &graph) {
           PreChecker::Instance().RefreshErrorMessageByName(node->GetName(), PreChecker::ErrorCode::PARAM_INVALID,
                                                            "Node does not exist in weight file.");
         } else {
-          REPORT_INNER_ERR_MSG("E19999", "Op:%s(%s)'s input %d is not linked, check invalid", node->GetName().c_str(),
+          REPORT_INNER_ERR_MSG("E19999", "Op:%s(%s)'s input %d is not linked.", node->GetName().c_str(),
                                node->GetType().c_str(), in_anchor_ptr->GetIdx());
           GELOGE(ge::GRAPH_FAILED, "[Check][Param] Op[%s]'s input %d is not linked.", node->GetName().c_str(),
                  in_anchor_ptr->GetIdx());

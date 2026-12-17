@@ -1,6 +1,6 @@
 # 精度调优
 
-<!-- npu="950,A3,910b,910,310p,310b" id1 -->
+<!-- npu="960,950,A3,910b,910,310p,310b" id1 -->
 ## ALLOW\_HF32
 
 是否启用HF32自动代替float32数据类型的功能，当前版本该参数仅针对Conv类算子与Matmul类算子生效。此参数实际对应的options参数为`ge.exec.allow_hf32`。
@@ -38,6 +38,9 @@ HF32是昇腾推出的专门用于算子内部计算的单精度浮点类型，�
 
 **产品支持情况：**
 
+<!-- npu="960" id21 -->
+- Ascend 960DT系列产品：支持
+<!-- end id21 -->
 <!-- npu="950" id2 -->
 - Ascend 950PR&950DT系列产品：支持
 <!-- end id2 -->
@@ -137,8 +140,12 @@ HF32是昇腾推出的专门用于算子内部计算的单精度浮点类型，�
 <!-- npu="IPV350" id8 -->
 - **IPV350不支持bfloat16类型，对应选项也不支持。**
 <!-- end id8 -->
-<!-- npu="950,A3,910b,310b" id3 -->
+<!-- npu="960,950,A3,910b,310b" id3 -->
 - **bfloat16数据类型仅支持以下产品类型**：
+
+    <!-- npu="960" id22 -->
+    Ascend 960DT系列产品
+    <!-- end id22 -->
 
     <!-- npu="950" id4 -->
     Ascend 950PR&950DT系列产品
@@ -263,10 +270,11 @@ HF32是昇腾推出的专门用于算子内部计算的单精度浮点类型，�
 
 <!-- end id12 -->
 
-<!-- npu="950" id13 -->
+<!-- npu="960,950" id13 -->
 - **hif8数据类型仅支持以下产品型号**：
 
     Ascend 950PR&950DT系列产品
+    Ascend 960DT系列产品
 <!-- end id13 -->
 
 - 该参数默认为性能优先，后续推理时可能会导致精度溢出问题。如果推理时出现精度问题，可以参见《[应用开发](https://gitcode.com/cann/docs/blob/master/docs/zh/app-dev/c/00_acl_cpp_dev.md)》中的“模型推理 \> 精度/性能优化 \> 模型推理精度提升建议”进行定位。
@@ -299,8 +307,12 @@ HF32是昇腾推出的专门用于算子内部计算的单精度浮点类型，�
 - PRECISION\_MODE参数设置为allow\_mix\_precision、allow\_mix\_precision\_fp16、allow\_mix\_precision\_bf16。
 - PRECISION\_MODE\_V2参数设置为mixed\_float16、mixed\_bfloat16、mixed\_hif8，与PRECISION\_MODE参数不能同时配置，建议使用PRECISION\_MODE\_V2。
 
-    <!-- npu="950,A3,910b,310b" id15 -->
-    bf16仅在如下产品型号支持：
+    <!-- npu="960,950,A3,910b,310b" id15 -->
+    **bf16仅在以下产品型号支持**：
+
+    <!-- npu="960" id23 -->
+    Ascend 960DT系列产品
+    <!-- end id23 -->
 
     <!-- npu="950" id16 -->
     Ascend 950PR&950DT系列产品
@@ -320,8 +332,12 @@ HF32是昇腾推出的专门用于算子内部计算的单精度浮点类型，�
 
     <!-- end id15 -->
 
-    <!-- npu="950" id20 -->
-    hif8仅在Ascend 950PR&950DT系列产品支持。
+    <!-- npu="960,950" id20 -->
+    **hif8仅在以下产品型号支持**：
+
+    Ascend 950PR&950DT系列产品
+
+    Ascend 960DT系列产品
     <!-- end id20 -->
 
     <!-- @ref: ge/res/docs/zh/api/graph_engine_api/cpp/ge/aclgrphBuildInitialize_config_params/precision_tuning_res.md#id3 -->

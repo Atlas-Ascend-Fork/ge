@@ -1,6 +1,6 @@
 # 量化压缩
 
-<!-- npu="950,A3,910b,910,310p,310b,IPV350" id8 -->
+<!-- npu="960,950,A3,910b,910,310p,310b,IPV350" id8 -->
 ## COMPRESSION\_OPTIMIZE\_CONF
 
 压缩优化功能配置文件路径以及文件名，通过该参数开启配置文件中指定的压缩优化特性，从而提升网络性能。例如：/home/test/compression\_optimize.cfg。此参数实际对应的options参数为`ge.compressionOptimizeConf`。
@@ -25,6 +25,9 @@ enable_first_layer_quantization:true
 
 **产品支持情况：**
 
+<!-- npu="960" id16 -->
+- Ascend 960DT系列产品：不支持
+<!-- end id16 -->
 <!-- npu="950" id1 -->
 - Ascend 950PR&950DT系列产品：不支持
 <!-- end id1 -->

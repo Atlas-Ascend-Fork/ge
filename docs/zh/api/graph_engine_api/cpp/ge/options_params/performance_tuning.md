@@ -12,8 +12,12 @@ ini文件中按照算子类型、节点名称设置精度模式，每一行设�
 - high\_performance：表示高性能。
 - enable\_float\_32\_execution：算子内部处理时使用FP32数据类型功能，该场景下FP32数据类型不会自动转换为HF32数据类型；若使用HF32计算，精度损失超过预期时，可启用该配置，指定部分算子内部计算时使用FP32，保持精度。
 
-    <!-- npu="950,A3,910b" id1 -->
-    **该选项仅支持以下产品类型：**
+    <!-- npu="960,950,A3,910b" id1 -->
+    **该选项仅支持以下产品型号：**
+
+    <!-- npu="960" id13 -->
+    Ascend 960DT系列产品
+    <!-- end id13 -->
 
     <!-- npu="950" id6 -->
     Ascend 950PR&950DT系列产品
@@ -30,14 +34,20 @@ ini文件中按照算子类型、节点名称设置精度模式，每一行设�
 
 - enable\_hi\_float\_32\_execution：算子内部处理时使用HF32数据类型功能，启用此配置后，FP32数据类型自动转换为HF32数据类型；该机制可以降低数据所占空间大小，实现性能提升。
 
-    <!-- npu="950,A3,910b" id9 -->
+    <!-- npu="960,950,A3,910b" id9 -->
     **该选项仅支持以下产品型号：**
+    <!-- npu="960" id14 -->
+    Ascend 960DT系列产品
+    <!-- end id14 -->
+
     <!-- npu="950" id10 -->
     Ascend 950PR&950DT系列产品
     <!-- end id10 -->
+
     <!-- npu="A3" id11 -->
     Atlas A3系列产品
     <!-- end id11 -->
+
     <!-- npu="910b" id12 -->
     Atlas A2系列产品
     <!-- end id12 -->
@@ -79,7 +89,7 @@ nodename4=support_out_of_bound_index
 
 是否开启变量格式优化。
 
-**参数取值：**
+**参数取值**：
 
 - True：（默认值）开启。
 - False：关闭。
@@ -90,7 +100,7 @@ nodename4=support_out_of_bound_index
 
 开启时，不能同时将ge.AllowMultiGraphParallelCompile配置为"1"，否则会校验报错。
 
-**配置示例：**
+**配置示例**：
 
 ```c++
 {"ge.exec.variable_acc", "True"};
@@ -104,11 +114,11 @@ nodename4=support_out_of_bound_index
 
 图执行模式下，同一个图可以在同一个device上被多个模型并行加载执行；该参数用于控制允许并行加载的最大模型数目。
 
-**参数取值：**
+**参数取值**：
 
 1\~INT32\_MAX，默认为8。
 
-**配置示例：**
+**配置示例**：
 
 ```c++
 {"ge.graphMaxParallelModelNum", "8"};
@@ -128,8 +138,23 @@ Tiling下沉调度优化开关。
 2. 模型中的算子支持Tiling下沉，比如FusedInferAttentionScore、IncreFlashAttention等融合算子。
 3. 支持Tiling下沉的算子值有依赖，需要满足前一个算子的值有device的执行结果；如果依赖的值是Const，则不需要下沉执行Tiling，编译时会完成Tiling。
 
-<!-- npu="A3,910b,310p" id2 -->
+<!-- npu="960,950,A3,910b,310p" id16 -->
+**参数取值**：
+
+- 0：（默认值）关闭Tiling下沉。
+- 1：开启Tiling下沉。
+
+**使用约束**：
+
 该参数仅支持以下产品：
+
+<!-- npu="960" id15 -->
+Ascend 960DT系列产品
+<!-- end id15 -->
+
+<!-- npu="950" id2 -->
+Ascend 950PR&950DT系列产品
+<!-- end id2 -->
 
 <!-- npu="910b" id3 -->
 Atlas A2系列产品
@@ -142,14 +167,10 @@ Atlas A3系列产品
 <!-- npu="310p" id5 -->
 Atlas推理系列产品
 <!-- end id5 -->
-<!-- end id2 -->
 
-**参数取值：**
+<!-- end id16 -->
 
-- 0：（默认值）关闭Tiling下沉。
-- 1：开启Tiling下沉。
-
-**配置示例：**
+**配置示例**：
 
 ```c++
 {"ge.tiling_schedule_optimize", "0"};

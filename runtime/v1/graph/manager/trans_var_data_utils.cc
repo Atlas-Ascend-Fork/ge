@@ -76,7 +76,7 @@ class RtContextSwitchGuard {
 int64_t CalcVarSizeInBytes(const GeTensorDesc &desc) {
   int64_t var_size = GetSizeByDataType(desc.GetDataType());
   if (var_size <= 0) {
-    REPORT_INNER_ERR_MSG("E19999", "Data type:%s in desc, its size:%" PRId64 " < 0, check invalid",
+    REPORT_INNER_ERR_MSG("E19999", "Data type:%s in desc, its size:%" PRId64 " bytes <= 0",
                          TypeUtils::DataTypeToSerialString(desc.GetDataType()).c_str(), var_size);
     GELOGE(PARAM_INVALID, "[Calc][VarDataSize] by data type %s failed.",
            TypeUtils::DataTypeToSerialString(desc.GetDataType()).c_str());
@@ -99,10 +99,10 @@ Status CopyVarToDevice(const NodePtr &var, const formats::TransResult &trans_res
   const auto ret = aclrtMemcpy(var_addr, trans_result.length, PtrToPtr<uint8_t, void>(trans_result.data.get()),
                                trans_result.length, ACL_MEMCPY_HOST_TO_DEVICE);
   if (ret != ACL_SUCCESS) {
-    REPORT_INNER_ERR_MSG("E19999", "Call aclrtMemcpy failed, op:%s(%s), size:%" PRIu64 ", ret:%d,",
+    REPORT_INNER_ERR_MSG("E19999", "Call aclrtMemcpy failed, op:%s(%s), size:%" PRIu64 " bytes, ret:%d.",
                          var->GetName().c_str(), var->GetType().c_str(), static_cast<uint64_t>(trans_result.length),
                          ret);
-    GELOGE(RT_FAILED, "[Call][aclrtMemcpy] failed, op:%s(%s), size:%" PRIu64 ", ret:%d,", var->GetName().c_str(),
+    GELOGE(RT_FAILED, "[Call][aclrtMemcpy] failed, op:%s(%s), size:%" PRIu64 " bytes, ret:%d.", var->GetName().c_str(),
            var->GetType().c_str(), trans_result.length, ret);
     return RT_FAILED;
   }

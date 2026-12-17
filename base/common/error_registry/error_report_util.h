@@ -20,8 +20,8 @@ namespace ge {
 inline void ReportOpsKernelUnsupportedReason(const std::string &op_name, const std::string &op_type,
                                              const std::string &ops_kernel, const std::string &reason) {
   if (reason.empty()) {
-    REPORT_INNER_ERR_MSG("E19999", "unsupported reason of op:%s(%s) from ops kernel:%s is empty, check invalid",
-                         op_name.c_str(), op_type.c_str(), ops_kernel.c_str());
+    REPORT_INNER_ERR_MSG("E19999", "The unsupported reason of op %s(%s) from ops kernel %s is empty.", op_name.c_str(),
+                         op_type.c_str(), ops_kernel.c_str());
   } else {
     REPORT_PREDEFINED_ERR_MSG(
         "EZ3004", std::vector<const char *>({"opskernel", "opname", "optype", "reason"}),

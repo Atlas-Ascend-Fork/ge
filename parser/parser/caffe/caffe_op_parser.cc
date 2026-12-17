@@ -71,9 +71,10 @@ Status CaffeOpParser::ConvertWeight(const BlobProto &proto, const string &lay_na
   for (size_t i = 0; i < shape.GetDimNum(); ++i) {
     int32_t dim = static_cast<int32_t>(shape.GetDim(i));
     if (dim <= 0) {
-      REPORT_INNER_ERR_MSG("E19999", "Convert weight fail, dim:%d of layer:%s <=0, check invalid", dim,
+      REPORT_INNER_ERR_MSG("E19999", "Failed to convert weight: dim %d of layer %s must be greater than 0.", dim,
                            lay_name.c_str());
-      GELOGE(FAILED, "[Check][Size]Convert weight fail, dim:%d of layer:%s <=0, check invalid", dim, lay_name.c_str());
+      GELOGE(FAILED, "[Check][Size]Failed to convert weight: dim %d of layer %s must be greater than 0.", dim,
+             lay_name.c_str());
       return FAILED;
     }
 

@@ -1113,8 +1113,8 @@ Status MobileModelHelper::SaveToOmRootModel(const GeRootModelPtr &ge_root_model,
     auto &model_root = name_to_ge_model.begin()->second;
     return SaveToOmModel(model_root, output_file, model, ge_root_model);
   }
-  GELOGE(FAILED, "[Mobile] mobile does not support unknown shape model to om.");
-  REPORT_INNER_ERR_MSG("E19999", "[Mobile] mobile does not support unknown shape model to om.");
+  GELOGE(FAILED, "[Mobile] Mobile does not support converting a model with unknown shape to OM.");
+  REPORT_INNER_ERR_MSG("E19999", "[Mobile] Mobile does not support converting a model with unknown shape to OM.");
   return FAILED;
 }
 

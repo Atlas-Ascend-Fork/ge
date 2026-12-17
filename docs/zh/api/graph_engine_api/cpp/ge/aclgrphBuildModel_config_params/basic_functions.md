@@ -151,6 +151,9 @@ OpA:Network1OpA
 
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/cpp/ge/aclgrphBuildModel_config_params/basic_functions_res.md#id1 -->
 
+<!-- npu="960" id19 -->
+- Ascend 960DT系列产品：不支持
+<!-- end id19 -->
 <!-- npu="950" id1 -->
 - Ascend 950PR&950DT系列产品：不支持
 <!-- end id1 -->
@@ -189,8 +192,8 @@ OpA:Network1OpA
 - FP8E4M3FN：仅Ascend 950PR&950DT系列产品支持该类型。
 <!-- end id15 -->
 <!-- npu="960" id17 -->
-- HIF4：仅Ascend 960PR&960DT系列产品支持该类型。
-- HIF4SCALE：仅Ascend 960PR&960DT系列产品支持该类型。
+- HIF4：仅Ascend 960DT系列产品支持该类型。
+- HIF4SCALE：仅Ascend 960DT系列产品支持该类型。
 <!-- end id17 -->
 
 模型编译后，在对应的\*.om模型文件中，上述数据类型分别呈现方式如下：

@@ -65,9 +65,12 @@ bool HasDeviceMemoryProducers(const KernelProgramInfo &free, size_t free_order, 
       if (unit_locations[kernel_locations.at(producer).root_unit_index].order >= free_order) {
         continue;
       }
-      const auto &type = program.kernels[producer].kernel_type;
+      const auto &producer_kernel = program.kernels[producer];
+      const auto &type = producer_kernel.kernel_type;
       // This also rejects any shared output of the predecessor dispatch's LAUNCH lane.
-      if (types[producer] != ExecTaskType::MEMORY || IsAllocHostNode(type.c_str()) || type == "AccessMemCrossStream") {
+      // A custom kernel may output host memory even when it declares the memory category.
+      if (types[producer] != ExecTaskType::MEMORY || producer_kernel.is_custom_kernel ||
+          IsAllocHostNode(type.c_str()) || type == "AccessMemCrossStream") {
         return false;
       }
       has_earlier_producer = true;
@@ -77,6 +80,18 @@ bool HasDeviceMemoryProducers(const KernelProgramInfo &free, size_t free_order, 
     }
   }
   return true;
+}
+
+// A custom kernel's category does not establish that its worker can safely run ahead of a control dependency.
+bool BranchWorkerHoldsCustomKernel(const PlannedBranchDispatch &dispatch, const ProgramBlock &program, size_t worker) {
+  for (const auto &branch : dispatch.branches) {
+    for (const auto &unit : branch.workers[worker].units) {
+      if (program.kernels[unit.kernel_index].is_custom_kernel) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 bool IsHostPreparationKernel(const std::string &type) {
@@ -154,6 +169,11 @@ bool IsDeviceOrderSuccessor(const PlannedBranchDispatch &dispatch, const Program
   for (size_t b = 0U; b < dispatch.branches.size(); ++b) {
     for (const auto &step : program.regions[dispatch.branches[b].region_index].steps) {
       const auto &kernel = program.kernels[step.kernel_index];
+      // A custom kernel declared as launch only selects its worker lane. GE cannot tell whether device order
+      // alone keeps it behind the dispatch, so a branch holding it is not a device order successor.
+      if (kernel.is_custom_kernel) {
+        return false;
+      }
       switch (types[step.kernel_index]) {
         case ExecTaskType::LAUNCH:
           break;
@@ -671,11 +691,20 @@ bool BuildMultiThreadProgramPlan(const ProgramBlock &program, const std::vector<
     const size_t successor = step_to_unit[edge.successor_step];
     const auto &pred_unit = units[predecessor];
     auto &succ_unit = units[successor];
-    const bool launch_predecessor =
-        pred_unit.kind == ExecutionUnitKind::kKernel && kernel_types[pred_unit.kernel_index] == ExecTaskType::LAUNCH;
-    const bool relax_device_order = succ_unit.kind == ExecutionUnitKind::kBranchDispatch &&
-                                    device_order_successor[succ_unit.dispatch_index] &&
-                                    (pred_unit.kind == ExecutionUnitKind::kBranchDispatch || launch_predecessor);
+    // The device order relaxation assumes a launch kernel only submits asynchronous work. A custom kernel
+    // declared as launch only selects its worker lane, so the control dependency from it is kept.
+    const bool launch_predecessor = pred_unit.kind == ExecutionUnitKind::kKernel &&
+                                    kernel_types[pred_unit.kernel_index] == ExecTaskType::LAUNCH &&
+                                    !program.kernels[pred_unit.kernel_index].is_custom_kernel;
+    const bool device_order_branch =
+        succ_unit.kind == ExecutionUnitKind::kBranchDispatch && device_order_successor[succ_unit.dispatch_index];
+    bool relax_device_order = device_order_branch && launch_predecessor;
+    if (device_order_branch && pred_unit.kind == ExecutionUnitKind::kBranchDispatch) {
+      // Device order would skip waits on both the MEMORY and LAUNCH workers.
+      const auto &dispatch = result.branch_dispatches[pred_unit.dispatch_index];
+      relax_device_order = !BranchWorkerHoldsCustomKernel(dispatch, program, 0U) &&
+                           !BranchWorkerHoldsCustomKernel(dispatch, program, 1U);
+    }
     if (relax_device_order) {
       relaxed_device_order_edges.emplace(edge.predecessor_step, edge.successor_step);
       if (launch_predecessor) {
@@ -702,7 +731,8 @@ bool BuildMultiThreadProgramPlan(const ProgramBlock &program, const std::vector<
           if ((upgrade || IsHoldAddrFree(free.kernel_type)) &&
               dispatch_launch_dependencies.count({source, succ_unit.kernel_index}) == 0U &&
               HasDeviceMemoryProducers(free, edge.successor_step, program, kernel_types, chain_producers,
-                                       kernel_locations, unit_locations)) {
+                                       kernel_locations, unit_locations) &&
+              !BranchWorkerHoldsCustomKernel(dispatch, program, lane)) {
             SetLaunchFreeProgress(units[source], succ_unit);
             result.launch_worker_index = lane;
             deferred_branch_frees.emplace(source, succ_unit.kernel_index);

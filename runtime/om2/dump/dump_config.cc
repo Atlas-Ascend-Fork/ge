@@ -579,7 +579,7 @@ bool DumpConfig::CheckDumplist(const nlohmann::json &jsDumpConfig, const std::st
 bool DumpConfig::CheckDumpOpnameRange(const nlohmann::json &model_json, const std::string &dumpLevel) {
   if (dumpLevel != GE_DUMP_LEVEL_OP) {
     GELOGE(ACL_GE_INVALID_DUMP_CONFIG,
-           "[Check][DumpOpNameRange]dump level only support op when op name range is enable.");
+           "[Check][DumpOpNameRange]dump level only supports op when op name range is enabled.");
     REPORT_PREDEFINED_ERR_MSG("E10001", std::vector<const char *>({"value", "parameter", "reason"}),
                               std::vector<const char *>({dumpLevel.c_str(), "dump_level",
                                                          "dump level only support op when op name range is enable."}));
@@ -592,8 +592,7 @@ bool DumpConfig::CheckDumpOpnameRange(const nlohmann::json &model_json, const st
   }
   if (model_name.empty()) {
     GELOGE(ACL_GE_INVALID_DUMP_CONFIG,
-           "[Check][DumpOpNameRange]model name cannot be empty when op name range is "
-           "enable.");
+           "[Check][DumpOpNameRange]model name cannot be empty when op name range is enabled.");
     REPORT_PREDEFINED_ERR_MSG(
         "E10001", std::vector<const char *>({"value", "parameter", "reason"}),
         std::vector<const char *>({"NULL", "model_name", "model name cannot be empty when op name range is enable."}));
@@ -670,7 +669,8 @@ bool DumpConfig::DumpStatsCheck(const nlohmann::json &jsDumpConfig) {
 
   // OM2 不使用 dump_stats 列表内容，仅对齐 v1 的配置约束：stats 需与 dump_data=stats 配合使用
   if (GetConfigWithDefault(jsDumpConfig, GE_DUMP_DATA, GE_DUMP_DATA_DEFAULT) != "stats") {
-    GELOGE(ACL_GE_INVALID_DUMP_CONFIG, "[Check][DumpStats]nonsupport to enable dump_stats when dump_data is tensor.");
+    GELOGE(ACL_GE_INVALID_DUMP_CONFIG,
+           "[Check][DumpStats]Enabling dump_stats is not supported when dump_data is not stats.");
     REPORT_PREDEFINED_ERR_MSG(
         "E10001", std::vector<const char *>({"value", "parameter", "reason"}),
         std::vector<const char *>({GetConfigWithDefault(jsDumpConfig, GE_DUMP_DATA, GE_DUMP_DATA_DEFAULT).c_str(),

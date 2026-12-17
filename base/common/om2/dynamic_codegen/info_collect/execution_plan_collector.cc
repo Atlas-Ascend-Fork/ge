@@ -26,7 +26,9 @@
 #include "common/checker.h"
 #include "common/ge_inner_attrs.h"
 #include "common/om2/om2_kernel_binary_utils.h"
+#include "core/builder/custom_kernel_category.h"
 #include "core/builder/node_types.h"
+#include "core/executor/multi_thread_topological/executor/schedule/producer/producers/kernel_tags/critical_section_config.h"
 #include "exe_graph/runtime/context_extend.h"
 #include "execution_order_collector.h"
 #include "framework/common/debug/ge_log.h"
@@ -64,18 +66,20 @@ struct CustomKernelMeta {
   std::string so_path;
   std::string run_func_symbol;
   std::string outputs_creator_symbol;
+  std::string category;
 
   bool operator==(const CustomKernelMeta &other) const {
     return (kernel_name == other.kernel_name) && (so_path == other.so_path) &&
-           (run_func_symbol == other.run_func_symbol) && (outputs_creator_symbol == other.outputs_creator_symbol);
+           (run_func_symbol == other.run_func_symbol) && (outputs_creator_symbol == other.outputs_creator_symbol) &&
+           (category == other.category);
   }
 };
 
 struct LoadedCustomKernel {
   CustomKernelMeta meta;  // 声明快照：重复注册的冲突检测依据
-  void *so_handle;        // dlopen 句柄；so 随进程存续，当前无卸载路径，预留 Finalize 扩展
   KernelRegistry::KernelFunc run_func;
   CustomOutputsCreator outputs_creator;
+  std::string critical_section;  // 由声明的类别换算得到的并发声明值
 };
 
 std::mutex &CustomKernelMutex() {
@@ -120,51 +124,85 @@ UINT32 CreateCustomKernelOutputs(const ge::FastNode *node, KernelContext *contex
   return static_cast<UINT32>(outputs_creator(context));
 }
 
+// 类别到并发声明值的对应关系。
+// tiling、infer_shape 和没有声明类别都对应 NORMAL 线程，并发声明值为空串，不写入这张表。
+const std::unordered_map<std::string, std::string> kCustomKernelCategoryToCriticalSection = {
+    {"launch", kKernelLaunch},
+    {"memory", kKernelUseMemory},
+};
+
+// 把节点上声明的类别换算成注册表里的并发声明值。
+// 类别按 SplitCustomKernelCategories 的规则切分。
+// 不能识别的类别被忽略并打警告，其余类别仍然有效。
+// 声明了多个类别时，取线程优先级最高的类别。
+std::string ResolveCustomKernelCriticalSection(const std::string &kernel_name, const std::string &declared) {
+  std::unordered_set<std::string> categories;
+  for (const auto &item : SplitCustomKernelCategories(declared)) {
+    if (std::find(kCustomKernelCategories.cbegin(), kCustomKernelCategories.cend(), item) ==
+        kCustomKernelCategories.cend()) {
+      GELOGW(
+          "Custom kernel %s has unknown category %s, it is ignored. Valid categories are launch, memory, tiling "
+          "and infer_shape.",
+          kernel_name.c_str(), item.c_str());
+      continue;
+    }
+    categories.insert(item);
+  }
+  const char *selected = "none";
+  std::string critical_section;
+  for (const auto *const category : kCustomKernelCategories) {
+    if (categories.count(category) == 0U) {
+      continue;
+    }
+    selected = category;
+    const auto iter = kCustomKernelCategoryToCriticalSection.find(category);
+    if (iter != kCustomKernelCategoryToCriticalSection.cend()) {
+      critical_section = iter->second;
+    }
+    break;
+  }
+  GELOGI("Custom kernel %s declares [%s], selected category is %s.", kernel_name.c_str(), declared.c_str(), selected);
+  return critical_section;
+}
+
 ge::graphStatus ResolveCustomKernelMeta(const ge::FastNode &node, bool &is_custom_kernel, CustomKernelMeta &meta) {
-  auto *const op_desc = node.GetOpDescBarePtr();
-  if (op_desc == nullptr) {
+  if (!IsCustomKernelNode(&node)) {
     return ge::GRAPH_SUCCESS;
   }
-  const std::string *const kernel_name_attr = ge::AttrUtils::GetStr(op_desc, gert::attr::kCustomKernelName);
-  if (kernel_name_attr == nullptr) {
-    return ge::GRAPH_SUCCESS;
-  }
-  meta.kernel_name = *kernel_name_attr;
+  const auto *const op_desc = node.GetOpDescBarePtr();
+  meta.kernel_name = node.GetTypePtr();
   const std::string *const so_path_attr = ge::AttrUtils::GetStr(op_desc, gert::attr::kCustomKernelSoPath);
-  GE_ASSERT_TRUE(so_path_attr != nullptr, "Custom kernel %s is missing its shared library path",
-                 meta.kernel_name.c_str());
+  GE_ASSERT_TRUE((so_path_attr != nullptr) && !so_path_attr->empty(),
+                 "Custom kernel %s is missing its shared library path", meta.kernel_name.c_str());
   meta.so_path = *so_path_attr;
   const std::string *const run_func_symbol_attr = ge::AttrUtils::GetStr(op_desc, gert::attr::kCustomRunFuncSymbol);
-  GE_ASSERT_TRUE(run_func_symbol_attr != nullptr, "Custom kernel %s is missing its RunFunc symbol",
-                 meta.kernel_name.c_str());
+  GE_ASSERT_TRUE((run_func_symbol_attr != nullptr) && !run_func_symbol_attr->empty(),
+                 "Custom kernel %s is missing its RunFunc symbol", meta.kernel_name.c_str());
   meta.run_func_symbol = *run_func_symbol_attr;
   const std::string *const outputs_creator_symbol_attr =
       ge::AttrUtils::GetStr(op_desc, gert::attr::kCustomOutputsCreatorSymbol);
   meta.outputs_creator_symbol = (outputs_creator_symbol_attr != nullptr) ? *outputs_creator_symbol_attr : std::string();
-  GE_ASSERT_TRUE(meta.kernel_name == node.GetTypePtr(), "Custom kernel attr %s does not match node type %s",
-                 meta.kernel_name.c_str(), node.GetTypePtr());
+  const std::string *const category_attr = ge::AttrUtils::GetStr(op_desc, gert::attr::kCustomKernelCategory);
+  meta.category = (category_attr != nullptr) ? *category_attr : std::string();
   is_custom_kernel = true;
   return ge::GRAPH_SUCCESS;
 }
 
-ge::graphStatus FindOrLoadCustomKernel(const CustomKernelMeta &meta, const LoadedCustomKernel *&loaded) {
-  auto &loaded_kernels = LoadedCustomKernels();
-  auto iter = loaded_kernels.find(meta.kernel_name);
-  if (iter != loaded_kernels.end()) {
-    if (!(iter->second.meta == meta)) {
-      GELOGE(ge::GRAPH_FAILED, "Conflicting custom registration metadata for kernel %s", meta.kernel_name.c_str());
-      return ge::GRAPH_FAILED;
-    }
-    loaded = &iter->second;
-    return ge::GRAPH_SUCCESS;
-  }
-  void *const so_handle = dlopen(meta.so_path.c_str(), RTLD_NOW | RTLD_LOCAL);
+ge::graphStatus LoadCustomKernel(const CustomKernelMeta &meta, LoadedCustomKernel &kernel) {
+  // 动态库可能在 dlopen 时自行注册 kernel。符号解析成功后保留句柄，即使节点声明与注册表冲突，
+  // 也要保证注册表中的函数指针有效。句柄按路径保存，重试时复用同一个句柄。
+  static std::unordered_map<std::string, void *> library_handles;
+  const auto library = library_handles.find(meta.so_path);
+  const bool newly_opened = library == library_handles.end();
+  void *const so_handle = newly_opened ? dlopen(meta.so_path.c_str(), RTLD_NOW | RTLD_LOCAL) : library->second;
   GE_ASSERT_NOTNULL(so_handle, "Failed to load custom kernel library %s: %s", meta.so_path.c_str(), dlerror());
   auto *const run_symbol = dlsym(so_handle, meta.run_func_symbol.c_str());
   if (run_symbol == nullptr) {
     GELOGE(ge::GRAPH_FAILED, "Failed to resolve custom RunFunc %s in %s: %s", meta.run_func_symbol.c_str(),
            meta.so_path.c_str(), dlerror());
-    (void)dlclose(so_handle);
+    if (newly_opened) {
+      (void)dlclose(so_handle);
+    }
     return ge::GRAPH_FAILED;
   }
   CustomOutputsCreator outputs_creator = nullptr;
@@ -173,25 +211,45 @@ ge::graphStatus FindOrLoadCustomKernel(const CustomKernelMeta &meta, const Loade
     if (outputs_symbol == nullptr) {
       GELOGE(ge::GRAPH_FAILED, "Failed to resolve custom OutputsCreator %s in %s: %s",
              meta.outputs_creator_symbol.c_str(), meta.so_path.c_str(), dlerror());
-      (void)dlclose(so_handle);
+      if (newly_opened) {
+        (void)dlclose(so_handle);
+      }
       return ge::GRAPH_FAILED;
     }
     outputs_creator = reinterpret_cast<CustomOutputsCreator>(outputs_symbol);
   }
-  LoadedCustomKernel kernel{meta, so_handle, reinterpret_cast<KernelRegistry::KernelFunc>(run_symbol), outputs_creator};
-  loaded = &loaded_kernels.emplace(meta.kernel_name, std::move(kernel)).first->second;
+  if (newly_opened) {
+    library_handles.emplace(meta.so_path, so_handle);
+  }
+  kernel = {meta, reinterpret_cast<KernelRegistry::KernelFunc>(run_symbol), outputs_creator,
+            ResolveCustomKernelCriticalSection(meta.kernel_name, meta.category)};
   return ge::GRAPH_SUCCESS;
 }
 
 ge::graphStatus PublishCustomKernelToRegistry(const std::string &kernel_name, const LoadedCustomKernel &loaded) {
-  // FXRT 显式自定义 kernel 通过进程级注册表供 pbody 按名查找。同进程混跑原生 GE 时，
-  // 若与内置 kernel 同名且实现不同，此处会覆盖原条目，影响 RT2 后续按名查找。
-  const auto *const existing = KernelRegistry::GetInstance().FindKernelFuncs(kernel_name);
-  if ((existing == nullptr) || (existing->run_func != loaded.run_func)) {
+  // FXRT 显式自定义 kernel 通过进程级注册表供 pbody 按名查找。注册表以 kernel 名为键，每个 kernel 名只有一个条目。
+  // 注册表中已经有同名条目时，只有它与本次登记的是同一个实现，并且线程归属相同，才视为重复登记并直接复用。
+  // 同名的其他实现一律报错，不覆盖已有的条目，避免改变内置 kernel 或者其他模型的行为。
+  const auto *const existing = KernelRegistry::GetInstance().FindKernelInfo(kernel_name);
+  if (existing == nullptr) {
     KernelRegistry::KernelFuncs funcs{};
     funcs.run_func = loaded.run_func;
     funcs.outputs_creator = loaded.outputs_creator == nullptr ? nullptr : CreateCustomKernelOutputs;
-    KernelRegistry::GetInstance().RegisterKernel(kernel_name, {funcs, ""});
+    KernelRegistry::GetInstance().RegisterKernel(kernel_name, {funcs, loaded.critical_section});
+  } else if (existing->func.run_func != loaded.run_func) {
+    GELOGE(ge::GRAPH_FAILED,
+           "Failed to register custom kernel %s: a kernel with the same name and a different implementation is "
+           "already registered",
+           kernel_name.c_str());
+    return ge::GRAPH_FAILED;
+  } else if (existing->critical_section != loaded.critical_section) {
+    // 同一个实现可能已经通过其他途径登记，例如动态库中的 REGISTER_KERNEL，那种登记不经过类别的冲突检查。
+    // 已登记的并发声明值与这里声明的类别不一致时，类别不会生效，所以按冲突处理。
+    GELOGE(ge::GRAPH_FAILED,
+           "Conflicting critical section for kernel %s: the registered one is [%s], the declared category resolves "
+           "to [%s]",
+           kernel_name.c_str(), existing->critical_section.c_str(), loaded.critical_section.c_str());
+    return ge::GRAPH_FAILED;
   }
   GE_ASSERT_NOTNULL(KernelRegistry::GetInstance().FindKernelFuncs(kernel_name),
                     "KernelRegistry does not accept custom kernel %s", kernel_name.c_str());
@@ -206,9 +264,18 @@ ge::graphStatus RegisterCustomKernel(const ge::FastNode &node, bool &is_custom_k
     return ge::GRAPH_SUCCESS;
   }
   std::lock_guard<std::mutex> lock(CustomKernelMutex());
-  const LoadedCustomKernel *loaded = nullptr;
-  GE_ASSERT_GRAPH_SUCCESS(FindOrLoadCustomKernel(meta, loaded));
-  GE_ASSERT_GRAPH_SUCCESS(PublishCustomKernelToRegistry(meta.kernel_name, *loaded));
+  auto &loaded_kernels = LoadedCustomKernels();
+  const auto existing = loaded_kernels.find(meta.kernel_name);
+  if (existing == loaded_kernels.end()) {
+    LoadedCustomKernel kernel{};
+    GE_ASSERT_GRAPH_SUCCESS(LoadCustomKernel(meta, kernel));
+    GE_ASSERT_GRAPH_SUCCESS(PublishCustomKernelToRegistry(meta.kernel_name, kernel));
+    loaded_kernels.emplace(meta.kernel_name, std::move(kernel));
+  } else {
+    GE_ASSERT_TRUE(existing->second.meta == meta, "Conflicting custom registration metadata for kernel %s",
+                   meta.kernel_name.c_str());
+    GE_ASSERT_GRAPH_SUCCESS(PublishCustomKernelToRegistry(meta.kernel_name, existing->second));
+  }
   is_custom_kernel = true;
   return ge::GRAPH_SUCCESS;
 }

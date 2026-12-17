@@ -951,9 +951,9 @@ Status KernelTaskCodeBuilder::ParseExtTopicType(AicpuExtInfo &aicpu_ext_info, co
            aicpu::FWKAdapter::FWK_ADPT_TOPIC_HOST_FIRST, type);
     return ACL_ERROR_GE_PARAM_INVALID;
   } else if (deploy_type_flag == static_cast<int32_t>(RT_KERNEL_HOST_ONLY)) {
-    REPORT_INNER_ERR_MSG("E19999", "Unsupported scenario. Node[%s], infoType=%d, infoLen=%u.", node_name.c_str(),
+    REPORT_INNER_ERR_MSG("E19999", "Unsupported scenario. Node[%s], infoType=%d, infoLen=%u bytes.", node_name.c_str(),
                          aicpu_ext_info.infoType, aicpu_ext_info.infoLen);
-    GELOGE(FAILED, "[OM2] Unsupported scenario. Node[%s], infoType=%d, infoLen=%u.", node_name.c_str(),
+    GELOGE(FAILED, "[OM2] Unsupported scenario. Node[%s], infoType=%d, infoLen=%u bytes.", node_name.c_str(),
            aicpu_ext_info.infoType, aicpu_ext_info.infoLen);
     return FAILED;
   }
@@ -962,10 +962,11 @@ Status KernelTaskCodeBuilder::ParseExtTopicType(AicpuExtInfo &aicpu_ext_info, co
 
 Status KernelTaskCodeBuilder::ParseExtAsyncWait(AicpuExtInfo &aicpu_ext_info, const std::string &node_name) const {
   if (aicpu_ext_info.infoLen != sizeof(aicpu::FWKAdapter::AsyncWait)) {
-    REPORT_INNER_ERR_MSG("E19999", "Node[%s] parse ext async wait info failed as infoLen must be %zu but %u.",
+    REPORT_INNER_ERR_MSG("E19999",
+                         "Node[%s] parse ext async wait info failed as infoLen must be %zu bytes but %u bytes.",
                          node_name.c_str(), sizeof(aicpu::FWKAdapter::AsyncWait), aicpu_ext_info.infoLen);
     GELOGE(ACL_ERROR_GE_PARAM_INVALID,
-           "[Check][DataLen]Node[%s] parse ext async wait info failed as infoLen must be %zu but %u.",
+           "[Check][DataLen]Node[%s] parse ext async wait info failed as infoLen must be %zu bytes but %u bytes.",
            node_name.c_str(), sizeof(aicpu::FWKAdapter::AsyncWait), aicpu_ext_info.infoLen);
     return ACL_ERROR_GE_PARAM_INVALID;
   }
@@ -1020,12 +1021,13 @@ Status KernelTaskCodeBuilder::ParseExtInfo(uint8_t *ext_info, const size_t ext_i
   }
 
   GE_IF_BOOL_EXEC(offset != ext_info_len, REPORT_INNER_ERR_MSG("E19999",
-                                                               "Node[%s] ext_info format error, parse not reach end,"
-                                                               " offset=%zu, ext_info_len=%zu.",
+                                                               "[OM2] Node[%s] ext_info format error: parsing did not"
+                                                               " reach the end, offset=%zu bytes,"
+                                                               " ext_info_len=%zu bytes.",
                                                                node_name.c_str(), offset, ext_info_len);
                   GELOGE(ACL_ERROR_GE_PARAM_INVALID,
-                         "[OM2][Check][Size]Node[%s] ext_info format error,"
-                         " parse not reach end, offset=%zu, ext_info_len=%zu.",
+                         "[OM2][Check][Size]Node[%s] ext_info format error: parsing did not reach the end,"
+                         " offset=%zu bytes, ext_info_len=%zu bytes.",
                          node_name.c_str(), offset, ext_info_len);
                   return ACL_ERROR_GE_PARAM_INVALID;);
   return SUCCESS;
@@ -1289,7 +1291,10 @@ Status KernelTaskCodeBuilder::AppendOrderedArgsByFormat(const TaskSemanticContri
       default:
         REPORT_INNER_ERR_MSG("E19999", "Args Format type %d is currently not supported.",
                              static_cast<int32_t>(arg_format.addr_type));
-        GELOGE(FAILED, "[OM2] Args Format type %d is currently not supported.",
+        GELOGE(FAILED,
+               "[OM2] Args Format type %d is currently not supported, supported types: "
+               "INPUT, OUTPUT, WORKSPACE, TILING, INPUT_DESC, OUTPUT_DESC, FFTS_ADDR, OVERFLOW_ADDR, "
+               "PLACEHOLDER, CUSTOM_VALUE, INPUT_INSTANCE, OUTPUT_INSTANCE, EVENT_ADDR.",
                static_cast<int32_t>(arg_format.addr_type));
         return FAILED;
     }

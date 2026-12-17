@@ -332,6 +332,7 @@ checkopts() {
 check_changed_files() {
   local changed_files="$1"
   local skip_build=true
+  local has_path=false
 
   # if no changed files provided, return false (don't skip build)
   if [ -z "$changed_files" ]; then
@@ -345,6 +346,7 @@ check_changed_files() {
     file=$(echo "$file" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//;s/^"//;s/"$//')
 
     [ -n "$file" ] || continue
+    has_path=true
 
     # Root project guides and their English translations are documentation-only.
     if echo "$file" | grep -Eqi '^(README|CONTRIBUTING|AGENTS)(_en)?\.md$'; then
@@ -381,7 +383,7 @@ check_changed_files() {
     break
   done <<< "$changed_files"
 
-  if [ "$skip_build" = true ]; then
+  if [ "$has_path" = true ] && [ "$skip_build" = true ]; then
     echo "[INFO] Changed files only contain docs/, examples/, .gitcode/, .claude/, .opencode/, root README, CONTRIBUTING or AGENTS guides, skipping build."
     echo "[INFO] Changed files: $changed_files"
     return 0

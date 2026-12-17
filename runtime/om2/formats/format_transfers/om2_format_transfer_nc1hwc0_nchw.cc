@@ -40,7 +40,7 @@ ge::Status CheckArgsForNc1hwc0ToNchw(const TransArgs &args) {
   if (!CheckDataTypeSupportedForNc1hwc0ToNchw(args.src_data_type)) {
     GELOGE(ACL_ERROR_GE_DATATYPE_INVALID,
            "[Check][DataType]Failed, shape from NC1HWC0 to NCHW, "
-           "invalid data type %s",
+           "invalid data type %s, expect a data type with a known size",
            TypeUtilsInner::DataTypeToSerialString(args.src_data_type).c_str());
     REPORT_INNER_ERR_MSG("E19999", "Failed to trans shape from NC1HWC0 to NCHW, invalid data type %s",
                          TypeUtilsInner::DataTypeToSerialString(args.src_data_type).c_str());

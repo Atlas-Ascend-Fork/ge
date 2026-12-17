@@ -303,7 +303,9 @@ Status OpUtils::GetShapeDataFromConstTensor(const ConstGeTensorPtr &tensor, cons
   if (tensor->GetTensorDesc().GetShape().GetDims().size() > 1UL) {
     GELOGE(PARAM_INVALID, "[Check][Param]The dimension of the input tensor shape cannot be more than 1, it is %zu",
            tensor->GetTensorDesc().GetShape().GetDims().size());
-    REPORT_INNER_ERR_MSG("E19999", "The dimension of the input tensor shape %zu invalid, more than 1",
+    REPORT_INNER_ERR_MSG("E19999",
+                         "The dimension of the input tensor shape is %zu, which is invalid "
+                         "because it cannot be more than 1.",
                          tensor->GetTensorDesc().GetShape().GetDims().size());
     return PARAM_INVALID;
   }

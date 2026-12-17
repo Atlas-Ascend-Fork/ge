@@ -38,7 +38,7 @@ Status GraphLoader::LoadModelOnline(uint32_t &model_id, const GeRootModelPtr &ge
   error_message::SetErrMgrContext(error_context);
   GELOGI("Load model online begin.");
   if (ge_root_model == nullptr) {
-    REPORT_INNER_ERR_MSG("E19999", "Check param ge_root_model_ptr nullptr, check invalid");
+    REPORT_INNER_ERR_MSG("E19999", "Parameter ge_root_model is nullptr.");
     GELOGE(GE_GRAPH_PARAM_NULLPTR, "[LoadGraph][Check][Param] GE load graph model_ptr is nullptr.");
     return GE_GRAPH_PARAM_NULLPTR;
   }

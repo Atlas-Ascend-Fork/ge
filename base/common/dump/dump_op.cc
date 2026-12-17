@@ -358,8 +358,8 @@ Status DumpOp::ExecutorDumpOp(bool need_device_args) {
   const size_t proto_size = op_mapping_info_.ByteSizeLong();
   const bool ret = op_mapping_info_.SerializeToString(&proto_msg);
   if ((!ret) || (proto_size == 0U)) {
-    GELOGE(ACL_ERROR_GE_INTERNAL_ERROR, "[Serialize][Protobuf]Failed, proto_size is %zu", proto_size);
-    REPORT_INNER_ERR_MSG("E19999", "[Serialize][Protobuf]Failed, proto_size is %zu", proto_size);
+    GELOGE(ACL_ERROR_GE_INTERNAL_ERROR, "[Serialize][Protobuf]Failed, proto_size is %zu bytes", proto_size);
+    REPORT_INNER_ERR_MSG("E19999", "[Serialize][Protobuf]Failed, proto_size is %zu bytes", proto_size);
     return ACL_ERROR_GE_INTERNAL_ERROR;
   }
 
@@ -471,8 +471,8 @@ Status DumpOp::UpdateAddrs(const std::vector<uintptr_t> &input_addrs, const std:
   }
   const bool ret = op_mapping_info_.SerializeToString(&proto_msg);
   if (!ret) {
-    GELOGE(ACL_ERROR_GE_INTERNAL_ERROR, "[Serialize][Protobuf]Failed, proto_size is %zu", proto_size);
-    REPORT_INNER_ERR_MSG("E19999", "[Serialize][Protobuf]Failed, proto_size is %zu", proto_size);
+    GELOGE(ACL_ERROR_GE_INTERNAL_ERROR, "[Serialize][Protobuf]Failed, proto_size is %zu bytes", proto_size);
+    REPORT_INNER_ERR_MSG("E19999", "[Serialize][Protobuf]Failed, proto_size is %zu bytes", proto_size);
     return ACL_ERROR_GE_INTERNAL_ERROR;
   }
   GE_ASSERT_TRUE(proto_dev_mem_ != nullptr && proto_size <= proto_dev_mem_capacity_,

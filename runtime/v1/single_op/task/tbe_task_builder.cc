@@ -402,9 +402,9 @@ Status TbeTaskBuilder::GetMagic(uint32_t &magic) const {
   } else if (json_string == "RT_DEV_BINARY_MAGIC_ELF_AICUBE") {
     magic = RT_DEV_BINARY_MAGIC_ELF_AICUBE;
   } else {
-    REPORT_INNER_ERR_MSG("E19999", "Attr:%s in op:%s(%s), value:%s check invalid", TVM_ATTR_NAME_MAGIC.c_str(),
+    REPORT_INNER_ERR_MSG("E19999", "Attr:%s in op:%s(%s), value:%s is invalid.", TVM_ATTR_NAME_MAGIC.c_str(),
                          op_desc_->GetName().c_str(), op_desc_->GetType().c_str(), json_string.c_str());
-    GELOGE(PARAM_INVALID, "[Check][Param] Attr:%s in op:%s(%s), value:%s check invalid", TVM_ATTR_NAME_MAGIC.c_str(),
+    GELOGE(PARAM_INVALID, "[Check][Param] Attr:%s in op:%s(%s), value:%s is invalid.", TVM_ATTR_NAME_MAGIC.c_str(),
            op_desc_->GetName().c_str(), op_desc_->GetType().c_str(), json_string.c_str());
     return PARAM_INVALID;
   }

@@ -27,7 +27,7 @@ Status GraphModel::Init(const ModelData &model_data) {
   char *const model_data_addr = new (std::nothrow) char[model_data.model_len];
   if (model_data_addr == nullptr) {
     REPORT_INNER_ERR_MSG("E19999", "new an object failed.");
-    GELOGE(FAILED, "new an object failed. Length: [%zu].", model_data.model_len);
+    GELOGE(FAILED, "Failed to allocate %" PRIu64 " bytes for model data.", model_data.model_len);
     return FAILED;
   }
   if (memcpy_s(model_data_addr, model_data.model_len, model_data.model_data, model_data.model_len) != EOK) {

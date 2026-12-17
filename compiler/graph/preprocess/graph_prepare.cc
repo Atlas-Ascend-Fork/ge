@@ -1432,14 +1432,14 @@ Status GraphPrepare::CheckGraphAndUpdateOriginShape() const {
   }
   auto nodes = compute_graph_->GetAllNodes();
   if (nodes.empty()) {
-    REPORT_INNER_ERR_MSG("E19999", "nodes in graph is empty, check invalid");
+    REPORT_INNER_ERR_MSG("E19999", "The graph has no nodes.");
     GELOGE(GE_GRAPH_INIT_FAILED, "[Check][Param] Invalid graph, no nodes in this graph.");
     return GE_GRAPH_INIT_FAILED;
   }
   for (const NodePtr &node : compute_graph_->GetAllNodes()) {
     GE_CHECK_NOTNULL(node);
     if (node->GetOpDesc() == nullptr) {
-      REPORT_INNER_ERR_MSG("E19999", "node without opdesc exist in graph, check invalid");
+      REPORT_INNER_ERR_MSG("E19999", "A node without opdesc exists in the graph.");
       GELOGE(GE_GRAPH_INIT_FAILED, "[Get][OpDesc] failed, Check Graph node opdesc is NULL");
       return GE_GRAPH_INIT_FAILED;
     }
@@ -1507,13 +1507,13 @@ Status GraphPrepare::CheckRefOp() {
   std::set<NodePtr> ref_nodes;
   for (const NodePtr &node : compute_graph_->GetDirectNode()) {
     if (node == nullptr) {
-      REPORT_INNER_ERR_MSG("E19999", "nullptr node exist in graph, check invalid");
+      REPORT_INNER_ERR_MSG("E19999", "A nullptr node exists in the graph.");
       GELOGE(PARAM_INVALID, "[Check][Param] param [node] must not be null.");
       return PARAM_INVALID;
     }
     auto op_desc = node->GetOpDesc();
     if (op_desc == nullptr) {
-      REPORT_INNER_ERR_MSG("E19999", "node without opdesc exist in graph, check invalid");
+      REPORT_INNER_ERR_MSG("E19999", "A node without opdesc exists in the graph.");
       GELOGE(PARAM_INVALID, "[Check][Param] OpDesc of param [node] must not be null.");
       return PARAM_INVALID;
     }
@@ -2463,7 +2463,7 @@ Status GraphPrepare::PrepareOptimize() {
     (void)original_graph_passes.AddPass("PrepareOptimize::ReplaceTransShapePass", new ReplaceTransShapePass);
     (void)original_graph_passes.AddPass("PrepareOptimize::MarkAgnosticPass", new MarkAgnosticPass);
   } catch (std::bad_alloc &e) {
-    REPORT_INNER_ERR_MSG("E19999", "bad memory allocation occur when add Pass");
+    REPORT_INNER_ERR_MSG("E19999", "bad memory allocation occurs when adding Pass");
     GELOGE(INTERNAL_ERROR, "[Add][Pass] failed, bad memory allocation occurs.");
     return INTERNAL_ERROR;
   }

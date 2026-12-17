@@ -434,9 +434,9 @@ Status Om2CodegenModelBuilder::BuildRuntimeResource(const GeModelPtr &model, Om2
   (void)AttrUtils::GetInt(model, ATTR_MODEL_MEMORY_SIZE, codegen_model.runtime.total_mem_size);
   (void)AttrUtils::GetInt(model, ATTR_MODEL_ZERO_COPY_MEMORY_SIZE, codegen_model.runtime.zero_copy_size);
   if (codegen_model.runtime.zero_copy_size > codegen_model.runtime.total_mem_size) {
-    REPORT_INNER_ERR_MSG("E19999", "zero copy size[%" PRIu64 "] exceeds total memory size[%" PRIu64 "]",
+    REPORT_INNER_ERR_MSG("E19999", "zero copy size[%" PRIu64 " bytes] exceeds total memory size[%" PRIu64 " bytes]",
                          codegen_model.runtime.zero_copy_size, codegen_model.runtime.total_mem_size);
-    GELOGE(PARAM_INVALID, "[OM2] zero copy size[%" PRIu64 "] exceeds total memory size[%" PRIu64 "]",
+    GELOGE(PARAM_INVALID, "[OM2] zero copy size[%" PRIu64 " bytes] exceeds total memory size[%" PRIu64 " bytes]",
            codegen_model.runtime.zero_copy_size, codegen_model.runtime.total_mem_size);
     return PARAM_INVALID;
   }

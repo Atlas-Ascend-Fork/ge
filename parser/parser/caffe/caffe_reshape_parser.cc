@@ -52,10 +52,10 @@ Status CaffeReshapeParser::ParseParams(const Message *op_src, ge::OpDescPtr &op)
                   GELOGW("SetInt failed for op %s.", op->GetName().c_str()););  // no need to return
 
   if (!reshape_parameter.has_shape()) {
-    REPORT_INNER_ERR_MSG("E19999", "Reshape has no shape info, ret fail, layer name = %s, layer type= %s",
+    REPORT_INNER_ERR_MSG("E19999", "Reshape has no shape info, layer name = %s, layer type = %s.",
                          layer->name().c_str(), layer->type().c_str());
-    GELOGE(FAILED, "[Check][Param]Reshape has no shape info, ret fail, layer name = %s, layer type= %s",
-           layer->name().c_str(), layer->type().c_str());
+    GELOGE(FAILED, "[Check][Param]Reshape has no shape info, layer name = %s, layer type = %s.", layer->name().c_str(),
+           layer->type().c_str());
     return FAILED;
   }
   const BlobShape &blob_shape = reshape_parameter.shape();

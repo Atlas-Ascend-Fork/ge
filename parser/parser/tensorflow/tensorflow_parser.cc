@@ -295,7 +295,7 @@ Status GenSubgraphParseTasks(const ge::ComputeGraphPtr &parent_graph, std::deque
       auto unique_name = node->GetName() + std::to_string(i) + subgraph_iname + std::to_string(unique_index);
       auto subgraph = ge::parser::MakeShared<ge::ComputeGraph>(unique_name);
       if (subgraph == nullptr) {
-        REPORT_INNER_ERR_MSG("E19999", "New ComputeGraph failed when create subgraph:%s", subgraph_iname.c_str());
+        REPORT_INNER_ERR_MSG("E19999", "Failed to create ComputeGraph for subgraph:%s", subgraph_iname.c_str());
         GELOGE(OUT_OF_MEMORY, "Failed to alloc subgraph %s", subgraph_iname.c_str());
         return OUT_OF_MEMORY;
       }
@@ -646,8 +646,8 @@ Status TensorFlowModelParser::AddNode(const domi::tensorflow::NodeDef *node_def,
     // Find all children of the fusion operator
     std::map<string, vector<const NodeDef *>>::const_iterator iter = fusion_op_nodedef_map_.find(node_def->name());
     if (iter == fusion_op_nodedef_map_.end()) {
-      REPORT_INNER_ERR_MSG("E19999", "FusionOp node %s has no children node, check invalid", node_name.c_str());
-      GELOGE(FAILED, "FusionOp node %s has no children node!", node_name.c_str());
+      REPORT_INNER_ERR_MSG("E19999", "FusionOp node %s has no child node.", node_name.c_str());
+      GELOGE(FAILED, "FusionOp node %s has no child node!", node_name.c_str());
       return INTERNAL_ERROR;
     }
     vector<const domi::tensorflow::NodeDef *> node_def_v = iter->second;
@@ -1212,7 +1212,7 @@ Status TensorFlowModelParser::AddNodeToGraphAndMarkFormat(ge::ComputeGraphPtr &g
     const string op_node_name = op_node_name_list[j];
     auto iterator = node_map_.find(op_node_name);
     if (iterator == node_map_.end()) {
-      REPORT_INNER_ERR_MSG("E19999", "node:%s can't find in node_map_, check invalid", op_node_name.c_str());
+      REPORT_INNER_ERR_MSG("E19999", "Node %s cannot be found in node_map_.", op_node_name.c_str());
       GELOGE(FAILED, "add node failed.");
       return INTERNAL_ERROR;
     }
@@ -1278,15 +1278,15 @@ Status TensorFlowModelParser::ParseFromMemory(const char *data, uint32_t size, g
 
   // uint32_t 装不下大于 2GiB 的缓冲区长度，static_cast<int> 会得到负值破坏解析长度语义
   if (size > static_cast<uint32_t>(std::numeric_limits<int32_t>::max())) {
-    REPORT_INNER_ERR_MSG("E19999", "The model buffer size %u exceeds the max supported size %d.", size,
+    REPORT_INNER_ERR_MSG("E19999", "The model buffer size %u bytes exceeds the max supported size %d bytes.", size,
                          std::numeric_limits<int32_t>::max());
-    GELOGE(PARAM_INVALID, "The model buffer size %u is too large to parse.", size);
+    GELOGE(PARAM_INVALID, "The model buffer size %u bytes is too large to parse.", size);
     return PARAM_INVALID;
   }
   bool read = ge::parser::ReadProtoFromArray(data, static_cast<int>(size), &OriDef);
   if (!read) {
-    REPORT_INNER_ERR_MSG("E19999", "read graph proto from binary failed");
-    GELOGE(FAILED, "read_proto_from_binary failed.");
+    REPORT_INNER_ERR_MSG("E19999", "Failed to read graph proto from binary.");
+    GELOGE(FAILED, "Failed to read graph proto from binary.");
     return INTERNAL_ERROR;
   }
 
@@ -1372,7 +1372,7 @@ Status TensorFlowModelParser::ParseFromMemory(const char *data, uint32_t size, g
     const string op_node_name = op_node_name_list[i];
     const domi::tensorflow::NodeDef *node_def = nodedef_map_[op_node_name_list[i]];
     if (node_def == nullptr) {
-      REPORT_INNER_ERR_MSG("E19999", "Node:%s can't find in nodedef_map_, check invalid", op_node_name.c_str());
+      REPORT_INNER_ERR_MSG("E19999", "Node %s cannot be found in nodedef_map_.", op_node_name.c_str());
       GELOGE(INTERNAL_ERROR, "Node def is nullptr, name:%s.", op_node_name.c_str());
       DeleteFuisonNodeDef();
       return INTERNAL_ERROR;
@@ -1628,7 +1628,7 @@ Status TensorFlowModelParser::ParseAllGraph(const google::protobuf::Message *pro
     const string op_node_name = op_node_name_list[i];
     const domi::tensorflow::NodeDef *node_def = nodedef_map_[op_node_name_list[i]];
     if (node_def == nullptr) {
-      REPORT_INNER_ERR_MSG("E19999", "Node:%s can't find in nodedef_map_, check invalid", op_node_name.c_str());
+      REPORT_INNER_ERR_MSG("E19999", "Node %s cannot be found in nodedef_map_.", op_node_name.c_str());
       GELOGE(INTERNAL_ERROR, "Cannot find [%s] in nodedef map.", op_node_name_list[i].c_str());
       DeleteFuisonNodeDef();
       return INTERNAL_ERROR;
@@ -3428,9 +3428,8 @@ Status TensorFlowModelParser::FusionNodeParseParams(shared_ptr<OpParser> &op_par
   // Find all children of the fusion operator
   auto iter = fusion_op_nodedef_map_.find(node_def->name());
   if (iter == fusion_op_nodedef_map_.end()) {
-    REPORT_INNER_ERR_MSG("E19999", "Node:%s can't find in fusion_op_nodedef_map_, check invalid",
-                         node_def->name().c_str());
-    GELOGE(FAILED, "FusionOp node %s has no children node!", node_def->name().c_str());
+    REPORT_INNER_ERR_MSG("E19999", "Node %s cannot be found in fusion_op_nodedef_map_.", node_def->name().c_str());
+    GELOGE(FAILED, "FusionOp node %s has no child node.", node_def->name().c_str());
     return INTERNAL_ERROR;
   }
 

@@ -110,11 +110,11 @@ Status ProcessUtils::DoMkdir(const char_t *tmp_dir_path, mmMode_t mode) {
       if (mmAccess2(tmp_dir_path, M_F_OK) != EN_OK) {
         REPORT_INNER_ERR_MSG("E19999",
                              "Cannot create directory %s. Make sure the directory "
-                             "exists and writable. errmsg:%s",
+                             "exists and is writable. errmsg:%s",
                              tmp_dir_path, GetErrorNumStr(create_errno).c_str());
         GELOGE(FAILED,
                "Create directory %s failed, reason:%s. Make sure the "
-               "directory exists and writable.",
+               "directory exists and is writable.",
                tmp_dir_path, GetErrorNumStr(create_errno).c_str());
         return FAILED;
       }
@@ -130,7 +130,7 @@ Status ProcessUtils::CreateDir(const std::string &directory_path) {
 
 Status ProcessUtils::CreateDir(const std::string &directory_path, uint32_t mode) {
   if (directory_path.empty()) {
-    REPORT_INNER_ERR_MSG("E19999", "directory path is empty, check invalid");
+    REPORT_INNER_ERR_MSG("E19999", "The directory path is empty.");
     GELOGE(FAILED, "[Check][Param] directory path is empty.");
     return FAILED;
   }

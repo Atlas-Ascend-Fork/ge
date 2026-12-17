@@ -326,9 +326,10 @@ Status AippOp::AddAippAttrbutes(const OpDescPtr &op_desc, const uint32_t &index)
                          "[Set][NamedAttrs] %s for aipp node:%s failed", ATTR_NAME_AIPP.c_str(),
                          op_desc->GetName().c_str());
   if (cfg_json_.empty()) {
-    REPORT_INNER_ERR_MSG("E19999", "Aipp config data of op: %s is empty when change it to json",
+    REPORT_INNER_ERR_MSG("E19999", "Aipp config data of op: %s is empty when converting it to json.",
                          op_desc->GetName().c_str());
-    GELOGE(INTERNAL_ERROR, "Aipp config data of op: %s is empty when change it to json", op_desc->GetName().c_str());
+    GELOGE(INTERNAL_ERROR, "Aipp config data of op: %s is empty when converting it to json.",
+           op_desc->GetName().c_str());
     return INTERNAL_ERROR;
   }
   GE_CHK_BOOL_RET_STATUS(AttrUtils::SetStr(op_desc, kAippConfigPath, cfg_json_), INTERNAL_ERROR,
@@ -626,7 +627,7 @@ Status AippOp::GetTargetPosition(ComputeGraphPtr graph, NodePtr &target_input,
     for (const auto &name : func_desc->GetSubgraphInstanceNames()) {
       const auto &subgraph = graph->GetSubgraph(name);
       if (subgraph == nullptr) {
-        REPORT_INNER_ERR_MSG("E19999", "Subgraph:%s of op:%s(%s) not found in graph:%s, check invalid", name.c_str(),
+        REPORT_INNER_ERR_MSG("E19999", "Subgraph:%s of op:%s(%s) is not found in graph:%s.", name.c_str(),
                              func_desc->GetName().c_str(), func_desc->GetType().c_str(), graph->GetName().c_str());
         GELOGE(GE_GRAPH_EMPTY_SUBGRAPH, "[Get][Subgraph] failed, Subgraph:%s of op:%s(%s) is not found in graph:%s",
                name.c_str(), func_desc->GetName().c_str(), func_desc->GetType().c_str(), graph->GetName().c_str());

@@ -9,6 +9,7 @@
  */
 #include "remove_launch_free_edge.h"
 #include "common/compile_profiling/ge_call_wrapper.h"
+#include "core/builder/custom_kernel_category.h"
 #include "core/builder/node_types.h"
 #include "core/executor/multi_thread_topological/execution_data/free_launch_relation.h"
 #include "exe_graph/lowering/exe_graph_attrs.h"
@@ -21,12 +22,20 @@
 namespace gert {
 namespace bg {
 namespace {
+// 自定义 kernel 的类别只决定它执行所在的线程，不参与 Launch 到 Free 控制边的删除。
+// 自定义 kernel 的输出可能位于 Host，不能因为它声明了类别就认定它是内存生产者或者 launch 节点。
 bool IsLaunchTargetNode(const ge::FastNode *const node) {
+  if (IsCustomKernelNode(node)) {
+    return false;
+  }
   const auto &node_type = node->GetTypePtr();
   const auto kernel_info = KernelRegistry::GetInstance().FindKernelInfo(node_type);
   return (kernel_info != nullptr) && (kernel_info->critical_section == kKernelLaunch);
 }
 bool IsMemoryTargetNode(const ge::FastNode *const node) {
+  if (IsCustomKernelNode(node)) {
+    return false;
+  }
   const auto kernel_info = KernelRegistry::GetInstance().FindKernelInfo(node->GetTypePtr());
   return (kernel_info != nullptr) && (kernel_info->critical_section == kKernelUseMemory);
 }

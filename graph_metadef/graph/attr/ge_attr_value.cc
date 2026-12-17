@@ -719,8 +719,8 @@ GE_FUNC_DEV_VISIBILITY GE_FUNC_HOST_VISIBILITY bool AttrUtils::SetGraph(AttrUtil
   }
   const ModelSerializeImp imp;
   if (!imp.SerializeGraph(value, graph_def)) {
-    REPORT_INNER_ERR_MSG("E19999", "SerializeGraph failed when add ComputeGraph to attr %s", name.c_str());
-    GELOGE(GRAPH_FAILED, "[Serialize][Graph] Failed when add ComputeGraph to attr %s", name.c_str());
+    REPORT_INNER_ERR_MSG("E19999", "SerializeGraph failed when adding ComputeGraph to attr %s.", name.c_str());
+    GELOGE(GRAPH_FAILED, "[Serialize][Graph] Failed when adding ComputeGraph to attr %s.", name.c_str());
     (void)obj->MutableAttrMap().Delete(name);
     return false;
   }
@@ -743,8 +743,8 @@ GE_FUNC_DEV_VISIBILITY GE_FUNC_HOST_VISIBILITY bool AttrUtils::SetListGraph(Attr
   for (size_t i = 0UL; i < value.size(); ++i) {
     const ModelSerializeImp imp;
     if (!imp.SerializeGraph(value[i], &attr_graphs->at(i))) {
-      REPORT_INNER_ERR_MSG("E19999", "SerializeGraph failed when add ComputeGraph to attr %s", name.c_str());
-      GELOGE(GRAPH_FAILED, "[Serialize][Graph] Failed when add ComputeGraph to attr %s", name.c_str());
+      REPORT_INNER_ERR_MSG("E19999", "SerializeGraph failed when adding ComputeGraph to attr %s.", name.c_str());
+      GELOGE(GRAPH_FAILED, "[Serialize][Graph] Failed when adding ComputeGraph to attr %s.", name.c_str());
       (void)obj->MutableAttrMap().Delete(name);
       return false;
     }
@@ -773,8 +773,8 @@ GE_FUNC_DEV_VISIBILITY GE_FUNC_HOST_VISIBILITY bool AttrUtils::GetGraph(AttrUtil
   ModelSerializeImp imp;
   imp.SetProtobufOwner(graph_def);
   if (!imp.UnserializeGraph(value, *graph_def)) {
-    REPORT_INNER_ERR_MSG("E19999", "UnserializeGraph failed when get attr ComputeGraph by name %s", name.c_str());
-    GELOGE(GRAPH_FAILED, "[Unserialize][Graph] Failed when get attr ComputeGraph by name %s", name.c_str());
+    REPORT_INNER_ERR_MSG("E19999", "UnserializeGraph failed when getting attr ComputeGraph by name %s.", name.c_str());
+    GELOGE(GRAPH_FAILED, "[Unserialize][Graph] Failed when getting attr ComputeGraph by name %s.", name.c_str());
     return false;
   }
 

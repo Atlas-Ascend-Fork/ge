@@ -6,7 +6,7 @@
 
 默认生成在当前训练脚本执行路径下。
 
-**使用约束：**
+**使用约束**：
 
 - 如果要自行指定算子编译的过程文件存放路径，需ge.debugDir参数与ge.opDebugLevel参数配合使用，且当ge.opDebugLevel取值为0时，不能使用ge.debugDir参数。
 - 算子编译生成的调试文件存储路径，除ge.debugDir参数设置的方式外，还可以配置环境变量ASCEND\_WORK\_PATH，几种方式优先级为：配置参数“ge.debugDir”\> 环境变量ASCEND\_WORK\_PATH \> 默认存储路径。关于环境变量ASCEND\_WORK\_PATH的详细说明请参见《[环境变量参考](https://gitcode.com/cann/docs/blob/master/docs/zh/env-vars/README.md)》。
@@ -53,30 +53,30 @@ std::map<ge::AscendString, ge::AscendString> ge_options = {"ge.exec.enable_excep
 
 - session\_and\_graph\_id\__xx\_xx_：表示融合结果所属线程和图编号。
 - graph\_fusion：表示图融合。
-- ub\_fusion：表示UB融合
+- ub\_fusion：表示UB融合。
 
-    <!-- npu="950" id1 -->
-    **Ascend 950PR&950DT系列产品不支持UB融合，不会生成该信息**。
+    <!-- npu="960,950" id1 -->
+    Ascend 950PR&950DT系列产品、Ascend 960DT系列产品不支持UB融合，不会生成该信息。
     <!-- end id1 -->
 
 - match\_times：表示图编译过程中匹配到的融合规则次数。
 - effect\_times：表示实际生效的次数。
-- repository\_hit\_times：优化UB融合知识库命中的次数
+- repository\_hit\_times：优化UB融合知识库命中的次数。
 
-    <!-- npu="950" id2 -->
-    **Ascend 950PR&950DT系列产品不支持UB融合，不会生成该信息**。
+    <!-- npu="960,950" id2 -->
+    Ascend 950PR&950DT系列产品、Ascend 960DT系列产品不支持UB融合，不会生成该信息。
     <!-- end id2 -->
 
-**参数取值：**
+**参数取值**：
 
 - 0：不生成算子融合信息结果文件。
 - 1：（默认值）程序运行正常退出时，生成算子融合信息结果文件。
 - 2：图编译完成时，生成算子融合信息结果文件。即如果图编译已完成，后续程序提前中断，也会生成算子融合信息结果文件。
 
 > [!NOTE]说明
->若未设置ASCEND\_WORK\_PATH环境变量，结果文件默认生成在执行脚本当前路径；若设置了ASCEND\_WORK\_PATH环境变量，则保存路径为：$ASCEND\_WORK\_PATH/FE/$\{进程号\}/fusion\_result.json。环境变量详细说明请参见《[环境变量参考](https://gitcode.com/cann/docs/blob/master/docs/zh/env-vars/README.md)》。
+>若未设置ASCEND\_WORK\_PATH环境变量，结果文件默认生成在执行脚本当前路径；若设置了ASCEND\_WORK\_PATH环境变量，则保存路径为：`$ASCEND_WORK_PATH/FE/${进程号}/fusion_result.json`。环境变量详细说明请参见《[环境变量参考](https://gitcode.com/cann/docs/blob/master/docs/zh/env-vars/README.md)》。
 
-**配置示例：**
+**配置示例**：
 
 ```c++
 {"ge.exportCompileStat", "1"};
@@ -93,21 +93,21 @@ std::map<ge::AscendString, ge::AscendString> ge_options = {"ge.exec.enable_excep
 - 0：（默认值）不开启算子debug功能，在当前执行路径**不生成**算子编译目录kernel\_meta。
 - 1：开启算子debug功能，在当前执行路径生成kernel\_meta文件夹，并在该文件夹下**生成**\*.o（算子二进制文件）、\*.json文件（算子描述文件）和TBE指令映射文件（算子cce文件\*.cce和python-cce映射文件\*\_loc.json），用于后续分析AI Core Error问题。
 
-    <!-- npu="950" id3 -->
-    Ascend 950PR&950DT系列产品不会生成TBE指令映射文件。
+    <!-- npu="960,950" id3 -->
+    Ascend 950PR&950DT系列产品、Ascend 960DT系列产品不会生成TBE指令映射文件。
     <!-- end id3 -->
 
 - 2：开启算子debug功能，在当前执行路径生成kernel\_meta文件夹，并在该文件夹下**生成**\*.o（算子二进制文件）、\*.json文件（算子描述文件）和TBE指令映射文件（算子cce文件\*.cce和python-cce映射文件\*\_loc.json），用于后续分析AI Core Error问题，同时设置为2，还会关闭编译优化开关、开启ccec调试功能（ccec编译器选项设置为-O0-g）。
 
-    <!-- npu="950" id4 -->
-    Ascend 950PR&950DT系列产品不会生成TBE指令映射文件。
+    <!-- npu="960,950" id4 -->
+    Ascend 950PR&950DT系列产品、Ascend 960DT系列产品不会生成TBE指令映射文件。
     <!-- end id4 -->
 
 - 3：不开启算子debug功能，在当前执行路径生成kernel\_meta文件夹，并在该文件夹中**生成**\*.o（算子二进制文件）和\*.json文件（算子描述文件），分析算子问题时可参考。
 - 4：不开启算子debug功能，在当前执行路径生成kernel\_meta文件夹，并在该文件夹下**生成**\*.o（算子二进制文件）、\*.json文件（算子描述文件）、TBE指令映射文件（算子cce文件\*.cce）和UB融合计算描述文件（\{$kernel\_name\}\_compute.json），可在分析算子问题时进行问题复现、精度比对时使用。
 
-    <!-- npu="950" id5 -->
-    Ascend 950PR&950DT系列产品不会生成TBE指令映射文件和UB融合计算描述文件。
+    <!-- npu="960,950" id5 -->
+    Ascend 950PR&950DT系列产品、Ascend 960DT系列产品不会生成TBE指令映射文件和UB融合计算描述文件。
     <!-- end id5 -->
 
 > [!NOTE]说明
@@ -194,7 +194,7 @@ Global Memory内存检测功能开关。
     rtStreamSynchronizeWithTimeout execute failed....
     ```
 
-**配置示例：**
+**配置示例**：
 
 ```c++
 {"op_debug_config", "/root/test0.cfg"};
@@ -210,7 +210,7 @@ op_debug_config = ccec_g,oom
 
 **生效级别**：全局
 
-**使用约束：**
+**使用约束**：
 
 算子编译时，如果用户不想编译所有AI Core算子，而是指定某些AI Core算子进行编译，则需要在上述test0.cfg配置文件中新增**op\_debug\_list**字段，算子编译时，只编译该列表指定的算子，并按照op\_debug\_config配置的选项进行编译。op\_debug\_list字段要求如下：
 

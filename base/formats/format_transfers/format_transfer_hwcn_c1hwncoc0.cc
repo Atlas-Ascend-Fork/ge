@@ -58,7 +58,8 @@ Status CheckArgsForHwcnToC1hwncoc0(const TransArgs &args) {
   if (!CheckDataTypeSupportedForTransShapeHwcnToC1hwncoc0(args.src_data_type)) {
     GELOGE(ACL_ERROR_GE_DATATYPE_INVALID,
            "[Trans][Shape]Failed, "
-           "shape from HWCN to C1HWNCoC0, invalid data type %s",
+           "shape from HWCN to C1HWNCoC0, invalid data type %s, "
+           "supported data types: DT_FLOAT, DT_FLOAT16, DT_INT8",
            TypeUtils::DataTypeToSerialString(args.src_data_type).c_str());
     REPORT_INNER_ERR_MSG("E19999",
                          "Failed to trans shape from HWCN to C1HWNCoC0, "
@@ -187,15 +188,15 @@ Status GetDstDataAfterTransForTransShapeHwcnToC1hwncoc0(const TransArgs &args, T
                              static_cast<size_t>(protected_size), 0, static_cast<size_t>(size));
                 if (ret != EOK) {
                   GELOGE(ACL_ERROR_GE_MEMORY_OPERATE_FAILED,
-                         "[Operate][Memory]Failed to set to 0 to C1HWNCoC0[%" PRId64 ", %" PRId64 ", %" PRId64
+                         "[Operate][Memory]Failed to fill C1HWNCoC0[%" PRId64 ", %" PRId64 ", %" PRId64
                          ", "
-                         "%" PRId64 ", %" PRId64 ", %" PRId64 "] offset %" PRId64 ", err-code %d",
+                         "%" PRId64 ", %" PRId64 ", %" PRId64 "] offset %" PRId64 " with 0, err-code %d",
                          c1_idx, h_idx, w_idx, n_idx, co_idx, c0_idx, dst_offset, ret);
                   REPORT_INNER_ERR_MSG("E19999",
-                                       "Failed to set to 0 to "
+                                       "Failed to fill "
                                        "C1HWNCoC0[%" PRId64 ", %" PRId64 ", %" PRId64 ", %" PRId64 ", %" PRId64
                                        ", "
-                                       "%" PRId64 "] offset %" PRId64 ", err-code %d",
+                                       "%" PRId64 "] offset %" PRId64 " with 0, err-code %d",
                                        c1_idx, h_idx, w_idx, n_idx, co_idx, c0_idx, dst_offset, ret);
                   return ACL_ERROR_GE_MEMORY_OPERATE_FAILED;
                 }

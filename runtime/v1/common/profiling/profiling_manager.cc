@@ -198,12 +198,12 @@ Status ProfilingManager::ProfParseParam(const std::map<std::string, std::string>
 
   if ((device_num == 0) || (device_num > kMaxDeviceNum) || (device_num != static_cast<int32_t>(device_list.size()))) {
     GELOGE(FAILED,
-           "[Parse][Param]Failed, config para device num %d not equal to "
+           "[Parse][Param]Failed, config parameter device num %d is not equal to "
            "device list size %zu",
            device_num, device_list.size());
     REPORT_INNER_ERR_MSG("E19999",
-                         "[Parse][Param]Failed, config para device num %d "
-                         "not equal to device list size %zu",
+                         "[Parse][Param]Failed, config parameter device num %d is not equal to "
+                         "device list size %zu",
                          device_num, device_list.size());
     return FAILED;
   }

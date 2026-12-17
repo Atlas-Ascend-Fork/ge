@@ -478,6 +478,7 @@ set(BASE_COMMON_TEST_FILES
     "om2/dynamic_codegen/cacheable_func_handle_pass_unittest.cc"
     "om2/dynamic_codegen/memory_fast_path_pass_unittest.cc"
     "om2/dynamic_codegen/fuse_codegen_group_pass_unittest.cc"
+    "runtime/fast_v2/lowering/custom_kernel_passes_unittest.cc"
 )
 
 set(OM2_COMPATIBILITY_TEST_FILES

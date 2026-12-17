@@ -774,7 +774,7 @@ Status RdmaMemResource::AssignVarMem(const std::string &var_name, const uint64_t
   GE_CHECK_NOTNULL(VarManager::Instance(session_id));
   uint8_t *const buffer = VarManager::Instance(session_id)->GetRdmaPoolMemory(RT_MEMORY_HBM, size);
   if (buffer == nullptr) {
-    REPORT_INNER_ERR_MSG("E19999", "malloc rdma memory fail, var_size:%" PRIu64 ", var_name:%s", size,
+    REPORT_INNER_ERR_MSG("E19999", "malloc rdma memory fail, var_size:%" PRIu64 " bytes, var_name:%s", size,
                          var_name.c_str());
     GELOGE(MEMALLOC_FAILED, "[Malloc][RdmaMemory] for node %s failed, size = %" PRIu64 " bytes", var_name.c_str(),
            size);
@@ -795,9 +795,10 @@ Status HostMemResource::AssignVarMem(const std::string &var_name, const uint64_t
   GE_CHECK_NOTNULL(VarManager::Instance(session_id));
   uint8_t *const buffer = VarManager::Instance(session_id)->GetHostPoolMemory(RT_MEMORY_HBM, size);
   if (buffer == nullptr) {
-    REPORT_INNER_ERR_MSG("E19999", "malloc host memory fail, var_size:%" PRIu64 ", var_name:%s", size,
+    REPORT_INNER_ERR_MSG("E19999", "malloc host memory fail, var_size:%" PRIu64 " bytes, var_name:%s", size,
                          var_name.c_str());
-    GELOGE(MEMALLOC_FAILED, "[Malloc][HostMemory] for node %s failed, size = %" PRIu64 "", var_name.c_str(), size);
+    GELOGE(MEMALLOC_FAILED, "[Malloc][HostMemory] for node %s failed, size = %" PRIu64 " bytes", var_name.c_str(),
+           size);
     return MEMALLOC_FAILED;
   }
   const auto ret = memset_s(buffer, size, 0, size);

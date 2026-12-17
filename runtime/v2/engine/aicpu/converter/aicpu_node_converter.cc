@@ -328,7 +328,7 @@ LowerResult LoweringHostAiCpuNode(const ge::NodePtr &node, const LowerInput &low
 
 LowerResult LoweringAiCpuNode(const ge::NodePtr &node, const LowerInput &lower_input) {
   if ((node == nullptr) || (node->GetOpDescBarePtr() == nullptr)) {
-    GELOGE(ge::PARAM_INVALID, "[Check][Op]Can not find op.");
+    GELOGE(ge::PARAM_INVALID, "[Check][Op]The node or its op desc is nullptr.");
     REPORT_INNER_ERR_MSG("E19999", "Can not find op.");
     return {HyperStatus::ErrorStatus(static_cast<const char *>("Can not find op")), {}, {}, {}};
   }

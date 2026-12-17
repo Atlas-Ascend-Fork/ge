@@ -145,11 +145,11 @@ GeModelPtr HybridModel::GetGeModel(const NodePtr &node) const {
   if (it == known_shape_sub_models_.end()) {
     GELOGE(INTERNAL_ERROR,
            "[Check][Param:node][%s(%s)] Failed to get GeModel for subgraph node, "
-           "because node not in known_shape_sub_models_.",
+           "because the node is not in known_shape_sub_models_.",
            node->GetName().c_str(), node->GetType().c_str());
     REPORT_INNER_ERR_MSG("E19999",
-                         "%s(%s) Failed to get GeModel for subgraph node, "
-                         "because node not in known_shape_sub_models_.",
+                         "Failed to get GeModel for subgraph node %s(%s), because the node is not in "
+                         "known_shape_sub_models_.",
                          node->GetName().c_str(), node->GetType().c_str());
     return nullptr;
   }

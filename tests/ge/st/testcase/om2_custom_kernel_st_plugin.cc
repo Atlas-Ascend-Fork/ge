@@ -8,6 +8,9 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 
+#include <atomic>
+#include <pthread.h>
+
 #include "exe_graph/runtime/kernel_context.h"
 #include "exe_graph/runtime/runtime_tensor.h"
 #include "ge/ge_ir_build.h"
@@ -44,4 +47,73 @@ extern "C" __attribute__((visibility("default"))) ge::graphStatus WriteChecksum(
   }
   *tensor->GetData<int64_t>() = *checksum;
   return ge::GRAPH_SUCCESS;
+}
+
+// 把模型输入 tensor 中的第一个 int64 写到输出。依赖它的 kernel 因此依赖运行期的输入，不会被移到加载阶段。
+extern "C" __attribute__((visibility("default"))) ge::graphStatus ReadInput(gert::KernelContext *ctx) {
+  const auto *tensor = ctx->GetInputPointer<gert::Tensor>(0U);
+  auto *output = ctx->GetOutputPointer<int64_t>(0U);
+  if (tensor == nullptr || tensor->GetAddr() == nullptr || output == nullptr) {
+    return ge::GRAPH_FAILED;
+  }
+  *output = *tensor->GetData<int64_t>();
+  return ge::GRAPH_SUCCESS;
+}
+
+namespace {
+constexpr size_t kThreadGroupCount = 3U;  // 依次是 launch 类、memory 类和其余类别
+
+// 同一组 kernel 首次执行时所在的线程，0 表示尚未执行；同组的 kernel 出现在不同线程上时置位。
+std::atomic<unsigned long> g_first_threads[kThreadGroupCount] = {};
+std::atomic<bool> g_thread_changed[kThreadGroupCount] = {};
+
+// 把输入的 int64 原样写到输出，并记录本次执行所在的线程属于哪一组。
+ge::graphStatus PassThroughOnRecordedThread(gert::KernelContext *ctx, const size_t group) {
+  const unsigned long thread = static_cast<unsigned long>(pthread_self());
+  unsigned long first = 0UL;
+  if (!g_first_threads[group].compare_exchange_strong(first, thread) && (first != thread)) {
+    g_thread_changed[group].store(true);
+  }
+  const auto *value = ctx->GetInputPointer<int64_t>(0U);
+  auto *output = ctx->GetOutputPointer<int64_t>(0U);
+  if (value == nullptr || output == nullptr) {
+    return ge::GRAPH_FAILED;
+  }
+  *output = *value;
+  return ge::GRAPH_SUCCESS;
+}
+}  // namespace
+
+extern "C" __attribute__((visibility("default"))) ge::graphStatus LaunchThread(gert::KernelContext *ctx) {
+  return PassThroughOnRecordedThread(ctx, 0U);
+}
+
+extern "C" __attribute__((visibility("default"))) ge::graphStatus MemoryThread(gert::KernelContext *ctx) {
+  return PassThroughOnRecordedThread(ctx, 1U);
+}
+
+extern "C" __attribute__((visibility("default"))) ge::graphStatus NormalThread(gert::KernelContext *ctx) {
+  return PassThroughOnRecordedThread(ctx, 2U);
+}
+
+// 下面三个函数供测试读取线程记录。
+extern "C" __attribute__((visibility("default"))) unsigned long GetFirstThread(int group) {
+  if (group < 0 || static_cast<size_t>(group) >= kThreadGroupCount) {
+    return 0UL;
+  }
+  return g_first_threads[static_cast<size_t>(group)].load();
+}
+
+extern "C" __attribute__((visibility("default"))) int GetThreadChanged(int group) {
+  if (group < 0 || static_cast<size_t>(group) >= kThreadGroupCount) {
+    return -1;
+  }
+  return g_thread_changed[static_cast<size_t>(group)].load() ? 1 : 0;
+}
+
+extern "C" __attribute__((visibility("default"))) void ResetThreadRecord() {
+  for (size_t group = 0U; group < kThreadGroupCount; ++group) {
+    g_first_threads[group].store(0UL);
+    g_thread_changed[group].store(false);
+  }
 }

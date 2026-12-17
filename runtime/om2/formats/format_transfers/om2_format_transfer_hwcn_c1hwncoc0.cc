@@ -204,7 +204,7 @@ ge::Status GetDstDataAfterTransForTransShapeHwcnToC1hwncoc0(const TransArgs &arg
                                        "Failed to copy data from "
                                        "HWCN[%" PRId64 ", %" PRId64 ", %" PRId64 ", %" PRId64 "] offset %" PRId64
                                        " "
-                                       "to, C1HWNCoC0[%" PRId64 ", %" PRId64 ", %" PRId64 ", %" PRId64 ", %" PRId64
+                                       "to C1HWNCoC0[%" PRId64 ", %" PRId64 ", %" PRId64 ", %" PRId64 ", %" PRId64
                                        ", "
                                        "%" PRId64 "] offset %" PRId64 ", err-code %d",
                                        h_idx, w_idx, c_idx, n_idx, src_offset, c1_idx, h_idx, w_idx, n_idx, co_idx,
@@ -217,15 +217,15 @@ ge::Status GetDstDataAfterTransForTransShapeHwcnToC1hwncoc0(const TransArgs &arg
                              static_cast<size_t>(protected_size), 0, static_cast<size_t>(size));
                 if (ret != EOK) {
                   GELOGE(ACL_ERROR_GE_MEMORY_OPERATE_FAILED,
-                         "[Operate][Memory]Failed to set to 0 to C1HWNCoC0[%" PRId64 ", %" PRId64 ", %" PRId64
+                         "[Operate][Memory]Failed to set C1HWNCoC0[%" PRId64 ", %" PRId64 ", %" PRId64
                          ", "
-                         "%" PRId64 ", %" PRId64 ", %" PRId64 "] offset %" PRId64 ", err-code %d",
+                         "%" PRId64 ", %" PRId64 ", %" PRId64 "] offset %" PRId64 " to 0, err-code %d",
                          c1_idx, h_idx, w_idx, n_idx, co_idx, c0_idx, dst_offset, ret);
                   REPORT_INNER_ERR_MSG("E19999",
-                                       "Failed to set to 0 to "
+                                       "Failed to set "
                                        "C1HWNCoC0[%" PRId64 ", %" PRId64 ", %" PRId64 ", %" PRId64 ", %" PRId64
                                        ", "
-                                       "%" PRId64 "] offset %" PRId64 ", err-code %d",
+                                       "%" PRId64 "] offset %" PRId64 " to 0, err-code %d",
                                        c1_idx, h_idx, w_idx, n_idx, co_idx, c0_idx, dst_offset, ret);
                   return ACL_ERROR_GE_MEMORY_OPERATE_FAILED;
                 }

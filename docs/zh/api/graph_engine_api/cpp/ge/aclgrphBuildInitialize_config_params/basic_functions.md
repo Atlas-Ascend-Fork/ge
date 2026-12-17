@@ -70,6 +70,9 @@ cluster\_config.json配置示例如下：
 
 **产品支持情况：**
 
+<!-- npu="960" id29 -->
+- Ascend 960DT系列产品：不支持
+<!-- end id29 -->
 <!-- npu="950" id1 -->
 - Ascend 950PR&950DT系列产品：不支持
 <!-- end id1 -->

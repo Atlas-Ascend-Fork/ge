@@ -113,8 +113,8 @@ Status EnsureDflowInitialized(const std::map<std::string, std::string> &options)
 
   Status init_pne_status = ProcessNodeEngineManager::GetInstance().Initialize(options);
   if (init_pne_status != SUCCESS) {
-    GELOGE(init_pne_status, "[Init][EngineManager]GE process node engine manager initial failed.");
-    REPORT_INNER_ERR_MSG("E19999", "Process node engine manager initial failed.");
+    GELOGE(init_pne_status, "[Init][EngineManager]Failed to initialize the GE process node engine manager.");
+    REPORT_INNER_ERR_MSG("E19999", "Failed to initialize the process node engine manager.");
     return init_pne_status;
   }
   return SUCCESS;
@@ -126,7 +126,7 @@ Status DFlowInitializeInner(const std::map<AscendString, AscendString> &options)
   for (const auto &option_item : options) {
     if (option_item.first.GetLength() == 0) {
       GELOGE(FAILED, "[Check][Param] DFlowInitializeInner failed, option key is empty.");
-      REPORT_INNER_ERR_MSG("E19999", "Check parameter's options invalid, option key is empty.");
+      REPORT_INNER_ERR_MSG("E19999", "Invalid parameter options: option key is empty.");
       return FAILED;
     }
     std::string key = option_item.first.GetString();
