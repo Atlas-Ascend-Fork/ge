@@ -377,7 +377,7 @@ TEST_F(UtestMemcpyAsyncTaskInfo, success_memcpy_async_calculate_args) {
   TaskRunParam task_run_param = {};
   EXPECT_EQ(memcpy_async_task_info.ParseTaskRunParam(task_def, &model, task_run_param), SUCCESS);
   EXPECT_EQ(task_run_param.args_descs.size(), 1);
-  EXPECT_EQ(task_run_param.args_descs[0].args_len, sizeof(void *) * 2U);
+  EXPECT_EQ(task_run_param.args_descs[0].args_len, sizeof(uint64_t) * 2U);
   EXPECT_EQ(task_run_param.parsed_input_addrs.size(), 1U);
   EXPECT_EQ(task_run_param.parsed_output_addrs.size(), 1U);
   EXPECT_EQ(task_run_param.parsed_input_addrs[0].logic_addr, model.runtime_param_.weight_base);

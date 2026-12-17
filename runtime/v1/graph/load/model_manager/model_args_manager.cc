@@ -242,8 +242,8 @@ Status ModelArgsManager::GenModelArgsRefreshInfosForTask(std::vector<TaskArgsRef
     m_info.offset = info.offset;
     GE_ASSERT_TRUE(info.placement < ArgsPlacement::kEnd);
     GE_ASSERT_TRUE(info.args_offset < static_cast<uint64_t>(pls_to_args[pls].len),
-                   "op_name:%s, op_type:%s, args offset:%" PRIu64
-                   " is more than pls:%zu, len:%d, task args refresh info:[%s]",
+                   "op_name:%s, op_type:%s, args offset:%" PRIu64 " is more than pls:%zu, len:%" PRId64
+                   ", task args refresh info:[%s]",
                    node->GetOpDesc()->GetName().c_str(), node->GetOpDesc()->GetType().c_str(), info.args_offset, pls,
                    pls_to_args[pls].len, info.ToString().c_str());
     GE_ASSERT_TRUE(pls_to_args[pls].host_addr != nullptr);

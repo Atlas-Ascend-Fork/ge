@@ -56,14 +56,13 @@ Status MemcpyAsyncTaskInfo::Init(const domi::TaskDef &task_def, DavinciModel *co
                    "[Check][Param] Op:%s, args_placement:%d, dev addr is nullptr.", op_desc->GetName().c_str(),
                    args_placement);
     src_ = PtrToPtr<void, uint8_t>(ValueToPtr(args[static_cast<size_t>(args_placement)].dev_addr));
-    dst_ = PtrToPtr<void, uint8_t>(ValueToPtr(PtrToValue(src_) + sizeof(void *)));
+    dst_ = PtrToPtr<void, uint8_t>(ValueToPtr(PtrToValue(src_) + sizeof(uint64_t)));
     kind_ = RT_MEMCPY_ADDR_DEVICE_TO_DEVICE;
     GE_CHK_STATUS_RET(SetIoAddrs(iow_addrs), "[Set][Addrs] failed, op:%s", op_desc->GetName().c_str());
-    const auto addrs = VPtrToValue(io_addrs_);
-    GE_ASSERT_SUCCESS(args_io_addrs_updater_.Init(davinci_model_->GetLogicalMemAllocation(), addrs, io_addr_mem_types_,
-                                                  {op_desc->GetName(), op_desc->GetType()}));
-    davinci_model_->SetZeroCopyAddr(op_desc, addrs, io_addrs_.data(), static_cast<uintptr_t>(PtrToValue(src_)),
-                                    (sizeof(void *) * 2U), 0U, {});
+    GE_ASSERT_SUCCESS(args_io_addrs_updater_.Init(davinci_model_->GetLogicalMemAllocation(), io_addrs_,
+                                                  io_addr_mem_types_, {op_desc->GetName(), op_desc->GetType()}));
+    davinci_model_->SetZeroCopyAddr(op_desc, io_addrs_, io_addrs_.data(), static_cast<uintptr_t>(PtrToValue(src_)),
+                                    (sizeof(uint64_t) * 2U), 0U, {});
 
     GELOGI("MemcpyAsyncTaskInfo Init Success, op name %s, src:%p, dst:%p, args_placement:%d, max:%" PRIu64
            ", count:%" PRIu64 ", logic stream id: %u, stream: %p.",
@@ -145,7 +144,7 @@ Status MemcpyAsyncTaskInfo::ParseTaskRunParam(const domi::TaskDef &task_def, Dav
   }
   task_run_param.parsed_output_addrs.push_back({PtrToValue(dst), logical_dst_mem_type_, true, {0}});
 
-  constexpr uint32_t args_size = static_cast<uint32_t>(sizeof(void *) * 2U);
+  constexpr uint32_t args_size = static_cast<uint32_t>(sizeof(uint64_t) * 2U);
   args_mem_type_ = rtGetTsMemType(MEM_REQUEST_FEATURE_DEFAULT, args_size);
   pls_ = ((args_mem_type_ & RT_MEMORY_TS) == 0U) ? ArgsPlacement::kArgsPlacementHbm : ArgsPlacement::kArgsPlacementTs;
   task_run_param.args_descs.push_back({static_cast<int64_t>(args_size), pls_});
@@ -162,8 +161,8 @@ Status MemcpyAsyncTaskInfo::ParseTaskRunParam(const domi::TaskDef &task_def, Dav
 Status MemcpyAsyncTaskInfo::SetIoAddrs(const IowAddrs &iow_addrs) {
   logical_src_addr_ = iow_addrs.input_logic_addrs[0U].logic_addr;
   logical_dst_addr_ = iow_addrs.output_logic_addrs[0U].logic_addr;
-  io_addrs_.emplace_back(ValueToPtr(iow_addrs.input_logic_addrs[0U].logic_addr));
-  io_addrs_.emplace_back(ValueToPtr(iow_addrs.output_logic_addrs[0U].logic_addr));
+  io_addrs_.emplace_back(iow_addrs.input_logic_addrs[0U].logic_addr);
+  io_addrs_.emplace_back(iow_addrs.output_logic_addrs[0U].logic_addr);
   io_addr_mem_types_.emplace_back(iow_addrs.input_logic_addrs[0U].memory_type);
   io_addr_mem_types_.emplace_back(iow_addrs.output_logic_addrs[0U].memory_type);
   return SUCCESS;
