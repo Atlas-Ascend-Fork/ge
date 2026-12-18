@@ -106,6 +106,11 @@ def run_analysis_pipeline(
     collection_artifact: Optional[CollectionArtifact] = None,
 ) -> Dict[str, Any]:
     """Execute Step 2 (parse/classify) + Step 3 (main & side analysis) + Step 4 (report)."""
+    # A separate verify invocation may read the report from another directory.
+    dump_dir = dump_dir.absolute()
+    run_dir = run_dir.absolute()
+    if profiling_csv is not None:
+        profiling_csv = profiling_csv.absolute()
     analysis_dir = run_dir / "analysis"
     analysis_dir.mkdir(parents=True, exist_ok=True)
 
@@ -487,7 +492,13 @@ def _cmd_run(args: argparse.Namespace) -> int:
         public_payload = {k: v for k, v in payload.items() if k != "_internal"}
         write_json_report(public_payload, run_dir / "report.json")
         write_markdown_report(public_payload, run_dir / "report.md")
-        verify_failed = verify_report.executed and not verify_report.verified
+        verify_failed = bool(verify_report.failure_reason) or (
+            verify_report.executed and not verify_report.verified
+        )
+        if not verify_report.executed:
+            print(
+                f"[ge-ms-advisor] verification skipped: {verify_report.skipped_reason}"
+            )
 
     _print_console_summary(payload)
     return 1 if verify_failed else 0
@@ -564,7 +575,10 @@ def _cmd_verify(args: argparse.Namespace) -> int:
     payload["verification"] = v_rep.to_dict()
     write_json_report(payload, report_path)
     write_markdown_report(payload, report_path.parent / "report.md")
-    if v_rep.executed and not v_rep.verified:
+    if not v_rep.executed:
+        print(f"[ge-ms-advisor] verification skipped: {v_rep.skipped_reason}")
+        return 1 if v_rep.failure_reason else 0
+    if not v_rep.verified:
         print(
             f"[ge-ms-advisor] verification FAILED: "
             f"{v_rep.failure_reason or 'no valid measurements'}",

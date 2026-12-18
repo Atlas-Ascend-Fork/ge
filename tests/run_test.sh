@@ -27,6 +27,12 @@ export LD_LIBRARY_PATH=$(echo "$LD_LIBRARY_PATH" | sed -e 's/:*[^:]*Ascend[^:]*:
 export LD_LIBRARY_PATH=$(echo "$LD_LIBRARY_PATH" | sed -e 's/:*[^:]*cann[^:]*:*//g' -e 's/^://' -e 's/:$//')
 unset LD_PRELOAD
 unset ASCEND_OPP_PATH
+# Disable CANN asc_dumper signal capture by default under unset LD_LIBRARY_PATH to avoid
+# secondary missing-library noise on crash, and avoid multi-GB core files unless opted in.
+export ASCEND_COREDUMP_SIGNAL="${ASCEND_COREDUMP_SIGNAL:-none}"
+if [ "${GE_TEST_KEEP_CORE:-0}" != "1" ]; then
+  ulimit -c 0 2>/dev/null || true
+fi
 echo "PYTHONPATH:${PYTHONPATH}"
 echo "LD_LIBRARY_PATH:${LD_LIBRARY_PATH}"
 echo "LD_PRELOAD:${LD_PRELOAD}"

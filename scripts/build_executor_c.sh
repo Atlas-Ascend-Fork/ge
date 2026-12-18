@@ -11,10 +11,10 @@
 
 set -e
 
-BASEPATH=$(cd "$(dirname $0)/.."; pwd)
+BASEPATH="$(cd -- "$(dirname -- "$0")/.." && pwd)"
 
 # Source common lcov version detection functions
-source ${BASEPATH}/scripts/support_multiple_versions_of_lcov.sh
+source "${BASEPATH}/scripts/support_multiple_versions_of_lcov.sh"
 
 # 获取 lcov 2.x 的错误处理参数（不含 child，child 只在并行模式有效）
 # 包含 empty 以处理没有 .gcda 文件的目录
@@ -270,7 +270,12 @@ generate_package()
 
   for lib in "${RUNTIME_LIB[@]}";
   do
-    find ${OUTPUT_PATH}/${LIB_PATH} -maxdepth 1 -name "$lib" -exec cp -f {} ${OUTPUT_PATH}/${RUNTIME_PATH} \;
+    local source_lib="${OUTPUT_PATH}/${LIB_PATH}/${lib}"
+    if [[ ! -f "$source_lib" || ! -s "$source_lib" ]]; then
+      echo "Missing or empty runtime library: $source_lib" >&2
+      return 1
+    fi
+    cp -f "$source_lib" "${OUTPUT_PATH}/${RUNTIME_PATH}/"
   done
 
   tar -zcf ge_executor_lib.tar runtime

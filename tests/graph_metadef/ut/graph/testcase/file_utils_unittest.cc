@@ -9,6 +9,9 @@
  */
 
 #include <string.h>
+#include <cstdio>
+#include <fstream>
+#include <limits>
 #include "graph_metadef/graph/utils/file_utils.h"
 #include <gtest/gtest.h>
 #include "depends/mmpa/src/mmpa_stub.h"
@@ -199,6 +202,34 @@ TEST_F(UtestFileUtils, GetBinFromFileBufferNotOpen) {
   char buffer[10];
   ASSERT_EQ(GetBinFromFile(dir_path, buffer, data_len), GRAPH_FAILED);
   system(("rmdir " + dir_path).c_str());
+}
+
+TEST_F(UtestFileUtils, GetBinDataFromFileTooLarge) {
+  const std::string file_path = "./test_file_for_ut_too_large.bin";
+  std::ofstream ofs(file_path, std::ios::binary | std::ios::trunc);
+  ASSERT_TRUE(ofs.is_open());
+  ofs.write("1234", 4);
+  ofs.seekp(static_cast<std::streamoff>(std::numeric_limits<uint32_t>::max()), std::ios::beg);
+  ofs.put('x');
+  ASSERT_TRUE(ofs.good());
+  ofs.close();
+
+  uint32_t data_len = 10U;
+  ASSERT_EQ(GetBinDataFromFile(file_path, data_len), nullptr);
+  ASSERT_EQ(data_len, 0U);
+  ASSERT_EQ(std::remove(file_path.c_str()), 0);
+}
+
+TEST_F(UtestFileUtils, GetBinFromFileOffsetBeyondFileLen) {
+  const std::string file_path = "./test_file_for_ut_offset_oob.bin";
+  {
+    std::ofstream ofs(file_path, std::ios::binary | std::ios::trunc);
+    ASSERT_TRUE(ofs.is_open());
+    ofs.write("123", 3);
+  }
+  auto bin_data = GetBinFromFile(file_path, 10U, 4U);
+  ASSERT_EQ(bin_data, nullptr);
+  ASSERT_EQ(std::remove(file_path.c_str()), 0);
 }
 
 TEST_F(UtestFileUtils, WriteBinToFileOpenFail) {

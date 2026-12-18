@@ -10,7 +10,18 @@
 
 # 定义 es_gen_esb_serial job pool
 # 用于串行化 gen_esb 及其依赖的构建，避免 ar 和 ld 的文件竞态
-set_property(GLOBAL PROPERTY JOB_POOLS es_gen_esb_serial=1)
+function(_es_register_serial_job_pool)
+    get_property(_es_pools_set GLOBAL PROPERTY JOB_POOLS SET)
+    if(_es_pools_set)
+        get_property(_es_pools GLOBAL PROPERTY JOB_POOLS)
+    else()
+        set(_es_pools "${CMAKE_JOB_POOLS}")
+    endif()
+    list(FILTER _es_pools EXCLUDE REGEX "^es_gen_esb_serial=")
+    list(APPEND _es_pools es_gen_esb_serial=1)
+    set_property(GLOBAL PROPERTY JOB_POOLS "${_es_pools}")
+endfunction()
+_es_register_serial_job_pool()
 
 # 在函数外部获取当前 cmake 文件的路径（函数内部 CMAKE_CURRENT_LIST_FILE 会指向调用者）
 # 每次 include 时都重新设置，确保路径正确
@@ -1437,12 +1448,13 @@ endforeach()
 
     # 22.6. 依赖管理：防止多个 ES packages 并发构建共享依赖
     # 如果有多个 ES packages，让后续的包依赖第一个包，确保 gen_esb 等共享依赖只构建一次
-    if (NOT DEFINED FIRST_ES_LINKABLE_AND_ALL_TARGET)
-        set(FIRST_ES_LINKABLE_AND_ALL_TARGET ${SMART_BUILD_TARGET} CACHE INTERNAL "First ES package build target")
+    get_property(first_es_build_target GLOBAL PROPERTY GE_FIRST_ES_BUILD_TARGET)
+    if (NOT first_es_build_target)
+        set_property(GLOBAL PROPERTY GE_FIRST_ES_BUILD_TARGET ${SMART_BUILD_TARGET})
         message(STATUS "add_es_package: '${SMART_BUILD_TARGET}' is the first ES package (will be built first)")
     else ()
-        add_dependencies(${SMART_BUILD_TARGET} ${FIRST_ES_LINKABLE_AND_ALL_TARGET})
-        message(STATUS "add_es_package: '${SMART_BUILD_TARGET}' depends on '${FIRST_ES_LINKABLE_AND_ALL_TARGET}' to avoid concurrent builds of shared dependencies")
+        add_dependencies(${SMART_BUILD_TARGET} ${first_es_build_target})
+        message(STATUS "add_es_package: '${SMART_BUILD_TARGET}' depends on '${first_es_build_target}' to avoid concurrent builds of shared dependencies")
     endif ()
 
     # 23. 创建对外接口库（供使用方链接）

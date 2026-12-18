@@ -9,6 +9,8 @@
  */
 
 #include "fe_llt_utils.h"
+#include <array>
+#include <cstdlib>
 #include <iostream>
 #include "common/util/json_util.h"
 #include "ge/ge_api_types.h"
@@ -198,20 +200,37 @@ void CreateFileAndFillContent(const std::string fileName, nlohmann::json json_ob
   return;
 }
 
+namespace {
+std::string ResolveCurAirPath() {
+  std::array<char, 1024> current_path{};
+  if (getcwd(current_path.data(), current_path.size()) == nullptr) {
+    return "";
+  }
+  const std::string cur_path(current_path.data());
+  std::string cur_air_path = cur_path + "/air";
+  if (RealPath(cur_air_path).empty()) {
+    cur_air_path = cur_path + "/ge-dev";
+  }
+  return cur_air_path;
+}
+}  // namespace
+
 void CreateAndCopyJsonFile() {
-  std::string ascend_opp_path = getenv("ASCEND_OPP_PATH");
+  const char *opp_env = std::getenv("ASCEND_OPP_PATH");
+  if (opp_env == nullptr || opp_env[0] == '\0') {
+    std::cerr << "ASCEND_OPP_PATH is not set, skip copying json files." << std::endl;
+    return;
+  }
+  const std::string ascend_opp_path(opp_env);
   // ST 运行期固定使用仓库桩（ASCEND_OPP_PATH 指向 CANN_910b_stub/cann/opp），桩内文件位于 built-in 目录
   std::string fusion_config_path = ascend_opp_path + "/built-in/fusion_pass/config/fusion_config.json";
   std::cout << "fusion_config_path is " << fusion_config_path.c_str() << std::endl;
   std::string graph_rule_path = ascend_opp_path + "/built-in/fusion_rules/ai_core/built_in_graph_rules.json";
   std::cout << "graph_rule_path is " << graph_rule_path.c_str() << std::endl;
-  char *current_path = new (std::nothrow) char[1024];
-  getcwd(current_path, 1024);
-  std::string cur_path(current_path);
-  std::string cur_air_path = cur_path + "/air";
-  std::string real_path = RealPath(cur_air_path);
-  if (real_path.empty()) {
-    cur_air_path = cur_path + "/ge-dev";
+  const std::string cur_air_path = ResolveCurAirPath();
+  if (cur_air_path.empty()) {
+    std::cerr << "Failed to resolve current working directory." << std::endl;
+    return;
   }
   std::string new_config_path = cur_air_path + "/build/tests/engines/nn_engine/st/plugin/opskernel/fusion_pass/config/";
   std::cout << "new_config_path is " << new_config_path.c_str() << std::endl;
@@ -223,23 +242,18 @@ void CreateAndCopyJsonFile() {
   std::string cmd1 = "cp -r " + graph_rule_path + " " + new_rule_path;
   system(cmd.c_str());
   system(cmd1.c_str());
-  delete[] current_path;
 }
 
 void DelJsonFile() {
   cout << "Begin to rm fusion_pass and fusion_rules directory" << endl;
-  char *current_path = new (std::nothrow) char[1024];
-  getcwd(current_path, 1024);
-  std::string cur_path(current_path);
-  std::string cur_air_path = cur_path + "/air";
-  std::string real_path = RealPath(cur_air_path);
-  if (real_path.empty()) {
-    cur_air_path = cur_path + "/ge-dev";
+  const std::string cur_air_path = ResolveCurAirPath();
+  if (cur_air_path.empty()) {
+    std::cerr << "Failed to resolve current working directory." << std::endl;
+    return;
   }
   std::string fusion_pass_path = cur_air_path + "/build/tests/engines/nn_engine/st/plugin/opskernel/fusion_pass/";
   std::string fusion_rules_path = cur_air_path + "/build/tests/engines/nn_engine/st/plugin/opskernel/fusion_rules/";
   system(("rm -rf " + fusion_pass_path).c_str());
   system(("rm -rf " + fusion_rules_path).c_str());
-  delete[] current_path;
 }
 }  // namespace fe

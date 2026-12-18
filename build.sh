@@ -42,9 +42,9 @@ usage() {
   echo "    -v, --verbose     Show detailed build commands during the build process"
   echo "    -j<N>             Set the number of threads used for building GE, default is the number of logical processors in /proc/cpuinfo"
   echo "    -f <FILE>         Read changed paths, one path per line; spaces within paths are preserved"
-  echo "    --ge_compiler   Build ge-compiler package with kernel bin"
-  echo "    --ge_executor   Build ge-executor package with kernel bin"
-  echo "    --dflow         Build dflow-executor package with kernel bin"
+  echo "    --ge_compiler   Build ge-compiler package with kernel bin (compiler/, parser/, api/atc, host dflow/runner)"
+  echo "    --ge_executor   Build ge-executor package with kernel bin (runtime/, base/, graph_metadef/, api/acl, host dflow/base & deployer)"
+  echo "    --dflow         Build dflow-executor package with kernel bin (device-side dflow/udf & dflow/deployer/daemon; host dflow/runner belongs to --ge_compiler)"
   echo "    --pkg-type=<TYPE>"
   echo "                   Specify package type (TYPE option: run/rpm/deb), Default: run"
   echo "    --asan            Enable AddressSanitizer"
@@ -97,6 +97,10 @@ parse_cmake_extra_args() {
         return 0
     fi
 
+    if [[ "$args_str" == *$'\n'* || "$args_str" == *$'\r'* ]]; then
+        echo "Invalid --extra-cmake-args: expected a single line of comma-separated key=value pairs." >&2
+        return 1
+    fi
     IFS=',' read -ra kv_pairs <<< "$args_str"
 
     for kv_pair in "${kv_pairs[@]}"; do
@@ -485,8 +489,8 @@ build_single_pkg() {
     cmake_args+=("-DRULE_LAUNCH=${RULE_LAUNCH_ARG}")
   fi
   execute_command cmake "${cmake_args[@]}" "${BASEPATH}"
-  execute_command cmake --build . --target "${component}" --parallel "${THREAD_NUM}" ${VERBOSE:+"${VERBOSE}"}
-  execute_command cpack
+  execute_command cmake --build . --config "${CMAKE_BUILD_TYPE}" --target "${component}" --parallel "${THREAD_NUM}" ${VERBOSE:+"${VERBOSE}"}
+  execute_command cpack -C "${CMAKE_BUILD_TYPE}"
   if [ "${PACKAGE_TYPE}" = "run" ]; then
     copy_pkg "${component}" || return 1
   fi

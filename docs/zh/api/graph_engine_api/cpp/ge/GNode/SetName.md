@@ -34,4 +34,4 @@ graphStatus SetName(const ge::AscendString &name)
 ## 约束说明
 
 - 节点名在图内必须唯一，重名可能破坏按名寻址（图拷贝、边重连、dump路由）。
-- 在融合Pass的Replacement图中设置的名字仅作为基名：替换入图时节点名为“设置名_start_<被替换子图首节点名>_end_<被替换子图尾节点名>”，若与图中已有节点重名，GE会追加计数后缀。
+- 在融合Pass的Replacement图中设置的名字仅作为基名：替换入图时节点名为“设置名_start_<被替换子图首节点名>\_end_<被替换子图尾节点名>”，若与图中已有节点重名，GE会追加计数后缀。

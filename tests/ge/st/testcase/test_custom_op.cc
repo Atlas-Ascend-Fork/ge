@@ -349,13 +349,17 @@ class CustomOpFactoryStTest : public testing::Test {
     if (old_python_path != nullptr) {
       has_python_path_bak_ = true;
       python_path_bak_ = old_python_path;
-      if (python_path_bak_.find(ST_FUSION_PASS_PY_INSTALL_DIR) == std::string::npos) {
+      const std::string wrapped_bak = ":" + python_path_bak_ + ":";
+      const std::string wrapped_target = ":" + std::string(ST_FUSION_PASS_PY_INSTALL_DIR) + ":";
+      if (wrapped_bak.find(wrapped_target) == std::string::npos) {
         const std::string new_python_path = std::string(ST_FUSION_PASS_PY_INSTALL_DIR) + ":" + python_path_bak_;
         (void)setenv(kEnvPythonPath, new_python_path.c_str(), 1);
+        added_python_path_entry_ = true;
       }
       PrependPythonPathForCustomOpSt(ST_FUSION_PASS_PY_INSTALL_DIR);
       return;
     }
+    added_python_path_entry_ = true;
     (void)setenv(kEnvPythonPath, ST_FUSION_PASS_PY_INSTALL_DIR, 1);
     PrependPythonPathForCustomOpSt(ST_FUSION_PASS_PY_INSTALL_DIR);
 #endif
@@ -363,7 +367,9 @@ class CustomOpFactoryStTest : public testing::Test {
 
   void RestorePythonPathForSt() {
 #ifdef ST_FUSION_PASS_PY_INSTALL_DIR
-    RemovePythonPathForCustomOpSt(ST_FUSION_PASS_PY_INSTALL_DIR);
+    if (added_python_path_entry_) {
+      RemovePythonPathForCustomOpSt(ST_FUSION_PASS_PY_INSTALL_DIR);
+    }
     if (has_python_path_bak_) {
       (void)setenv(kEnvPythonPath, python_path_bak_.c_str(), 1);
     } else {
@@ -371,11 +377,13 @@ class CustomOpFactoryStTest : public testing::Test {
     }
     python_path_bak_.clear();
     has_python_path_bak_ = false;
+    added_python_path_entry_ = false;
 #endif
   }
 
   std::string python_path_bak_;
   bool has_python_path_bak_{false};
+  bool added_python_path_entry_{false};
 };
 
 class InferMetaCoverageCustomOpForSt final : public CustomOpInferMetaProvider {

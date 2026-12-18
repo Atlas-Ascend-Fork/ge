@@ -11,7 +11,7 @@
 
 set -e
 
-BASEPATH=$(cd "$(dirname $0)/.."; pwd)
+BASEPATH="$(cd -- "$(dirname -- "$0")/.." && pwd)"
 echo "ASCEND_INSTALL_PATH=${ASCEND_INSTALL_PATH}"
 echo "CANN_3RD_LIB_PATH=${CANN_3RD_LIB_PATH}"
 echo "BUILD_METADEF=${BUILD_METADEF}"
@@ -29,7 +29,7 @@ BUILD_RELATIVE_PATH="build"
 BUILD_PATH="${BASEPATH}/${BUILD_RELATIVE_PATH}/"
 USE_ASAN=$(gcc -print-file-name=libasan.so)
 
-source ${BASEPATH}/scripts/support_multiple_versions_of_lcov.sh
+source "${BASEPATH}/scripts/support_multiple_versions_of_lcov.sh"
 
 # print usage message
 usage()
@@ -595,50 +595,50 @@ if [[ "X$ENABLE_GE_ST" = "Xon" ]] || [[ "X$ENABLE_GE_COMMON_ST" = "Xon" ]] || [[
     COV_DIRS=()
     COV_DIRS+=("${BUILD_PATH}/api")
     COV_DIRS+=("${BUILD_PATH}/base")
-    cp -rf ${BUILD_PATH}/tests/ge/st/testcase/st_run_data ${BUILD_PATH}/
-    cp -rf ${BUILD_PATH}/tests/depends/graph_tuner/libgraphtuner_executor.so ${BUILD_PATH}/tests/ge/st/testcase/
-    if [ -d ${BUILD_PATH}/compiler/plugin/nnengine ]; then
-      rm -rf ${BUILD_PATH}/compiler/plugin/nnengine/*engine*.so
+    cp -rf "${BUILD_PATH}/tests/ge/st/testcase/st_run_data" "${BUILD_PATH}/"
+    cp -rf "${BUILD_PATH}/tests/depends/graph_tuner/libgraphtuner_executor.so" "${BUILD_PATH}/tests/ge/st/testcase/"
+    if [ -d "${BUILD_PATH}/compiler/plugin/nnengine" ]; then
+      rm -rf "${BUILD_PATH}"/compiler/plugin/nnengine/*engine*.so
     else
-      mk_dir ${BUILD_PATH}/compiler/plugin/nnengine
+      mk_dir "${BUILD_PATH}/compiler/plugin/nnengine"
     fi
-    find ${BUILD_PATH}/compiler/engines -type f -name "*engine*.so" -print0 | xargs -0 -I {} cp -rf {} ${BUILD_PATH}/compiler/plugin/nnengine
+    find "${BUILD_PATH}/compiler/engines" -type f -name "*engine*.so" -print0 | xargs -0 -I {} cp -rf {} "${BUILD_PATH}/compiler/plugin/nnengine"
 
-    if [ -d ${BUILD_PATH}/compiler/plugin/opskernel/ ]; then
-      rm -rf ${BUILD_PATH}/compiler/plugin/opskernel/*engine*.so
+    if [ -d "${BUILD_PATH}/compiler/plugin/opskernel/" ]; then
+      rm -rf "${BUILD_PATH}"/compiler/plugin/opskernel/*engine*.so
     else
-      mk_dir ${BUILD_PATH}/compiler/plugin/opskernel/
+      mk_dir "${BUILD_PATH}/compiler/plugin/opskernel/"
     fi
 
     #execute st testcase with memory leak detection by default
     if [[ "X$ENABLE_GE_ST" = "Xon" ]];then
-      cp ${BUILD_PATH}/compiler/plugin/nnengine/*engine*.so ${BUILD_PATH}/compiler/plugin/opskernel/
+      cp "${BUILD_PATH}"/compiler/plugin/nnengine/*engine*.so "${BUILD_PATH}/compiler/plugin/opskernel/"
       echo "Run tests with leaks check"
-      ctest --verbose -j ${THREAD_NUM} -L '^st$' -L '^st_ge$' --test-dir ${BUILD_PATH} --no-tests=error \
-            --output-log ${BUILD_PATH}/ctest_st_ge.log
+      ctest --verbose -j ${THREAD_NUM} -L '^st$' -L '^st_ge$' --test-dir "${BUILD_PATH}" --no-tests=error \
+            --output-log "${BUILD_PATH}/ctest_st_ge.log"
       if [[ "$?" -ne 0 ]]; then
         echo "!!! ST FAILED, PLEASE CHECK YOUR CHANGES !!!"
         echo -e "\033[31mcheck log: ${BUILD_PATH}/ctest_st_ge.log\033[0m"
         exit 1;
       fi
-      rm -rf ${BUILD_PATH}/compiler/plugin/opskernel
+      rm -rf "${BUILD_PATH}/compiler/plugin/opskernel"
       COV_DIRS+=("${BUILD_PATH}/graph_metadef")
       COV_DIRS+=("${BUILD_PATH}/compiler")
       COV_DIRS+=("${BUILD_PATH}/runtime/v1")
     fi
 
     if [[ "X$ENABLE_GE_COMMON_ST" = "Xon" ]];then
-      mk_dir ${BUILD_PATH}/compiler/plugin/opskernel/
-      cp ${BUILD_PATH}/compiler/plugin/nnengine/*engine*.so ${BUILD_PATH}/compiler/plugin/opskernel/
+      mk_dir "${BUILD_PATH}/compiler/plugin/opskernel/"
+      cp "${BUILD_PATH}"/compiler/plugin/nnengine/*engine*.so "${BUILD_PATH}/compiler/plugin/opskernel/"
       echo "Run tests with leaks check"
-      ctest --verbose -j ${THREAD_NUM} -L '^st$' -L '^st_ge_common_atc$' --test-dir ${BUILD_PATH} --no-tests=error \
-            --output-log ${BUILD_PATH}/ctest_st_ge_common_atc.log
+      ctest --verbose -j ${THREAD_NUM} -L '^st$' -L '^st_ge_common_atc$' --test-dir "${BUILD_PATH}" --no-tests=error \
+            --output-log "${BUILD_PATH}/ctest_st_ge_common_atc.log"
       if [[ "$?" -ne 0 ]]; then
         echo "!!! ST FAILED, PLEASE CHECK YOUR CHANGES !!!"
         echo -e "\033[31mcheck log: ${BUILD_PATH}/ctest_st_ge_common_atc.log\033[0m"
         exit 1;
       fi
-      rm -rf ${BUILD_PATH}/compiler/plugin/opskernel
+      rm -rf "${BUILD_PATH}/compiler/plugin/opskernel"
       COV_DIRS+=("${BUILD_PATH}/graph_metadef")
       COV_DIRS+=("${BUILD_PATH}/compiler")
       COV_DIRS+=("${BUILD_PATH}/runtime/v1")
@@ -679,15 +679,15 @@ if [[ "X$ENABLE_GE_ST" = "Xon" ]] || [[ "X$ENABLE_GE_COMMON_ST" = "Xon" ]] || [[
       unset LD_PRELOAD
       unset ASAN_OPTIONS
       #execute om2 st testcase with memory leak detection by default
-      cp -rf ${BUILD_PATH}/tests/ge/st/testcase/st_run_data ${BUILD_PATH}/
-      cp -rf ${BUILD_PATH}/tests/depends/graph_tuner/libgraphtuner_executor.so ${BUILD_PATH}/tests/ge/st/testcase/
-      mk_dir ${BUILD_PATH}/compiler/plugin/nnengine
-      mk_dir ${BUILD_PATH}/compiler/plugin/opskernel/
-      find ${BUILD_PATH}/compiler/engines -type f -name "*engine*.so" -print0 2>/dev/null | xargs -0 -r -I {} cp -rf {} ${BUILD_PATH}/compiler/plugin/nnengine
-      find ${BUILD_PATH}/compiler/plugin/nnengine -type f -name "*engine*.so" -print0 2>/dev/null | xargs -0 -r -I {} cp -rf {} ${BUILD_PATH}/compiler/plugin/opskernel/
+      cp -rf "${BUILD_PATH}/tests/ge/st/testcase/st_run_data" "${BUILD_PATH}/"
+      cp -rf "${BUILD_PATH}/tests/depends/graph_tuner/libgraphtuner_executor.so" "${BUILD_PATH}/tests/ge/st/testcase/"
+      mk_dir "${BUILD_PATH}/compiler/plugin/nnengine"
+      mk_dir "${BUILD_PATH}/compiler/plugin/opskernel/"
+      find "${BUILD_PATH}/compiler/engines" -type f -name "*engine*.so" -print0 2>/dev/null | xargs -0 -r -I {} cp -rf {} "${BUILD_PATH}/compiler/plugin/nnengine"
+      find "${BUILD_PATH}/compiler/plugin/nnengine" -type f -name "*engine*.so" -print0 2>/dev/null | xargs -0 -r -I {} cp -rf {} "${BUILD_PATH}/compiler/plugin/opskernel"
       echo "Run OM2 tests with leaks check"
-      ctest --verbose -j ${THREAD_NUM} -L '^st$' -L '^st_om2$' --test-dir ${BUILD_PATH} --no-tests=error \
-            --output-log ${BUILD_PATH}/ctest_st_om2.log
+      ctest --verbose -j ${THREAD_NUM} -L '^st$' -L '^st_om2$' --test-dir "${BUILD_PATH}" --no-tests=error \
+            --output-log "${BUILD_PATH}/ctest_st_om2.log"
       if [[ "$?" -ne 0 ]]; then
           echo "!!! OM2 ST FAILED, PLEASE CHECK YOUR CHANGES !!!"
           echo -e "\033[31mcheck log: ${BUILD_PATH}/ctest_st_om2.log\033[0m"

@@ -798,6 +798,26 @@ TEST_F(AttrSerializerUt, IncCov_SerializeListBufferGetValueFail) {
   EXPECT_EQ(ListValueSerializer::SerializeListBuffer(av, def), GRAPH_FAILED);
 }
 
+TEST_F(AttrSerializerUt, SerializeListBufferPreservesEmptyElements) {
+  std::vector<Buffer> expected = {Buffer(1U, 0x11U), Buffer(), Buffer(1U, 0x22U)};
+  AnyValue av = AnyValue::CreateFrom(expected);
+  proto::AttrDef def;
+
+  ASSERT_EQ(ListValueSerializer::SerializeListBuffer(av, def), GRAPH_SUCCESS);
+  ASSERT_EQ(def.list().bt_size(), static_cast<int>(expected.size()));
+
+  AnyValue decoded;
+  ASSERT_EQ(ListValueSerializer::DeserializeListBuffer(def, decoded), GRAPH_SUCCESS);
+  std::vector<Buffer> actual;
+  ASSERT_EQ(decoded.GetValue(actual), GRAPH_SUCCESS);
+  ASSERT_EQ(actual.size(), expected.size());
+  EXPECT_EQ(actual[0].GetSize(), 1U);
+  EXPECT_EQ(actual[0].GetData()[0], 0x11U);
+  EXPECT_EQ(actual[1].GetSize(), 0U);
+  EXPECT_EQ(actual[2].GetSize(), 1U);
+  EXPECT_EQ(actual[2].GetData()[0], 0x22U);
+}
+
 TEST_F(AttrSerializerUt, IncCov_SerializeListGraphDefGetValueFail) {
   AnyValue av;
   av.SetValue(static_cast<int64_t>(123));

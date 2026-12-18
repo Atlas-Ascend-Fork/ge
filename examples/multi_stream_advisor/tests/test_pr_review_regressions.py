@@ -54,6 +54,7 @@ from ge_ms_advisor.parsers.profiling_parser import (
 from ge_ms_advisor.parsers.soc_detector import SocSpec, detect_soc_spec
 from ge_ms_advisor.reporting.md_reporter import render_markdown_report
 from ge_ms_advisor.verification.board_verifier import (
+    _aggregate_multigraph_steps,
     _compute_realized_gain_ratio,
     build_verification_candidates,
     run_board_verification,
@@ -144,6 +145,28 @@ class TestPrReviewRegressions(unittest.TestCase):
         self.assertIsNone(
             next(e for e in rep.entries if e.label == "LoadBalance:2").median_us
         )
+
+    def test_multigraph_counts_only_matching_step_ids(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            trial = Path(tmp) / "trial_000"
+            trial.mkdir()
+            rows = ["execution,mode,step,cost_us"]
+            for model, steps in ((1, (1, 2, 4)), (2, (1, 3, 4))):
+                rows.extend(
+                    f"model:{model},default,{step},{step * 10}" for step in steps
+                )
+            (trial / "steps.csv").write_text("\n".join(rows), encoding="utf-8")
+
+            def aggregate(min_steps):
+                result, _, _ = _aggregate_multigraph_steps(
+                    Path(tmp), {"default": {}}, drop_first=1, min_steps=min_steps
+                )
+                return result["default"]
+
+            self.assertEqual(aggregate(3)["valid_trials"], 0)
+            retained = aggregate(2)
+            self.assertEqual(retained["steps"], 2)
+            self.assertEqual(retained["mean_us"], 50.0)
 
     def _verify_multigraph(self, second_steps):
         with tempfile.TemporaryDirectory() as tmp:
@@ -371,6 +394,41 @@ class TestPrReviewRegressions(unittest.TestCase):
             md = render_markdown_report(updated)
             self.assertNotIn("经上板实测验证", md)
             self.assertIn("验证失败", md)
+
+            self.assertNotIn("实测胜出配置", md)
+
+    def test_verify_without_driver_never_announces_a_winner(self):
+        import io
+        import json
+        from contextlib import redirect_stdout
+
+        with tempfile.TemporaryDirectory() as tmp:
+            report = Path(tmp) / "report.json"
+            rec = GlobalRecommendation("default", "default", False, 1.0, "high")
+            report.write_text(
+                json.dumps({"global_recommendation": rec.to_dict(), "graphs": []}),
+                encoding="utf-8",
+            )
+            args = [
+                "verify",
+                "--report-json",
+                str(report),
+                "--command",
+                "echo ok",
+                "--autotune-script",
+                str(Path(tmp) / "missing.py"),
+            ]
+            for extras, expected in (([], 0), (["--extra-configs", "MainStream:2"], 1)):
+                with self.subTest(extras=extras), redirect_stdout(io.StringIO()) as out:
+                    rc = cli_main(args + extras)
+                    self.assertEqual(rc, expected)
+                    self.assertNotIn("verification winner", out.getvalue())
+                    result = json.loads(report.read_text(encoding="utf-8"))[
+                        "verification"
+                    ]
+                    self.assertFalse(result["executed"])
+                    self.assertFalse(result["verified"])
+                    self.assertTrue(result["skipped_reason"])
 
     def test_p1_04_current_ge_filename_with_graph_id_and_aclop(self):
         seq1, gid1, st1 = extract_filename_metadata(

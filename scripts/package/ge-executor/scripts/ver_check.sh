@@ -10,7 +10,7 @@
 # -----------------------------------------------------------------------------------------------------------
 
 ############### 全局变量定义 ###############
-CURPATH=$(dirname $(readlink -f "$0"))   # 当前路径
+CURPATH="$(dirname "$(readlink -f "$0")")"   # 当前路径
 COMMON_FUNC="${CURPATH}/common_func.inc" # 公共
 DEP_INFO_FILE="/etc/ascend_install.info"
 

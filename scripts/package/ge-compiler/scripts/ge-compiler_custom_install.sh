@@ -10,7 +10,7 @@
 # -----------------------------------------------------------------------------------------------------------
 
 sourcedir="$PWD"
-curpath=$(dirname $(readlink -f "$0"))
+curpath="$(dirname "$(readlink -f "$0")")"
 common_func_path="${curpath}/common_func.inc"
 ge_compiler_func_path="${curpath}/ge-compiler_func.sh"
 unset PYTHONPATH

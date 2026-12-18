@@ -16,7 +16,7 @@ pylocal=n
 in_install_for_all=n
 docker_root=""
 sourcedir="$PWD"
-curpath=$(dirname $(readlink -f "$0"))
+curpath="$(dirname "$(readlink -f "$0")")"
 common_func_path="${curpath}/common_func.inc"
 pkg_version_path="${curpath}/../version.info"
 

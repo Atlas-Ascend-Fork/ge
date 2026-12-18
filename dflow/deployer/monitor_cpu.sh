@@ -11,7 +11,7 @@
 
 # Perform monitor for cann/air
 
-current_path=$(dirname "$(readlink -f ${BASH_SOURCE[0]})")
+current_path="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 DEPLOY_RES_PATH=""
 function get_deploy_res_path() {
   if [[ -n "$RESOURCE_CONFIG_PATH" ]]; then

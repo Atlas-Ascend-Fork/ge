@@ -55,7 +55,7 @@ class MemcpyAsyncTaskInfo : public TaskInfo {
   uint64_t logical_src_mem_type_{0U};
   uint64_t logical_dst_mem_type_{0U};
   uint32_t kind_{RT_MEMCPY_RESERVED};
-  std::vector<void *> io_addrs_;
+  std::vector<uint64_t> io_addrs_;
   std::vector<uint64_t> io_addr_mem_types_;
   DavinciModel *davinci_model_{nullptr};
   uint32_t op_index_{0U};

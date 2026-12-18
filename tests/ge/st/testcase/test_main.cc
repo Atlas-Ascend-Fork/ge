@@ -17,6 +17,7 @@
 #include "easy_graph/layout/graph_layout.h"
 #include "easy_graph/layout/engines/graph_easy/graph_easy_executor.h"
 #include "ge_running_env/dir_env.h"
+#include "ge_running_env/python_host_env.h"
 #include "faker/space_registry_faker.h"
 #include "init_ge.h"
 using namespace std;
@@ -54,6 +55,7 @@ int main(int argc, char **argv) {
   if (setenv("PYTHONPATH", python_path.c_str(), 1) != 0) {
     return 1;
   }
+  test_python_host::EnsureHostPythonInitialized();
 #endif
 
   ReInitGe();
@@ -74,5 +76,8 @@ int main(int argc, char **argv) {
   // 模块对象会在静态单例析构时在没有 GIL 的情况下释放，进程被终止，退出码不为 0。
   // 放在所有用例执行完之后统一释放，不影响任何用例。
   (void)GEFinalize();
+  // GE 清理完成后才终止宿主解释器：此时不会再有 Python 调用，Python 侧对象随之释放，
+  // LeakSanitizer 在进程退出时不会把它们报成泄漏。
+  test_python_host::FinalizeHostPython();
   return ret;
 }

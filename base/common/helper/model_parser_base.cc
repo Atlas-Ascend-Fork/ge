@@ -14,6 +14,7 @@
 #include <string>
 #include <cstring>
 #include <array>
+#include <memory>
 
 #include "securec.h"
 #include "framework/common/helper/model_helper.h"
@@ -66,30 +67,33 @@ Status ModelParserBase::LoadFromFile(const char_t *const model_path, const int32
 
   // get length of file:
   (void)fs.seekg(0, std::ifstream::end);
-  const uint64_t len = static_cast<uint64_t>(fs.tellg());
+  const std::streampos pos = fs.tellg();
+  GE_CHK_BOOL_RET_STATUS(!fs.fail() && (pos != std::streampos(-1)) && (static_cast<std::streamoff>(pos) > 0),
+                         ACL_ERROR_GE_EXEC_MODEL_PATH_INVALID, "[Check][Param]File [%s] size is invalid.", model_path);
+  const uint64_t len = static_cast<uint64_t>(pos);
 
   GE_CHECK_GE(len, 1U);
 
   (void)fs.seekg(0, std::ifstream::beg);
-  char_t *const data = new (std::nothrow) char_t[len];
-  if (data == nullptr) {
-    GELOGE(ACL_ERROR_GE_MEMORY_ALLOCATION,
-           "[Load][ModelFromFile]Failed, "
-           "bad memory allocation occurred(need %" PRIu64 "), file %s",
-           len, model_path);
-    REPORT_INNER_ERR_MSG("E19999",
-                         "Load model from file %s failed, "
-                         "bad memory allocation occurred(need %" PRIu64 ")",
-                         model_path, len);
-    return ACL_ERROR_GE_MEMORY_ALLOCATION;
+  std::unique_ptr<char_t[]> data;
+  try {
+    data = std::make_unique<char_t[]>(len);
+  } catch (const std::bad_alloc &) {
+    data = nullptr;
   }
+  GE_CHK_BOOL_RET_STATUS(data != nullptr, ACL_ERROR_GE_MEMORY_ALLOCATION,
+                         "[Load][ModelFromFile]Failed, bad memory allocation occurred(need %" PRIu64 "), file %s", len,
+                         model_path);
 
   // read data as a block:
-  (void)fs.read(data, static_cast<std::streamsize>(len));
+  (void)fs.read(data.get(), static_cast<std::streamsize>(len));
+  GE_CHK_BOOL_RET_STATUS(
+      fs.good() && (fs.gcount() == static_cast<std::streamsize>(len)), ACL_ERROR_GE_EXEC_MODEL_DATA_SIZE_INVALID,
+      "[Load][ModelFromFile]Failed to read model file %s, expected %" PRIu64 " bytes.", model_path, len);
   const ModelHelper model_helper;
   (void)model_helper.GetBaseNameFromFileName(model_path, model_data.om_name);
   // Set the model data parameter
-  model_data.model_data = data;
+  model_data.model_data = data.release();
   model_data.model_len = len;
   model_data.priority = priority;
 

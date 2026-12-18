@@ -9,10 +9,12 @@
  */
 
 #include <gtest/gtest.h>
-#include <map>
-#include <vector>
+#include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <limits>
+#include <map>
+#include <vector>
 #include "graph/utils/type_utils_inner.h"
 #include "exe_graph/runtime/annotated_kernel_args_impl.h"
 #include "graph/option/optimization_option.h"
@@ -2006,5 +2008,40 @@ TEST_F(IncCovLogSTest, IncCovSt_ModelLoad_InvalidWeightLength) {
   ASSERT_NE(buffer.GetData(), nullptr);
   Model loaded;
   (void)Model::Load(buffer.GetData(), buffer.GetSize(), loaded);
+}
+
+// 覆盖 file_utils.cc:168-174 —— GetBinDataFromFile 文件长度超过 uint32_t 上限
+TEST_F(IncCovLogSTest, IncCovSt_FileUtils_GetBinDataFromFileTooLarge) {
+  const std::string file_path = "./st_file_utils_too_large.bin";
+  {
+    std::ofstream ofs(file_path, std::ios::binary | std::ios::trunc);
+    ASSERT_TRUE(ofs.is_open());
+    ofs.write("1234", 4);
+    ofs.seekp(static_cast<std::streamoff>(std::numeric_limits<uint32_t>::max()), std::ios::beg);
+    ofs.put('x');
+    EXPECT_TRUE(ofs.good());
+  }
+  uint32_t data_len = 10U;
+  auto bin_data = GetBinDataFromFile(file_path, data_len);
+  EXPECT_EQ(std::remove(file_path.c_str()), 0);
+  EXPECT_EQ(bin_data, nullptr);
+  EXPECT_EQ(data_len, 0U);
+}
+
+// 覆盖 file_utils.cc:198-200 —— GetBinFromFile 按偏移读取正常与越界路径
+TEST_F(IncCovLogSTest, IncCovSt_FileUtils_GetBinFromFileOffset) {
+  const std::string file_path = "./st_file_utils_offset.bin";
+  {
+    std::ofstream ofs(file_path, std::ios::binary | std::ios::trunc);
+    ASSERT_TRUE(ofs.is_open());
+    ofs.write("123456", 6);
+    EXPECT_TRUE(ofs.good());
+  }
+  auto valid_data = GetBinFromFile(file_path, 2U, 3U);
+  auto oob_data = GetBinFromFile(file_path, 10U, 4U);
+  EXPECT_EQ(std::remove(file_path.c_str()), 0);
+  ASSERT_NE(valid_data, nullptr);
+  EXPECT_EQ(std::string(valid_data.get(), 3U), "345");
+  EXPECT_EQ(oob_data, nullptr);
 }
 }  // namespace ge

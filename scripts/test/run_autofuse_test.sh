@@ -11,10 +11,10 @@
 
 set -e
 
-BASEPATH=$(cd "$(dirname $0)"; pwd)/../../
+BASEPATH="$(cd -- "$(dirname -- "$0")/../.." && pwd)"
 
 # Source common lcov version detection functions
-source ${BASEPATH}/scripts/support_multiple_versions_of_lcov.sh
+source "${BASEPATH}/scripts/support_multiple_versions_of_lcov.sh"
 
 BUILD_RELATIVE_PATH="build"
 BUILD_PATH="${BASEPATH}/${BUILD_RELATIVE_PATH}/"

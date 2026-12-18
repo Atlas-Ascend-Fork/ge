@@ -18,7 +18,7 @@ usage() {
 Usage: $0 [OPTIONS]
 
 选项:
-  -t, --target TARGET   指定要构建和运行的目标 (sample 或 sample_and_run 或 sample_and_run_python)
+  -t, --target TARGET   指定要构建和运行的目标 (sample_and_run_python)
   -h, --help            显示此帮助信息
 
 默认行为:
@@ -28,7 +28,7 @@ EOF
 }
 
 # 默认目标
-TARGET="sample"
+TARGET="sample_and_run_python"
 # 默认测试用例
 CASE_NAME="transformer"
 

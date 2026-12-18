@@ -9,6 +9,8 @@
  */
 
 #include <stdio.h>
+#include <fstream>
+#include <string>
 #include <gtest/gtest.h>
 #include "macro_utils/dt_public_scope.h"
 #include "common/helper/model_parser_base.h"
@@ -46,6 +48,24 @@ TEST_F(UtestModelParserBase, LoadFromFile_s) {
   EXPECT_EQ(base.LoadFromFile("./test_xxx", 1, model_data), ACL_ERROR_GE_EXEC_MODEL_PATH_INVALID);
   system("rm -f ./test_xxx");
 }
+
+TEST_F(UtestModelParserBase, LoadFromFile_Directory_ExpectPathInvalid) {
+  ModelParserBase base;
+  ge::ModelData model_data;
+  const std::string directory = testing::TempDir();
+  EXPECT_EQ(base.LoadFromFile(directory.c_str(), 1, model_data), ACL_ERROR_GE_EXEC_MODEL_PATH_INVALID);
+}
+
+#if defined(__linux__)
+TEST_F(UtestModelParserBase, LoadFromFile_SysfsShortRead_ExpectDataSizeInvalid) {
+  const char *const path = "/sys/devices/system/cpu/online";
+  std::ifstream probe(path);
+  ASSERT_TRUE(probe.good()) << "sysfs test file is unavailable";
+  ModelParserBase base;
+  ge::ModelData model_data;
+  EXPECT_EQ(base.LoadFromFile(path, 1, model_data), ACL_ERROR_GE_EXEC_MODEL_DATA_SIZE_INVALID);
+}
+#endif
 
 TEST_F(UtestModelParserBase, ParseModelContent) {
   ModelParserBase base;
