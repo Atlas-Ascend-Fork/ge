@@ -641,7 +641,9 @@ REGISTER_CUSTOM_OP("MyCustomOp")
 
 ---
 
-## 7. Build and Deploy### 7.1 CMake Build Configuration
+## 7. Build and Deploy
+
+### 7.1 CMake Build Configuration
 
 Key build elements:
 

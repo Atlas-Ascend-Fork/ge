@@ -168,7 +168,7 @@ g++ -std=c++14 -shared $SOURCE_FILES -o outputs/libcustom_ops.so -fPIC ${TF_CFLA
 
 2. Go to the src directory of the custom project and write the custom\_op.cpp file. An example is as follows:
 
-    In the example, AddCustom is the implementation class of the user-defined Triton custom operator. It inherits from [EagerExecuteOp](../../../api/graph_engine_api/cpp/ge/EagerExecuteOp/EagerExecuteOp.md/) and mainly implements the [Execute](../../../api/graph_engine_api/cpp/ge/EagerExecuteOp/Execute.md) function.
+    In the example, AddCustom is the implementation class of the user-defined Triton custom operator. It inherits from [EagerExecuteOp](../../../api/graph_engine_api/cpp/ge/EagerExecuteOp/EagerExecuteOp.md) and mainly implements the [Execute](../../../api/graph_engine_api/cpp/ge/EagerExecuteOp/Execute.md) function.
 
     The main process is as follows:
 
@@ -308,7 +308,7 @@ g++ -std=c++14 -shared $SOURCE_FILES -o outputs/libcustom_ops.so -fPIC ${TF_CFLA
 
     For details about the GetAddr, GetShape, GetSize, GetDataType, GetFormat, and GetShapeSize APIs, see *[Basic Data Structures and APIs](https://gitcode.com/cann/metadef/blob/master/docs/en/api/README.md)*.
 
-    For details about other APIs, see [EagerExecuteOp](../../../api/graph_engine_api/cpp/ge/EagerExecuteOp/EagerExecuteOp.md/), [Execute](../../../api/graph_engine_api/cpp/ge/EagerExecuteOp/Execute.md), [GetInputTensor](../../../api/graph_engine_api/cpp/gert/EagerOpExecutionContext/GetInputTensor.md), [MallocOutputTensor](../../../api/graph_engine_api/cpp/gert/EagerOpExecutionContext/MallocOutputTensor.md), [GetStream](../../../api/graph_engine_api/cpp/gert/EagerOpExecutionContext/GetStream.md), [REG\_AUTO\_MAPPING\_OP](../../../api/graph_engine_api/cpp/ge/REG_AUTO_MAPPING_OP.md).
+    For details about other APIs, see [EagerExecuteOp](../../../api/graph_engine_api/cpp/ge/EagerExecuteOp/EagerExecuteOp.md), [Execute](../../../api/graph_engine_api/cpp/ge/EagerExecuteOp/Execute.md), [GetInputTensor](../../../api/graph_engine_api/cpp/gert/EagerOpExecutionContext/GetInputTensor.md), [MallocOutputTensor](../../../api/graph_engine_api/cpp/gert/EagerOpExecutionContext/MallocOutputTensor.md), [GetStream](../../../api/graph_engine_api/cpp/gert/EagerOpExecutionContext/GetStream.md), [REG\_AUTO\_MAPPING\_OP](../../../api/graph_engine_api/cpp/ge/REG_AUTO_MAPPING_OP.md).
 
 3. After the development is complete, run the run.sh script under custom\_op to compile:
 

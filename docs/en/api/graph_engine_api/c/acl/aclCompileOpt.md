@@ -358,7 +358,7 @@ Create an operator precision mode configuration file *op\_precision.ini*, and se
 
 The following is a configuration example:
 
-```json
+```ini
 [ByOpType]
 optype1=high_precision
 optype2=high_performance

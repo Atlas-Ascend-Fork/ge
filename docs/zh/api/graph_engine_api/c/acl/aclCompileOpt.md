@@ -356,7 +356,7 @@ Atlas推理系列产品，该选项默认值为enable。
 
 配置样例如下：
 
-```json
+```ini
 [ByOpType]
 optype1=high_precision
 optype2=high_performance
