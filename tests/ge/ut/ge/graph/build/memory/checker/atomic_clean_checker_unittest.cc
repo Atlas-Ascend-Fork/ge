@@ -336,4 +336,34 @@ TEST_F(UtestAtomicCleanChecker, AtomicCleanOutput_MemsetOffsetOverlap) {
   auto ret2 = checker2.Check(root_graph);
   EXPECT_EQ(ret2, SUCCESS);
 }
+
+TEST_F(UtestAtomicCleanChecker, Check_Failed_WhenWorkspaceOffsetSizeMismatch) {
+  // 覆盖 GetWorkspaceCleanAddrs 中 offsets 与 bytes 长度不一致的断言路径（修复漏传节点名）
+  auto root_graph = block_mem_ut::BuildAtomicCleanWorkspaceGraph();
+
+  MemoryAssigner mem_assigner(root_graph);
+  std::map<uint64_t, size_t> mem_offsets;
+  size_t zero_copy_mem_size;
+  EXPECT_EQ(mem_assigner.AssignMemory(mem_offsets, zero_copy_mem_size), SUCCESS);
+
+  auto scatter_nd = root_graph->FindNode("scatter_nd");
+  ASSERT_NE(scatter_nd, nullptr);
+  const auto origin_offset = scatter_nd->GetOpDescBarePtr()->GetWorkspace();
+  const auto origin_bytes = scatter_nd->GetOpDescBarePtr()->GetWorkspaceBytes();
+  ASSERT_FALSE(origin_offset.empty());
+
+  if (origin_offset.size() == 1U) {
+    scatter_nd->GetOpDescBarePtr()->SetWorkspace({origin_offset.front(), origin_offset.front() + 1});
+    scatter_nd->GetOpDescBarePtr()->SetWorkspaceBytes({1});
+  } else {
+    scatter_nd->GetOpDescBarePtr()->SetWorkspace(origin_offset);
+    scatter_nd->GetOpDescBarePtr()->SetWorkspaceBytes({origin_bytes.empty() ? 1 : origin_bytes.front()});
+  }
+
+  AtomicCleanChecker checker(mem_assigner.GetGraphMemoryAssigner().get());
+  EXPECT_NE(checker.Check(root_graph), SUCCESS);
+
+  scatter_nd->GetOpDescBarePtr()->SetWorkspace(origin_offset);
+  scatter_nd->GetOpDescBarePtr()->SetWorkspaceBytes(origin_bytes);
+}
 }  // namespace ge
