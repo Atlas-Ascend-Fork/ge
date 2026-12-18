@@ -71,7 +71,7 @@ checkopts() {
         ;;
       -h | --help)
         usage
-        exit 1
+        exit 0
         ;;
       --ascend_install_path)
         ASCEND_INSTALL_PATH="$(realpath "$2")"
