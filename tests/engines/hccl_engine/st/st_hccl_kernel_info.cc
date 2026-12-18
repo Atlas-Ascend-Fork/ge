@@ -283,7 +283,7 @@ std:
 
   MOCKER(HcomSetWorkspaceResource).expects(atMost(6)).will(returnValue(HCCL_SUCCESS));
 
-  MOCKER(hrtMemAsyncCopy).stubs().with(mockcpp::any()).will(returnValue(HCCL_SUCCESS));
+  MOCKER(hrtMemcpyAsync).stubs().with(mockcpp::any()).will(returnValue(HCCL_SUCCESS));
 
   MOCKER(hrtMemcpyAddrAsync).stubs().with(mockcpp::any()).will(returnValue(HCCL_SUCCESS));
 
@@ -344,7 +344,7 @@ std:
   MOCKER(HcomBroadcast).expects(atMost(3)).will(returnValue(HCCL_E_PARA)).then(returnValue(HCCL_SUCCESS));
 
   MOCKER(HcomSetWorkspaceResource).expects(atMost(3)).will(returnValue(HCCL_SUCCESS));
-  MOCKER(hrtMemAsyncCopy).stubs().with(mockcpp::any()).will(returnValue(HCCL_SUCCESS));
+  MOCKER(hrtMemcpyAsync).stubs().with(mockcpp::any()).will(returnValue(HCCL_SUCCESS));
 
   MOCKER(hrtMemcpyAddrAsync).stubs().with(mockcpp::any()).will(returnValue(HCCL_SUCCESS));
 
@@ -378,7 +378,7 @@ std:
   MOCKER(HcomAllReduce).expects(atMost(3)).will(returnValue(HCCL_E_PARA)).then(returnValue(HCCL_SUCCESS));
 
   MOCKER(HcomSetWorkspaceResource).expects(atMost(3)).will(returnValue(HCCL_SUCCESS));
-  MOCKER(hrtMemAsyncCopy).stubs().with(mockcpp::any()).will(returnValue(HCCL_SUCCESS));
+  MOCKER(hrtMemcpyAsync).stubs().with(mockcpp::any()).will(returnValue(HCCL_SUCCESS));
 
   MOCKER(hrtMemcpyAddrAsync).stubs().with(mockcpp::any()).will(returnValue(HCCL_SUCCESS));
 
@@ -417,7 +417,7 @@ std:
   MOCKER(HcomAllGather).expects(atMost(2)).will(returnValue(HCCL_E_PARA)).then(returnValue(HCCL_SUCCESS));
 
   MOCKER(HcomSetWorkspaceResource).expects(atMost(2)).will(returnValue(HCCL_SUCCESS));
-  MOCKER(hrtMemAsyncCopy).stubs().with(mockcpp::any()).will(returnValue(HCCL_SUCCESS));
+  MOCKER(hrtMemcpyAsync).stubs().with(mockcpp::any()).will(returnValue(HCCL_SUCCESS));
 
   MOCKER(hrtMemcpyAddrAsync).stubs().with(mockcpp::any()).will(returnValue(HCCL_SUCCESS));
 
@@ -469,7 +469,7 @@ std:
 
   MOCKER(HcomSetWorkspaceResource).expects(atMost(2)).will(returnValue(HCCL_SUCCESS));
 
-  MOCKER(hrtMemAsyncCopy).stubs().with(mockcpp::any()).will(returnValue(HCCL_SUCCESS));
+  MOCKER(hrtMemcpyAsync).stubs().with(mockcpp::any()).will(returnValue(HCCL_SUCCESS));
 
   MOCKER(hrtMemcpyAddrAsync).stubs().with(mockcpp::any()).will(returnValue(HCCL_SUCCESS));
 
@@ -503,7 +503,7 @@ std:
 
   MOCKER(HcomSetWorkspaceResource).expects(atMost(3)).will(returnValue(HCCL_SUCCESS));
 
-  MOCKER(hrtMemAsyncCopy).stubs().with(mockcpp::any()).will(returnValue(HCCL_SUCCESS));
+  MOCKER(hrtMemcpyAsync).stubs().with(mockcpp::any()).will(returnValue(HCCL_SUCCESS));
 
   MOCKER(hrtMemcpyAddrAsync).stubs().with(mockcpp::any()).will(returnValue(HCCL_SUCCESS));
 
@@ -564,7 +564,7 @@ std:
 
   MOCKER(HcomSetWorkspaceResource).expects(atMost(2)).will(returnValue(HCCL_SUCCESS));
 
-  MOCKER(hrtMemAsyncCopy).stubs().with(mockcpp::any()).will(returnValue(HCCL_SUCCESS));
+  MOCKER(hrtMemcpyAsync).stubs().with(mockcpp::any()).will(returnValue(HCCL_SUCCESS));
 
   MOCKER(hrtMemcpyAddrAsync).stubs().with(mockcpp::any()).will(returnValue(HCCL_SUCCESS));
 
@@ -599,7 +599,7 @@ std:
   MOCKER(HcomSend).expects(atMost(2)).will(returnValue(HCCL_SUCCESS));
   MOCKER(HcomSetWorkspaceResource).expects(atMost(2)).will(returnValue(HCCL_SUCCESS));
 
-  MOCKER(hrtMemAsyncCopy).stubs().with(mockcpp::any()).will(returnValue(HCCL_SUCCESS));
+  MOCKER(hrtMemcpyAsync).stubs().with(mockcpp::any()).will(returnValue(HCCL_SUCCESS));
 
   MOCKER(hrtMemcpyAddrAsync).stubs().with(mockcpp::any()).will(returnValue(HCCL_SUCCESS));
 
@@ -617,7 +617,7 @@ std:
   MOCKER(HcomReceive).expects(atMost(2)).will(returnValue(HCCL_SUCCESS));
   MOCKER(HcomSetWorkspaceResource).expects(atMost(2)).will(returnValue(HCCL_SUCCESS));
 
-  MOCKER(hrtMemAsyncCopy).stubs().with(mockcpp::any()).will(returnValue(HCCL_SUCCESS));
+  MOCKER(hrtMemcpyAsync).stubs().with(mockcpp::any()).will(returnValue(HCCL_SUCCESS));
 
   MOCKER(hrtMemcpyAddrAsync).stubs().with(mockcpp::any()).will(returnValue(HCCL_SUCCESS));
 
@@ -637,7 +637,7 @@ std:
 
   MOCKER(HcomSetWorkspaceResource).expects(atMost(3)).will(returnValue(HCCL_SUCCESS));
 
-  MOCKER(hrtMemAsyncCopy).stubs().with(mockcpp::any()).will(returnValue(HCCL_SUCCESS));
+  MOCKER(hrtMemcpyAsync).stubs().with(mockcpp::any()).will(returnValue(HCCL_SUCCESS));
 
   MOCKER(hrtMemcpyAddrAsync).stubs().with(mockcpp::any()).will(returnValue(HCCL_SUCCESS));
 
@@ -796,7 +796,7 @@ std:
 
   MOCKER(HcomSetWorkspaceResource).expects(atMost(3)).will(returnValue(HCCL_SUCCESS));
 
-  MOCKER(hrtMemAsyncCopy).stubs().with(mockcpp::any()).will(returnValue(HCCL_SUCCESS));
+  MOCKER(hrtMemcpyAsync).stubs().with(mockcpp::any()).will(returnValue(HCCL_SUCCESS));
 
   MOCKER(hrtMemcpyAddrAsync).stubs().with(mockcpp::any()).will(returnValue(HCCL_SUCCESS));
 
@@ -1155,7 +1155,7 @@ TEST_F(HcomKernelInfoTest, st_RefreshInputAddr) {
       .with(mockcpp::any(), outBound(inputAddr), outBound(inputAddrSize))
       .will(returnValue(HCCL_SUCCESS));
 
-  MOCKER(hrtMemAsyncCopy).expects(atMost(1)).will(returnValue(HCCL_SUCCESS));
+  MOCKER(hrtMemcpyAsync).expects(atMost(1)).will(returnValue(HCCL_SUCCESS));
 
   ret = hcomOpsKernelInfoStore_.RefreshInputAddr(shapeType, hcomComm, sGroup, inputAddr, inputAddrSize, stream);
   EXPECT_EQ(ret, HCCL_SUCCESS);
@@ -1172,7 +1172,7 @@ TEST_F(HcomKernelInfoTest, st_RefreshOutputAddr) {
   u64 OutputAddrSize = sizeof(u32);
   rtStream_t stream = &dummy_stream_obj;
   HcomOpsKernelInfoStore hcomOpsKernelInfoStore_;
-  MOCKER(hrtMemAsyncCopy).expects(atMost(2)).will(returnValue(HCCL_SUCCESS));
+  MOCKER(hrtMemcpyAsync).expects(atMost(2)).will(returnValue(HCCL_SUCCESS));
 
   ret = hcomOpsKernelInfoStore_.RefreshOutputAddr(shapeType, hcomComm, sGroup, outputAddr, OutputAddrSize, stream);
   EXPECT_EQ(ret, HCCL_SUCCESS);
@@ -1333,7 +1333,7 @@ TEST_F(HcomKernelInfoTest, st_hcom_alltoallv_loadtask) {
 
   MOCKER(InitGroup).stubs().will(returnValue(HCCL_SUCCESS));
 
-  MOCKER(hrtMemAsyncCopy).stubs().with(mockcpp::any()).will(returnValue(HCCL_SUCCESS));
+  MOCKER(hrtMemcpyAsync).stubs().with(mockcpp::any()).will(returnValue(HCCL_SUCCESS));
 
   MOCKER(aclrtMemcpyAsync).stubs().with(mockcpp::any()).will(returnValue(HCCL_SUCCESS));
 
@@ -1513,7 +1513,7 @@ TEST_F(HcomKernelInfoTest, st_hcom_offline_build_init_hcom) {
 
   MOCKER(HcomSetWorkspaceResource).stubs().will(returnValue(HCCL_SUCCESS));
 
-  MOCKER(hrtMemAsyncCopy).stubs().with(mockcpp::any()).will(returnValue(HCCL_SUCCESS));
+  MOCKER(hrtMemcpyAsync).stubs().with(mockcpp::any()).will(returnValue(HCCL_SUCCESS));
 
   MOCKER(HcceGetandClearOverFlowTasks).stubs().will(returnValue(HCCL_SUCCESS));
 
@@ -2174,7 +2174,7 @@ TEST_F(HcomKernelInfoTest, st_CleanIntervalMemory_0) {
   std::vector<std::int64_t> crackAddr = {16};
   std::vector<std::int64_t> crackSize = {16};
 
-  MOCKER(hrtMemAsyncCopy).stubs().with(mockcpp::any()).will(returnValue(HCCL_SUCCESS));
+  MOCKER(hrtMemcpyAsync).stubs().with(mockcpp::any()).will(returnValue(HCCL_SUCCESS));
 
   MOCKER(hrtMemSyncCopy).stubs().with(mockcpp::any()).will(returnValue(HCCL_SUCCESS));
 
@@ -2244,7 +2244,7 @@ TEST_F(HcomKernelInfoTest, st_opKernelLoop) {
 
   MOCKER(hrtMemcpyAddrAsync).stubs().will(returnValue(HCCL_SUCCESS));
 
-  MOCKER(hrtMemAsyncCopy).stubs().will(returnValue(HCCL_SUCCESS));
+  MOCKER(hrtMemcpyAsync).stubs().will(returnValue(HCCL_SUCCESS));
 
   MOCKER_CPP(&HcomOpsKernelInfoStore::CheckHcomOpMemSize).stubs().with(mockcpp::any()).will(returnValue(HCCL_SUCCESS));
 
@@ -2604,7 +2604,7 @@ TEST_F(HcomKernelInfoTest, st_CleanInterMemoryV2_When_Normal_Expect_ReturnlsHCCL
   std::vector<std::int64_t> crackAddr = {16};
   std::vector<std::int64_t> crackSize = {16};
 
-  MOCKER(hrtMemAsyncCopy).stubs().with(mockcpp::any()).will(returnValue(HCCL_SUCCESS));
+  MOCKER(hrtMemcpyAsync).stubs().with(mockcpp::any()).will(returnValue(HCCL_SUCCESS));
 
   MOCKER(hrtMemSyncCopy).stubs().with(mockcpp::any()).will(returnValue(HCCL_SUCCESS));
 

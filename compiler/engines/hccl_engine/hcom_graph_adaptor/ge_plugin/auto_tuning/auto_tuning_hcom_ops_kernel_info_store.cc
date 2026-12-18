@@ -242,9 +242,9 @@ HcclResult AutoTuningHcomOpsKernelInfoStore::HcomAlltoAllOpKernel(const ge::GETa
 
   CHK_RET(InitAlltoAllHostMem(recvType, recvCount, mapCountTypeHostMem_[recvCount][recvType].get()));
 
-  CHK_RET(hrtMemAsyncCopy(reinterpret_cast<int8_t *>(recvBuf), unitSize * recvCount,
-                          reinterpret_cast<int8_t *>(mapCountTypeHostMem_[recvCount][recvType].get()),
-                          unitSize * recvCount, HcclRtMemcpyKind::HCCL_RT_MEMCPY_KIND_HOST_TO_DEVICE, streamMain));
+  CHK_RET(hrtMemcpyAsync(reinterpret_cast<int8_t *>(recvBuf), unitSize * recvCount,
+                         reinterpret_cast<int8_t *>(mapCountTypeHostMem_[recvCount][recvType].get()),
+                         unitSize * recvCount, HcclRtMemcpyKind::HCCL_RT_MEMCPY_KIND_HOST_TO_DEVICE, streamMain));
   return HCCL_SUCCESS;
 }
 
@@ -272,11 +272,11 @@ HcclResult AutoTuningHcomOpsKernelInfoStore::HcomAllReduceOpKernel(const ge::GET
   CHK_RET(SalGetDataTypeSize(dataType, unitSize));
   uint64_t dataSize = unitSize * count;
   if (shapeType != ORIGINAL_GRAPH_UNKNOWNSHAPE_TYPE) {
-    CHK_RET(hrtMemAsyncCopy(reinterpret_cast<char *>(outputAddr), dataSize, reinterpret_cast<char *>(inputAddr),
-                            dataSize, HcclRtMemcpyKind::HCCL_RT_MEMCPY_KIND_DEVICE_TO_DEVICE, streamMain));
+    CHK_RET(hrtMemcpyAsync(reinterpret_cast<char *>(outputAddr), dataSize, reinterpret_cast<char *>(inputAddr),
+                           dataSize, HcclRtMemcpyKind::HCCL_RT_MEMCPY_KIND_DEVICE_TO_DEVICE, streamMain));
   } else {
-    CHK_RET(hrtMemAsyncCopy(reinterpret_cast<char *>(outputAddr), dataSize, reinterpret_cast<char *>(inputAddr),
-                            dataSize, HcclRtMemcpyKind::HCCL_RT_MEMCPY_ADDR_DEVICE_TO_DEVICE, streamMain));
+    CHK_RET(hrtMemcpyAsync(reinterpret_cast<char *>(outputAddr), dataSize, reinterpret_cast<char *>(inputAddr),
+                           dataSize, HcclRtMemcpyKind::HCCL_RT_MEMCPY_ADDR_DEVICE_TO_DEVICE, streamMain));
   }
   return HCCL_SUCCESS;
 }
@@ -320,9 +320,9 @@ HcclResult AutoTuningHcomOpsKernelInfoStore::HcomAllGatherOpKernel(const ge::GET
   CHK_RET(SalGetDataTypeSize(dataType, unitSize));
   uint64_t dataSize = unitSize * count;
   for (uint32_t i = 0; i < rankSize; i++) {
-    CHK_RET(hrtMemAsyncCopy(reinterpret_cast<char *>(outputAddr) + dataSize * i, dataSize,
-                            reinterpret_cast<char *>(inputAddr), dataSize,
-                            HcclRtMemcpyKind::HCCL_RT_MEMCPY_KIND_DEVICE_TO_DEVICE, streamMain));
+    CHK_RET(hrtMemcpyAsync(reinterpret_cast<char *>(outputAddr) + dataSize * i, dataSize,
+                           reinterpret_cast<char *>(inputAddr), dataSize,
+                           HcclRtMemcpyKind::HCCL_RT_MEMCPY_KIND_DEVICE_TO_DEVICE, streamMain));
   }
   return HCCL_SUCCESS;
 }
@@ -351,8 +351,8 @@ HcclResult AutoTuningHcomOpsKernelInfoStore::HcomReduceOpKernel(const ge::GETask
   uint32_t unitSize;
   CHK_RET(SalGetDataTypeSize(dataType, unitSize));
   uint64_t dataSize = unitSize * count;
-  CHK_RET(hrtMemAsyncCopy(reinterpret_cast<char *>(outputAddr), dataSize, reinterpret_cast<char *>(inputAddr), dataSize,
-                          HcclRtMemcpyKind::HCCL_RT_MEMCPY_KIND_DEVICE_TO_DEVICE, streamMain));
+  CHK_RET(hrtMemcpyAsync(reinterpret_cast<char *>(outputAddr), dataSize, reinterpret_cast<char *>(inputAddr), dataSize,
+                         HcclRtMemcpyKind::HCCL_RT_MEMCPY_KIND_DEVICE_TO_DEVICE, streamMain));
   return HCCL_SUCCESS;
 }
 
@@ -384,8 +384,8 @@ HcclResult AutoTuningHcomOpsKernelInfoStore::HcomReduceScatterOpKernel(const ge:
   CHK_RET(SalGetDataTypeSize(dataType, unitSize));
   uint64_t dataSize = unitSize * count;
 
-  CHK_RET(hrtMemAsyncCopy(reinterpret_cast<char *>(outputAddr), dataSize, reinterpret_cast<char *>(inputAddr), dataSize,
-                          HcclRtMemcpyKind::HCCL_RT_MEMCPY_KIND_DEVICE_TO_DEVICE, streamMain));
+  CHK_RET(hrtMemcpyAsync(reinterpret_cast<char *>(outputAddr), dataSize, reinterpret_cast<char *>(inputAddr), dataSize,
+                         HcclRtMemcpyKind::HCCL_RT_MEMCPY_KIND_DEVICE_TO_DEVICE, streamMain));
 
   return HCCL_SUCCESS;
 }
