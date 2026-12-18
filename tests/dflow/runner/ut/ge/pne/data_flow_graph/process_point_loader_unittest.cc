@@ -970,4 +970,49 @@ TEST_F(ProcessPointLoaderTest, LoadProcessPoint_Failed_invoke_key_repeat) {
   EXPECT_NE(ProcessPointLoader::LoadProcessPoint(func_pp1, data_flow_graph, node_ptr), SUCCESS);
   remove(func_config_file.c_str());
 }
+
+TEST_F(ProcessPointLoaderTest, LoadProcessPoint_failed_buf_cfg_blk_size_too_large) {
+  DEF_GRAPH(flow_graph) {
+    auto data0 = OP_CFG("Data").InCnt(1).OutCnt(1).Attr(ATTR_NAME_INDEX, 0).TensorDesc(FORMAT_ND, DT_INT32, {1, 2, 3});
+    auto data1 = OP_CFG("Data").InCnt(1).OutCnt(1).Attr(ATTR_NAME_INDEX, 1).TensorDesc(FORMAT_ND, DT_INT32, {1, 2, 3});
+    auto node0 = OP_CFG("FlowNode").InCnt(2).OutCnt(2).TensorDesc(FORMAT_ND, DT_INT32, {1, 2, 3});
+    auto node1 = OP_CFG("FlowNode").InCnt(2).OutCnt(1).TensorDesc(FORMAT_ND, DT_INT32, {1, 2, 3});
+    auto node2 = OP_CFG("FlowNode").InCnt(2).OutCnt(1).TensorDesc(FORMAT_ND, DT_INT32, {1, 2, 3});
+    CHAIN(NODE("data0", data0)->EDGE(0, 0)->NODE("node0", node0)->EDGE(0, 0)->NODE("node1", node1));
+    CHAIN(NODE("data1", data1)->EDGE(0, 1)->NODE("node0", node0)->EDGE(1, 1)->NODE("node1", node1));
+    CHAIN(NODE("node1", node1)->EDGE(0, 0)->NODE("node2", node2));
+    CHAIN(NODE("node1", node1)->EDGE(0, 1)->NODE("node2", node2));
+  };
+  auto root_graph = ToComputeGraph(flow_graph);
+  (void)AttrUtils::SetStr(root_graph, ATTR_NAME_SESSION_GRAPH_ID, "xxxx");
+  auto pp0 = dataflow::ProcessPoint();
+  pp0.set_name("pp0");
+  pp0.set_type(dataflow::ProcessPoint_ProcessPointType_FUNCTION);
+  std::string pp0_config_file = "./pp0_buf_blk_size_too_large.json";
+  {
+    nlohmann::json pp0_cfg_json = {
+        {"workspace", "temp"},
+        {"target_bin", "libtest.so"},
+        {"input_num", 2},
+        {"output_num", 2},
+        {"func_list", {{{"func_name", "func1"}}}},
+        {"running_resources_info", {{{"type", "cpu"}, {"num", 2}}}},
+        {"buf_cfg",
+         {
+             {{"total_size", 8388608}, {"blk_size", 4194304}, {"max_buf_size", 4194304}, {"page_type", "normal"}},
+         }},
+    };
+    std::ofstream json_file(pp0_config_file);
+    json_file << pp0_cfg_json << std::endl;
+  }
+  pp0.set_compile_cfg_file(pp0_config_file);
+
+  DataFlowGraph data_flow_graph(root_graph, "", true);
+  auto node0_ptr = root_graph->FindNode("node0");
+  ASSERT_TRUE(node0_ptr != nullptr);
+  auto op_desc = node0_ptr->GetOpDesc();
+  ASSERT_TRUE(op_desc != nullptr);
+  EXPECT_EQ(ProcessPointLoader::LoadProcessPoint(pp0, data_flow_graph, node0_ptr), PARAM_INVALID);
+  remove(pp0_config_file.c_str());
+}
 }  // namespace ge
