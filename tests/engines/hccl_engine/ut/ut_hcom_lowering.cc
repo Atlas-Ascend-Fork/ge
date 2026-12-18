@@ -1276,7 +1276,7 @@ TEST_F(HcomLoweringTest, Ut_HcomReduceScatterKernelV2) {
 }
 
 TEST_F(HcomLoweringTest, Ut_HcomCopyInputsToCCLbuff) {
-  MOCKER(hrtMemAsyncCopy).stubs().with().will(returnValue(HCCL_SUCCESS));
+  MOCKER(hrtMemcpyAsync).stubs().with().will(returnValue(HCCL_SUCCESS));
   HcomOpLaunchArgs launchArgs;
   launchArgs.opAttr.dataType = HCCL_DATA_TYPE_INT32;  // 假设数据类型为int32
   launchArgs.inputAddrs = {reinterpret_cast<void *>(0x1000), reinterpret_cast<void *>(0x2000)};

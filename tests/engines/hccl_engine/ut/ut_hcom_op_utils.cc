@@ -296,17 +296,17 @@ TEST_F(HcomOpUtilsTest,
   EXPECT_TRUE(commName.empty());
 }
 
-// 测试场景：memcpy类型非法，MemcpyKindTranslate应返回HCCL_E_PARA
-TEST_F(HcomOpUtilsTest, ut_MemcpyKindTranslate_When_MemcpyKindInvalid_Expect_ReturnHCCL_E_PARA) {
+// 测试场景：memcpy类型非法，TranslateMemcpyKind应返回HCCL_E_PARA
+TEST_F(HcomOpUtilsTest, ut_TranslateMemcpyKind_When_MemcpyKindInvalid_Expect_ReturnHCCL_E_PARA) {
   aclrtMemcpyKind rtKind = ACL_MEMCPY_HOST_TO_HOST;
-  EXPECT_EQ(MemcpyKindTranslate(HcclRtMemcpyKind::HCCL_RT_MEMCPY_KIND_RESERVED, &rtKind), HCCL_E_PARA);
+  EXPECT_EQ(TranslateMemcpyKind(HcclRtMemcpyKind::HCCL_RT_MEMCPY_KIND_RESERVED, &rtKind), HCCL_E_PARA);
 }
 
-// 测试场景：memcpy类型合法，MemcpyKindTranslate应返回HCCL_SUCCESS
-TEST_F(HcomOpUtilsTest, ut_MemcpyKindTranslate_When_MemcpyKindValid_Expect_ReturnHCCL_SUCCESS) {
+// 测试场景：memcpy类型合法，TranslateMemcpyKind应返回HCCL_SUCCESS
+TEST_F(HcomOpUtilsTest, ut_TranslateMemcpyKind_When_MemcpyKindValid_Expect_ReturnHCCL_SUCCESS) {
   aclrtMemcpyKind rtKind = ACL_MEMCPY_HOST_TO_HOST;
-  EXPECT_EQ(MemcpyKindTranslate(HcclRtMemcpyKind::HCCL_RT_MEMCPY_KIND_HOST_TO_DEVICE, &rtKind), HCCL_SUCCESS);
+  EXPECT_EQ(TranslateMemcpyKind(HcclRtMemcpyKind::HCCL_RT_MEMCPY_KIND_HOST_TO_DEVICE, &rtKind), HCCL_SUCCESS);
   EXPECT_EQ(rtKind, ACL_MEMCPY_HOST_TO_DEVICE);
-  EXPECT_EQ(MemcpyKindTranslate(HcclRtMemcpyKind::HCCL_RT_MEMCPY_ADDR_DEVICE_TO_DEVICE, &rtKind), HCCL_SUCCESS);
+  EXPECT_EQ(TranslateMemcpyKind(HcclRtMemcpyKind::HCCL_RT_MEMCPY_ADDR_DEVICE_TO_DEVICE, &rtKind), HCCL_SUCCESS);
   EXPECT_EQ(rtKind, ACL_MEMCPY_INNER_DEVICE_TO_DEVICE);
 }

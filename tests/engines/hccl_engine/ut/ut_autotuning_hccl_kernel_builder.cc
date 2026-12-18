@@ -216,6 +216,24 @@ static ge::GETaskInfo BuildAutoTuningTask(AUTO_TUNING_HCCL_KERNEL_INFO_PRIVATE_D
   return task;
 }
 
+// mock桩：hrtMallocHost 分配真实堆内存, 供 InitAlltoAllHostMem 写入
+static HcclResult UtMallocHostStub(void **hostPtr, u64 size) {
+  *hostPtr = malloc(size);
+  return (*hostPtr != nullptr) ? HCCL_SUCCESS : HCCL_E_INTERNAL;
+}
+
+// mock桩：hrtFreeHost 释放 UtMallocHostStub 分配的内存
+static HcclResult UtFreeHostStub(void *hostPtr) {
+  free(hostPtr);
+  return HCCL_SUCCESS;
+}
+
+// mock桩：SalGetDataTypeSize 使 INT8 的 unitSize 确定, 便于断言 host 内存缓存的 key
+static HcclResult UtDataTypeSizeStub(HcclDataType dataType, u32 &unitSize) {
+  unitSize = (dataType == HCCL_DATA_TYPE_INT8) ? 1U : 4U;
+  return HCCL_SUCCESS;
+}
+
 TEST_F(AutoTuningHcclKernelBuilderTest, ut_AutoTuningGetHcclInfo_When_KernelHcclInfoEmpty_Expect_ReturnHCCL_E_PARA) {
   AutoTuningHcomOpsKernelInfoStore infoStore;
   ge::GETaskInfo task = {};
@@ -326,6 +344,42 @@ TEST_F(AutoTuningHcclKernelBuilderTest,
   ge::GETaskInfo task = BuildAutoTuningTask(privateDef, &dummyStream);
   HcclResult ret = infoStore.HcomReduceScatterOpKernel(task);
   EXPECT_EQ(ret, HCCL_E_NOT_SUPPORT);
+}
+
+TEST_F(AutoTuningHcclKernelBuilderTest,
+       ut_AutoTuningHcomAlltoAllOpKernel_When_KnownShapeAndValidInput_Expect_ReturnHCCL_SUCCESS) {
+  AutoTuningHcomOpsKernelInfoStore infoStore;
+  // outputBytes 非零使 recvCount 非零, 已知 shape 走到 H2D 拷贝分支(hrtMemcpyAsync)
+  AUTO_TUNING_HCCL_KERNEL_INFO_PRIVATE_DEF privateDef = {1, ORIGINAL_GRAPH_KNOWNSHAPE_TYPE, 16, HCCL_DATA_TYPE_INT8};
+  u64 dummyStream = 1;
+  ge::GETaskInfo task = BuildAutoTuningTask(privateDef, &dummyStream);
+
+  MOCKER(hrtMallocHost).stubs().with(mockcpp::any()).will(invoke(UtMallocHostStub));
+  MOCKER(hrtFreeHost).stubs().with(mockcpp::any()).will(invoke(UtFreeHostStub));
+  MOCKER(SalGetDataTypeSize).stubs().with(mockcpp::any()).will(invoke(UtDataTypeSizeStub));
+  MOCKER(hrtMemcpyAsync).stubs().with(mockcpp::any()).will(returnValue(HCCL_SUCCESS));
+
+  HcclResult ret = infoStore.HcomAlltoAllOpKernel(task);
+  EXPECT_EQ(ret, HCCL_SUCCESS);
+  // host 内存已按 recvCount 键入缓存并按 INT8 初始化为 1
+  EXPECT_EQ(infoStore.mapCountTypeHostMem_.size(), 1U);
+  EXPECT_EQ(*(reinterpret_cast<s8 *>(infoStore.mapCountTypeHostMem_[16][HCCL_DATA_TYPE_INT8].get())), 1);
+  GlobalMockObject::verify();
+}
+
+TEST_F(AutoTuningHcclKernelBuilderTest,
+       ut_AutoTuningHcomAllReduceOpKernel_When_UnknownShape_Expect_ReturnHCCL_SUCCESS) {
+  AutoTuningHcomOpsKernelInfoStore infoStore;
+  // 动态 shape 走 ADDR_D2D 地址刷新拷贝分支(hrtMemcpyAsync)
+  AUTO_TUNING_HCCL_KERNEL_INFO_PRIVATE_DEF privateDef = {1, ORIGINAL_GRAPH_UNKNOWNSHAPE_TYPE, 8, HCCL_DATA_TYPE_INT8};
+  u64 dummyStream = 1;
+  ge::GETaskInfo task = BuildAutoTuningTask(privateDef, &dummyStream);
+
+  MOCKER(hrtMemcpyAsync).stubs().with(mockcpp::any()).will(returnValue(HCCL_SUCCESS));
+
+  HcclResult ret = infoStore.HcomAllReduceOpKernel(task);
+  EXPECT_EQ(ret, HCCL_SUCCESS);
+  GlobalMockObject::verify();
 }
 
 TEST_F(AutoTuningHcclKernelBuilderTest, ut_AutoTuningGetRankSizeFromDesc_When_NoRankSizeAttr_Expect_ReturnHCCL_E_PARA) {

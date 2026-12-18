@@ -462,6 +462,87 @@ TEST_F(HcomGradientSplitTuneTest, st_gradient_HcomOpsKernelInfoStore_AlltoAllx_l
   sal_free(recv);
 }
 
+TEST_F(HcomGradientSplitTuneTest, st_gradient_HcomOpsKernelInfoStore_AlltoAll_load) {
+  ge::Status ge_ret;
+  ge::GETaskInfo task;
+  rtStream_t stream;
+  AutoTuningHcomOpsKernelInfoStore athcomOpsKernelInfo;
+
+  s8 *sendbuf = (s8 *)sal_malloc(10 * sizeof(float));
+  sal_memset(sendbuf, 10 * sizeof(float), 0, 10 * sizeof(float));
+  s8 *recv = (s8 *)sal_malloc(10 * sizeof(float));
+  sal_memset(recv, 10 * sizeof(float), 0, 10 * sizeof(float));
+  aclError rt_ret = aclrtCreateStreamWithConfig(&stream, 5, 0);
+  EXPECT_EQ(rt_ret, RT_ERROR_NONE);
+  ge::GETaskKernelHcclInfo hcclInfo;
+  task.kernelHcclInfo.push_back(hcclInfo);
+  task.kernelHcclInfo[0].count = 10;
+  task.kernelHcclInfo[0].dataType = HCCL_DATA_TYPE_FP32;
+  task.kernelHcclInfo[0].hccl_type = HCCL_KERNEL_OP_TYPE_ALLTOALLV;
+  task.kernelHcclInfo[0].inputDataAddr = sendbuf;
+  task.kernelHcclInfo[0].outputDataAddr = recv;
+  task.kernelHcclInfo[0].opType = HCCL_REDUCE_SUM;
+  task.kernelHcclInfo[0].rootId = 0;
+  task.kernelHcclInfo[0].hcclQosCfg = INVALID_QOSCFG;
+  task.type = ACL_RT_MODEL_TASK_HCCL;
+  task.stream = stream;
+
+  // outputBytes 非零使 recvCount 非零, 已知 shape 走到 H2D 拷贝分支(hrtMemcpyAsync)
+  AUTO_TUNING_HCCL_KERNEL_INFO_PRIVATE_DEF privateDefBuf = {2, ORIGINAL_GRAPH_KNOWNSHAPE_TYPE, 16, HCCL_DATA_TYPE_INT8};
+  task.privateDef = (void *)&privateDefBuf.rankSize;
+  task.privateDefLen = sizeof(AUTO_TUNING_HCCL_KERNEL_INFO_PRIVATE_DEF);
+
+  ge_ret = athcomOpsKernelInfo.LoadTask(task);
+  EXPECT_EQ(ge_ret, ge::SUCCESS);
+
+  rt_ret = aclrtDestroyStream(stream);
+  EXPECT_EQ(rt_ret, RT_ERROR_NONE);
+  sal_free(sendbuf);
+  sal_free(recv);
+}
+
+TEST_F(HcomGradientSplitTuneTest, st_gradient_HcomOpsKernelInfoStore_AllReduce_unknownshape_load) {
+  ge::Status ge_ret;
+  ge::GETaskInfo task;
+  rtStream_t stream;
+  AutoTuningHcomOpsKernelInfoStore athcomOpsKernelInfo;
+
+  s8 *sendbuf = (s8 *)sal_malloc(10 * sizeof(float));
+  sal_memset(sendbuf, 10 * sizeof(float), 0, 10 * sizeof(float));
+  s8 *recv = (s8 *)sal_malloc(10 * sizeof(float));
+  sal_memset(recv, 10 * sizeof(float), 0, 10 * sizeof(float));
+  aclError rt_ret = aclrtCreateStreamWithConfig(&stream, 5, 0);
+  EXPECT_EQ(rt_ret, RT_ERROR_NONE);
+  ge::GETaskKernelHcclInfo hcclInfo;
+  task.kernelHcclInfo.push_back(hcclInfo);
+  task.kernelHcclInfo[0].count = 10;
+  task.kernelHcclInfo[0].dataType = HCCL_DATA_TYPE_FP32;
+  task.kernelHcclInfo[0].hccl_type = HCCL_KERNEL_OP_TYPE_ALLREDUCE;
+  task.kernelHcclInfo[0].inputDataAddr = sendbuf;
+  task.kernelHcclInfo[0].outputDataAddr = recv;
+  task.kernelHcclInfo[0].opType = HCCL_REDUCE_SUM;
+  task.kernelHcclInfo[0].rootId = 0;
+  task.kernelHcclInfo[0].hcclQosCfg = INVALID_QOSCFG;
+  task.type = ACL_RT_MODEL_TASK_HCCL;
+  task.stream = stream;
+
+  // 动态 shape 走 ADDR_D2D 地址刷新拷贝分支(hrtMemcpyAsync);
+  // 桩环境的 rtMemcpyAsync 不支持 RT_MEMCPY_ADDR_DEVICE_TO_DEVICE, mock 保证 LoadTask 成功
+  AUTO_TUNING_HCCL_KERNEL_INFO_PRIVATE_DEF privateDefBuf = {2, ORIGINAL_GRAPH_UNKNOWNSHAPE_TYPE, HCCL_DATA_TYPE_INT8};
+  task.privateDef = (void *)&privateDefBuf.rankSize;
+  task.privateDefLen = sizeof(AUTO_TUNING_HCCL_KERNEL_INFO_PRIVATE_DEF);
+
+  MOCKER(hrtMemcpyAsync).stubs().with(mockcpp::any()).will(returnValue(HCCL_SUCCESS));
+  ge_ret = athcomOpsKernelInfo.LoadTask(task);
+  EXPECT_EQ(ge_ret, ge::SUCCESS);
+  GlobalMockObject::verify();
+
+  rt_ret = aclrtDestroyStream(stream);
+  EXPECT_EQ(rt_ret, RT_ERROR_NONE);
+  sal_free(sendbuf);
+  sal_free(recv);
+}
+
 TEST_F(HcomGradientSplitTuneTest, st_gradient_HcomOpsKernelInfoStore_InitAlltoAllHostMem) {
   AutoTuningHcomOpsKernelInfoStore athcomOpsKernelInfo;
   HcclDataType dateType;
