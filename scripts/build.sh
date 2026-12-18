@@ -11,10 +11,10 @@
 
 set -e
 
-BASEPATH=$(cd "$(dirname $0)/.."; pwd)
+BASEPATH="$(cd -- "$(dirname -- "$0")/.." && pwd)"
 
 # Source common lcov version detection functions
-source ${BASEPATH}/scripts/support_multiple_versions_of_lcov.sh
+source "${BASEPATH}/scripts/support_multiple_versions_of_lcov.sh"
 
 # 获取 lcov 2.x 的错误处理参数（不含 child，child 只在并行模式有效）
 # 包含 empty 以处理没有 .gcda 文件的目录
