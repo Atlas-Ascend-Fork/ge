@@ -227,8 +227,8 @@ HcclResult HcomCopyInputsToCCLbuff(const HcomOpLaunchArgs &launchArgs, uint32_t 
   uint64_t maxDstSize = cclBuffSize;
   for (uint32_t j = 0; j < inputsNum; j++) {
     uint32_t inputIdx = inputsOffset + j;
-    CHK_RET(hrtMemAsyncCopy(dstBuff, maxDstSize, inputAddrs[inputIdx], inputsCount[inputIdx] * unitSize,
-                            HcclRtMemcpyKind::HCCL_RT_MEMCPY_KIND_DEVICE_TO_DEVICE, launchArgs.stream));
+    CHK_RET(hrtMemcpyAsync(dstBuff, maxDstSize, inputAddrs[inputIdx], inputsCount[inputIdx] * unitSize,
+                           HcclRtMemcpyKind::HCCL_RT_MEMCPY_KIND_DEVICE_TO_DEVICE, launchArgs.stream));
     HCCL_DEBUG("HcomAllReduceKernel: copy input[%u] addr[%p] len[%u] to cclbuffer[%p].", inputIdx, inputAddrs[inputIdx],
                inputsCount[inputIdx] * unitSize, dstBuff);
     dstBuff += inputsCount[inputIdx] * unitSize;
@@ -246,9 +246,9 @@ HcclResult HcomCopyCCLbuffToOutnputs(const HcomOpLaunchArgs &launchArgs, uint32_
   u8 *srcBuff = static_cast<u8 *>(cclBuff);
   for (uint32_t j = 0; j < outputsNum; j++) {
     uint32_t outputIdx = outputsOffset + j;
-    CHK_RET(hrtMemAsyncCopy(outputAddrs[outputIdx], outputsCount[outputIdx] * unitSize, srcBuff,
-                            outputsCount[outputIdx] * unitSize, HcclRtMemcpyKind::HCCL_RT_MEMCPY_KIND_DEVICE_TO_DEVICE,
-                            launchArgs.stream));
+    CHK_RET(hrtMemcpyAsync(outputAddrs[outputIdx], outputsCount[outputIdx] * unitSize, srcBuff,
+                           outputsCount[outputIdx] * unitSize, HcclRtMemcpyKind::HCCL_RT_MEMCPY_KIND_DEVICE_TO_DEVICE,
+                           launchArgs.stream));
     HCCL_DEBUG("HcomAllReduceKernel: copy cclbuffer[%p] to output[%u] addr[%p] len[%u].", srcBuff, outputIdx,
                outputAddrs[outputIdx], outputsCount[outputIdx] * unitSize);
     srcBuff += outputsCount[outputIdx] * unitSize;

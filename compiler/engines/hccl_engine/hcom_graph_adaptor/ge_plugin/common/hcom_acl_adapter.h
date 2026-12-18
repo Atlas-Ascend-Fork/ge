@@ -27,10 +27,10 @@ enum class HcclRtMemcpyKind {
 
 HcclResult hrtGetSocVer(std::string &socName);
 
-HcclResult MemcpyKindTranslate(HcclRtMemcpyKind kind, aclrtMemcpyKind *rtKind);
+HcclResult TranslateMemcpyKind(HcclRtMemcpyKind kind, aclrtMemcpyKind *rtKind);
 
-HcclResult hrtMemAsyncCopy(void *dst, uint64_t destMax, const void *src, uint64_t count, HcclRtMemcpyKind kind,
-                           rtStream_t stream);
+HcclResult hrtMemcpyAsync(void *dst, uint64_t destMax, const void *src, uint64_t count, HcclRtMemcpyKind kind,
+                          rtStream_t stream);
 
 HcclResult hrtMemSyncCopy(void *dst, uint64_t destMax, const void *src, uint64_t count, HcclRtMemcpyKind kind);
 

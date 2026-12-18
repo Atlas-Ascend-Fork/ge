@@ -1340,8 +1340,8 @@ HcclResult HcomOpsKernelInfoStore::RefreshAllgatherOutputAddr(u32 shapeType, con
 
   // 把中转buf一级指针指向的数据,偏移拷贝到用户输出一级指针指向的内存空间 rts提供新的拷贝task
   if (!DeviceCapability::Instance().HasLegacyMemoryModel() || secAddrCopyWithoutOffset) {
-    CHK_RET(hrtMemAsyncCopy(outputAddr, curSize * rankSize, indirectOutCCLbufPtr, curSize * rankSize,
-                            HcclRtMemcpyKind::HCCL_RT_MEMCPY_ADDR_DEVICE_TO_DEVICE, stream));
+    CHK_RET(hrtMemcpyAsync(outputAddr, curSize * rankSize, indirectOutCCLbufPtr, curSize * rankSize,
+                           HcclRtMemcpyKind::HCCL_RT_MEMCPY_ADDR_DEVICE_TO_DEVICE, stream));
 
     HCCL_DEBUG("outputAddr=%p, indirectOutCCLbufPtr=%p, &commOutputPtr=%p commOutputPtr=%p, MemCopySize=%llu",
                outputAddr, indirectOutCCLbufPtr, &commOutputPtr, commOutputPtr, curSize * rankSize);
@@ -1680,8 +1680,8 @@ HcclResult HcomOpsKernelInfoStore::RefreshReduceScatterInputAddr(u32 shapeType, 
 
   // 把中转buf一级指针指向的数据,偏移拷贝到用户输出一级指针指向的内存空间 rts提供新的拷贝task
   if (!DeviceCapability::Instance().HasLegacyMemoryModel() || secAddrCopyWithoutOffset) {
-    CHK_RET(hrtMemAsyncCopy(indirectInCCLbufPtr, curSize * rankSize, inputAddr, curSize * rankSize,
-                            HcclRtMemcpyKind::HCCL_RT_MEMCPY_ADDR_DEVICE_TO_DEVICE, stream));
+    CHK_RET(hrtMemcpyAsync(indirectInCCLbufPtr, curSize * rankSize, inputAddr, curSize * rankSize,
+                           HcclRtMemcpyKind::HCCL_RT_MEMCPY_ADDR_DEVICE_TO_DEVICE, stream));
 
     HCCL_DEBUG("indirectInCCLbufPtr=%p, inputAddr=%p, &commInputPtr=%p commInputPtr=%p MemCopySize=%llu",
                indirectInCCLbufPtr, inputAddr, &commInputPtr, commInputPtr, curSize * rankSize);
@@ -2744,8 +2744,8 @@ HcclResult HcomOpsKernelInfoStore::RefreshInputAddr(u32 shapeType, const int64_t
                          HcclRtMemcpyKind::HCCL_RT_MEMCPY_KIND_HOST_TO_DEVICE));
 
   // 把用户输入buf一级指针指向的数据拷贝到中转buf一级指针指向的内存空间 rts提供新的拷贝task
-  CHK_RET(hrtMemAsyncCopy(indirectInCCLbufPtr, inputMemSize, inputAddr, inputMemSize,
-                          HcclRtMemcpyKind::HCCL_RT_MEMCPY_ADDR_DEVICE_TO_DEVICE, stream));
+  CHK_RET(hrtMemcpyAsync(indirectInCCLbufPtr, inputMemSize, inputAddr, inputMemSize,
+                         HcclRtMemcpyKind::HCCL_RT_MEMCPY_ADDR_DEVICE_TO_DEVICE, stream));
 
   HCCL_DEBUG("indirectInCCLbufPtr=%p, inputAddr=%p, &commInputPtr=%p commInputPtr=%p", indirectInCCLbufPtr, inputAddr,
              &commInputPtr, commInputPtr);
@@ -2769,8 +2769,8 @@ HcclResult HcomOpsKernelInfoStore::RefreshInputAddr(u32 shapeType, const int64_t
 
   // 把用户输入buf一级指针指向的数据，偏移拷贝到中转buf一级指针指向的内存空间 rts提供新的拷贝task
   if (!DeviceCapability::Instance().HasLegacyMemoryModel() || secAddrCopyWithoutOffset) {
-    CHK_RET(hrtMemAsyncCopy(indirectInCCLbufPtr, curSize, inputAddr, curSize,
-                            HcclRtMemcpyKind::HCCL_RT_MEMCPY_ADDR_DEVICE_TO_DEVICE, stream));
+    CHK_RET(hrtMemcpyAsync(indirectInCCLbufPtr, curSize, inputAddr, curSize,
+                           HcclRtMemcpyKind::HCCL_RT_MEMCPY_ADDR_DEVICE_TO_DEVICE, stream));
 
     HCCL_DEBUG("indirectInCCLbufPtr=%p, inputAddr=%p, &commInputPtr=%p commInputPtr=%p", indirectInCCLbufPtr, inputAddr,
                &commInputPtr, commInputPtr);
@@ -2802,8 +2802,8 @@ HcclResult HcomOpsKernelInfoStore::RefreshOutputAddr(u32 shapeType, const int64_
                          HcclRtMemcpyKind::HCCL_RT_MEMCPY_KIND_HOST_TO_DEVICE));
 
   // 把中转buf一级指针指向的数据拷贝到用户输出一级指针指向的内存空间 rts提供新的拷贝task
-  CHK_RET(hrtMemAsyncCopy(outputAddr, outputMemSize, indirectOutCCLbufPtr, outputMemSize,
-                          HcclRtMemcpyKind::HCCL_RT_MEMCPY_ADDR_DEVICE_TO_DEVICE, stream));
+  CHK_RET(hrtMemcpyAsync(outputAddr, outputMemSize, indirectOutCCLbufPtr, outputMemSize,
+                         HcclRtMemcpyKind::HCCL_RT_MEMCPY_ADDR_DEVICE_TO_DEVICE, stream));
 
   HCCL_DEBUG("outputAddr=%p, indirectOutCCLbufPtr=%p, &commOutputPtr=%p commOutputPtr=%p", outputAddr,
              indirectOutCCLbufPtr, &commOutputPtr, commOutputPtr);
@@ -2827,8 +2827,8 @@ HcclResult HcomOpsKernelInfoStore::RefreshOutputAddr(u32 shapeType, const int64_
 
   // 把中转buf一级指针指向的数据,偏移拷贝到用户输出一级指针指向的内存空间 rts提供新的拷贝task
   if (!DeviceCapability::Instance().HasLegacyMemoryModel() || secAddrCopyWithoutOffset) {
-    CHK_RET(hrtMemAsyncCopy(outputAddr, curSize, indirectOutCCLbufPtr, curSize,
-                            HcclRtMemcpyKind::HCCL_RT_MEMCPY_ADDR_DEVICE_TO_DEVICE, stream));
+    CHK_RET(hrtMemcpyAsync(outputAddr, curSize, indirectOutCCLbufPtr, curSize,
+                           HcclRtMemcpyKind::HCCL_RT_MEMCPY_ADDR_DEVICE_TO_DEVICE, stream));
 
     HCCL_DEBUG("outputAddr=%p, indirectOutCCLbufPtr=%p, &commOutputPtr=%p commOutputPtr=%p", outputAddr,
                indirectOutCCLbufPtr, &commOutputPtr, commOutputPtr);
@@ -2872,8 +2872,8 @@ HcclResult HcomOpsKernelInfoStore::RefreshOutputAddr(u32 shapeType, const std::s
 
   // 把中转buf一级指针指向的数据,偏移拷贝到用户输出一级指针指向的内存空间 rts提供新的拷贝task
   if (!DeviceCapability::Instance().HasLegacyMemoryModel() || secAddrCopyWithoutOffset) {
-    CHK_RET(hrtMemAsyncCopy(outputAddr, curSize, indirectInCCLbufPtr, curSize,
-                            HcclRtMemcpyKind::HCCL_RT_MEMCPY_ADDR_DEVICE_TO_DEVICE, stream));
+    CHK_RET(hrtMemcpyAsync(outputAddr, curSize, indirectInCCLbufPtr, curSize,
+                           HcclRtMemcpyKind::HCCL_RT_MEMCPY_ADDR_DEVICE_TO_DEVICE, stream));
 
     HCCL_DEBUG("outputAddr=%p, indirectOutCCLbufPtr=%p, &commOutputPtr=%p commOutputPtr=%p", outputAddr,
                indirectInCCLbufPtr, &commInputPtr, commInputPtr);
@@ -3566,8 +3566,8 @@ HcclResult HcomOpsKernelInfoStore::CleanInterMemory(std::vector<std::int64_t> &c
   // 待TBE处理完上述情况，此处删除
   if (crackSize.size() == 1) {
     if (crackSize[0] != 0) {
-      CHK_RET(hrtMemAsyncCopy(reinterpret_cast<void *>(crackAddr[0]), crackSize[0], crackMemPtr_.get(), crackSize[0],
-                              HcclRtMemcpyKind::HCCL_RT_MEMCPY_KIND_DEVICE_TO_DEVICE, stream));
+      CHK_RET(hrtMemcpyAsync(reinterpret_cast<void *>(crackAddr[0]), crackSize[0], crackMemPtr_.get(), crackSize[0],
+                             HcclRtMemcpyKind::HCCL_RT_MEMCPY_KIND_DEVICE_TO_DEVICE, stream));
     }
     crackAddr.clear();
     crackSize.clear();
@@ -3578,8 +3578,8 @@ HcclResult HcomOpsKernelInfoStore::CleanInterMemory(std::vector<std::int64_t> &c
     if (crackSize[i] >= 0 && crackSize[i] % CRACK_MEMORY_SIZE != 0) {
       // 缝隙大小不为0时，D2Dmemcopy做清零
       if (crackSize[i] != 0) {
-        CHK_RET(hrtMemAsyncCopy(reinterpret_cast<void *>(crackAddr[i]), crackSize[i], crackMemPtr_.get(), crackSize[i],
-                                HcclRtMemcpyKind::HCCL_RT_MEMCPY_KIND_DEVICE_TO_DEVICE, stream));
+        CHK_RET(hrtMemcpyAsync(reinterpret_cast<void *>(crackAddr[i]), crackSize[i], crackMemPtr_.get(), crackSize[i],
+                               HcclRtMemcpyKind::HCCL_RT_MEMCPY_KIND_DEVICE_TO_DEVICE, stream));
       }
       crackAddr.erase(crackAddr.begin() + i);
       crackSize.erase(crackSize.begin() + i);
@@ -3624,8 +3624,8 @@ HcclResult HcomOpsKernelInfoStore::CleanInterMemoryV2(std::vector<std::int64_t> 
       void *srcPtr = crackMemPtrV2_.get();
 
       // 执行整块异步内存拷贝
-      CHK_RET(hrtMemAsyncCopy(dstPtr, currentSize, srcPtr, currentSize,
-                              HcclRtMemcpyKind::HCCL_RT_MEMCPY_KIND_DEVICE_TO_DEVICE, stream));
+      CHK_RET(hrtMemcpyAsync(dstPtr, currentSize, srcPtr, currentSize,
+                             HcclRtMemcpyKind::HCCL_RT_MEMCPY_KIND_DEVICE_TO_DEVICE, stream));
       // 移除已处理的内存块
       crackSize.erase(crackSize.begin() + i);
       crackAddr.erase(crackAddr.begin() + i);

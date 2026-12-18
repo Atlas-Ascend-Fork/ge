@@ -14,7 +14,7 @@
 #include "ge/ge_api_types.h"  // ge对内options
 #include <cstdlib>
 
-HcclResult MemcpyKindTranslate(HcclRtMemcpyKind kind, aclrtMemcpyKind *rtKind) {
+HcclResult TranslateMemcpyKind(HcclRtMemcpyKind kind, aclrtMemcpyKind *rtKind) {
   switch (kind) {
     case HcclRtMemcpyKind::HCCL_RT_MEMCPY_KIND_HOST_TO_HOST:
       *rtKind = ACL_MEMCPY_HOST_TO_HOST;
@@ -37,28 +37,28 @@ HcclResult MemcpyKindTranslate(HcclRtMemcpyKind kind, aclrtMemcpyKind *rtKind) {
       return HCCL_SUCCESS;
 
     default: {
-      HCCL_ERROR("[MemcpyKindTranslate]The memory copy type[%d] is not supported.", kind);
+      HCCL_ERROR("[TranslateMemcpyKind]The memory copy type[%d] is not supported.", kind);
       return HCCL_E_PARA;
     }
   }
 }
 
-HcclResult hrtMemAsyncCopy(void *dst, uint64_t destMax, const void *src, uint64_t count, HcclRtMemcpyKind kind,
-                           rtStream_t stream) {
+HcclResult hrtMemcpyAsync(void *dst, uint64_t destMax, const void *src, uint64_t count, HcclRtMemcpyKind kind,
+                          rtStream_t stream) {
 #ifndef HCCD
   CHK_PTR_NULL(dst);
   CHK_PTR_NULL(src);
   CHK_PTR_NULL(stream);
-  CHK_PRT_RET(count == 0, HCCL_WARNING("[hrtMemAsyncCopy] count is zero"), HCCL_SUCCESS);
+  CHK_PRT_RET(count == 0, HCCL_WARNING("[hrtMemcpyAsync] count is zero"), HCCL_SUCCESS);
 
   aclrtMemcpyKind rtKind;
-  CHK_RET(MemcpyKindTranslate(kind, &rtKind));
+  CHK_RET(TranslateMemcpyKind(kind, &rtKind));
   if (rtKind == ACL_MEMCPY_INNER_DEVICE_TO_DEVICE) {
     // runtime提供的acl接口不支持910A，暂时使用rtMemcpyAsync接口
     rtError_t ret = rtMemcpyAsync(dst, destMax, src, count, RT_MEMCPY_ADDR_DEVICE_TO_DEVICE, stream);
 
     HCCL_DEBUG(
-        "Call hrtMemAsyncCopy, return value[%d], dstAddr[%p], destMax[%llu], "
+        "Call hrtMemcpyAsync, return value[%d], dstAddr[%p], destMax[%llu], "
         "srcAddr[%p], count[%llu], rtKind[%d]",
         ret, dst, destMax, src, count, RT_MEMCPY_ADDR_DEVICE_TO_DEVICE);
 
@@ -74,7 +74,7 @@ HcclResult hrtMemAsyncCopy(void *dst, uint64_t destMax, const void *src, uint64_
     aclError ret = aclrtMemcpyAsync(dst, destMax, src, count, rtKind, stream);
 
     HCCL_DEBUG(
-        "Call hrtMemAsyncCopy, return value[%d], dstAddr[%p], destMax[%llu], "
+        "Call hrtMemcpyAsync, return value[%d], dstAddr[%p], destMax[%llu], "
         "srcAddr[%p], count[%llu], rtKind[%d]",
         ret, dst, destMax, src, count, rtKind);
 
@@ -88,7 +88,7 @@ HcclResult hrtMemAsyncCopy(void *dst, uint64_t destMax, const void *src, uint64_
     return HCCL_SUCCESS;
   }
 #else
-  HCCL_ERROR("[hrtMemAsyncCopy]Does not support this interface.");
+  HCCL_ERROR("[hrtMemcpyAsync]Does not support this interface.");
   return HCCL_E_NOT_SUPPORT;
 #endif
 }
@@ -100,7 +100,7 @@ HcclResult hrtMemSyncCopy(void *dst, uint64_t destMax, const void *src, uint64_t
   CHK_PRT_RET(count == 0, HCCL_WARNING("[hrtMemSyncCopy] count is zero"), HCCL_SUCCESS);
 
   aclrtMemcpyKind rtKind;
-  CHK_RET(MemcpyKindTranslate(kind, &rtKind));
+  CHK_RET(TranslateMemcpyKind(kind, &rtKind));
   aclError ret = aclrtMemcpy(dst, destMax, src, count, rtKind);
   HCCL_DEBUG("Call aclrtMemcpy, return[%d], para: dstAddr[%p], destMax[%llu], srcAddr[%p], count[%llu], rtKind[%d]",
              ret, dst, destMax, src, count, rtKind);
@@ -135,7 +135,7 @@ HcclResult hrtStreamGetMode(rtStream_t const stream, uint64_t *const stmMode) {
   HCCL_DEBUG("Call aclrtGetStreamAttribute return value[%d]. stmMode[%llu], streamId[%d].", ret, *stmMode, streamId);
   return HCCL_SUCCESS;
 #else
-  HCCL_ERROR("[hrtMemAsyncCopy]Does not support this interface.");
+  HCCL_ERROR("[hrtMemcpyAsync]Does not support this interface.");
   return HCCL_E_NOT_SUPPORT;
 #endif
 }
