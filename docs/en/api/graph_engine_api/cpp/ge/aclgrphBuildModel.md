@@ -1,6 +1,6 @@
 # aclgrphBuildModel
 
-<!-- md-trans-meta sourceCommit=ba12e592e8f84bc59709464bd3ad6ca010498d8b translatedAt=2026-10-16T11:03:59.056Z pushedAt=2026-10-28T07:40:22.106Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:39:00.318Z pushedAt=2026-12-16T02:04:46.489Z nl=2 -->
 
 ## Applicable Products
 
@@ -11,7 +11,7 @@ Supported on all chips.
 - Header file: \#include <ge/ge\_ir\_build.h\>
 - Library file: libge\_compiler.so
 
-## Description
+## Function Description
 
 Compiles the input **Graph** into an offline model adapted to the AI processor and saves it to a memory buffer.
 
@@ -50,4 +50,4 @@ graphStatus aclgrphBuildModel(const ge::Graph &graph, const std::map<AscendStrin
 
     For subsequent inference, use the API that loads the model **from memory**, such as aclmdlLoadFromMem, and then use the aclmdlExecute API to perform inference.
 
-    For details about how to use the APIs, see the "Model Inference" section in *[Application Development](https://gitcode.com/cann/docs/blob/master/docs/en/app-dev/c/00_acl_cpp_dev.md)*.
+    For detailed usage of the API, see the "Model Inference" section in [Application Development Programming Guide](https://gitcode.com/cann/docs/blob/9.3.0/docs/en/app-dev/c/00_acl_cpp_dev.md).

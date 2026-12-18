@@ -1,8 +1,8 @@
 # aclmdlGetDatasetTensorDesc
 
-<!-- md-trans-meta sourceCommit=fcba9ddddeed35cd2a7a0ade347fab638d62fcb2 translatedAt=2026-11-17T14:18:10.992Z pushedAt=2026-11-18T03:30:19.096Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:09:15.952Z pushedAt=2026-12-16T02:04:46.400Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 <!-- npu="950" id1133 -->
 - Ascend 950PR&950DT products: Supported
@@ -22,16 +22,13 @@
 <!-- npu="910" id1138 -->
 - Atlas training products: Supported
 <!-- end id1138 -->
-<!-- npu="IPV350" id1139 -->
-- IPV350: not supported
-<!-- end id1139 -->
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclmdlGetDatasetTensorDesc_res.md#id1 -->
 
 ## Function Description
 
 If the shape of the om/om2 model input or output is dynamic, after model execution you can call this API to obtain the tensor description information of a specified input or output from data of the aclmdlDataset type (which is used to describe the input data and output data during model inference).
 
-**Typical scenario**: If the model input shape is dynamic, call [aclmdlSetDatasetTensorDesc](aclmdlSetDatasetTensorDesc.md) to set the tensor description information of the input before model execution, and after model execution, call the aclmdlGetDatasetTensorDesc API to obtain the tensor description information of the dynamic model output.
+**Typical scenario**: If the shape of the model input is dynamic, call [aclmdlSetDatasetTensorDesc](aclmdlSetDatasetTensorDesc.md) to set the tensor description of the input before model execution, and after model execution, call the **aclmdlGetDatasetTensorDesc** API to obtain the tensor description of the dynamic model output.
 
 ## Prototype
 

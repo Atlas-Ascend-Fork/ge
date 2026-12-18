@@ -1,12 +1,12 @@
 # onnx\_plugin
 
-<!-- md-trans-meta sourceCommit=e57dde197e8bfdda0364328543edae0112fd3ca4 translatedAt=2026-10-15T03:36:59.327Z pushedAt=2026-10-16T10:53:07.571Z -->
+<!-- md-trans-meta sourceCommit=6fb6490d618ca832d83f4b94003e6b4e14b4eaea translatedAt=2026-12-07T07:31:17.176Z pushedAt=2026-12-16T02:04:46.592Z nl=2 -->
 
 ## Applicable Products
 
 Supported on all chips.
 
-## Description
+## Function Description
 
 Creates a descriptor object for the ONNX Plugin to declare the mapping from ONNX original operators to GE target operators, and binds parsing callbacks through the descriptor's [`parse_node`](OnnxPlugin/parse_node.md), [`parse_operator`](OnnxPlugin/parse_operator.md), and [`decompose`](OnnxPlugin/decompose.md) methods.
 

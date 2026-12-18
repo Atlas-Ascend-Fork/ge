@@ -1,8 +1,8 @@
 # TensorFlow Graph Integration
 
-<!-- md-trans-meta sourceCommit=557fc263a581ed94fc4bb5447e90358eea64338d translatedAt=2026-11-06T11:17:02.251Z pushedAt=2026-11-13T11:20:43.330Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T08:18:45.520Z pushedAt=2026-12-15T10:46:01.137Z nl=2 -->
 
-The main difference between the TensorFlow scenario and the PyTorch scenario is that the Adapter can automatically generate GE operator prototypes from the TF op\_def, so developers do not need to manually write REG\_OP. A brief diagram of the deliverables involved on both sides is shown below. For a TensorFlow scenario example, see [Triton Graph Integration](../appendix/triton_into_graph.md) or [triton\_add\_custom](https://gitcode.com/cann/ge/tree/master/examples/custom_op/triton_add_custom).
+The main difference between the TensorFlow scenario and the PyTorch scenario is that the Adapter can automatically generate the GE operator prototype from the TF op\_def, so developers do not need to manually write REG\_OP. A brief diagram of the deliverables on both sides is shown below. For a TensorFlow scenario example, see [Triton Graph Integration](../appendix/triton_into_graph.md) or [triton\_add\_custom](https://gitcode.com/cann/ge/tree/9.3.0/examples/custom_op/triton_add_custom).
 
 ![](../figures/tf_into_graph.png)
 

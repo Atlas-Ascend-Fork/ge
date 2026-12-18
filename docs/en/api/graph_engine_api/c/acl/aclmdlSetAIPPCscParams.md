@@ -1,8 +1,8 @@
 # aclmdlSetAIPPCscParams
 
-<!-- md-trans-meta sourceCommit=dab2d32812d032272e3871f14805454ee3acafe7 translatedAt=2026-11-17T14:44:35.074Z pushedAt=2026-11-18T03:37:23.821Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:17:04.076Z pushedAt=2026-12-16T02:04:46.426Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 <!-- npu="950" id902 -->
 - Ascend 950PR&950DT products: Supported
@@ -22,9 +22,6 @@
 <!-- npu="910" id907 -->
 - Atlas training products: Supported
 <!-- end id907 -->
-<!-- npu="IPV350" id908 -->
-- IPV350: not supported
-<!-- end id908 -->
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclmdlSetAIPPCscParams_res.md#id1 -->
 
 ## Function Description

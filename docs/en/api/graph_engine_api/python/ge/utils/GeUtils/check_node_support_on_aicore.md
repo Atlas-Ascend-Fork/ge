@@ -1,12 +1,12 @@
 # check\_node\_support\_on\_aicore
 
-<!-- md-trans-meta sourceCommit=84719ef8084affb0771904e2525c615132365471 translatedAt=2026-10-15T04:20:11.052Z pushedAt=2026-10-16T10:53:07.732Z -->
+<!-- md-trans-meta sourceCommit=6fb6490d618ca832d83f4b94003e6b4e14b4eaea translatedAt=2026-12-07T07:33:10.813Z pushedAt=2026-12-16T02:04:46.597Z nl=2 -->
 
 ## Applicable Products
 
 Supported on all chips.
 
-## Description
+## Function Description
 
 Validates the passed-in **Node** to check whether it supports execution on the **AI Core**.
 
@@ -24,8 +24,8 @@ check_node_support_on_aicore(node: Node) -> Tuple[bool, str]
 
 ## Return Value
 
-- \(Tuple\[bool, str\]\) Returns \(is\_supported, unsupported\_reason\) a tuple.
-- **is\_supported** is **True** if the node is supported on the AI Core, and **False** otherwise.
+- \(Tuple\[bool, str\]\) returns a \(is\_supported, unsupported\_reason\) tuple.
+- If **is\_supported** is set to **True**, the node supports execution on the AI Core. If it is set to **False**, the node cannot be executed on the AI Core.
 - **unsupported\_reason** is the specific reason why the node is not supported.
 
 ## Constraints

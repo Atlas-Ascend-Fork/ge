@@ -1,8 +1,8 @@
 # aclblasHgemm
 
-<!-- md-trans-meta sourceCommit=dab2d32812d032272e3871f14805454ee3acafe7 translatedAt=2026-11-17T13:30:03.428Z pushedAt=2026-11-17T13:47:50.641Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T05:57:48.798Z pushedAt=2026-12-16T02:04:46.352Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 <!-- npu="950" id1147 -->
 - Ascend 950PR&950DT products: Not supported
@@ -22,9 +22,6 @@
 <!-- npu="910" id1152 -->
 - Atlas training products: Supported
 <!-- end id1152 -->
-<!-- npu="IPV350" id1153 -->
-- IPV350: not supported
-<!-- end id1153 -->
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclblasHgemm_res.md#id1 -->
 
 ## Function Description

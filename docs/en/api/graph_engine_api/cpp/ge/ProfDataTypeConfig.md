@@ -1,6 +1,6 @@
 # ProfDataTypeConfig
 
-<!-- md-trans-meta sourceCommit=84719ef8084affb0771904e2525c615132365471 translatedAt=2026-10-16T11:24:10.481Z pushedAt=2026-10-28T07:40:22.170Z nl=2 -->
+<!-- md-trans-meta sourceCommit=6fb6490d618ca832d83f4b94003e6b4e14b4eaea translatedAt=2026-12-07T06:42:20.304Z pushedAt=2026-12-16T02:04:46.496Z nl=2 -->
 
 Profiling data type configuration file. The header file is located in **include/ge/ge\_prof.h** under the file storage path after CANN software installation.
 

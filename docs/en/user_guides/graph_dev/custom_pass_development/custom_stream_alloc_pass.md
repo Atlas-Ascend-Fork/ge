@@ -1,6 +1,6 @@
 # Custom Concurrency Using CustomStreamPassFunc
 
-<!-- md-trans-meta sourceCommit=c2fc584b172edb77accd1ca282941523eaecad4c translatedAt=2026-11-06T11:18:55.112Z pushedAt=2026-11-13T11:22:18.726Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T08:19:41.524Z pushedAt=2026-12-15T10:46:01.138Z nl=2 -->
 
 ## Feature Overview
 
@@ -22,12 +22,12 @@ First, you can call the [REGISTER\_CUSTOM\_PASS](../../../api/graph_engine_api/c
 
 ```c++
 #include "register_custom_pass.h"
-// User-defined logic flow allocation function
+// User-defined logic stream allocation function
 Status CustomStreamPassFunc(const ConstGraphPtr &graph, StreamPassContext &stream_context) {
-    // Define the logic flow allocation behavior in this function
+    // Define the logic stream allocation behavior in this function
     return SUCCESS;
 }
-// Pass registration. No stage needs to be specified. By default, the Pass is executed after the logic flow allocation stage.
+// Pass registration. No stage needs to be specified. By default, the Pass is executed after the logic stream allocation stage.
 REGISTER_CUSTOM_PASS("pass_name").CustomAllocateStreamPassFn(CustomStreamPassFunc);
 ```
 
@@ -41,7 +41,7 @@ REGISTER_CUSTOM_PASS("pass_name").CustomAllocateStreamPassFn(CustomStreamPassFun
 
 > [!NOTE]Note
 >
->When the forced single stream switch is enabled (ge.enableSingleStream is set to true in [options Parameters](../../../api/graph_engine_api/cpp/ge/options_params/basic_functions.md)), the custom logic flow allocation Pass will not be executed.
+>When the forced single stream switch is enabled (ge.enableSingleStream is set to true in [options Parameters](../../../api/graph_engine_api/cpp/ge/options_params/basic_functions.md)), the custom logic stream allocation Pass will not be executed.
 
 ## Development Example
 
@@ -71,7 +71,7 @@ REGISTER_CUSTOM_PASS("pass_name").CustomAllocateStreamPassFn(CustomStreamPassFun
 
     2. Develop a custom Pass to allocate a new stream ID to node 1. (The following code is only an example and cannot be executed.)
 
-        Note: After obtaining the graph of the logical flow to be allocated, you can only modify the nodes on the current graph. That is, you can only use the [GetDirectNode](../../../api/graph_engine_api/cpp/ge/Graph/GetDirectNode.md) API to obtain all nodes in this graph.
+        Note: After obtaining the graph of the logic stream to be allocated, you can only modify the nodes on the current graph. That is, you can only use the [GetDirectNode](../../../api/graph_engine_api/cpp/ge/Graph/GetDirectNode.md) API to obtain all nodes in this graph.
 
         ```c++
         #include <iostream>
@@ -100,10 +100,10 @@ After completing the custom Pass described above, this section briefly describes
 
 - **Prerequisites**
 
-    Install the CANN software package by referring to [CANN Software Installation](https://www.hiascend.com/document/detail/en/CANNCommunityEdition/latest/softwareinst/instg/instg_0000.html?OS=openEuler&InstallType=netyum).
+    See [CANN Software Installation](https://www.hiascend.com/document/detail/en/CANNCommunityEdition/930/softwareinst/instg/instg_0000.html?OS=openEuler&InstallType=netyum) to install the CANN software package.
 
 - **Program Compilation:**
-    1. See [Sample Usage Guide](https://gitcode.com/cann/ge/tree/master/examples/fusion_pass/graph_base_pass/1_fuse_matmul_add_pass) to obtain the CMakeLists.txt editing script, and place the user-defined logic flow allocation function **_AllocateStreamPass.cpp_** file in the src directory according to the directory structure in the sample.
+    1. See [Sample Usage Guide](https://gitcode.com/cann/ge/tree/9.3.0/examples/fusion_pass/graph_base_pass/1_fuse_matmul_add_pass) to obtain the **CMakeLists.txt** editing script, and place the user-defined logical stream allocation function **_AllocateStreamPass.cpp_** file under the **src** directory according to the directory structure in the sample.
     2. Modify the following information in the CMakeLists.txt file based on the actual situation:
         - ASCEND\_PATH: Specify the storage path of the CANN software after installation. For example, for the root installation user, the path is /usr/local/Ascend/cann.
         - target\_include\_directories: Header files to be included. For this example, no modification is required. If the code is developed by the user and header files need to be added, add lines directly below the example. Do not delete the original items. If the network contains custom operators, add the prototype definition header file of the custom operators.

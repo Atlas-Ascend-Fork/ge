@@ -1,8 +1,8 @@
 # aclmdlGetOutputIndexByName
 
-<!-- md-trans-meta sourceCommit=fcba9ddddeed35cd2a7a0ade347fab638d62fcb2 translatedAt=2026-11-17T14:30:43.635Z pushedAt=2026-11-18T03:33:03.186Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:13:29.877Z pushedAt=2026-12-16T02:04:46.412Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 <!-- npu="950" id581 -->
 - Ascend 950PR&950DT products: Supported
@@ -22,9 +22,6 @@
 <!-- npu="910" id586 -->
 - Atlas training products: Supported
 <!-- end id586 -->
-<!-- npu="IPV350" id587 -->
-- IPV350: support
-<!-- end id587 -->
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclmdlGetOutputIndexByName_res.md#id1 -->
 
 ## Function Description

@@ -1,8 +1,8 @@
 # aclmdlUnload
 
-<!-- md-trans-meta sourceCommit=aaa82213df16687539020ed5cae4f006363bb63c translatedAt=2026-11-17T14:54:33.520Z pushedAt=2026-11-18T03:39:54.013Z nl=2 -->
+<!-- md-trans-meta sourceCommit=fd210281b1a61df8dbc1e1ec5cd79581250ec8e3 translatedAt=2026-12-07T06:19:13.691Z pushedAt=2026-12-16T02:04:46.441Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 <!-- npu="950" id1042 -->
 - Ascend 950PR&950DT products: Supported
@@ -22,14 +22,11 @@
 <!-- npu="910" id1047 -->
 - Atlas training products: Supported
 <!-- end id1047 -->
-<!-- npu="IPV350" id1048 -->
-- IPV350: support
-<!-- end id1048 -->
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclmdlUnload_res.md#id1 -->
 
 ## Function Description
 
-After inference of an om or om2 model is complete, you need to call this API to unload the model and release resources. However, ensure that no other API is currently using the model.
+After the system completes inference on an om or om2 model, call this API to unload the model and release resources. Ensure that no other APIs are using the model.
 
 Model loading, model execution, and model unloading must be performed in the same Context. For details about creating a Context, see aclrtCreateContext.
 
@@ -47,4 +44,4 @@ aclError aclmdlUnload(uint32_t modelId)
 
 ## Return Value
 
-Returns 0 on success; otherwise, returns a failure value. See [aclError](aclError.md).
+Returns **0** on success; otherwise, returns a failure value. See [aclError](aclError.md).

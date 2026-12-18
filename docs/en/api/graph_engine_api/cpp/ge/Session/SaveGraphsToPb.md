@@ -1,6 +1,6 @@
 # SaveGraphsToPb
 
-<!-- md-trans-meta sourceCommit=dab2d32812d032272e3871f14805454ee3acafe7 translatedAt=2026-10-26T13:22:24.944Z pushedAt=2026-10-28T07:42:19.823Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T07:20:29.775Z pushedAt=2026-12-16T02:04:46.571Z nl=2 -->
 
 ## Applicable Products
 
@@ -22,16 +22,13 @@
 <!-- npu="910" id6 -->
 - Atlas training products: Supported
 <!-- end id6 -->
-<!-- npu="IPV350" id7 -->
-- IPV350: Not supported
-<!-- end id7 -->
 
 ## Header File/Library File
 
 - Header file: \#include <ge/ge\_api.h\>
 - Library file: libge\_runner.so
 
-## Description
+## Function Description
 
 **This API is deprecated. Do not use it.**
 

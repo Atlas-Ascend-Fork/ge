@@ -1,10 +1,6 @@
 # What Is a Single Operator Description File
 
-<!-- npu="IPV350" id1 -->
-<!-- md-trans-meta sourceCommit=3b4c8f106b74c3a75512dd245c2b55b143c90db0 translatedAt=2026-11-16T15:20:32.995Z pushedAt=2026-11-17T12:55:55.751Z nl=2 -->
-
-**IPV350 does not support the single operator feature.**
-<!-- end id1 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:42:10.300Z pushedAt=2026-12-15T10:46:00.892Z nl=2 -->
 
 A single operator description file is a definition file for a single operator defined based on Ascend IR. It contains information such as the inputs, outputs, and attributes of the operator. After the file is converted into an offline model adapted to the AI processor, the function of the single operator can be verified.
 

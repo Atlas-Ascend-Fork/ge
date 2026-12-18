@@ -150,7 +150,7 @@ Principles:
 }
 ```
 
-### A.2 registry/<ver>/metadata.json
+### A.2 registry/\<ver>/metadata.json
 
 ```json
 {
@@ -159,7 +159,7 @@ Principles:
 }
 ```
 
-### A.3 registry/<ver>/operators.json
+### A.3 registry/\<ver>/operators.json
 
 ```json
 {

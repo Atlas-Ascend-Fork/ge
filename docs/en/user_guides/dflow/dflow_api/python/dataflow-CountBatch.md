@@ -1,6 +1,6 @@
 # dataflow.CountBatch
 
-<!-- md-trans-meta sourceCommit=688a734ba16efd86f64585d92b25babcec3a2576 translatedAt=2026-11-16T05:10:39.583Z pushedAt=2026-11-16T07:48:59.109Z nl=2 -->
+<!-- md-trans-meta sourceCommit=abc081420c9f8dbc57e62d89634dc4ae3d917e68 translatedAt=2026-12-07T07:31:55.019Z pushedAt=2026-12-15T10:46:01.033Z nl=2 -->
 
 ## Applicable Products
 
@@ -11,9 +11,9 @@
 - Atlas A2 products: Supported
 <!-- end id2 -->
 
-## Function
+## Function Description
 
-The CountBatch feature groups multiple data items into a batch based on batch\_size for UDF-based computation processing points. This feature applies to dataflow asynchronous scenarios, as described below.
+The CountBatch feature groups multiple data items into a batch based on batch\_size for UDF-based compute processing points. This feature applies to dataflow asynchronous scenarios, as described below.
 
 - When no data is input for a long time, you can set a timeout period through the CountBatch feature. If padding is not set, the currently available data is sent to the compute processing point for processing after the timeout.
 - After the timeout period is set, if the data does not reach batch\_size, you can set the padding attribute through the CountBatch feature. The compute point pads the data to batch\_size according to the padding setting and then outputs it.

@@ -1,13 +1,13 @@
 # GetCompiledModel
 
-<!-- md-trans-meta sourceCommit=ba12e592e8f84bc59709464bd3ad6ca010498d8b translatedAt=2026-10-16T13:49:40.484Z pushedAt=2026-10-28T07:40:22.655Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T07:04:19.517Z pushedAt=2026-12-16T02:04:46.537Z nl=2 -->
 
 ## Header File/Library File
 
 - Header file: \#include <ge/ge\_api\_v2.h\>
 - Library file: libge\_runner\_v2.so
 
-## Description
+## Function Description
 
 Obtains the serialized model after graph compilation.
 
@@ -27,7 +27,7 @@ Before calling this API, you must first call [CompileGraph](./CompileGraph.md). 
 
 Usage 1 is recommended: After an om offline model is generated, the CANN software package version numbers used to call the **GetCompiledModel** API and the **aclmdlLoadFromFile** API **may be inconsistent**. However, if Usage 2 is used, because the serialized model data **ModelBufferData** in the memory buffer does not guarantee version compatibility, the CANN software package version numbers used to call the **GetCompiledModel** API and the **aclmdlLoadFromMem** API must be **consistent**; otherwise, undefined behavior may occur.
 
-For details about the APIs, see the "Model Inference" section in [Application Development](https://gitcode.com/cann/docs/blob/master/docs/en/app-dev/c/00_acl_cpp_dev.md).
+For details about the API, see the "Model Inference" section in [Application Development Programming Guide](https://gitcode.com/cann/docs/blob/9.3.0/docs/en/app-dev/c/00_acl_cpp_dev.md).
 
 ## Prototype
 

@@ -1,6 +1,6 @@
 # ConstructFromInputs
 
-<!-- md-trans-meta sourceCommit=84719ef8084affb0771904e2525c615132365471 translatedAt=2026-10-16T14:14:29.320Z pushedAt=2026-10-28T07:40:22.732Z nl=2 -->
+<!-- md-trans-meta sourceCommit=ebcdd9ae3df98b86dccb37ddbe1f3aee9d0039ee translatedAt=2026-12-07T07:06:46.951Z pushedAt=2026-12-16T02:04:46.542Z nl=2 -->
 
 ## Applicable Products
 
@@ -11,7 +11,7 @@ Supported on all chips.
 - Header file: \#include <graph/graph.h\>
 - Library file: libgraph.so
 
-## Description
+## Function Description
 
 Supports generating a **Graph** object based on a user-constructed **Operator** object.
 
@@ -38,7 +38,7 @@ static GraphPtr ConstructFromInputs(const std::vector<Operator> &inputs, const A
 
 ## Constraints
 
-None
+Only a graph object of the compute graph category is generated. To construct an execution graph, use `Graph(name, C_GRAPH_EXECUTE)` to construct it and then import it through [SetInputs](SetInputs.md).
 
 ## Examples
 

@@ -1,6 +1,6 @@
 # GetMatchedNode
 
-<!-- md-trans-meta sourceCommit=84719ef8084affb0771904e2525c615132365471 translatedAt=2026-10-16T13:28:03.880Z pushedAt=2026-10-28T07:40:22.553Z nl=2 -->
+<!-- md-trans-meta sourceCommit=6fb6490d618ca832d83f4b94003e6b4e14b4eaea translatedAt=2026-12-07T07:02:18.494Z pushedAt=2026-12-16T02:04:46.532Z nl=2 -->
 
 ## Applicable Products
 
@@ -11,9 +11,9 @@ Supported on all chips.
 - Header file: \#include <ge/fusion/match\_result.h\>
 - Library file: libge\_compiler.so
 
-## Description
+## Function Description
 
-Obtains the matched Target Node based on the Pattern Node.
+Obtains the matched target node based on the pattern node.
 
 ## Prototype
 

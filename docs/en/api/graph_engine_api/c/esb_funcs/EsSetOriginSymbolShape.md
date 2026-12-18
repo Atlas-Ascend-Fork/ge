@@ -1,8 +1,8 @@
 # EsSetOriginSymbolShape
 
-<!-- md-trans-meta sourceCommit=84719ef8084affb0771904e2525c615132365471 translatedAt=2026-11-17T15:44:36.919Z pushedAt=2026-11-18T06:42:08.887Z nl=2 -->
+<!-- md-trans-meta sourceCommit=ebcdd9ae3df98b86dccb37ddbe1f3aee9d0039ee translatedAt=2026-12-07T06:30:06.309Z pushedAt=2026-12-16T02:04:46.479Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 Full chip support.
 
@@ -37,7 +37,7 @@ uint32_t EsSetOriginSymbolShape(EsCTensorHolder *tensor, const char *const *shap
 
 ## Constraints
 
-None
+This API is supported only for compute graphs: if the graph builder to which the tensor belongs is created as an execution graph category (`kind` in [EsCreateGraphBuilderWithKind](EsCreateGraphBuilderWithKind.md) is `C_GRAPH_EXECUTE`), calling this API fails and returns a non-zero value, and error code **E10062** is reported.
 
 ## Examples
 

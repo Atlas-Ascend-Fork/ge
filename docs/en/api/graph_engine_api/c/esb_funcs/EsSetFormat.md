@@ -1,8 +1,8 @@
 # EsSetFormat
 
-<!-- md-trans-meta sourceCommit=84719ef8084affb0771904e2525c615132365471 translatedAt=2026-11-17T15:42:26.391Z pushedAt=2026-11-18T06:41:46.622Z nl=2 -->
+<!-- md-trans-meta sourceCommit=ebcdd9ae3df98b86dccb37ddbe1f3aee9d0039ee translatedAt=2026-12-07T06:29:54.259Z pushedAt=2026-12-16T02:04:46.478Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 Full chip support.
 
@@ -36,7 +36,7 @@ uint32_t EsSetFormat(EsCTensorHolder *tensor, C_Format format)
 
 ## Constraints
 
-None
+This API is supported only for compute graphs: when the graph builder to which the tensor belongs is created as an execution graph category (`kind` is `C_GRAPH_EXECUTE` in [EsCreateGraphBuilderWithKind](EsCreateGraphBuilderWithKind.md)), calling this API returns a non-zero value on failure and reports error code **E10062**.
 
 ## Examples
 

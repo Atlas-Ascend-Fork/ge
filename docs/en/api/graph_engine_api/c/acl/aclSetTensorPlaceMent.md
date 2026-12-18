@@ -1,8 +1,8 @@
 # aclSetTensorPlaceMent
 
-<!-- md-trans-meta sourceCommit=dab2d32812d032272e3871f14805454ee3acafe7 translatedAt=2026-11-17T15:20:11.817Z pushedAt=2026-11-18T06:26:58.256Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:26:09.853Z pushedAt=2026-12-16T02:04:46.467Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 <!-- npu="950" id435 -->
 - Ascend 950PR&950DT products: Supported
@@ -22,9 +22,6 @@
 <!-- npu="910" id440 -->
 - Atlas training products: Supported
 <!-- end id440 -->
-<!-- npu="IPV350" id441 -->
-- IPV350: not supported
-<!-- end id441 -->
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclSetTensorPlaceMent_res.md#id1 -->
 
 ## Function Description

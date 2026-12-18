@@ -1,8 +1,8 @@
 # CacheDesc
 
-<!-- md-trans-meta sourceCommit=816ef06d01755132788035613a4d64a7bafeebbb translatedAt=2026-11-17T03:41:45.738Z pushedAt=2026-11-17T09:54:46.400Z nl=2 -->
+<!-- md-trans-meta sourceCommit=abc081420c9f8dbc57e62d89634dc4ae3d917e68 translatedAt=2026-12-07T08:31:32.187Z pushedAt=2026-12-15T10:46:01.160Z nl=2 -->
 
-## Function
+## Function Description
 
 Constructs a CacheDesc, which is typically used as the parameter type in the [allocate\_cache](allocate_cache.md) API of KvCacheManager.
 

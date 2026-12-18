@@ -1,10 +1,10 @@
 # Overview
 
-<!-- md-trans-meta sourceCommit=84719ef8084affb0771904e2525c615132365471 translatedAt=2026-10-15T03:32:21.924Z pushedAt=2026-10-16T10:53:07.550Z -->
+<!-- md-trans-meta sourceCommit=6fb6490d618ca832d83f4b94003e6b4e14b4eaea translatedAt=2026-12-07T07:30:41.194Z pushedAt=2026-12-16T02:04:46.592Z nl=2 -->
 
 **offline\_compile** module is used for offline graph compilation.
 
-Example of calling offline graph compilation:
+Example of offline graph compilation:
 
 ```python
 from ge.graph import Graph

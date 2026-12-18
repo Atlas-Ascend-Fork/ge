@@ -1,6 +1,6 @@
 # GetContextValue
 
-<!-- md-trans-meta sourceCommit=ebd84524f3722fcbb0fbf1dc47bb792f2e47e3e6 translatedAt=2026-11-17T02:42:32.110Z pushedAt=2026-11-18T02:41:08.876Z nl=2 -->
+<!-- md-trans-meta sourceCommit=1a04c21b3783a1706494c4794abf0de988978614 translatedAt=2026-12-07T07:23:48.685Z pushedAt=2026-12-16T02:04:46.579Z nl=2 -->
 
 ## Applicable Products
 
@@ -11,7 +11,7 @@ Supported on all chips.
 - Header file: \#include <exe\_graph/runtime/eager\_op\_execution\_context.h\>
 - Library file: liblowering.so
 
-## Description
+## Function Description
 
 In the [`Execute`](../../ge/EagerExecuteOp/Execute.md) callback, a custom operator can query key information about the current execution context via this API, such as whether it is running on a static graph, whether the address needs refresh, and the root graph id to which it belongs, and adaptively adjust its execution behavior accordingly. Parameters are uniformly interpreted by numeric semantics: Boolean parameters take the value 0 or 1, and numeric parameters take the corresponding numeric value.
 
@@ -48,4 +48,30 @@ bool GetContextValue(ContextParam key, uint64_t &value) const
 
 ## Constraints
 
-- Valid only when called within the [`Execute`](../../ge/EagerExecuteOp/Execute.md) callback. The parameter value reflects a snapshot of the context executed in this round, and the operator should not cache it for use across rounds. A numeric value of 0 is a valid value (for example, a graph id of 0), so the return value should be used to distinguish "value is 0" from "not configured" rather than only checking whether value is 0.
+- The call is valid only within the [`Execute`](../../ge/EagerExecuteOp/Execute.md) callback. The parameter value reflects a snapshot of the context executed in the current round, and the operator should not cache it for use across rounds. A numeric 0 is a valid value (for example, **graph id** is **0**). Use the return value to distinguish "value 0" from "not configured", and do not determine the result only by whether the value is **0**.
+
+## Example
+
+The `Execute` callback is defined in `ge::EagerExecuteOp` (not `BaseCustomOp`) and is called by the framework during online execution:
+
+```c++
+class MyOp : public ge::EagerExecuteOp {
+  ge::graphStatus Execute(gert::EagerOpExecutionContext *ctx) override {
+    // Query the vector core quantity: the return value must be used to distinguish "value 0" from "not configured"; cannot only determine whether value is 0.
+    uint64_t vector_core_num = 0U;
+    if (!ctx->GetContextValue(gert::ContextParam::kVectorCoreNum, vector_core_num)) {
+      // Returns false: the parameter is not configured or the current context is unavailable, in which case value is not written out.
+      return ge::GRAPH_FAILED;
+    }
+    // The query succeeds. vector_core_num is a context snapshot executed in the current round and should not be cached for use across rounds.
+
+    // 0 of a numeric parameter is a valid value: when graph id is 0, true is returned and value is 0. Do not use value==0 to determine failure.
+    uint64_t graph_id = 0U;
+    if (!ctx->GetContextValue(gert::ContextParam::kGraphId, graph_id)) {
+      return ge::GRAPH_FAILED;
+    }
+    // ...
+    return ge::GRAPH_SUCCESS;
+  }
+};
+```

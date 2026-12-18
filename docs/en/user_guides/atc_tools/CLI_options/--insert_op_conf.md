@@ -1,22 +1,18 @@
 # --insert\_op\_conf
 
-<!-- md-trans-meta sourceCommit=3b4c8f106b74c3a75512dd245c2b55b143c90db0 translatedAt=2026-11-16T14:05:45.809Z pushedAt=2026-11-17T10:57:39.637Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:24:03.755Z pushedAt=2026-12-15T10:46:00.869Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 <!-- npu="950,A3,910b,910,310p,310b" id1 -->
 Supported on all chips.
 <!-- end id1 -->
 
-<!-- npu="IPV350" id7 -->
-IPV350: not supported
-<!-- end id7 -->
-
 <!-- @ref: ge/res/docs/zh/user_guides/atc_tools/CLI_options/--insert_op_conf_res.md#id1 -->
 
 ## Function Description
 
-Path and name of the configuration file for the operator to be inserted, for example, the AIPP preprocessing operator.
+Specifies the path and name of the configuration file for the operator to be inserted, for example, the AIPP preprocessing operator.
 
 If this parameter is used, the input data type is UINT8.
 
@@ -42,7 +38,7 @@ None.
 
 ## Example
 
-The following uses inserting an AIPP preprocessing operator as an example. The configuration file content is as follows (the file name is, for example, _insert\_op.cfg_). For details about the AIPP preprocessing configuration file, see [Enabling AIPP](../AIPP/enable_aipp.md).
+The following uses inserting an AIPP preprocessing operator as an example. The configuration file content is as follows (the file name is, for example, **_insert\_op.cfg_**). For details about the AIPP preprocessing configuration file, see [Enabling AIPP](../AIPP/enable_aipp.md).
 
 ```textproto
 aipp_op {
@@ -55,7 +51,7 @@ aipp_op {
 }
 ```
 
-Upload the configured _insert\_op.cfg_ file to any directory on the server where the ATC tool is located, for example, $HOME/module. The usage example is as follows:
+Upload the configured **_insert\_op.cfg_** file to any directory on the server where the ATC tool is located, for example, **$HOME/module**. The usage example is as follows:
 
 ```bash
 atc --insert_op_conf=$HOME/module/insert_op.cfg ...
@@ -69,13 +65,13 @@ atc --insert_op_conf=$HOME/module/insert_op.cfg ...
 
 - If the user configures the **static AIPP** function and also sets dynamic resolution (the width and height of the input image are uncertain) through [--dynamic\_image\_size](--dynamic_image_size.md):
 
-    In this scenario, the Crop and Padding functions cannot be enabled in the AIPP configuration file, and the values of src\_image\_size\_w and src\_image\_size\_h in the configuration file must be set to 0.
+    In this scenario, the Crop and Padding functions cannot be enabled in the AIPP configuration file, and the values of **src\_image\_size\_w** and **src\_image\_size\_h** in the configuration file must be set to **0**.
 
 - If the user configures the **dynamic AIPP** function and also sets the dynamic shape range parameters through [--input\_shape](--input_shape.md), the width and height output by AIPP must be within the range set by [--input\_shape](--input_shape.md).
-- If the user configures the **dynamic AIPP** function and also sets dynamic batch\_size through [--dynamic\_batch\_size](--dynamic_batch_size.md):
+- If the user configures the **dynamic AIPP** function and also sets **dynamic batch\_size** through [--dynamic\_batch\_size](--dynamic_batch_size.md):
 
-    During actual inference, when calling the [aclmdlSetInputAIPP](../../../api/graph_engine_api/c/acl/aclmdlSetInputAIPP.md) API to set the dynamic AIPP related parameter values, ensure that batch\_size is set to the maximum batch size.
+    During actual inference, when calling the [aclmdlSetInputAIPP](../../../api/graph_engine_api/c/acl/aclmdlSetInputAIPP.md) API to set the dynamic AIPP-related parameter values, ensure that **batch\_size** is set to the maximum batch size.
 
 - If the user configures the **dynamic AIPP** function and also sets dynamic resolution (the width and height of the input image are uncertain) through [--dynamic\_image\_size](--dynamic_image_size.md):
 
-    During actual inference, when calling the [aclmdlSetInputAIPP](../../../api/graph_engine_api/c/acl/aclmdlSetInputAIPP.md) API to set the dynamic AIPP-related parameter values, the Crop and Padding functions cannot be enabled. In this scenario, you also need to ensure that the width and height set through the aclmdlSetInputAIPP API are equal to the width and height set through the [aclmdlSetDynamicHWSize](../../../api/graph_engine_api/c/acl/aclmdlSetDynamicHWSize.md) API, and both must be set to the width and height of the maximum dynamic resolution gear.
+    During actual inference, when calling the [aclmdlSetInputAIPP](../../../api/graph_engine_api/c/acl/aclmdlSetInputAIPP.md) API to set the dynamic AIPP-related parameter values, the Crop and Padding functions cannot be enabled. In this scenario, you also need to ensure that the width and height set through the **aclmdlSetInputAIPP** API are equal to the width and height set through the [aclmdlSetDynamicHWSize](../../../api/graph_engine_api/c/acl/aclmdlSetDynamicHWSize.md) API, and both must be set to the width and height of the maximum dynamic resolution gear.

@@ -1,10 +1,10 @@
 # Preparing the Environment
 
-<!-- md-trans-meta sourceCommit=0e5c73f3b4489260ae9f6461e1178f02c751dbca translatedAt=2026-11-16T15:04:33.323Z pushedAt=2026-11-17T12:41:37.031Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:39:38.720Z pushedAt=2026-12-15T10:46:00.888Z nl=2 -->
 
 ## Obtaining the ATC Tool
 
-Before model conversion, see [*CANN Software Installation*](https://www.hiascend.com/document/detail/en/CANNCommunityEdition/latest/softwareinst/instg/instg_0000.html?OS=openEuler&InstallType=netyum) to set up the environment, and ensure that the CANN Toolkit development suite package and the ops operator package are installed. (For versions 8.5.0 and later, you must install the ops operator package that matches the target AI processor; otherwise, compilation fails.) Taking the default installation path of the root user as an example, the ATC tool is installed in the "/usr/local/Ascend/cann/bin" directory.
+Before model conversion, see [CANN Software Installation](https://www.hiascend.com/document/detail/en/CANNCommunityEdition/930/softwareinst/instg/instg_0000.html?OS=openEuler&InstallType=netyum) to complete environment setup, and ensure that the CANN Toolkit development kit package and the ops operator package are installed (for versions 8.5.0 and later, you must install the ops operator package that matches the target AI processor; otherwise, the build will fail). Using the root user's default installation path as an example, the ATC tool is installed in the "/usr/local/Ascend/cann/bin" directory.
 
 You can deploy operator packages for multiple chips in the same development environment to implement model conversion in multi-chip scenarios. To do so, install the CANN Toolkit development suite and the operator packages of the corresponding chips (for example, chip A and chip B) in different paths, for example:
 
@@ -52,7 +52,7 @@ Then execute the environment variables in different paths to switch between oper
     The preceding environment variables take effect only in the current window. You can write the preceding commands to the \~/.bashrc file to make them take effect permanently. The procedure is as follows:
 
     1. As the installation user, run **vi \~/.bashrc** in any directory, and add the preceding content to the end of the file.
-    2. Save the file, and run **source \~/.bashrc** to make the environment variables take effect.
+    2. After saving the file, run **source \~/.bashrc** to make the environment variables take effect.
 
 2. **Optional environment variables**
     1. Log persistence, screen printing, and redirection.
@@ -86,7 +86,7 @@ Then execute the environment variables in different paths to switch between oper
 
             - In the atc model conversion command, set the [--log](../CLI_options/--log.md) parameter (it cannot be set to null).
 
-            For more information about logs, see *[Log Reference](https://gitcode.com/cann/runtime/blob/master/docs/en/log_ref/README.md)*.
+            For more information about logs, see [Log Reference](https://gitcode.com/cann/runtime/blob/9.3.0/docs/en/log_ref/README.md).
         <!-- end id2 -->
 
         - **Log redirection**:
@@ -150,4 +150,4 @@ Then execute the environment variables in different paths to switch between oper
 
         Each of the preceding files corresponds to a step in the model compilation process, and each file contains all operators involved in that step. For details about dump graphs, see [dump graph details](../references/dump_graph_details.md).
 
-    4. **For more optional environment variables, see** *[Environment Variable Reference](https://gitcode.com/cann/docs/blob/master/docs/en/env-vars/README.md)*.
+    4. **For more optional environment variables, see** [Environment Variable Reference](https://gitcode.com/cann/docs/blob/9.3.0/docs/en/env-vars/README.md).

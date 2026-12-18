@@ -1,6 +1,6 @@
 # InstanceOutputOriginFormat
 
-<!-- md-trans-meta sourceCommit=6693584152164a17682ed389feb8e51961ab9533 translatedAt=2026-10-16T12:34:27.488Z pushedAt=2026-10-28T07:40:22.338Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:54:38.230Z pushedAt=2026-12-16T02:04:46.515Z nl=2 -->
 
 ## Applicable Products
 
@@ -11,7 +11,7 @@ Supported on all chips.
 - Header file: \#include <ge/compliant\_node\_builder.h\>
 - Library file: libeager\_style\_graph\_builder\_base.so, libeager\_style\_graph\_builder\_base\_static.a
 
-## Description
+## Function Description
 
 Sets the original output format.
 
@@ -26,7 +26,7 @@ CompliantNodeBuilder &InstanceOutputOriginFormat(const char_t *name, ge::Format 
 | Parameter | Input/Output | Description |
 | --- | --- | --- |
 | name | Input | Output name. |
-| format | Input | Original format. For details, see [Format](https://gitcode.com/cann/metadef/blob/master/docs/en/api/README.md). |
+| format | Input | Original format. For details, see [Format](https://gitcode.com/cann/metadef/blob/9.3.0/docs/en/api/README.md). |
 
 ## Return Value
 

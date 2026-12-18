@@ -1,8 +1,8 @@
 # aclmdlLoadWithConfig
 
-<!-- md-trans-meta sourceCommit=aaa82213df16687539020ed5cae4f006363bb63c translatedAt=2026-11-17T14:39:00.170Z pushedAt=2026-11-18T03:35:24.613Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:15:39.415Z pushedAt=2026-12-16T02:04:46.421Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 <!-- npu="950" id428 -->
 - Ascend 950PR&950DT products: Supported
@@ -22,9 +22,6 @@
 <!-- npu="910" id433 -->
 - Atlas training products: Supported
 <!-- end id433 -->
-<!-- npu="IPV350" id434 -->
-- IPV350: support
-<!-- end id434 -->
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclmdlLoadWithConfig_res.md#id1 -->
 
 ## Function Description
@@ -55,12 +52,6 @@ aclError aclmdlLoadWithConfig(const aclmdlConfigHandle *handle, uint32_t *modelI
 ## Return Value
 
 Returns 0 on success; otherwise, returns a failure value. See [aclError](aclError.md).
-
-<!-- npu="IPV350" id1 -->
-## Constraints
-
-When loading a model from Device memory, do not modify or release the Device memory that stores the model data from the start of model loading until the model is unloaded by calling the aclmdlUnload API.
-<!-- end id1 -->
 
 ## Reference Resources
 

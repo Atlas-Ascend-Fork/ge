@@ -1,8 +1,8 @@
 # aclopExecWithHandle
 
-<!-- md-trans-meta sourceCommit=dab2d32812d032272e3871f14805454ee3acafe7 translatedAt=2026-11-17T15:03:19.349Z pushedAt=2026-11-18T03:42:20.536Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:22:27.575Z pushedAt=2026-12-16T02:04:46.446Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 <!-- npu="950" id190 -->
 - Ascend 950PR&950DT products: Not supported
@@ -22,9 +22,6 @@
 <!-- npu="910" id195 -->
 - Atlas training products: Supported
 <!-- end id195 -->
-<!-- npu="IPV350" id196 -->
-- IPV350: not supported
-<!-- end id196 -->
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclopExecWithHandle_res.md#id1 -->
 
 ## Function Description

@@ -1,12 +1,8 @@
 # What Is AIPP
 
-<!-- md-trans-meta sourceCommit=dab2d32812d032272e3871f14805454ee3acafe7 translatedAt=2026-11-16T13:24:55.596Z pushedAt=2026-11-17T02:08:01.552Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:06:34.193Z pushedAt=2026-12-15T10:46:00.853Z nl=2 -->
 
 This section describes what AIPP is, its classification, and the features it provides.
-
-<!-- npu="IPV350" id1 -->
-**IPV350 does not support the AIPP feature.**
-<!-- end id1 -->
 
 <!-- @ref: ge/res/docs/zh/user_guides/atc_tools/AIPP/aipp_intro_res.md#id1 -->
 
@@ -14,13 +10,13 @@ AIPP (Artificial Intelligence Pre-Processing) is used to perform data preprocess
 
 This module provides functions similar to those of DVPP (Digital Vision Pre-Processing). Both can process media data, and their function scopes overlap. For example, both can resize images and convert image formats. However, their function scopes also differ. For example, DVPP can perform image encoding/decoding and video encoding/decoding, while AIPP can perform normalization configuration. Unlike DVPP, AIPP is mainly used to perform data preprocessing on the AI Core. DVPP is the image processing unit built into the AI processor and provides powerful hardware acceleration for media processing through media data processing APIs.
 
-AIPP and DVPP can be used independently or in combination. In combined use, DVPP is generally used first to perform basic processing such as decoding, image matting, and resizing on images/videos. However, due to hardware constraints of DVPP, the image format and resolution after DVPP processing may not meet the model requirements. Therefore, AIPP is further used to perform color gamut conversion, image matting, padding, and other processing.
+AIPP and DVPP can be used independently or in combination. In combined use, DVPP is generally used first to perform basic processing such as decoding, image cropping, and resizing on images/videos. However, due to hardware constraints of DVPP, the image format and resolution after DVPP processing may not meet the model requirements. Therefore, AIPP is further used to perform color gamut conversion, image cropping, padding, and other processing.
 
 <!-- npu="310p" id2 -->
-Atlas inference products scenario: The images output by the DVPP module are mostly aligned YUV420SP images, and DVPP does not support outputting RGB images. If the model requires RGB images, the service flow needs to use the AIPP module to convert the format of the aligned YUV420SP images and mat out the input images required by the model.
+Atlas inference products scenario: The images output by the DVPP module are mostly aligned YUV420SP images, and DVPP does not support outputting RGB images. If the model requires RGB images, the service flow needs to use the AIPP module to convert the format of the aligned YUV420SP images and crop out the input images required by the model.
 <!-- end id2 -->
 
-AIPP is classified into static AIPP and dynamic AIPP based on the configuration method. To output the original image in an image format that meets the inference requirements, use the color gamut conversion function. To output an image of a fixed size, use the Crop (image matting) and Padding functions provided by AIPP.
+AIPP is classified into static AIPP and dynamic AIPP based on the configuration method. To output the original image in an image format that meets the inference requirements, use the color gamut conversion function. To output an image of a fixed size, use the Crop (image cropping) and Padding functions provided by AIPP.
 
 ## Static AIPP and Dynamic AIPP
 
@@ -46,7 +42,7 @@ Once the image formats before and after AIPP processing are determined, the valu
 
 ## Changing the Image Size
 
-The image size change operation in AIPP is implemented by Crop (image matting) and Padding, which correspond to the crop and padding parameters in the configuration template. For parameter description, see [Configuration File Template](config_file_template.md).
+The image size change operation in AIPP is implemented by Crop (image cropping) and Padding, which correspond to the crop and padding parameters in the configuration template. For parameter description, see [Configuration File Template](config_file_template.md).
 
 For details about this function and AIPP parameter configuration examples, see [Crop/Padding Configuration](crop_padding_config.md).
 

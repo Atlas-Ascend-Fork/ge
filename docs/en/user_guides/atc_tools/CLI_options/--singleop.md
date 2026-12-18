@@ -1,8 +1,8 @@
 # --singleop
 
-<!-- md-trans-meta sourceCommit=0e375ee43f53b583431f339c4dc1d9fa79286a1d translatedAt=2026-11-16T14:37:49.158Z pushedAt=2026-11-17T11:56:20.937Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:32:42.216Z pushedAt=2026-12-15T10:46:00.881Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 <!-- npu="950,A3,910b,910,310p,310b" id15 -->
 Supported on all chips.
@@ -10,17 +10,13 @@ Supported on all chips.
 
 <!-- @ref: ge/res/docs/zh/user_guides/atc_tools/CLI_options/--singleop_res.md#id1 -->
 
-<!-- npu="IPV350" id1 -->
-IPV350: not supported
-<!-- end id1 -->
-
 ## Function Description
 
 The single operator description file converts a single operator description file (in JSON format) into an offline model adapted to the AI processor, so that subsequent single operator function verification can be performed.
 
 Compatibility notes:
 
-For dynamic shape operator scenarios and Ascend virtualization instance scenarios, the CANN software package version of the om offline model conversion environment must be the same as that of the runtime environment.
+For dynamic shape operator scenarios and Ascend virtualization instance scenarios, the CANN software package version of the OM offline model conversion environment must be the same as that of the runtime environment.
 
 (An Ascend virtualization instance mainly refers to the scenario of NPU resource virtualization. Its main purpose is to improve the utilization of physical NPU resources through mutually isolated vNPU virtual instances.)
 
@@ -39,7 +35,7 @@ The support for Ascend virtualization instances is as follows:
 <!-- end id4 -->
 
 <!-- npu="310b" id7 -->
-- Atlas 200I/500 A2 inference product: Not supported
+- Atlas 200I/500 A2 inference products: Not supported
 <!-- end id7 -->
 
 <!-- npu="310p" id2 -->
@@ -52,13 +48,9 @@ The support for Ascend virtualization instances is as follows:
 
 <!-- @ref: ge/res/docs/zh/user_guides/atc_tools/CLI_options/--singleop_res.md#id2 -->
 
-<!-- npu="IPV350" id8 -->
-- IPV350: not supported
-<!-- end id8 -->
-
 ## Related Parameters
 
-When this parameter is used, only the following parameters can be used together, where [--output](--output.md) and [--soc\_version](--soc_version.md) are required. When the value of [--mode](--mode.md) is 7, the single operator scenario is not supported.
+When this parameter is used, only the following parameters can be used together, where [--output](--output.md) and [--soc\_version](--soc_version.md) are required. When the value of [--mode](--mode.md) is **7**, the single operator scenario is not supported.
 
 <!-- npu="950" id14 -->
 - Parameters that can be used with the Ascend 950PR&950DT products:
@@ -121,7 +113,7 @@ When this parameter is used, only the following parameters can be used together,
 <!-- end id12 -->
 
 <!-- npu="310b" id9 -->
-- Parameters that can be used with Atlas 200I/500 A2 inference product:
+- Parameters that can be used with Atlas 200I/500 A2 inference products:
   - [--output](--output.md)
   - [--soc\_version](--soc_version.md)
   - [--precision\_mode](--precision_mode.md)
@@ -184,7 +176,7 @@ When this parameter is used, only the following parameters can be used together,
 For details about the format and parameter configuration of the single operator description file (JSON format), see [Single Operator Model Conversion](../sinlgeop_model_convert/sinlgeop_model_convert.md).
 
 **Parameter value constraints:**
-The single operators specified by this parameter are defined based on Ascend IR. For details about the definition of single operators, see the "Ascend IR Operator Specifications" section in *[Operator Library](https://hiascend.com/document/redirect/CannCommunityOplist)*.
+The single operators specified by this parameter are defined based on Ascend IR. For details about the definition of single operators, see the "Ascend IR Operator Specifications" section in [Operator Library](https://hiascend.com/document/redirect/CannCommunityOplist).
 
 ## Recommended Configuration and Benefits
 
@@ -192,7 +184,7 @@ None.
 
 ## Example
 
-The following uses the Add single operator as an example. The description file corresponding to this single operator is _add.json_. Upload the file to any directory on the server where the ATC tool is located, for example, $HOME/singleop. The usage example is as follows:
+The following uses the Add single operator as an example. The description file corresponding to this single operator is **_add.json_**. Upload the file to any directory on the server where the ATC tool is located, for example, **$HOME/singleop**. The usage example is as follows:
 
 ```bash
 atc --singleop=$HOME/singleop/add.json --output=$HOME/singleop/out/op_model  --soc_version=<soc_version> ...
@@ -210,8 +202,8 @@ atc --singleop=$HOME/singleop/add.json --output=$HOME/singleop/out/op_model  --s
 
     After running the preceding command, if you want to perform other operations, you need to delete the preceding environment variable: run the **unset ASCEND\_ENGINE\_PATH** command to invalidate it.
 
-    In the command, replace $\{INSTALL\_DIR\} with the file storage path after CANN software installation. For example, if the software is installed by the root user, the default storage path is /usr/local/Ascend/cann.
+    In the command, replace **$\{INSTALL\_DIR\}** with the file storage path after CANN software installation. For example, if the software is installed by the root user, the default storage path is **/usr/local/Ascend/cann**.
 
-- API Constraints
+- API constraints
 
     When using an application project to perform model inference on the om offline model file converted from the single operator description file, you need to call the single operator model loading API to load the operator model (for example, the [aclopSetModelDir](../../../api/graph_engine_api/c/acl/aclopSetModelDir.md) API), and finally call the single operator execution API to execute the operator (for example, the [aclopExecuteV2](../../../api/graph_engine_api/c/acl/aclopExecuteV2.md) API).

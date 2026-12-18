@@ -1,26 +1,26 @@
 # Preparations
 
-<!-- md-trans-meta sourceCommit=f2e33566b0420150e0470a13f9852d17f1cfd42b translatedAt=2026-11-16T08:50:50.035Z pushedAt=2026-11-17T03:39:11.988Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T07:58:49.359Z pushedAt=2026-12-15T10:46:01.109Z nl=2 -->
 
-## Environment Preparation
+## Environment Setup
 
-Supported product models: Atlas A2 series products and Atlas A3 series products.
+Supported product models: Atlas A2 products and Atlas A3 products.
 
-The CANN software has been installed. For details, see [CANN Software Installation](https://www.hiascend.com/document/detail/en/CANNCommunityEdition/latest/softwareinst/instg/instg_0000.html?OS=openEuler&InstallType=netyum).
+CANN software has been installed. For details, refer to [CANN Software Installation](https://www.hiascend.com/document/detail/en/CANNCommunityEdition/930/softwareinst/instg/instg_0000.html?OS=openEuler&InstallType=netyum).
 
-> [!NOTE]Note
+> [!NOTE] Note
 >In the AI Server scenario, the installation node should be isolated using containers or virtual machines (VMs). The lifecycle of a container or VM must be consistent with that of the business process or tenant. When the lifecycle of a container or VM ends, persistent data must be cleaned up to avoid affecting the next business process or tenant.
 
 - Required environment variables
 
-    After the CANN software is installed, when you use the CANN running user to compile and run, log in to the environment as the CANN running user and run the `source ${INSTALL_DIR}/set_env.sh` command to set the environment variables. $\{INSTALL\_DIR\} Replace it with the storage path of the files after the CANN software is installed. For example, if the software is installed by the root user, the default storage path of the installed files is /usr/local/Ascend/cann.
+    After the CANN software is installed, when you use the CANN running user to compile and run, log in to the environment as the CANN running user and run the `source ${INSTALL_DIR}/set_env.sh` command to set the environment variables. Replace **$\{INSTALL\_DIR\}** with the storage path of the files after the CANN software is installed. For example, if the software is installed by the root user, the default storage path of the installed files is **/usr/local/Ascend/cann**.
 
     ```shell
     export RESOURCE_CONFIG_PATH=numa_config.json #Set the storage path of the configuration file that describes heterogeneous resource information.
     ```
 
-    > [!NOTE]Note
-    >numa\_config.json For details, see [Appendix](appendices.md).
+    > [!NOTE] Note
+    > For details about **numa\_config.json**, see [Appendix](appendices.md).
 
 - Optional environment variables
 
@@ -29,9 +29,9 @@ The CANN software has been installed. For details, see [CANN Software Installati
     export ASCEND_SLOG_PRINT_TO_STDOUT=1 #Specify whether to enable log printing. 1 indicates that log printing is enabled.
     ```
 
-    For details, see [Environment Variables](https://gitcode.com/cann/docs/blob/master/docs/en/env-vars/README.md).
+    For details, refer to [Environment Variable Reference](https://gitcode.com/cann/docs/blob/9.3.0/docs/en/env-vars/README.md).
 
-The preceding environment variables take effect only in the current window. To make them take effect permanently, add the preceding commands to the \~/.bashrc file as follows:
+The preceding environment variables take effect only in the current window. To make them take effect permanently, add the preceding commands to the **\~/.bashrc** file as follows:
 
 1. As the installation user, run **vi \~/.bashrc** in any directory, and add the preceding content to the end of the file.
 2. Run **:wq!** to save the file and exit.

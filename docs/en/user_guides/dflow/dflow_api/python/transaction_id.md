@@ -1,6 +1,6 @@
 # transaction\_id
 
-<!-- md-trans-meta sourceCommit=537d343d7af6b25d23bdc38c9e133ec1c0991c0d translatedAt=2026-11-16T09:40:38.689Z pushedAt=2026-11-17T03:39:12.064Z nl=2 -->
+<!-- md-trans-meta sourceCommit=abc081420c9f8dbc57e62d89634dc4ae3d917e68 translatedAt=2026-12-07T07:58:07.891Z pushedAt=2026-12-15T10:46:01.108Z nl=2 -->
 
 ## Applicable Products
 
@@ -11,7 +11,7 @@
 - Atlas A2 products: Supported
 <!-- end id2 -->
 
-## Function
+## Function Description
 
 Reads and writes the transaction ID as an attribute.
 

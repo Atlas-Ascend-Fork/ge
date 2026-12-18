@@ -1,6 +1,6 @@
 # Supported Layer Types and Constraints for Quantization
 
-<!-- md-trans-meta sourceCommit=dab2d32812d032272e3871f14805454ee3acafe7 translatedAt=2026-11-16T15:16:06.395Z pushedAt=2026-11-17T13:04:25.668Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:40:49.829Z pushedAt=2026-12-15T10:46:00.890Z nl=2 -->
 
 This section lists the layers that can be quantized in different frameworks and the related constraints.
 
@@ -8,12 +8,9 @@ General description:
 
 - If the input data type or weight data type of a network model is Float16 or a mixed precision type (Float32/Float16 coexisting), the quantization function of the following operators is disabled:
  AvgPool, Pooling, AvgPoolV2, MaxPool, MaxPoolV3, Add, Eltwise, and BatchMatMulV2 (both of the two inputs are variable tensors).
-<!-- npu="IPV350" id1 -->
-- During INT16 data quantization, if the accuracy of the entire network degrades, use the accuracy comparison tool to compare the output error of the original model and the quantized model layer by layer (for example, using cosine similarity as the criterion, the similarity must reach 0.99 or higher), locate the layers with large errors, and then change these layers to INT8 quantization through the **dst\_type** parameter in the simple configuration file, and perform quantization again.
-<!-- end id1 -->
 <!-- @ref: ge/res/docs/zh/user_guides/atc_tools/references/quantization_layers_constraints_res.md#id1 -->
 
-<!-- npu="A3,910b,IPV350" id17 -->
+<!-- npu="A3,910b" id17 -->
 - **The Caffe framework is no longer evolving in the following product forms, and its functions are not guaranteed to be available:**
 
     <!-- npu="A3" id3 -->
@@ -24,9 +21,6 @@ General description:
     Atlas A2 products
     <!-- end id2 -->
 
-    <!-- npu="IPV350" id16 -->
-    IPV350
-    <!-- end id16 -->
 <!-- end id17 -->
 
 ## Full Quantization
@@ -42,10 +36,6 @@ General description:
 | Eltwise | only tensor quantization is performed and operation=1 | Eltwise |
 
 ### Layers Supported by Uniform Quantization and Their Constraints (TensorFlow Framework)
-
-<!-- npu="IPV350" id18 -->
-The following table does not apply to IPV350. For its constraints, see [Supported Layers and Constraints for IPV350](#supported-layers-and-constraints-for-uniform-quantization-ipv350).
-<!-- end id18 -->
 
 | Supported Layer Types | Constraint | Layer Types Defined by Ascend IR |
 | --- | --- | --- |
@@ -71,17 +61,13 @@ Atlas A2 products
 <!-- end id7 -->
 
 <!-- npu="310b" id8 -->
-Atlas 200I/500 A2 inference product
+Atlas 200I/500 A2 inference products
 <!-- end id8 -->
 <!-- end id5 -->
 
 <!-- @ref: ge/res/docs/zh/user_guides/atc_tools/references/quantization_layers_constraints_res.md#id3 -->
 
 ### Layers and Constraints Supported by Uniform Quantization (ONNX Framework)
-
-<!-- npu="IPV350" id19 -->
-The following table does not apply to IPV350. For its constraints, see [Supported Layers and Constraints for IPV350](#supported-layers-and-constraints-for-uniform-quantization-ipv350).
-<!-- end id19 -->
 
 | Supported Layer Types | Constraint | Layer Types Defined by Ascend IR |
 | --- | --- | --- |
@@ -105,29 +91,13 @@ Atlas A2 products
 <!-- end id25 -->
 
 <!-- npu="310b" id26 -->
-Atlas 200I/500 A2 inference product
+Atlas 200I/500 A2 inference products
 <!-- end id26 -->
 <!-- end id23 -->
 
 <!-- @ref: ge/res/docs/zh/user_guides/atc_tools/references/quantization_layers_constraints_res.md#id4 -->
 
-<!-- npu="IPV350" id20 -->
-### Supported Layers and Constraints for Uniform Quantization (IPV350)
-
-| Framework | Supported Layer Types | Constraint | Layer Types Defined by Ascend IR |
-| --- | --- | --- | --- |
-| TensorFlow | MatMul: fully connected layer | - transpose_a is False, transpose_b is False, adjoint_a is False, adjoint_b is False<br>  - The input source of weight does not contain dynamically changeable nodes such as placeholder | MatMulV2 |
-|TensorFlow| Conv2D: convolutional layer | The input source of weight does not contain dynamically changeable nodes such as placeholder | Conv2D |
-|TensorFlow |Conv2DBackpropInput | dilation is 1, and the input source of weight does not contain dynamically changeable nodes such as placeholder |Conv2DBackpropInput |
-|TensorFlow |DepthwiseConv2dNative | The input source of weight does not contain dynamically changeable nodes such as placeholder | DepthwiseConv2D |
-| ONNX | ConvTranspose | - dilation is 1 and the filter dimension is 4<br>  - The input source of weight does not contain dynamically changing nodes such as placeholder | Conv2DTranspose |
-<!-- end id20 -->
-
 ## Weight-Only Quantization
-
-<!-- npu="IPV350" id21 -->
-**This version does not support the weight-only quantization feature.**
-<!-- end id21 -->
 
 <!-- @ref: ge/res/docs/zh/user_guides/atc_tools/references/quantization_layers_constraints_res.md#id2 -->
 

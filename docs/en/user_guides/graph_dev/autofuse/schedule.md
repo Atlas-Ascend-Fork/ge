@@ -1,6 +1,6 @@
 # Schedule
 
-<!-- md-trans-meta sourceCommit=9d821ee607484f54716ece49d9dbdbe1c4f9524d translatedAt=2026-11-06T10:47:04.439Z pushedAt=2026-11-13T03:03:07.941Z nl=2 -->
+<!-- md-trans-meta sourceCommit=498ac6bfbd89b64dce1893d96f3cfe8089c6e11d translatedAt=2026-12-07T08:08:24.899Z pushedAt=2026-12-15T10:46:01.123Z nl=2 -->
 
 The Schedule module of automatic fusion is the core component that connects computation definition with efficient code generation. Its key capability lies in flexibly reordering and optimizing the computation process: without changing the computation semantics, it flexibly adjusts the computation implementation through computation reordering and scheduling primitive invocation to achieve better performance. The optimization methods include loop merging, solution space generation, parallel optimization, memory optimization, and multi-template generation.
 
@@ -96,9 +96,9 @@ To concretize this strategy framework, we normalize and group the axes of operat
 - **ygroup**: Corresponds to the loop axis grouping of operators such as Elementwise and Broadcast.
 - **rgroup**: Reduce-type operations usually have special tiling requirements for the reduce axis, so all reduce axes are placed separately into rgroup.
 
-> [!NOTE]
+> [!NOTE] Note
 >
-> The core reason for introducing xgroup, ygroup, and rgroup is to support the "dual tiling" requirement in complex scenarios. For example, in a computation graph containing reduce, ygroup controls the loop tiling of elementwise, while the axes in rgroup control the loop tiling in the reduce direction.
+> The core reason for introducing xgroup, ygroup, and rgroup is to support the "dual splitting" requirement in complex scenarios. For example, in a computation graph that contains reduce mixing, ygroup controls the loop tiling of Elementwise, and the axes in rgroup control the loop tiling in the reduce direction.
 
 After completing the axis grouping of individual operators, the grouping strategies of all operators in the computation graph are merged through preset merge rules (Merge). The merge result serves as a unified tiling strategy applicable to all operators in the entire graph, providing the basis for subsequent solution space generation.
 
@@ -137,12 +137,12 @@ max.y.size = [s0, 1]  # Perform the reduce operation on the z1 axis
 max.y.strides = [1, 0]
 ```
 
-The abs operator is an elewise operator, and its axes do not differ in computation. Therefore, as long as the memory is contiguous, multiple axes can be merged into a single axis for tiling. For example, as shown in [Figure 2](#fig2), block tiling is first performed on the axis, and 15 is divided into three blocks, with block0 being the purple part. Tiling is then performed within block0. At this point, the tiling block does not fully occupy the portion allocated to block0, so a for loop needs to be added within the block.
+abs is an elementwise operator, and each axis is computationally identical. Therefore, as long as the memory is contiguous, multiple axes can be merged into a single axis for tiling. For example, as shown in [Figure 2](#fig2), block partitioning is first performed on the axis, and 15 is divided into 3 blocks, where block0 is the purple part. Tiling blocking is then performed within block0. At this point, the tiling block does not fully occupy the portion allocated to block0, so a **for** loop must be added within the block.
 
-**Figure 2**  Elewise operator partitioning<a id="fig2"></a>
-![Figure 2](../figures/elewise_op_split.png "Elewise operator partitioning")
+**Figure 2**  Elementwise operator tiling<a id="fig2"></a>
+![Figure 2](../figures/elewise_op_split.png "Elementwise operator tiling")
 
-Splitting of a reduce operator is more complex and requires dual tiling in implementation: the row direction is the elewise axis, and the column direction is the reduce axis. First, blocks are split in the row direction, with a loop written inside each block, and then another for loop is added in the column direction.
+The tiling of the reduce type is more complex and requires dual splitting in implementation: the row direction is the elementwise axis, and the column direction is the reduce axis. First, blocks are tiled in the row direction, and a loop is written within the block. Then, another **for** loop is added in the column direction.
 
 **Figure 3**  Reduce operator partitioning
 ![Figure 3](../figures/reduce_op_split.png "Reduce operator partitioning")
@@ -242,7 +242,7 @@ After inplace reuse, only two memory blocks are required:
 **Figure 5** After memory reuse
 ![Figure 5](../figures/memory_reuse_after.png "After memory reuse")
 
-## Multi-template Generation
+## Multi-Template Generation
 
 For a computation graph, there may be multiple implementation approaches. Taking tail-axis concat as an example, you can first combine multiple small packets into a large packet on the UB and then move it out completely, or you can directly convert it into non-contiguous movement and complete the rearrangement on the GM (Global Memory). The former can significantly improve the MTE (Memory Transfer Engine, the data transfer engine of the AI Core) transfer efficiency in small-shape scenarios, thereby achieving better performance advantages. However, it also has the limitation of requiring the inner axis to be fully loaded, which makes it unusable in certain scenarios. When it is impossible to determine which template to select during the Schedule phase, a general template applicable to any shape is usually generated, along with performance-optimized templates for specific scenarios, and the Auto Tiling module decides which template to use during the tiling phase.
 

@@ -1,6 +1,6 @@
 # Profiling
 
-<!-- md-trans-meta sourceCommit=dab2d32812d032272e3871f14805454ee3acafe7 translatedAt=2026-10-26T12:57:38.539Z pushedAt=2026-10-28T07:42:19.761Z nl=2 -->
+<!-- md-trans-meta sourceCommit=6fb6490d618ca832d83f4b94003e6b4e14b4eaea translatedAt=2026-12-07T07:19:26.725Z pushedAt=2026-12-16T02:04:46.569Z nl=2 -->
 
 ## ge.exec.profilingMode
 
@@ -57,7 +57,7 @@ Profiling configuration options.
     > [!NOTE]
     > This switch will be deprecated in later versions. Use the task\_time switch to control the related data collection.
 
-- aicpu: Collects detailed information about AICPU operators, such as operator execution time and data copy time. The value can be on or off, and defaults to off.
+- **aicpu**: collects detailed information about AI CPU operators, such as operator execution time and data copy time. The value can be **on** or **off**, and the default value is **off**.
 - fp\_point: Specifies the start position of the forward operator in the training network iteration trajectory, used to record the forward computation start timestamp. The configured value is the name of the specified first forward operator. You can save the graph as a .pbtxt file through tf.io.write\_graph in the training script and obtain the name from the file to fill in. You can also leave it empty, in which case the system automatically identifies the start position of the forward operator, for example, "fp\_point":"".
 - bp\_point: Specifies the end position of the backward operator in the training network iteration trajectory, recording the backward computation end timestamp. bp\_point and fp\_point can be used to calculate the forward and backward time. The configured value is the name of the specified last backward operator. You can save the graph as a .pbtxt file through tf.io.write\_graph in the training script and obtain the name from the file to fill in. You can also leave it empty, in which case the system automatically identifies the end position of the backward operator, for example, "bp\_point":"".
 - aic\_metrics: AI Core performance metric collection items. The values are as follows:

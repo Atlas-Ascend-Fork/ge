@@ -1,8 +1,8 @@
 # aclSetTensorShape
 
-<!-- md-trans-meta sourceCommit=dab2d32812d032272e3871f14805454ee3acafe7 translatedAt=2026-11-17T15:20:54.827Z pushedAt=2026-11-18T06:27:06.489Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:26:22.394Z pushedAt=2026-12-16T02:04:46.471Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 <!-- npu="950" id762 -->
 - Ascend 950PR&950DT products: Supported
@@ -22,16 +22,13 @@
 <!-- npu="910" id767 -->
 - Atlas training products: Not supported
 <!-- end id767 -->
-<!-- npu="IPV350" id768 -->
-- IPV350: not supported
-<!-- end id768 -->
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclSetTensorShape_res.md#id1 -->
 
 ## Function Description
 
 After you call [aclCreateTensorDesc](aclCreateTensorDesc.md) to create the tensor description, you can call aclSetTensorShape to set the dims information used when the AI processor processes the tensor internally.
 
-For example, the original Format of an operator is NHWC (with a 4-dimensional original Shape) or NDHWC (with a 5-dimensional original Shape). To improve data access efficiency, the Format is automatically converted during model conversion or online network construction, transforming the original data Format into the Format used for internal computation on the AI processor (NC1HWC0 or NDC1HWC0), and the Shape is derived for internal computation at the same time.
+For example, if the original format of an operator is NHWC (the original shape is 4-dimensional) or NDHWC (the original shape is 5-dimensional), the format is automatically converted during model conversion or online network construction to improve data access efficiency. The original data format is converted to the format used for computation inside the processor (NC1HWC0 or NDC1HWC0), and the shape is inferred for internal computation.
 
 ## Prototype
 

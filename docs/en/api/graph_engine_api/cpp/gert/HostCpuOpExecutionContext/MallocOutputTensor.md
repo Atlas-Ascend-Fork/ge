@@ -1,6 +1,6 @@
 # MallocOutputTensor
 
-<!-- md-trans-meta sourceCommit=0dbcd6a7f5e0903d3b1a7edd19591c135723d9d6 translatedAt=2026-10-28T08:11:30.358Z pushedAt=2026-10-28T08:50:45.481Z nl=2 -->
+<!-- md-trans-meta sourceCommit=6fb6490d618ca832d83f4b94003e6b4e14b4eaea translatedAt=2026-12-07T07:24:56.800Z pushedAt=2026-12-16T02:04:46.581Z nl=2 -->
 
 ## Applicable Products
 
@@ -11,9 +11,9 @@ Supported on all chips.
 - Header file: \#include <exe\_graph/runtime/host\_cpu\_op\_execution\_context.h\>
 - Library file: liblowering.so
 
-## Description
+## Function Description
 
-Allocates Host memory for an output tensor and initializes the basic information of the output tensor.
+Allocates host memory for an output tensor and initializes the basic information of the output tensor.
 
 The memory of the output tensor is managed by the context constructor. The API caller does not need to release it.
 

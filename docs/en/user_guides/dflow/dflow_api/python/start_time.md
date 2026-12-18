@@ -1,6 +1,6 @@
 # start\_time
 
-<!-- md-trans-meta sourceCommit=537d343d7af6b25d23bdc38c9e133ec1c0991c0d translatedAt=2026-11-16T09:38:36.532Z pushedAt=2026-11-17T03:39:12.057Z nl=2 -->
+<!-- md-trans-meta sourceCommit=abc081420c9f8dbc57e62d89634dc4ae3d917e68 translatedAt=2026-12-07T07:57:16.491Z pushedAt=2026-12-15T10:46:01.105Z nl=2 -->
 
 ## Applicable Products
 
@@ -11,7 +11,7 @@
 - Atlas A2 products: Supported
 <!-- end id2 -->
 
-## Function
+## Function Description
 
 Reads and sets the start time of FlowInfo as a property.
 

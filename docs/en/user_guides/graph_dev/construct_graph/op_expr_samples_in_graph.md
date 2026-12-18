@@ -1,6 +1,6 @@
 # Expression Examples of Operators in a Graph
 
-<!-- md-trans-meta sourceCommit=6693584152164a17682ed389feb8e51961ab9533 translatedAt=2026-11-06T11:00:46.682Z pushedAt=2026-11-13T07:22:34.757Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T08:13:43.522Z pushedAt=2026-12-15T10:46:01.128Z nl=2 -->
 
 ## Defining a Data Node (Data)
 
@@ -367,7 +367,7 @@ REG_OP(Cast)
     .OP_END_FACTORY_REG(Cast)
 ```
 
-From the Cast operator prototype definition, you can see that there is a required attribute dst\_type, which indicates the data type after conversion. Setting it to 0 indicates that the data type after conversion is float32. For the mapping between values and data types, see the "ge namespace \>DataType" in [Basic Data Structures and APIs](https://gitcode.com/cann/metadef/blob/master/docs/en/api/README.md).
+As shown in the Cast operator prototype definition, there is a required attribute **dst\_type**, which indicates the data type after conversion. Setting it to **0** means that the data type after conversion is float32. For the mapping between values and data types, see "ge Namespace \> DataType"" in [Basic Data Structures and Interfaces](https://gitcode.com/cann/metadef/blob/9.3.0/docs/en/api/README.md).
 
 ```c++
 auto greater = op::Greater("greater").set_input_x1(const1).set_input_x2(const2);

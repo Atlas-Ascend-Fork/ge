@@ -1,12 +1,12 @@
 # OM2 Model Introduction
 
-<!-- md-trans-meta sourceCommit=becb235792507fcdd0382168301e8d0fb82e3246 translatedAt=2026-11-16T15:15:45.096Z pushedAt=2026-11-17T12:54:44.944Z nl=2 -->
+<!-- md-trans-meta sourceCommit=398819711d8720cacb410bda085487c9e8ec28dc translatedAt=2026-12-07T06:40:50.237Z pushedAt=2026-12-15T10:46:00.893Z nl=2 -->
 
 ## OM2 Overview
 
 OM2 is an offline model format in which GE delivers compilation results in a "model as code" manner. Its file extension is `.om2`, and it is positioned as a transparent execution carrier that connects graph compilation and model deployment. Traditional OM stores model information in a private binary format, and developers usually need dedicated tools to analyze its execution behavior. At load time, the three operations of model structure deserialization, attribute decompression, and operator Task definition parsing account for nearly 30% of the total time, making them one of the main factors affecting model startup speed. The related processing also increases the size of GE at execution time, which is not conducive to fast startup and lightweight deployment in edge and device-side scenarios. To address this, OM2 generates model-specific C++ loading and execution source code and the dynamic library `lib<model_name>_om2.so` at compile time, and packages them together with model metadata, constant weights, operator binaries, and debug information into a ZIP file that can be directly decompressed and viewed. This improves model readability and debuggability while reducing the aforementioned processing overhead at load time. At runtime, the application reuses the acl Model API. The OM2 executor parses `model_meta.json`, constant configuration, operator binaries, and the model dynamic library from the archived data in memory, loads the model dynamic library through `dlopen`/`dlsym` and binds its exported C APIs to complete model loading, execution, and resource release. The model dynamic library calls Runtime APIs on the Host side to drive operator binaries to execute on the Ascend NPU. The overall relationship is shown in the following figure.
 
-![](../figures/om2_overall_relationship.png "OM2 overall relationship")
+![Relationship diagram](../figures/om2_overall_relationship.png "OM2 overall relationship diagram")
 
 Generating the `.om2` file completes model compilation. At runtime, the user passes the model file path to `aclmdlLoadFromFile`, or passes the complete model data to `aclmdlLoadFromMem`, and obtains `modelId` after successful loading. After preparing the input and output, the user initiates inference through `aclmdlExecute` or `aclmdlExecuteAsync`, and calls `aclmdlUnload` after use. Archive parsing and model dynamic library loading are completed by the OM2 execution path inside acl, and the application does not need to decompress the archive in advance. For the specific call flow, see [Loading and Executing the OM2 Model](#loading-and-executing-the-om2-model).
 
@@ -15,7 +15,7 @@ Generating the `.om2` file completes model compilation. At runtime, the user pas
 - **Transparent model structure**: The model structure, execution source code, weights, and operator binaries can be viewed with a general-purpose decompression tool, turning the compilation artifact from a "black box" into a model package that can be directly analyzed.
 - **Improved loading performance**: Compared with OM, model loading performance is improved by 80%. Model-specific loading and execution code is generated at compile time, eliminating the overhead of Protobuf parsing and graph and Task structure restoration at load time.
 - **Locatable issues**: The generated source code clearly presents the operator scheduling order, resource management, and address usage logic. Combined with model debug information, it helps developers locate precision and performance issues.
-- **Small runtime dependency**: Only the minimum dependencies required for model scheduling are retained, and the dump function can be trimmed on demand, facilitating lightweight deployment in resource-constrained edge and device-side environments.
+- **Small dependency at execution time**: Only the minimum dependencies required for model scheduling are reserved, and the dump function can be trimmed on demand, facilitating lightweight deployment in resource-constrained edge and device-side environments.
 - **Reuse of acl APIs**: Existing aclmdl loading, execution, and unload APIs are reused. Regular migration only requires adjusting the model compilation parameters and load path, reducing integration costs.
 
 ### Cost of Use
@@ -36,7 +36,7 @@ The usage process is: **compile to generate `.om2` → load the model through ac
 
 ### Preparing the Environment
 
-- See [Environment Preparation](../overview/environment_setup.md).
+- See [Environment Setup](../overview/environment_setup.md).
 - Prepare a convertible original model (ONNX is used as an example below) and inference input data. For a complete application, see the image classification sample in [Migration from OM and Sample Experience](#migration-from-om-and-sample-experience).
 - **The target operating system and CPU architecture of the model dynamic library must be consistent with the operating environment of the executor**. By default, it is generated according to the compilation environment. For example, a model natively compiled in a Linux/x86_64 environment cannot be directly executed in a Linux/aarch64 environment. For cross-compilation instructions, see [Target Environment](#target-environment).
 
@@ -203,3 +203,9 @@ auto ret = ge::aclgrphBuildModel(graph, build_options, model);
 ### Load Configuration Items
 
 For the support of load configuration items for OM2, see [aclmdlConfigAttr](../../../api/graph_engine_api/c/acl/aclmdlConfigAttr.md). For the configuration API usage, see [aclmdlSetConfigOpt](../../../api/graph_engine_api/c/acl/aclmdlSetConfigOpt.md) and [aclmdlLoadWithConfig](../../../api/graph_engine_api/c/acl/aclmdlLoadWithConfig.md). If an unsupported item is detected in the configuration at load time, `ACL_ERROR_INVALID_PARAM` is returned.
+
+### Precision Debugging Tools
+
+<!-- npu="950,A3,910b,910,310p" id2 -->
+When the dump and overflow detection functions are enabled in OM2 model scenarios, ensure that the driver software package version is no earlier than Ascend HDK 26.3.0.
+<!-- end id2 -->

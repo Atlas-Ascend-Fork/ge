@@ -1,6 +1,6 @@
 # aclCompileOpt
 
-<!-- md-trans-meta sourceCommit=a0ebfd022a9200d2cd068bee8ba395fc30eab4d9 translatedAt=2026-11-17T13:33:28.327Z pushedAt=2026-11-18T02:46:42.336Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T05:58:48.033Z pushedAt=2026-12-16T02:04:46.360Z nl=2 -->
 
 ## Definition
 
@@ -34,36 +34,36 @@ Used for Configuration of the operator precision mode of the network model. If N
 
     Configuring force\_fp32 or cube\_fp16in\_fp32out has the same effect. This option indicates that when an operator on the AI Core supports both float32 and float16 data types, the system selects different processing methods based on the operator type. cube\_fp16in\_fp32out is newly added in the new version, and its semantics are clearer for matrix computation operators.
 
-  - For matrix computation operators, the system processes them based on the support status of the operator implementation:
+    - For matrix computation operators, the system processes them based on the support status of the operator implementation:
         1. Preferentially select float16 as the input data type and float32 as the output data type;
         2. If the scenario in 1 is not supported, select float32 as the input data type and float32 as the output data type;
         3. If the scenario in 2 is not supported, select float16 as the input data type and float16 as the output data type;
         4. If the scenario in 3 is not supported, an error is reported.
 
-  - For vector computation operators, it indicates that the operator precision in the original image is float16 or bfloat16, and float32 is forcibly selected.
+    - For vector computation operators, it indicates that the operator precision in the original graph is float16 or bfloat16, and float32 is forcibly selected.
 
-    If some operators exist in the original image and the implementation of these operators on the AI Core does not support float32, for example, an operator only supports the float16 type, this parameter does not take effect and the supported float16 is still used. If the implementation of these operators on the AI Core does not support float32 and a blocklist is also configured (precision\_reduce = false), the float32 AI CPU operators are used. If the AI CPU operators are also not supported, an error is reported during execution.
+        If some operators exist in the original graph and the implementation of these operators on the AI Core does not support float32, for example, an operator only supports the float16 type, this parameter does not take effect and the supported float16 is still used. If the implementation of these operators on the AI Core does not support float32 and a blocklist is also configured (precision\_reduce = false), the float32 AI CPU operators are used. If the AI CPU operators are also not supported, an error is reported during execution.
 
 - **force\_fp16 (default):**
 
-    Indicates that when the operator precision in the original image is float16, bfloat16, or float32, float16 is forcibly selected.
+    Indicates that when the operator precision in the original graph is float16, bfloat16, or float32, float16 is forcibly selected.
 
 - **allow\_fp32\_to\_fp16:**
-  - For matrix operators:
-    - If the operator precision in the original image is float32, the precision is preferentially reduced to float16. If the operator on the AI Core does not support float16, float32 is selected. If the operator on the AI Core does not support float32, the AI CPU operator is used for computation. If the AI CPU operator is also not supported, an error is reported during execution.
-    - If the operator precision in the original image is bfloat16, the original image precision bfloat16 is preferentially used. If the operator on the AI Core does not support bfloat16, float32 is selected. If the operator on the AI Core does not support float32, the precision is directly reduced to float16. If the operator on the AI Core does not support float16, the AI CPU operator is used for computation. If the AI CPU operator is also not supported, an error is reported during execution.
+    - For matrix operators:
+        - If the operator precision in the original graph is float32, the precision is preferentially reduced to float16. If the operator on the AI Core does not support float16, float32 is selected. If the operator on the AI Core does not support float32, the AI CPU operator is used for computation. If the AI CPU operator is also not supported, an error is reported during execution.
+        - If the operator precision in the original graph is bfloat16, the original graph precision bfloat16 is preferentially used. If the operator on the AI Core does not support bfloat16, float32 is selected. If the operator on the AI Core does not support float32, the precision is directly reduced to float16. If the operator on the AI Core does not support float16, the AI CPU operator is used for computation. If the AI CPU operator is also not supported, an error is reported during execution.
 
-  - For vector operators, the original image precision is preferentially retained:
-    - If the operator precision in the original image is float32, the original image precision float32 is preferentially used. If the operator on the AI Core does not support float32, the precision is directly reduced to float16. If the operator on the AI Core does not support float16, the AI CPU operator is used for computation. If the AI CPU operator is also not supported, an error is reported during execution.
-    - If the operator precision in the original image is bfloat16, the original image precision bfloat16 is preferentially used. If the operator on the AI Core does not support bfloat16, float32 is selected. If the operator on the AI Core does not support float32, the precision is directly reduced to float16. If the operator on the AI Core does not support float16, the AI CPU operator is used for computation. If the AI CPU operator is also not supported, an error is reported during execution.
+    - For vector operators, the original graph precision is preferentially retained:
+        - If the operator precision in the original graph is float32, the original graph precision float32 is preferentially used. If the operator on the AI Core does not support float32, the precision is directly reduced to float16. If the operator on the AI Core does not support float16, the AI CPU operator is used for computation. If the AI CPU operator is also not supported, an error is reported during execution.
+        - If the operator precision in the original graph is bfloat16, the original graph precision bfloat16 is preferentially used. If the operator on the AI Core does not support bfloat16, float32 is selected. If the operator on the AI Core does not support float32, the precision is directly reduced to float16. If the operator on the AI Core does not support float16, the AI CPU operator is used for computation. If the AI CPU operator is also not supported, an error is reported during execution.
 
 - **must\_keep\_origin\_dtype:**
 
-    Keep the original image precision.
+    Keep the original graph precision.
 
-  - If the precision of an operator in the original image is float16, and the implementation of this operator on the AI Core does not support float16 but only supports float32 and bfloat16, the system automatically uses the higher precision float32.
-  - If the precision of an operator in the original image is float16, and the implementation of this operator on the AI Core does not support float16 but only supports bfloat16, the float16 AI CPU operator is used. If the AI CPU operator is also not supported, an error is reported.
-  - If the precision of an operator in the original image is float32, and the implementation of this operator on the AI Core does not support the float32 type but only supports the float16 type, the float32 AI CPU operator is used. If the AI CPU operator is also not supported, an error is reported.
+    - If the precision of an operator in the original graph is float16, and the implementation of this operator on the AI Core does not support float16 but only supports float32 and bfloat16, the system automatically uses the higher precision float32.
+    - If the precision of an operator in the original graph is float16, and the implementation of this operator on the AI Core does not support float16 but only supports bfloat16, the float16 AI CPU operator is used. If the AI CPU operator is also not supported, an error is reported.
+    - If the precision of an operator in the original graph is float32, and the implementation of this operator on the AI Core does not support the float32 type but only supports the float16 type, the float32 AI CPU operator is used. If the AI CPU operator is also not supported, an error is reported.
 
 - **allow\_mix\_precision/allow\_mix\_precision\_fp16:**
 
@@ -73,9 +73,9 @@ Used for Configuration of the operator precision mode of the network model. If N
 
     If this mode is configured, you can view the value of the "precision\_reduce" parameter in the built-in optimization strategy file `${INSTALL_DIR}/opp/built-in/op_impl/ai_core/tbe/config/xxx/aic-xxx-ops-info-*.json`:
 
-  - If the value is true (trustlist), it indicates that the current float32 and bfloat16 operators are allowed to be reduced to float16 precision.
-  - If the value is false (blocklist), the current float32 and bfloat16 operators are not allowed to reduce precision to float16, and the corresponding operators still use float32 or bfloat16 precision.
-  - If the operator in the network model is not configured with this parameter (graylist), the mixed precision processing mechanism of the current operator remains consistent with that of the previous operator. That is, if the previous operator supports precision reduction, the current operator also supports precision reduction; if the previous operator does not allow precision reduction, the current operator does not support precision reduction either.
+    - If the value is true (trustlist), it indicates that the current float32 and bfloat16 operators are allowed to be reduced to float16 precision.
+    - If the value is false (blocklist), the current float32 and bfloat16 operators are not allowed to reduce precision to float16, and the corresponding operators still use float32 or bfloat16 precision.
+    - If the operator in the network model is not configured with this parameter (graylist), the mixed precision processing mechanism of the current operator remains consistent with that of the previous operator. That is, if the previous operator supports precision reduction, the current operator also supports precision reduction; if the previous operator does not allow precision reduction, the current operator does not support precision reduction either.
 
     <!-- npu="950,A3,910b,310b" id1 -->
 - **allow\_mix\_precision\_bf16:**
@@ -84,15 +84,15 @@ Used for Configuration of the operator precision mode of the network model. If N
 
     If this mode is configured, you can view the value of the "precision\_reduce" parameter in the built-in optimization strategy file `${INSTALL_DIR}/opp/built-in/op_impl/ai_core/tbe/config/xxx/aic-xxx-ops-info-*.json`:
 
-  - If the value is true (trustlist), the current float32 operator is allowed to reduce precision to bfloat16.
-  - If the value is false (blocklist), the current float32 operator is not allowed to reduce precision to bfloat16, and the corresponding operator still uses float32 precision.
-  - If the operator in the network model is not configured with this parameter (graylist), the mixed precision processing mechanism of the current operator remains consistent with that of the previous operator. That is, if the previous operator supports precision reduction, the current operator also supports precision reduction; if the previous operator does not allow precision reduction, the current operator does not support precision reduction either.
+    - If the value is true (trustlist), the current float32 operator is allowed to reduce precision to bfloat16.
+    - If the value is false (blocklist), the current float32 operator is not allowed to reduce precision to bfloat16, and the corresponding operator still uses float32 precision.
+    - If the operator in the network model is not configured with this parameter (graylist), the mixed precision processing mechanism of the current operator remains consistent with that of the previous operator. That is, if the previous operator supports precision reduction, the current operator also supports precision reduction; if the previous operator does not allow precision reduction, the current operator does not support precision reduction either.
     <!-- end id1 -->
 
     <!-- npu="950,A3,910b,310b" id2 -->
 - **allow\_fp32\_to\_bf16:**
-  - If the operator precision in the original image is float32, the original image precision float32 is used preferentially. If the operator on the AI Core does not support float32, the precision is reduced to bfloat16; if the operator on the AI Core does not support bfloat16, the AI CPU operator is used for computation; if the AI CPU operator does not support it either, an error is reported.
-  - If the operator precision in the original image is bfloat16, the original image precision bfloat16 is used first. If the operator on the AI Core does not support bfloat16, float32 is selected. If the operator on the AI Core does not support float32, the AI CPU operator is used for computation. If the AI CPU operator does not support it either, an error is reported during execution.
+    - If the operator precision in the original graph is float32, the original graph precision float32 is used preferentially. If the operator on the AI Core does not support float32, the precision is reduced to bfloat16; if the operator on the AI Core does not support bfloat16, the AI CPU operator is used for computation; if the AI CPU operator does not support it either, an error is reported.
+    - If the operator precision in the original graph is bfloat16, the original graph precision bfloat16 is used first. If the operator on the AI Core does not support bfloat16, float32 is selected. If the operator on the AI Core does not support float32, the AI CPU operator is used for computation. If the AI CPU operator does not support it either, an error is reported during execution.
     <!-- end id2 -->
 
 ## ACL\_AICORE\_NUM Value Description
@@ -102,10 +102,6 @@ Used to configure the AI Core count used during model compilation.
 <!-- npu="950,A3,910b,910,310p,310b" id3 -->
 This setting does not take effect in the current version.
 <!-- end id3 -->
-
-<!-- npu="IPV350" id4 -->
-This setting does not take effect in the current version.
-<!-- end id4 -->
 
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclCompileOpt_res.md#id1 -->
 
@@ -152,13 +148,13 @@ Used to configure the TBE operator debug function switch.
 **The value description is as follows:**
 
 - 0: (Default) Disables the operator debug function. The operator build directory kernel\_meta is **not generated** in the current execution path.
-- 1: Enable the operator debug function. It generates a kernel\_meta folder in the current execution path, and in that folder **generates** \*.o (operator binary file), \*.json files (operator description file), and TBE instruction mapping files (operator cce file \*.cce and python-cce mapping file \*\_loc.json) for subsequent analysis of AICore Error issues.
+- **1**: Enables the operator debug function. A **kernel\_meta** folder is generated in the current execution path, and the **\*.o** (operator binary file), **\*.json** file (operator description file), and TBE instruction mapping files (operator cce file **\*.cce** and python-cce mapping file **\*\_loc.json**) are **generated** in this folder for subsequent analysis of AI Core error issues.
 
     <!-- npu="950" id5 -->
     The Ascend 950PR&950DT  products do not generate TBE instruction mapping files.
     <!-- end id5 -->
 
-- 2: Enable the operator debug function. It generates a kernel\_meta folder in the current execution path, and in that folder **generates** \*.o (operator binary file), \*.json files (operator description file), and TBE instruction mapping files (operator cce file \*.cce and python-cce mapping file \*\_loc.json) for subsequent analysis of AICore Error issues. In addition, setting the value to 2 disables the compilation optimization switch and enables the ccec debug function (the ccec compiler option is set to -O0-g).
+- **2**: Enables the operator debug function. A **kernel\_meta** folder is generated in the current execution path, and the **\*.o** (operator binary file), **\*.json** file (operator description file), and TBE instruction mapping files (operator cce file **\*.cce** and python-cce mapping file **\*\_loc.json**) are **generated** in this folder for subsequent analysis of AI Core error issues. In addition, when the value is set to **2**, the compilation optimization switch is disabled and the ccec debug function is enabled (the ccec compiler option is set to **-O0-g**).
 
     <!-- npu="950" id6 -->
     The Ascend 950PR&950DT  products do not generate TBE instruction mapping files.
@@ -259,7 +255,7 @@ The path supports uppercase and lowercase letters (a-z, A-Z), digits (0-9), unde
 
 If the ACL\_OP\_DEBUG\_LEVEL compilation option is set, the compilation cache feature is enabled only when the option value is 0; other values disable the compilation cache feature.
 
-In addition to setting the enum value here, you can also configure the environment variable ASCEND\_CACHE\_PATH to specify the cache directory for operator compilation files. The priority of these methods is: setting the enum value in this section \> setting the environment variable \> the default path. For detailed configuration of the environment variable, see [*Environment Variable Reference*](https://gitcode.com/cann/docs/blob/master/docs/en/env-vars/README.md).
+To configure the cache directory for operator build files, in addition to setting the enumeration value here, you can also configure the environment variable **ASCEND\_CACHE\_PATH**. The priority of these methods is as follows: setting the enumeration value here \> setting the environment variable \> the default path. For details about the environment variable configuration, see [Environment Variable Reference](https://gitcode.com/cann/docs/blob/9.3.0/docs/en/env-vars/README.md).
 
 ## ACL\_OP\_PERFORMANCE\_MODE Value Description
 
@@ -306,7 +302,7 @@ For Atlas inference products, the default value of this option is enable.
 <!-- end id13 -->
 
 <!-- npu="950,A3,910b,910,310p,310b" id17 -->
-If this parameter is set to disable, install the operator binary package. For details, see [*CANN Software Installation*](https://www.hiascend.com/document/detail/en/CANNCommunityEdition/latest/softwareinst/instg/instg_0000.html?OS=openEuler&InstallType=netyum).
+If the value of this parameter is **disable**, install the operator binary file package. See [CANN Software Installation](https://www.hiascend.com/document/detail/en/CANNCommunityEdition/930/softwareinst/instg/instg_0000.html?OS=openEuler&InstallType=netyum).
 <!-- end id17 -->
 
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclCompileOpt_res.md#id2 -->
@@ -390,25 +386,25 @@ Compared with the ACL\_PRECISION\_MODE option, ACL\_PRECISION\_MODE\_V2 is newly
 
 - **origin:**
 
-    Keep the original image precision.
+    Keep the original graph precision.
 
-  - If the precision of an operator in the original image is float16, and the implementation of this operator on the AI Core does not support float16 but only supports float32 and bfloat16, the system automatically uses the higher precision float32.
-  - If the precision of an operator in the original image is float16, and the implementation of this operator on the AI Core does not support float16 but only supports bfloat16, the float16 AI CPU operator is used. If the AI CPU operator is also not supported, an error is reported.
-  - If the precision of an operator in the original image is float32, and the implementation of this operator on the AI Core does not support the float32 type but only supports the float16 type, the float32 AI CPU operator is used. If the AI CPU operator is also not supported, an error is reported.
+    - If the precision of an operator in the original graph is float16, and the implementation of this operator on the AI Core does not support float16 but only supports float32 and bfloat16, the system automatically uses the higher precision float32.
+    - If the precision of an operator in the original graph is float16, and the implementation of this operator on the AI Core does not support float16 but only supports bfloat16, the float16 AI CPU operator is used. If the AI CPU operator is also not supported, an error is reported.
+    - If the precision of an operator in the original graph is float32, and the implementation of this operator on the AI Core does not support the float32 type but only supports the float16 type, the float32 AI CPU operator is used. If the AI CPU operator is also not supported, an error is reported.
 
 - **cube\_fp16in\_fp32out:**
 
     When the operator on the AI Core supports both float32 and float16 data types, the system selects different processing methods based on the operator type.
 
-  - For matrix computation operators, the system processes them based on the support status of the operator implementation:
+    - For matrix computation operators, the system processes them based on the support status of the operator implementation:
         1. Preferentially select float16 as the input data type and float32 as the output data type;
         2. If the scenario in 1 is not supported, select float32 as the input data type and float32 as the output data type;
         3. If the scenario in 2 is not supported, select float16 as the input data type and float16 as the output data type;
         4. If the scenario in 3 is not supported, an error is reported.
 
-  - For vector computation operators, it indicates that the operator precision in the original image is float16 or bfloat16, and float32 is forcibly selected.
+    - For vector computation operators, it indicates that the operator precision in the original graph is float16 or bfloat16, and float32 is forcibly selected.
 
-        If some operators exist in the original image and the implementation of these operators on the AI Core does not support float32, for example, an operator only supports the float16 type, this parameter does not take effect and the supported float16 is still used. If the implementation of these operators on the AI Core does not support float32 and a blocklist is also configured (precision\_reduce = false), the float32 AI CPU operators are used. If the AI CPU operators are also not supported, an error is reported during execution.
+        If some operators exist in the original graph and the implementation of these operators on the AI Core does not support float32, for example, an operator only supports the float16 type, this parameter does not take effect and the supported float16 is still used. If the implementation of these operators on the AI Core does not support float32 and a blocklist is also configured (precision\_reduce = false), the float32 AI CPU operators are used. If the AI CPU operators are also not supported, an error is reported during execution.
 
 - **mixed\_float16:**
 
@@ -416,9 +412,9 @@ Compared with the ACL\_PRECISION\_MODE option, ACL\_PRECISION\_MODE\_V2 is newly
 
     If this mode is configured, you can view the value of the "precision\_reduce" parameter in the built-in optimization strategy file `${INSTALL_DIR}/opp/built-in/op_impl/ai_core/tbe/config/xxx/aic-xxx-ops-info-*.json`:
 
-  - If the value is true (trustlist), it indicates that the current float32 and bfloat16 operators are allowed to be reduced to float16 precision.
-  - If the value is false (blocklist), the current float32 and bfloat16 operators are not allowed to reduce precision to float16, and the corresponding operators still use float32 or bfloat16 precision.
-  - If the operator in the network model is not configured with this parameter (graylist), the mixed precision processing mechanism of the current operator remains consistent with that of the previous operator. That is, if the previous operator supports precision reduction, the current operator also supports precision reduction; if the previous operator does not allow precision reduction, the current operator does not support precision reduction either.
+    - If the value is true (trustlist), it indicates that the current float32 and bfloat16 operators are allowed to be reduced to float16 precision.
+    - If the value is false (blocklist), the current float32 and bfloat16 operators are not allowed to reduce precision to float16, and the corresponding operators still use float32 or bfloat16 precision.
+    - If the operator in the network model is not configured with this parameter (graylist), the mixed precision processing mechanism of the current operator remains consistent with that of the previous operator. That is, if the previous operator supports precision reduction, the current operator also supports precision reduction; if the previous operator does not allow precision reduction, the current operator does not support precision reduction either.
 
     <!-- npu="950,A3,910b,310b" id15 -->
 - **mixed\_bfloat16:**
@@ -427,9 +423,9 @@ Compared with the ACL\_PRECISION\_MODE option, ACL\_PRECISION\_MODE\_V2 is newly
 
     If this mode is configured, you can view the value of the "precision\_reduce" parameter in the built-in optimization strategy file `${INSTALL_DIR}/opp/built-in/op_impl/ai_core/tbe/config/xxx/aic-xxx-ops-info-*.json`:
 
-  - If the value is true (trustlist), the current float32 operator is allowed to reduce precision to bfloat16.
-  - If the value is false (blocklist), the current float32 operator is not allowed to reduce precision to bfloat16, and the corresponding operator still uses float32 precision.
-  - If the operator in the network model is not configured with this parameter (graylist), the mixed precision processing mechanism of the current operator remains consistent with that of the previous operator. That is, if the previous operator supports precision reduction, the current operator also supports precision reduction; if the previous operator does not allow precision reduction, the current operator does not support precision reduction either.
+    - If the value is true (trustlist), the current float32 operator is allowed to reduce precision to bfloat16.
+    - If the value is false (blocklist), the current float32 operator is not allowed to reduce precision to bfloat16, and the corresponding operator still uses float32 precision.
+    - If the operator in the network model is not configured with this parameter (graylist), the mixed precision processing mechanism of the current operator remains consistent with that of the previous operator. That is, if the previous operator supports precision reduction, the current operator also supports precision reduction; if the previous operator does not allow precision reduction, the current operator does not support precision reduction either.
     <!-- end id15 -->
 
     <!-- npu="950" id16 -->
@@ -439,9 +435,9 @@ Compared with the ACL\_PRECISION\_MODE option, ACL\_PRECISION\_MODE\_V2 is newly
 
     If this mode is configured, you can view the value of the "**precision\_reduce**" parameter in the built-in optimization strategy file `${INSTALL_DIR}/opp/built-in/op_impl/ai_core/tbe/config/xxx/aic-xxx-ops-info-*.json`:
 
-  - If the value is true (trustlist), the current float16, bfloat16, and float32 operators are allowed to be reduced in precision to hifloat8.
-  - If the value is false (blocklist), the current float16, bfloat16, and float32 operators are not allowed to be reduced in precision to hifloat8, and the corresponding operators still use float16, bfloat16, or float32 precision.
-  - If this parameter is not configured for the operators in the original graph (graylist), the mixed precision processing mechanism of the current operator is consistent with that of the previous operator. That is, if the previous operator supports precision reduction, the current operator also supports precision reduction; if the previous operator does not allow precision reduction, the current operator does not support precision reduction either.
+    - If the value is true (trustlist), the current float16, bfloat16, and float32 operators are allowed to be reduced in precision to hifloat8.
+    - If the value is false (blocklist), the current float16, bfloat16, and float32 operators are not allowed to be reduced in precision to hifloat8, and the corresponding operators still use float16, bfloat16, or float32 precision.
+    - If this parameter is not configured for the operators in the original graph (graylist), the mixed precision processing mechanism of the current operator is consistent with that of the previous operator. That is, if the previous operator supports precision reduction, the current operator also supports precision reduction; if the previous operator does not allow precision reduction, the current operator does not support precision reduction either.
 
 - **cube\_hif8:**
 

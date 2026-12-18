@@ -1,10 +1,10 @@
 # AscIR and AscGraph
 
-<!-- md-trans-meta sourceCommit=ec680cdffb4720ae88924b46f9a0e4e4707d986e translatedAt=2026-11-06T10:26:46.081Z pushedAt=2026-11-12T06:39:58.321Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T08:01:43.534Z pushedAt=2026-12-15T10:46:01.114Z nl=2 -->
 
 ## Overview
 
-Ascend C IR (hereinafter referred to as AscIR) is a set of IRs defined based on the Ascend C language, dedicated to the backend work of the automatic fusion software stack. IRs in AscIR correspond to the [Ascend C APIs](https://gitcode.com/cann/asc-devkit/blob/master/docs/en/api/README.md). The type of AscIR is used to distinguish the corresponding Ascend C API; the input, output, and attribute in the AscIR definition are mapped to various parameters of the Ascend C APIs.
+AscendC IR (hereinafter referred to as AscIR) is a set of IR defined based on the Ascend C language, specifically responsible for the backend work of the automatic fusion software stack. AscIR corresponds one-to-one with the [Ascend C API Reference](https://gitcode.com/cann/asc-devkit/blob/9.3.0/docs/en/api/README.md): the type of AscIR is used to distinguish the corresponding Ascend C API; the inputs, outputs, attributes, and other contents in the AscIR definition are respectively mapped to the various parameters of the Ascend C API.
 
 As learned from [Fusion Principles](../autofuse/overview.md), if the fusion scope is expressed by a FusedGraph, the FusedGraph contains at least one AscBackend node. One AscBackend node corresponds to one AscGraph, and one AscGraph contains multiple AscIR nodes. AscIR and AscGraph are described separately below.
 
@@ -69,7 +69,7 @@ A node is an entity instantiated from AscIR, and its inputs, outputs, and attrib
     The complete computation semantics of a node consists of the following parts:
 
   - **Node type**: the computation type of the node, for example, Add represents addition.
-  - **Node attributes**: necessary information that supplements the description of the computation logic. For example, the **dst\_type** attribute of a Cast node specifies the target data type to which the input data is to be converted.
+  - **Node attribute**: used to supplement the necessary information for describing the computation logic. For example, the **dst\_dtype** attribute of a Cast node indicates the target data type to which the input data needs to be converted.
   - **Description of inputs and outputs**: for some nodes, the above information of the inputs and outputs is required to jointly describe the computation logic. For example, the Broadcast node relies on the **repeats** and **axis** nodes of the inputs and outputs to determine on which axis broadcasting occurs, and the Cast node relies on the **dtype** attribute of the output to determine the data type to which the input is to be converted.
 
 - **Attributes of a node**
@@ -177,7 +177,7 @@ AscGraph expresses inputs and outputs through nodes of specific types, and the c
 
 ### HintGraph
 
-HintGraph corresponds to the stage of the backend entry. To be precise, HintGraph is the specification for the input of the Auto Schedule module. In the HintGraph stage, all buffers (including UB and GM) are considered infinite, and each node is an independent loop that completes the processing of its input. In addition, the HintGraph stage does not consider core splitting and assumes that all operators complete their computation on a single core. For example, consider the following HintGraph:
+HintGraph corresponds to the stage of the backend entry. To be precise, HintGraph is the specification of the input to the Auto Schedule module. In the HintGraph stage, all memory is considered infinite (including UB and GM), and each node is an independent loop that completes the processing of the input; simultaneously, the HintGraph stage does not consider core splitting, and all operators are considered to complete computation on a core. For example, there is the following HintGraph:
 
 ![Illustration](../figures/hintgraph.png)
 
@@ -187,7 +187,7 @@ In the HintGraph stage, certain requirements and conventions are imposed on AscG
 
 #### Continuity Conventions
 
-- Explicit Broadcast: If a Broadcast operation occurs during computation, it must be expressed explicitly, that is, a Broadcast operator must be added to the graph.
+- Explicit broadcast: if a broadcast operation occurs during computation, it must be explicitly expressed, that is, the broadcast operator must be added in the graph construction.
 - Centralized Broadcast: If such an operation occurs, it must be performed immediately after load without any other computation in between.
 - Single-axis Broadcast: If multi-axis broadcast occurs, each Broadcast node broadcasts at most one axis.
 
@@ -195,7 +195,7 @@ In the HintGraph stage, certain requirements and conventions are imposed on AscG
 
 An AscGraph can have only one set of loop axes. That is, the **sched.axis** of all nodes on the graph must be identical.
 
-#### keep\_dims Is Always true for Reduction
+#### Reduction Always keep\_dims
 
 There is no **keep\_dims** parameter in reduction operations and **keep\_dims** is considered **true** by default.
 
@@ -220,7 +220,7 @@ If loop axes have been reordered, for example, in the above example, the order b
 
 In the axis attributes, the following fields express the transformation relationship of an axis:
 
-- **axis.type**: type of axis transformation from which this axis is produced. If an axis undergoes multiple transformations, this type stores only the transformation type of the last transformation.
+- **axis.type**: represents which axis transformation type produces this axis. If an axis has undergone multiple transformations, this type saves only the last transformation type.
   - **kAxisTypeOriginal**: original axis, which has not been split or merged.
   - **kAxisTypeBlockOuter**: outer axis after block splitting.
   - **kAxisTypeBlockInner**: inner axis after block splitting.

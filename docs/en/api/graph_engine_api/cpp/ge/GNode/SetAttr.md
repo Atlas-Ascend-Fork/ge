@@ -1,6 +1,6 @@
 # SetAttr
 
-<!-- md-trans-meta sourceCommit=84719ef8084affb0771904e2525c615132365471 translatedAt=2026-10-16T14:09:24.985Z pushedAt=2026-10-28T07:40:22.717Z nl=2 -->
+<!-- md-trans-meta sourceCommit=6fb6490d618ca832d83f4b94003e6b4e14b4eaea translatedAt=2026-12-07T07:05:34.093Z pushedAt=2026-12-16T02:04:46.540Z nl=2 -->
 
 ## Applicable Products
 
@@ -11,7 +11,7 @@ Supported on all chips.
 - Header file: \#include <graph/gnode.h\>
 - Library file: **libgraph.so**
 
-## Description
+## Function Description
 
 Sets the attribute value of a **Node** attribute.
 
@@ -32,7 +32,7 @@ A **Node** can contain multiple attributes. After the value is set for the first
 - Tensor list: std::vector<Tensor\>
 - OpBytes: Byte array, vector<uint8\_t\>
 - AttrValue type
-- Integer 2D list type: std::vector<std::vector<int64\_t\>
+- Two-dimensional integer list type: std::vector<std::vector<int64\_t\>\>
 - DataType list type: vector\<ge::DataType\>
 - **DataType** type: **DataType**
 

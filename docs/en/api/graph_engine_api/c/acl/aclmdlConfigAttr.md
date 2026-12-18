@@ -1,6 +1,6 @@
 # aclmdlConfigAttr
 
-<!-- md-trans-meta sourceCommit=fcba9ddddeed35cd2a7a0ade347fab638d62fcb2 translatedAt=2026-11-17T14:04:55.145Z pushedAt=2026-11-18T03:18:58.564Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:06:08.606Z pushedAt=2026-12-16T02:04:46.389Z nl=2 -->
 
 ## Definition
 
@@ -98,13 +98,6 @@ The values of ACL\_MDL\_LOAD\_TYPE\_SIZET (indicating the model loading mode) ar
 
 Pointer to the path of the om/om2 model file. This option is required if the model is loaded from a file. For details about how to obtain the model file, see "[--mode](../../../../user_guides/atc_tools/CLI_options/--mode.md)" in *[ATC Offline Model Compilation Tool](../../../../user_guides/atc_tools/README.md)*.
 
-<!-- npu="IPV350" id2 -->
-On IPV350, model files with the exeom suffix are also supported. The differences between om and exeom model files are as follows:
-
-- The \*.om file is not aware of the specific hardware scheduling capability and contains an abstract data structure in an intermediate state. During the model loading phase, the runtime data structure is generated based on the scheduling characteristics of the specific execution platform.
-- The \*.exeom file is aware of the specific hardware scheduling capability and contains the runtime data structure of the target execution platform (this data is saved in binary form in the \*.exeom file). During the model loading phase, the binary content is loaded and restored. Based on the data area address passed by the user application or the actually allocated data address, the address pointer values in the binary are refreshed, and then the binary content is directly copied to the Device, improving the model loading performance and reducing the peak memory occupancy during model loading. **In some resource-constrained scenarios, it is recommended to use the \*.exeom model file to enhance product competitiveness.**
-<!-- end id2 -->
-
 ## ACL\_MDL\_MEM\_ADDR\_PTR Value Description
 
 Start address of the om/om2 model in memory. This option is required if the model is loaded from memory.
@@ -125,25 +118,13 @@ Size of the weight memory, in bytes. This option is required if you need to mana
 
 Pointer to the working memory required by the om/om2 model on the Device (for storing temporary data during model execution). This option is required if you need to manage the working memory. If this option is not configured, the memory is managed by the system.
 
-<!-- npu="IPV350" id3 -->
-This configuration is not supported in the current version.
-<!-- end id3 -->
-
 ## ACL\_MDL\_WORKSPACE\_SIZET Value Description
 
 Size of the working memory required by the om/om2 model, in bytes. This option is required if you need to manage the working memory, and it is used together with the ACL\_MDL\_WORKSPACE\_ADDR\_PTR option. The value corresponding to this option is of the size\_t type.
 
-<!-- npu="IPV350" id4 -->
-This configuration is not supported in the current version.
-<!-- end id4 -->
-
 ## ACL\_MDL\_INPUTQ\_NUM\_SIZET Value Description
 
 om model input queue size. When loading a model with a queue, this option is required and is used together with the ACL\_MDL\_INPUTQ\_ADDR\_PTR option. The value corresponding to this option is of the size\_t type.
-
-<!-- npu="IPV350" id5 -->
-This configuration is not supported in the current version.
-<!-- end id5 -->
 
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclmdlConfigAttr_res.md#id1 -->
 
@@ -151,29 +132,17 @@ This configuration is not supported in the current version.
 
 Pointer to the om model input queue ID. This option is required when loading a model with a queue. Each model input corresponds to one queue ID.
 
-<!-- npu="IPV350" id6 -->
-This configuration is not supported in the current version.
-<!-- end id6 -->
-
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclmdlConfigAttr_res.md#id2 -->
 
 ## ACL\_MDL\_OUTPUTQ\_NUM\_SIZET Value Description
 
 Size of the om model output queue. This option is required when loading a model with a queue, and is used together with the ACL\_MDL\_OUTPUTQ\_ADDR\_PTR option. The value corresponding to this option is of the size\_t type.
 
-<!-- npu="IPV350" id7 -->
-This configuration is not supported in the current version.
-<!-- end id7 -->
-
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclmdlConfigAttr_res.md#id3 -->
 
 ## ACL\_MDL\_OUTPUTQ\_ADDR\_PTR Value Description
 
 Pointer to the om model output queue ID. This option is required when loading a model with a queue. Each model output corresponds to one queue ID.
-
-<!-- npu="IPV350" id8 -->
-This configuration is not supported in the current version.
-<!-- end id8 -->
 
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclmdlConfigAttr_res.md#id4 -->
 
@@ -185,10 +154,6 @@ Optimization method for the working memory of the om/om2 model. This is an optio
 - ACL\_WORKSPACE\_MEM\_OPTIMIZE\_INPUTOUTPUT (1): Input/output memory optimization mode. Reduces the memory reserved in the working memory for model inputs and outputs that support zero-copy. The actual amount saved depends on the memory planning of the model.
 
 If memory planning is a concern or memory resources are limited, it is recommended to load the model with memory managed by the system and enable the working memory optimization function. In this case, the working memory does not include the memory for storing model input and output data, so the working memory size is reduced, achieving the goal of saving memory. Before model execution, you need to allocate memory for storing model input and output data. Therefore, even if the working memory optimization function is enabled during model loading, it will not affect subsequent model execution.
-
-<!-- npu="IPV350" id9 -->
-This configuration is not supported in the current version.
-<!-- end id9 -->
 
 ## ACL\_MDL\_WEIGHT\_PATH\_PTR Value Description
 
@@ -320,40 +285,6 @@ This configuration is not supported in the current version.
 
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclmdlConfigAttr_res.md#id15 -->
 
-<!-- npu="IPV350" id21 -->
-**The following values are supported:**
-
-- ACL\_MEM\_MALLOC\_HUGE\_FIRST
-
-    When the allocated memory is less than or equal to 1 MB, normal page memory is allocated even if this memory allocation rule is used. When the allocated memory is greater than 1 MB, large page memory is allocated preferentially. If large page memory is insufficient, normal page memory is used.
-
-- ACL\_MEM\_MALLOC\_HUGE\_ONLY
-
-    When this option is configured, only large pages are allocated. If large page memory is insufficient, an error is returned.
-
-- ACL\_MEM\_MALLOC\_NORMAL\_ONLY
-
-    Only normal pages are allocated. If normal page memory is insufficient, an error is returned.
-
-- ACL\_MEM\_TYPE\_LOW\_BAND\_WIDTH
-
-    Allocate memory from physical memory with low bandwidth.
-
-- ACL\_MEM\_TYPE\_HIGH\_BAND\_WIDTH
-
-    Allocate memory from physical memory with high bandwidth.
-
-**A single value or multiple values combined with bitwise OR are supported here:**
-
-- **Configure a single value**:
-
-    If one of ACL\_MEM\_MALLOC\_HUGE\_FIRST, ACL\_MEM\_MALLOC\_HUGE\_ONLY, or ACL\_MEM\_MALLOC\_NORMAL\_ONLY is configured, the system will internally select to allocate memory from high-bandwidth or low-bandwidth physical memory according to the hardware support.
-
-    If ACL\_MEM\_TYPE\_LOW\_BAND\_WIDTH or ACL\_MEM\_TYPE\_HIGH\_BAND\_WIDTH is configured, the system will internally adopt ACL\_MEM\_MALLOC\_HUGE\_FIRST by default and allocate large pages preferentially.
-
-- **Configure multiple values with bitwise OR**: The three items (ACL\_MEM\_MALLOC\_HUGE\_FIRST, ACL\_MEM\_MALLOC\_HUGE\_ONLY, ACL\_MEM\_MALLOC\_NORMAL\_ONLY) can be combined with the two items (ACL\_MEM\_TYPE\_LOW\_BAND\_WIDTH, ACL\_MEM\_TYPE\_HIGH\_BAND\_WIDTH). **For example**: ACL\_MEM\_MALLOC\_HUGE\_FIRST | ACL\_MEM\_TYPE\_HIGH\_BAND\_WIDTH
-<!-- end id21 -->
-
 ## ACL\_MDL\_FIFO\_PTR Value Description
 
 Start address of the om model-level global memory. This refers to the memory on the Device.
@@ -363,12 +294,6 @@ This configuration is not supported in the current version.
 <!-- end id22 -->
 
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclmdlConfigAttr_res.md#id16 -->
-
-<!-- npu="IPV350" id23 -->
-If, during inference, the input of each layer of a model is formed by concatenating the output of the previous layer and the inference results of previous rounds, model-level global memory is required to save the input data needed by the model for subsequent inference.
-
-**Note**: In the scenario where a model is loaded once and multiple inferences are executed in parallel, multiple inference tasks may access the model-level global memory simultaneously, causing abnormal inference results. It is recommended to load the model once and then execute multiple inferences serially.
-<!-- end id23 -->
 
 ## ACL\_MDL\_FIFO\_SIZET Value Description
 
@@ -380,17 +305,13 @@ This configuration is not supported in the current version.
 
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclmdlConfigAttr_res.md#id17 -->
 
-<!-- npu="IPV350" id25 -->
-The [aclmdlQueryExeOMDesc](aclmdlQueryExeOMDesc.md) API can be called in advance to obtain the size of the model-level global memory.
-<!-- end id25 -->
-
 ## ACL\_MDL\_WITHOUT\_GRAPH\_INT32 Value Description
 
 Whether to retain the computation graph and its pre-cached information after the om/om2 model is loaded. Only scenarios with static input shapes are supported. The value corresponding to this option is of the INT32 type. The value range is as follows:
 
 - 0: Default value. The computation graph and its pre-cached information are retained.
 - 1: The computation graph and its pre-cached information are not retained. When set to 1, the computation graph and its pre-cached information are released after the model is loaded successfully to save memory. However, releasing the pre-cached information affects Profiling data collection and operator information acquisition in abnormal scenarios. Therefore:
-    - In Profiling data collection scenarios, call the aclprofStart API to enable Profiling before model loading. Otherwise, the Profiling function is unavailable.
+    - In the Profiling data collection scenario, the **aclprofStart** API must be called before model loading to enable Profiling; otherwise, the Profiling function is unavailable.
     - In abnormal scenarios, calling the [aclmdlCreateAndGetOpDesc](aclmdlCreateAndGetOpDesc.md) API to obtain operator description information fails.
 
 ## ACL\_MDL\_SCH\_MODE\_INT32 Value Description

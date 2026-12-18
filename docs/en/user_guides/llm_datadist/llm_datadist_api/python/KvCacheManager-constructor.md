@@ -1,6 +1,6 @@
 # KvCacheManager-constructor
 
-<!-- md-trans-meta sourceCommit=688a734ba16efd86f64585d92b25babcec3a2576 translatedAt=2026-11-17T03:51:01.270Z pushedAt=2026-11-17T10:38:02.596Z nl=2 -->
+<!-- md-trans-meta sourceCommit=abc081420c9f8dbc57e62d89634dc4ae3d917e68 translatedAt=2026-12-07T08:35:49.819Z pushedAt=2026-12-15T10:46:01.173Z nl=2 -->
 
 ## Applicable Products
 
@@ -14,6 +14,6 @@
 - Atlas A2 training products: Not supported
 <!-- end id3 -->
 
-## Function
+## Function Description
 
 Returns an instance of KvCacheManager by [kv\_cache\_manager](kv_cache_manager.md).

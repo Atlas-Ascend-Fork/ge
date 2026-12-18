@@ -1,6 +1,6 @@
 # flow\_flags
 
-<!-- md-trans-meta sourceCommit=537d343d7af6b25d23bdc38c9e133ec1c0991c0d translatedAt=2026-11-16T05:27:15.566Z pushedAt=2026-11-16T07:54:20.698Z nl=2 -->
+<!-- md-trans-meta sourceCommit=abc081420c9f8dbc57e62d89634dc4ae3d917e68 translatedAt=2026-12-07T07:37:36.935Z pushedAt=2026-12-15T10:46:01.050Z nl=2 -->
 
 ## Applicable Products
 
@@ -11,7 +11,7 @@
 - Atlas A2 products: Supported
 <!-- end id2 -->
 
-## Function
+## Function Description
 
 Reads and sets the flow\_flags of FlowInfo through the property method.
 

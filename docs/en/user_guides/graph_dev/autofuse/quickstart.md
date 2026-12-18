@@ -1,6 +1,6 @@
 # Quick Start
 
-<!-- md-trans-meta sourceCommit=49c303b827d5dde53538b3f98a2a2aeff0dfe57c translatedAt=2026-11-06T10:42:29.322Z pushedAt=2026-11-13T02:47:22.262Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T08:07:32.900Z pushedAt=2026-12-15T10:46:01.122Z nl=2 -->
 
 This chapter demonstrates how to quickly get started with the automatic fusion feature through two paths, based on the different fusion implementation paths.
 
@@ -123,7 +123,7 @@ profiling/
         └── op_summary_timestamp.csv
 ```
 
-Open the `op_summary_*.csv` file corresponding to this run and view the operator list in it. If a fusion kernel whose name starts with `autofuse_` appears, the related operators have been fused. In this example, the fusion kernel is named `autofuse_pointwise_0_Abs_Relu_Exp`. The specific kernel name may vary with the version, so determine it based on the operator type and execution record.
+Open the `op_summary_*.csv` file corresponding to this run and view the operator list in it. If a fused kernel whose name starts with `autofuse_` appears, the related operators have been fused. In this example, the fused kernel is named `autofuse_pointwise_0_Abs_Relu_Exp`. The specific kernel name may vary with the version, so determine it based on the operator type and execution record.
 
 #### Performance Comparison Before and After Fusion
 
@@ -136,7 +136,7 @@ Note: When AutoFuse is disabled, GE's own graph optimization may still fuse some
 
 The two scenarios should use the same input data, number of executions, and Profiling configuration. Compare the execution time within the same computation range, and distinguish the first-time graph compilation overhead from the stable execution time after warm-up. For operators with a high proportion of input and output data transfer, you can further focus on `aiv_mte2_time` and `aiv_mte3_time` in the Profiling data.
 
-For details about how to use the Profiling performance analysis tool, see [Performance Tuning Tool](https://www.hiascend.com/document/detail/en/CANNCommunityEdition/latest/devaids/Profiling/atlasprofiling_16_0001.html).
+For details about how to use the Profiling performance analysis tool, see [Performance Tuning Tool](https://www.hiascend.com/document/detail/en/CANNCommunityEdition/930/devaids/Profiling/docs/en/profiling/overview.md).
 
 ### TorchAir Scenario
 
@@ -276,7 +276,7 @@ profiling/
             └── op_summary_timestamp.csv
 ```
 
-Open the `op_summary_*.csv` file corresponding to this run and check the operator list in it. If a fusion kernel whose name starts with `autofuse_` appears, it indicates that the related operators have been fused. In this example, the fusion kernel is named `autofuse_pointwise_0_Abs_Relu_Exp`. In dynamic shape scenarios, the same fusion kernel appears multiple times in the execution record with different input shapes. The specific kernel name may vary with the version, so you should determine it based on the operator type and the execution record.
+Open the `op_summary_*.csv` file corresponding to this run and check the operator list in it. If a fused kernel whose name starts with `autofuse_` appears, it indicates that the related operators have been fused. In this example, the fused kernel is named `autofuse_pointwise_0_Abs_Relu_Exp`. In dynamic shape scenarios, the same fused kernel appears multiple times in the execution record with different input shapes. The specific kernel name may vary with the version, so you should determine it based on the operator type and the execution record.
 
 #### Performance Comparison Before and After Fusion
 
@@ -287,7 +287,7 @@ To evaluate the performance gain of AutoFuse, collect Profiling data in the foll
 
 The two scenarios should use the same input, number of executions, and Profiling configuration. Compare the execution time within the same computation scope, and distinguish the first-time graph compilation overhead from the stable execution time after warm-up. For operators with a high proportion of input and output data transfer, you can further focus on `aiv_mte2_time` and `aiv_mte3_time` in the Profiling data.
 
-For details about how to use the Profiling performance analysis tool, see [Performance Tuning Tool](https://www.hiascend.com/document/detail/en/CANNCommunityEdition/latest/devaids/Profiling/atlasprofiling_16_0001.html).
+For details about how to use the Profiling performance analysis tool, see [Performance Tuning Tool](https://www.hiascend.com/document/detail/en/CANNCommunityEdition/930/devaids/Profiling/docs/en/profiling/overview.md).
 
 ### ATC Scenario
 
@@ -308,7 +308,7 @@ This scenario supports only static shapes. To enable automatic fusion in offline
 
     For details about how to use the ATC tool, see [Ascend Tensor Compiler (ATC)](../../atc_tools/README.md).
 
-    For details about inference using the acl APIs, see *Model Inference* in [Application Development](https://gitcode.com/cann/docs/blob/master/docs/en/app-dev/c/00_acl_cpp_dev.md).
+    For details about ACL API inference, see "Model Inference" in [Application Development Programming Guide](https://gitcode.com/cann/docs/blob/9.3.0/docs/en/app-dev/c/00_acl_cpp_dev.md).
 
 ## Inductor Path Enabling Automatic Fusion
 
@@ -424,4 +424,4 @@ To evaluate the performance gain of AutoFuse, collect Profiling data in the foll
 
 Both scenarios should use the same input, number of executions, and Profiling configuration. Compare the execution time within the same computation scope, and distinguish the first-compilation overhead from the stable execution time after warm-up. For operators with a high proportion of input and output data movement, you can further examine `aiv_mte2_time` and `aiv_mte3_time` in the Profiling data.
 
-For details about how to use the Profiling performance analysis tool, see [Performance Tuning Tool](https://www.hiascend.com/document/detail/en/CANNCommunityEdition/latest/devaids/Profiling/atlasprofiling_16_0001.html).
+For details about how to use the Profiling performance analysis tool, see [Performance Tuning Tool](https://www.hiascend.com/document/detail/en/CANNCommunityEdition/930/devaids/Profiling/docs/en/profiling/overview.md).

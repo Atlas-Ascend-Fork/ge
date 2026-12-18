@@ -1,6 +1,6 @@
 # BuildAndReset
 
-<!-- md-trans-meta sourceCommit=348a841c78ec999f62926be0bba26d6edb93fdf0 translatedAt=2026-11-17T02:58:41.714Z pushedAt=2026-11-18T02:41:08.913Z nl=2 -->
+<!-- md-trans-meta sourceCommit=6fb6490d618ca832d83f4b94003e6b4e14b4eaea translatedAt=2026-12-07T06:59:09.903Z pushedAt=2026-12-16T02:04:46.524Z nl=2 -->
 
 ## Applicable Products
 
@@ -11,7 +11,7 @@ Supported on all chips.
 - Header file: \#include <ge/es\_graph\_builder.h\>
 - Library file: libeager\_style\_graph\_builder\_base.so, libeager\_style\_graph\_builder\_base\_static.a
 
-## Description
+## Function Description
 
 Builds a computation graph.
 
@@ -23,9 +23,9 @@ Builds a computation graph.
     std::unique_ptr<Graph> BuildAndReset() const
     ```
 
-- Builds a computation graph based on the output tensor list.
+- Build the computation graph based on the output tensor list
 
-    ```
+    ```c++
     std::unique_ptr<Graph> BuildAndReset(const std::vector<EsTensorHolder> &outputs)
     ```
 
@@ -39,15 +39,15 @@ Builds a computation graph.
 
 | Parameter | Type | Description |
 | --- | --- | --- |
-| - | std::unique_ptr\<Graph> | Returns the smart pointer to the built graph, or nullptr on failure. After the call, the graph builder is no longer usable. |
+| - | std::unique_ptr\<Graph> | Returns the smart pointer to the built graph, or **nullptr** on failure. After the call, the graph builder is no longer available. |
 
 ## Constraints
 
-None
+When the graph builder is created with the execution graph category (the `kind` parameter is `C_GRAPH_EXECUTE` when constructing [EsGraphBuilder](EsGraphBuilder_constructor.md)), this API builds and returns a Graph object of the execution graph category, which is consistent with the builder category. Computation graph normalization is not performed for the execution graph category.
 
 ## Examples
 
-- Build a computation graph.
+- Build the computation graph.
 
     ```c++
     // 1. Create the graph builder (EsGraphBuilder).
@@ -62,7 +62,7 @@ None
     std::unique_ptr<ge::Graph> graph = builder.BuildAndReset();
     ```
 
-- Build a computation graph based on the output tensor list.
+- Build the computation graph based on the output tensor list.
 
     ```
     // 1. Create a graph builder (EsGraphBuilder).

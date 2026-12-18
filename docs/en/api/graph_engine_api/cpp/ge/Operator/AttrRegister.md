@@ -1,6 +1,6 @@
 # AttrRegister
 
-<!-- md-trans-meta sourceCommit=1dea726c9fa59e3b81454a7fd0930f2a4914fdd3 translatedAt=2026-10-26T12:14:12.455Z pushedAt=2026-10-28T07:42:19.655Z nl=2 -->
+<!-- md-trans-meta sourceCommit=7b33f79baf9ac1e451024de448f99663df67c084 translatedAt=2026-12-07T07:13:07.019Z pushedAt=2026-12-16T02:04:46.559Z nl=2 -->
 
 ## Applicable Products
 
@@ -11,7 +11,7 @@ Supported on all chips.
 - Header file: \#include <graph/operator.h\>
 - Library file: libgraph.so
 
-## Description
+## Function Description
 
 Generic attribute registration API.
 

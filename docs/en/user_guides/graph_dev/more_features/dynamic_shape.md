@@ -1,14 +1,10 @@
 # Dynamic Shape
 
-<!-- md-trans-meta sourceCommit=dab2d32812d032272e3871f14805454ee3acafe7 translatedAt=2026-11-06T11:30:05.913Z pushedAt=2026-11-13T11:51:27.112Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T08:21:18.168Z pushedAt=2026-12-15T10:46:01.139Z nl=2 -->
 
 ## Dynamic batch\_size
 
 This section describes how to support the dynamic batch\_size feature during model construction.
-
-<!-- npu="IPV350" id1 -->
-**IPV350 does not support the dynamic batch feature.**
-<!-- end id1 -->
 
 ### Feature Overview
 
@@ -56,7 +52,7 @@ batch\_size refers to the number of images processed in each model inference. Fo
 
 - If the user sets dynamic batch\_size and also sets the dynamic AIPP feature through the **INSERT\_OP\_FILE** parameter:
 
-    During actual inference, when calling the [aclmdlSetInputAIPP](../../../api/graph_engine_api/c/acl/aclmdlSetInputAIPP.md) API to set the dynamic AIPP-related parameter values, ensure that batch\_size is set to the maximum batch number.
+    During actual inference, when calling the [aclmdlSetInputAIPP](../../../api/graph_engine_api/c/acl/aclmdlSetInputAIPP.md) API to set the related parameter value of dynamic AIPP, ensure that **batch\_size** is set to the maximum batch size.
 
 - In some scenarios, after the dynamic batch\_size feature is set through this parameter, the network structure of the generated offline model differs from that in the fixed batch\_size scenario, and inference performance may differ.
 - If the gear values set by the user are too large or there are too many gears, when performing inference in the running environment, it is recommended to run the **swapoff -a** command to disable the use of swap space as memory, preventing the situation where the running environment becomes abnormally slow because swap space is continuously used as memory due to insufficient memory.
@@ -64,10 +60,6 @@ batch\_size refers to the number of images processed in each model inference. Fo
 ## Dynamic Resolution
 
 This section describes how to support dynamic resolution during model construction.
-
-<!-- npu="IPV350" id2 -->
-**IPV350 does not support the dynamic resolution feature.**
-<!-- end id2 -->
 
 ### Feature Overview
 
@@ -129,10 +121,6 @@ The system supports configuring dynamic dimension information in APIs to support
 #### Feature Overview
 
 Users can set the Dynamic Dimension levels in ND format during Model Construction. This applies to scenarios where each inference processes dimensions of arbitrary size.
-
-<!-- npu="IPV350" id5 -->
-**IPV350 does not support the dynamic dimension feature.**
-<!-- end id5 -->
 
 #### Usage
 

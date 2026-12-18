@@ -1,12 +1,12 @@
 # @pattern
 
-<!-- md-trans-meta sourceCommit=84719ef8084affb0771904e2525c615132365471 translatedAt=2026-10-15T04:00:42.305Z pushedAt=2026-10-16T10:53:07.646Z -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T07:32:07.354Z pushedAt=2026-12-16T02:04:46.595Z nl=2 -->
 
 ## Applicable Products
 
 Supported on all chips.
 
-## Description
+## Function Description
 
 Defines a pattern using a Python expression. One **@pattern** method corresponds to one pattern, and multiple patterns can be declared with multiple **@pattern** methods.
 
@@ -58,4 +58,4 @@ class AlgebraicPass(PatternFusionPass):
         return inputs[0]
 ```
 
-For more usage, see [Fusion Pass Examples](https://gitcode.com/cann/ge/tree/master/examples/fusion_pass).
+For more usage examples, see [fusion pass examples](https://gitcode.com/cann/ge/tree/9.3.0/examples/fusion_pass).

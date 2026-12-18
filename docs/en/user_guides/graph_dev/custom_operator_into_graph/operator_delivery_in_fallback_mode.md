@@ -1,10 +1,10 @@
 # Operator Delivery in Fallback Mode
 
-<!-- md-trans-meta sourceCommit=dab2d32812d032272e3871f14805454ee3acafe7 translatedAt=2026-11-06T11:13:37.491Z pushedAt=2026-11-13T11:14:58.207Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T08:18:12.324Z pushedAt=2026-12-15T10:46:01.135Z nl=2 -->
 
 ## Overview
 
-The Atlas 200I/500 A2 inference product **does not support this feature**.
+The Atlas 200I/500 A2 inference products **do not support this feature**.
 
 GE provides two conventional model scheduling modes (sinking scheduling and Host scheduling) to implement efficient collaboration between the Host and the Device.
 
@@ -12,7 +12,7 @@ The sinking scheduling mode is generally applicable to static-shape models. Beca
 
 The Host scheduling mode is generally applicable to dynamic-shape models. Because the shapes of the input tensors are uncertain, the input shape and other information of the next operator can be determined only after the shape derivation of the previous operator is completed. Therefore, the entire model cannot be executed in a sinking manner, and each operator Kernel usually needs to be delivered to the Device one by one for execution.
 
-Operator delivery based on the fallback delivery mode is a type of Host scheduling mode. On the host side, users can execute operators through fallback functions, for example, by directly calling the aclnnXX single-operator API. During operator development, users only need to call the Ascend C [EnableFallBack](https://gitcode.com/cann/asc-devkit/blob/master/docs/en/api/README.md) API to automatically generate a fallback function for GE to call back. The main task of the fallback function is to convert the inputs, outputs, and attributes of GE into the parameter format required by the aclnnXX single-operator API, and then call the aclnnXX API to execute the operator.
+Fallback-based operator delivery is a type of host scheduling mode. Users can execute operators on the host side through fallback functions, for example, by directly calling the **aclnnXX** single-operator API. During operator development, users only need to call the Ascend C [EnableFallBack](https://gitcode.com/cann/asc-devkit/blob/9.3.0/docs/en/api/README.md) API. The fallback function is then automatically generated for GE to call back automatically. The main task of the fallback function is to convert the input/output and attributes of GE into the required parameter format of the **aclnnXX** single-operator API, and then call the **aclnnXX** API to execute the operator.
 
 **Figure 1** Comparison between common host scheduling and fallback delivery
 ![Illustration](../figures/compare.png "Comparison between common host scheduling and fallback delivery")
@@ -38,7 +38,7 @@ The main task of the fallback function is to convert the inputs, outputs, and at
 static graphStatus ConcatExecuteFunc(OpExecuteContext* host_api_ctx)
 ```
 
-The OpExecuteContext pointer input parameter mainly contains the information required for computing the fallback, such as the shape and datatype of the inputs and outputs. For details, see *[Basic Data Structures and APIs](https://gitcode.com/cann/metadef/blob/master/docs/en/api/README.md)*\>"gert namespace \>OpImplSpaceRegistryV2 class".
+The **OpExecuteContext** pointer input parameter mainly contains the information required for fallback computation, such as the shape and datatype of the input/output. For details, see "gert Namespace \> OpImplSpaceRegistryV2" in [Basic Data Structures and Interfaces](https://gitcode.com/cann/metadef/blob/9.3.0/docs/en/api/README.md).
 
 Users do not need to manually implement the fallback function. During operator prototype registration, they only need to call the EnableFallBack API, and the system automatically generates the fallback function and registers it with GE.
 
@@ -66,7 +66,7 @@ Users do not need to manually implement the fallback function. During operator p
     OP_ADD(CustomOp);
     ```
 
-    The current fallback function supports two call modes: support\_aclnn and aclnn\_only. They can be configured through the `aclnnSupport.value` parameter of the `ExtendCfgInfo` API. For details, see [Ascend C API](https://gitcode.com/cann/asc-devkit/blob/master/docs/en/api/README.md).
+    The current fallback function supports two call modes: support\_aclnn and aclnn\_only . They can be configured through the **aclnnSupport.value** parameter of the **ExtendCfgInfo** API. For details, see [Ascend C API Reference](https://gitcode.com/cann/asc-devkit/blob/9.3.0/docs/en/api/README.md).
 
     - support\_aclnn: In this mode, the operator is executed through model sinking in static shape scenarios, while in dynamic shape scenarios the fallback function is called on the Host side to deliver the operator. This mode is used by default if `EnableFallBack` is called.
     - aclnn\_only: In this mode, the operator is delivered in fallback mode in both static and dynamic shape scenarios. This mode is not recommended and will be deprecated in later versions.

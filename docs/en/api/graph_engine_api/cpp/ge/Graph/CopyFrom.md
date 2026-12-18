@@ -1,6 +1,6 @@
 # CopyFrom
 
-<!-- md-trans-meta sourceCommit=84719ef8084affb0771904e2525c615132365471 translatedAt=2026-10-16T14:14:37.086Z pushedAt=2026-10-28T07:40:22.734Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c4c5fdd397185e5fd47c7ae38760e50b8dc8859 translatedAt=2026-12-07T07:06:59.371Z pushedAt=2026-12-16T02:04:46.543Z nl=2 -->
 
 ## Applicable Products
 
@@ -11,7 +11,7 @@ Supported on all chips.
 - Header file: \#include <graph/graph.h\>
 - Library file: libgraph.so
 
-## Description
+## Function Description
 
 Copies the source graph to generate the target graph.
 
@@ -37,4 +37,6 @@ graphStatus Graph::CopyFrom(const Graph &src_graph)
 
 ## Constraints
 
-None
+- The source graph and the target graph (the current graph object) must be of the same graph category. Cross-category copy is not supported: a computation graph category only supports copy from a computation graph as the source graph, and an execution graph category only supports copy from the execution graph as the source graph. Otherwise, the API returns a failure.
+- When copying from the execution graph as the source graph, only the root graph is supported (an execution graph that has been mounted as a subgraph under another graph cannot be copied).
+- If the copy fails, the content of the target graph (`*this`) remains unchanged.

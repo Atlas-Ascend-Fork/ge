@@ -1,8 +1,8 @@
 # aclopSetModelDir
 
-<!-- md-trans-meta sourceCommit=dab2d32812d032272e3871f14805454ee3acafe7 translatedAt=2026-11-17T15:13:48.654Z pushedAt=2026-11-18T06:14:34.128Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:24:53.863Z pushedAt=2026-12-16T02:04:46.459Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 <!-- npu="950" id36 -->
 - Ascend 950PR&950DT products: Not supported
@@ -22,9 +22,6 @@
 <!-- npu="910" id41 -->
 - Atlas training products: Supported
 <!-- end id41 -->
-<!-- npu="IPV350" id42 -->
-- IPV350: not supported
-<!-- end id42 -->
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclopSetModelDir_res.md#id1 -->
 
 ## Function Description

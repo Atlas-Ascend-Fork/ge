@@ -1,6 +1,6 @@
 # PatternMatcherConfig Constructor and Destructor
 
-<!-- md-trans-meta sourceCommit=84719ef8084affb0771904e2525c615132365471 translatedAt=2026-10-16T13:37:05.494Z pushedAt=2026-10-28T07:40:22.596Z nl=2 -->
+<!-- md-trans-meta sourceCommit=6fb6490d618ca832d83f4b94003e6b4e14b4eaea translatedAt=2026-12-07T07:03:35.726Z pushedAt=2026-12-16T02:04:46.535Z nl=2 -->
 
 ## Applicable Products
 
@@ -11,7 +11,7 @@ Supported on all chips.
 - Header file: \#include <ge/fusion/pattern\_matcher\_config.h\>
 - Library file: libge\_compiler.so
 
-## Description
+## Function Description
 
 Constructor of **PatternMatcherConfig**.
 

@@ -1,8 +1,8 @@
 # aclmdlGetOutputNameByIndex
 
-<!-- md-trans-meta sourceCommit=fcba9ddddeed35cd2a7a0ade347fab638d62fcb2 translatedAt=2026-11-17T14:30:59.222Z pushedAt=2026-11-18T03:33:14.680Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:13:54.477Z pushedAt=2026-12-16T02:04:46.420Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 <!-- npu="950" id748 -->
 - Ascend 950PR&950DT products: Supported
@@ -22,9 +22,6 @@
 <!-- npu="910" id753 -->
 - Atlas training products: Supported
 <!-- end id753 -->
-<!-- npu="IPV350" id754 -->
-- IPV350: support
-<!-- end id754 -->
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclmdlGetOutputNameByIndex_res.md#id1 -->
 
 ## Function Description
@@ -55,11 +52,11 @@ Returns the output operator name, operator output edge index, top name, or outpu
     output operator name : operator output edge index : top name
 
 - TensorFlow network
-  - When the om/om2 model is built using the ATC tool, the return value format is as follows, with items separated by colons:
+  - In the scenario where the om/om2 model is built using the ATC tool, the return value format is as follows, with items separated by colons:
 
     output operator name : operator output edge index
 
-  - When the om/om2 model is built using the graph construction API, the return value format is as follows, with items separated by underscores:
+  - In the scenario where the om/om2 model is built using the graph construction API, the return value format is as follows, with items separated by underscores:
 
     output_network output index_output operator name_operator output edge index
 

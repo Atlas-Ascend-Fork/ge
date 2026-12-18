@@ -1,6 +1,6 @@
 # Performance Tuning
 
-<!-- md-trans-meta sourceCommit=03b8f43b8d6d016735ca55a32b59cd73bc779bda translatedAt=2026-11-17T02:47:23.820Z pushedAt=2026-11-18T02:41:08.891Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:46:51.735Z pushedAt=2026-12-16T02:04:46.501Z nl=2 -->
 
 ## ENABLE\_SMALL\_CHANNEL
 
@@ -21,7 +21,7 @@ Whether to enable Small Channel optimization. When enabled, performance gains ar
 
 Supported on all chips.
 
-<!-- npu="950,A3,910b,910,310p,310b,IPV350" id8 -->
+<!-- npu="950,A3,910b,910,310p,310b" id8 -->
 ## TILING\_SCHEDULE\_OPTIMIZE
 
 Switch for Tiling offloading scheduling optimization. The corresponding **options** parameter for this parameter is `ge.tiling_schedule_optimize`.
@@ -66,8 +66,5 @@ When [OFFLINE_MODE](../aclgrphBuildModel_config_params/basic_functions.md#offlin
 <!-- npu="910" id6 -->
 - Atlas training products: Not supported
 <!-- end id6 -->
-<!-- npu="IPV350" id7 -->
-- IPV350: Not supported
-<!-- end id7 -->
 
 <!-- end id8 -->

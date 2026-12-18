@@ -1,6 +1,6 @@
 # CreateInput
 
-<!-- md-trans-meta sourceCommit=348a841c78ec999f62926be0bba26d6edb93fdf0 translatedAt=2026-11-17T02:58:40.913Z pushedAt=2026-11-18T02:41:08.912Z nl=2 -->
+<!-- md-trans-meta sourceCommit=ebcdd9ae3df98b86dccb37ddbe1f3aee9d0039ee translatedAt=2026-12-07T06:59:17.399Z pushedAt=2026-12-16T02:04:46.524Z nl=2 -->
 
 ## Applicable Products
 
@@ -11,7 +11,7 @@ Supported on all chips.
 - Header file: \#include <ge/es\_graph\_builder.h\>
 - Library file: libeager\_style\_graph\_builder\_base.so, libeager\_style\_graph\_builder\_base\_static.a
 
-## Description
+## Function Description
 
 Creates an input node.
 
@@ -47,7 +47,7 @@ Creates an input node.
 | --- | --- | --- |
 | index | Input | Index of the input node, starting from 0. |
 | name | Input | Name of the input node. If it is nullptr, the default name input_{index} is used. |
-| type | Input | Type string of the input node. If it is nullptr, the default is Data. |
+| type | Input | Type string of the input node. If it is **nullptr**, the default value is **Data**. Values: **Data**, **RefData**, **AippData**, and **AnyData** are supported in the compute graph category; **Data**, **AippData**, and **ConstData** are supported in the execution graph category. |
 | format | Input | Tensor format. |
 | data_type | Input | Data type. |
 | shape | Input | Tensor shape vector. If it is empty, a scalar is created. |
@@ -60,7 +60,7 @@ Creates an input node.
 
 ## Constraints
 
-None
+When the graph builder is created with the execution graph category (that is, when `kind` is `C_GRAPH_EXECUTE` in the [EsGraphBuilder](EsGraphBuilder_constructor.md) constructor), the input type `type` only supports **Data**, **AippData**, and **ConstData**.
 
 ## Examples
 

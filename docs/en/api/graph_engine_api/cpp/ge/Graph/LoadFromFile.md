@@ -1,6 +1,6 @@
 # LoadFromFile
 
-<!-- md-trans-meta sourceCommit=84719ef8084affb0771904e2525c615132365471 translatedAt=2026-10-16T14:20:46.236Z pushedAt=2026-10-28T07:40:22.754Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c4c5fdd397185e5fd47c7ae38760e50b8dc8859 translatedAt=2026-12-07T07:08:40.535Z pushedAt=2026-12-16T02:04:46.546Z nl=2 -->
 
 ## Applicable Products
 
@@ -11,7 +11,7 @@ Supported on all chips.
 - Header file: \#include <graph/graph.h\>
 - Library file: libgraph.so
 
-## Description
+## Function Description
 
 Reads a **Graph** from a file.
 
@@ -39,4 +39,5 @@ graphStatus LoadFromFile(const char_t *file_name)
 
 ## Constraints
 
-Only files in the air format are supported.
+- Only files in the air format can be read.
+- Only compute graphs support this API: when a graph is constructed as an execution graph (`Graph(name, C_GRAPH_EXECUTE)`), calling this API returns **GRAPH_FAILED** and reports error code **E18888**.

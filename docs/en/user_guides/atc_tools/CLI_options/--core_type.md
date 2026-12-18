@@ -1,8 +1,8 @@
 # --core\_type
 
-<!-- md-trans-meta sourceCommit=dab2d32812d032272e3871f14805454ee3acafe7 translatedAt=2026-11-16T13:42:32.266Z pushedAt=2026-11-17T07:59:18.771Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:10:40.406Z pushedAt=2026-12-15T10:46:00.858Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 <!-- npu="950" id6 -->
 - Ascend 950PR&950DT products: Not supported
@@ -14,7 +14,7 @@
 - Atlas A2 products: Not supported
 <!-- end id4 -->
 <!-- npu="310b" id3 -->
-- Atlas 200I/500 A2 inference product: Not supported
+- Atlas 200I/500 A2 inference products: Not supported
 <!-- end id3 -->
 <!-- npu="310p" id2 -->
 - Atlas inference products: Supported
@@ -22,10 +22,6 @@
 <!-- npu="910" id1 -->
 - Atlas training products: Not supported
 <!-- end id1 -->
-
-<!-- npu="IPV350" id7 -->
-- IPV350: not supported
-<!-- end id7 -->
 
 <!-- @ref: ge/res/docs/zh/user_guides/atc_tools/CLI_options/--core_type_res.md#id1 -->
 
@@ -49,7 +45,7 @@ None.
 - AiCore, which is the default value
 
 **Parameter value constraints:**
-If the network model contains Cube operators, only AiCore can be used.
+If the network model contains Cube operators, only **AiCore** can be used.
 
 ## Recommended Configuration and Benefits
 

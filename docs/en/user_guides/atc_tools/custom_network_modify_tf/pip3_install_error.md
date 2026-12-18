@@ -1,6 +1,6 @@
 # "Could not find a version that satisfies the requirement xxx" Is Displayed When Installing Software Using pip3 install
 
-<!-- md-trans-meta sourceCommit=84719ef8084affb0771904e2525c615132365471 translatedAt=2026-11-16T14:58:27.712Z pushedAt=2026-11-17T12:30:58.986Z nl=2 -->
+<!-- md-trans-meta sourceCommit=f4dafec65e6eee92e06525a46c969d2c82ff3ab2 translatedAt=2026-12-07T06:38:30.532Z pushedAt=2026-12-15T10:46:00.886Z nl=2 -->
 
 ## Problem Description
 

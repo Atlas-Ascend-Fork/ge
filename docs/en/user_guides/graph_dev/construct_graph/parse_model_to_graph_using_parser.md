@@ -1,6 +1,6 @@
 # Using Parser APIs to Parse the Original Model into a Graph
 
-<!-- md-trans-meta sourceCommit=dab2d32812d032272e3871f14805454ee3acafe7 translatedAt=2026-11-06T11:03:44.543Z pushedAt=2026-11-13T07:27:04.946Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T08:14:24.743Z pushedAt=2026-12-15T10:46:01.130Z nl=2 -->
 
 In addition to constructing graphs directly using operator prototypes, CANN provides a framework parsing capability that parses model formats of mainstream frameworks into the CANN model format.
 
@@ -36,13 +36,13 @@ The Parser layer currently provides users with the capabilities of custom OpPars
 
 - Custom OpParser:
 
-  If users need to directly map operators in the original framework to the Ascend C operators or TBE operators already implemented in CANN, they can directly adapt the third-party framework. For details, see the "Programming Guide \> Appendix \> AI Framework Operator Adaptation" section in [Ascend C Operator Development](https://gitcode.com/cann/asc-devkit/blob/master/docs/en/guide/index.md), or the "Operator Development Process \> Operator Adaptation" section in [TBE & AI CPU Operator Development](https://hiascend.com/document/redirect/CannCommunityOpdevWizard). Select one of the implemented operators.
+  If users need to directly map operators in the original framework to the Ascend C operators or TBE operators already implemented in CANN, they can directly perform adaptation of the third-party framework. For details, see the "Programming Guide \> Appendix \> AI Framework Operator Adaptation" section in [Ascend C Operator Development Guide](https://gitcode.com/cann/asc-devkit/blob/9.3.0/docs/en/guide/index.md), or see the "Operator Development Process \> Operator Adaptation" section in [TBE&AI CPU Operator Development](https://hiascend.com/document/redirect/CannCommunityOpdevWizard), and select one of the implemented operators.
 
 - Custom TensorFlow Scope fusion rules: A neural network computation graph built based on TensorFlow usually consists of a large number of small operators. To achieve high-performance computation, it is often necessary to fuse the small operators in subgraphs so that the fused large operators can fully utilize hardware acceleration resources. For details, see *TensorFlow Parser Scope Fusion Rule Development*.
 
 >[!NOTE]Note
 > <!-- npu="950" id4 -->
->This note **does not apply to** the Ascend 950PR&950DT product series:
+>This note **does not apply to** the Ascend 950PR&950DT products:
 > <!-- end id4 -->
 >When an original model is converted to a Graph, if the number of dimensions of a Tensor's shape differs from that of its format, the current dimension is interpreted according to the rules in the following table:
 >For example, if the shape has only 1 dimension \[16\] and the format has 4 dimensions, such as NHWC, in this scenario the 1 dimension of the shape can be interpreted as the C axis, and the other axes need dimension padding. After padding, the format is \[1,1,1,16\];

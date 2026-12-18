@@ -1,8 +1,8 @@
 # aclmdlSetInputAIPP
 
-<!-- md-trans-meta sourceCommit=aaa82213df16687539020ed5cae4f006363bb63c translatedAt=2026-11-17T14:53:47.422Z pushedAt=2026-11-18T03:39:30.800Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:19:11.295Z pushedAt=2026-12-16T02:04:46.438Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 <!-- npu="950" id1196 -->
 - Ascend 950PR&950DT products: Supported
@@ -22,16 +22,13 @@
 <!-- npu="910" id1201 -->
 - Atlas training products: Supported
 <!-- end id1201 -->
-<!-- npu="IPV350" id1202 -->
-- IPV350: not supported
-<!-- end id1202 -->
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclmdlSetInputAIPP_res.md#id1 -->
 
 ## Function Description
 
 In the dynamic AIPP scenario, sets the AIPP parameter values for om or om2 model inference based on the input index of the specified dynamic AIPP input.
 
-The calculation methods and calculation order of the operations supported by dynamic AIPP are as follows: matting -\> color space conversion -\> mean subtraction/normalization -\>padding.
+The calculation methods and calculation order of the operations supported by dynamic AIPP are as follows: cropping -\> color space conversion -\> mean subtraction/normalization -\>padding.
 
 ## Prototype
 
@@ -58,11 +55,11 @@ The width and height of the image processed by dynamic AIPP must be consistent w
 
 In multi-batch scenarios, the width and height of the output image after dynamic AIPP are calculated based on the configuration of each batch. The width and height of the output image of each batch after dynamic AIPP must be consistent. The formulas for calculating the width and height of the output image are shown in the following table.
 
-After matting, scaling, or padding, the width and height of the image are validated according to the following rules, where aippOutputW and aippOutputH represent the width and height of the AIPP output image, respectively, and the other parameters are the input parameters of the [aclmdlSetAIPPSrcImageSize](aclmdlSetAIPPSrcImageSize.md), [aclmdlSetAIPPScfParams](aclmdlSetAIPPScfParams.md), [aclmdlSetAIPPCropParams](aclmdlSetAIPPCropParams.md), and [aclmdlSetAIPPPaddingParams](aclmdlSetAIPPPaddingParams.md) APIs.
+After image cropping, scaling, or padding, the following rules are used to verify the image width and height. **aippOutputW** and **aippOutputH** indicate the width and height of the AIPP output image, respectively, and the other parameters are input parameters of the [aclmdlSetAIPPSrcImageSize](aclmdlSetAIPPSrcImageSize.md), [aclmdlSetAIPPScfParams](aclmdlSetAIPPScfParams.md), [aclmdlSetAIPPCropParams](aclmdlSetAIPPCropParams.md), and [aclmdlSetAIPPPaddingParams](aclmdlSetAIPPPaddingParams.md) APIs.
 
 **Table 1**  Formulas for calculating the width and height of the output image
 
-| Matting | Scaling | Padding | Width and height of the dynamic AIPP output image |
+| Cropping | Scaling | Padding | Width and height of the dynamic AIPP output image |
 | --- | --- | --- | --- |
 | No | No | No | aippOutputW=srcImageSizeW, aippOutputH=srcImageSizeH |
 | Yes | No | No | aippOutputW=cropSizeW, aippOutputH=cropSizeH |

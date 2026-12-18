@@ -1,6 +1,6 @@
 # AddLaunch
 
-<!-- md-trans-meta sourceCommit=6c0f2edd2793cdeb0ad99aa92d61e13b5213c8ef translatedAt=2026-10-28T07:54:28.090Z pushedAt=2026-10-28T08:50:45.419Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T07:22:57.237Z pushedAt=2026-12-16T02:04:46.577Z nl=2 -->
 
 ## Applicable Products
 
@@ -11,15 +11,11 @@ Supported on all chips.
 - Header file: \#include <exe\_graph/runtime/annotated\_args\_context.h\>
 - Library file: liblowering.so
 
-## Description
+## Function Description
 
 Adds a declarative kernel launch. The API extracts the parameters of [`AnnotatedKernelArgs`](../AnnotatedKernelArgs/overview.md) and records the kernel name, binary, block dim, and logical stream ID.
 
-The second prototype adds a launch and returns its `AnnotatedLaunchToken`, and can declare the predecessor launch tokens on which it depends, to express the ordering between multiple launches. Dependencies are expressed through `AnnotatedLaunchToken`: each launch successfully submitted through the second prototype obtains a token, and subsequent launches can reference these tokens as predecessors.
-
-<!-- npu="x90,9030" id1 -->
-On-device scenario: it must be called exactly once.
-<!-- end id1 -->
+The second prototype returns its `AnnotatedLaunchToken` while adding the launch, and can declare dependency predecessor launch tokens to express the ordering among multiple launches. Dependencies are expressed through `AnnotatedLaunchToken`: each launch successfully submitted through the second prototype obtains a token, and subsequent launches can reference these tokens as predecessors.
 
 ## Prototype
 

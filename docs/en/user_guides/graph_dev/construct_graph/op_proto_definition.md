@@ -1,6 +1,6 @@
 # Operator Prototype Definition
 
-<!-- md-trans-meta sourceCommit=1f2be58c7edb832d62cd2c11668d2daac961ff1c translatedAt=2026-11-06T11:02:54.815Z pushedAt=2026-11-13T07:24:46.514Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T08:14:11.592Z pushedAt=2026-12-15T10:46:01.130Z nl=2 -->
 
 Before adding operators one by one to a computation graph through the graph engine API to build a computation graph represented by Ascend IR, you need to understand the content of operator prototypes.
 
@@ -8,7 +8,7 @@ Before adding operators one by one to a computation graph through the graph engi
 
 An operator prototype mainly describes the inputs, outputs, and attributes of an operator, as well as the related implementation information of the operator on the AI processor.
 
-During operator development, use the REG\_OP macro to register the input, output, and attribute information of an operator by linking interfaces such as INPUT, OUTPUT, and ATTR with ".", and finally end with the OP\_END\_FACTORY\_REG interface to complete operator registration. The registration code is implemented as follows:
+During operator development, the **REG\_OP** macro is used to register the operator's input, output, and attribute information by connecting APIs such as **INPUT**, **OUTPUT**, and **ATTR** with ".", and the registration is finally completed with the **OP\_END\_FACTORY\_REG** API. The registration code implementation is as shown below:
 
 ```c++
 namespace ge{
@@ -84,9 +84,9 @@ namespace ge{
 
 - OP\_END\_FACTORY\_REG\(_OpType_\): End operator registration. OpType must be consistent with the OpType in REG\_OP\(_OpType_\).
 
->[!NOTE]Note
+> [!NOTE] Note
 >
-For the mapping between DT\_FLOAT, DT\_UINT8_, and other data types, see \>"ge Namespace \>DataType" in [Basic Data Structures and APIs](https://gitcode.com/cann/metadef/blob/master/docs/en/api/README.md).
+> For the mapping between data types such as **DT\_FLOAT and DT\_UINT8_**, see "ge Namespace \> DataType" in [Basic Data Structures and Interfaces](https://gitcode.com/cann/metadef/blob/9.3.0/docs/en/api/README.md).
 
 ## How to Obtain an Operator Prototype
 

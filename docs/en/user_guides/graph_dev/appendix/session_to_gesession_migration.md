@@ -1,6 +1,6 @@
 # Session to GeSession Migration Guide
 
-<!-- md-trans-meta sourceCommit=15a778ecf7e4b3afeaf2e614d2b2a251acddc449 translatedAt=2026-11-18T02:05:00.269Z pushedAt=2026-11-18T02:52:48.773Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T08:04:22.928Z pushedAt=2026-12-15T10:46:01.118Z nl=2 -->
 
 This section guides you through migrating from the Session class to the newly introduced GeSession class. GeSession is a refactored and optimized version of the original Session class. The main changes are as follows:
 
@@ -234,7 +234,7 @@ The following describes the lifecycle of **gert::Tensor** and how to construct a
     }
     ```
 
-For details about APIs such as **aclrtMallocHost**, **aclrtMalloc**, **aclrtFreeHost**, and **aclrtFree**, see **Memory Management** in [Runtime APIs](https://gitcode.com/cann/runtime/blob/master/docs/en/api_ref/README.md).
+For details about the **aclrtMallocHost**, **aclrtMalloc**, **aclrtFreeHost**, and **aclrtFree** APIs, see "Memory Management" in [Runtime API Reference](https://gitcode.com/cann/runtime/blob/9.3.0/docs/en/api_ref/README.md).
 
 ## Compilation and Runtime API Changes
 

@@ -1,6 +1,6 @@
 # Deprecated API Replacement Scheme
 
-<!-- md-trans-meta sourceCommit=9489c7f08e6552a55f13142f89b87ca457131798 translatedAt=2026-11-17T15:26:32.045Z pushedAt=2026-11-18T06:29:27.384Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:27:11.683Z pushedAt=2026-12-16T02:04:46.472Z nl=2 -->
 
 The single operator model execution API and CBLAS API described in this chapter will be deprecated in later versions. Continuing to use them may lead to undefined behavior. Use the aclnn operator API instead.
 
@@ -10,7 +10,7 @@ The single operator model execution API mainly includes core steps such as compi
 
 ## CBLAS API Replacement Scheme
 
-CBLAS APIs mainly provide two types of functions: matrix-vector multiplication and matrix-matrix multiplication. Their core steps include: compiling operators using the ATC tool, loading operator model files (for example, the aclopLoad API), and executing operators (for example, aclblasGemvEx). Matrix-vector multiplication and matrix-matrix multiplication correspond to different execution APIs, and their input and output data types also differ. **Therefore, there is no direct one-to-one correspondence between CBLAS APIs and aclnn operator APIs. Replacement must be implemented through combinations of basic aclnn operator APIs such as Matmul, Muls, and Add. For sample code, see [Link](https://gitcode.com/cann/ge/blob/master/examples/acl/4_sample_acl_gemm/README.md).**
+CBLAS APIs mainly provide two types of functions: performing matrix-vector multiplication and performing matrix-matrix multiplication. Their core steps include: using the ATC tool to compile operators, loading operator model files (for example, the **aclopLoad** API), and executing operators (for example, **aclblasGemvEx**). Matrix-vector multiplication and matrix-matrix multiplication correspond to different execution APIs, and their input and output data types also differ. **Therefore, there is no direct one-to-one correspondence between CBLAS APIs and aclnn operator APIs. Replacement requires a combination of aclnn basic operator APIs such as Matmul, Muls, and Add. For the sample code, click [here](https://gitcode.com/cann/ge/blob/9.3.0/examples/acl/4_sample_acl_gemm/README_en.md).**
 
 The specific replacement schemes are as follows:
 

@@ -1,13 +1,13 @@
 # Overview
 
-<!-- md-trans-meta sourceCommit=7519835ba162ed60f7faf4cd52d6c65ad2a468ff translatedAt=2026-11-17T02:44:13.993Z pushedAt=2026-11-18T02:41:08.880Z nl=2 -->
+<!-- md-trans-meta sourceCommit=6fb6490d618ca832d83f4b94003e6b4e14b4eaea translatedAt=2026-12-07T07:26:00.233Z pushedAt=2026-12-16T02:04:46.582Z nl=2 -->
 
 A context class for the operator compilation phase that inherits from ExtendedKernelContext. It provides capabilities required at compile time, including input tensor retrieval (supporting REQUIRED/OPTIONAL/DYNAMIC types), compilation configuration option query, and platform information retrieval, and is used to pass the compilation context to the Compile API of a custom operator.
 
 ## Header File to Include
 
 ```c++
-#include <exe_graph/runtime/op_compile_context.h
+#include <exe_graph/runtime/op_compile_context.h>
 ```
 
 ## Public Member Functions

@@ -1,6 +1,6 @@
 # synchronize
 
-<!-- md-trans-meta sourceCommit=688a734ba16efd86f64585d92b25babcec3a2576 translatedAt=2026-11-17T04:01:20.529Z pushedAt=2026-11-17T11:32:33.936Z nl=2 -->
+<!-- md-trans-meta sourceCommit=abc081420c9f8dbc57e62d89634dc4ae3d917e68 translatedAt=2026-12-07T08:40:10.939Z pushedAt=2026-12-15T10:46:01.185Z nl=2 -->
 
 ## Applicable Products
 
@@ -14,7 +14,7 @@
 - Atlas A2 training products: Not supported
 <!-- end id3 -->
 
-## Function
+## Function Description
 
 Waits for all layers to complete transfer and obtains the overall execution result.
 

@@ -1,6 +1,6 @@
 # Header Files and Library Files
 
-<!-- md-trans-meta sourceCommit=84719ef8084affb0771904e2525c615132365471 translatedAt=2026-11-17T15:27:41.787Z pushedAt=2026-11-18T06:35:01.551Z nl=2 -->
+<!-- md-trans-meta sourceCommit=6fb6490d618ca832d83f4b94003e6b4e14b4eaea translatedAt=2026-12-07T06:27:13.518Z pushedAt=2026-12-16T02:04:46.473Z nl=2 -->
 
 ## API Categories
 
@@ -24,10 +24,10 @@ The header files of the ACL APIs are located in the "$\{INSTALL\_DIR\}/include/"
 
 **Table 2** Header file list
 
-| Header file defining the API | Purpose | Corresponding library file |
+| API Header File | Purpose | Corresponding Library File |
 | --- | --- | --- |
 | acl/acl_mdl.h | Defines the model management APIs. | libacl_mdl.so<br>Note: For compatibility with earlier versions, libascendcl.so is supported in earlier versions, but this method will be deprecated in later versions. You are advised to use libacl_mdl.so to avoid compatibility issues in later versions. |
-| acl/acl_op.h<br>acl/acl_op_compiler.h | Defines the single-operator call APIs (including only the single-operator model execution APIs). | libacl_op_executor.so<br>libacl_op_compiler.so<br>Note: For compatibility with earlier versions, libascendcl.so is supported in earlier versions, but this method will be deprecated in later versions. You are advised to use libacl_op_executor.so and libacl_op_compiler.so to avoid compatibility issues in later versions. |
+| acl/acl_op.h<br>acl/acl_op_compiler.h | Used to define single-operator call APIs (including only single-operator model execution APIs). | libacl_op_executor.so<br>libacl_op_compiler.so<br>Note: For compatibility with older versions, older versions support the use of **libascendcl.so**, but in later versions this method will be deprecated. It is recommended to use **libacl_op_executor.so** and **libacl_op_compiler.so** to prevent future version compatibility issues. |
 | acl/ops/acl_cblas.h | Defines the CBLAS APIs. | libacl_cblas.so |
 
 **Note:**

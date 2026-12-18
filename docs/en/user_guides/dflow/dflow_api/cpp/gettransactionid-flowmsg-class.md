@@ -1,6 +1,6 @@
 # GetTransactionId (FlowMsg Class)
 
-<!-- md-trans-meta sourceCommit=688a734ba16efd86f64585d92b25babcec3a2576 translatedAt=2026-11-16T03:07:06.086Z pushedAt=2026-11-16T03:42:22.254Z nl=2 -->
+<!-- md-trans-meta sourceCommit=abc081420c9f8dbc57e62d89634dc4ae3d917e68 translatedAt=2026-12-07T07:06:29.863Z pushedAt=2026-12-15T10:46:00.961Z nl=2 -->
 
 ## Applicable Products
 
@@ -11,7 +11,7 @@
 - Atlas A2 products: Supported
 <!-- end id2 -->
 
-## Function
+## Function Description
 
 Obtains the transaction ID in a FlowMsg message. The transaction ID starts from 1 and increments by 1 each time a batch of data is fed, which can be used to identify the batch of data.
 

@@ -1,22 +1,22 @@
 # Quick Start
 
-<!-- md-trans-meta sourceCommit=ba12e592e8f84bc59709464bd3ad6ca010498d8b translatedAt=2026-11-16T15:05:37.052Z pushedAt=2026-11-17T12:48:01.732Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:40:01.702Z pushedAt=2026-12-15T10:46:00.891Z nl=2 -->
 
 This chapter uses model conversion under each framework as an example to demonstrate how to quickly convert an offline model.
 
-> [!NOTE] Note
+> [!NOTE]
 >
 > - **Version compatibility notes:**
 >   <!-- npu="950,A3,910b,910,310p,310b" id6 -->
->   - **For 8.5.0 and later versions**: When using the ATC tool for model conversion, the ops operator package matching the target AI processor must be installed. Otherwise, compilation fails.
+>   - **For CANN 8.5.0 and later**: When the ATC tool is used for model conversion, the ops operator package that matches the target AI processor must be installed. Otherwise, compilation fails.
 >   <!-- end id6 -->
->   - An offline model converted in a lower-version CANN software package environment can run in a higher-version CANN software package environment, with compatibility across four version cycles.
+>   - An offline model converted in an environment with an earlier CANN software package can run in an environment with a later CANN software package, and is compatible across four version cycles.
 >   <!-- npu="950,A3,910b,910,310p,310b" id1 -->
-> - If the development environment architecture is Arm (aarch64) and model conversion takes a long time, see [Model Conversion Takes a Long Time When the Development Environment Architecture Is Arm (aarch64)](../FAQ/arm_aarch64_conversion_slow.md) for a solution.
+> - If the development environment architecture is Arm (aarch64) and model conversion takes a long time, see [Model Conversion Takes a Long Time When the Development Environment Architecture Is Arm (aarch64)](../FAQ/arm_aarch64_conversion_slow.md) to resolve the issue.
 >   <!-- end id1 -->
-> - If the user sets the network model precision parameter [--precision\_mode](../CLI_options/--precision_mode.md) or [--precision\_mode\_v2](../CLI_options/--precision_mode_v2.md) during model conversion:
->   - By default, both parameters prioritize performance, which may cause precision overflow during subsequent inference. If a precision issue occurs during inference, see "Model Inference \> Precision/Performance Optimization \> Suggestions for Improving Model Inference Precision" in *[Application Development](https://gitcode.com/cann/docs/blob/master/docs/en/app-dev/c/00_acl_cpp_dev.md)* for troubleshooting.
->   - If the user focuses on precision issues, other values can be set, for example, set --precision\_mode to must\_keep\_origin\_dtype or set --precision\_mode\_v2 to origin.
+> - If the user sets the network model precision parameters [--precision\_mode](../CLI_options/--precision_mode.md) or [--precision\_mode\_v2](../CLI_options/--precision_mode_v2.md) during model conversion:
+>   - By default, both parameters are performance-first, which may cause precision overflow during subsequent inference. If a precision issue occurs during inference, see "Model Inference \> Precision/Performance Optimization \> Model Inference Precision Improvement Suggestions" in [Application Development Programming Guide](https://gitcode.com/cann/docs/blob/9.3.0/docs/en/app-dev/c/00_acl_cpp_dev.md) for locating.
+>   - If the user focuses on precision issues, the values can be changed to other values, for example, set **--precision\_mode** to **must\_keep\_origin\_dtype** or set **--precision\_mode\_v2** to **origin**.
 
 ## Converting a TensorFlow Network Model from an Open-Source Framework into an Offline Model
 
@@ -45,7 +45,7 @@ This chapter uses model conversion under each framework as an example to demonst
 
     After the command is successfully executed, you can view the offline model (for example, tf\_resnet50.om) in the path specified by the --output parameter.
     <!-- npu="950,A3,910b,910,310p,310b" id2 -->
-    If the model conversion fails, see *[Fault Handling](https://gitcode.com/cann/docs/blob/master/docs/en/troubleshooting/00_troubleshooting.md)*\>\"Error Code Reference\" for auxiliary troubleshooting.
+    If the model conversion fails, see the "Error Codes" section in [Troubleshooting](https://gitcode.com/cann/docs/blob/9.3.0/docs/en/troubleshooting/00_troubleshooting.md) for troubleshooting assistance.
     <!-- end id2 -->
 
 ## Converting an ONNX Network Model into an Offline Model
@@ -75,7 +75,7 @@ This chapter uses model conversion under each framework as an example to demonst
 
     After the command is successfully executed, you can view the offline model (for example, onnx\_resnet50.om) in the path specified by the --output parameter.
     <!-- npu="950,A3,910b,910,310p,310b" id3 -->
-    If the model conversion fails, see *[Fault Handling](https://gitcode.com/cann/docs/blob/master/docs/en/troubleshooting/00_troubleshooting.md)*\>\"Error Code Reference\" for auxiliary troubleshooting.
+    If the model conversion fails, see the "Error Codes" section in [Troubleshooting](https://gitcode.com/cann/docs/blob/9.3.0/docs/en/troubleshooting/00_troubleshooting.md) for troubleshooting assistance.
     <!-- end id3 -->
 
 ## Converting a Caffe Network Model of an Open Source Framework into an Offline Model
@@ -109,7 +109,7 @@ This chapter uses model conversion under each framework as an example to demonst
 
     After the command is successfully executed, you can view the offline model (for example, caffe\_resnet50.om) in the path specified by the --output parameter.
     <!-- npu="950,A3,910b,910,310p,310b" id4 -->
-    If the model conversion fails, see *[Fault Handling](https://gitcode.com/cann/docs/blob/master/docs/en/troubleshooting/00_troubleshooting.md)*\>\"Error Code Reference\" for auxiliary troubleshooting.
+    If the model conversion fails, see the "Error Codes" section in [Troubleshooting](https://gitcode.com/cann/docs/blob/9.3.0/docs/en/troubleshooting/00_troubleshooting.md) for troubleshooting assistance.
     <!-- end id4 -->
 
 ## Converting a Model File in \*.air Format into an Offline Model
@@ -139,5 +139,5 @@ This chapter uses model conversion under each framework as an example to demonst
 
     After the command is successfully executed, you can view the offline model (for example, _resnet50_\_air.om) in the path specified by the --output parameter.
     <!-- npu="950,A3,910b,910,310p,310b" id5 -->
-    If the model conversion fails, see *[Fault Handling](https://gitcode.com/cann/docs/blob/master/docs/en/troubleshooting/00_troubleshooting.md)*\>\"Error Code Reference\" for auxiliary troubleshooting.
+    If the model conversion fails, see the "Error Codes" section in [Troubleshooting](https://gitcode.com/cann/docs/blob/9.3.0/docs/en/troubleshooting/00_troubleshooting.md) for troubleshooting assistance.
     <!-- end id5 -->

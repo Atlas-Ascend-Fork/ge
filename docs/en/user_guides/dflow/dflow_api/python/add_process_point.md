@@ -1,6 +1,6 @@
 # add\_process\_point
 
-<!-- md-trans-meta sourceCommit=688a734ba16efd86f64585d92b25babcec3a2576 translatedAt=2026-11-16T05:05:13.512Z pushedAt=2026-11-16T07:43:37.367Z nl=2 -->
+<!-- md-trans-meta sourceCommit=abc081420c9f8dbc57e62d89634dc4ae3d917e68 translatedAt=2026-12-07T07:30:14.812Z pushedAt=2026-12-15T10:46:01.028Z nl=2 -->
 
 ## Applicable Products
 
@@ -11,7 +11,7 @@
 - Atlas A2 products: Supported
 <!-- end id2 -->
 
-## Function
+## Function Description
 
 Adds a mapped pp to a FlowNode. A FlowNode can add only one pp. After the pp is added, the input/output of the FlowNode and the input/output of the pp are mapped in sequence by default.
 

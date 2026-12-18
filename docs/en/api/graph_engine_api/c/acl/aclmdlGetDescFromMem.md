@@ -1,8 +1,8 @@
 # aclmdlGetDescFromMem
 
-<!-- md-trans-meta sourceCommit=fcba9ddddeed35cd2a7a0ade347fab638d62fcb2 translatedAt=2026-11-17T14:19:30.374Z pushedAt=2026-11-18T03:30:48.055Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:09:29.373Z pushedAt=2026-12-16T02:04:46.398Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 <!-- npu="950" id407 -->
 - Ascend 950PR&950DT products: Supported
@@ -22,9 +22,6 @@
 <!-- npu="910" id412 -->
 - Atlas training products: Supported
 <!-- end id412 -->
-<!-- npu="IPV350" id413 -->
-- IPV350: support
-<!-- end id413 -->
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclmdlGetDescFromMem_res.md#id1 -->
 
 ## Function Description
@@ -64,9 +61,5 @@ In Ascend RC form, the memory pointed to by model must be allocated on the Devic
 <!-- npu="310p" id3 -->
 In Control CPU open form, the memory pointed to by model must be allocated on the Device.
 <!-- end id3 -->
-
-<!-- npu="IPV350" id4 -->
-The memory for model must be allocated on the Device.
-<!-- end id4 -->
 
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclmdlGetDescFromMem_res.md#id2 -->

@@ -1,8 +1,8 @@
 # --input\_shape
 
-<!-- md-trans-meta sourceCommit=becb235792507fcdd0382168301e8d0fb82e3246 translatedAt=2026-11-16T14:04:59.345Z pushedAt=2026-11-17T10:57:26.298Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:24:00.813Z pushedAt=2026-12-15T10:46:00.871Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 Supported on all chips.
 
@@ -12,38 +12,34 @@ Specifies the shape of the model input data.
 
 ## Related Parameters
 
-- In the dynamic grading scenario, use the [--dynamic\_batch\_size](--dynamic_batch_size.md) (set batch\_size level), [--dynamic\_image\_size](--dynamic_image_size.md) (set resolution level), or [--dynamic\_dims](--dynamic_dims.md) (set specified dimension level) parameter.
+- In the dynamic grading scenario, use the [--dynamic\_batch\_size](--dynamic_batch_size.md) (sets batch\_size level), [--dynamic\_image\_size](--dynamic_image_size.md) (sets resolution level), or [--dynamic\_dims](--dynamic_dims.md) (sets specified dimension level) parameter.
 - When [--mode](--mode.md)=7, **only pure static shape is supported**, and dynamic shape range is not supported.
 
 ## Parameter Values
 
 **Parameter values:**
 
-- If the original model has a fixed shape, the --input\_shape parameter is an **optional** configuration.
+- If the original model has a fixed shape, the **--input\_shape** parameter is an **optional** configuration.
   - If the model has a single input, the shape example is `input_name:n,c,h,w`.
-  - If the model has multiple inputs, separate the shapes with English semicolons. The example is `input_name1:n1,c1,h1,w1;input_name2:n2,c2,h2,w2`.
+  - If the model has multiple inputs, separate the shapes with semicolons. The example is `input_name1:n1,c1,h1,w1;input_name2:n2,c2,h2,w2`.
 
-- If the original model has a non-fixed shape, the --input\_shape parameter is a **mandatory** configuration.
+- If the original model has a non-fixed shape, the **--input\_shape** parameter is a **mandatory** configuration.
 
     If one or more dimension values of the input data in the original model are not fixed, the model can currently be converted in either of the following two ways: setting dynamic grading or setting a shape range.
 
-  - Set dynamic grading (static shape), including setting the batch\_size level, setting the resolution level, and setting the specified dimension level.
+  - Set dynamic grading (static shape), including setting the **batch\_size** level, setting the resolution level, and setting the specified dimension level.
 
-    When setting the --input\_shape parameter, set the corresponding dimension value to -1, and use it together with the [--dynamic\_batch\_size](--dynamic_batch_size.md) (set the batch\_size level), [--dynamic\_image\_size](--dynamic_image_size.md) (set the resolution level), or [--dynamic\_dims](--dynamic_dims.md) (set the specified dimension level) parameter.
+    When setting the **--input\_shape** parameter, set the corresponding dimension value to **-1**, and use it together with the [--dynamic\_batch\_size](--dynamic_batch_size.md) (sets the batch\_size level), [--dynamic\_image\_size](--dynamic_image_size.md) (sets the resolution level), or [--dynamic\_dims](--dynamic_dims.md) (sets the specified dimension level) parameter.
 
   - Set a shape range (dynamic shape).
 
     <!-- npu="310b" id1 -->
-    **The Atlas 200I/500 A2 inference product does not support setting the shape range.**
+    **The Atlas 200I/500 A2 inference products do not support setting the shape range.**
     <!-- end id1 -->
 
-    <!-- npu="IPV350" id2 -->
-    **IPV350 does not support setting the shape range.**
-    <!-- end id2 -->
+    When setting the **--input\_shape** parameter, you can set the value of the corresponding dimension to a range, for example, 1 to 10. **The set range value must be valid.**
 
-    When setting the --input\_shape parameter, you can set the value of the corresponding dimension to a range, for example, 1\~10. **The set range value must be valid.**
-
-    If you do not want to specify the range or a specific value of a dimension, you can set it to -1. During model execution, the dimension is resolved to any value of \>=0.
+    If you do not want to specify the range or a specific value of a dimension, you can set it to **-1**. During model execution, the dimension is resolved to any value greater than or equal to 0.
 
 - The shape of the original model is scalar
   - Non-dynamic grading scenario:
@@ -56,17 +52,17 @@ Specifies the shape of the model input data.
 
 **Parameter value constraints:**
 
-- If a model has multiple inputs, the specified nodes must be enclosed in double quotation marks, and different inputs must be separated by **English semicolons**. input\_name must be the node name in the network model before conversion.
+- If a model has multiple inputs, the specified nodes must be enclosed in double quotation marks, and different inputs must be separated by **semicolons**. **input\_name** must be the node name in the network model before conversion.
 - If a dimension value of the input data in the original model is not fixed (for example, input\_name1:?, h, w, c), after opening the model with visualization software such as Netron, the input information example is as follows:
 
     ![](../figures/input_info_example.png)
 
-    In this scenario, the --input\_shape parameter is mandatory, and you can perform the following operations:
+    In this scenario, the **--input\_shape** parameter is mandatory, and you can perform the following operations:
 
   - Fix the shape by setting the dimension value to a fixed value, for example, input\_name1:**1**,h,w,c, to convert the original model whose input data has an unfixed dimension into an offline model with fixed dimensions.
   - Set shape grading, for example, set it to "-1", and use it together with the [--dynamic\_batch\_size](--dynamic_batch_size.md) parameter.
 
-- When setting the shape range, if it is set to -1, it indicates that this dimension can use any value of \>=0. In this scenario, the upper limit of the value is the range represented by the int64 data type, but it is limited by the physical memory size on the host and device sides. Users can support it by increasing the memory.
+- When setting the shape range, if it is set to **-1**, it indicates that this dimension can use any value greater than or equal to 0. In this scenario, the upper limit of the value is the range represented by the int64 data type, but it is limited by the physical memory size on the host and device sides. Users can support it by increasing the memory.
 - If the AIPP function is also set through [--insert\_op\_conf](--insert_op_conf.md) when using this parameter, the width and height of the AIPP output image must be within the range set by this parameter.
 
 ## Recommended Configuration and Benefits
@@ -75,19 +71,19 @@ None.
 
 ## Example
 
-- Fixed shape, --input\_shape optional configuration
+- Fixed shape, **--input\_shape** optional configuration
 
-    For example, the input shape information of a network is as follows: input 1: `input_0_0 [16,32,208,208]`, input 2: `input_1_0 [16,64,208,208]`. The --input\_shape configuration information is:
+    For example, the input shape information of a network is as follows: input 1: `input_0_0 [16,32,208,208]`, input 2: `input_1_0 [16,64,208,208]`. The **--input\_shape** configuration information is:
 
     ```bash
     atc --input_shape="input_0_0:16,32,208,208;input_1_0:16,64,208,208" ...
     ```
 
-- Non-fixed shape, --input\_shape mandatory configuration
+- Non-fixed shape, **--input\_shape** mandatory configuration
   - Static shape
-    - For an example of setting batch\_size levels, see also [--dynamic\_batch\_size](--dynamic_batch_size.md).
-    - For an example of setting resolution levels, see also [--dynamic\_image\_size](--dynamic_image_size.md).
-    - For an example of setting specified dimension levels, see also [--dynamic\_dims](--dynamic_dims.md).
+    - For an example of setting **batch\_size** levels, see [--dynamic\_batch\_size](--dynamic_batch_size.md).
+    - For an example of setting resolution levels, see [--dynamic\_image\_size](--dynamic_image_size.md).
+    - For an example of setting specified dimension levels, see [--dynamic\_dims](--dynamic_dims.md).
 
   - Dynamic shape
 
@@ -100,7 +96,7 @@ None.
 - shape is scalar
   - Non-dynamic grading scenario
 
-    For an input whose shape is scalar, this is an optional configuration. For example, a model has two inputs, **input\_name1** is scalar, and the input shape of input\_name2 is \[16,32,208,208\]. The configuration example is:
+    For an input whose shape is scalar, this is an optional configuration. For example, a model has two inputs, **input\_name1** is scalar, and the input shape of **input\_name2** is \[16,32,208,208\]. The configuration example is:
 
     ```bash
     atc --input_shape="input_name1:;input_name2:16,32,208,208" ...
@@ -110,7 +106,7 @@ None.
 
   - Dynamic grading scenario
 
-    For an input whose shape is scalar, this is a mandatory configuration. For example, a model has three inputs whose shape information is A:\[-1,32,208,208\], **B:\[\]**, and C:\[16,64,208,208\] respectively. The configuration example is (A is a dynamic grading input, and here setting batch\_size levels is used as an example):
+    For an input whose shape is scalar, this is a mandatory configuration. For example, a model has three inputs whose shape information is **A:\[-1,32,208,208\]**, **B:\[\]**, and **C:\[16,64,208,208\]** respectively. The configuration example is (A is a dynamic grading input, and here setting **batch\_size** levels is used as an example):
 
     ```bash
     atc --input_shape="A:-1,32,208,208;B:;C:16,64,208,208"  --dynamic_batch_size="1,2,4" ...

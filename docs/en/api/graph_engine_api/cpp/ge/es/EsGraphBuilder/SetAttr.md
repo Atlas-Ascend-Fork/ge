@@ -1,6 +1,6 @@
 # SetAttr
 
-<!-- md-trans-meta sourceCommit=348a841c78ec999f62926be0bba26d6edb93fdf0 translatedAt=2026-11-17T02:59:34.433Z pushedAt=2026-11-18T02:41:08.917Z nl=2 -->
+<!-- md-trans-meta sourceCommit=6fb6490d618ca832d83f4b94003e6b4e14b4eaea translatedAt=2026-12-07T07:00:52.244Z pushedAt=2026-12-16T02:04:46.528Z nl=2 -->
 
 ## Applicable Products
 
@@ -11,27 +11,27 @@ Supported on all chips.
 - Header file: \#include <ge/es\_graph\_builder.h\>
 - Library file: libeager\_style\_graph\_builder\_base.so, libeager\_style\_graph\_builder\_base\_static.a
 
-## Description
+## Function Description
 
 Sets the type attribute of the graph.
 
 ## Prototype
 
-- Sets the int64 type attribute of the graph.
+- Set the int64 type attribute of the graph.
 
     ```c++
     Status SetAttr(const char *attr_name, int64_t value)
     ```
 
-- Sets the string type attribute of the graph.
+- Set the string type attribute of the graph.
 
-    ```
+    ```c++
     Status SetAttr(const char *attr_name, const char *value)
     ```
 
-- Sets the boolean type attribute of the graph.
+- Set the boolean type attribute of the graph.
 
-    ```
+    ```c++
     Status SetAttr(const char *attr_name, bool value)
     ```
 
@@ -46,7 +46,7 @@ Sets the type attribute of the graph.
 
 | Parameter | Type | Description |
 | --- | --- | --- |
-| - | Status | **SUCCESS**: Operation succeeded.<br>Others: Operation failed. |
+| - | Status | SUCCESS: Operation succeeded \<br> Otherwise: Operation failed |
 
 ## Constraints
 

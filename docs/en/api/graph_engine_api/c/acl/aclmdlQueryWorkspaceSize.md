@@ -1,8 +1,8 @@
 # aclmdlQueryWorkspaceSize
 
-<!-- md-trans-meta sourceCommit=952f341a9689e98183fe9174c116ff95ab991801 translatedAt=2026-11-17T14:41:39.213Z pushedAt=2026-11-18T03:36:05.722Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:16:24.291Z pushedAt=2026-12-16T02:04:46.424Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 <!-- npu="950" id1 -->
 - Ascend 950PR&950DT products: Supported
@@ -22,9 +22,6 @@
 <!-- npu="910" id6 -->
 - Atlas training products: Supported
 <!-- end id6 -->
-<!-- npu="IPV350" id7 -->
-- IPV350: not supported
-<!-- end id7 -->
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclmdlQueryWorkspaceSize_res.md#id1 -->
 
 ## Function Description
@@ -47,7 +44,7 @@ aclError aclmdlQueryWorkspaceSize(const char *fileName, size_t memOptimizeMode, 
 | --- | --- | --- |
 | fileName | Input | Pointer to the model file path, which includes the file name. The user running the program (APP) must have access permission to this path.<br>The model file here is an OM2 model file.<br>For details about how to obtain an OM2 file, see "[--mode](../../../../user_guides/atc_tools/CLI_options/--mode.md)" in *[ATC offline model conversion tool](../../../../user_guides/atc_tools/README.md)*. |
 | memOptimizeMode | Input | Workspace optimization mode.<br>Value range: `ACL_WORKSPACE_MEM_OPTIMIZE_DEFAULT` or `ACL_WORKSPACE_MEM_OPTIMIZE_INPUTOUTPUT`.<br>`ACL_WORKSPACE_MEM_OPTIMIZE_DEFAULT` indicates querying the full workspace size required for model execution.<br>`ACL_WORKSPACE_MEM_OPTIMIZE_INPUTOUTPUT` indicates querying the workspace size after input/output memory optimization. |
-| workSize | Output | Pointer to the working memory size required for model execution, in bytes.<br>This memory is Device memory and must be allocated and released by the user. |
+| workSize | Output | Pointer to the workspace size required for model execution, in bytes.<br>This memory is Device memory and must be allocated and released by the user. |
 
 ## Return Value
 

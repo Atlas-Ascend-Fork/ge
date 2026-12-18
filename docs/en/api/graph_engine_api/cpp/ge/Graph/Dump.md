@@ -1,6 +1,6 @@
 # Dump
 
-<!-- md-trans-meta sourceCommit=84719ef8084affb0771904e2525c615132365471 translatedAt=2026-10-16T14:15:17.656Z pushedAt=2026-10-28T07:40:22.735Z nl=2 -->
+<!-- md-trans-meta sourceCommit=ebcdd9ae3df98b86dccb37ddbe1f3aee9d0039ee translatedAt=2026-12-07T07:07:04.755Z pushedAt=2026-12-16T02:04:46.542Z nl=2 -->
 
 ## Applicable Products
 
@@ -11,7 +11,7 @@ Supported on all chips.
 - Header file: \#include <graph/graph.h\>
 - Library file: libgraph.so
 
-## Description
+## Function Description
 
 Serializes the **graph** into an **ostream**.
 
@@ -38,4 +38,4 @@ graphStatus Dump(DumpFormat format, std::ostream &o_stream) const
 
 ## Constraints
 
-None
+Both computation graphs and execution graphs support this API. When a graph object constructed with the execution graph category calls this API, the execution graph is internally converted into an equivalent read-only snapshot of the computation graph before output. The snapshot is not written back and does not affect the original graph structure.

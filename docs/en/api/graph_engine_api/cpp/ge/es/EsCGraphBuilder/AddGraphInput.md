@@ -1,6 +1,6 @@
 # AddGraphInput
 
-<!-- md-trans-meta sourceCommit=84719ef8084affb0771904e2525c615132365471 translatedAt=2026-10-16T12:51:28.425Z pushedAt=2026-10-28T07:40:22.410Z nl=2 -->
+<!-- md-trans-meta sourceCommit=ebcdd9ae3df98b86dccb37ddbe1f3aee9d0039ee translatedAt=2026-12-07T06:55:27.195Z pushedAt=2026-12-16T02:04:46.516Z nl=2 -->
 
 ## Applicable Products
 
@@ -11,7 +11,7 @@ Supported on all chips.
 - Header file: \#include <ge/es\_c\_graph\_builder.h\>
 - Library file: libeager\_style\_graph\_builder\_base.so, libeager\_style\_graph\_builder\_base\_static.a
 
-## Description
+## Function Description
 
 Adds a graph input at the specified position.
 
@@ -27,7 +27,7 @@ EsCTensorHolder *AddGraphInput(int32_t index, const ge::char_t *name = nullptr, 
 | --- | --- | --- |
 | index | Input | Input index position. |
 | name | Input | Input name, optional. |
-| type | Input | Input type, optional. |
+| type | Input | Input type. Optional. Defaults to **Data** if empty. Values: **Data**, **RefData**, **AippData**, and **AnyData** are supported under the computation graph category; **Data**, **AippData**, and **ConstData** are supported under the execution graph category. |
 | data_type | Input | Data type, defaulting to C_DT_FLOAT. |
 | format | Input | Data format, defaulting to C_FORMAT_ND. |
 | dims | Input | Dimension array, optional. |
@@ -41,4 +41,4 @@ EsCTensorHolder *AddGraphInput(int32_t index, const ge::char_t *name = nullptr, 
 
 ## Constraints
 
-None
+When the builder is created with the execution graph category (the `kind` parameter is `C_GRAPH_EXECUTE` when constructing [EsCGraphBuilder](EsCGraphBuilder_constructor_and_destructor.md)), the input type `type` supports only **Data**, **AippData**, and **ConstData**.

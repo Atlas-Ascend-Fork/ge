@@ -1,6 +1,6 @@
 # TensorDesc-constructor
 
-<!-- md-trans-meta sourceCommit=688a734ba16efd86f64585d92b25babcec3a2576 translatedAt=2026-11-17T04:02:45.406Z pushedAt=2026-11-17T11:33:01.728Z nl=2 -->
+<!-- md-trans-meta sourceCommit=abc081420c9f8dbc57e62d89634dc4ae3d917e68 translatedAt=2026-12-07T08:40:37.118Z pushedAt=2026-12-15T10:46:01.187Z nl=2 -->
 
 ## Applicable Products
 
@@ -14,7 +14,7 @@
 - Atlas A2 training products: Not supported
 <!-- end id3 -->
 
-## Function
+## Function Description
 
 Constructs a TensorDesc.
 

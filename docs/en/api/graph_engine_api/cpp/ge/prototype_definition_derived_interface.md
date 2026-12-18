@@ -1,6 +1,6 @@
 # Prototype Definition Derived APIs
 
-<!-- md-trans-meta sourceCommit=0f9e5e70315a2093b02dc21846074a745fd9219a translatedAt=2026-10-16T11:25:35.230Z pushedAt=2026-10-28T07:40:22.177Z nl=2 -->
+<!-- md-trans-meta sourceCommit=6fb6490d618ca832d83f4b94003e6b4e14b4eaea translatedAt=2026-12-07T06:43:05.230Z pushedAt=2026-12-16T02:04:46.496Z nl=2 -->
 
 APIs related to operator prototype definition are automatically generated as corresponding derived APIs, which can be used for IR model construction. For details about how to use the following APIs, see [Graph Development](../../../../user_guides/graph_dev/README.md).
 
@@ -76,7 +76,7 @@ _THIS_TYPE& set_dynamic_input_d(unsigned int dstIndex, Operator &v, const char *
 
 ## OUTPUT
 
-After the operator output information is registered successfully, the APIs related to the operator output are automatically generated, which are used to obtain the name of the operator output, obtain the description of the operator output, and set the description of the operator output.
+After the operator output information is registered successfully, the related APIs of the operator output are automatically generated, which are used to get the output name, get the description of the operator output, and set the description of the operator output.
 
 For example, to register operator output y, whose supported data type is **TensorType\{DT\_FLOAT\}**, you can call the **OUTPUT\(y, TensorType\{DT\_FLOAT\}\)** API. After the operator output is registered successfully, the following APIs are automatically generated.
 
@@ -154,7 +154,7 @@ _THIS_TYPE& set_attr_data_format(const char* v); // Sets the value of the data_f
 
 ## GRAPH
 
-After the operator subgraph information is registered successfully, the related APIs of the operator subgraph are automatically generated, allowing users to obtain the name of the operator subgraph, obtain the description of the operator subgraph, and set the description of the operator subgraph.
+After the operator subgraph information is registered successfully, the related APIs of the operator subgraph are automatically generated, which are used to get the operator subgraph's name, get the description of the operator subgraph, and set the description of the operator subgraph.
 
 For example, to register operator subgraph y, you can call the **GRAPH\(y\)** API. After the operator subgraph is registered successfully, the following related APIs are automatically generated:
 

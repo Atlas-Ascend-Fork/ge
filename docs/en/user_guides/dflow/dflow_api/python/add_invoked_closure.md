@@ -1,6 +1,6 @@
 # add\_invoked\_closure
 
-<!-- md-trans-meta sourceCommit=2bcdf9e6f737036192b9d97b6ce81ad24f919f18 translatedAt=2026-11-16T05:05:09.705Z pushedAt=2026-11-16T07:43:06.284Z nl=2 -->
+<!-- md-trans-meta sourceCommit=abc081420c9f8dbc57e62d89634dc4ae3d917e68 translatedAt=2026-12-07T07:29:48.712Z pushedAt=2026-12-15T10:46:01.028Z nl=2 -->
 
 ## Applicable Products
 
@@ -11,7 +11,7 @@
 - Atlas A2 products: Supported
 <!-- end id2 -->
 
-## Function
+## Function Description
 
 Adds a GraphProcessPoint or FlowGraphProcessPoint called by FuncProcessPoint.
 

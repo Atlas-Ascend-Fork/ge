@@ -1,6 +1,6 @@
 # DataFlow Running
 
-<!-- md-trans-meta sourceCommit=816ef06d01755132788035613a4d64a7bafeebbb translatedAt=2026-11-16T08:54:51.059Z pushedAt=2026-11-17T03:39:11.991Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T07:59:14.204Z pushedAt=2026-12-15T10:46:01.109Z nl=2 -->
 
 ## Overview
 
@@ -68,7 +68,7 @@ The process of constructing and executing via API is as follows.
 **Figure 2**  Constructing and executing a graph using FlowNode
 ![](figures/graph_construct_and_execute_use_flownode.png "Constructing and executing a graph using FlowNode")
 
-The following is an example. For the complete example code, see [sample\_base](https://gitcode.com/cann/ge/blob/master/examples/dflow/python/sample_base.py).
+The example code is as follows. For the complete example code, see [sample\_base](https://gitcode.com/cann/ge/blob/9.3.0/examples/dflow/python/sample_base.py).
 
 ```python
 import dataflow as df

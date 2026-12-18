@@ -1,8 +1,8 @@
 # aclopSetKernelWorkspaceSizes
 
-<!-- md-trans-meta sourceCommit=dab2d32812d032272e3871f14805454ee3acafe7 translatedAt=2026-11-17T15:12:54.804Z pushedAt=2026-11-18T06:14:16.924Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:24:45.856Z pushedAt=2026-12-16T02:04:46.461Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 <!-- npu="950" id944 -->
 - Ascend 950PR&950DT products: Not supported
@@ -22,14 +22,11 @@
 <!-- npu="910" id949 -->
 - Atlas training products: Supported
 <!-- end id949 -->
-<!-- npu="IPV350" id950 -->
-- IPV350: not supported
-<!-- end id950 -->
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclopSetKernelWorkspaceSizes_res.md#id1 -->
 
 ## Function Description
 
-In dynamic shape scenarios, sets the operator Workspace parameters. This is an optional API, which can be used depending on the operator.
+In dynamic shape scenarios, this API sets the operator Workspace parameters. It is an optional API and can be selected based on the operator case.
 
 ## Prototype
 

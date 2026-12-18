@@ -1,6 +1,6 @@
 # IGNORE\_INFER\_ERROR
 
-<!-- md-trans-meta sourceCommit=fb605ff2f9146cf0c88492555f75ac4506c57d51 translatedAt=2026-11-13T10:01:11.444Z pushedAt=2026-11-16T06:11:08.648Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T08:00:46.724Z pushedAt=2026-12-15T10:46:01.113Z nl=2 -->
 
 ## Feature Description
 
@@ -23,7 +23,7 @@ export IGNORE_INFER_ERROR=1
 
 This environment variable is not recommended. It is intended only for scenarios where the deliverables for integrating user-defined operators into a graph are missing and a compilation error occurs, and you want to quickly restore the use case.
 
-If the deliverables for integrating custom operators into a graph are missing (for example, the InferDataType implementation is absent), build failures or precision issues may occur. You are advised to complete them by referring to the "Programming Guide \> Appendix \> Integrating Operators into a Graph (GE Graph) Development" section in the [Ascend C Operator Development](https://gitcode.com/cann/asc-devkit/blob/master/docs/en/guide/index.md) manual.
+If the deliverables for integrating custom operators into a graph are missing (for example, the InferDataType implementation is missing), a build failure or precision issue may occur. It is recommended that you see the "Programming Guide \> Appendix \> Integrating Operators into a Graph (GE Graph) Development" section in the [Ascend C Operator Development Guide](https://gitcode.com/cann/asc-devkit/blob/9.3.0/docs/en/guide/index.md) manual to complete the missing parts.
 
 ## Applicable Products
 

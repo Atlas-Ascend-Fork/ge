@@ -1,8 +1,8 @@
 # aclSetTensorDynamicInput
 
-<!-- md-trans-meta sourceCommit=dab2d32812d032272e3871f14805454ee3acafe7 translatedAt=2026-11-17T15:18:14.031Z pushedAt=2026-11-18T06:16:16.896Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:25:50.882Z pushedAt=2026-12-16T02:04:46.467Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 <!-- npu="950" id22 -->
 - Ascend 950PR&950DT products: Supported
@@ -22,14 +22,11 @@
 <!-- npu="910" id27 -->
 - Atlas training products: Supported
 <!-- end id27 -->
-<!-- npu="IPV350" id28 -->
-- IPV350: not supported
-<!-- end id28 -->
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclSetTensorDynamicInput_res.md#id1 -->
 
 ## Function Description
 
-After you call [aclCreateTensorDesc](aclCreateTensorDesc.md) to create the tensor description, you can call aclSetTensorDynamicInput to set the group identifier for multiple dynamic inputs. For example, an operator has dynamic input x and required input y, where there are multiple dynamic inputs. Call aclSetTensorDynamicInput to set **dynamicInputName** to x. The API then indexes the corresponding multiple dynamic inputs by **dynamicInputName** to group them**.**
+After the tensor description is created by calling the [aclCreateTensorDesc](aclCreateTensorDesc.md) API, the **aclSetTensorDynamicInput** API can be used to set the group identifier for multiple dynamic inputs. For example, an operator includes dynamic input **x** and required input **y**, where there are multiple dynamic inputs. Call **aclSetTensorDynamicInput** to set **dynamicInputName** to **x**. The API internally indexes the corresponding multiple dynamic inputs based on **dynamicInputName** to achieve grouping.
 
 ## Prototype
 

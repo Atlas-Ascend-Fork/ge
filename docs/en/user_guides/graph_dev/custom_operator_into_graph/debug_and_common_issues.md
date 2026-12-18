@@ -1,6 +1,6 @@
 # Debugging and Common Issues
 
-<!-- md-trans-meta sourceCommit=557fc263a581ed94fc4bb5447e90358eea64338d translatedAt=2026-11-06T11:07:21.242Z pushedAt=2026-11-13T07:35:56.363Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T08:15:54.368Z pushedAt=2026-12-15T10:46:01.131Z nl=2 -->
 
 ## Development Check Items (by Graph Integration Stage)
 
@@ -45,7 +45,7 @@
 - **Error code ranges**: Runtime error codes take forms such as 161xxx (parameter/environment class) and 507xxx (aicore timeout class). The error code format is \[ error code \]\[ module \]\[ submodule \]\[ error cause \]. When locating an issue, first determine which stage the error code belongs to.
 - **Compile-time logs**: When RTC compilation fails, the logs should contain detailed kernel source code compilation errors.
 
-For the complete error code descriptions, see [Troubleshooting](https://gitcode.com/cann/docs/blob/master/docs/en/troubleshooting/00_troubleshooting.md).
+For the complete error code description, see [Troubleshooting](https://gitcode.com/cann/docs/blob/9.3.0/docs/en/troubleshooting/00_troubleshooting.md).
 
 ## How to Further Locate the Issue
 

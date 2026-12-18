@@ -1,6 +1,6 @@
 # Building a Graph into an Offline Model
 
-<!-- md-trans-meta sourceCommit=ba12e592e8f84bc59709464bd3ad6ca010498d8b translatedAt=2026-11-06T10:54:51.685Z pushedAt=2026-11-13T04:38:34.072Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T08:10:31.923Z pushedAt=2026-12-15T10:46:01.125Z nl=2 -->
 
 This section describes the main APIs involved in building a graph into an om offline model and provides sample code for calling them.
 
@@ -58,7 +58,7 @@ Currently, the model compilation and model file saving APIs can be called consec
     }
     ```
 
-    You can pass the **options** parameter to configure the offline model compilation information. For details about the supported configuration parameters, see [aclgrphBuildModel Configuration Parameters](../../../api/graph_engine_api/cpp/ge/aclgrphBuildModel_config_params/aclgrphbuildmodel_config_params.md). Example configuration:
+    You can pass in the **options** parameter to configure offline model compilation information. For details about the currently supported configuration parameters, see [Configuration Parameters Supported by aclgrphBuildModel](../../../api/graph_engine_api/cpp/ge/aclgrphBuildModel_config_params/aclgrphbuildmodel_config_params.md). Example configuration:
 
     ```c++
     void PrepareOptions(std::map<AscendString, AscendString>& options) {
@@ -100,4 +100,4 @@ Currently, the model compilation and model file saving APIs can be called consec
 
     For subsequent inference, use the API for loading a model **from memory**, for example, aclmdlLoadFromMem, and then use aclmdlExecute to perform inference.
 
-For details about the APIs, see the "Model Inference" section in [Application Development](https://gitcode.com/cann/docs/blob/master/docs/en/app-dev/c/00_acl_cpp_dev.md).
+For details about the APIs, see the "Model Inference" section in [Application Development Programming Guide](https://gitcode.com/cann/docs/blob/9.3.0/docs/en/app-dev/c/00_acl_cpp_dev.md).

@@ -1,8 +1,8 @@
 # GeSessionGraphDebugJSONPrint
 
-<!-- md-trans-meta sourceCommit=6693584152164a17682ed389feb8e51961ab9533 translatedAt=2026-11-17T15:47:06.445Z pushedAt=2026-11-18T06:45:23.444Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:31:51.691Z pushedAt=2026-12-16T02:04:46.481Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 See [Session API Applicable Products](../../cpp/ge/Session/overview.md).
 
@@ -27,7 +27,7 @@ The directory of the generated JSON file follows the rules below, and the file n
 - If the environment variable DUMP\_GRAPH\_PATH is specified, the generated JSON file is in the $\{DUMP\_GRAPH\_PATH\}/ directory.
 - If no environment variable is specified, the generated JSON file is in the directory where the current script is executed.
 
-For details about the preceding environment variables, see [*Environment Variable Reference*](https://gitcode.com/cann/docs/blob/master/docs/en/env-vars/README.md).
+For details about the preceding environment variables, see [Environment Variable Reference](https://gitcode.com/cann/docs/blob/9.3.0/docs/en/env-vars/README.md).
 
 ## Prototype
 
@@ -42,7 +42,7 @@ ge::Status GeSessionGraphDebugJSONPrint(ge::Session &session, uint32_t graph_id,
 | session | Input | Session instance for loading the graph. |
 | graph_id | Input | ID of the graph to be exported. |
 | flags | Input | Reserved. Currently fixed to 0. |
-| json_result | Output | JSON string containing the task information of the graph. |
+| json_result | Output | JSON format string containing task information in the graph. |
 
 ## Return Value
 

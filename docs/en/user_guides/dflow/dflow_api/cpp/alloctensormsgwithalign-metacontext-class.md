@@ -1,6 +1,6 @@
 # AllocTensorMsgWithAlign (MetaContext Class)
 
-<!-- md-trans-meta sourceCommit=688a734ba16efd86f64585d92b25babcec3a2576 translatedAt=2026-11-13T10:10:42.745Z pushedAt=2026-11-16T06:11:08.686Z nl=2 -->
+<!-- md-trans-meta sourceCommit=abc081420c9f8dbc57e62d89634dc4ae3d917e68 translatedAt=2026-12-07T06:46:52.248Z pushedAt=2026-12-15T10:46:00.905Z nl=2 -->
 
 ## Applicable Products
 
@@ -11,7 +11,7 @@
 - Atlas A2 products: Supported
 <!-- end id2 -->
 
-## Function
+## Function Description
 
 Applies for a FlowMsg of the Tensor type based on the shape, data type, and alignment size. The difference from the [AllocTensorMsg](alloctensormsg-metacontext-class.md) function is that AllocTensorMsg applies for memory aligned to 64 bytes by default, whereas this function allows the alignment size to be specified for performance tuning.
 

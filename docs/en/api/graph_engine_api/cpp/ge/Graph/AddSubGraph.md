@@ -1,6 +1,6 @@
 # AddSubGraph
 
-<!-- md-trans-meta sourceCommit=84719ef8084affb0771904e2525c615132365471 translatedAt=2026-10-16T14:13:51.609Z pushedAt=2026-10-28T07:40:22.731Z nl=2 -->
+<!-- md-trans-meta sourceCommit=ebcdd9ae3df98b86dccb37ddbe1f3aee9d0039ee translatedAt=2026-12-07T07:06:12.295Z pushedAt=2026-12-16T02:04:46.540Z nl=2 -->
 
 ## Applicable Products
 
@@ -11,7 +11,7 @@ Supported on all chips.
 - Header file: \#include <graph/graph.h\>
 - Library file: libgraph.so
 
-## Description
+## Function Description
 
 Adds a subgraph.
 
@@ -37,4 +37,4 @@ graphStatus AddSubGraph(const Graph &subgraph)
 
 ## Constraints
 
-None
+The subgraph must have the same graph category as the current graph object: a compute graph supports only compute graph subgraphs, and an execute graph supports only execute graph subgraphs. Adding a subgraph across categories (for example, mounting an execute graph under a compute graph) returns **PARAM_INVALID**.

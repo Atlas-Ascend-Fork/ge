@@ -1,6 +1,6 @@
 # ReportAttachedStream
 
-<!-- md-trans-meta sourceCommit=ff42e70ef4dd6e3da4c079832d1983d4ff97dea4 translatedAt=2026-10-28T08:17:50.867Z pushedAt=2026-10-28T08:50:45.508Z nl=2 -->
+<!-- md-trans-meta sourceCommit=6fb6490d618ca832d83f4b94003e6b4e14b4eaea translatedAt=2026-12-07T07:26:30.812Z pushedAt=2026-12-16T02:04:46.584Z nl=2 -->
 
 ## Applicable Products
 
@@ -11,7 +11,7 @@ Supported on all chips.
 - Header file: \#include <exe\_graph/runtime/resource\_usage\_context.h\>
 - Library file: liblowering.so
 
-## Description
+## Function Description
 
 Reports the list of auxiliary stream keys that this node will request at runtime through [`gert::EagerOpExecutionContext::RequestAttachedStream`](../EagerOpExecutionContext/RequestAttachedStream.md). The framework deduplicates and counts the keys across the entire model, and the statistics are displayed in a combined manner in the return value of [`CompiledGraphSummary::GetStreamNum`](../../ge/CompiledGraphSummary/GetStreamNum.md).
 
@@ -54,7 +54,7 @@ ge::graphStatus DeclareResourceUsage(gert::ResourceUsageContext &ctx) override {
         ge::AscendString("my_op_aux_2"),
         ge::AscendString("my_op_aux_3")};
   } else {
-    // Report all keys to be requested at runtime: fixed auxiliary streams + auxiliary streams bucketed by shape.
+    // Report all keys that the runtime will request: fixed auxiliary streams + auxiliary streams bucketed by shape.
     const std::vector<ge::AscendString> keys{
         ge::AscendString("my_op_aux_fixed"),
         ge::AscendString(("my_op_aux_" + std::to_string(dim)).c_str())};

@@ -1,6 +1,6 @@
 # ClearChangedResourceKeys
 
-<!-- md-trans-meta sourceCommit=84719ef8084affb0771904e2525c615132365471 translatedAt=2026-10-16T14:27:58.461Z pushedAt=2026-10-28T07:40:22.786Z nl=2 -->
+<!-- md-trans-meta sourceCommit=6fb6490d618ca832d83f4b94003e6b4e14b4eaea translatedAt=2026-12-07T07:10:48.403Z pushedAt=2026-12-16T02:04:46.556Z nl=2 -->
 
 ## Applicable Products
 
@@ -11,11 +11,11 @@ Supported on all chips.
 - Header file: \#include <graph/inference\_context.h\>
 - Library file: libgraph.so
 
-## Description
+## Function Description
 
 Generally called by the framework.
 
-After changed resources trigger re-derivation, call this API to clear the changed resource keys stored in **inference\_context**.
+After re-derivation is triggered by changed resources, call this API to clear the identifiers of the changed resources saved in **inference\_context**.
 
 ## Prototype
 

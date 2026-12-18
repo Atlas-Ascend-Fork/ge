@@ -1,8 +1,8 @@
 # aclDestroyGraphDumpOpt
 
-<!-- md-trans-meta sourceCommit=dab2d32812d032272e3871f14805454ee3acafe7 translatedAt=2026-11-17T13:34:41.471Z pushedAt=2026-11-18T03:07:01.110Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T05:58:49.911Z pushedAt=2026-12-16T02:04:46.357Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 <!-- npu="950" id71 -->
 - Ascend 950PR&950DT products: Supported
@@ -22,9 +22,6 @@
 <!-- npu="910" id76 -->
 - Atlas training products: Supported
 <!-- end id76 -->
-<!-- npu="IPV350" id77 -->
-- IPV350: not supported
-<!-- end id77 -->
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclDestroyGraphDumpOpt_res.md#id1 -->
 
 ## Function Description

@@ -1,6 +1,6 @@
 # SetShape
 
-<!-- md-trans-meta sourceCommit=84719ef8084affb0771904e2525c615132365471 translatedAt=2026-10-16T13:14:50.986Z pushedAt=2026-10-28T07:40:22.496Z nl=2 -->
+<!-- md-trans-meta sourceCommit=ebcdd9ae3df98b86dccb37ddbe1f3aee9d0039ee translatedAt=2026-12-07T07:01:42.985Z pushedAt=2026-12-16T02:04:46.531Z nl=2 -->
 
 ## Applicable Products
 
@@ -11,7 +11,7 @@ Supported on all chips.
 - Header file: \#include <ge/es\_tensor\_holder.h\>
 - Library file: libeager\_style\_graph\_builder\_base.so, libeager\_style\_graph\_builder\_base\_static.a
 
-## Description
+## Function Description
 
 Sets the shape of the **TensorHolder**.
 
@@ -35,7 +35,7 @@ EsTensorHolder &SetShape(const std::vector<int64_t> &dims)
 
 ## Constraints
 
-None
+This API is supported only for computation graphs. When the graph builder is created as an execution graph (the `kind` parameter is `C_GRAPH_EXECUTE` when [EsGraphBuilder](../EsGraphBuilder/EsGraphBuilder_constructor.md) is constructed), the setting does not take effect and error code **E10062** is reported.
 
 ## Examples
 

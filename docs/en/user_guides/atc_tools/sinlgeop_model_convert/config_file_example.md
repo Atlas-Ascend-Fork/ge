@@ -1,6 +1,6 @@
 # Sample Configuration File
 
-<!-- md-trans-meta sourceCommit=9b7a5d514e13d48484913fdff0ed5bb7733debf8 translatedAt=2026-11-16T15:20:04.873Z pushedAt=2026-11-17T12:55:25.444Z nl=2 -->
+<!-- md-trans-meta sourceCommit=6fb6490d618ca832d83f4b94003e6b4e14b4eaea translatedAt=2026-12-07T06:41:54.050Z pushedAt=2026-12-15T10:46:00.891Z nl=2 -->
 
 ## Configuring a Single Operator Description File
 
@@ -478,7 +478,7 @@ In dynamic shape scenarios, the content of a single operator description file va
           },
           {
             "format": "ND",
-            "shape": [],      # A constant is passed in during inference
+            "shape": [],
             "type": "int32"
           }
         ],

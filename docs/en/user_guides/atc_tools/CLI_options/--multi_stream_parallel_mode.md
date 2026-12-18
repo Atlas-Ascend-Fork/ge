@@ -1,8 +1,8 @@
 # --multi\_stream\_parallel\_mode
 
-<!-- md-trans-meta sourceCommit=dab2d32812d032272e3871f14805454ee3acafe7 translatedAt=2026-11-16T14:15:18.140Z pushedAt=2026-11-17T11:19:18.073Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:28:18.890Z pushedAt=2026-12-15T10:46:00.874Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 <!-- npu="950" id6 -->
 - Ascend 950PR&950DT products: Supported
@@ -14,7 +14,7 @@
 - Atlas A2 products: Supported
 <!-- end id4 -->
 <!-- npu="310b" id3 -->
-- Atlas 200I/500 A2 inference product: Not supported
+- Atlas 200I/500 A2 inference products: Not supported
 <!-- end id3 -->
 <!-- npu="310p" id2 -->
 - Atlas inference products: Supported
@@ -22,10 +22,6 @@
 <!-- npu="910" id1 -->
 - Atlas training products: Supported
 <!-- end id1 -->
-
-<!-- npu="IPV350" id7 -->
-- IPV350: not supported
-<!-- end id7 -->
 
 <!-- @ref: ge/res/docs/zh/user_guides/atc_tools/CLI_options/--multi_stream_parallel_mode_res.md#id1 -->
 
@@ -45,14 +41,14 @@ This parameter applies to static and dynamic shape graph scenarios. Developers c
 
 **Parameter values:**
 
-- cv: Enables parallel execution of Cube operators and Vector operators.
-- LoadBalance:N: Load balancing algorithm, which evenly distributes all operators across N streams for execution.
-- MainStream:N: Main stream algorithm, in which serial operators are executed on the main stream, and other parallelizable operators are executed on other streams.
+- **cv**: Enables parallel execution of Cube operators and Vector operators.
+- **LoadBalance:N**: Load balancing algorithm, which evenly distributes all operators across *N* streams for execution.
+- **MainStream:N**: Main stream algorithm, in which serial operators are executed on the main stream, and other parallelizable operators are executed on other streams.
 - Empty string (default value): No multi-stream parallel optimization is enabled.
 
 **Parameter value constraints:**
 
-N is the maximum number of streams, a positive integer in the range of \[1,64\]. A value outside this range causes compilation to fail.
+N is the maximum number of streams, a positive integer in the range of \[1, 64\]. A value outside this range causes compilation to fail.
 
 ## Recommended Configuration and Benefits
 

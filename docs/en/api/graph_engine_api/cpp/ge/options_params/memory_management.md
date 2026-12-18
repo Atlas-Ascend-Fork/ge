@@ -1,6 +1,6 @@
 # Memory Management
 
-<!-- md-trans-meta sourceCommit=dab2d32812d032272e3871f14805454ee3acafe7 translatedAt=2026-10-26T12:44:24.301Z pushedAt=2026-10-28T07:42:19.748Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T07:16:14.674Z pushedAt=2026-12-16T02:04:46.564Z nl=2 -->
 
 ## ge.exec.atomicCleanPolicy
 
@@ -208,7 +208,7 @@ Description of the disk write path:
 
 - If ge.externalWeightDir is configured, the weight files are written to the specified directory.
 - If the environment variable ASCEND\_WORK\_PATH is not configured in the environment, the weight files are written to the current execution directory `tmp_weight_<pid>_<sessionid>`.
-- If the environment variable ASCEND\_WORK\_PATH is configured in the environment, the weight files are written to the `${ASCEND_WORK_PATH}/tmp_weight_<pid>_<sessionid>` directory. For details about ASCEND\_WORK\_PATH, see [Environment Variable Reference](https://gitcode.com/cann/docs/blob/master/docs/en/env-vars/README.md).
+- If the environment variable **ASCEND\_WORK\_PATH** is configured in the environment, the weight files are saved to the `${ASCEND_WORK_PATH}/tmp_weight_<pid>_<sessionid>` directory. For details about **ASCEND\_WORK\_PATH**, see [Environment Variable Reference](https://gitcode.com/cann/docs/blob/9.3.0/docs/en/env-vars/README.md).
 
 Disk write path priority: ge.externalWeightDir \> `${ASCEND_WORK_PATH}/tmp_weight_<pid>_<sessionid>` \> the `tmp_weight_<pid>_<sessionid>` directory in the current execution directory.
 

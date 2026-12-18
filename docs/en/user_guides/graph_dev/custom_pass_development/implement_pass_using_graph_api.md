@@ -1,6 +1,6 @@
 # Implementing Pass Based on the Graph Modification API
 
-<!-- md-trans-meta sourceCommit=c2fc584b172edb77accd1ca282941523eaecad4c translatedAt=2026-11-06T11:19:41.928Z pushedAt=2026-11-13T11:24:56.546Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T08:20:31.506Z pushedAt=2026-12-15T10:46:01.140Z nl=2 -->
 
 This section describes how to modify a Graph by using a custom Pass encapsulated through the graph modification API.
 
@@ -35,19 +35,19 @@ REGISTER_CUSTOM_PASS("pass_name").CustomPassFn(CustomPassFunc).Stage(CustomPassS
 - CustomPassFn: the execution function of the custom Pass. For details, see [CustomPassFn](../../../api/graph_engine_api/cpp/ge/PassRegistrationData/CustomPassFn.md).
 - Stage: specifies the execution phase of the Pass. For details, see [Stage](../../../api/graph_engine_api/cpp/ge/PassRegistrationData/Stage.md).
 
-> [!NOTE]
+> [!NOTE] Note
 >
-> If you need to replace an operator with another operator that provides a different function during graph modification, but the operator is not supported by CANN, you can customize the operator in the following ways:
+> If users need to replace an operator with another operator that provides other functions during graph modification, but the operator is not supported by CANN, they can define the operator through the following methods:
 >
-> Customize the operator using Ascend C. For details, see [Ascend C Operator Development](https://gitcode.com/cann/asc-devkit/blob/master/docs/en/guide/index.md).
+> Define the operator through Ascend C. For details, see [Ascend C Operator Development Guide](https://gitcode.com/cann/asc-devkit/blob/9.3.0/docs/en/guide/index.md).
 >
-> Customize the operator using TBE. For details, see *TBE & AI CPU Operator Development*.
+> Define the operator through TBE. For details, see *TBE&AI CPU Operator Development*.
 >
-> Only after the operator is developed can you use the custom Pass to modify the Graph.
+> Only after the operator development is complete can the function of modifying the Graph through a custom Pass be used normally.
 
 ## Development Example
 
-For example, this section uses a custom Pass that fuses the MatMul+Add structure into GEMM to describe in detail how to modify the Graph through a custom Pass. For details, see the [sample source code](https://gitcode.com/cann/ge/blob/master/examples/fusion_pass/graph_base_pass/1_fuse_matmul_add_pass/src/fuse_matmul_add_pass.cpp).
+This section uses the fusion of the MatMul+Add structure into a GEMM custom Pass as an example to introduce in detail how to modify a Graph through a custom Pass. For details, see the [sample source code](https://gitcode.com/cann/ge/blob/9.3.0/examples/fusion_pass/graph_base_pass/1_fuse_matmul_add_pass/src/fuse_matmul_add_pass.cpp).
 
 The sample repository also provides the following two samples that use custom passes to modify graphs. You can click the corresponding links to view them:
 
@@ -63,10 +63,10 @@ The sample repository also provides the following two samples that use custom pa
     // Newly added operator header file
     #include "all_ops.h"
     // If you have customized an operator using Ascend C, include the following header file (ignore it if Ascend C custom operators are not supported):
-    #include "<custom operator package directory>/op_graph/include/<op>.h"
+    #include "<CANN software installation directory>/cann/opp/vendors/<customize>/op_proto/inc/op_proto.h"
     ```
 
-    Where, modify \<custom operator package directory\> to the root directory of the custom operator package (the path in `ASCEND_CUSTOM_OPP_PATH`). Legacy custom operator projects can also use `<CANN software installation directory>/cann/opp/vendors/<customize>/op_proto/inc/op_proto.h`.
+    Where, modify \<CANN software installation directory\> to the actual installation path of the CANN software package. <customize\>: modify it to the actual project name of the Ascend C custom operator.
 
 2. Use a custom Pass to modify the Graph. (The following code is only an example and cannot be executed. When modifying the Graph, you can only use the APIs in [CustomPassContext](../../../api/graph_engine_api/cpp/ge/CustomPassContext/CustomPassContext.md), [Graph](../../../api/graph_engine_api/cpp/ge/Graph/Graph.md), [GNode](../../../api/graph_engine_api/cpp/ge/GNode/GNode.md), [PassReceiver](../../../api/graph_engine_api/cpp/ge/PassReceiver/PassReceiver.md), [PassRegistrationData](../../../api/graph_engine_api/cpp/ge/PassRegistrationData/PassRegistrationData.md), [REGISTER\_CUSTOM\_PASS](../../../api/graph_engine_api/cpp/ge/REGISTER_CUSTOM_PASS.md), and [StreamPassContext](../../../api/graph_engine_api/cpp/ge/StreamPassContext/overview.md).)
 
@@ -270,7 +270,7 @@ The sample repository also provides the following two samples that use custom pa
 
 ## How to Use a Custom Pass
 
-After the custom Pass is completed, this section briefly describes how to compile the graph modification function into a dynamic library plugin so that the registered Pass is invoked by the framework at the very beginning of graph compilation. For details, see [Sample Usage Guide](https://gitcode.com/cann/ge/tree/master/examples/fusion_pass/graph_base_pass/1_fuse_matmul_add_pass).
+After the above custom Pass is complete, this section briefly introduces how to compile the graph modification function into a dynamic library plugin, so that the registered Pass is called by the framework at the very beginning of graph compilation. For detailed usage instructions, see the [sample usage guide](https://gitcode.com/cann/ge/tree/9.3.0/examples/fusion_pass/graph_base_pass/1_fuse_matmul_add_pass).
 
 1. Compile the graph modification function in [Development Example](#development-example) into a dynamic library file ending with ".so".
 2. Copy the ".so" dynamic library file to the `${INSTALL_DIR}/opp/vendors/xxx/custom_fusion_passes/` directory. (A symbolic link is also supported. The ".so" file must be readable by the executing user.)
@@ -291,7 +291,7 @@ After the custom Pass is completed, this section briefly describes how to compil
 
 ## Result Verification
 
-See [Sample Usage Guide](https://gitcode.com/cann/ge/tree/master/examples/fusion_pass/graph_base_pass/1_fuse_matmul_add_pass)\> program execution \> check the execution result.
+See the [sample usage guide ](https://gitcode.com/cann/ge/tree/9.3.0/examples/fusion_pass/graph_base_pass/1_fuse_matmul_add_pass) \> program run \> execution result check.
 
 After the dump environment variable is set and the program finishes execution, graph files such as ge\_onnx\*.pbtxt are generated in the current path. You can obtain the following two graphs and then view them using visualization software such as Netron:
 

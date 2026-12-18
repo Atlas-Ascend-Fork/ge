@@ -1,6 +1,6 @@
 # Attribute Name List
 
-<!-- md-trans-meta sourceCommit=dab2d32812d032272e3871f14805454ee3acafe7 translatedAt=2026-10-16T11:14:38.569Z pushedAt=2026-10-28T07:40:22.139Z nl=2 -->
+<!-- md-trans-meta sourceCommit=6fb6490d618ca832d83f4b94003e6b4e14b4eaea translatedAt=2026-12-07T06:40:33.640Z pushedAt=2026-12-16T02:04:46.494Z nl=2 -->
 
 The attribute names listed in this section are those that can be set through the [SetAttr](./GNode/SetAttr.md) API. All of them are operator-level, and the header file is located in **include/ge/ge\_api\_types.h** under the file storage path after CANN software installation.
 
@@ -28,7 +28,7 @@ Configures the number of Cube Cores in the AI Core used during operator compilat
 
 Parameter value: integer type. The integer must be greater than or equal to 0 and less than or equal to the maximum number of Cube Cores contained in the AI processor. Configuring it to 0 does not report an error, but it is treated as unconfigured and does not produce a core control effect.
 
-The maximum number of Cube Cores contained in different AI processors can be viewed from the `${INSTALL_DIR}/<arch>-linux/data/platform_config/xxx.ini` file, as shown below, which indicates that there are 24 Cube Cores on the AI processor.
+The maximum number of Cube Cores contained in different AI processors can be viewed from the `${INSTALL_DIR}/<arch>-linux/data/platform_config/xxx.ini` file, as shown below, which indicates that 24 Cube Cores exist on the AI processor.
 
 ```ini
 [SoCInfo]
@@ -57,7 +57,7 @@ Configures the number of Vector Cores in the AI Core used during operator compil
 
 Parameter value: integer type. The integer must be greater than or equal to 0 and less than or equal to the maximum number of Vector Cores contained in the AI processor. Configuring it to `0` does not report an error, but it is treated as unconfigured and produces no core control effect.
 
-The maximum number of Vector Cores contained in different AI processors can be viewed from the `${INSTALL_DIR}/<arch>-linux/data/platform_config/xxx.ini` file, as shown below, which indicates that there are 48 Vector Cores on the AI processor.
+The maximum number of Vector Cores contained in different AI processors can be viewed from the `${INSTALL_DIR}/<arch>-linux/data/platform_config/xxx.ini` file, as shown below, which indicates that 48 Vector Cores exist on the AI processor.
 
 ```ini
 [SoCInfo]

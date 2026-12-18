@@ -1,6 +1,6 @@
 # AddOp
 
-<!-- md-trans-meta sourceCommit=84719ef8084affb0771904e2525c615132365471 translatedAt=2026-10-16T14:13:49.237Z pushedAt=2026-10-28T07:40:22.730Z nl=2 -->
+<!-- md-trans-meta sourceCommit=ebcdd9ae3df98b86dccb37ddbe1f3aee9d0039ee translatedAt=2026-12-07T07:06:12.537Z pushedAt=2026-12-16T02:04:46.541Z nl=2 -->
 
 ## Applicable Products
 
@@ -11,7 +11,7 @@ Supported on all chips.
 - Header file: \#include <graph/graph.h\>
 - Library file: libgraph.so
 
-## Description
+## Function Description
 
 User operator cache API. Through this API, operators without connection relationships can be cached in the graph for query and object retrieval.
 
@@ -35,4 +35,5 @@ graphStatus AddOp(const ge::Operator &op)
 
 ## Constraints
 
-This API is optional. It is mainly used when users switch between multiple functions, where the operator object may be a local variable and thus cannot be obtained by multiple functions. In this case, the operator can be registered in the graph, and the previously created operator object can be obtained through the graph. However, after being registered in the graph, this operator object persists until the graph is destroyed.
+- This API is optional and is mainly used to share operator objects across functions. When you switch between functions to construct graphs, an operator object may be inaccessible to other functions because it is a local variable of a specific function. In this case, you can register the operator with the graph, and other functions can then get the previously created operator object via the graph. Once registered, the operator is held by the graph and exists until the graph is destroyed.
+- Only compute graphs support this API. When the graph is constructed as an execution graph (`Graph(name, C_GRAPH_EXECUTE)`), calling this API returns **GRAPH_FAILED** and reports error code **E18888**.

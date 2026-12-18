@@ -1,8 +1,8 @@
 # aclblasCreateHandleForHgemm
 
-<!-- md-trans-meta sourceCommit=dab2d32812d032272e3871f14805454ee3acafe7 translatedAt=2026-11-17T13:26:45.205Z pushedAt=2026-11-17T13:43:26.668Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T05:56:45.449Z pushedAt=2026-12-16T02:04:46.347Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 <!-- npu="950" id484 -->
 - Ascend 950PR&950DT products: Not supported
@@ -22,9 +22,6 @@
 <!-- npu="910" id489 -->
 - Atlas training products: Supported
 <!-- end id489 -->
-<!-- npu="IPV350" id490 -->
-- IPV350: not supported
-<!-- end id490 -->
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclblasCreateHandleForHgemm_res.md#id1 -->
 
 ## Function Description

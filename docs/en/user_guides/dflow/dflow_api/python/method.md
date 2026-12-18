@@ -1,17 +1,17 @@
 # method
 
-<!-- md-trans-meta sourceCommit=688a734ba16efd86f64585d92b25babcec3a2576 translatedAt=2026-11-16T08:12:34.514Z pushedAt=2026-11-16T08:41:16.149Z nl=2 -->
+<!-- md-trans-meta sourceCommit=abc081420c9f8dbc57e62d89634dc4ae3d917e68 translatedAt=2026-12-07T07:49:28.229Z pushedAt=2026-12-15T10:46:01.084Z nl=2 -->
 
 ## Applicable Products
 
 <!-- npu="A3" id1 -->
-- Atlas A3 series: supported
+- Atlas A3 products: supported
 <!-- end id1 -->
 <!-- npu="910b" id2 -->
-- Atlas A2 series: supported
+- Atlas A2 products: supported
 <!-- end id2 -->
 
-## Function
+## Function Description
 
 For complex scenarios, a class can be run as a pipeline task locally or remotely. To do so, use @pyflow to decorate the class and use @method to decorate the functions in the class, to express that the functions need to be run in pipeline mode. Multiple functions decorated with @method can exist in one class, to express that they can accept input and execute simultaneously. All functions decorated with @method must participate in constructing the FlowGraph. Functions that are not directly executed as a pipeline, such as internal functions, cannot be decorated with @method.
 

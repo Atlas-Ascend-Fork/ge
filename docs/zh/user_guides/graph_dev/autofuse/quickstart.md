@@ -2,10 +2,6 @@
 
 本章根据融合实现路径的不同，分两条路径演示如何快速上手实现自动融合功能。
 
-> [!NOTE]说明
->
-> GE路径支持静态和动态Shape，适合输入形状变化的场景；Inductor路径当前仅支持静态Shape。
-
 ## GE路径实现自动融合
 
 ### TensorFlow场景
@@ -46,7 +42,7 @@ def configure_npu(session_config):
     # 设置参数映射
     # use_off_line：开启离线模式，通常用于预编译或特定推理场景
     custom_op.parameter_map["use_off_line"].b = True
-    # graph_run_mode：设置图运行模式，0通常表示默认或同步模式
+    # graph_run_mode：设置图运行模式，0代表推理
     custom_op.parameter_map["graph_run_mode"].i = 0
     # profiling_mode：开启性能分析模式
     custom_op.parameter_map["profiling_mode"].b = True
@@ -289,7 +285,7 @@ profiling/
 
 ### ATC场景
 
-该场景仅支持静态Shape，离线推理场景开启自动融合的方法为：
+离线推理场景开启自动融合的方法为：
 
 1. 设置环境变量，开启自动融合功能，比如：
 
@@ -297,7 +293,10 @@ profiling/
     export AUTOFUSE_FLAGS="--enable_autofuse=true"
     ```
 
-    - 使用ATC离线模型编译工具转换模型，生成om离线模型（自动融合场景下，不支持单算子转om，即不支持--singleop参数）
+    - 使用ATC离线模型编译工具转换模型，生成om离线模型（自动融合场景下，不支持单算子转om，即不支持--singleop参数）。
+
+      动态shape场景，模型转换时，需要配置[--input_hint_shape](../../atc_tools/CLI_options/--input_hint_shape.md)和[--input_hint_value](../../atc_tools/CLI_options/--input_hint_value.md)参数；静态shape场景无需配置。
+
     - 使用[aclgrphBuildModel](../../../api/graph_engine_api/cpp/ge/aclgrphBuildModel.md)接口编译模型，生成om离线模型（自动融合场景下，不支持单算子转om，即不支持INSERT\_OP\_FILE参数）。
 
 2. 模型加载与推理

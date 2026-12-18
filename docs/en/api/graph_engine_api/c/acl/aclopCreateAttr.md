@@ -1,8 +1,8 @@
 # aclopCreateAttr
 
-<!-- md-trans-meta sourceCommit=dab2d32812d032272e3871f14805454ee3acafe7 translatedAt=2026-11-17T14:59:28.350Z pushedAt=2026-11-18T03:41:01.390Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:20:58.520Z pushedAt=2026-12-16T02:04:46.440Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 <!-- npu="950" id1049 -->
 - Ascend 950PR&950DT products: Supported
@@ -22,9 +22,6 @@
 <!-- npu="910" id1054 -->
 - Atlas training products: Supported
 <!-- end id1054 -->
-<!-- npu="IPV350" id1055 -->
-- IPV350: not supported
-<!-- end id1055 -->
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclopCreateAttr_res.md#id1 -->
 
 ## Function Description

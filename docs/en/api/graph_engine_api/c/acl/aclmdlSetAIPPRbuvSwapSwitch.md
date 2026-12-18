@@ -1,8 +1,8 @@
 # aclmdlSetAIPPRbuvSwapSwitch
 
-<!-- md-trans-meta sourceCommit=dab2d32812d032272e3871f14805454ee3acafe7 translatedAt=2026-11-17T14:47:57.444Z pushedAt=2026-11-18T03:37:57.365Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:17:52.767Z pushedAt=2026-12-16T02:04:46.431Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 <!-- npu="950" id267 -->
 - Ascend 950PR&950DT products: Supported
@@ -22,9 +22,6 @@
 <!-- npu="910" id272 -->
 - Atlas training products: Supported
 <!-- end id272 -->
-<!-- npu="IPV350" id273 -->
-- IPV350: not supported
-<!-- end id273 -->
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclmdlSetAIPPRbuvSwapSwitch_res.md#id1 -->
 
 ## Function Description

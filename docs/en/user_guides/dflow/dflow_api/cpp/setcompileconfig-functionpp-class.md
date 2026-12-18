@@ -1,6 +1,6 @@
 # SetCompileConfig (FunctionPp Class)
 
-<!-- md-trans-meta sourceCommit=c239275db9361d5c1078e1b46ba8934372340ebc translatedAt=2026-11-16T03:54:11.146Z pushedAt=2026-11-16T06:02:26.975Z nl=2 -->
+<!-- md-trans-meta sourceCommit=abc081420c9f8dbc57e62d89634dc4ae3d917e68 translatedAt=2026-12-07T07:20:32.431Z pushedAt=2026-12-15T10:46:01.000Z nl=2 -->
 
 ## Applicable Products
 
@@ -11,7 +11,7 @@
 - Atlas A2 products: Supported
 <!-- end id2 -->
 
-## Function
+## Function Description
 
 Sets the name and path of the JSON configuration file of FunctionPp. This configuration file is used to map FunctionPp to a UDF.
 
@@ -104,7 +104,7 @@ The following is an example of the JSON configuration content of buf_cfg.
 
 - CMakeLists file
 
-    The DataFlow UDF compilation module parses the resource.json resource configuration and the cpu\_compiler configuration in the heterogeneous environment, and selects the cross-compilation build tool specified in cpu\_compiler based on the resource configuration type in resource.json. If the user does not specify the cpu\_compiler.json configuration file or cpu\_compiler.json does not configure a build tool of that type, the default build tool in the environment is used. The names and paths of the build tools for different resource types are as follows. Replace $\{INSTALL\_DIR\} with the file storage path after the CANN software is installed. If the Ascend-cann-toolkit package is installed, taking root installation as an example, the file storage path after installation is /usr/local/Ascend/cann.
+    The DataFlow UDF compilation module parses the resource.json resource configuration and the cpu\_compiler configuration in the heterogeneous environment, and selects the cross-compilation tool specified in cpu\_compiler based on the resource configuration type in resource.json. If the user does not specify the cpu\_compiler.json configuration file or cpu\_compiler.json does not configure a compilation tool of that type, the default compilation tool in the environment is used. The names and paths of the compilation tools for different resource types are as follows. Replace $\{INSTALL\_DIR\} with the file storage path after the CANN software is installed. If the Ascend-cann-toolkit package is installed, taking root installation as an example, the file storage path after installation is /usr/local/Ascend/cann.
 
   - In X86 and Aarch scenarios: g++
   - In the Ascend scenario: $\{INSTALL\_DIR\}/toolkit/toolchain/hcc/bin/aarch64-target-linux-gnu-g++
@@ -112,7 +112,7 @@ The following is an example of the JSON configuration content of buf_cfg.
     The user's source code project must comply with the following rules:
 
   - The source code project directory provided by the user must include all execution code and dependency library source code.
-  - The user must configure the build script for the FunctionPp execution code and dependency libraries.
+  - The user must configure the compilation script for the FunctionPp execution code and dependency libraries.
   - The compilation script must use the RELEASE\_DIR variable as the final output directory. If there are dependent so files, the user must copy them to this path.
   - The compilation script must use the RESOURCE\_TYPE variable to determine the resource type. If the current UDF does not support a resource type, uncomment the corresponding comment.
   - A CMakeLists sample is as follows:

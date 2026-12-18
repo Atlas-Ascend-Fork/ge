@@ -1,8 +1,8 @@
 # aclmdlGetDescFromFile
 
-<!-- md-trans-meta sourceCommit=fcba9ddddeed35cd2a7a0ade347fab638d62fcb2 translatedAt=2026-11-17T14:19:10.522Z pushedAt=2026-11-18T03:30:34.938Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:09:24.570Z pushedAt=2026-12-16T02:04:46.398Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 <!-- npu="950" id1210 -->
 - Ascend 950PR&950DT products: Supported
@@ -22,9 +22,6 @@
 <!-- npu="910" id1215 -->
 - Atlas training products: Supported
 <!-- end id1215 -->
-<!-- npu="IPV350" id1216 -->
-- IPV350: support
-<!-- end id1216 -->
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclmdlGetDescFromFile_res.md#id1 -->
 
 ## Function Description

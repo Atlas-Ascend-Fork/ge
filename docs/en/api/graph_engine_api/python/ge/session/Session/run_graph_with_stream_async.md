@@ -1,8 +1,8 @@
 # run\_graph\_with\_stream\_async
 
-<!-- md-trans-meta sourceCommit=6693584152164a17682ed389feb8e51961ab9533 translatedAt=2026-10-15T04:18:03.704Z pushedAt=2026-10-16T10:53:07.725Z -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T07:33:07.797Z pushedAt=2026-12-16T02:04:46.598Z nl=2 -->
 
-## Description
+## Function Description
 
 Asynchronously runs a graph.
 
@@ -30,4 +30,4 @@ Returns a list of output tensors, which are memory spaces on the device.
 - If **stream** is not an integer, a TypeError is thrown.
 - If any element in **inputs** is not of the Tensor type, a TypeError is thrown.
 - If the execution fails, a RuntimeError is thrown.
-- Before calling this API, create a **Stream** through the **acl.rt.create\_stream\(\)** API provided by acl, and only the scenario where the **Stream** is the default **Context** is supported. Before obtaining the output execution result, ensure that the tasks on the **Stream** have been executed through the **acl.rt.synchronize\_stream** API. For details about the API, see "[Stream Management](https://gitcode.com/cann/runtime/blob/master/docs/en/api_ref/README.md)".
+- Before calling this API, create a stream through the **acl.rt.create\_stream\(\)** API provided by acl. Only the scenario where the stream is the default context is supported. Before obtaining the output run result, ensure that the tasks on the stream have been executed through the **acl.rt.synchronize\_stream** API. For details about the API, see "[Stream Management](https://gitcode.com/cann/runtime/blob/9.3.0/docs/en/api_ref/README.md)".

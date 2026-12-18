@@ -1,6 +1,6 @@
 # GetDataSize
 
-<!-- md-trans-meta sourceCommit=688a734ba16efd86f64585d92b25babcec3a2576 translatedAt=2026-11-16T02:49:00.700Z pushedAt=2026-11-16T03:36:24.833Z nl=2 -->
+<!-- md-trans-meta sourceCommit=abc081420c9f8dbc57e62d89634dc4ae3d917e68 translatedAt=2026-12-07T06:57:18.383Z pushedAt=2026-12-15T10:46:00.934Z nl=2 -->
 
 ## Applicable Products
 
@@ -11,7 +11,7 @@
 - Atlas A2 products: Supported
 <!-- end id2 -->
 
-## Function
+## Function Description
 
 Obtains the data size of a Tensor.
 

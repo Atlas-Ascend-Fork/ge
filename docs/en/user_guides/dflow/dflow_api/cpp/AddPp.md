@@ -1,6 +1,6 @@
 # AddPp
 
-<!-- md-trans-meta sourceCommit=688a734ba16efd86f64585d92b25babcec3a2576 translatedAt=2026-11-13T10:05:01.121Z pushedAt=2026-11-16T06:11:08.667Z nl=2 -->
+<!-- md-trans-meta sourceCommit=abc081420c9f8dbc57e62d89634dc4ae3d917e68 translatedAt=2026-12-07T06:43:36.441Z pushedAt=2026-12-15T10:46:00.896Z nl=2 -->
 
 ## Applicable Products
 
@@ -11,7 +11,7 @@
 - Atlas A2 products: Supported
 <!-- end id2 -->
 
-## Function
+## Function Description
 
 Adds a mapped ProcessPoint to a FlowNode. Currently, a FlowNode can have only one ProcessPoint added. After the ProcessPoint is added, the inputs and outputs of the FlowNode are mapped to those of the ProcessPoint in sequence by default.
 

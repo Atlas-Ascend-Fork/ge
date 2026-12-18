@@ -1,6 +1,6 @@
 # LLMConfig-constructor
 
-<!-- md-trans-meta sourceCommit=688a734ba16efd86f64585d92b25babcec3a2576 translatedAt=2026-11-17T03:54:03.898Z pushedAt=2026-11-17T11:27:45.288Z nl=2 -->
+<!-- md-trans-meta sourceCommit=abc081420c9f8dbc57e62d89634dc4ae3d917e68 translatedAt=2026-12-07T08:36:52.301Z pushedAt=2026-12-15T10:46:01.176Z nl=2 -->
 
 ## Applicable Products
 
@@ -14,7 +14,7 @@
 - Atlas A2 training products: Not supported
 <!-- end id3 -->
 
-## Function
+## Function Description
 
 Constructs an LLMConfig. Calling the [init](init.md) API requires a configuration dictionary. To simplify configuration, you can use this class to construct the configuration dictionary.
 

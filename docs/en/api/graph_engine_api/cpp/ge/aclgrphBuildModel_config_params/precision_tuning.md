@@ -1,7 +1,7 @@
 # Precision Tuning
 
 <!-- npu="950,A3,910b,910,310p,310b" id1 -->
-<!-- md-trans-meta sourceCommit=a0ebfd022a9200d2cd068bee8ba395fc30eab4d9 translatedAt=2026-11-17T02:56:34.750Z pushedAt=2026-11-18T02:41:08.909Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:52:35.940Z pushedAt=2026-12-16T02:04:46.512Z nl=2 -->
 
 ## ALLOW\_HF32
 
@@ -107,7 +107,7 @@ Sets the precision mode of operators. This parameter cannot be used together wit
 
 - **allow\_mix\_precision/allow\_mix\_precision\_fp16**:
 
-    When configured as allow_mix_precision or allow_mix_precision_fp16, the effect is the same. Both indicate the process of using mixed precision float16, bfloat16, and float32 data types to process the neural network. allow_mix_precision_fp16 is newly added in the new version and has clearer semantics for easier understanding.
+    Set to **allow\_mix\_precision** or **allow\_mix\_precision\_fp16**, with equivalent effect. Both indicate using mixed precision float16, bfloat16, and float32 data types to process neural networks. **allow\_mix\_precision\_fp16** is newly added in the new version, with clearer semantics for easier understanding.
 
     For operators with float32 and bfloat16 data types in the original model, according to the built-in optimization strategy, some float32 and bfloat16 operators are automatically reduced to float16, thereby improving system performance and reducing memory usage with minimal precision loss.
 
@@ -119,7 +119,7 @@ Sets the precision mode of operators. This parameter cannot be used together wit
 
 - **allow\_mix\_precision\_bf16:**
 
-    Indicates the process of using mixed precision bfloat16 and float32 data types to process the neural network. For operators of the float32 data type in the original model, some float32 operators are automatically reduced to bfloat16 precision according to the built-in optimization strategy, thereby improving system performance and reducing memory usage with minimal precision loss. If the operator on the AI Core does not support bfloat16 and float32, the AI CPU operator is used for computation; if the AI CPU operator does not support them either, an execution error is reported.
+    Indicates using mixed precision bfloat16 and float32 data types to process neural networks. For operators of the float32 data type in the original model, according to the built-in optimization strategy, some float32 operators are automatically reduced to bfloat16, thereby improving system performance and reducing memory usage with minimal precision loss. If the operator in the AI Core does not support bfloat16 and float32, then the AI CPU operator is used for computation. If the AI CPU operator also does not support them, then an error is reported.
 
     If this mode is configured, you can view the value of the "precision\_reduce" parameter in the built-in optimization strategy file `${INSTALL_DIR}/opp/built-in/op_impl/ai_core/tbe/config/xxx/aic-xxx-ops-info-*.json`:
 
@@ -135,10 +135,7 @@ In the preceding path, replace **$\{INSTALL\_DIR\}** with the file storage path 
 
 **Parameter value constraints:**
 
-<!-- @ref: ge/res/docs/en/api/graph_engine_api/cpp/ge/aclgrphBuildModel_config_params/precision_tuning_res.md#id1 -->
-<!-- npu="IPV350" id4 -->
-- **IPV350 does not support the bfloat16 type, and the corresponding option is not supported either.**
-<!-- end id4 -->
+<!-- @ref: ge/res/docs/zh/api/graph_engine_api/cpp/ge/aclgrphBuildModel_config_params/precision_tuning_res.md#id1 -->
 <!-- npu="950,A3,910b,310b" id3 -->
 - **The bfloat16 data type is supported only on the following product types**:
 
@@ -151,7 +148,7 @@ In the preceding path, replace **$\{INSTALL\_DIR\}** with the file storage path 
     Ascend 950PR&950DT series products
 <!-- end id3 -->
 
-- This parameter defaults to performance priority, which may cause precision overflow during subsequent inference. If a precision issue occurs during inference, see "Model inference \> Precision/Performance optimization \> Suggestions for improving model inference precision" in [*Application Development*](https://gitcode.com/cann/docs/blob/master/docs/en/app-dev/c/00_acl_cpp_dev.md) for troubleshooting.
+- This parameter defaults to performance-first, which may cause precision overflow issues during subsequent inference. If precision issues occur during inference, see "Model Inference \> Precision/Performance Optimization \> Model Inference Precision Improvement Suggestions" in [Application Development Programming Guide](https://gitcode.com/cann/docs/blob/9.3.0/docs/en/app-dev/c/00_acl_cpp_dev.md) to locate the issue.
 - If users focus on precision issues, they can change it to other values, such as **must\_keep\_origin\_dtype.**
 
 **Configuration example:**
@@ -238,10 +235,7 @@ Replace **$\{INSTALL\_DIR\}** in the preceding path with the file storage path a
 
 **Parameter value constraints:**
 
-<!-- @ref: ge/res/docs/en/api/graph_engine_api/cpp/ge/aclgrphBuildModel_config_params/precision_tuning_res.md#id2 -->
-<!-- npu="IPV350" id14 -->
-- **IPV350 does not support the bfloat16 and hif8 types, and the corresponding options are not supported either.**
-<!-- end id14 -->
+<!-- @ref: ge/res/docs/zh/api/graph_engine_api/cpp/ge/aclgrphBuildModel_config_params/precision_tuning_res.md#id2 -->
 <!-- npu="950,A3,910b,310b" id9 -->
 - **The bfloat16 data type is supported only on the following product models**:
 
@@ -268,7 +262,7 @@ Replace **$\{INSTALL\_DIR\}** in the preceding path with the file storage path a
   Ascend 950PR&950DT series products
 <!-- end id8 -->
 
-- This parameter defaults to performance-first, which may cause precision overflow issues during subsequent inference. If precision issues occur during inference, see "Model inference \> Precision/Performance optimization \> Model inference precision improvement suggestions" in [*Application Development*](https://gitcode.com/cann/docs/blob/master/docs/en/app-dev/c/00_acl_cpp_dev.md) for troubleshooting.
+- This parameter defaults to performance-first, which may cause precision overflow issues during subsequent inference. If precision issues occur during inference, see "Model Inference \> Precision/Performance Optimization \> Model Inference Precision Improvement Suggestions" in [Application Development Programming Guide](https://gitcode.com/cann/docs/blob/9.3.0/docs/en/app-dev/c/00_acl_cpp_dev.md) to locate the issue.
 - If users focus on precision issues, they can change it to other values, such as **origin.**
 
 **Configuration example:**

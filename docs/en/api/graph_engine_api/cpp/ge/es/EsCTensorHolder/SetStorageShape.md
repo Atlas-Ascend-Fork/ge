@@ -1,6 +1,6 @@
 # SetStorageShape
 
-<!-- md-trans-meta sourceCommit=84719ef8084affb0771904e2525c615132365471 translatedAt=2026-10-16T12:59:53.786Z pushedAt=2026-10-28T07:40:22.445Z nl=2 -->
+<!-- md-trans-meta sourceCommit=ebcdd9ae3df98b86dccb37ddbe1f3aee9d0039ee translatedAt=2026-12-07T06:58:18.983Z pushedAt=2026-12-16T02:04:46.522Z nl=2 -->
 
 ## Applicable Products
 
@@ -11,7 +11,7 @@ Supported on all chips.
 - Header file: \#include <ge/es\_c\_tensor\_holder.h\>
 - Library file: libeager\_style\_graph\_builder\_base.so, libeager\_style\_graph\_builder\_base\_static.a
 
-## Description
+## Function Description
 
 Sets the storage shape.
 
@@ -35,4 +35,4 @@ ge::Status SetStorageShape(const ge::Shape &shape)
 
 ## Constraints
 
-None
+This API is supported only for computation graphs: when the graph builder to which the tensor belongs is created as an execution graph (the `kind` is `C_GRAPH_EXECUTE` when [EsCGraphBuilder](../EsCGraphBuilder/EsCGraphBuilder_constructor_and_destructor.md) is constructed), calling this API fails and error code **E10062** is reported.

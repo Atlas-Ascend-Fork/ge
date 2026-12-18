@@ -1,7 +1,7 @@
 # Quantization Compression
 
 <!-- npu="950,A3,910b,910,310p,310b,IPV350" id8 -->
-<!-- md-trans-meta sourceCommit=dab2d32812d032272e3871f14805454ee3acafe7 translatedAt=2026-10-16T11:43:52.228Z pushedAt=2026-10-28T07:40:22.202Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:47:35.511Z pushedAt=2026-12-16T02:04:46.504Z nl=2 -->
 
 ## COMPRESSION\_OPTIMIZE\_CONF
 
@@ -45,9 +45,6 @@ enable_first_layer_quantization:true
 <!-- npu="910" id6 -->
 - Atlas training products: Not supported
 <!-- end id6 -->
-<!-- npu="IPV350" id7 -->
-- IPV350: Not supported
-<!-- end id7 -->
 
 <!-- end id8 -->
 
@@ -93,7 +90,4 @@ When using this parameter, ensure that the model is a sparse model. It is recomm
 <!-- npu="910" id14 -->
 - Atlas training products: Not supported
 <!-- end id14 -->
-<!-- npu="IPV350" id15 -->
-- IPV350: Not supported
-<!-- end id15 -->
-<!-- @ref: ge/res/docs/en/api/graph_engine_api/cpp/ge/aclgrphBuildInitialize_config_params/quantization_compression_res.md#id1 -->
+<!-- @ref: ge/res/docs/zh/api/graph_engine_api/cpp/ge/aclgrphBuildInitialize_config_params/quantization_compression_res.md#id1 -->

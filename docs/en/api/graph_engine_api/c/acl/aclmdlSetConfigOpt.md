@@ -1,8 +1,8 @@
 # aclmdlSetConfigOpt
 
-<!-- md-trans-meta sourceCommit=aaa82213df16687539020ed5cae4f006363bb63c translatedAt=2026-11-17T14:50:21.375Z pushedAt=2026-11-18T03:38:25.780Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:18:22.966Z pushedAt=2026-12-16T02:04:46.436Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 <!-- npu="950" id881 -->
 - Ascend 950PR&950DT products: Supported
@@ -22,9 +22,6 @@
 <!-- npu="910" id886 -->
 - Atlas training products: Supported
 <!-- end id886 -->
-<!-- npu="IPV350" id887 -->
-- IPV350: support
-<!-- end id887 -->
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclmdlSetConfigOpt_res.md#id1 -->
 
 ## Function Description
@@ -52,7 +49,7 @@ aclError aclmdlSetConfigOpt(aclmdlConfigHandle *handle, aclmdlConfigAttr attr, c
 | handle | Output | Pointer to the configuration object for model loading. For the type definition, see [aclmdlConfigHandle](aclmdlConfigHandle.md).<br>Call [aclmdlCreateConfigHandle](aclmdlCreateConfigHandle.md) in advance to create this object. |
 | attr | Input | Attribute to be set. See [aclmdlConfigAttr](aclmdlConfigAttr.md) for the type definition. |
 | attrValue | Input | Pointer to the attribute value, which is the value corresponding to attr.<br>If the attribute value itself is a pointer, pass the address of the pointer. |
-| valueSize | Input | Data length of attrValue.<br>You can use the C/C++ standard library function sizeof(*attrValue) to query the data length. |
+| valueSize | Input | Data length of **attrValue**.<br>The user can use the C/C++ standard library function **sizeof(*attrValue)** to query the data length. |
 
 ## Return Value
 

@@ -1,6 +1,6 @@
 # How to Convert an Operator Description File into an Offline Model
 
-<!-- md-trans-meta sourceCommit=6693584152164a17682ed389feb8e51961ab9533 translatedAt=2026-11-16T15:19:57.019Z pushedAt=2026-11-17T12:55:51.461Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:42:47.730Z pushedAt=2026-12-15T10:46:00.895Z nl=2 -->
 
 This section provides the detailed steps for converting a single-operator description file into an offline model.
 
@@ -21,7 +21,7 @@ This section provides the detailed steps for converting a single-operator descri
 4. If the following information is displayed, the model conversion is successful.
 
     <!-- npu="950,A3,910b,910,310p,310b" id1 -->
-    If the model conversion fails, see *[Fault Handling](https://gitcode.com/cann/docs/blob/master/docs/en/troubleshooting/00_troubleshooting.md)*\> "Error Code Reference" for auxiliary location.
+    If model conversion fails, see the "Error Codes" section in [Troubleshooting](https://gitcode.com/cann/docs/blob/9.3.0/docs/en/troubleshooting/00_troubleshooting.md) for troubleshooting assistance.
     <!-- end id1 -->
 
     ```textconsole

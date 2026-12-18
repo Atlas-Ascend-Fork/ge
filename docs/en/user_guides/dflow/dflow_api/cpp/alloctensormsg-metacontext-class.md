@@ -1,6 +1,6 @@
 # AllocTensorMsg (MetaContext Class)
 
-<!-- md-trans-meta sourceCommit=688a734ba16efd86f64585d92b25babcec3a2576 translatedAt=2026-11-13T10:09:53.591Z pushedAt=2026-11-16T06:11:08.683Z nl=2 -->
+<!-- md-trans-meta sourceCommit=abc081420c9f8dbc57e62d89634dc4ae3d917e68 translatedAt=2026-12-07T06:46:26.059Z pushedAt=2026-12-15T10:46:00.903Z nl=2 -->
 
 ## Applicable Products
 
@@ -11,7 +11,7 @@
 - Atlas A2 products: Supported
 <!-- end id2 -->
 
-## Function
+## Function Description
 
 Requests a Tensor-type msg based on shape and data type. This function is called by [Proc](Proc.md).
 

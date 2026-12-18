@@ -1,6 +1,6 @@
 # GE Overview
 
-<!-- md-trans-meta sourceCommit=0f9e5e70315a2093b02dc21846074a745fd9219a translatedAt=2026-11-06T11:36:49.639Z pushedAt=2026-11-16T01:50:36.197Z nl=2 -->
+<!-- md-trans-meta sourceCommit=498ac6bfbd89b64dce1893d96f3cfe8089c6e11d translatedAt=2026-12-07T08:23:42.971Z pushedAt=2026-12-15T10:46:01.143Z nl=2 -->
 
 ## GE Overview
 
@@ -79,8 +79,8 @@ GE provides different integration solutions for different user scenarios, making
 
         The specific usage is as follows:
 
-        1. Migrate the original PyTorch network to the Ascend platform. For details about the migration process, see *Traditional Model Migration and Tuning Guide*.
-        2. Implement graph mode inference through TorchAir. For detailed configuration, see *TorchAir User Guide*.
+        1. Convert the original PyTorch network for migration to the Ascend platform. For the detailed migration process, see [Traditional Model Migration and Tuning Guide](https://www.hiascend.com/document/detail/en/ModelZoo/traditional_model_train/PyTorch/docs/en/migration_process.md).
+        2. Implement graph mode inference through TorchAir. For the detailed configuration method, see [TorchAir User Guide](https://gitcode.com/Ascend/torchair/blob/master/docs/en/_menu_torchair.md).
 
     - TensorFlow framework integration with GE
 
@@ -101,8 +101,8 @@ GE provides different integration solutions for different user scenarios, making
 
         For detailed usage, see [PaddlePaddle Tutorial Documentation](https://www.paddlepaddle.org.cn/documentation/docs/zh/develop/hardware_support/npu/install_cn.html).
 
-  - For other third-party frameworks, GE provides unified C++ graph engine APIs for users to complete adaptation on their own. For details, see [Using Graph Engine APIs to Construct a New Graph](../construct_graph/construct_graph_using_ge_api.md).
+  - For other third-party frameworks, GE provides a unified C++ graph engine API to support users in completing the adaptation. For details, see [Building a Graph Using the Graph Engine API](../construct_graph/construct_graph_using_ge_api.md).
 
-- **Building a Network from Scratch Using Graph Engine APIs**
-  - GE provides unified C++ graph engine APIs for users to define custom graph structures and execute them on AI processors based on the graph engine. For details, see [Using Graph Engine APIs to Construct a New Graph](../construct_graph/construct_graph_using_ge_api.md).
+- **Build a network using the Graph Engine API**
+  - GE provides a unified C++ graph engine API to support users in defining a custom graph structure and executing it on the AI processor based on the graph engine. For details, see [Building a Graph Using the Graph Engine API](../construct_graph/construct_graph_using_ge_api.md).
   - GE provides a set of function-style minimalist graph construction APIs that allow you to build graphs with less code, improving ease of use while providing a certain degree of error prevention. For details, see [ES Graph Construction](../es_graph/README.md).

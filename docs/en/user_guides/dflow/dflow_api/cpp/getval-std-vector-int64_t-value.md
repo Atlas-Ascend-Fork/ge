@@ -1,6 +1,6 @@
 # GetVal\(std::vector<int64\_t\> &value\)
 
-<!-- md-trans-meta sourceCommit=688a734ba16efd86f64585d92b25babcec3a2576 translatedAt=2026-11-16T03:13:00.627Z pushedAt=2026-11-16T04:48:22.932Z nl=2 -->
+<!-- md-trans-meta sourceCommit=abc081420c9f8dbc57e62d89634dc4ae3d917e68 translatedAt=2026-12-07T07:09:30.071Z pushedAt=2026-12-15T10:46:00.970Z nl=2 -->
 
 ## Applicable Products
 
@@ -11,7 +11,7 @@
 - Atlas A2 products: Supported
 <!-- end id2 -->
 
-## Function
+## Function Description
 
 Gets the attribute value of the list int type.
 

@@ -16,9 +16,22 @@
 
 ## 功能说明
 
-设置动态shape模型输入数据的shape提示信息。
+自动融合离线编译场景，设置动态shape模型输入数据的shape提示信息（hint shape）。
 
 原始模型输入数据的shape不固定（动态shape）时，模型转换阶段无法获取输入的具体shape。通过该参数按输入节点的index指定shape提示信息，模型转换时以该shape作为对应输入的提示shape，参与编译期的shape推导；模型实际执行时，仍按运行期输入的真实shape执行。
+
+hint shape是模型编译时用户传入的一个提示shape值。如下图所示，模型中Data0、Data1和Data2的部分维度未知，但在模型执行时，用户会传入具有静态shape的输入Tensor。例如，在编译下图时，Data0的shape为[2, 3, 4, 2]，Data1的shape为[2, 3, 1, 2]，Data2的shape为[2, 3, 1, 2]；因此，在编译模型时，s0的hint值为2，s1的hint值为3，s2的hint值为4，s3的hint值为2，s4的hint值为1。
+
+![hint值示意图](../figures/hint_value_diagram.png)
+
+设置自动融合环境变量后，配置该参数，模型编译时可以进入AutoFuse自动融合流程，ATC工具与自动融合功能交互流程如下图所示，
+
+![ATC工具与自动融合功能交互流程](../figures/autofusion_in_atc.png)
+
+1. 调用框架Parser功能，将主流框架的模型解析为CANN支持的Graph图结构。
+2. 图编译阶段会解析ATC工具传入的`--input_hint_shape`参数和`--input_hint_value`，然后进入AutoFuse自动融合符号化推导流程。
+
+自动融合环境变量设置以及详细原理介绍请参见“《[图开发](https://www.hiascend.com/document/detail/zh/canncommercial/900/programug/graphdevg/atlasag_25_0081.html)》>编程指南 > AutoFuse自动融合”。
 
 ## 关联参数
 

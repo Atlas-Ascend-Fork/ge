@@ -1,6 +1,6 @@
 # VerifyAllAttr
 
-<!-- md-trans-meta sourceCommit=1dea726c9fa59e3b81454a7fd0930f2a4914fdd3 translatedAt=2026-10-26T12:33:10.833Z pushedAt=2026-10-28T07:42:19.717Z nl=2 -->
+<!-- md-trans-meta sourceCommit=6fb6490d618ca832d83f4b94003e6b4e14b4eaea translatedAt=2026-12-07T07:14:28.611Z pushedAt=2026-12-16T02:04:46.562Z nl=2 -->
 
 ## Applicable Products
 
@@ -11,9 +11,9 @@ Supported on all chips.
 - Header file: \#include <graph/operator.h\>
 - Library file: libgraph.so
 
-## Description
+## Function Description
 
-Based on the value of disableCommonVerifier, verifies whether the attributes in the Operator are valid and whether the inputs and outputs of the Operator are valid.
+Based on the value of `disable_common_verifier`, validates whether the attributes in the operator are valid and whether the operator's inputs and outputs are valid.
 
 ## Prototype
 

@@ -1,8 +1,8 @@
 # aclopCast
 
-<!-- md-trans-meta sourceCommit=dab2d32812d032272e3871f14805454ee3acafe7 translatedAt=2026-11-17T14:55:39.319Z pushedAt=2026-11-18T03:40:05.269Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:20:03.432Z pushedAt=2026-12-16T02:04:46.439Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 <!-- npu="950" id650 -->
 - Ascend 950PR&950DT products: Not supported
@@ -22,9 +22,6 @@
 <!-- npu="910" id655 -->
 - Atlas training products: Supported
 <!-- end id655 -->
-<!-- npu="IPV350" id656 -->
-- IPV350: not supported
-<!-- end id656 -->
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclopCast_res.md#id1 -->
 
 ## Function Description

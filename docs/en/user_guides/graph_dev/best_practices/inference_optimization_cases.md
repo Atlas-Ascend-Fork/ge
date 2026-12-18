@@ -1,10 +1,10 @@
 # Inference Tuning Cases
 
-<!-- md-trans-meta sourceCommit=dab2d32812d032272e3871f14805454ee3acafe7 translatedAt=2026-11-06T10:48:10.162Z pushedAt=2026-11-13T04:31:09.495Z nl=2 -->
+<!-- md-trans-meta sourceCommit=498ac6bfbd89b64dce1893d96f3cfe8089c6e11d translatedAt=2026-12-07T08:09:19.635Z pushedAt=2026-12-15T10:46:01.124Z nl=2 -->
 
 ## Case Introduction
 
-This section targets the inference scenario of recommendation models. Through a complete code example and the Profiling data collected during the inference phase, it analyzes and locates the key bottlenecks that affect model throughput performance, and provides corresponding optimization strategies. The content covers the implementation of multi-instance parallelism, the AI Core control strategy, and batch H2D (Host-to-Device) transfer, and describes the impact of these techniques on inference throughput performance. Specifically:
+This section targets the inference scenario of recommendation models. Through a complete code example and combined with the Profiling data of the inference phase, it analyzes and locates the key bottlenecks that affect model throughput performance, and provides the corresponding optimization strategies. The content covers the implementation of technologies such as multi-instance parallelism, AI Core control strategy, and batch H2D (host-to-device) transfer, and introduces the impact of these technologies on inference throughput performance. Among them:
 
 - AI Core control: By configuring the **ge.aicoreNum** parameter in [Operator  and Graph Compilation](../../../api/graph_engine_api/cpp/ge/options_params/operator_and_graph_compilation.md), you can configure the number of AI Cores used during operator compilation.
 - Batch H2D: By calling the aclrtMemcpyBatch API, you can implement batch memory copy.
@@ -46,7 +46,7 @@ Atlas A3 products
 <!-- end id3 -->
 
 <!-- npu="910b" id4 -->
-Atlas A2 series products
+Atlas A2 products
 <!-- end id4 -->
 <!-- end id1 -->
 

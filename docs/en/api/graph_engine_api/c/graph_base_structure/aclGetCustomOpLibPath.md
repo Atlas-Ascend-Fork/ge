@@ -1,8 +1,8 @@
 # aclGetCustomOpLibPath
 
-<!-- md-trans-meta sourceCommit=7b50d660bdfbb603f65d2334f268aca0e63d2718 translatedAt=2026-11-17T15:46:22.489Z pushedAt=2026-11-18T06:42:59.782Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:30:54.626Z pushedAt=2026-12-16T02:04:46.480Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 See [Session API Applicable Products](../../cpp/ge/Session/overview.md).
 
@@ -30,7 +30,7 @@ None
 
 Returns the path of the custom operator library. Multiple paths are separated by colons and are already arranged in the order of operator priority set by the user, with higher-priority paths placed earlier.
 
-For details about setting the priority of custom operators, see the "Programming Guide \> Appendix \> Engineering Operator Development \> Operator Dynamic Library Compilation" section in *[Ascend C Operator Development](https://gitcode.com/cann/asc-devkit/blob/master/docs/en/guide/index.md)*.
+For the priority setting of custom operators, see the "Programming Guide \> Appendix \> Engineering Operator Development \> Operator Dynamic Library Compilation" section in [Ascend C Operator Development Guide](https://gitcode.com/cann/asc-devkit/blob/9.3.0/docs/en/guide/index.md).
 
 ## Constraints
 

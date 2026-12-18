@@ -1,6 +1,6 @@
 # Overview
 
-<!-- md-trans-meta sourceCommit=dab2d32812d032272e3871f14805454ee3acafe7 translatedAt=2026-11-16T14:49:37.041Z pushedAt=2026-11-17T12:28:49.315Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:37:15.174Z pushedAt=2026-12-15T10:46:00.886Z nl=2 -->
 
 The modifications in this section apply only to Caffe network models.
 
@@ -13,9 +13,6 @@ The Atlas A3 products do not support the Caffe framework: the Caffe framework is
 <!-- npu="910b" id3 -->
 The Atlas A2 products do not support the Caffe framework: the Caffe framework is no longer evolving in this product form, and its functionality is not guaranteed.
 <!-- end id3 -->
-<!-- npu="IPV350" id4 -->
-IPV350: Caffe framework is not supported: The framework is no longer evolving for this product form, and functionality is not guaranteed to be available.
-<!-- end id4 -->
 <!-- @ref: ge/res/docs/zh/user_guides/atc_tools/custom_network_modify_caffe/introduction_res.md#id1 -->
 
 Network operators can be classified into the following categories:

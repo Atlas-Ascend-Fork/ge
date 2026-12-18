@@ -1,6 +1,6 @@
 # SetOutputs (index)
 
-<!-- md-trans-meta sourceCommit=688a734ba16efd86f64585d92b25babcec3a2576 translatedAt=2026-11-16T04:05:20.682Z pushedAt=2026-11-16T06:07:03.158Z nl=2 -->
+<!-- md-trans-meta sourceCommit=abc081420c9f8dbc57e62d89634dc4ae3d917e68 translatedAt=2026-12-07T07:25:24.138Z pushedAt=2026-12-15T10:46:01.014Z nl=2 -->
 
 ## Applicable Products
 
@@ -11,7 +11,7 @@
 - Atlas A2 products: Supported
 <!-- end id2 -->
 
-## Function
+## Function Description
 
 Sets the association between a FlowNode in a FlowGraph and the output index of the FlowNode, and returns the graph. It is commonly used to set partial outputs of a FlowNode. For example, if FlowNode1 has two outputs but only one output of FlowNode1 is required as the input of FlowNode2, an output index of FlowNode1 can be set in this case.
 

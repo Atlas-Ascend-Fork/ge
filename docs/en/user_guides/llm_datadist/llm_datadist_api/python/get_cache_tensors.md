@@ -1,6 +1,6 @@
 # get\_cache\_tensors
 
-<!-- md-trans-meta sourceCommit=688a734ba16efd86f64585d92b25babcec3a2576 translatedAt=2026-11-17T03:48:07.283Z pushedAt=2026-11-17T10:25:39.009Z nl=2 -->
+<!-- md-trans-meta sourceCommit=abc081420c9f8dbc57e62d89634dc4ae3d917e68 translatedAt=2026-12-07T08:34:47.052Z pushedAt=2026-12-15T10:46:01.170Z nl=2 -->
 
 ## Applicable Products
 
@@ -14,7 +14,7 @@
 - Atlas A2 training products: Not supported
 <!-- end id3 -->
 
-## Function
+## Function Description
 
 Obtains cache tensors.
 

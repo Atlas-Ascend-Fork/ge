@@ -1,6 +1,6 @@
 # ATC Overview
 
-<!-- md-trans-meta sourceCommit=fcba9ddddeed35cd2a7a0ade347fab638d62fcb2 translatedAt=2026-11-16T15:04:12.576Z pushedAt=2026-11-17T12:39:48.502Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:38:34.875Z pushedAt=2026-12-15T10:46:00.888Z nl=2 -->
 
 ## ATC Tool Introduction
 
@@ -8,19 +8,18 @@ This section describes the functional architecture of the ATC tool and the terms
 
 ### ATC Overview
 
-Ascend Tensor Compiler (ATC) is a model conversion tool in the heterogeneous computing architecture CANN. It converts network models from open-source frameworks and single-operator description files (in JSON format) defined by Ascend IR into .om or .om2 offline models supported by AI processors. Its functional architecture is shown in [Figure 1](#fig1).
+The Ascend Tensor Compiler (ATC) is a model conversion tool in the CANN heterogeneous computing architecture. It converts network models from open-source frameworks and single-operator description files (in JSON format) defined by Ascend IR into .om or .om2 offline models supported by AI processors. The following figure shows its functional architecture.
 
 During model conversion, ATC performs specific operations such as operator scheduling optimization, weight data rearrangement, and memory usage optimization to further tune the original deep learning model, thereby meeting the high-performance requirements in deployment scenarios and enabling efficient execution on AI processors.
 
-**Figure 1** ATC functional architecture<a id="fig1"></a>
-![Diagram](../figures/atc_tool_func_architecture.png "ATC functional architecture")
+![Diagram](../figures/atc_tool_func_architecture.png "ATC tool functional architecture")
 
 Where:
 
 - Open-source framework network model scenario:
     1. The network model from an open-source framework is parsed by Parser and converted into an intermediate IR Graph.
     2. After a series of operations such as graph preparation, graph splitting, graph optimization, and graph compilation, the intermediate IR is converted into an offline model adapted to AI processors (here, "graph" refers to the network model topology).
-    3. The converted offline model is uploaded to the board environment. The model file is loaded through the **model loading API**, and then the **model execution API** is called to implement inference. For the detailed process, see the "Model Inference" section in *[Application Development](https://gitcode.com/cann/docs/blob/master/docs/en/app-dev/c/00_acl_cpp_dev.md)*.
+    3. The converted offline model is uploaded to the board-side environment. The model file is loaded by calling the **model loading API**, and then the inference process is implemented by calling the **model execution API**. For the detailed process, see the "Model Inference" chapter in [Application Development Programming Guide](https://gitcode.com/cann/docs/blob/9.3.0/docs/en/app-dev/c/00_acl_cpp_dev.md).
     During the model loading stage and model execution stage, the APIs called for the .om2 model are the same as those for the .om model. For details, see [OM2 Model Introduction](../references/om2.md).
 
 - Single-operator description file scenario:
@@ -54,9 +53,8 @@ Where:
 
     Since data can only be stored linearly, these four dimensions have a corresponding order. Different deep learning frameworks store feature map data in different orders. For example, in Caffe, the order is \[Batch, Channels, Height, Width\], that is, NCHW; in TensorFlow, the order is \[Batch, Height, Width, Channels\], that is, NHWC.
 
-    As shown in [Figure 2](#fig2), taking an RGB image as an example, in NCHW, C is arranged in the outer layer. Within each channel, pixels are adjacent to each other, and the actual storage is "RRRRRRGGGGGGBBBBBB", that is, all pixel values of the same channel are stored sequentially together. In NHWC, C is arranged in the innermost layer. Within each channel, pixels are spaced apart, and the actual storage is "RGBRGBRGBRGBRGBRGB", that is, the pixel values at the same position across multiple channels are stored sequentially together.
+    As shown in the following figure, take an RGB image as an example. In NCHW, C is arranged in the outer layer. Within each channel, pixels are adjacent to each other, and the actual storage is "RRRRRRGGGGGGBBBBBB", that is, all pixel values of the same channel are stored contiguously. In NHWC, C is arranged in the innermost layer. Within each channel, pixels are spaced apart, and the actual storage is "RGBRGBRGBRGBRGBRGB", that is, the pixel values at the same position across multiple channels are stored contiguously.
 
-    **Figure 2**  NCHW and NHWC<a id="fig2"></a>
     ![](../figures/nchw_and_nhwc.png "NCHW and NHWC")
 
 - **NC1HWC0**
@@ -69,8 +67,7 @@ Where:
 
     The conversion from NHWC/NCHW -\> NC1HWC0 is as follows: split the data along the C dimension into C1 parts of NHWC0/NC0HW, and then arrange the C1 parts of NHWC0/NC0HW contiguously in memory to form NC1HWC0. The following figure shows the format conversion.
 
-    **Figure 3**  NC1HWC0<a id="fig3"></a>
-    ![](../figures/nc1hwc0.png "NC1HWC0")
+    ![Format conversion diagram](../figures/nc1hwc0.png "NC1HWC0")
 
   - The conversion formula from NHWC -\> NC1HWC0 is as follows:
 
@@ -126,10 +123,9 @@ Before running the ATC tool, you need to prepare the environment and model. This
 
 ### Execution Flow
 
-The execution flow is shown in [Figure 1](#fig3).
+The running process is shown in the following figure:
 
-**Figure 1** Execution flow<a id="fig3"></a>
-![](../figures/runtime_flow.png "execution flow")
+![](../figures/runtime_flow.png "running process")
 
 1. Before using the ATC tool, install the CANN software package in the development environment, obtain the ATC tool from the relevant path, and then set the environment variables. For details, see [Preparing the Environment](environment_setup.md).
 2. Prepare the model or single-operator description file to be converted, and upload it to the development environment. For details about the configuration of the single-operator description file, see [Single-Operator Model Conversion](../sinlgeop_model_convert/sinlgeop_model_convert.md).
@@ -143,14 +139,13 @@ Operators in a network model are classified into AI Core operators and AI CPU op
 
 In the model conversion interaction flows of AI Core operators and AI CPU operators, although both involve stages such as graph preparation, graph splitting, graph optimization, and graph compilation, the internal modules involved in the interaction differ because their computing units are different. See the following figures.
 
-For detailed introduction to operator types and basic concepts, see *[Ascend C Operator Development](https://gitcode.com/cann/asc-devkit/blob/master/docs/en/guide/index.md)* or *[TBE & AI CPU Operator Development](https://hiascend.com/document/redirect/CannCommunityOpdevWizard)* (choose one supported method). If the network model used by the user contains custom operators, develop and deploy the custom operators by referring to the preceding manuals first. During model conversion, the custom operator library is searched first to match the operators in the model file. If the matching fails, the built-in operator library is searched.
+For a detailed introduction to operator types and basic concepts, see [Ascend C Operator Development Guide](https://gitcode.com/cann/asc-devkit/blob/9.3.0/docs/en/guide/index.md) or [TBE&AI CPU Operator Development](https://hiascend.com/document/redirect/CannCommunityOpdevWizard) (choose one supported method). If the network model used by the user contains custom operators, develop and deploy the custom operators by referring to the preceding manuals first. During model conversion, the custom operator library is searched first to match the operators in the model file. If the match fails, the built-in operator library is searched.
 
 During model conversion, if compilation fails because an AI CPU operator does not support a certain data type, you can enable the Cast operator auto-insertion feature to quickly convert the input to a data type supported by the operator, thereby quickly bringing up the network. For the detailed flow, see [Enabling the AI CPU Cast Operator Auto-Insertion Feature](../references/enable_ai_cpu_cast_auto_insert.md).
 
 - AI Core Operator Model Conversion Interaction Flow
 
-    **Figure 2**  AI Core operator model conversion interaction flow
-    ![](../figures/ai_core_op_model_conv_flow.png "AI Core operator model conversion interaction flow")
+    ![](../figures/ai_core_op_model_conv_flow.png "AI Core operator model conversion interaction process")
 
     1. Call the framework Parser to convert the model format of mainstream frameworks into the CANN model format.
     2. Graph preparation stage: In this stage, functions such as original graph optimization and Infershape inference (setting the shape and dtype of operator outputs) are completed.
@@ -165,12 +160,7 @@ During model conversion, if compilation fails because an AI CPU operator does no
 
 - AI CPU operator model conversion interaction flow
 
-    <!-- npu="IPV350" id2 -->
-    **IPV350 does not support AI CPU-related features.**
-    <!-- end id2 -->
-
-    **Figure 3**  AI CPU operator model conversion interaction flow
-    ![](../figures/ai_cpu_op_model_conv_flow.png "AI-CPU operator model conversion interaction flow")
+    ![](../figures/ai_cpu_op_model_conv_flow.png "AI CPU operator model conversion interaction process")
 
     1. Call the framework Parser to convert the model format of mainstream frameworks into the CANN model format.
     2. Graph preparation phase: This phase completes basic parameter validation of operators and Infershape inference (setting the shape and dtype of operator outputs).

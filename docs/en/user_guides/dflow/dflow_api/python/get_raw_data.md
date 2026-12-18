@@ -1,6 +1,6 @@
 # get\_raw\_data
 
-<!-- md-trans-meta sourceCommit=688a734ba16efd86f64585d92b25babcec3a2576 translatedAt=2026-11-16T05:44:51.968Z pushedAt=2026-11-16T08:02:21.729Z nl=2 -->
+<!-- md-trans-meta sourceCommit=abc081420c9f8dbc57e62d89634dc4ae3d917e68 translatedAt=2026-12-07T07:45:39.989Z pushedAt=2026-12-15T10:46:01.073Z nl=2 -->
 
 ## Applicable Products
 
@@ -11,7 +11,7 @@
 - Atlas A2 products: Supported
 <!-- end id2 -->
 
-## Function
+## Function Description
 
 Obtains data of the raw data type.
 

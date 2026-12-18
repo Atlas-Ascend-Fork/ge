@@ -1,6 +1,6 @@
 # Performance Tuning
 
-<!-- md-trans-meta sourceCommit=8b169bef0bbf4ab4e48c0c6d69dcd8439f17cb6c translatedAt=2026-11-17T02:53:54.583Z pushedAt=2026-11-18T02:41:08.904Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:50:19.333Z pushedAt=2026-12-16T02:04:46.508Z nl=2 -->
 
 ## OP\_PRECISION\_MODE
 
@@ -86,7 +86,7 @@ nodename4=support_out_of_bound_index
 
 Supported on all chips.
 
-<!-- npu="950,A3,910b,910,310p,310b,IPV350" id6 -->
+<!-- npu="950,A3,910b,910,310p,310b" id6 -->
 ## TILING\_SCHEDULE\_OPTIMIZE
 
 Switch for Tiling offload scheduling optimization. The actual **options** parameter corresponding to this parameter is `ge.tiling_schedule_optimize`.
@@ -131,7 +131,4 @@ When [OFFLINE_MODE](basic_functions.md#offline_mode) is set to 7, this parameter
 <!-- npu="910" id12 -->
 - Atlas training products: Not supported
 <!-- end id12 -->
-<!-- npu="IPV350" id13 -->
-- IPV350: Not supported
-<!-- end id13 -->
 <!-- end id6 -->

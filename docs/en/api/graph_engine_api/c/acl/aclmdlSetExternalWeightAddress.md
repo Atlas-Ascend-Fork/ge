@@ -1,8 +1,8 @@
 # aclmdlSetExternalWeightAddress
 
-<!-- md-trans-meta sourceCommit=aaa82213df16687539020ed5cae4f006363bb63c translatedAt=2026-11-17T14:52:43.555Z pushedAt=2026-11-18T03:39:15.374Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:18:54.520Z pushedAt=2026-12-16T02:04:46.438Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 <!-- npu="950" id57 -->
 - Ascend 950PR&950DT products: Supported
@@ -22,16 +22,13 @@
 <!-- npu="910" id62 -->
 - Atlas training products: Supported
 <!-- end id62 -->
-<!-- npu="IPV350" id63 -->
-- IPV350: not supported
-<!-- end id63 -->
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclmdlSetExternalWeightAddress_res.md#id1 -->
 
 ## Function Description
 
 Configures the Device memory for storing external weights. The caller must copy the external weight data to this memory before om or om2 model loading. If there are multiple external weight files, call this API multiple times.
 
-During model loading, each FileConstant node in the compute graph stores the path of the corresponding external weight file (for example, /xx/../weight\_hasid1). The Graph Engine (GE) checks, based on the file name in the path (for example, weight\_hasid1), whether you have configured Device memory for the external weights. If configured, GE directly uses the Device memory address; otherwise, GE allocates a block of Device memory, reads the external weight file, and copies the external weight data to the Device memory. This memory is released when the model is unloaded.
+During model loading, each **FileConstant** node in the computation graph saves the path of the corresponding external weight file (for example, /xx/../weight\_hasid1). The Graph Engine (GE) checks, based on the file name in the path (for example, **weight\_hasid1**), whether the user has configured device memory for external weights. If configured, the device memory address is used directly; otherwise, GE applies for a block of device memory by itself, reads the external weight file, and copies the external weight data to the device memory. The memory is released when the model is unloaded.
 
 ![](figures/external_weight_files.png)
 

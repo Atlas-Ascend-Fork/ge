@@ -1,14 +1,14 @@
 # map\_output
 
-<!-- md-trans-meta sourceCommit=2bcdf9e6f737036192b9d97b6ce81ad24f919f18 translatedAt=2026-11-16T08:09:43.986Z pushedAt=2026-11-16T08:44:22.063Z nl=2 -->
+<!-- md-trans-meta sourceCommit=abc081420c9f8dbc57e62d89634dc4ae3d917e68 translatedAt=2026-12-07T07:49:03.790Z pushedAt=2026-12-15T10:46:01.083Z nl=2 -->
 
 ## Applicable Products
 
 <!-- npu="A3" id1 -->
-- Atlas A3 series products: supported
+- Atlas A3 products: supported
 <!-- end id1 -->
 <!-- npu="910b" id2 -->
-- Atlas A2 series products: supported
+- Atlas A2 products: supported
 <!-- end id2 -->
 
 ## Function Description

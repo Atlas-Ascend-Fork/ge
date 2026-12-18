@@ -1,10 +1,10 @@
 # Overview
 
-<!-- md-trans-meta sourceCommit=84719ef8084affb0771904e2525c615132365471 translatedAt=2026-10-16T14:21:26.376Z pushedAt=2026-10-28T07:40:22.757Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c4c5fdd397185e5fd47c7ae38760e50b8dc8859 translatedAt=2026-12-07T07:09:25.942Z pushedAt=2026-12-16T02:04:46.548Z nl=2 -->
 
 A class for constructing graph-related objects.
 
-## Required Header Files
+## Header File to Include
 
 ```c++
 #include <graph/graph.h>
@@ -15,6 +15,7 @@ A class for constructing graph-related objects.
 ```c++
 explicit Graph(const std::string& name)
 explicit Graph(const char *name)
+Graph(const char *name, GraphKind kind)
 Graph()
 ~Graph()
 graphStatus AddControlEdge(GNode &src_node, GNode &dst_node)

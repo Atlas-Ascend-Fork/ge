@@ -1,13 +1,13 @@
 # GraphDebugJSONPrint
 
-<!-- md-trans-meta sourceCommit=6693584152164a17682ed389feb8e51961ab9533 translatedAt=2026-10-26T13:17:51.220Z pushedAt=2026-10-28T07:42:19.808Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T07:19:47.317Z pushedAt=2026-12-16T02:04:46.570Z nl=2 -->
 
 ## Header File/Library File
 
 - Header file: \#include <ge/ge\_api.h\>
 - Library file: libge\_runner.so
 
-## Description
+## Function Description
 
 In debugging scenarios, after the graph is loaded (that is, after the [CompileGraph](CompileGraph.md) and [LoadGraph](LoadGraph.md) processes are complete), use this API to export the running task information of the graph in JSON format, including the stream ID, task ID, and task type. Then, view the task visualization information through tracing (for example, **chrome://tracing/**).
 
@@ -23,7 +23,7 @@ The directory of the generated JSON file follows the rules below, and the file n
 - If the environment variable DUMP\_GRAPH\_PATH is specified, the generated JSON file is in the $\{DUMP\_GRAPH\_PATH\}/ directory.
 - If no environment variable is specified, the generated JSON file is in the directory where the current script is executed.
 
-For details about the preceding environment variables, see [Environment Variable Reference](https://gitcode.com/cann/docs/blob/master/docs/en/env-vars/README.md).
+For details about the environment variables above, see [Environment Variable Reference](https://gitcode.com/cann/docs/blob/9.3.0/docs/en/env-vars/README.md).
 
 ## Prototype
 

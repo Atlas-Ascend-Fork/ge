@@ -1,6 +1,6 @@
 # NamedIoNodeBuilder Constructor and Destructor
 
-<!-- md-trans-meta sourceCommit=1dea726c9fa59e3b81454a7fd0930f2a4914fdd3 translatedAt=2026-10-16T14:49:08.247Z pushedAt=2026-10-28T07:40:22.870Z nl=2 -->
+<!-- md-trans-meta sourceCommit=6fb6490d618ca832d83f4b94003e6b4e14b4eaea translatedAt=2026-12-07T07:12:44.788Z pushedAt=2026-12-16T02:04:46.558Z nl=2 -->
 
 ## Applicable Products
 
@@ -11,11 +11,11 @@ Supported on all chips.
 - Header file: \#include <graph/named\_io\_node\_builder.h\>
 - Library file: **libgraph.so**, libgraph\_static.a
 
-## Description
+## Function Description
 
 **NamedIoNodeBuilder** constructor, which creates a Builder object for constructing graph nodes based on input, output, and attribute names.
 
-**NamedIoNodeBuilder** is intended for scenarios where graph nodes are constructed directly by node input/output names. The caller can specify the input names, output names, attribute names, and related description information of a node instance. During construction, the operator IR definition registered through REG_\__OP is matched based on the node type, and the input/output instance names and their order are verified for compatibility with that definition, ultimately creating the corresponding graph node.
+**NamedIoNodeBuilder** is intended for scenarios where graphs are constructed directly based on node input/output names. The caller can specify the input names, output names, attribute names, and related description information of a node instance. During construction, the operator IR definition registered through **REG\_OP** is matched based on the node type, and the input/output instance names and their orders are verified for compatibility with that definition. The corresponding graph node is then created.
 
 ## Prototype
 

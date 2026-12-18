@@ -1,6 +1,6 @@
 # Special Topics
 
-<!-- md-trans-meta sourceCommit=0e5c73f3b4489260ae9f6461e1178f02c751dbca translatedAt=2026-11-16T08:54:38.523Z pushedAt=2026-11-18T06:33:00.949Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T07:59:07.619Z pushedAt=2026-12-15T10:46:01.111Z nl=2 -->
 
 ## UDF Development
 
@@ -26,9 +26,9 @@ The development steps are described in Table 1.
 
 ### Preparations
 
-#### Environment Preparation
+#### Environment Setup
 
-- Before UDF development, install the driver firmware and the development suite package Ascend-cann-toolkit. For details, see [CANN Software Installation](https://www.hiascend.com/document/detail/en/CANNCommunityEdition/latest/softwareinst/instg/instg_0000.html?OS=openEuler&InstallType=netyum).
+- Before UDF development, the driver firmware and the development suite package Ascend-cann-toolkit need to be installed. For details, see [CANN Software Installation](https://www.hiascend.com/document/detail/en/CANNCommunityEdition/930/softwareinst/instg/instg_0000.html?OS=openEuler&InstallType=netyum).
 - Configure the environment variable for the CANN software package installation path ASCEND\_INSTALL\_PATH. During UDF compilation, the dependent header files and so files are located according to this environment variable. If it is not set, the default value of this environment variable is "/usr/local/Ascend". The configuration example is as follows.
 
     ```shell
@@ -43,7 +43,7 @@ UDF projects are classified into the following types. Create a project according
 - Implement custom functionality by calling NN: In this scenario, the functionality required by the user can be carried by existing NN functionality, and the user calls the NN functionality through UDF.
 - Implement custom functionality by calling third-party dependency libraries: In this scenario, the functionality required by the user already exists in third-party dependency libraries, and the user calls the relevant functionality in the third-party dependency libraries through UDF.
 
-You can directly download the [project example](https://gitcode.com/cann/ge/tree/master/examples/dflow/udf_workspace) and develop based on it. The following UDF project directory example includes three scenarios. Download the corresponding example according to the usage scenario, and develop the UDF deliverables in the corresponding directory according to the following rules.
+The [project example](https://gitcode.com/cann/ge/tree/9.3.0/examples/dflow/udf_workspace) can be downloaded directly and used as the basis for development. The following UDF project directory example includes three scenarios. Download the corresponding example according to the usage scenario, and develop the UDF deliverables under the corresponding directory according to the following rules.
 
 ```cpp
 ├── 01_udf_add

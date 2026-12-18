@@ -1,10 +1,10 @@
 # aclSetTensorStorageFormat (Deprecated)
 
-<!-- md-trans-meta sourceCommit=dab2d32812d032272e3871f14805454ee3acafe7 translatedAt=2026-11-17T15:21:51.997Z pushedAt=2026-11-18T06:27:35.798Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:26:35.994Z pushedAt=2026-12-16T02:04:46.469Z nl=2 -->
 
 **Notice: This API will be deprecated in later versions. Use [aclSetTensorFormat](aclSetTensorFormat.md) instead.**
 
-## Product Support
+## Applicable Products
 
 <!-- npu="950" id553 -->
 - Ascend 950PR&950DT products: Supported
@@ -24,9 +24,6 @@
 <!-- npu="910" id558 -->
 - Atlas training products: Not supported
 <!-- end id558 -->
-<!-- npu="IPV350" id559 -->
-- IPV350: not supported
-<!-- end id559 -->
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclSetTensorStorageFormat_deprecated_res.md#id1 -->
 
 ## Function Description

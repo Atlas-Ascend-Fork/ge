@@ -1,6 +1,6 @@
 # Experimental Parameters
 
-<!-- md-trans-meta sourceCommit=9d821ee607484f54716ece49d9dbdbe1c4f9524d translatedAt=2026-10-26T12:41:13.397Z pushedAt=2026-10-28T07:42:19.745Z nl=2 -->
+<!-- md-trans-meta sourceCommit=1794f5f4efa2f769d01bc6c05ed71ef1d6755e80 translatedAt=2026-12-07T07:16:02.806Z pushedAt=2026-12-16T02:04:46.565Z nl=2 -->
 
 ## ge.autoMultistreamParallelMode
 
@@ -157,6 +157,27 @@ Atlas training products
 **Required/Optional**: Optional
 
 **Effective level**: Global/session
+
+## ge.modelFormat
+
+**Extended parameter for debugging features. It is not supported yet for use in production environments and will be released as a formal feature in a later version.**
+
+Specifies the path used for model execution, to select the OM or OM2 execution path.
+
+**Parameter value:**
+
+- **0**: (default value) Execute along the OM path.
+- **7**: Execute along the OM2 path.
+
+**Configuration example:**
+
+```c++
+{"ge.modelFormat", "7"};
+```
+
+**Required/Optional**: Optional
+
+**Effective level**: graph
 
 ## ge.oo.constantFolding
 

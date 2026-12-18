@@ -1,8 +1,8 @@
 # aclopDestroyHandle
 
-<!-- md-trans-meta sourceCommit=dab2d32812d032272e3871f14805454ee3acafe7 translatedAt=2026-11-17T15:01:12.691Z pushedAt=2026-11-18T03:41:52.218Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:22:06.308Z pushedAt=2026-12-16T02:04:46.445Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 <!-- npu="950" id1084 -->
 - Ascend 950PR&950DT products: Supported
@@ -22,9 +22,6 @@
 <!-- npu="910" id1089 -->
 - Atlas training products: Supported
 <!-- end id1089 -->
-<!-- npu="IPV350" id1090 -->
-- IPV350: not supported
-<!-- end id1090 -->
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclopDestroyHandle_res.md#id1 -->
 
 ## Function Description

@@ -1,6 +1,6 @@
 # Overview
 
-<!-- md-trans-meta sourceCommit=9f2ea985eb7ee6374346cc894560d663152ee14c translatedAt=2026-10-15T04:17:21.166Z pushedAt=2026-10-16T10:53:07.720Z -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T07:32:27.704Z pushedAt=2026-12-16T02:04:46.596Z nl=2 -->
 
 The **Session** class is used to manage the execution session of a graph.
 
@@ -17,7 +17,6 @@ config = {
     "ge.graphRunMode": "0"
 }
 GeApi.ge_initialize(config)
-
 
 # Create a session.
 session = Session()
@@ -55,8 +54,5 @@ GeApi.ge_finalize()
 <!-- npu="910" id6 -->
 - Atlas training products: Supported
 <!-- end id6 -->
-<!-- npu="IPV350" id7 -->
-- IPV350: Not supported
-<!-- end id7 -->
 
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/python/ge/session/Session/overview_res.md#id1 -->

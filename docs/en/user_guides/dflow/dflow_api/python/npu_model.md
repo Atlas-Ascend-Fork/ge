@@ -1,6 +1,6 @@
 # npu\_model
 
-<!-- md-trans-meta sourceCommit=688a734ba16efd86f64585d92b25babcec3a2576 translatedAt=2026-11-16T09:07:37.257Z pushedAt=2026-11-17T03:39:12.005Z nl=2 -->
+<!-- md-trans-meta sourceCommit=abc081420c9f8dbc57e62d89634dc4ae3d917e68 translatedAt=2026-12-07T07:49:45.063Z pushedAt=2026-12-15T10:46:01.084Z nl=2 -->
 
 ## Applicable Products
 
@@ -11,7 +11,7 @@
 - Atlas A2 products: Supported
 <!-- end id2 -->
 
-## Function
+## Function Description
 
 If a UDF is deployed on the host side, data needs to be copied from the device to the local memory for computation during execution. In the PyTorch scenario, if all computation is performed on the device side and the input and output are also on the device side, data needs to be copied from the device to the host during execution, and PyTorch then moves the data back to the device after execution, which affects execution performance. Using npu\_model can optimize this by triggering execution in a way that does not move data (that is, directly offloading execution to the device).
 

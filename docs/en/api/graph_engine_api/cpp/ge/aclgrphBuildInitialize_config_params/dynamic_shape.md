@@ -1,6 +1,6 @@
 # Dynamic Shape
 
-<!-- md-trans-meta sourceCommit=03b8f43b8d6d016735ca55a32b59cd73bc779bda translatedAt=2026-11-17T02:45:13.400Z pushedAt=2026-11-18T02:41:08.884Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:45:02.569Z pushedAt=2026-12-16T02:04:46.500Z nl=2 -->
 
 ## AC\_PARALLEL\_ENABLE
 
@@ -46,7 +46,4 @@ When the value of [OFFLINE_MODE](../aclgrphBuildModel_config_params/basic_functi
 <!-- npu="910" id7 -->
 - Atlas training products: Supported
 <!-- end id7 -->
-<!-- npu="IPV350" id8 -->
-- IPV350: Not supported
-<!-- end id8 -->
-<!-- @ref: ge/res/docs/en/api/graph_engine_api/cpp/ge/aclgrphBuildInitialize_config_params/dynamic_shape_res.md#id2 -->
+<!-- @ref: ge/res/docs/zh/api/graph_engine_api/cpp/ge/aclgrphBuildInitialize_config_params/dynamic_shape_res.md#id2 -->

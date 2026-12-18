@@ -1,8 +1,8 @@
 # aclmdlQuerySize
 
-<!-- md-trans-meta sourceCommit=aaa82213df16687539020ed5cae4f006363bb63c translatedAt=2026-11-17T14:39:57.447Z pushedAt=2026-11-18T03:35:46.754Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:15:28.109Z pushedAt=2026-12-16T02:04:46.422Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 <!-- npu="950" id337 -->
 - Ascend 950PR&950DT products: Supported
@@ -22,16 +22,13 @@
 <!-- npu="910" id342 -->
 - Atlas training products: Supported
 <!-- end id342 -->
-<!-- npu="IPV350" id343 -->
-- IPV350: support
-<!-- end id343 -->
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclmdlQuerySize_res.md#id1 -->
 
 ## Function Description
 
 Obtains the weight memory size and working memory size required for model execution based on the OM or OM2 model file.
 
-When memory is managed by you, to avoid memory waste, call this API to query the working memory size and weight memory size required for model running before applying for the working memory and weight memory. If the shape of the model input data is not fixed, you cannot call this API to query the memory size, and memory cannot be managed by you when loading the model. In this case, use a model loading API that manages memory by the system, for example, [aclmdlLoadFromFile](aclmdlLoadFromFile.md) or [aclmdlLoadFromMem](aclmdlLoadFromMem.md).
+When memory is managed by the user, to avoid memory waste, call this API to query the working memory size and weight memory size required for model running before allocating working memory and weight memory. If the shape of the model input data is uncertain, this API cannot be called to query the memory size. In this case, the memory cannot be managed by the user when loading the model, so you need to select a model loading API that uses system-managed memory (for example, [aclmdlLoadFromFile](aclmdlLoadFromFile.md) and [aclmdlLoadFromMem](aclmdlLoadFromMem.md)).
 
 ## Prototype
 

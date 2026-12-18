@@ -1,8 +1,8 @@
 # aclmdlGetInputDataType
 
-<!-- md-trans-meta sourceCommit=fcba9ddddeed35cd2a7a0ade347fab638d62fcb2 translatedAt=2026-11-17T14:21:26.380Z pushedAt=2026-11-18T03:31:13.576Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:10:09.916Z pushedAt=2026-12-16T02:04:46.400Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 <!-- npu="950" id923 -->
 - Ascend 950PR&950DT products: Supported
@@ -22,9 +22,6 @@
 <!-- npu="910" id928 -->
 - Atlas training products: Supported
 <!-- end id928 -->
-<!-- npu="IPV350" id929 -->
-- IPV350: support
-<!-- end id929 -->
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclmdlGetInputDataType_res.md#id1 -->
 
 ## Function Description

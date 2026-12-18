@@ -1,6 +1,6 @@
 # Lowering
 
-<!-- md-trans-meta sourceCommit=9d821ee607484f54716ece49d9dbdbe1c4f9524d translatedAt=2026-11-06T10:41:02.568Z pushedAt=2026-11-13T02:37:04.380Z nl=2 -->
+<!-- md-trans-meta sourceCommit=498ac6bfbd89b64dce1893d96f3cfe8089c6e11d translatedAt=2026-12-07T08:06:22.009Z pushedAt=2026-12-15T10:46:01.120Z nl=2 -->
 
 ## Overview
 
@@ -102,7 +102,7 @@ class KernelBox {
 
 ### Single-Output Multi-Reference
 
-For a single-output multi-reference operator, multiple computations may load its output in inconsistent ways. GraphLowering performs lowering based on recomputation. That is, for a node that can continue to be fused, if its output is used by multiple nodes, such as the first Abs in the following example, the computation of the first Abs is included in the KernelBox corresponding to each node that uses the output. Through recomputation, the scenario where the same data is moved in different ways can be handled.
+For a single-output multi-reference operator, multiple computations may load its output in inconsistent ways. Graph Lowering performs lowering based on recomputation. That is, for a node that can be further fused, if its output is used by multiple nodes, such as the first Abs in the following example, the computation of the first Abs is contained in the KernelBox corresponding to each node that uses the output. Through recomputation, the scenario in which the same data is moved in different ways can be processed.
 
 CSE (Common Subexpression Elimination) in the figure is an optimization technique commonly used in compiler optimization, code generation, and mathematical computation. Its core objective is to identify and reuse repeated subexpressions in an expression, thereby reducing redundant computation and improving efficiency.
 
@@ -120,8 +120,8 @@ As for whether to perform fusion and when to terminate fusion during lowering, t
 5. The node to which the KernelBox belongs contains input or output control edges (fusing across nodes loses accurate control information).
 6. The stream label information of the node to which the KernelBox belongs is inconsistent with the stream label of the node that uses the KernelBox as input. (If either side is not labeled, they are considered consistent.)
 7. When an Exp operator is encountered, it is immediately realized.
-8. Operators in different kernels of the kernel control scope are not fused into the same fusion operator.
-9. Unused inputs are realized in advance. For example, Zeroslike.
+8. Operators in different kernels of the kernel control scope are not fused into the same fused operator.
+9. Unused inputs are realized in advance, for example, ZerosLike.
 10. If the operator has the \_super\_kernel\_scope attribute, it is skipped directly.
 11. Operators with \_disable\_autofuse\_scope skip lowering.
 12. The actual attributes are inconsistent with the operator IR.

@@ -1,6 +1,6 @@
 # LLMException
 
-<!-- md-trans-meta sourceCommit=688a734ba16efd86f64585d92b25babcec3a2576 translatedAt=2026-11-17T03:55:15.305Z pushedAt=2026-11-17T11:28:24.211Z nl=2 -->
+<!-- md-trans-meta sourceCommit=abc081420c9f8dbc57e62d89634dc4ae3d917e68 translatedAt=2026-12-07T08:37:22.053Z pushedAt=2026-12-15T10:46:01.178Z nl=2 -->
 
 When calling the LLMDataDist APIs, the LLMException exception may be thrown in abnormal scenarios. Currently, this class has only one API status\_code.
 
@@ -16,7 +16,7 @@ When calling the LLMDataDist APIs, the LLMException exception may be thrown in a
 - Atlas A2 training products: Not supported
 <!-- end id3 -->
 
-## Function
+## Function Description
 
 Obtains the error-code of the exception. For the error-code list, see [LLMStatusCode](LLMStatusCode.md).
 

@@ -1,6 +1,6 @@
 # Usage of the gen\_esb Binary Tool
 
-<!-- md-trans-meta sourceCommit=6693584152164a17682ed389feb8e51961ab9533 translatedAt=2026-11-06T10:27:39.594Z pushedAt=2026-11-12T06:46:24.410Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T08:03:31.797Z pushedAt=2026-12-15T10:46:01.117Z nl=2 -->
 
 gen\_esb is a code generation binary tool for ES APIs. It reads the operator prototype .so files in the **op\_graph** subdirectory built into the CANN package based on the **ASCEND\_OPP\_PATH** environment variable, and generates the corresponding ES products based on the prototype information contained in the .so files. For custom **op\_proto** prototype .so files, it is recommended that [add\_es\_library](../es_graph/generate_es_graph_api_optional.md) provided by **generate\_es\_package.cmake** be used to generate and compile the ES products. The generated products include:
 
@@ -10,7 +10,7 @@ gen\_esb is a code generation binary tool for ES APIs. It reads the operator pro
 - An aggregate header file, allowing users to include all operators at once.
 - An aggregate Python file, allowing users to import all operators at once.
 
-For details about the environment variable **ASCEND\_OPP\_PATH**, see [Environment Variables](https://gitcode.com/cann/docs/blob/master/docs/en/env-vars/README.md).
+For details about the **ASCEND\_OPP\_PATH** environment variable, see the [Environment Variable Reference](https://gitcode.com/cann/docs/blob/9.3.0/docs/en/env-vars/README.md).
 
 ## Prerequisites
 

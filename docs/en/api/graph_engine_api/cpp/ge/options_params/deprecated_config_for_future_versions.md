@@ -1,6 +1,6 @@
 # Deprecated Configurations for Future Versions
 
-<!-- md-trans-meta sourceCommit=6693584152164a17682ed389feb8e51961ab9533 translatedAt=2026-10-26T12:38:02.673Z pushedAt=2026-10-28T07:42:19.738Z nl=2 -->
+<!-- md-trans-meta sourceCommit=6fb6490d618ca832d83f4b94003e6b4e14b4eaea translatedAt=2026-12-07T07:15:30.849Z pushedAt=2026-12-16T02:04:46.563Z nl=2 -->
 
 ## ge.exec.dataInputsShapeRange
 
@@ -20,7 +20,7 @@ std::map<ge::AscendString, ge::AscendString> ge_options = {{"ge.exec.deviceId", 
 - For scalar inputs, a shape range must also be specified, in the format \[\].
 - In a multi-input scenario, for example, when there are three inputs and only the second and third inputs have shape ranges while the first input is fixed, you still need to include the fixed input shape in the options field, for example:
 
-    \{"ge.exec.dataInputsShapeRange", "\[3,3,4,10\], \[-1,3,2\~1000,-1\],\[-1,-1,-1,-1\]"\}\};
+    \{"ge.exec.dataInputsShapeRange", "\[3,3,4,10\], \[-1,3,2\~1000,-1\],\[-1,-1,-1,-1\]"\};
 
 > [!NOTE]
 >

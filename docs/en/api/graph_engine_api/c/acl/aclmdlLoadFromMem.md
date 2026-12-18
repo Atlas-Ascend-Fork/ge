@@ -1,8 +1,8 @@
 # aclmdlLoadFromMem
 
-<!-- md-trans-meta sourceCommit=aaa82213df16687539020ed5cae4f006363bb63c translatedAt=2026-11-17T14:36:01.767Z pushedAt=2026-11-18T03:35:02.220Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:14:17.577Z pushedAt=2026-12-16T02:04:46.417Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 <!-- npu="950" id421 -->
 - Ascend 950PR&950DT products: Supported
@@ -22,9 +22,6 @@
 <!-- npu="910" id426 -->
 - Atlas training products: Supported
 <!-- end id426 -->
-<!-- npu="IPV350" id427 -->
-- IPV350: not supported
-<!-- end id427 -->
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclmdlLoadFromMem_res.md#id1 -->
 
 ## Function Description
@@ -64,10 +61,6 @@ In Ascend RC mode, allocate memory on the Device for the model parameter.
 <!-- npu="310p" id3 -->
 In Control CPU open mode, allocate memory on the Device for the model parameter.
 <!-- end id3 -->
-
-<!-- npu="IPV350" id4 -->
-At the model parameter, memory must be allocated on the Device.
-<!-- end id4 -->
 
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclmdlLoadFromMem_res.md#id2 -->
 

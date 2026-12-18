@@ -1,6 +1,6 @@
-# Configuration Parameters Supported by the Parser Parsing APIs
+# Configuration Parameters Supported by the Parser APIs
 
-<!-- md-trans-meta sourceCommit=dab2d32812d032272e3871f14805454ee3acafe7 translatedAt=2026-10-16T11:24:19.450Z pushedAt=2026-10-28T07:40:22.174Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:41:48.701Z pushedAt=2026-12-16T02:04:46.499Z nl=2 -->
 
 **Applicable Products: The following parameters are supported by all chips.**
 
@@ -8,7 +8,7 @@
 
 Specifies the name of the input node whose input data type is FP16.
 
-For example: "node\_name1;node\_name2", the specified node must be placed in double quotes, and multiple nodes are separated by English semicolons.
+For example: "node\_name1;node\_name2", the specified node must be placed in double quotes, and multiple nodes are separated by semicolons.
 
 **Configuration example:**
 
@@ -18,9 +18,9 @@ For example: "node\_name1;node\_name2", the specified node must be placed in dou
 
 ## IS\_INPUT\_ADJUST\_HW\_LAYOUT
 
-Specifies whether the network input data type is FP16 and whether the data format is NC1HWC0.
+Specifies whether the network input data type is FP16 and whether the data format is **NC1HWC0**.
 
-This parameter must be used together with **INPUT\_FP16\_NODES**. If the **IS\_INPUT\_ADJUST\_HW\_LAYOUT** parameter is set to true, the input data type of the corresponding **INPUT\_FP16\_NODES** node is FP16, and the input data format is **NC1HWC0**.
+This parameter must be used together with **INPUT\_FP16\_NODES**. If the **IS\_INPUT\_ADJUST\_HW\_LAYOUT** parameter is set to **true**, the input data type of the corresponding **INPUT\_FP16\_NODES** node is FP16, and the input data format is **NC1HWC0**.
 
 **Parameter value**: The value range is **false** or **true**, and the default value is **false**.
 
@@ -43,11 +43,11 @@ Specifies the name of the graph after conversion.
 
 ## IS\_OUTPUT\_ADJUST\_HW\_LAYOUT
 
-Specifies whether the data type of the network output is FP16 and whether the data format is NC1HWC0.
+Specifies whether the data type of the network output is FP16 and whether the data format is **NC1HWC0**.
 
 This parameter must be used together with **OUT\_NODES**.
 
-If the **IS\_OUTPUT\_ADJUST\_HW\_LAYOUT** parameter is set to true, the output data type of the output node in the corresponding **OUT\_NODES** is FP16, and the data format is NC1HWC0.
+If the **IS\_OUTPUT\_ADJUST\_HW\_LAYOUT** parameter is set to **true**, the output data type of the output node in the corresponding **OUT\_NODES** is FP16, and the data format is **NC1HWC0**.
 
 **Parameter value**: **false** or **true**, defaulting to **false**.
 
@@ -124,7 +124,7 @@ The specified fusion rules must be placed in double quotes, and the rules are se
 {ge::AscendString(ge::ir_option::ENABLE_SCOPE_FUSION_PASSES), ge::AscendString("ScopePass1,ScopePass2")},
 ```
 
-> [!NOTE]
+> [!NOTE] Note
 > Only **aclgrphParseTensorFlow** supports this parameter.
 
 ## INPUT\_DATA\_NAMES
@@ -145,7 +145,7 @@ Specifies the shape information of the model input.
 
 - Static shape.
   - If the model has a single input, the shape information is **"input\_name:n,c,h,w"**; the specified node must be placed in double quotes.
-  - If the model has multiple inputs, the shape information is **"input\_name1:n1,c1,h1,w1;input\_name2:n2,c2,h2,w2"**; different inputs are separated by English semicolons, and input\_name must be the node name in the network model before conversion.
+  - If the model has multiple inputs, the shape information is **"input\_name1:n1,c1,h1,w1;input\_name2:n2,c2,h2,w2"**; different inputs are separated by semicolons, and **input\_name** must be the node name in the network model before conversion.
 
 - If one or more dimension values of the input data in the original model are not fixed, the model can currently be converted by setting the shape range.
   - Set the shape range.
@@ -154,21 +154,17 @@ Specifies the shape information of the model input.
     Atlas 200I/500 A2 inference products **do not support setting the shape range**.
     <!-- end id1 -->
 
-    <!-- npu="IPV350" id2 -->
-    IPV350 **does not support setting the shape range**.
-    <!-- end id2 -->
-
     When setting the **INPUT\_SHAPE** parameter, the value of the corresponding dimension can be set to a range.
 
-    - Setting by **name** is supported: "input\_name1:n1,c1,h1,w1;input\_name2:n2,c2,h2,w2", for example: "input\_name1:8\~20,3,5,-1;input\_name2:5,3\~9,10,-1". The specified node must be placed in double quotes, and use English semicolons to separate nodes. input\_name must be the node name in the network model before conversion. If the user knows the name of the data node, setting by name is recommended.
+    - Setting by **name** is supported: "input\_name1:n1,c1,h1,w1;input\_name2:n2,c2,h2,w2", for example: "input\_name1:8\~20,3,5,-1;input\_name2:5,3\~9,10,-1". The specified node must be placed in double quotes, and use semicolons to separate nodes. **input\_name** must be the node name in the network model before conversion. If the user knows the name of the data node, setting by name is recommended.
     - Setting by index is supported: "n1,c1,h1,w1;n2,c2,h2,w2", for example: "8\~20,3,5,-1;5,3\~9,10,-1". The node name can be omitted, and nodes are arranged in index order, with English semicolons used to separate between nodes. When setting the shape range by index, the data node must have the index attribute set to indicate which input it is, with the index starting from 0.
 
-        If the user does not want to specify the range or specific value of a dimension, they can set it to -1, indicating that this dimension can use any value of \>=0. In this scenario, the upper limit of the value is the expression range of the int64 data type, but it is limited by the physical memory size on the host and device. The user can support larger values by increasing the memory.
+        If the user does not want to specify the range or specific value of a dimension, they can set it to -1, indicating that this dimension can use any value greater than or equal to 0. In this scenario, the upper limit of the value is the expression range of the int64 data type, but it is limited by the physical memory size on the host and device. The user can support larger values by increasing the memory.
 
-- The shape is scalar.
+- The shape is a scalar.
   - Non-dynamic shape segmentation scenario:
 
-    For an input whose shape is scalar, the configuration is optional. For example, a model has two inputs, input\_name1 is scalar, that is, the shape is in the form of "\[\]", and the input shape of input\_name2 is \[n2,c2,h2,w2\], then the shape information is "input\_name1:;input\_name2:n2,c2,h2,w2". The specified node must be placed in double quotes, and use English semicolons to separate different inputs. input\_name must be the node name in the network model before conversion. If a scalar input is configured, leave it empty.
+    For an input whose shape is a scalar, the configuration is optional. For example, a model has two inputs, **input\_name1** is a scalar, that is, the shape is in the form of "\[\]", and the input shape of **input\_name2** is \[n2,c2,h2,w2\], then the shape information is "input\_name1:;input\_name2:n2,c2,h2,w2". The specified node must be placed in double quotes, and use semicolons to separate different inputs. **input\_name** must be the node name in the network model before conversion. If a scalar input is configured, leave it empty.
 
 **Configuration example:**
 
@@ -184,10 +180,10 @@ Specifies the shape information of the model input.
     {ge::AscendString(ge::ir_option::INPUT_SHAPE), ge::AscendString("input_0_0:1~10,32,208,208;input_1_0:16,64,100~208,100~208")},
     ```
 
-- **shape** is scalar
+- **shape** is a scalar
   - Non-dynamic shape scenario
 
-    For an input whose shape is scalar, this is an optional configuration. For example, a model has two inputs, **input\_name1** is scalar, and the input shape of input\_name2 is \[16,32,208,208\]. The configuration example is:
+    For an input whose shape is a scalar, this is an optional configuration. For example, a model has two inputs, **input\_name1** is a scalar, and the input shape of **input\_name2** is \[16,32,208,208\]. The configuration example is:
 
     ```c++
     {ge::AscendString(ge::ir_option::INPUT_SHAPE), ge::AscendString("input_name1:;input_name2:16,32,208,208")},
@@ -195,6 +191,6 @@ Specifies the shape information of the model input.
 
     In the preceding example, **input\_name1** is an optional configuration.
 
-> [!NOTE]
+> [!NOTE] Note
 >
 >**INPUT\_SHAPE** is an optional setting. If it is not set, the system directly reads the **shape** information of the corresponding Data node. If it is set, the value set here takes precedence, and the **shape** information of the corresponding Data node is refreshed accordingly.

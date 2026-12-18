@@ -1,6 +1,6 @@
 # allocate\_cache
 
-<!-- md-trans-meta sourceCommit=688a734ba16efd86f64585d92b25babcec3a2576 translatedAt=2026-11-16T10:04:38.994Z pushedAt=2026-11-17T03:39:12.128Z nl=2 -->
+<!-- md-trans-meta sourceCommit=abc081420c9f8dbc57e62d89634dc4ae3d917e68 translatedAt=2026-12-07T08:29:44.342Z pushedAt=2026-12-15T10:46:01.156Z nl=2 -->
 
 ## Applicable Products
 
@@ -14,7 +14,7 @@
 - Atlas A2 training products: Not supported
 <!-- end id3 -->
 
-## Function
+## Function Description
 
 Allocates a cache. After successful allocation, the cache is referenced by both cache\_id and cache\_keys. The resources occupied by the cache are actually released only after all these references are removed.
 

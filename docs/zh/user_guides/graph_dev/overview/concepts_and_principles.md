@@ -95,7 +95,7 @@ GE中的图按所处阶段和表达内容的不同，分为计算图（ComputeGr
 
 以一个单输入单输出AI Core算子为例，其对应的执行图如下图所示。在执行图中，该算子的下发被拆分为InferShape（形状推导）、Tiling（Tiling计算）、AllocMemHbm（Device内存分配）、Launch（算子下发）等多个Host Kernel，这些Host Kernel根据执行图上的顺序在Host侧依次执行。
 
-![单输入单输出AI Core算子对应的执行图](../figures/execute_graph.png "单输入单输出AI Core算子对应的执行图")
+![单输入单输出AI Core算子对应的执行图](../figures/execute_graph.png)
 
 由于计算图到执行图的转换在编译期完成，运行时仅需按执行图依次调度Host Kernel，无需再做图的“翻译”，因此动态Shape模型可以以更低的开销执行。执行图同时也是GE外部构图接口支持的图类别之一，用户可通过图引擎接口直接构建执行图类别的Graph（如`Graph(name, C_GRAPH_EXECUTE)`），接口约束请参见[Graph构造函数和析构函数](../../../api/graph_engine_api/cpp/ge/Graph/Graph_constructor_and_destructor.md)。
 

@@ -1,8 +1,8 @@
 # aclmdlQuerySizeFromMem
 
-<!-- md-trans-meta sourceCommit=aaa82213df16687539020ed5cae4f006363bb63c translatedAt=2026-11-17T14:40:00.565Z pushedAt=2026-11-18T03:35:52.487Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:16:08.803Z pushedAt=2026-12-16T02:04:46.423Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 <!-- npu="950" id741 -->
 - Ascend 950PR&950DT products: Supported
@@ -22,9 +22,6 @@
 <!-- npu="910" id746 -->
 - Atlas training products: Supported
 <!-- end id746 -->
-<!-- npu="IPV350" id747 -->
-- IPV350: not supported
-<!-- end id747 -->
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclmdlQuerySizeFromMem_res.md#id1 -->
 
 ## Function Description

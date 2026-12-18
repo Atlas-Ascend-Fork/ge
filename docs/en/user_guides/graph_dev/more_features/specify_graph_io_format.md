@@ -1,12 +1,12 @@
 # Specifying the Internal Formats of Graph Inputs and Outputs
 
-<!-- md-trans-meta sourceCommit=6d5a35469af253d7c5b6ff894beab0546bf42c74 translatedAt=2026-11-06T11:33:40.917Z pushedAt=2026-11-16T01:41:26.719Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T08:21:48.885Z pushedAt=2026-12-15T10:46:01.141Z nl=2 -->
 
 ## Feature Overview
 
 Before learning about the features in this section, you need to understand what raw format and internal format (also called runtime format) are:
 
-The original format refers to the raw image format that has not undergone any conversion, corresponding to the format used in scripts, such as NCHW and NHWC. To ensure that operators deliver optimal efficiency on different hardware specifications, the internal format (corresponding to the format used for computation on the Device) is introduced, with commonly used formats such as NC1HWC0, FRACTAL\_NZ, and FRACTAL\_Z. For example, a Tensor in the NCHW format used in a script developer model may be converted to the runtime format NC1HWC0 after optimization by the graph compilation framework. For details about formats, see "Programming Guide \> Concepts, Principles, and Terms \> Neural Networks and Operators \> Data Layout Format" in [Ascend C Operator Development](https://gitcode.com/cann/asc-devkit/blob/master/docs/en/guide/index.md).
+The original format refers to the original image format that has not undergone any conversion, corresponding to the format used in the script, such as NCHW and NHWC. To ensure that operators deliver the highest efficiency on different hardware specifications, the internal format (corresponding to the format used for computation on the device) is introduced, with common ones including NC1HWC0, FRACTAL\_NZ, and FRACTAL\_Z. For example, if a tensor in the NCHW format is used in a script developer's model, after optimization by the graph compilation framework, the tensor may be converted to the runtime format NC1HWC0. For details about formats, see "Programming Guide \> Concepts, Principles, and Terms \> Neural Networks and Operators \> Data Layout Formats" in [Ascend C Operator Development Guide](https://gitcode.com/cann/asc-devkit/blob/9.3.0/docs/en/guide/index.md).
 
 Converting the raw format to the runtime format is an extra overhead relative to the original script. Therefore, the feature described in this section is provided to allow users to specify the internal format of model inputs and outputs, thereby reducing the extra format conversion overhead incurred when Tensors are transferred across graph boundaries and achieving greater performance gains.
 
@@ -16,7 +16,7 @@ The main APIs involved in this feature are as follows:
 
 After creating a Graph instance, call the SetStorageFormat API on the output TensorDesc of a Data node or on the TensorDesc of a model output to set the runtime format, call the SetExpandDimsRule API to set the dimension expansion rule, and then set the input and output operators in the Graph to complete Graph construction.
 
-For details about the SetStorageFormat and SetExpandDimsRule APIs, see [Basic Data Structures and APIs](https://gitcode.com/cann/metadef/blob/master/docs/en/api/README.md).
+For details about the **SetStorageFormat** API and the **SetExpandDimsRule** API, see [Basic Data Structures and Interfaces](https://gitcode.com/cann/metadef/blob/9.3.0/docs/en/api/README.md).
 
 **Usage constraints:**
 

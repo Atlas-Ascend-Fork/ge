@@ -1,6 +1,6 @@
 # SetFormat
 
-<!-- md-trans-meta sourceCommit=6693584152164a17682ed389feb8e51961ab9533 translatedAt=2026-10-16T13:14:04.804Z pushedAt=2026-10-28T07:40:22.494Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T07:01:24.404Z pushedAt=2026-12-16T02:04:46.529Z nl=2 -->
 
 ## Applicable Products
 
@@ -11,7 +11,7 @@ Supported on all chips.
 - Header file: \#include <ge/es\_tensor\_holder.h\>
 - Library file: libeager\_style\_graph\_builder\_base.so, libeager\_style\_graph\_builder\_base\_static.a
 
-## Description
+## Function Description
 
 Sets the data format of **TensorHolder**.
 
@@ -25,7 +25,7 @@ EsTensorHolder &SetFormat(const ge::Format format)
 
 | Parameter | Input/Output | Description |
 | --- | --- | --- |
-| format | Input | Tensor format. For details, see [Format](https://gitcode.com/cann/metadef/blob/master/docs/en/api/README.md). |
+| format | Input | Tensor format. For details, see [Format](https://gitcode.com/cann/metadef/blob/9.3.0/docs/en/api/README.md). |
 
 ## Return Value
 
@@ -35,7 +35,7 @@ EsTensorHolder &SetFormat(const ge::Format format)
 
 ## Constraints
 
-None
+This API is supported only for computation graphs. When the graph builder is created as an execution graph (the `kind` parameter is `C_GRAPH_EXECUTE` when constructed via [EsGraphBuilder](../EsGraphBuilder/EsGraphBuilder_constructor.md)), the setting does not take effect and error code **E10062** is reported.
 
 ## Examples
 

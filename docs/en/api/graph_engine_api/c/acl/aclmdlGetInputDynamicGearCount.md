@@ -1,8 +1,8 @@
 # aclmdlGetInputDynamicGearCount
 
-<!-- md-trans-meta sourceCommit=fcba9ddddeed35cd2a7a0ade347fab638d62fcb2 translatedAt=2026-11-17T14:24:30.762Z pushedAt=2026-11-18T03:31:55.117Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:11:34.991Z pushedAt=2026-12-16T02:04:46.404Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 <!-- npu="950" id1063 -->
 - Ascend 950PR&950DT products: Supported
@@ -22,9 +22,6 @@
 <!-- npu="910" id1068 -->
 - Atlas training products: Supported
 <!-- end id1068 -->
-<!-- npu="IPV350" id1069 -->
-- IPV350: support
-<!-- end id1069 -->
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclmdlGetInputDynamicGearCount_res.md#id1 -->
 
 ## Function Description

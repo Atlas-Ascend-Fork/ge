@@ -1,6 +1,6 @@
 # Scenario Introduction
 
-<!-- md-trans-meta sourceCommit=ba12e592e8f84bc59709464bd3ad6ca010498d8b translatedAt=2026-11-06T10:57:01.790Z pushedAt=2026-11-13T04:48:23.500Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T08:11:46.650Z pushedAt=2026-12-15T10:46:01.126Z nl=2 -->
 
 This section describes several typical business scenarios for building and running a graph. You can select the required business based on the actual situation.
 
@@ -8,7 +8,7 @@ This section describes several typical business scenarios for building and runni
 
 |Scenario|Description|
 |--|--|
-|[Building a Graph into an Offline Model](#building-a-graph-into-an-offline-model)|**Builds a graph and saves it as an om offline model.** The built offline model is loaded through the model loading API and then used for inference through the model execution API. For details, see the "Model Inference" section in [Application Development](https://gitcode.com/cann/docs/blob/master/docs/en/app-dev/c/00_acl_cpp_dev.md).|
+|[Building a Graph into an Offline Model](#building-a-graph-into-an-offline-model)|**Vuild and save the graph as an OM offline model**. The compiled offline model is loaded through the model loading API and then used for inference through the model execution API. For details, see the "Model Inference" section in [Application Development Programming Guide](https://gitcode.com/cann/docs/blob/9.3.0/docs/en/app-dev/c/00_acl_cpp_dev.md).|
 |[Building and Running a Graph](#building-and-running-a-graph)|After a graph is built, **directly build and run the graph**, and load the graph object using the AddGraph API. When running the graph, the following two cases apply depending on the API called:<br>- Run the graph synchronously: After loading, use RunGraph to run the graph synchronously and **obtain the execution result of the graph**.<br>- Run the graph asynchronously: After loading, use RunGraphWithStreamAsync to run the graph asynchronously and **obtain the execution result of the graph**.|
 
 Note:
@@ -40,10 +40,6 @@ Note:
     <!-- npu="910" id6 -->
     Atlas training products: Supported
     <!-- end id6 -->
-
-   <!-- npu="IPV350" id7 -->
-   IPV350: Not supported
-   <!-- end id7 -->
 
     <!-- @ref: ge/res/docs/zh/user_guides/graph_dev/scenario_introduction_res.md#id1 -->
 

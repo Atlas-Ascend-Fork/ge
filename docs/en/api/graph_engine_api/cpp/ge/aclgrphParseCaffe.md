@@ -1,6 +1,6 @@
 # aclgrphParseCaffe
 
-<!-- md-trans-meta sourceCommit=dab2d32812d032272e3871f14805454ee3acafe7 translatedAt=2026-10-16T11:09:24.435Z pushedAt=2026-10-28T07:40:22.123Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:39:20.422Z pushedAt=2026-12-16T02:04:46.487Z nl=2 -->
 
 ## Applicable Products
 
@@ -22,9 +22,6 @@
 <!-- npu="910" id6 -->
 - Atlas training products: Supported
 <!-- end id6 -->
-<!-- npu="IPV350" id7 -->
-- IPV350: Not supported
-<!-- end id7 -->
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/cpp/ge/aclgrphParseCaffe_res.md#id1 -->
 
 ## Header File/Library File
@@ -32,7 +29,7 @@
 - Header file: \#include <parser/caffe\_parser.h\>
 - Library file: libfmk\_parser.so
 
-## Description
+## Function Description
 
 Parses a Caffe model into a graph.
 

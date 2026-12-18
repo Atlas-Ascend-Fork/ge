@@ -1,6 +1,6 @@
 # Example Code for Executing Fixed-Shape Operators
 
-<!-- md-trans-meta sourceCommit=52549352caa2479eb7a7a57b727e9512eacd6df3 translatedAt=2026-11-17T15:29:56.048Z pushedAt=2026-11-18T06:39:42.377Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:27:26.468Z pushedAt=2026-12-16T02:04:46.474Z nl=2 -->
 
 This section describes the key APIs and example code for invoking fixed-shape operators based on single-operator model execution.
 
@@ -8,7 +8,7 @@ This section describes the key APIs and example code for invoking fixed-shape op
 
 Before calling the ACL API to execute a fixed-shape operator, compile the operator in advance. The following uses the ATC tool to compile the model file of the Add operator as an example:
 
-1. First, create the description file of the operator (\*.json file, which describes the input/output tensor description, operator attributes, and so on).
+1. First construct the description file of this operator (**\*.json** file, which describes the input and output tensors, operator attributes, and so on).
 
     The following is an example of the description file of the Add operator:
 
@@ -57,7 +57,7 @@ Before calling the ACL API to execute a fixed-shape operator, compile the operat
 
 The following code example shows the key steps for loading and executing a single operator. It is for reference only and cannot be directly copied, compiled, and run. After calling the APIs, add branches for exception handling and record error logs and prompt logs, which are not listed here one by one.
 
-You can click [aclop\_invocation](https://gitcode.com/cann/asc-devkit/blob/master/examples/01_simd_cpp_api/02_features/99_acl_based/01_acl_invocation/aclop_invocation/README_en.md) to obtain the sample.
+You can click [aclop\_invocation](https://gitcode.com/cann/asc-devkit/blob/9.3.0/examples/01_simd_cpp_api/02_features/99_acl_based/01_acl_invocation/aclop_invocation/README_en.md) to obtain the sample.
 
 ```c++
 // 1. Initialize.

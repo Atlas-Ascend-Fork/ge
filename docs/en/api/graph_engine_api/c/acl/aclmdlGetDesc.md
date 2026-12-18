@@ -1,8 +1,8 @@
 # aclmdlGetDesc
 
-<!-- md-trans-meta sourceCommit=fcba9ddddeed35cd2a7a0ade347fab638d62fcb2 translatedAt=2026-11-17T14:18:29.125Z pushedAt=2026-11-18T03:30:26.877Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:09:17.807Z pushedAt=2026-12-16T02:04:46.397Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 <!-- npu="950" id162 -->
 - Ascend 950PR&950DT products: Supported
@@ -22,9 +22,6 @@
 <!-- npu="910" id167 -->
 - Atlas training products: Supported
 <!-- end id167 -->
-<!-- npu="IPV350" id168 -->
-- IPV350: support
-<!-- end id168 -->
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclmdlGetDesc_res.md#id1 -->
 
 ## Function Description

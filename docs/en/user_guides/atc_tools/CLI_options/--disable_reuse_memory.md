@@ -1,8 +1,8 @@
 # --disable\_reuse\_memory
 
-<!-- md-trans-meta sourceCommit=6693584152164a17682ed389feb8e51961ab9533 translatedAt=2026-11-16T13:47:39.725Z pushedAt=2026-11-17T08:12:25.783Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:13:53.526Z pushedAt=2026-12-15T10:46:00.860Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 Supported on all chips.
 
@@ -33,7 +33,7 @@ atc --disable_reuse_memory=0 ...
 
 ## Dependency Constraints
 
-In the memory reuse scenario (memory reuse is enabled by default), you can allocate memory separately for specified operators (by node name or operator type). Use the OP\_NO\_REUSE\_MEM environment variable to specify one or more nodes for which memory is allocated separately. Mixed configuration is supported. When configuring multiple nodes, separate them with commas \(","\). For details, see [*Environment Variable Reference*](https://gitcode.com/cann/docs/blob/master/docs/en/env-vars/README.md).
+In the memory reuse scenario (memory reuse is enabled by default), memory can be allocated separately for specified operators (node name/operator type). Use the **OP\_NO\_REUSE\_MEM** environment variable to specify one or more nodes for which memory is allocated separately, and hybrid configuration is supported. When multiple nodes are configured, separate them with commas \(","\). For details, see [Environment Variable Reference](https://gitcode.com/cann/docs/blob/9.3.0/docs/en/env-vars/README.md).
 
 - Configuring by node name
 
@@ -49,7 +49,7 @@ In the memory reuse scenario (memory reuse is enabled by default), you can alloc
     export OP_NO_REUSE_MEM=FusedMulAddN,BatchNorm
     ```
 
-- Mixed configuration
+- Hybrid configuration
 
     ```bash
     export OP_NO_REUSE_MEM=FusedMulAddN,resnet_v1_50/conv1_1/BatchNorm/AssignMovingAvg

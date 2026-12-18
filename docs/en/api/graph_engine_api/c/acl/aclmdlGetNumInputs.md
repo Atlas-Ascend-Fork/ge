@@ -1,8 +1,8 @@
 # aclmdlGetNumInputs
 
-<!-- md-trans-meta sourceCommit=fcba9ddddeed35cd2a7a0ade347fab638d62fcb2 translatedAt=2026-11-17T14:27:27.513Z pushedAt=2026-11-18T03:32:21.751Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:12:47.522Z pushedAt=2026-12-16T02:04:46.408Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 <!-- npu="950" id211 -->
 - Ascend 950PR&950DT products: Supported
@@ -22,9 +22,6 @@
 <!-- npu="910" id216 -->
 - Atlas training products: Supported
 <!-- end id216 -->
-<!-- npu="IPV350" id217 -->
-- IPV350: support
-<!-- end id217 -->
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclmdlGetNumInputs_res.md#id1 -->
 
 ## Function Description

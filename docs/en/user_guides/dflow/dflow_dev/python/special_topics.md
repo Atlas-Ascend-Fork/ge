@@ -1,6 +1,6 @@
 # Special Topics
 
-<!-- md-trans-meta sourceCommit=f2e33566b0420150e0470a13f9852d17f1cfd42b translatedAt=2026-11-16T09:03:13.902Z pushedAt=2026-11-17T03:39:12.017Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T08:00:12.910Z pushedAt=2026-12-15T10:46:01.112Z nl=2 -->
 
 ## UDF Development Process
 
@@ -17,9 +17,9 @@ The differences between the two methods are as follows:
 |Usage Restrictions|UDF calls in NN scenarios are not supported.|None|
 |Recommended Scenarios|When UDF calls in NN scenarios are not used, this method is recommended for creating a UDF.|For UDF calls in NN scenarios, use this method to create a UDF.|
 
-### Environment Preparation
+### Environment Setup
 
-- Before UDF development, install the driver, firmware, and the development suite package Ascend-cann-toolkit. For details, see [CANN Software Installation](https://www.hiascend.com/document/detail/en/CANNCommunityEdition/latest/softwareinst/instg/instg_0000.html?OS=openEuler&InstallType=netyum).
+- Before UDF development, install the driver, firmware, and the development suite package Ascend-cann-toolkit. For detailed operations, see [CANN Software Installation](https://www.hiascend.com/document/detail/en/CANNCommunityEdition/930/softwareinst/instg/instg_0000.html?OS=openEuler&InstallType=netyum).
 - Before Python UDF development, install the Python dependency packages pybind11 and jinja2. pybind11 is used to convert objects between C++ and Python. jinja2 is used to quickly generate project templates.
 - Configure the environment variable for the CANN software package installation path ASCEND\_INSTALL\_PATH. During UDF compilation, the dependent header files and .so files are located according to this environment variable. If it is not set, the default value of this environment variable is "/usr/local/Ascend". The configuration example is as follows.
 
@@ -720,7 +720,7 @@ The numa_config.json of the execution environment must be consistent with that a
 
         Copy the model cache file, index file, and variable format file from the graph\_compiler\_cache\_dir path in the development environment to the graph\_compiler\_cache\_dir path in the operating environment. For specific files, see the cache file generation rules.
 
-        The constraints for Atlas A2 series products are as follows:
+        The constraints for Atlas A2 products are as follows:
 
         The numa\_config.json of the execution environment must be consistent with that at compile time, except for the ipaddr field.
 

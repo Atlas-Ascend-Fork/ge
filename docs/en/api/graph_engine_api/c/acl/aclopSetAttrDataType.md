@@ -1,8 +1,8 @@
 # aclopSetAttrDataType
 
-<!-- md-trans-meta sourceCommit=dab2d32812d032272e3871f14805454ee3acafe7 translatedAt=2026-11-17T15:06:34.371Z pushedAt=2026-11-18T03:43:04.695Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:23:21.959Z pushedAt=2026-12-16T02:04:46.450Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 <!-- npu="950" id78 -->
 - Ascend 950PR&950DT products: Supported
@@ -22,9 +22,6 @@
 <!-- npu="910" id83 -->
 - Atlas training products: Supported
 <!-- end id83 -->
-<!-- npu="IPV350" id84 -->
-- IPV350: not supported
-<!-- end id84 -->
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclopSetAttrDataType_res.md#id1 -->
 
 ## Function Description

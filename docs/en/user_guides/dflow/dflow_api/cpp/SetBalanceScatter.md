@@ -1,6 +1,6 @@
 # SetBalanceScatter
 
-<!-- md-trans-meta sourceCommit=688a734ba16efd86f64585d92b25babcec3a2576 translatedAt=2026-11-16T03:53:15.583Z pushedAt=2026-11-16T06:00:25.731Z nl=2 -->
+<!-- md-trans-meta sourceCommit=abc081420c9f8dbc57e62d89634dc4ae3d917e68 translatedAt=2026-12-07T07:20:01.088Z pushedAt=2026-12-15T10:46:00.998Z nl=2 -->
 
 ## Applicable Products
 
@@ -11,7 +11,7 @@
 - Atlas A2 products: Supported
 <!-- end id2 -->
 
-## Function
+## Function Description
 
 Sets the balance scatter property of a node. A UDF with the balance scatter property can use balance options to set load-balanced output.
 

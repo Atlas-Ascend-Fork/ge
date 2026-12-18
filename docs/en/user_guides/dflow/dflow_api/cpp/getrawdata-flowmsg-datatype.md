@@ -1,6 +1,6 @@
 # GetRawData (FlowMsg Data Type)
 
-<!-- md-trans-meta sourceCommit=688a734ba16efd86f64585d92b25babcec3a2576 translatedAt=2026-11-16T03:00:34.912Z pushedAt=2026-11-16T03:40:18.521Z nl=2 -->
+<!-- md-trans-meta sourceCommit=abc081420c9f8dbc57e62d89634dc4ae3d917e68 translatedAt=2026-12-07T07:03:18.306Z pushedAt=2026-12-15T10:46:00.951Z nl=2 -->
 
 ## Applicable Products
 
@@ -11,7 +11,7 @@
 - Atlas A2 products: Supported
 <!-- end id2 -->
 
-## Function
+## Function Description
 
 Gets the data pointer and data size corresponding to data of the RawData type.
 

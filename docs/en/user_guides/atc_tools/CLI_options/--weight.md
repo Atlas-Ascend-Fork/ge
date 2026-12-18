@@ -1,8 +1,8 @@
 # --weight
 
-<!-- md-trans-meta sourceCommit=dab2d32812d032272e3871f14805454ee3acafe7 translatedAt=2026-11-16T14:43:11.592Z pushedAt=2026-11-17T12:22:50.378Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:36:43.505Z pushedAt=2026-12-15T10:46:00.887Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 <!-- @ref: ge/res/docs/zh/user_guides/atc_tools/CLI_options/--weight_res.md#id1 -->
 
@@ -19,7 +19,7 @@
 <!-- end id4 -->
 
 <!-- npu="310b" id5 -->
-- Atlas 200I/500 A2 inference product: Supported
+- Atlas 200I/500 A2 inference products: Supported
 <!-- end id5 -->
 
 <!-- npu="310p" id6 -->
@@ -30,13 +30,9 @@
 - Atlas training products: Supported
 <!-- end id7 -->
 
-<!-- npu="IPV350" id1 -->
-- IPV350: not support
-<!-- end id1 -->
-
 ## Function Description
 
-Path and name of the weight file of the original network model. This parameter must be specified when the original network model is Caffe.
+Specifies the path and name of the weight file of the original network model. This parameter must be specified when the original network model is Caffe.
 
 ## Related Parameters
 

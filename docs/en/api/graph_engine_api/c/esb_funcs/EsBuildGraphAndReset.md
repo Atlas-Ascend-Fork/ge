@@ -1,8 +1,8 @@
 # EsBuildGraphAndReset
 
-<!-- md-trans-meta sourceCommit=84719ef8084affb0771904e2525c615132365471 translatedAt=2026-11-17T15:31:13.311Z pushedAt=2026-11-18T06:40:05.961Z nl=2 -->
+<!-- md-trans-meta sourceCommit=ebcdd9ae3df98b86dccb37ddbe1f3aee9d0039ee translatedAt=2026-12-07T06:28:18.268Z pushedAt=2026-12-16T02:04:46.475Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 Full chip support.
 
@@ -35,7 +35,7 @@ EsCGraph *EsBuildGraphAndReset(EsCGraphBuilder *graph)
 
 ## Constraints
 
-None
+When the graph builder is created with the execution graph category (where `kind` is `C_GRAPH_EXECUTE` in [EsCreateGraphBuilderWithKind](EsCreateGraphBuilderWithKind.md)), this API builds and returns a **ge::Graph** object of the execution graph category, which is consistent with the builder category. Computation graph normalization is not performed for the execution graph category.
 
 ## Examples
 

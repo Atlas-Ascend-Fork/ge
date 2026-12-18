@@ -1,8 +1,8 @@
 # --debug\_dir
 
-<!-- md-trans-meta sourceCommit=6693584152164a17682ed389feb8e51961ab9533 translatedAt=2026-11-16T13:44:46.711Z pushedAt=2026-11-17T08:11:31.367Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:11:54.265Z pushedAt=2026-12-15T10:46:00.860Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 Supported on all chips.
 
@@ -44,6 +44,6 @@ atc --debug_dir=$HOME/module/out/debug_info --op_debug_level=1 ...
 
 ## Constraints
 
-In addition to the method of setting the [--debug\_dir](--debug_dir.md) parameter, you can also configure the environment variable ASCEND\_WORK\_PATH to specify the storage path of the debug files generated during operator build. The priority of these methods is as follows: configuration parameter "[--debug\_dir](--debug_dir.md)" > environment variable ASCEND\_WORK\_PATH > default storage path.
+In addition to the method of setting the [--debug\_dir](--debug_dir.md) parameter, you can also configure the environment variable ASCEND\_WORK\_PATH to specify the storage path of the debug files generated during operator compilation. The priority of these methods is as follows: configuration parameter "[--debug\_dir](--debug_dir.md)" > environment variable ASCEND\_WORK\_PATH > default storage path.
 
-For details about the environment variable ASCEND\_WORK\_PATH, see [*Environment Variable Reference*](https://gitcode.com/cann/docs/blob/master/docs/en/env-vars/README.md).
+For details about the environment variable **ASCEND\_WORK\_PATH**, see [Environment Variable Reference](https://gitcode.com/cann/docs/blob/9.3.0/docs/en/env-vars/README.md).

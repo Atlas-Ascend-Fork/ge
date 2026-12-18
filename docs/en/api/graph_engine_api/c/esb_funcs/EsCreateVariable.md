@@ -1,8 +1,8 @@
 # EsCreateVariable
 
-<!-- md-trans-meta sourceCommit=84719ef8084affb0771904e2525c615132365471 translatedAt=2026-11-17T15:37:59.142Z pushedAt=2026-11-18T06:41:03.026Z nl=2 -->
+<!-- md-trans-meta sourceCommit=ebcdd9ae3df98b86dccb37ddbe1f3aee9d0039ee translatedAt=2026-12-07T06:29:05.722Z pushedAt=2026-12-16T02:04:46.477Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 Full chip support.
 
@@ -37,7 +37,7 @@ EsCTensorHolder *EsCreateVariable(EsCGraphBuilder *graph, int32_t index, const c
 
 ## Constraints
 
-None
+This API is supported only for compute graphs: when the graph builder is created as an execute graph (the `kind` in [EsCreateGraphBuilderWithKind](EsCreateGraphBuilderWithKind.md) is `C_GRAPH_EXECUTE`), calling this API returns **nullptr** and reports error code **E10062**.
 
 ## Examples
 

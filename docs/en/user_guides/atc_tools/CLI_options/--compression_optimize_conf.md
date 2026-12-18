@@ -1,8 +1,8 @@
 # --compression\_optimize\_conf
 
-<!-- md-trans-meta sourceCommit=dab2d32812d032272e3871f14805454ee3acafe7 translatedAt=2026-11-16T13:42:23.397Z pushedAt=2026-11-17T07:59:10.991Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:11:06.082Z pushedAt=2026-12-15T10:46:00.859Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 <!-- npu="950" id2 -->
 - Ascend 950PR&950DT products: Not supported
@@ -17,7 +17,7 @@
 <!-- end id4 -->
 
 <!-- npu="310b" id5 -->
-- Atlas 200I/500 A2 inference product: Supported
+- Atlas 200I/500 A2 inference products: Supported
 <!-- end id5 -->
 
 <!-- npu="310p" id6 -->
@@ -27,10 +27,6 @@
 <!-- npu="910" id7 -->
 - Atlas training products: Supported
 <!-- end id7 -->
-
-<!-- npu="IPV350" id1 -->
-- IPV350: not supported
-<!-- end id1 -->
 
 <!-- @ref: ge/res/docs/zh/user_guides/atc_tools/CLI_options/--compression_optimize_conf_res.md#id1 -->
 
@@ -79,7 +75,7 @@ Where:
     **When the enable\_first\_layer\_quantization** feature is enabled, performance gains can be obtained only when the network structure contains an AIPP+Conv2D structure and the [--enable\_small\_channel](--enable_small_channel.md) parameter is set to 1 in the atc command. Because the quantized model has a certain degree of precision loss, you can determine whether to enable this feature based on the actual situation.
 
     <!-- npu="310p,310b" id8 -->
-    Only the Atlas inference products and Atlas 200I/500 A2 inference product support this feature.
+    Only the Atlas inference products and Atlas 200I/500 A2 inference products support this feature.
     <!-- end id8 -->
 
     <!-- @ref: ge/res/docs/zh/user_guides/atc_tools/CLI_options/--compression_optimize_conf_res.md#id3 -->
@@ -103,9 +99,9 @@ Where:
   <!-- end id11 -->
 
   <!-- npu="310b" id10 -->
-  - infer\_ip: Mandatory for the Atlas 200I/500 A2 inference product in the Ascend RC scenario. IP address of the server where the NCS software package resides.
+  - infer\_ip: Mandatory for the Atlas 200I/500 A2 inference products in the Ascend RC scenario. IP address of the server where the NCS software package resides.
 
-  - infer\_port: Mandatory for the Atlas 200I/500 A2 inference product in the Ascend RC scenario. Port of the server where the NCS software package resides.
+  - infer\_port: Mandatory for the Atlas 200I/500 A2 inference products in the Ascend RC scenario. Port of the server where the NCS software package resides.
   <!-- end id10 -->
 
   <!-- @ref: ge/res/docs/zh/user_guides/atc_tools/CLI_options/--compression_optimize_conf_res.md#id2 -->
@@ -169,13 +165,13 @@ After quantization is enabled, if the message "build\_main build graph\[infer\_g
 
 ## Dependency Constraints
 
-- To use the compression feature of this parameter, you need to install the AMCT (acl) software package separately. For details about how to obtain and install the package, see "Preparing the Environment \> Obtaining the Software Package, Uploading the Software Package, and Installing the Tool" in [_AMCT Model Compression Tool_](https://www.hiascend.com/document/detail/en/CANNCommunityEdition/latest/devaids/amct/atlasamct_16_0001.html).
+- When using the compression feature of this parameter, the AMCT (acl) software package needs to be installed separately. For details about how to obtain and install the package, see "Environment Setup \> Package Preparation, Uploading Software Packages, and Tool Installation" in [Ascend Model Compression Toolkit (AMCT)](https://www.hiascend.com/document/detail/en/CANNCommunityEdition/930/devaids/amct/atlasamct_16_0001.html).
 - When using the **enable\_first\_layer\_quantization** feature of this parameter, ensure that the model used is a deployment model output after quantization by AMCT.
 <!-- npu="A3,910b,910,310p,310b" id13 -->
-- When using the **calibration** Post-Training Quantization (PTQ) feature in the configuration file, only installation scenarios **with an NPU device** are supported. For details, see [_CANN Software Installation_](https://www.hiascend.com/document/detail/en/CANNCommunityEdition/latest/softwareinst/instg/instg_0000.html?OS=openEuler&InstallType=netyum) to set up the corresponding product environment.
+- When using the **calibration** post-training quantization (PTQ) function in the configuration file, only the installation scenario **with an NPU device** is supported. For details, see the [CANN Software Installation](https://www.hiascend.com/document/detail/en/CANNCommunityEdition/930/softwareinst/instg/instg_0000.html?OS=openEuler&InstallType=netyum) guide to set up the corresponding product environment.
 <!-- end id13 -->
 <!-- npu="310b" id12 -->
-- For the Atlas 200I/500 A2 inference product in the Ascend RC scenario, you also need to install the NCS software on the runtime environment and configure the key certificate. For details, see [_AOE Tuning Tool_](https://www.hiascend.com/document/detail/en/CANNCommunityEdition/latest/devaids/aoe/auxiliarydevtool_aoe_0001.html) > AOE Tool (Ascend RC) > Preparing the Environment.
+- In the Ascend RC scenario of the Atlas 200I/500 A2 inference products, the NCS software also needs to be installed in the running environment and the key certificate needs to be configured. For details, see "AOE (Ascend RC) > Environment Setup" in [Ascend Optimization Engine (AOE)](https://www.hiascend.com/document/detail/en/CANNCommunityEdition/930/devaids/aoe/auxiliarydevtool_aoe_0001.html) .
 <!-- end id12 -->
 
 <!-- @ref: ge/res/docs/zh/user_guides/atc_tools/CLI_options/--compression_optimize_conf_res.md#id4 -->

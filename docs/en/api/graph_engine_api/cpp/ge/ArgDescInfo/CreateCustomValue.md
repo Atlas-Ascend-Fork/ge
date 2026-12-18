@@ -1,6 +1,6 @@
 # CreateCustomValue
 
-<!-- md-trans-meta sourceCommit=84719ef8084affb0771904e2525c615132365471 translatedAt=2026-10-16T12:05:52.973Z pushedAt=2026-10-28T07:40:22.227Z nl=2 -->
+<!-- md-trans-meta sourceCommit=6fb6490d618ca832d83f4b94003e6b4e14b4eaea translatedAt=2026-12-07T06:52:53.111Z pushedAt=2026-12-16T02:04:46.511Z nl=2 -->
 
 ## Applicable Products
 
@@ -11,9 +11,9 @@ Supported on all chips.
 - Header file: \#include <graph/arg\_desc\_info.h\>
 - Library file: libgraph.so
 
-## Description
+## Function Description
 
-Creates an **ArgDescInfo** object of type [kCustomValue](../ArgDescType.md) (custom parameter type), indicating that this block of **Args** address is used to store custom content.
+Creates an **ArgDescInfo** object of the [kCustomValue](../ArgDescType.md) (custom parameter) type, indicating that the **Args** address in this block is used to store custom content.
 
 ## Prototype
 

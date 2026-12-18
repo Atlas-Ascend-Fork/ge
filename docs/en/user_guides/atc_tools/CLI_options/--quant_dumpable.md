@@ -1,27 +1,27 @@
 # --quant\_dumpable
 
-<!-- md-trans-meta sourceCommit=becb235792507fcdd0382168301e8d0fb82e3246 translatedAt=2026-11-16T14:31:59.203Z pushedAt=2026-11-17T11:54:24.073Z nl=2 -->
+<!-- md-trans-meta sourceCommit=728dfd924485a36434a66fbaae36ad36ba4e2639 translatedAt=2026-12-07T06:31:53.104Z pushedAt=2026-12-15T10:46:00.879Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
-Supported on all chips.
+Supported on all chips
 
 ## Function Description
 
-Whether to collect dump data of quantization operators.
+Whether to collect the dump data of quantized operators.
 
-When locating precision issues by referring to the "Model Inference \> Precision/Performance Optimization \> Model Inference Precision Improvement Suggestions" section in *[Application Development](https://gitcode.com/cann/docs/blob/master/docs/en/app-dev/c/00_acl_cpp_dev.md)*, if a model quantized by AMCT exists, the input and output of the quantized operator may be optimized during graph compilation when the model is converted into an om offline model, thereby affecting the export of the quantized operator's dump data. For example, the intermediate output of two quantized convolution computations is optimized into an int8 quantized output.
+When performing precision locating by referring to the "Model Inference \> Precision/Performance Optimization \> Model Inference Precision Improvement Suggestions" section in [Application Development Programming Guide](https://gitcode.com/cann/docs/blob/9.3.0/docs/en/app-dev/c/00_acl_cpp_dev.md), if a model quantized by AMCT exists, the graph compilation process may optimize the inputs and outputs of quantized operators when the model is converted into an offline OM model, thereby affecting the export of the dump data of quantized operators. For example, for two quantized convolution computations, the intermediate output is optimized into an int8 quantized output.
 
-To address this issue, the --quant\_dumpable parameter is introduced. After this parameter is configured, the inputs and outputs of quantization operators are not fused, and a transdata operator is inserted to restore the format of the original model, so that the dump data of quantization operators can be collected.
+For this reason, the **--quant\_dumpable** parameter is introduced. After this parameter is configured, the inputs and outputs of quantized operators are not fused, and a transdata operator is inserted to restore the format of the original model, thereby enabling the collection of the dump data of quantized operators.
 
 ## Parameter Values
 
-- 0: (Default value) During graph compilation, the input and output of quantization operators may be optimized, in which case the dump data of quantization operators cannot be obtained.
-- 1: After this configuration is enabled, the dump data of quantization operators can be collected.
+- **0**: (default value) During graph compilation, the inputs and outputs of quantized operators may be optimized, in which case the dump data of quantized operators cannot be obtained.
+- **1**: After this configuration is enabled, the collection of the dump data of quantized operators is ensured.
 
 ## Recommended Configuration and Benefits
 
-When Data Dump is enabled, it is recommended that this parameter be set to 1 to ensure that the dump data of quantization operators can be collected.
+When data dump is enabled, it is recommended that this parameter be set to **1** to ensure that the dump data of quantized operators can be collected.
 
 ## Example
 

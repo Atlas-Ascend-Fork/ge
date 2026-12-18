@@ -1,8 +1,8 @@
 # --deterministic\_level
 
-<!-- md-trans-meta sourceCommit=dab2d32812d032272e3871f14805454ee3acafe7 translatedAt=2026-11-16T13:45:53.513Z pushedAt=2026-11-17T08:11:48.410Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:13:01.823Z pushedAt=2026-12-15T10:46:00.861Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 <!-- npu="950" id6 -->
 - Ascend 950PR&950DT products: Supported
@@ -14,7 +14,7 @@
 - Atlas A2 products: Supported
 <!-- end id4 -->
 <!-- npu="310b" id3 -->
-- Atlas 200I/500 A2 inference product: Not supported
+- Atlas 200I/500 A2 inference products: Not supported
 <!-- end id3 -->
 <!-- npu="310p" id2 -->
 - Atlas inference products: Supported
@@ -22,10 +22,6 @@
 <!-- npu="910" id1 -->
 - Atlas training products: Supported
 <!-- end id1 -->
-
-<!-- npu="IPV350" id7 -->
-- IPV350: not supported
-<!-- end id7 -->
 
 <!-- @ref: ge/res/docs/zh/user_guides/atc_tools/CLI_options/--deterministic_level_res.md#id1 -->
 
@@ -35,9 +31,9 @@
 
 Deterministic computing level.
 
-By default, the deterministic level is 0, which means deterministic computing is disabled, and the [--deterministic](--deterministic.md) option that controls whether to enable deterministic computing must also be 0. To enable deterministic computing, set the deterministic level to 1 and set the --deterministic option to 1. To enable strong consistent computing, set the level to 2 and set the --deterministic option to 1. To enable batch consistent computing, set the level to 3 and set the --deterministic option to 1.
+By default, the deterministic level is 0, which means deterministic computing is disabled, and the [--deterministic](--deterministic.md) option that controls whether to enable deterministic computing must also be **0**. To enable deterministic computing, set the deterministic level to **1** and set the **--deterministic** option to **1**. To enable strong consistent computing, set the level to **2** and set the **--deterministic** option to **1**. To enable batch consistent computing, set the level to **3** and set the **--deterministic** option to **1**.
 
-When strong consistency computing is enabled (--deterministic\_level=2), the computation result is deterministic, and multiple executions produce the same output. In addition, the computation result is independent of the data location. For example, during matrix multiplication, the accumulation order of different rows may differ, which may cause slight differences in the computation results of the same data in different rows. However, when strong consistent computing is enabled, the computation results remain consistent across different rows as long as the input is the same.
+When strong consistent computing is enabled (**--deterministic\_level=2**), the computation result is deterministic, and multiple executions produce the same output. In addition, the computation result is independent of the data location. For example, during matrix multiplication, the accumulation order of different rows may differ, which may cause slight differences in the computation results of the same data in different rows. However, when strong consistent computing is enabled, the computation results remain consistent across different rows as long as the input is the same.
 
 By default, strong consistent computing is not enabled. In this default mode, the same data in different rows may produce inconsistent computation results.
 
@@ -49,10 +45,10 @@ Must be used together with the [--deterministic](--deterministic.md) parameter.
 
 ## Parameter Values
 
-- 0: (default) Deterministic computation is disabled.
-- 1: Deterministic computation is enabled.
-- 2: strong consistent computing is enabled.
-- 3: batch consistent computing is enabled.
+- **0**: (default) Deterministic computing is disabled.
+- **1**: Deterministic computing is enabled.
+- **2**: Strong consistent computing is enabled.
+- **3**: Batch consistent computing is enabled.
 
 ## Recommended Configuration and Benefits
 

@@ -1,17 +1,17 @@
 # map\_input
 
-<!-- md-trans-meta sourceCommit=2bcdf9e6f737036192b9d97b6ce81ad24f919f18 translatedAt=2026-11-16T08:09:52.191Z pushedAt=2026-11-16T08:36:01.651Z nl=2 -->
+<!-- md-trans-meta sourceCommit=abc081420c9f8dbc57e62d89634dc4ae3d917e68 translatedAt=2026-12-07T07:48:46.829Z pushedAt=2026-12-15T10:46:01.082Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 <!-- npu="A3" id1 -->
-- Atlas A3 series: supported
+- Atlas A3 products: supported
 <!-- end id1 -->
 <!-- npu="910b" id2 -->
-- Atlas A2 series: supported
+- Atlas A2 products: supported
 <!-- end id2 -->
 
-## Function
+## Function Description
 
 Maps inputs to a FlowNode. It indicates that the node\_input\_index-th input of the FlowNode is assigned to the pp\_input\_index-th input of the ProcessPoint, and all attributes in attr are set for this input of the ProcessPoint. This function is optional. If it is not called, the inputs of the FlowNode and the ProcessPoint are mapped in sequence by default.
 

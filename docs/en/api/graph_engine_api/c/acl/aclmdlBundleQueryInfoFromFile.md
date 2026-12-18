@@ -1,8 +1,8 @@
 # aclmdlBundleQueryInfoFromFile
 
-<!-- md-trans-meta sourceCommit=aaa82213df16687539020ed5cae4f006363bb63c translatedAt=2026-11-17T14:00:27.090Z pushedAt=2026-11-18T03:18:29.086Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:05:14.170Z pushedAt=2026-12-16T02:04:46.379Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 <!-- npu="950" id657 -->
 - Ascend 950PR&950DT products: Supported
@@ -22,9 +22,6 @@
 <!-- npu="910" id662 -->
 - Atlas training products: Supported
 <!-- end id662 -->
-<!-- npu="IPV350" id663 -->
-- IPV350: not supported
-<!-- end id663 -->
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclmdlBundleQueryInfoFromFile_res.md#id1 -->
 
 ## Function Description

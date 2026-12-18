@@ -1,6 +1,6 @@
 # Quick Start
 
-<!-- md-trans-meta sourceCommit=c2fc584b172edb77accd1ca282941523eaecad4c translatedAt=2026-11-17T04:15:30.769Z pushedAt=2026-11-18T01:51:00.822Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T08:42:16.544Z pushedAt=2026-12-15T10:46:01.191Z nl=2 -->
 
 ## Development Process
 
@@ -23,20 +23,20 @@ This section mainly describes how developers enable the LLM-DataDist capability 
 4. Execute the Prefill inference script and the Decode inference script separately.
 5. Release LLM-DataDist-related resources in the framework resource release module.
 
-## Environment Preparation
+## Environment Setup
 
 The supported product forms are as follows:
 
 <!-- npu="910b" id1 -->
 
-- Atlas A2 product series: For the Atlas A2 product series, only the Atlas 800I A2 inference server and the A200I A2 Box heterogeneous component are supported.
+- Atlas A2 products: For the Atlas A2 products, only the Atlas 800I A2 inference server and the A200I A2 Box heterogeneous component are supported.
 <!-- end id1 -->
 
 <!-- npu="A3" id2 -->
-- Atlas A3 product series
+- Atlas A3 products
 <!-- end id2 -->
 
-Install the driver, firmware, and CANN software by referring to [CANN Software Installation](https://www.hiascend.com/document/detail/en/CANNCommunityEdition/latest/softwareinst/instg/instg_0000.html?OS=openEuler&InstallType=netyum).
+For details, see [CANN Software Installation](https://www.hiascend.com/document/detail/en/CANNCommunityEdition/930/softwareinst/instg/instg_0000.html?OS=openEuler&InstallType=netyum) to install the driver, firmware, and CANN software.
 
 Use hccn\_tool to query the Device IP and perform inter-card network detection. RDMA link connections are required between cards on each cluster; otherwise, the LLM-DataDist capability cannot be enabled. hccn\_tool For details, see [HCCN Tool API Reference](https://support.huawei.com/enterprise/en/ascend-computing/ascend-hdk-pid-252764743?category=developer-documents&subcategory=interface-reference). The following are common commands for reference.
 
@@ -46,7 +46,7 @@ Use hccn\_tool to query the Device IP and perform inter-card network detection. 
 |hccn_tool [-i %d] -ip -g|Obtains the IP address and subnet mask. -i specifies the Device. Example: `hccn_tool -i 0 -ip -g`|
 |hccn_tool [-i %d] -ping -g [address %s ]|Obtains the ping result from a specified device to the destination address. -i specifies a Device of the current server, and address specifies the destination address of the ping. Example: `hccn_tool -i 0 -ping -g address 192.168.2.1`|
 
-The following environment variables are also involved when using LLM-DataDist. For details, see [Environment Variables](https://gitcode.com/cann/docs/blob/master/docs/en/env-vars/README.md).
+During the use of LLM-DataDist, the following environment variables are also involved. For details, see [Environment Variable Reference](https://gitcode.com/cann/docs/blob/9.3.0/docs/en/env-vars/README.md).
 
 |Name|Scenario|
 |--|--|

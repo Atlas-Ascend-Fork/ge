@@ -1,6 +1,6 @@
 # SetEndTime (DataFlowInfo Data Type)
 
-<!-- md-trans-meta sourceCommit=688a734ba16efd86f64585d92b25babcec3a2576 translatedAt=2026-11-16T03:56:52.771Z pushedAt=2026-11-16T06:03:34.859Z nl=2 -->
+<!-- md-trans-meta sourceCommit=abc081420c9f8dbc57e62d89634dc4ae3d917e68 translatedAt=2026-12-07T07:21:30.823Z pushedAt=2026-12-15T10:46:01.003Z nl=2 -->
 
 ## Applicable Products
 
@@ -11,7 +11,7 @@
 - Atlas A2 products: Supported
 <!-- end id2 -->
 
-## Function
+## Function Description
 
 Sets the end timestamp of the data.
 

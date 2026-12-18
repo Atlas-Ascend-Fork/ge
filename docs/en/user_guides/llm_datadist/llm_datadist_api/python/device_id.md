@@ -1,6 +1,6 @@
 # device\_id
 
-<!-- md-trans-meta sourceCommit=688a734ba16efd86f64585d92b25babcec3a2576 translatedAt=2026-11-17T03:45:46.160Z pushedAt=2026-11-17T10:24:09.557Z nl=2 -->
+<!-- md-trans-meta sourceCommit=abc081420c9f8dbc57e62d89634dc4ae3d917e68 translatedAt=2026-12-07T08:33:21.348Z pushedAt=2026-12-15T10:46:01.166Z nl=2 -->
 
 ## Applicable Products
 
@@ -14,7 +14,7 @@
 - Atlas A2 training products: Not supported
 <!-- end id3 -->
 
-## Function
+## Function Description
 
 Sets the device ID of the current process, corresponding to the underlying ge.exec.deviceId configuration item.
 
@@ -28,7 +28,7 @@ device_id(device_id)
 
 | Parameter | Data Type | Value Description |
 | --- | --- | --- |
-| device_id | Union[int, List[int], Tuple[int]] | Sets the device ID of the current process. It can be configured as a single value or a list. When configured as a list, separate the values with half-width commas.<br><br>  - In a single-process single-card scenario, configure a single value, for example: 0<br>  - In a single-process multi-card scenario, configure a list, for example: [0, 1] |
+| device_id | Union[int, List[int], Tuple[int]] | Sets the device ID of the current process. It can be configured as a single value or a list. When configured as a list, separate the values with half-width commas.<br><br>  - In a single-process single-device scenario, configure a single value, for example: 0<br>  - In a single-process multi-device scenario, configure a list, for example: [0, 1] |
 
 ## Examples
 

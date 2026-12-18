@@ -1,19 +1,19 @@
 # UpdateGraphRefreshableFeatureMemoryBase
 
-<!-- md-trans-meta sourceCommit=84719ef8084affb0771904e2525c615132365471 translatedAt=2026-10-16T13:57:07.016Z pushedAt=2026-10-28T07:40:22.676Z nl=2 -->
+<!-- md-trans-meta sourceCommit=6fb6490d618ca832d83f4b94003e6b4e14b4eaea translatedAt=2026-12-07T07:05:34.397Z pushedAt=2026-12-16T02:04:46.539Z nl=2 -->
 
 ## Header File/Library File
 
 - Header file: \#include <ge/ge\_api\_v2.h\>
 - Library file: libge\_runner\_v2.so
 
-## Description
+## Function Description
 
 This API is used to update the refreshable Feature memory base address other than Fixed memory.
 
 Before calling this API, you must call the [CompileGraph](./CompileGraph.md) API to compile the graph. The memory size is obtained from the [GetCompiledGraphSummary](./GetCompiledGraphSummary.md)\>**GetRefreshableFeatureMemorySize** API.
 
-If the graph contains Fixed memory and you have not called the [SetGraphFixedFeatureMemoryBaseWithType](./SetGraphFixedFeatureMemoryBaseWithType.md) API to set the Fixed Feature memory base address of the default memory type, Fixed memory is automatically allocated by default.
+If the graph contains fixed memory and you have not called the [SetGraphFixedFeatureMemoryBaseWithType](./SetGraphFixedFeatureMemoryBaseWithType.md) API to set the Fixed Feature memory base address of the default memory type, fixed memory is allocated by default.
 
 Feature memory refers to the intermediate memory required during model execution (for example, the input and output memory of intermediate nodes).
 

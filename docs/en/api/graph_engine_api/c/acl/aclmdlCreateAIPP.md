@@ -1,8 +1,8 @@
 # aclmdlCreateAIPP
 
-<!-- md-trans-meta sourceCommit=fcba9ddddeed35cd2a7a0ade347fab638d62fcb2 translatedAt=2026-11-17T14:03:34.587Z pushedAt=2026-11-18T03:19:07.870Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:05:42.578Z pushedAt=2026-12-16T02:04:46.381Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 <!-- npu="950" id29 -->
 - Ascend 950PR&950DT products: Supported
@@ -22,9 +22,6 @@
 <!-- npu="910" id34 -->
 - Atlas training products: Supported
 <!-- end id34 -->
-<!-- npu="IPV350" id35 -->
-- IPV350: not supported
-<!-- end id35 -->
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclmdlCreateAIPP_res.md#id1 -->
 
 ## Function Description

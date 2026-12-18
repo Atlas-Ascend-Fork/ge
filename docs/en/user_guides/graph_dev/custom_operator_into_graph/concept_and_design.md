@@ -1,6 +1,6 @@
 # Concepts and Design
 
-<!-- md-trans-meta sourceCommit=557fc263a581ed94fc4bb5447e90358eea64338d translatedAt=2026-11-06T11:07:14.726Z pushedAt=2026-11-13T07:35:37.300Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T08:15:37.448Z pushedAt=2026-12-15T10:46:01.132Z nl=2 -->
 
 ## Interface System
 
@@ -86,12 +86,12 @@ export ASCEND_CUSTOM_OPP_PATH="<custom_opp_root>:$ASCEND_CUSTOM_OPP_PATH"
 
 The development of a custom operator requires implementing different interface combinations based on the specific scenario. This section describes typical application scenarios and their development key points. The **execution scenario** decision table is as follows:
 
-| Scenario | Description | Interface Combination | Typical Link | Reference Example |
+| Scenario | Description | API Combination | Typical Link | Reference Example |
 | --- | --- | --- | --- | --- |
-| Scenario 1: Dynamic graph online execution | The kernel is precompiled, and Execute directly launches it. | EagerExecuteOp + ShapeInferOp (optional) | Composition → Direct execution | [ascendc_add_custom](https://gitcode.com/cann/ge/blob/master/examples/custom_op/ascendc_add_custom/README.md) |
+| Scenario 1: dynamic graph online execution | Kernel precompiled, Execute directly launched | EagerExecuteOp+ShapeInferOp (optional) | Graph construction → direct execution | [ascendc_add_custom](https://gitcode.com/cann/ge/blob/9.3.0/examples/custom_op/ascendc_add_custom/README_en.md) |
 | Scenario 2: Online compilation + online execution | The kernel is compiled by RTC during graph compilation. | EagerExecuteOp + CompilableOp + ShapeInferOp (optional) | Composition → Compile → Execute | - |
-| Scenario 3: Offline OM model offloading | The compilation artifacts are serialized into the OM and restored after loading. | EagerExecuteOp+CompilableOp+ShapeInferOp+PortableOp | AIR → ATC → OM → ACL | [compilable_add_custom](https://gitcode.com/cann/ge/blob/master/examples/custom_op/compilable_add_custom/README.md) |
-| Scenario 4: Data-dependent shape | The output shape depends on runtime data and is written back to the shape buffer. | EagerExecuteOp+ShapeInferOp | Composition → Execute + shape buffer write-back | [data_dependent_shape_custom](https://gitcode.com/cann/ge/blob/master/examples/custom_op/data_dependent_shape_custom/README.md) |
+| Scenario 3: offline OM model sinking | Compilation artifacts are serialized into OM and restored after loading. | EagerExecuteOp+CompilableOp+ShapeInferOp+PortableOp | AIR → ATC → OM → ACL | [compilable_add_custom](https://gitcode.com/cann/ge/blob/9.3.0/examples/custom_op/compilable_add_custom/README_en.md) |
+| Scenario 4: data dependency shape | output shape depends on runtime data and is written back to the shape buffer | EagerExecuteOp+ShapeInferOp | graph construction → execution + shape buffer write-back | [data_dependent_shape_custom](https://gitcode.com/cann/ge/blob/9.3.0/examples/custom_op/data_dependent_shape_custom/README_en.md) |
 
 - **Scenario 1: Dynamic graph online execution**
 

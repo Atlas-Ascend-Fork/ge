@@ -1,6 +1,6 @@
 # dataflow.get\_running\_instance\_num
 
-<!-- md-trans-meta sourceCommit=688a734ba16efd86f64585d92b25babcec3a2576 translatedAt=2026-11-16T05:17:28.881Z pushedAt=2026-11-16T07:51:34.117Z nl=2 -->
+<!-- md-trans-meta sourceCommit=abc081420c9f8dbc57e62d89634dc4ae3d917e68 translatedAt=2026-12-07T07:33:43.275Z pushedAt=2026-12-15T10:46:01.038Z nl=2 -->
 
 ## Applicable Products
 
@@ -11,7 +11,7 @@
 - Atlas A2 products: Supported
 <!-- end id2 -->
 
-## Function
+## Function Description
 
 Obtains the number of running instances of the current UDF during UDF execution. This information comes from the data\_flow\_deploy\_info.json configuration in logic\_device\_list.
 

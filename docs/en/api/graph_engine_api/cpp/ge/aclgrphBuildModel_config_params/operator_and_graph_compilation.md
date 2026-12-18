@@ -1,6 +1,6 @@
 # Operator and Graph Compilation
 
-<!-- md-trans-meta sourceCommit=fcba9ddddeed35cd2a7a0ade347fab638d62fcb2 translatedAt=2026-11-17T02:53:40.059Z pushedAt=2026-11-18T02:41:08.897Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:50:11.573Z pushedAt=2026-12-16T02:04:46.507Z nl=2 -->
 
 ## EXCLUDE\_ENGINES
 
@@ -145,7 +145,7 @@ Configures the directory for the operator compilation disk cache. The options pa
 - If the path specified by the parameter exists and is valid, a subdirectory **kernel\_cache** is automatically created under the specified path. If the specified path does not exist but is valid, the directory is automatically created first, and then a subdirectory **kernel\_cache** is automatically created under that path.
 - Do not store your own content in the **default cache directory**. Your own content will be deleted together with the default cache directory when the software package is installed or upgraded.
 - The **non-default cache directory** specified by this parameter cannot be deleted (it will not be deleted when the software package is installed or upgraded).
-- Operator compilation disk cache path. In addition to the method set by the **OP\_COMPILER\_CACHE\_DIR** parameter, you can also configure the environment variable **ASCEND\_CACHE\_PATH**. The priority of these methods is as follows: configuration parameter "OP\_COMPILER\_CACHE\_DIR" \> environment variable ASCEND\_CACHE\_PATH \> default storage path. For details about the environment variable **ASCEND\_CACHE\_PATH**, see [*Environment Variable Reference*](https://gitcode.com/cann/docs/blob/master/docs/en/env-vars/README.md).
+- Operator build disk cache path. In addition to the method of setting the **OP\_COMPILER\_CACHE\_DIR** parameter, the environment variable **ASCEND\_CACHE\_PATH** can also be configured. The priority of these methods is as follows: configuration parameter "OP\_COMPILER\_CACHE\_DIR" \> environment variable **ASCEND\_CACHE\_PATH**\ > default storage path. For details about the environment variable **ASCEND\_CACHE\_PATH**, see [Environment Variable Reference](https://gitcode.com/cann/docs/blob/9.3.0/docs/en/env-vars/README.md).
 
 **Applicable products:**
 

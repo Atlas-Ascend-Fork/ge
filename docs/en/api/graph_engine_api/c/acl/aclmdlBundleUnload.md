@@ -1,8 +1,8 @@
 # aclmdlBundleUnload
 
-<!-- md-trans-meta sourceCommit=aaa82213df16687539020ed5cae4f006363bb63c translatedAt=2026-11-17T14:01:28.833Z pushedAt=2026-11-18T03:18:45.601Z nl=2 -->
+<!-- md-trans-meta sourceCommit=fd210281b1a61df8dbc1e1ec5cd79581250ec8e3 translatedAt=2026-12-07T06:05:37.471Z pushedAt=2026-12-16T02:04:46.382Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 <!-- npu="950" id839 -->
 - Ascend 950PR&950DT products: Supported
@@ -22,14 +22,11 @@
 <!-- npu="910" id844 -->
 - Atlas training products: Supported
 <!-- end id844 -->
-<!-- npu="IPV350" id845 -->
-- IPV350: not supported
-<!-- end id845 -->
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclmdlBundleUnload_res.md#id1 -->
 
 ## Function Description
 
-After the system completes om/om2 model inference, you need to call this API to unload the model loaded by [aclmdlBundleLoadFromFile](aclmdlBundleLoadFromFile.md) or [aclmdlBundleLoadFromMem](aclmdlBundleLoadFromMem.md) and release resources.
+After the system completes inference on the om/om2 model, call this API to unload the model loaded through [aclmdlBundleLoadFromFile](aclmdlBundleLoadFromFile.md) or [aclmdlBundleLoadFromMem](aclmdlBundleLoadFromMem.md) and release resources.
 
 **This API must be used together with other APIs** to dynamically update variables. For details, see the description of [aclmdlBundleLoadFromFile](aclmdlBundleLoadFromFile.md).
 

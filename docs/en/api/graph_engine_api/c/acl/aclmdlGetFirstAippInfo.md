@@ -1,8 +1,8 @@
 # aclmdlGetFirstAippInfo
 
-<!-- md-trans-meta sourceCommit=aaa82213df16687539020ed5cae4f006363bb63c translatedAt=2026-11-17T14:21:18.393Z pushedAt=2026-11-18T03:31:07.409Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:10:01.399Z pushedAt=2026-12-16T02:04:46.401Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 <!-- npu="950" id930 -->
 - Ascend 950PR&950DT products: Supported
@@ -22,14 +22,11 @@
 <!-- npu="910" id935 -->
 - Atlas training products: Supported
 <!-- end id935 -->
-<!-- npu="IPV350" id936 -->
-- IPV350: not supported
-<!-- end id936 -->
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclmdlGetFirstAippInfo_res.md#id1 -->
 
 ## Function Description
 
-Obtains the configuration information of the AIPP (including static AIPP and dynamic AIPP) in an om or om2 model. When obtaining dynamic AIPP information of a model, only the following parameters in the [aclAippInfo](aclAippInfo.md) structure can be obtained: srcFormat, srcDatatype, srcDimNum, shapeCount, and outDims. The values of other parameters are invalid.
+Obtains the AIPP configuration information (including static AIPP and dynamic AIPP) in an om or om2 model. When obtaining dynamic AIPP information from a model, only the values of the following parameters in the [aclAippInfo](aclAippInfo.md) structure can be obtained: **srcFormat**, **srcDatatype**, **srcDimNum**, **shapeCount**, and **outDims**. The values of other parameters are invalid.
 
 The calculation methods and order of the operations supported by AIPP are as follows: crop -\> color space conversion -\> mean subtraction/normalization -\>padding.
 

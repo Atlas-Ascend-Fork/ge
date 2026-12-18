@@ -1,14 +1,14 @@
 # Basic Functions
 
-<!-- md-trans-meta sourceCommit=fcba9ddddeed35cd2a7a0ade347fab638d62fcb2 translatedAt=2026-11-17T02:50:21.913Z pushedAt=2026-11-18T02:41:08.893Z nl=2 -->
+<!-- md-trans-meta sourceCommit=728dfd924485a36434a66fbaae36ad36ba4e2639 translatedAt=2026-12-07T06:49:14.773Z pushedAt=2026-12-16T02:04:46.506Z nl=2 -->
 
 ## INPUT\_FORMAT
 
-Input data format. The actual **options** parameter corresponding to this parameter is `input_format`.
+Input data format. The actual value corresponding to this parameter is the `input_format` option.
 
 **Parameter values:**
 
-Supports NCHW, NHWC, ND, NCDHW, and NDHWC formats.
+NCHW, NHWC, ND, NCDHW, and NDHWC formats are supported.
 
 **Configuration example:**
 
@@ -16,39 +16,39 @@ Supports NCHW, NHWC, ND, NCDHW, and NDHWC formats.
 {ge::ir_option::INPUT_FORMAT, "NHWC"}
 ```
 
-If AIPP is enabled at the same time, the input image data must be arranged in NHWC format during inference. In this scenario, the data format specified by the **INPUT\_FORMAT** parameter does not take effect.
+If AIPP is enabled simultaneously, the input image data must be arranged in NHWC during inference. In this scenario, the data format specified by the INPUT\_FORMAT parameter does not take effect.
 
 > [!NOTE]
-> This parameter applies only to dynamic **batch\_size**, dynamic resolution, and dynamic dimension scenarios.
-> In the preceding scenarios, **INPUT\_FORMAT** must be set and must be consistent with the format of all Data operators. Otherwise, model compilation fails.
+> This parameter applies only to dynamic batch\_size, dynamic resolution, and dynamic dimension scenarios.
+> In the above scenarios, INPUT\_FORMAT must be set and must be consistent with the format of all Data operators. Otherwise, model compilation fails.
 
-**Applicable products:**
+**Applicable Products:**
 
 Supported on all chips.
 
 ## INPUT\_FP16\_NODES
 
-Specifies the name of the input node whose input data type is FP16. The actual corresponding value of this parameter is the options parameter `ge.INPUT_NODES_SET_FP16`.
+Specifies the name of the input node whose input data type is FP16. The actual value corresponding to this parameter is the `ge.INPUT_NODES_SET_FP16` option.
 
-For example: "node\_name1;node\_name2", the specified nodes must be enclosed in double quotation marks, and nodes are separated by English semicolons. If this parameter is configured, the INSERT\_OP\_FILE parameter cannot be used simultaneously on the same input node.
+For example: "node\_name1;node\_name2". The specified nodes must be enclosed in double quotation marks, and nodes are separated by semicolons. If this parameter is configured, the INSERT\_OP\_FILE parameter cannot be used simultaneously for the same input node.
 
-Configuration example:
+Configuration Example:
 
 ```c++
 {ge::ir_option::INPUT_FP16_NODES, "node_name1;node_name2"}
 ```
 
-**Applicable products:**
+**Applicable Products:**
 
 Supported on all chips.
 
 ## INSERT\_OP\_FILE
 
-Configuration file path of the input preprocessing operator, for example, the Aipp operator. For details about the parameter, see [More Features \> AIPP](../../../../../user_guides/graph_dev/more_features/AIPP.md). The actual **options** parameter corresponding to this parameter is `ge.insertOpFile`.
+Configuration file path of the input preprocessing operator, for example, the Aipp operator. For detailed usage of this parameter, see [More Features \> AIPP](../../../../../user_guides/graph_dev/more_features/AIPP.md). The actual value corresponding to this parameter is the `ge.insertOpFile` option.
 
-If this parameter is configured, the **INPUT\_FP16\_NODES** parameter cannot be used on the same input node at the same time.
+If this parameter is configured, the INPUT\_FP16\_NODES parameter cannot be used simultaneously for the same input node.
 
-Configuration file path: supports uppercase and lowercase letters, digits, and underscores; file name part: supports uppercase and lowercase letters, digits, underscores, and dots \(.\)
+Configuration file path: supports uppercase and lowercase letters, digits, and underscores. File name: supports uppercase and lowercase letters, digits, underscores, and periods \(.\)
 
 **Configuration example:**
 
@@ -56,7 +56,7 @@ Configuration file path: supports uppercase and lowercase letters, digits, and u
 {ge::ir_option::INSERT_OP_FILE, "/home/test/aipp.cfg"}
 ```
 
-The following is an example of the configuration file content:
+The content of the configuration file is as follows:
 
 ```textproto
 aipp_op {
@@ -71,11 +71,11 @@ aipp_op {
 
 > [!NOTE]
 >
->For details about the configuration file, see *[ATC Offline Model Compilation Tool](../../../../../user_guides/atc_tools/README.md)*.
+> For detailed description of the configuration file, see *[ATC Offline Model Compilation Tool](../../../../../user_guides/atc_tools/README.md)*.
 
-<!-- @ref: ge/res/docs/en/api/graph_engine_api/cpp/ge/aclgrphBuildModel_config_params/basic_functions_res.md#id3 -->
+<!-- @ref: ge/res/docs/zh/api/graph_engine_api/cpp/ge/aclgrphBuildModel_config_params/basic_functions_res.md#id3 -->
 
-**Applicable products:**
+**Applicable Products:**
 
 <!-- npu="950" id8 -->
 - Ascend 950PR&950DT products: Supported
@@ -95,27 +95,24 @@ aipp_op {
 <!-- npu="910" id13 -->
 - Atlas training products: Supported
 <!-- end id13 -->
-<!-- npu="IPV350" id14 -->
-- IPV350: Not supported
-<!-- end id14 -->
-<!-- @ref: ge/res/docs/en/api/graph_engine_api/cpp/ge/aclgrphBuildModel_config_params/basic_functions_res.md#id2 -->
+<!-- @ref: ge/res/docs/zh/api/graph_engine_api/cpp/ge/aclgrphBuildModel_config_params/basic_functions_res.md#id2 -->
 
 ## OFFLINE\_MODE
 
-Offline model format. The actual corresponding options parameter of this parameter is `ge.offlineMode`.
+Offline model format. The actual value corresponding to this parameter is the `ge.offlineMode` option.
 
 **Parameter values:**
 
-- 0: (default value) \*.om format.
-- 7: \*.om2\* format. **This value is an experimental feature and is not supported for use in production environments. It will be released as a formal feature in a later version**. The differences between the \*.om2 model and the \*.om model are as follows:
+- 0: (default) \*.om format.
+- 7: \*.om2\* format. **This value is an experimental feature and is not supported for use in production environments. It will be released as a formal feature in a later version.** The differences between the \*.om2 model and the \*.om model are as follows:
 
-  - \*.om2: \*.om2 adopts a structured archive form based on the ZIP protocol. The model file can be directly decompressed and repackaged in both Linux and Windows environments. The model uses a directory-based internal organization, separately storing the model structure description, weight data, operator binary, and graph-level scheduling code, so that the model content has a structural basis that is checkable, executable, and analyzable. For a detailed description of the internal structure, see the om2 model internal structure. \*.om2 supports layered pruning and can adapt to different deployment scenarios:
-    - Deliverable pruning: Depending on whether the model has a static shape or a dynamic shape **(currently only static shapes are supported)**, the required execution dependencies and operator deliverables can be selectively packaged in \*.om2, avoiding redundant content and improving packaging efficiency and deployment flexibility.
-    - Debug information pruning: The debug information in the model can be saved independently. In the deployment scenario, debug information is stripped by default to reduce the size; in the debugging stage, a model version containing complete debug information can be generated to facilitate troubleshooting.
+  - \*.om2: \*.om2 uses a structured archive form based on the ZIP protocol. The model file can be directly decompressed and repackaged in both Linux and Windows environments. The model uses a directory-based internal organization, storing the model structure description, weight data, operator binary, and graph-level scheduling code separately, which gives the model content a structural basis that is inspectable, executable, and analyzable. For detailed internal structure description, see the om2 model internal structure. \*.om2 supports layered pruning to adapt to different deployment scenarios:
+    - Deliverable pruning: based on whether the model has a static shape or a dynamic shape **(currently only static shape is supported)**, the required execution dependencies and operator deliverables can be selectively packaged in \*.om2, avoiding redundant content and improving packaging efficiency and deployment flexibility.
+    - Debug information pruning: the debug information in the model can be saved independently. In deployment scenarios, debug information is stripped by default to reduce the size. In the debugging stage, a model version containing complete debug information can be generated to facilitate troubleshooting.
 
-  - \*.om: A monolithic binary file generated after the graph compiler optimizes the original model. The model structure information, operator binary, and weight data are encapsulated in the same file, and its internal organization and partition structure are not publicly disclosed. Because the model content lacks a splittable structural interface, its components cannot be independently checked, replaced, or analyzed.
+  - \*.om: a monolithic binary file generated by the graph compiler after optimizing the original model. The model structure information, operator binary, and weight data are encapsulated in the same file, and its internal organization and partition structure are not publicly disclosed. Because the model content lacks a splittable structural interface, its components cannot be independently inspected, replaced, or analyzed.
 
-    Compared with \*.om, \*.om2 reduces the runtime model parsing operations (such as structure deserialization) and the construction of scheduling data structures during the loading stage, thereby effectively reducing the loading latency. In typical model scenarios, the loading time is significantly reduced; in the execution stage, the performance remains comparable to that of \*.om.
+    Compared with \*.om, \*.om2 reduces runtime model parsing operations (such as structure deserialization) and the construction of scheduling data structures during the loading stage, thereby effectively reducing loading latency. In typical model scenarios, the loading time is significantly reduced. In the execution stage, the performance remains comparable to \*.om.
 
 **Configuration example:**
 
@@ -123,17 +120,17 @@ Offline model format. The actual corresponding options parameter of this paramet
 {ge::ir_option::OFFLINE_MODE, "0"}
 ```
 
-**Applicable products:**
+**Applicable Products:**
 
 Supported on all chips.
 
 ## OP\_NAME\_MAP
 
-Path and file name of the mapping configuration file for extended operators (non-standard operators). Because an extended operator may have different functions in different networks, you can specify the mapping from the extended operator to the extended operator that actually runs in a specific network. The actual corresponding value of this parameter is `op_name_map`.
+Path and file name of the mapping configuration file for extended operators (non-standard operators). Because an extended operator may have different functions in different networks, the mapping from this extended operator to the extended operator actually executed in a specific network can be specified. The actual value corresponding to this parameter is the `op_name_map` option.
 
-In a Caffe network, layers that have the same type name but different computation functions, such as the DetectionOutput layer, require operator mapping to specify the detection operator types such as FSRDetectionOutput and SSDDetectionOutput. Otherwise, generating the offline model will fail.
+In a Caffe network, layers that have the same type name but different computation functions, such as the DetectionOutput layer, must use operator mapping to specify detection operator types such as FSRDetectionOutput and SSDDetectionOutput. Otherwise, the generated offline model fails to execute.
 
-This parameter only applies to the Caffe framework.
+This parameter applies only to the Caffe framework.
 
 Path and file name: supports uppercase and lowercase letters (a-z, A-Z), digits (0-9), underscores (\_), hyphens (-), periods (.), and Chinese characters.
 
@@ -143,15 +140,15 @@ Path and file name: supports uppercase and lowercase letters (a-z, A-Z), digits 
 {ge::ir_option::OP_NAME_MAP, "/home/test/opname_map.cfg"}
 ```
 
-The following is an example of the content of the extended operator mapping configuration file:
+The content of the extended operator mapping configuration file is as follows:
 
 ```text
 OpA:Network1OpA
 ```
 
-**Applicable products:**
+**Applicable Products:**
 
-<!-- @ref: ge/res/docs/en/api/graph_engine_api/cpp/ge/aclgrphBuildModel_config_params/basic_functions_res.md#id1 -->
+<!-- @ref: ge/res/docs/zh/api/graph_engine_api/cpp/ge/aclgrphBuildModel_config_params/basic_functions_res.md#id1 -->
 
 <!-- npu="950" id1 -->
 - Ascend 950PR&950DT products: Not supported
@@ -171,19 +168,16 @@ OpA:Network1OpA
 <!-- npu="910" id6 -->
 - Atlas training products: Supported
 <!-- end id6 -->
-<!-- npu="IPV350" id7 -->
-- IPV350: Not supported
-<!-- end id7 -->
 
 ## OUTPUT\_TYPE
 
-Output data type of the network. This parameter actually corresponds to the `ge.outputDatatype` option.
+Network output data type. The actual value corresponding to this parameter is the `ge.outputDatatype` option.
 
 **Parameter values:**
 
-- **FP32**: Recommended for classification and detection networks.
-- **FP16**: Recommended for classification and detection networks. Typically used when the output of one network serves as the input of another network.
-- **UINT8**: Recommended for image super-resolution networks for better inference performance.
+- FP32: recommended for classification networks and detection networks.
+- FP16: recommended for classification networks and detection networks. It is usually used in the scenario where the output of one network serves as the input of another network.
+- UINT8: recommended for image super-resolution networks, providing better inference performance.
 - INT8
 - UINT16
 - INT16
@@ -193,9 +187,9 @@ Output data type of the network. This parameter actually corresponds to the `ge.
 - INT64
 - DOUBLE
 <!-- npu="950" id15 -->
-- HIF8: Only Ascend 950PR&950DT products supports this type.
-- FP8E5M2: Only Ascend 950PR&950DT products supports this type.
-- FP8E4M3FN: Only Ascend 950PR&950DT products supports this type.
+- HIF8: only the Ascend 950PR&950DT product series supports this type.
+- FP8E5M2: only the Ascend 950PR&950DT product series supports this type.
+- FP8E4M3FN: only the Ascend 950PR&950DT product series supports this type.
 <!-- end id15 -->
 
 After model compilation, the above data types are presented in the corresponding \*.om model file as follows:
@@ -225,9 +219,9 @@ After model compilation, the above data types are presented in the corresponding
 
 **Parameter value constraints:**
 
-- If no specific data type is specified, the data type of the operator output in the last layer of the original network model is used.
-- If a type is specified, the type specified by this parameter is used.
+- If no specific data type is specified, the data type of the operator output by the last layer of the original network model prevails.
+- If a type is specified, the type specified by this parameter prevails.
 
-**Applicable products:**
+**Applicable Products:**
 
 Supported on all chips.

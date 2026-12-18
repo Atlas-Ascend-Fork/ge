@@ -1,8 +1,8 @@
 # EsCreateGraphInputWithDetails
 
-<!-- md-trans-meta sourceCommit=84719ef8084affb0771904e2525c615132365471 translatedAt=2026-11-17T15:35:49.091Z pushedAt=2026-11-18T06:40:41.544Z nl=2 -->
+<!-- md-trans-meta sourceCommit=ebcdd9ae3df98b86dccb37ddbe1f3aee9d0039ee translatedAt=2026-12-07T06:28:57.547Z pushedAt=2026-12-16T02:04:46.475Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 Full chip support.
 
@@ -28,7 +28,7 @@ EsCTensorHolder *EsCreateGraphInputWithDetails(EsCGraphBuilder *graph, int64_t i
 | graph | Input | Graph builder pointer. |
 | index | Input | Index of the input in the graph, starting from 0. |
 | name | Input | Name of the input. If empty, it defaults to input_{index}. |
-| type | Input | Type of the input. If empty, it defaults to Data. |
+| type | Input | Input type. If empty, **Data** is used by default. Values: **Data**, **RefData**, **AippData**, and **AnyData** are supported under the computation graph category; **Data**, **AippData**, and **ConstData** are supported under the execution graph category. |
 | data_type | Input | Data type. |
 | format | Input | Format type. |
 | shape | Input | Shape information. If empty, the input is a scalar. |
@@ -42,7 +42,7 @@ EsCTensorHolder *EsCreateGraphInputWithDetails(EsCGraphBuilder *graph, int64_t i
 
 ## Constraints
 
-None
+When the graph builder is created with an execution graph category (the `kind` parameter in [EsCreateGraphBuilderWithKind](EsCreateGraphBuilderWithKind.md) is `C_GRAPH_EXECUTE`), the input `type` supports only **Data**, **AippData**, and **ConstData**.
 
 ## Examples
 

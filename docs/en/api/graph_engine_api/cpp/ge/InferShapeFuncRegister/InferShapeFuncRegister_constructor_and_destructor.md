@@ -1,12 +1,12 @@
 # InferShapeFuncRegister Constructor and Destructor
 
-<!-- md-trans-meta sourceCommit=84719ef8084affb0771904e2525c615132365471 translatedAt=2026-10-16T14:35:34.410Z pushedAt=2026-10-28T07:40:22.818Z nl=2 -->
+<!-- md-trans-meta sourceCommit=6fb6490d618ca832d83f4b94003e6b4e14b4eaea translatedAt=2026-12-07T07:11:25.350Z pushedAt=2026-12-16T02:04:46.557Z nl=2 -->
 
 ## Header File
 
 \#include <graph/operator\_factory.h\>
 
-## Description
+## Function Description
 
 Constructor and destructor of **InferShapeFuncRegister**.
 
@@ -34,4 +34,4 @@ The **InferShapeFuncRegister** constructor returns an object of type **InferShap
 
 ## Constraints
 
-API for registering the operator **InferShape** function. This API is referenced by other header files and generally does not need to be called directly by operator developers.
+This API registers the operator InferShape function. It is referenced by other header files and is generally not called directly by operator developers.

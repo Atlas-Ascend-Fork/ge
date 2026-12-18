@@ -1,6 +1,6 @@
 # CreateInputs
 
-<!-- md-trans-meta sourceCommit=348a841c78ec999f62926be0bba26d6edb93fdf0 translatedAt=2026-11-17T02:58:42.782Z pushedAt=2026-11-18T02:41:08.919Z nl=2 -->
+<!-- md-trans-meta sourceCommit=6fb6490d618ca832d83f4b94003e6b4e14b4eaea translatedAt=2026-12-07T06:59:33.355Z pushedAt=2026-12-16T02:04:46.525Z nl=2 -->
 
 ## Applicable Products
 
@@ -11,7 +11,7 @@ Supported on all chips.
 - Header file: \#include <ge/es\_graph\_builder.h\>
 - Library file: libeager\_style\_graph\_builder\_base.so, libeager\_style\_graph\_builder\_base\_static.a
 
-## Description
+## Function Description
 
 Creates a specified number of input nodes.
 
@@ -24,9 +24,9 @@ Creates a specified number of input nodes.
     std::array<EsTensorHolder, inputs_num> CreateInputs(size_t start_index = 0)
     ```
 
-- Creates a specified number of input nodes and returns a container, suitable for dynamic binding at runtime.
+- Create the specified number of input nodes and return a container, suitable for runtime dynamic binding.
 
-    ```
+    ```c++
     std::vector<EsTensorHolder> CreateInputs(size_t inputs_num, size_t start_index = 0)
     ```
 
@@ -50,7 +50,7 @@ None
 
 ## Examples
 
-- Create a specified number of input nodes and return an array, suitable for structured binding at compile time.
+- Create the specified number of input nodes and return an array, suitable for compile-time structured binding.
 
     ```c++
     // 1. Create the graph builder (EsGraphBuilder).
@@ -59,7 +59,7 @@ None
     EsTensorHolder [data0, data1] = builder.CreateInputs<2>();
     ```
 
-- Create a specified number of input nodes and return a container, suitable for runtime dynamic binding.
+- Create the specified number of input nodes and return a container, suitable for runtime dynamic binding.
 
     ```
     // 1. Create a graph builder (EsGraphBuilder).

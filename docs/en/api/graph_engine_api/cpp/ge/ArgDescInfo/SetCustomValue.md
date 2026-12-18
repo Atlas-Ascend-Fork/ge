@@ -1,6 +1,6 @@
 # SetCustomValue
 
-<!-- md-trans-meta sourceCommit=6693584152164a17682ed389feb8e51961ab9533 translatedAt=2026-10-16T12:11:12.747Z pushedAt=2026-10-28T07:40:22.239Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:53:26.880Z pushedAt=2026-12-16T02:04:46.512Z nl=2 -->
 
 ## Applicable Products
 
@@ -11,7 +11,7 @@ Supported on all chips.
 - Header file: \#include <graph/arg\_desc\_info.h\>
 - Library file: **libgraph.so**
 
-## Description
+## Function Description
 
 Sets the custom value of **ArgDescInfo**. The value can be set successfully only when the type is **kCustomValue**.
 
@@ -31,7 +31,7 @@ graphStatus SetCustomValue(uint64_t custom_value)
 
 Returns "ge::GRAPH\_SUCCESS" on success.
 
-For the definition of **graphStatus**, see [ge::graphStatus](https://gitcode.com/cann/metadef/blob/master/docs/en/api/README.md).
+For the definition of **graphStatus**, see [ge::graphStatus](https://gitcode.com/cann/metadef/blob/9.3.0/docs/en/api/README.md).
 
 ## Constraints
 

@@ -1,8 +1,8 @@
 # aclSetCompileopt
 
-<!-- md-trans-meta sourceCommit=dab2d32812d032272e3871f14805454ee3acafe7 translatedAt=2026-11-17T15:16:39.225Z pushedAt=2026-11-18T06:14:57.451Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:25:27.472Z pushedAt=2026-12-16T02:04:46.463Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 <!-- npu="950" id393 -->
 - Ascend 950PR&950DT products: Not supported
@@ -22,9 +22,6 @@
 <!-- npu="910" id398 -->
 - Atlas training products: Supported
 <!-- end id398 -->
-<!-- npu="IPV350" id399 -->
-- IPV350: not supported
-<!-- end id399 -->
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclSetCompileopt_res.md#id1 -->
 
 ## Function Description

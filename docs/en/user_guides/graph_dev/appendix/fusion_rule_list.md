@@ -1,8 +1,8 @@
 # Fusion Rules
 
-<!-- md-trans-meta sourceCommit=dab2d32812d032272e3871f14805454ee3acafe7 translatedAt=2026-11-06T10:26:44.017Z pushedAt=2026-11-12T06:44:39.087Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T08:02:25.859Z pushedAt=2026-12-15T10:46:01.115Z nl=2 -->
 
-Disabling the following fusion rules may pose functional risks. For more fusion rules, see *[Graph Fusion and UB Fusion Patterns](https://www.hiascend.com/en-sg/document/detail/en/CANNCommunityEdition/latest/maintenref/graphubfusionref/docs/en/fusion-patterns/Introduction.md)*.
+Disabling the following fusion rules may pose risks to functionality; for more fusion rules, see [Graph Fusion and UB Fusion Patterns](https://www.hiascend.com/document/detail/en/CANNCommunityEdition/930/maintenref/graphubfusionref/atlasrr_30_0003.html).
 
 <!-- npu="950" id1 -->
 The Ascend 950PR and 950DT products do not support UB fusion.

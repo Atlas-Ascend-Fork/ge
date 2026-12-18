@@ -1,8 +1,8 @@
 # aclmdlSetAIPPPixelVarReci
 
-<!-- md-trans-meta sourceCommit=dab2d32812d032272e3871f14805454ee3acafe7 translatedAt=2026-11-17T14:47:14.203Z pushedAt=2026-11-18T03:37:48.855Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:17:30.788Z pushedAt=2026-12-16T02:04:46.428Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 <!-- npu="950" id225 -->
 - Ascend 950PR&950DT products: Supported
@@ -22,9 +22,6 @@
 <!-- npu="910" id230 -->
 - Atlas training products: Supported
 <!-- end id230 -->
-<!-- npu="IPV350" id231 -->
-- IPV350: not supported
-<!-- end id231 -->
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclmdlSetAIPPPixelVarReci_res.md#id1 -->
 
 ## Function Description

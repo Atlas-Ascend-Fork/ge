@@ -1,6 +1,6 @@
 # get\_attr\_int
 
-<!-- md-trans-meta sourceCommit=688a734ba16efd86f64585d92b25babcec3a2576 translatedAt=2026-11-16T05:35:38.438Z pushedAt=2026-11-16T08:00:58.391Z nl=2 -->
+<!-- md-trans-meta sourceCommit=abc081420c9f8dbc57e62d89634dc4ae3d917e68 translatedAt=2026-12-07T07:41:18.750Z pushedAt=2026-12-15T10:46:01.060Z nl=2 -->
 
 ## Applicable Products
 
@@ -11,7 +11,7 @@
 - Atlas A2 products: Supported
 <!-- end id2 -->
 
-## Function
+## Function Description
 
 Obtains the int-type attribute value with the specified name.
 

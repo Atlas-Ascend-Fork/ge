@@ -1,6 +1,6 @@
 # GetAllOpName
 
-<!-- md-trans-meta sourceCommit=1dea726c9fa59e3b81454a7fd0930f2a4914fdd3 translatedAt=2026-10-16T14:16:59.581Z pushedAt=2026-10-28T07:40:22.742Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c4c5fdd397185e5fd47c7ae38760e50b8dc8859 translatedAt=2026-12-07T07:08:03.484Z pushedAt=2026-12-16T02:04:46.545Z nl=2 -->
 
 ## Applicable Products
 
@@ -11,7 +11,7 @@ Supported on all chips.
 - Header file: \#include <graph/graph.h\>
 - Library file: libgraph.so
 
-## Description
+## Function Description
 
 Obtains the name list of all cached operators registered in the **Graph**.
 
@@ -41,4 +41,5 @@ graphStatus GetAllOpName(std::vector<AscendString> &names) const
 
 ## Constraints
 
-This API is an optional API and is used together with [AddOp](AddOp.md).
+- This API is optional and is used together with [AddOp](AddOp.md).
+- This API is supported only for compute graphs: when a graph is constructed as an execute graph type (`Graph(name, C_GRAPH_EXECUTE)`), calling this API returns **GRAPH_FAILED** and reports error code **E18888**.

@@ -1,16 +1,12 @@
 # --display\_model\_info
 
-<!-- md-trans-meta sourceCommit=becb235792507fcdd0382168301e8d0fb82e3246 translatedAt=2026-11-16T13:48:09.557Z pushedAt=2026-11-17T08:12:30.063Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:15:58.762Z pushedAt=2026-12-15T10:46:00.862Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 <!-- npu="950,A3,910b,910,310p,310b" id2 -->
 Supported on all chips.
 <!-- end id2 -->
-
-<!-- npu="IPV350" id1 -->
-IPV350: not supported
-<!-- end id1 -->
 
 <!-- @ref: ge/res/docs/zh/user_guides/atc_tools/CLI_options/--display_model_info_res.md#id1 -->
 
@@ -20,14 +16,14 @@ When compiling a model from an original framework network, this option queries t
 
 ## Related Parameters
 
-When the value of [--mode](--mode.md) is 7, this parameter cannot be configured.
+When the value of [--mode](--mode.md) is **7**, this parameter cannot be configured.
 
 ## Parameter Values
 
 **Parameter values:**
 
-- 0: (default) Disables the query function.
-- 1: Enables the query function.
+- **0**: (default) Disables the query function.
+- **1**: Enables the query function.
 
 **Parameter value constraints:**
 This parameter does not support viewing information when a single-operator description file is converted to an offline model, that is, it cannot be used together with the [--singleop](--singleop.md) parameter.

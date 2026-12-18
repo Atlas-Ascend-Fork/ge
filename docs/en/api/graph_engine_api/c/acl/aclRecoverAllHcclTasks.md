@@ -1,10 +1,10 @@
 # aclRecoverAllHcclTasks
 
-<!-- md-trans-meta sourceCommit=dab2d32812d032272e3871f14805454ee3acafe7 translatedAt=2026-11-17T15:16:29.476Z pushedAt=2026-11-18T06:14:52.226Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:25:25.555Z pushedAt=2026-12-16T02:04:46.462Z nl=2 -->
 
 **Notice: This API is an experimental feature and may change in later versions. It is not supported for use in production environments.**
 
-## Product Support
+## Applicable Products
 
 <!-- npu="950" id1 -->
 - Ascend 950PR&950DT products: Supported
@@ -24,9 +24,6 @@
 <!-- npu="910" id6 -->
 - Atlas training products: Not supported
 <!-- end id6 -->
-<!-- npu="IPV350" id7 -->
-- IPV350: not supported
-<!-- end id7 -->
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclRecoverAllHcclTasks_res.md#id1 -->
 
 ## Function Description

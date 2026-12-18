@@ -1,6 +1,6 @@
 # Experimental Parameters
 
-<!-- md-trans-meta sourceCommit=a0ebfd022a9200d2cd068bee8ba395fc30eab4d9 translatedAt=2026-11-17T02:45:41.331Z pushedAt=2026-11-18T02:41:08.890Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:46:12.427Z pushedAt=2026-12-16T02:04:46.501Z nl=2 -->
 
 ## DETERMINISTIC\_LEVEL
 
@@ -52,10 +52,7 @@ When building an offline model through the GE graph engine APIs, it is recommend
 <!-- npu="910" id20 -->
 - Atlas training products: Supported
 <!-- end id20 -->
-<!-- npu="IPV350" id21 -->
-- IPV350: Not supported
-<!-- end id21 -->
-<!-- @ref: ge/res/docs/en/api/graph_engine_api/cpp/ge/aclgrphBuildInitialize_config_params/experimental_parameters_res.md#id1 -->
+<!-- @ref: ge/res/docs/zh/api/graph_engine_api/cpp/ge/aclgrphBuildInitialize_config_params/experimental_parameters_res.md#id1 -->
 
 ## OO\_CONSTANT\_FOLDING
 

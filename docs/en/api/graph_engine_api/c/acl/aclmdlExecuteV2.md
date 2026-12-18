@@ -1,8 +1,8 @@
 # aclmdlExecuteV2
 
-<!-- md-trans-meta sourceCommit=aaa82213df16687539020ed5cae4f006363bb63c translatedAt=2026-11-17T14:13:40.908Z pushedAt=2026-11-18T03:29:21.445Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:08:29.353Z pushedAt=2026-12-16T02:04:46.392Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 <!-- npu="950" id1140 -->
 - Ascend 950PR&950DT products: Supported
@@ -22,9 +22,6 @@
 <!-- npu="910" id1145 -->
 - Atlas training products: Supported
 <!-- end id1145 -->
-<!-- npu="IPV350" id1146 -->
-- IPV350: support
-<!-- end id1146 -->
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclmdlExecuteV2_res.md#id1 -->
 
 ## Function Description
@@ -63,10 +60,6 @@ Returns 0 on success; otherwise, returns a failure value. See [aclError](aclErro
 <!-- npu="950,A3,910b,910,310p,310b" id1 -->
 If NULL is passed here, the attribute values configured through [aclmdlSetExecConfigOpt](aclmdlSetExecConfigOpt.md) do not take effect.
 <!-- end id1 -->
-
-<!-- npu="IPV350" id2 -->
-Passing NULL is not supported; otherwise, an error is returned.
-<!-- end id2 -->
 
 Other constraints are the same as those of [aclmdlExecute](aclmdlExecute.md).
 

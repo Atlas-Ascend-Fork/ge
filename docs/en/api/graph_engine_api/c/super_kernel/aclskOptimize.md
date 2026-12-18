@@ -1,8 +1,8 @@
 # aclskOptimize
 
-<!-- md-trans-meta sourceCommit=c0c24c5cd1c86bd859c92aa19eb866b3cff12abf translatedAt=2026-11-17T15:55:01.929Z pushedAt=2026-11-18T07:00:45.697Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:35:48.825Z pushedAt=2026-12-16T02:04:46.485Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 <!-- npu="950" id1 -->
 - Ascend 950PR&950DT products: Supported
@@ -22,9 +22,6 @@
 <!-- npu="910" id6 -->
 - Atlas training products: Not supported
 <!-- end id6 -->
-<!-- npu="IPV350" id7 -->
-- IPV350: not supported
-<!-- end id7 -->
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/super_kernel/aclskOptimize_res.md#id1 -->
 
 ## Header File
@@ -125,7 +122,7 @@ typedef struct aclskAggressiveOptStrategies {
 } aclskAggressiveOptStrategies;
 ```
 
-| `aclskOptionType` | Corresponding Member | Parameters |
+| `aclskOptionType` | Corresponding Member | Parameter |
 | --- | --- | --- |
 | `DCCI_BEFORE_KERNEL_START` | `dcciBeforeKernelStart` | Not configured by default. `kernelNames` sets the Kernel function name matching expression array. See [Kernel Function Name Matching Rule](#kernel-function-name-matching-rule) for the matching rule. `kernelCnt` sets the element count of the array. The matched sub-Kernels perform a full Data Cache flush before the SuperKernel call. |
 | `DCCI_AFTER_KERNEL_END` | `dcciAfterKernelEnd` | Not configured by default. `kernelNames` sets the Kernel function name matching expression array. See [Kernel Function Name Matching Rule](#kernel-function-name-matching-rule) for the matching rule. `kernelCnt` sets the element count of the array. The matched sub-Kernels perform a full Data Cache flush after the SuperKernel call. |
@@ -133,7 +130,7 @@ typedef struct aclskAggressiveOptStrategies {
 | `UBUF_LOCK_IGNORE_KERNEL` | `ubufLockIgnoreKernel` | Not configured by default. `ubufLockIgnoreKernel` sets the Kernel function name matching expression array. See [Kernel Function Name Matching Rule](#kernel-function-name-matching-rule) for the matching rule. `ubufLockIgnoreKernelCnt` sets the element count of the array. The matched MIX Kernels do not depend on the UB Buffer lock and unlock mechanism to guarantee data access order, and SuperKernel optimizes the fusion strategy accordingly. This option does not take effect on Atlas A2 products and Atlas A3 products. |
 | `AUTO_OP_PARALLEL` | `autoOpParallel.enableAutoOpParallel` | `0` (default value): Disable.<br>`1`: Enable automatic parallel arrangement of Cube/Vector operators in multi-stream fusion scenarios. SuperKernel adjusts the operator arrangement while maintaining operator dependencies. |
 | `EARLY_START` | `earlyStart.enableEarlyStart` | `0` (default value): Disable.<br>`1`: Enable. SuperKernel performs scheduling optimization according to the Early-Start capability information carried with the sub-Kernel binary. |
-| `AGGRESSIVE_OPT_STRATEGIES` | `aggressiveOpts` | `eventBreakerBypass`: Reserved field.<br>`taskBreakerBypass`:<br>• `0` (default value): Break the SuperKernel fusion when a non-AICore Task is encountered.<br>• `1`: When a non-AICore Task is encountered within the fusion scope and there is no other AICore operator in the corresponding stream scope, do not break the fusion scope; only exclude the non-AICore Task from the fusion scope.<br>`valueBreakerBypass` is a bit combination used to control the fusion strategy of ValueWait nodes:<br>• `bit0` (value `1`): Paired ValueWait nodes that pass deadlock detection participate in fusion.<br>• `bit1` (value `2`): Unpaired ValueWait nodes participate in fusion.<br>Value examples:<br>• `0` (default value): ValueWait nodes do not participate in fusion.<br>• `1`: Only paired ValueWait nodes are allowed to participate in fusion.<br>• `2`: Only unpaired ValueWait nodes are allowed to participate in fusion.<br>• `3`: Both paired and unpaired ValueWait nodes are allowed to participate in fusion.<br>Description: A ValueWait node supports pairing with only one ValueWrite node. |
+| `AGGRESSIVE_OPT_STRATEGIES` | `aggressiveOpts` | `eventBreakerBypass`: Reserved field.<br>`taskBreakerBypass`:<br>• `0` (default value): Break the SuperKernel fusion when a non-AI Core task is encountered.<br>• `1`: When a non-AI Core task is encountered within the fusion scope and no other AI Core operator exists in the corresponding stream scope, do not break the fusion scope; only exclude the non-AI Core task from the fusion scope.<br>`valueBreakerBypass` is a bit combination that controls the fusion strategy of ValueWait nodes:<br>• `bit0` (value `1`): Paired ValueWait nodes that pass deadlock detection participate in fusion.<br>• `bit1` (value `2`): Unpaired ValueWait nodes participate in fusion.<br>Value examples:<br>• `0` (default value): ValueWait nodes do not participate in fusion.<br>• `1`: Only paired ValueWait nodes participate in fusion.<br>• `2`: Only unpaired ValueWait nodes participate in fusion.<br>• `3`: Both paired and unpaired ValueWait nodes participate in fusion simultaneously.<br>Description: A ValueWait node only supports pairing with one ValueWrite node. |
 
 ### Debug Options
 

@@ -1,6 +1,6 @@
 # Header and Library Files
 
-<!-- md-trans-meta sourceCommit=c38756906bc8995090581c397cd60a0f922bfd78 translatedAt=2026-11-17T02:33:14.437Z pushedAt=2026-11-18T02:41:08.828Z nl=2 -->
+<!-- md-trans-meta sourceCommit=07d14fce4f58faf43cae487d6713bb2f69e8ec18 translatedAt=2026-12-07T05:56:31.344Z pushedAt=2026-12-16T02:04:46.350Z nl=2 -->
 
 The header files of the GE graph engine APIs are located in the following directories:
 
@@ -72,6 +72,9 @@ The library files are located in the `${INSTALL_DIR}/lib64/` directory. Replace 
 | exe_graph/runtime/eager_op_execution_context.h | Defines the input, output, Stream, and Workspace context for Eager operator execution. | liblowering.so |
 | exe_graph/runtime/host_cpu_op_execution_context.h | Defines the input, output, and Host memory management context for Host CPU operator execution. | liblowering.so |
 | exe_graph/runtime/op_compile_context.h | Defines the operator compilation, Tiling, and Shape inference context. | liblowering.so |
+| exe_graph/runtime/infer_symbol_context.h | Custom operator symbolization inference context that reads input symbol shape/tensor and writes the output. | Header-only context; primarily consumed by **libge_compiler.so** |
+| exe_graph/runtime/symbolic_types.h | Element-wise read/write APIs for symbol shape and symbol tensor, and the three-state value. | Header-only data type; expression implementation provided by **libaihac_symbolizer.so** |
+| graph/symbolizer/symbolic.h | Expression, Symbol, ge::sym operations, and EXPECT/ASSERT symbol validation macros. | libaihac_symbolizer.so (weak reference for external operator SO) |
 | exe_graph/runtime/task_def_builder.h | Constructs a task description that is byte-for-byte compatible with the domi::TaskDef wire format in the GenTask callback, and serializes it into a byte stream. | libregister.so |
 | graph/graph.h | Defines the GE Graph creation, node addition/removal, input/output, and graph attribute APIs. | libgraph.so |
 | graph/ct_infer_shape_range_context.h | Defines the compile-time Shape Range inference context. | Header-only API; primary consumer library libgraph.so. |

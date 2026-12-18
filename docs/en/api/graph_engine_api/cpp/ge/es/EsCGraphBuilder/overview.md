@@ -1,6 +1,6 @@
 # Overview
 
-<!-- md-trans-meta sourceCommit=84719ef8084affb0771904e2525c615132365471 translatedAt=2026-10-16T12:54:49.472Z pushedAt=2026-10-28T07:40:22.425Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c4c5fdd397185e5fd47c7ae38760e50b8dc8859 translatedAt=2026-12-07T06:56:02.056Z pushedAt=2026-12-16T02:04:46.517Z nl=2 -->
 
 A C-style graph builder structure, which is the internal implementation class for both C and C++. C users can build graphs by calling the esb\_funcs.h interface, while C++ users can call the public interfaces of the **EsGraphBuilder** class.
 
@@ -15,6 +15,7 @@ A C-style graph builder structure, which is the internal implementation class fo
 ```c++
 EsCGraphBuilder()
 explicit EsCGraphBuilder(const char *name)
+EsCGraphBuilder(const char *name, ge::GraphKind kind)
 ~EsCGraphBuilder()
 EsCGraphBuilder(EsCGraphBuilder &&) noexcept
 EsCGraphBuilder &operator=(EsCGraphBuilder &&) noexcept

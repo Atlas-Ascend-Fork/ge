@@ -1,6 +1,6 @@
 # Synchronous and Asynchronous API Description
 
-<!-- md-trans-meta sourceCommit=84719ef8084affb0771904e2525c615132365471 translatedAt=2026-11-17T15:29:53.052Z pushedAt=2026-11-18T06:39:45.883Z nl=2 -->
+<!-- md-trans-meta sourceCommit=6fb6490d618ca832d83f4b94003e6b4e14b4eaea translatedAt=2026-12-07T06:27:22.689Z pushedAt=2026-12-16T02:04:46.473Z nl=2 -->
 
 CANN Runtime supports the following types of explicit synchronization. After such an API is called, the host thread blocks until the related tasks are complete.
 
@@ -16,4 +16,4 @@ CANN Runtime supports the following types of explicit synchronization. After suc
 
     Blocks the current host thread until the specified event is complete. This is a finer-grained synchronization.
 
-**For asynchronous APIs**, after the host thread calls an asynchronous API, it only means that the task has been submitted, not that the task has been executed successfully. Before the task is complete, the asynchronous API has already returned success to the host thread. You must explicitly call the synchronization APIs provided by Runtime to block the host thread and wait for task completion. Otherwise, unknown issues such as abnormal training or inference and device disconnection may occur.
+**For asynchronous APIs**, after the host thread calls an asynchronous API, the call only dispatches the task and does not indicate that task execution has succeeded. Before the task is complete, the asynchronous API has already returned success to the host thread. You must explicitly call the synchronization APIs provided by Runtime to block the host thread and wait for task completion. Otherwise, unknown issues such as training or inference service exceptions and device disconnection or card loss may occur.

@@ -1,8 +1,8 @@
 # Overview
 
-<!-- md-trans-meta sourceCommit=84719ef8084affb0771904e2525c615132365471 translatedAt=2026-10-16T14:35:35.507Z pushedAt=2026-10-28T07:40:22.815Z nl=2 -->
+<!-- md-trans-meta sourceCommit=6fb6490d618ca832d83f4b94003e6b4e14b4eaea translatedAt=2026-12-07T07:11:37.482Z pushedAt=2026-12-16T02:04:46.556Z nl=2 -->
 
-The **infershape** function registration API of the operator. This API is referenced by other header files and generally does not need to be called directly by operator developers.
+API for registering the operator InferShape function. This API is referenced by other header files and is generally not called directly by operator developers.
 
 ## Header File to Include
 

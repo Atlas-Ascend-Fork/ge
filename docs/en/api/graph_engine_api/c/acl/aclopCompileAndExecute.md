@@ -1,8 +1,8 @@
 # aclopCompileAndExecute
 
-<!-- md-trans-meta sourceCommit=dab2d32812d032272e3871f14805454ee3acafe7 translatedAt=2026-11-17T14:56:23.785Z pushedAt=2026-11-18T03:40:32.161Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:21:11.352Z pushedAt=2026-12-16T02:04:46.447Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 <!-- npu="950" id253 -->
 - Ascend 950PR&950DT products: Not supported
@@ -22,9 +22,6 @@
 <!-- npu="910" id258 -->
 - Atlas training products: Supported
 <!-- end id258 -->
-<!-- npu="IPV350" id259 -->
-- IPV350: not supported
-<!-- end id259 -->
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclopCompileAndExecute_res.md#id1 -->
 
 ## Function Description
@@ -76,10 +73,10 @@ Returns 0 on success; otherwise, returns a failure value. See [aclError](aclErro
 ## Constraints
 
 - In a multithreaded scenario, do not specify the same Stream or use the default Stream when calling this API. Otherwise, task execution may be abnormal.
-- Each operator has different inputs, outputs, and attributes. When calling aclopCompileAndExecute, you must organize the operator strictly according to its inputs, outputs, and attributes. The API locates the corresponding task based on the optype, input tensor descriptions, output tensor descriptions, attr, and other information, and then compiles and executes the operator.
+- The input, output, and attributes of each operator are different. When calling this API, organize the operator strictly according to its input, output, and attributes. When calling **aclopCompileAndExecute**, the user finds the corresponding task according to the **optype**, input tensor description, output tensor description, attr, and other information, and then compiles and executes the operator.
 - When compiling and executing an operator with optional inputs, if an optional input is not used:
-    - Call the aclCreateTensorDesc(ACL\_DT\_UNDEFINED, 0, nullptr, ACL\_FORMAT\_UNDEFINED) API to create data of the aclTensorDesc type, set the data type to ACL\_DT\_UNDEFINED, set the format to ACL\_FORMAT\_UNDEFINED, and set the shape information to nullptr.
-    - Call the aclCreateDataBuffer(nullptr, 0) API to create data of the aclDataBuffer type. The data in aclDataBuffer does not need to be released because it is a null pointer.
+  - The **aclCreateTensorDesc(ACL\_DT\_UNDEFINED, 0, nullptr, ACL\_FORMAT\_UNDEFINED)** API needs to be called to create data of type **aclTensorDesc**. Set the data type to **ACL\_DT\_UNDEFINED**, set **Format** to **ACL\_FORMAT\_UNDEFINED**, and set the **Shape** information to **nullptr**.
+  - The **aclCreateDataBuffer(nullptr, 0)** API needs to be called to create data of type **aclDataBuffer**. The data in **aclDataBuffer** does not need to be released because it is a null pointer.
 
 - When compiling and executing an operator with constant inputs, call the [aclSetTensorConst](aclSetTensorConst.md) API first to set the constant inputs.
 

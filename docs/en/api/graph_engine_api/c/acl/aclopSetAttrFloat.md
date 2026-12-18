@@ -1,8 +1,8 @@
 # aclopSetAttrFloat
 
-<!-- md-trans-meta sourceCommit=dab2d32812d032272e3871f14805454ee3acafe7 translatedAt=2026-11-17T15:06:59.730Z pushedAt=2026-11-18T03:43:08.430Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:23:35.105Z pushedAt=2026-12-16T02:04:46.451Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 <!-- npu="950" id218 -->
 - Ascend 950PR&950DT products: Supported
@@ -22,9 +22,6 @@
 <!-- npu="910" id223 -->
 - Atlas training products: Supported
 <!-- end id223 -->
-<!-- npu="IPV350" id224 -->
-- IPV350: not supported
-<!-- end id224 -->
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclopSetAttrFloat_res.md#id1 -->
 
 ## Function Description

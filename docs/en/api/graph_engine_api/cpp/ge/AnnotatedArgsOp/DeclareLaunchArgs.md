@@ -1,6 +1,6 @@
 # DeclareLaunchArgs
 
-<!-- md-trans-meta sourceCommit=6c0f2edd2793cdeb0ad99aa92d61e13b5213c8ef translatedAt=2026-10-16T12:03:27.937Z pushedAt=2026-10-28T07:40:22.223Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:51:54.176Z pushedAt=2026-12-16T02:04:46.510Z nl=2 -->
 
 ## Applicable Products
 
@@ -11,9 +11,9 @@ Supported on all chips.
 - Header file: \#include <graph/custom\_op.h\>
 - Library file: libgraph.so
 
-## Description
+## Function Description
 
-Declares the kernel launch parameters of a custom operator during the static graph compilation phase. The operator can obtain input/output tensors through `ctx`, apply for logical workspace, construct [`gert::AnnotatedKernelArgs`](../../gert/AnnotatedKernelArgs/overview.md), and submit the kernel launch using [`gert::AnnotatedArgsContext::AddLaunch`](../../gert/AnnotatedArgsContext/AddLaunch.md).
+Declares the kernel launch parameters of a custom operator during the static graph compilation phase. The operator can obtain input/output tensors through `ctx`, allocate logical workspace, construct [`gert::AnnotatedKernelArgs`](../../gert/AnnotatedKernelArgs/overview.md), and submit the kernel launch using [`gert::AnnotatedArgsContext::AddLaunch`](../../gert/AnnotatedArgsContext/AddLaunch.md).
 
 ## Prototype
 
@@ -36,10 +36,7 @@ virtual graphStatus DeclareLaunchArgs(gert::AnnotatedArgsContext &ctx) = 0
 ## Constraints
 
 - Before the callback returns successfully, at least one task must be dispatched on the main stream.
-- The caller must check the return value of each `AddLaunch` call: a non-`GRAPH_SUCCESS` return from the two-parameter prototype, or a return of UINT32\_MAX from the overload with the `predecessors` parameter, indicates failure. The caller should immediately return the failure status so that this API returns failure.
-<!-- npu="x90,9030" id1 -->
-- On-device scenario: `AddLaunch` can be called only once.
-<!-- end id1 -->
+- The caller must check the return value of each `AddLaunch` call: a non-`GRAPH_SUCCESS` return from the two-parameter prototype, or a return of **UINT32\_MAX** from the overload with the `predecessors` parameter, indicates failure. The caller should immediately return the failure status so that this API returns failure.
 
 ## Examples
 

@@ -1,47 +1,22 @@
 # Operator Build and Graph Compilation
 
-<!-- md-trans-meta sourceCommit=7306ecff980c499b0a1b914fa16fdcdabcf306c6 translatedAt=2026-11-17T03:01:05.772Z pushedAt=2026-11-18T02:41:08.926Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T07:16:27.480Z pushedAt=2026-12-16T02:04:46.567Z nl=2 -->
 
 ## ge.aicoreNum
 
 Used to configure the AI Core count for operator build.
 
-**Parameter values:** "integer1|integer2", separated by "|":
+**Parameter value:** "integer1|integer2" (separated by "|") or "integer1". The meaning of the parameter value depends only on the value form and the Cube:Vector core count ratio of the AI processor itself. integer1 indicates the number of Cube Cores in the AI Core used during operator build. integer2 indicates the number of Vector Cores used during operator build.
 
-<!-- npu="950,A3,910b" id1 -->
-- **Scenario 1**: For the following products, integer1 represents the number of Cube Cores in the AI Core used for operator build, and integer2 represents the number of Vector Cores in the AI Core used for operator build. Both integer1 and integer2 must be greater than or equal to 0 and less than or equal to the maximum number of Cube Cores and Vector Cores contained in the AI processor:
+- Value scenario 1 (paired syntax): In the "integer1|integer2" form, the value is allocated directly as configured and is not derived. integer1 and integer2 must satisfy a 1:1 or 1:2 relationship.
 
-    <!-- npu="950" id5 -->
-    Ascend 950PR&950DT products
-    <!-- end id5 -->
+- Value scenario 2 (single value): "integer1" explicitly configures only the AI Core count. The Vector Core count is automatically derived by GE based on the Cube:Vector core count ratio of the AI processor:
+  - When the Cube:Vector ratio is 1:2, the Vector Core count = 2 * integer1.
+  - When the Cube:Vector ratio is 1:1, the Vector Core count = integer1.
 
-    <!-- npu="A3" id6 -->
-    Atlas A3 products
-    <!-- end id6 -->
+  "integer1" is equivalent to "integer1|" and "integer1|0", all of which participate in the derivation described above.
 
-    <!-- npu="910b" id7 -->
-    Atlas A2 products
-    <!-- end id7 -->
-    <!-- end id1 -->
-
-<!-- npu="910,310p" id2 -->
-- **Scenario 2**: For the following products, only integer1 needs to be configured, in the format "integer1|". Configuring integer2 does not take effect. It represents the AI Core count used for operator build:
-
-    <!-- npu="310p" id3 -->
-    Atlas inference products
-    <!-- end id3 -->
-
-    <!-- npu="910" id4 -->
-    Atlas training products
-    <!-- end id4 -->
-<!-- end id2 -->
-
-**Usage constraints:**
-
-<!-- npu="950,A3,910b" id8 -->
-- For scenario 1 in the parameter value:
-
-    The maximum number of Cube Cores and Vector Cores contained in different AI processors can be viewed in the `${INSTALL_DIR}/<arch>-linux/data/platform_config/xxx.ini` file. As shown below, the AI processor has 24 Cube Cores and 48 Vector Cores.
+The Cube:Vector core count ratio of the AI processor can be viewed in the `${INSTALL_DIR}/<arch>-linux/data/platform_config/xxx.ini` file:
 
     ```ini
     [SoCInfo]
@@ -50,26 +25,17 @@ Used to configure the AI Core count for operator build.
     cube_core_cnt=24
     vector_core_cnt=48
     ```
-    <!-- end id8 -->
+As shown above, the AI processor has a maximum of 24 Cube Cores and 48 Vector Cores, with a Cube:Vector core count ratio of 1:2. According to value scenario 2, when "integer1" is configured as 12, 24 Vector Cores are derived. If `cube_core_cnt` is not configured, `ai_core_cnt` is used as the Cube Core count to calculate the ratio.
 
-<!-- npu="910,310p" id9 -->
-- For scenario 2 in the parameter value:
+**Parameter value constraints:**
 
-    The maximum number of AI Cores contained in different AI processors can be viewed in the `${INSTALL_DIR}/<arch>-linux/data/platform_config/xxx.ini` file. As shown below, the AI processor has 10 AI Cores.
-
-    ```ini
-    [SoCInfo]
-    # AI Core default value, which is the maximum value.
-    ai_core_cnt=10
-    vector_core_cnt=8
-    ```
-<!-- end id9 -->
-- Configuring the value to 0 does not cause an error, but it is treated as unconfigured and does not produce a core control effect. For example, configuring "integer 1|0" is equivalent to configuring "integer 1|".
+- In the paired syntax, when the right side is configured as 0 (for example, "integer1|0") or left empty (for example, "integer1|"), it is equivalent to configuring only integer1, which participates in Vector Core count derivation according to the single-value form. Configuring only "0" (single value 0) is equivalent to not configuring this parameter, and no derivation is performed.
+- The entire parameter value must be greater than or equal to 0 and less than or equal to the maximum number of the corresponding cores. The value range of the single-value form is 1 to the maximum number of Cube Cores (for products without an independent Cube Core, the maximum number of AI Cores). When the value is out of range or the format is invalid (for example, containing "+", a leading zero, a space, a decimal, a non-numeric character, or an overflow), only a warning is printed during the parsing phase and no derivation is performed, and an invalid parameter (E10001) is reported during the initialization phase.
+- If a positive integer is explicitly configured through [ge.vectorcoreNum](#gevectorcorenum) at the same time, the explicit value takes precedence and no derivation is performed. If the explicit value conflicts with integer 2 in the paired syntax, an invalid parameter (E10001) is reported during the initialization phase.
 - If this parameter is configured while the operator compilation cache function is enabled (the ge.op\_compiler\_cache\_mode parameter is configured as "enable" or "force", and the default value is "enable"), this parameter takes effect only during the first compilation. If you want this parameter to take effect during non-first compilations, you need to clear the compilation disk cache.
 
 Here, $\{INSTALL\_DIR\} must be replaced with the file storage path after CANN software installation. Taking root user installation as an example, the default file storage path after installation is /usr/local/Ascend/cann. <arch\> indicates the specific operating system architecture, and xxx must be selected based on the actual product.
 
-<!-- npu="950,A3,910b" id10 -->
 **Configuration example:**
 
 - Configuration example for scenario 1:
@@ -77,9 +43,7 @@ Here, $\{INSTALL\_DIR\} must be replaced with the file storage path after CANN s
     ```c++
     {"ge.aicoreNum", "24|48"};
     ```
-<!-- end id10 -->
 
-<!-- npu="910,310p" id11 -->
 - Configuration example for scenario 2
 
     ```c++
@@ -87,7 +51,6 @@ Here, $\{INSTALL\_DIR\} must be replaced with the file storage path after CANN s
     or
     {"ge.aicoreNum", "10"};
     ```
-<!-- end id11 -->
 
 **Required/Optional**: Optional
 
@@ -95,7 +58,7 @@ Here, $\{INSTALL\_DIR\} must be replaced with the file storage path after CANN s
 
 **Understanding the relationship among AI Core, Cube Core, and Vector Core**:
 
-To help you understand the relationship among AI Core, Cube Core, and Vector Core, the definition of Core is clarified first. A Core is a compute core that has an independent Scalar compute unit. The Scalar compute unit typically handles functions such as SIMD (Single Instruction Multiple Data) instruction issue for a compute core, so it is also commonly referred to as the scheduling unit within the core. The AI data processing core unit varies by product and is currently classified into the following types:
+To facilitate understanding the relationship among AI Core, Cube Core, and Vector Core, the definition of Core is clarified first. A Core is a compute core that has an independent Scalar compute unit. The Scalar compute unit usually handles functions such as SIMD (Single Instruction Multiple Data) instruction issue for a compute core, so this Scalar compute unit is also commonly referred to as the scheduling unit within the core. The AI data processing core units vary across products and are currently classified into the following types:
 
 - When the AI data processing core unit is AI Core:
   - Within AI Core, Cube and Vector share one Scalar scheduling unit.
@@ -188,7 +151,7 @@ It is recommended to first configure it as "1" to let GE perform automatic plann
 
 If the profiling trace shows obvious H2D waiting during model computation, it means the copy group being waited for is too long. In this case, you can manually adjust the grouping edges to reduce the number of copies in this group.
 
-> Note: The GE INFO log level is set through the environment variable `ASCEND_GLOBAL_LOG_LEVEL`. A value of `1` indicates the INFO level (0=DEBUG, 1=INFO, 2=WARN, 3=ERROR). For details, see [Environment Variable Reference](https://gitcode.com/cann/docs/blob/master/docs/en/env-vars/README.md).
+> Note: The GE INFO log is set through the environment variable `ASCEND_GLOBAL_LOG_LEVEL`. A value of `1` indicates the INFO level (0=DEBUG, 1=INFO, 2=WARN, 3=ERROR). For details, see [Environment Variable Reference](https://gitcode.com/cann/docs/blob/9.3.0/docs/en/env-vars/README.md).
 
 **Configuration example:**
 
@@ -320,7 +283,7 @@ Used to configure the directory for the operator build disk cache.
 - If the path specified by the parameter exists and is valid, a subdirectory kernel\_cache is automatically created under the specified path. If the specified path does not exist but is valid, the directory is automatically created first, and then a subdirectory kernel\_cache is automatically created under that path.
 - Do not store other user content in the **default cache directory**. User content is deleted together with the default cache directory when the software package is installed or upgraded.
 - A **non-default cache directory** specified by this parameter cannot be deleted (it is not deleted when the software package is installed or upgraded).
-- In addition to the ge.op\_compiler\_cache\_dir parameter, the operator build disk cache path can also be configured through the environment variable ASCEND\_CACHE\_PATH. The priorities of these methods are as follows: configuration parameter "ge.op\_compiler\_cache\_dir" \> environment variable ASCEND\_CACHE\_PATH \> default storage path. For details about the environment variable ASCEND\_CACHE\_PATH, see [Environment Variable Reference](https://gitcode.com/cann/docs/blob/master/docs/en/env-vars/README.md).
+- In addition to the method of setting the operator build disk cache path through the **ge.op\_compiler\_cache\_dir** parameter, the environment variable **ASCEND\_CACHE\_PATH** can also be configured. The priority of these methods is as follows: the configuration parameter "ge.op\_compiler\_cache\_dir" \> the environment variable **ASCEND\_CACHE\_PATH** \> the default storage path. For details about the environment variable **ASCEND\_CACHE\_PATH**, see [Environment Variable Reference](https://gitcode.com/cann/docs/blob/9.3.0/docs/en/env-vars/README.md).
 
 **Required/Optional**: Optional
 
@@ -364,3 +327,32 @@ Different graph traversal modes that can be selected when compiling operators in
 **Required/Optional**: Optional
 
 **Effective level**: Global/session/graph
+
+## ge.vectorcoreNum
+
+Used to configure the number of Vector Cores used during operator build.
+
+Used together with [ge.aicoreNum](#geaicorenum): **ge.aicoreNum** supports the "AI Core count \|Vector Core count" paired syntax. When **ge.aicoreNum** is configured with only a single value (or the right side of the paired syntax is empty or 0), GE automatically derives this parameter based on the AI processor Cube:Vector ratio and writes it back to options. When this parameter is explicitly configured, it takes effect with priority, and **ge.aicoreNum** no longer triggers derivation to overwrite it.
+
+**Parameter value:**
+
+- Positive integer *n*: 1 to the maximum number of Vector Cores in the AI processor (the `vector_core_cnt` value in the `${INSTALL_DIR}/<arch>-linux/data/platform_config/xxx.ini` file).
+- 0 or empty: Indicates that the parameter is not configured, and the default `vector_core_cnt` takes effect.
+
+**Parameter value constraints:**
+
+- Only non-negative decimal digit strings are supported. Leading zeros, spaces, signs, and decimal points are not supported. **E10001** is reported for an invalid format.
+- An explicitly configured value takes priority over the value derived from **ge.aicoreNum**: the single-value form of **ge.aicoreNum** (including "6\|" and "6\|0") no longer derives and overwrites this parameter; when the right side of the **ge.aicoreNum** paired syntax is empty or 0, the explicit value of this parameter is retained.
+- When the Vector count in the **ge.aicoreNum** paired syntax and this parameter are both configured as positive integers but are not equal, **E10001** (**PARAM_INVALID**) is reported.
+- Automatic derivation is performed only when the Cube:Vector ratio of the AI processor is 1:1 or 1:2. When the ratio is 1:1, the derived value equals the number of AI Cores. When the ratio is 1:2, the derived value is twice the number of AI Cores. When the ratio is not supported, the AI processor has no independent Vector Core, or the number of AI Cores exceeds the number of Cube cores, the value is not derived and only a warning is printed.
+- Priority of the number of cores taking effect: operator-level attribute `_op_vectorcore_num` > this parameter > default `vector_core_cnt`.
+
+**Configuration example:**
+
+```c++
+{"ge.vectorcoreNum", "12"};
+```
+
+**Mandatory/Optional**: optional
+
+**Effective level**: global/session

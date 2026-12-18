@@ -1,6 +1,6 @@
 # Auto Tiling
 
-<!-- md-trans-meta sourceCommit=9d821ee607484f54716ece49d9dbdbe1c4f9524d translatedAt=2026-11-06T10:35:56.614Z pushedAt=2026-11-13T02:31:03.165Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T08:05:27.138Z pushedAt=2026-12-15T10:46:01.119Z nl=2 -->
 
 In the schedule phase, the system generates multiple optimized tiling graphs based on the AscIR graph input on the frontend. The Auto Tiling module is required to evaluate the optimal tiling solution and the corresponding kernel performance of these graphs to select the optimal template.
 
@@ -17,11 +17,11 @@ The execution logic of the kernel is expressed in AscIR. Auto Tiling extracts ke
 
     Auto Tiling must ensure that the local buffer usage of each level is within the range allowed by the hardware. For example, the sum of the sizes of the TQue/TBuf requested by the kernel and temporary buffer cannot exceed the UB size limit of the hardware. AscIR expresses the location of each tensor on the GM/UB and the reuse relationships between tensors. Based on the information, Auto Tiling symbolizes the constraints of the local buffer at each level.
 
-    For details about TQue and TBuf, see [Ascend C Operator Development](https://gitcode.com/cann/asc-devkit/blob/master/docs/en/guide/index.md).
+    For details about TQue/TBuf, see [Ascend C Operator Development Guide](https://gitcode.com/cann/asc-devkit/blob/9.3.0/docs/en/guide/index.md).
 
 2. Time consumption formula modeling
 
-    Auto Tiling conducts performance modeling for each API and uses symbols to express the performance of these APIs in each pipeline. The number of API calls is determined based on the loop axis expressed by AscIR. In this way, the total time consumed by all APIs of AscIR in each pipeline is derived. Assume that the execution of the bottleneck pipeline can well hide the execution of non-bottleneck pipelines. Therefore, the total time consumed for task execution is mainly reflected in the time of the bottleneck pipeline, as shown in the following figure.
+    Auto Tiling performs performance modeling on each API and expresses the performance of these APIs on each pipeline in a symbolic form. It determines the call count of each API based on the loop axes expressed by AscIR, thereby deriving the total time consumption of all APIs of the AscIR on each pipeline. It is assumed here that the execution of the bottleneck pipeline can effectively hide the execution of non-bottleneck pipelines. Therefore, the total execution time of tasks is mainly reflected in the time of the bottleneck pipeline, as shown in the figure below:
 
     The following figure shows three pipelines. The bottleneck pipeline is AIV\_MTE2. When AIV\_MTE2 is executed, the execution of AIV\_MTE3 and AIV\_VEC is hidden. The total time consumed by the task is reflected by the time consumed by AIV\_MTE2.
 

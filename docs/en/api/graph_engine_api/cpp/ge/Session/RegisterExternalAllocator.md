@@ -1,13 +1,13 @@
 # RegisterExternalAllocator
 
-<!-- md-trans-meta sourceCommit=0e5c73f3b4489260ae9f6461e1178f02c751dbca translatedAt=2026-10-26T13:20:36.601Z pushedAt=2026-10-28T07:42:19.816Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T07:20:27.374Z pushedAt=2026-12-16T02:04:46.572Z nl=2 -->
 
 ## Header File/Library File
 
 - Header file: \#include <ge/ge\_api.h\>
 - Library file: libge\_runner.so
 
-## Description
+## Function Description
 
 The user registers their own **Allocator** with **GE**, which is applicable to scenarios where the user's memory pool is used.
 
@@ -24,7 +24,7 @@ Status RegisterExternalAllocator(const void *const stream, AllocatorPtr allocato
 | Name | Input/Output | Description |
 | --- | --- | --- |
 | stream | Input | Stream on which the Allocator is registered. |
-| allocator | Input | Smart pointer to the user-defined Allocator object. The Allocator is derived from [Allocator](https://gitcode.com/cann/metadef/blob/master/docs/en/api/README.md). |
+| allocator | Input | Smart pointer to the user Allocator object. Allocator is derived from [Allocator](https://gitcode.com/cann/metadef/blob/9.3.0/docs/en/api/README.md). |
 
 ## Return Value
 

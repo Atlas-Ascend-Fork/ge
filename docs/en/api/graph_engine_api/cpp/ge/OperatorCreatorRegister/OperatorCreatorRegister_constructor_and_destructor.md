@@ -1,12 +1,12 @@
 # OperatorCreatorRegister Constructor and Destructor
 
-<!-- md-trans-meta sourceCommit=84719ef8084affb0771904e2525c615132365471 translatedAt=2026-10-26T12:33:41.718Z pushedAt=2026-10-28T07:42:19.722Z nl=2 -->
+<!-- md-trans-meta sourceCommit=6fb6490d618ca832d83f4b94003e6b4e14b4eaea translatedAt=2026-12-07T07:14:47.569Z pushedAt=2026-12-16T02:04:46.562Z nl=2 -->
 
 ## Header File
 
 \#include <graph/operator\_factory.h\>
 
-## Description
+## Function Description
 
 Constructor and destructor of OperatorCreatorRegister.
 
@@ -34,4 +34,4 @@ The OperatorCreatorRegister constructor returns an object of the OperatorCreator
 
 ## Constraints
 
-Operator registration API. It registers an operator prototype. This API is referenced by other header files and generally does not need to be called directly by you.
+This operator registration API registers an operator prototype. It is referenced by other header files and is generally not called directly by operator developers.

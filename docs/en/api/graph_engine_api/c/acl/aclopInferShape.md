@@ -1,8 +1,8 @@
 # aclopInferShape
 
-<!-- md-trans-meta sourceCommit=dab2d32812d032272e3871f14805454ee3acafe7 translatedAt=2026-11-17T15:04:41.041Z pushedAt=2026-11-18T03:42:30.461Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:22:57.482Z pushedAt=2026-12-16T02:04:46.448Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 <!-- npu="950" id470 -->
 - Ascend 950PR&950DT products: Not supported
@@ -22,9 +22,6 @@
 <!-- npu="910" id475 -->
 - Atlas training products: Supported
 <!-- end id475 -->
-<!-- npu="IPV350" id476 -->
-- IPV350: not supported
-<!-- end id476 -->
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclopInferShape_res.md#id1 -->
 
 ## Function Description

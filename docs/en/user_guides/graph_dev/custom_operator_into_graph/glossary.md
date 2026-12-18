@@ -1,6 +1,6 @@
 # Glossary
 
-<!-- md-trans-meta sourceCommit=557fc263a581ed94fc4bb5447e90358eea64338d translatedAt=2026-11-06T11:11:19.815Z pushedAt=2026-11-13T07:37:38.000Z nl=2 -->
+<!-- md-trans-meta sourceCommit=07d14fce4f58faf43cae487d6713bb2f69e8ec18 translatedAt=2026-12-07T08:16:34.863Z pushedAt=2026-12-15T10:46:01.134Z nl=2 -->
 
 | Glossary | Description |
 | --- | --- |
@@ -13,6 +13,7 @@
 | BaseCustomOp | The common base class of custom operator implementation classes. |
 | EagerExecuteOp | A capability interface that provides the Execute (runtime execution) callback. |
 | ShapeInferOp | A capability interface that provides the InferShape/InferDataType (compile-time inference) callbacks. |
+| SymbolicInferOp | Provides a language-agnostic capability API for the InferSymbol callback (compile-time symbolic Shape/symbolic value inference). |
 | CompilableOp | A capability interface that provides the Compile (online compilation) callback. |
 | PortableOp | A capability interface that provides the Serialize/Deserialize (OM serialization/deserialization) callbacks. |
 | ArgsUpdater | A capability interface that provides the UpdateHostArgs (I/O address refresh) callback. |

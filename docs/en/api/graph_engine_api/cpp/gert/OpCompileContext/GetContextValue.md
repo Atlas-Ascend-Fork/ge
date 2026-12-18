@@ -1,6 +1,6 @@
 # GetContextValue
 
-<!-- md-trans-meta sourceCommit=ebd84524f3722fcbb0fbf1dc47bb792f2e47e3e6 translatedAt=2026-11-17T02:44:06.436Z pushedAt=2026-11-18T02:41:08.882Z nl=2 -->
+<!-- md-trans-meta sourceCommit=6fb6490d618ca832d83f4b94003e6b4e14b4eaea translatedAt=2026-12-07T07:25:24.334Z pushedAt=2026-12-16T02:04:46.583Z nl=2 -->
 
 ## Applicable Products
 
@@ -11,7 +11,7 @@ Supported on all chips.
 - Header file: \#include <exe\_graph/runtime/op\_compile\_context.h\>
 - Library file: liblowering.so
 
-## Description
+## Function Description
 
 In the [`Compile`](../../ge/CompilableOp/Compile.md) callback, a custom operator can use this API to query key information that has been determined at compile time (such as the root graph ID, node ID, and available vector core quantity), and adjust its compile-time behavior accordingly. Parameters are uniformly interpreted by numeric semantics: a Boolean parameter has a value of 0 or 1, and a numeric type parameter has its corresponding numeric value. For parameters that cannot be determined at compile time (such as address refresh enablement, which is determined by the runtime memory type), the query returns false.
 
@@ -34,7 +34,7 @@ bool GetContextValue(ContextParam key, uint64_t &value) const
 | kNodeId | Node ID of the current operator node within the graph, unique within the graph. |
 | kVectorCoreNum | Quantity of vector cores available to the current operator node. When the operator attribute is not configured, it falls back to the global option and then to the platform default. The query fails when all sources are unavailable. |
 | kAiCoreNum | Quantity of AI Cores available to the current operator node. When the operator attribute is not configured, it falls back to the global option and then to the platform default. The query fails when all sources are unavailable. |
-| kAiCpuNum | Quantity of AICPU cores (the static platform `ai_cpu_cnt` is used at compile time). The query fails when it is not configured or fails to be obtained. |
+| kAiCpuNum | AI CPU core count (obtained from the platform static `ai_cpu_cnt` at compile time). The query fails if it is not configured or on query failure. |
 | kStaticModel, kAddressRefreshEnabled | Not supported at compile time. The query returns false. |
 
 ## Return Value

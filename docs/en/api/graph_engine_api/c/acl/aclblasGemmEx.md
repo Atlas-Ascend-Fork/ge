@@ -1,8 +1,8 @@
 # aclblasGemmEx
 
-<!-- md-trans-meta sourceCommit=dab2d32812d032272e3871f14805454ee3acafe7 translatedAt=2026-11-17T13:29:03.050Z pushedAt=2026-11-17T13:46:33.332Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T05:57:26.321Z pushedAt=2026-12-16T02:04:46.350Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 <!-- npu="950" id965 -->
 - Ascend 950PR&950DT products: Not supported
@@ -22,9 +22,6 @@
 <!-- npu="910" id970 -->
 - Atlas training products: Supported
 <!-- end id970 -->
-<!-- npu="IPV350" id971 -->
-- IPV350: not supported
-<!-- end id971 -->
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclblasGemmEx_res.md#id1 -->
 
 ## Function Description

@@ -1,6 +1,6 @@
 # AllocTensorListMsg
 
-<!-- md-trans-meta sourceCommit=688a734ba16efd86f64585d92b25babcec3a2576 translatedAt=2026-11-13T10:09:03.907Z pushedAt=2026-11-16T06:11:08.681Z nl=2 -->
+<!-- md-trans-meta sourceCommit=abc081420c9f8dbc57e62d89634dc4ae3d917e68 translatedAt=2026-12-07T06:46:01.445Z pushedAt=2026-12-15T10:46:00.902Z nl=2 -->
 
 ## Applicable Products
 
@@ -11,7 +11,7 @@
 - Atlas A2 products: Supported
 <!-- end id2 -->
 
-## Function
+## Function Description
 
 Allocates a contiguous buffer based on the input dtype shapes array to hold a Tensor array.
 

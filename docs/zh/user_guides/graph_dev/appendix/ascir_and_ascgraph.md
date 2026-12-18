@@ -18,17 +18,21 @@ AscendC IR（以下简称AscIR）是一套基于Ascend C语言定义的IR，专�
 
 ```c++
 REG_ASC_IR(Load)
-    .Input("T")
-    .Output("T")
-    .Attr<Expression>(offset, 0)
-    .DataType("T", {DT_FLOAT, DT_FLOAT16});
+    .Input("x", "T")
+    .Output("y", "T")
+    .Attr<Expression>("offset")
+    .ComputeType(ComputeType::kComputeLoad)
+    .Impl(v1_soc_versions, {af::ascir::AscIrImplCreator<af::ascir::LoadAscIrAttImpl>(),
+                            af::ascir::AscIrImplCreator<af::ascir::LoadAscIrCodegenImpl>(),
+                            {{"T", TensorType{DT_INT8, DT_UINT8, DT_INT16, DT_UINT16, DT_INT32, DT_UINT32, DT_FLOAT16,
+                                              DT_FLOAT, DT_INT64, DT_BF16}}}});
 ```
 
 上述代码定义了一个类型为Load的IR，该IR：
 
-- 有一个输入，类型可以为DT\_FLOAT、DT\_FLOAT16两种。
+- 有一个输入，类型可以为DT\_INT8、DT\_UINT8、DT\_INT16、DT\_UINT16、DT\_INT32、DT\_UINT32、DT\_FLOAT16、DT\_FLOAT、DT\_INT64、DT\_BF16。
 - 有一个输出，该输出的类型与输入相同。
-- 有一个属性，属性名为offset，该属性的数据类型是int64\_t，默认值是0。
+- 有一个属性，属性名为offset。
 
 除了上述信息，AscIR通常需要提供如下额外的信息：支持的输入输出内存硬件类型（内存硬件类型，是指GM或UB构图时，需要严格满足AscIR定义的所有要求，否则会导致后续流程出错）。一般来说，AscIR分为两类：
 
@@ -163,12 +167,12 @@ AscGraph通过特定类型的节点表达输入和输出，其对应的AscIR：
 
 - **Data类型的AscIR**表示图的输入。
   - Data AscIR无输入，只有一个输出，对应图的某个输入。
-  - 其int32\_t index属性用于指示该输入在图中的序号。
+  - 其int64\_t index属性用于指示该输入在图中的序号。
   - 每个Data节点对应一个图输入，与其相连的节点即是读取该输入的算子。
 
 - **Output类型的AscIR**表示图的输出。
   - Output AscIR无输出，只有一个输入，对应图的某个输出。
-  - 其int index属性用于指示该输出在图中的序号。
+  - 其int64\_t index属性用于指示该输出在图中的序号。
   - 每个Output节点对应一个图输出，与其相连的节点即是整图的最终输出算子。
 
 **与常规节点的输入、输出不同，Data的输出、Output的输入分别代表AscGraph的输入、输出，是AscGraph对外部的承诺，在整个后端运行过程中，不允许被修改。**
@@ -227,7 +231,7 @@ Reduction类操作，不存在keep\_dims参数，总是认为keep\_dims=true。
   - **kAxisTypeMerged**：多个轴合并后的轴。
 
 - **from**：如果本轴是被切分而来，那么from中保存被切分轴；如果本轴是由多个轴合并而来，那么from中保存合并前的轴。
-- **split\_pair**：如果本轴是被切分而来，那么split\_pair中保存同一次切分时产生的另外一根轴。
+- **split\_pair\_other\_id**：如果本轴是被切分而来，那么`split_pair_other_id`中保存同一次切分时产生的另外一根轴。
 
 #### 向量化和循环轴
 

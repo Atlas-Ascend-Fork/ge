@@ -1,12 +1,12 @@
 # Quick Start
 
-<!-- md-trans-meta sourceCommit=ba12e592e8f84bc59709464bd3ad6ca010498d8b translatedAt=2026-11-06T11:40:38.080Z pushedAt=2026-11-16T02:09:26.902Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T08:24:24.568Z pushedAt=2026-12-15T10:46:01.148Z nl=2 -->
 
 ## Converting an ONNX Model Using ATC
 
 This section describes how to use the ATC command to convert a model file in the .onnx format and perform inference on an AI processor.
 
-For model files exported by frontend frameworks such as PyTorch, TensorFlow, and MindSpore, GE provides the model conversion capability. It supports using the ATC command-line tool to convert a model into an offline model adapted to the AI processor and perform inference in graph mode. ATC currently supports the following:
+For model files exported by frontend frameworks such as PyTorch, TensorFlow, and MindSpore, GE provides the model conversion capability. It supports using the ATC command-line tool to convert the model to an offline model adapted to the AI processor, and run inference in graph mode. ATC currently supports:
 
 - Converting a model in the \*.onnx format into a model in the \*.om format
 - Converting a model in the \*.pb format into a model in the \*.om format
@@ -34,21 +34,21 @@ The following uses the conversion of a model in the \*.onnx format into a model 
         <!-- npu="910b,910,310p,310b" id3 -->
         - For the following products: run the `npu-smi info` command on the server where the AI processor is installed to obtain the **Name** information. The actual configuration value is AscendName. For example, if the **Name** value is `xxxyy`, the actual configuration value is `Ascendxxxyy`.
 
-            Atlas A2 series products
+            Atlas A2 products
 
             Atlas 200I/500 A2 inference products
 
-            Atlas inference series products
+            Atlas inference products
 
-            Atlas training series products
+            Atlas training products
         <!-- end id3 -->
         <!-- npu="A3" id2 -->
-        - For Atlas A3 series products, run the `npu-smi info -t board -i id -c chip_id` command on the server where the AI processor is installed to query and obtain the **Chip Name** and **NPU Name** information. The actual configuration value is Chip Name\_NPU Name. For example, if the **Chip Name** value is `Ascendxxx` and the **NPU Name** value is 1234, the actual configuration value is `Ascendxxx_1234`. Where:
+        - For Atlas A3 products, run the `npu-smi info -t board -i id -c chip_id` command on the server where the AI processor is installed to query and obtain the **Chip Name** and **NPU Name** information. The actual configuration value is Chip Name\_NPU Name. For example, if the **Chip Name** value is `Ascendxxx` and the **NPU Name** value is 1234, the actual configuration value is `Ascendxxx_1234`. Where:
             - id: device ID. The NPU ID obtained by running the **npu-smi info -l** command is the device ID.
             - chip\_id: chip ID. The Chip ID obtained by running the **npu-smi info -m** command is the chip ID.
         <!-- end id2 -->
         <!-- npu="950" id4 -->
-        - For Ascend 950PR&950DT series products, run the `npu-smi info -t board -i id` command on the server where the AI processor is installed to query and obtain the **Chip Name** and **NPU Name** information. The actual configuration value is Chip Name\_NPU Name. For example, if the **Chip Name** value is `Ascendxxx` and the **NPU Name** value is 1234, the actual configuration value is `Ascendxxx_1234`.
+        - For Ascend 950PR&950DT products, run the `npu-smi info -t board -i id` command on the server where the AI processor is installed to query and obtain the **Chip Name** and **NPU Name** information. The actual configuration value is Chip Name\_NPU Name. For example, if the **Chip Name** value is `Ascendxxx` and the **NPU Name** value is 1234, the actual configuration value is `Ascendxxx_1234`.
 
             Where id is the device ID. The NPU ID obtained by running the **npu-smi info -l** command is the device ID.
         <!-- end id4 -->
@@ -68,7 +68,7 @@ The following uses the conversion of a model in the \*.onnx format into a model 
 
 4. Follow-up operations.
 
-   After the model is converted into an \*.om offline model, you can call the model loading API to load the converted \*.om offline model, and then call the model execution API for inference. The following is a brief process of loading a model file from a file and performing inference. For details about model loading and inference, see the "Model Inference" section in [Application Development](https://gitcode.com/cann/docs/blob/master/docs/en/app-dev/c/00_acl_cpp_dev.md).
+   After the model is converted to an **\*.om** offline model, you can call the model loading API to load the converted **\*.om** offline model, and then call the model execution API for inference. The following is a brief process of loading a model file and running inference. For detailed methods of model loading and inference, see the "Model Inference" chapter in [Application Development Programming Guide](https://gitcode.com/cann/docs/blob/9.3.0/docs/en/app-dev/c/00_acl_cpp_dev.md).
 
   ```c++
   // 1. Specify the model path.
@@ -82,11 +82,11 @@ The following uses the conversion of a model in the \*.onnx format into a model 
   ret = aclmdlUnload(modelId);
   ```
 
-## Building a Graph from Scratch Using APIs
+## Building a Graph Using APIs
 
 The C++ graph engine APIs of GE provide two ways to construct a graph:
 
-- **Using graph engine APIs to construct a new graph**: You add operators to the compute graph one by one through the graph engine APIs to construct a compute graph represented by Ascend IR.
+- **Using the graph engine API to build a graph**: The user adds operators to the compute graph one by one through the graph engine API to build a compute graph represented by Ascend IR.
 - **Using the Parser API to parse an original model into a graph**: You use the Parser API to parse a framework model file (such as \*.onnx and \*.pb formats) into a compute graph represented by Ascend IR.
 
 This section combines the preceding two scenarios to describe how to construct a graph. After the graph is constructed, you can modify it as required and then compile it into an offline model adapted to the AI processor. The overall process is as follows:
@@ -96,14 +96,14 @@ This section combines the preceding two scenarios to describe how to construct a
 The process is described as follows:
 
 1. Before constructing a graph, set up the environment, install the corresponding CANN software package, and analyze the network structure. If there are unsupported operators, develop the corresponding operators and deploy them to the hardware environment.
-    1. If you **use graph engine APIs to construct a new graph**, determine the following information based on the original network:
+    1. If the graph engine API is used to build a graph, the following information must be clarified based on the original network:
         1. The operators contained in the network, as well as the inputs, outputs, attributes, and other information of these operators.
         2. The relationships between operators in the network.
-        3. Check whether the operators in the original network are supported by the AI processor. For the currently supported operators, see the "Ascend IR Operator Specifications" section in [Operator Library](https://hiascend.com/document/redirect/CannCommunityOplist). If an operator is not supported or does not meet the actual requirements, developers can customize an Ascend C operator by referring to [Ascend C Operator Development](https://gitcode.com/cann/asc-devkit/blob/master/docs/en/guide/index.md), or customize a TBE operator by referring to [TBE & AI CPU Operator Development](https://hiascend.com/document/redirect/CannCommunityOpdevWizard). After selecting one of the methods, deploy the operator to the hardware environment.
+        3. Confirm that the operators in the original network are supported by the AI processor. For the currently supported operators, see the "Ascend IR Operator Specification" chapter in [Operator Library](https://hiascend.com/document/redirect/CannCommunityOplist). If an operator is not supported or does not meet actual requirements, developers can customize an Ascend C operator by referring to [Ascend C Operator Development Guide](https://gitcode.com/cann/asc-devkit/blob/9.3.0/docs/en/guide/index.md), or customize a TBE operator by referring to [TBE&AI CPU Operator Development](https://hiascend.com/document/redirect/CannCommunityOpdevWizard). After selecting a method, deploy the operator to the hardware environment.
 
-    2. If **the Parser API is used to parse the original model into a Graph**, check whether the operators in the original network are supported by the AI processor. For the currently supported operators, see the "Ascend IR Operator Specifications" section in [Operator Library](https://hiascend.com/document/redirect/CannCommunityOplist). If an operator is not supported or does not meet the actual requirements, customize an Ascend C operator by referring to [Ascend C Operator Development](https://gitcode.com/cann/asc-devkit/blob/master/docs/en/guide/index.md), or customize a TBE operator by referring to [TBE & AI CPU Operator Development](https://hiascend.com/document/redirect/CannCommunityOpdevWizard). After selecting one of the methods, deploy the operator to the hardware environment.
+    2. If the Parser API is used to parse the original model into a graph, confirm that the operators in the original network are supported by the AI processor. For the currently supported operators, see the "Ascend IR Operator Specification" chapter in [Operator Library](https://hiascend.com/document/redirect/CannCommunityOplist). If an operator is not supported or does not meet actual requirements, customize an Ascend C operator by referring to [Ascend C Operator Development Guide](https://gitcode.com/cann/asc-devkit/blob/9.3.0/docs/en/guide/index.md), or customize a TBE operator by referring to [TBE&AI CPU Operator Development](https://hiascend.com/document/redirect/CannCommunityOpdevWizard). After selecting a method, deploy the operator to the hardware environment.
 
-2. Build a Graph. Developers can build a Graph from scratch using the graph engine API, or parse the original model into a Graph using the Parser API.
+2. Build a graph. Developers can use the graph engine API to build a graph, or use the Parser API to parse the original model into a graph.
 3. Modify the Graph. If developers want to optimize the Graph structure, they can directly modify the built Graph into the desired structure.
 4. Compile and run the Graph. Developers can compile the modified Graph into an offline model adapted to the AI processor, and then load the model through the model loading API for on-board inference. Alternatively, they can directly run the Graph to obtain the running result.
 
@@ -117,7 +117,7 @@ Click [Build a Graph Using APIs](https://gitee.com/ascend/samples/tree/master/cp
 ├── Makefile                    // Compilation script
 ├── CMakeLists.txt              // Compilation script
 ├── data
-│   ├──data_generate.py        // Used to generate the data required by the Graph, such as weights and biases, when building a Graph from scratch using the graph engine API
+│   ├──data_generate.py        // Used to generate the data information required by the Graph, such as weight and data such as bias, when the graph engine API is used to build the Graph
 │   ├──tensorflow_generate.py  // Used to generate a TensorFlow model in .pb format when parsing an original TensorFlow model into a Graph using the Parser API
 │   ├──caffe_generate.py       // Used to generate a Caffe model in .pbtxt format and a weight file in .caffemodel format when parsing an original Caffe model into a Graph using the Parser API
 ├── scripts
@@ -128,7 +128,7 @@ Click [Build a Graph Using APIs](https://gitee.com/ascend/samples/tree/master/cp
 The sample provides the following functions:
 
 1. Build a graph.
-    - **Use graph engine APIs to construct a new graph**
+    - **Using the graph engine API to build a graph**
 
         The graph structure constructed in this sample is as follows:
 
@@ -156,7 +156,7 @@ The sample provides the following functions:
 
 1. Prepare the environment.
     - See [Environment Preparation](environment_setup.md) to set up the environment and configure environment variables.
-    - To parse the original model in the TensorFlow framework into a Graph, set up the TensorFlow 1.15.0 environment. The following is an example of installing it as the root user on the x86 architecture:
+    - If the original TensorFlow framework model is parsed into a graph, a TensorFlow 1.15.0 environment must be set up. The following is an example of installing TensorFlow as the root user on the x86 architecture:
 
         ```python
         pip3 install tensorflow-cpu==1.15
@@ -165,7 +165,7 @@ The sample provides the following functions:
         If you install it as a non-root user, add the --user parameter to the end of the preceding command. If the architecture is aarch64, see [TensorFlow 1.15 Model Migration](https://hiascend.com/document/redirect/tfcommunityguide) \> to install the open-source framework TensorFlow 1.15.
 
 2. Prepare the graph construction data.
-    - **Build a Graph from scratch using the graph engine API**.
+    - **Using the graph engine API to build a graph**.
 
         Run the data generation script in the data directory. The command is as follows:
 
@@ -205,7 +205,7 @@ The sample provides the following functions:
 
 4. Run the code.
 
-    - **Build a Graph from scratch using the graph engine API**.
+    - **Using the graph engine API to build a graph**.
 
         Run the following command in the out folder:
 
@@ -245,7 +245,7 @@ The sample provides the following functions:
 
 5. Follow-up operations.
 
-    After the model is converted into an \*.om offline model, you can call the model loading API to load the converted \*.om offline model, and then call the model execution API for inference. For details about model loading and inference, see "Model Inference" in [Application Development](https://gitcode.com/cann/docs/blob/master/docs/en/app-dev/c/00_acl_cpp_dev.md).
+    After the model is converted to an offline model, the model loading API can be called to load the converted offline model, and then the model execution API can be called for inference. For detailed methods of model loading and inference, see "Model Inference" in [Application Development Programming Guide](https://gitcode.com/cann/docs/blob/9.3.0/docs/en/app-dev/c/00_acl_cpp_dev.md).
 
 ### Code Analysis
 
@@ -260,7 +260,7 @@ Open the "src/main.cpp" file, start with the main function to understand the cod
     {
         // 1. Build a Graph
         Graph graph1("IrGraph1");
-           // 1.1 Build a Graph from scratch using the graph engine API
+           // 1.1 Use the graph engine API to build the Graph.
             ret = GenGraph(graph1);
 
            // 1.2 Parse the original model into a Graph using the Parser API

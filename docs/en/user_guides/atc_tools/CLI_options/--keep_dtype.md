@@ -1,8 +1,8 @@
 # --keep\_dtype
 
-<!-- md-trans-meta sourceCommit=6693584152164a17682ed389feb8e51961ab9533 translatedAt=2026-11-16T14:11:00.563Z pushedAt=2026-11-17T11:01:55.288Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:24:39.814Z pushedAt=2026-12-15T10:46:00.870Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 Supported on all chips.
 
@@ -14,10 +14,10 @@ In inference scenarios, when the [--precision\_mode](--precision_mode.md) or [--
 
 ## Related Parameters
 
-- This parameter must be used together with the [--precision\_mode](--precision_mode.md) or [--precision\_mode\_v2](--precision_mode_v2.md) parameter. However, when [--precision\_mode](--precision_mode.md) is set to must\_keep\_origin\_dtype or [--precision\_mode\_v2](--precision_mode_v2.md) is set to origin, the --keep\_dtype parameter does not take effect.
+- This parameter must be used together with the [--precision\_mode](--precision_mode.md) or [--precision\_mode\_v2](--precision_mode_v2.md) parameter. However, when [--precision\_mode](--precision_mode.md) is set to **must\_keep\_origin\_dtype** or [--precision\_mode\_v2](--precision_mode_v2.md) is set to **origin**, the **--keep\_dtype** parameter does not take effect.
 - Both the [--customize\_dtypes](--customize_dtypes.md) parameter and the [--keep\_dtype](--keep_dtype.md) parameter are used to set the computation precision of operators. In scenarios where the model inference precision needs to be improved, it is recommended to first use the [--keep\_dtype](--keep_dtype.md) parameter to retain the original graph precision. If the precision still cannot be improved, you can try using the [--customize\_dtypes](--customize_dtypes.md) parameter to customize the computation precision of one or more operators.
 
-    Note, however, that when the [--customize\_dtypes](--customize_dtypes.md) parameter is used and operators are configured by name, the operator names may change due to fusion, splitting, and other operations during internal model optimization, which may cause the configuration to fail to take effect and thus fail to improve precision. In this case, you can obtain logs to locate the issue. For details about logs, see *[Log Reference](https://gitcode.com/cann/runtime/blob/master/docs/en/log_ref/README.md)*.
+    However, note that when the [--customize\_dtypes](--customize_dtypes.md) parameter is used and operators are configured by operator name, fusion, splitting, and other operations during internal model optimization may cause the operator names to change. This in turn causes the configuration to fail to take effect and the goal of improving precision is not achieved. Logs can be further obtained to locate the issue. For details about logs, see [Log Reference](https://gitcode.com/cann/runtime/blob/9.3.0/docs/en/log_ref/README.md).
 
 - If both the [--customize\_dtypes](--customize_dtypes.md) parameter and the [--keep\_dtype](--keep_dtype.md) parameter are used, the precision set by the [--customize\_dtypes](--customize_dtypes.md) parameter prevails.
 
@@ -38,7 +38,7 @@ None.
 
 ## Example
 
-- If the configuration file contains operator names, the configuration example is as follows (the file name is _exceptionlist.cfg_ as an example):
+- If the configuration file contains operator names, the configuration example is as follows (the file name is **_exceptionlist.cfg_** as an example):
 
     ```text
     Opname1
@@ -46,7 +46,7 @@ None.
     …
     ```
 
-- If the configuration file contains operator types, the configuration example is as follows (the file name is _exceptionlist.cfg_ as an example):
+- If the configuration file contains operator types, the configuration example is as follows (the file name is **_exceptionlist.cfg_** as an example):
 
     ```text
     OpType::TypeName1
@@ -63,13 +63,13 @@ fp32_vars/Relu
 OpType::Relu
 ```
 
-Upload the configured _exceptionlist.cfg_ file to any directory on the server where the ATC tool is located, for example, to $HOME. The usage example is as follows:
+Upload the configured **_exceptionlist.cfg_** file to any directory on the server where the ATC tool is located, for example, to **$HOME**. The usage example is as follows:
 
 ```bash
 atc --keep_dtype=$HOME/exceptionlist.cfg --precision_mode=force_fp16 ...
 ```
 
-During model compilation, the operators in the _exceptionlist.cfg_ file retain the precision of the original network model, that is, the precision does not change. The operators in the remaining network models are compiled in the precision mode specified by the [--precision\_mode](--precision_mode.md) or [--precision\_mode\_v2](--precision_mode_v2.md) parameter.
+During model compilation, the operators in the **_exceptionlist.cfg_** file retain the precision of the original network model, that is, the precision does not change. The operators in the remaining network models are compiled in the precision mode specified by the [--precision\_mode](--precision_mode.md) or [--precision\_mode\_v2](--precision_mode_v2.md) parameter.
 
 ## Dependency Constraints
 

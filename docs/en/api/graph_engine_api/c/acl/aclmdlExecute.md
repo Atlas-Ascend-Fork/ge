@@ -1,8 +1,8 @@
 # aclmdlExecute
 
-<!-- md-trans-meta sourceCommit=aaa82213df16687539020ed5cae4f006363bb63c translatedAt=2026-11-17T14:12:56.894Z pushedAt=2026-11-18T03:29:00.631Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:07:48.197Z pushedAt=2026-12-16T02:04:46.391Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 <!-- npu="950" id755 -->
 - Ascend 950PR&950DT products: Supported
@@ -22,9 +22,6 @@
 <!-- npu="910" id760 -->
 - Atlas training products: Supported
 <!-- end id760 -->
-<!-- npu="IPV350" id761 -->
-- IPV350: not supported
-<!-- end id761 -->
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclmdlExecute_res.md#id1 -->
 
 ## Function Description
@@ -72,6 +69,6 @@ The sample code for freeing memory and resetting aclDataBuffer is as follows:
 ```c
 aclDataBuffer *dataBuffer = aclmdlGetDatasetBuffer(output, 0); // Obtain the corresponding dataBuffer by index.
 void *data = aclGetDataBufferAddr(dataBuffer);  // Obtain the Device pointer of data.
-aclrtFree(data ); // Free the Device memory.
+aclrtFree(data); // Free device memory.
 aclUpdateDataBuffer(dataBuffer, nullptr, 0); // Reset the content in dataBuffer for the next inference.
 ```

@@ -1,6 +1,6 @@
 # Quick Start
 
-<!-- md-trans-meta sourceCommit=557fc263a581ed94fc4bb5447e90358eea64338d translatedAt=2026-11-06T11:16:14.454Z pushedAt=2026-11-13T11:17:35.830Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T08:18:43.050Z pushedAt=2026-12-15T10:46:01.136Z nl=2 -->
 
 ## Run a Minimal Example in 10 Minutes
 
@@ -10,7 +10,7 @@ This sample uses the Add operator as an example to show how to integrate an Asce
 PyTorch invocation → FX graph → TorchAir converter → GE graph → GE callback Execute → launch Ascend C kernel
 ```
 
-For the complete sample code, see [ascendc\_add\_custom](https://gitcode.com/cann/ge/blob/master/examples/custom_op/ascendc_add_custom/README.md).
+For the complete sample code, see [ascendc\_add\_custom](https://gitcode.com/cann/ge/blob/9.3.0/examples/custom_op/ascendc_add_custom/README_en.md).
 
 1. Obtaining the Sample
 

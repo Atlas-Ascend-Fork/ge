@@ -1,8 +1,8 @@
 # --h2d\_overlapped\_with\_compute
 
-<!-- md-trans-meta sourceCommit=17c885a7f6b17398067f092afcfd15e2585329ed translatedAt=2026-11-16T13:57:17.698Z pushedAt=2026-11-17T08:48:27.893Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:22:24.162Z pushedAt=2026-12-15T10:46:00.868Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 Supported on all chips.
 
@@ -19,7 +19,7 @@ After sorting, each input initially corresponds to an independent H2D copy. Next
 
 The first group completes the copy before the model starts computing; the remaining groups are copied during model computation and overlap with model computation.
 
-Note that **this parameter is currently a reserved function and is not recommended for configuration**. The feature takes effect only when the input at execution is Host memory (the H2D copy source is on the Host side). However, the input of the existing ACL model execution API (such as aclmdlExecute) is fixed in Device memory handling and cannot pass in Host input. Therefore, models compiled through atc cannot enable this feature end-to-end for now. After the ACL API exposure of Host input passing is available in the future, this parameter can be used normally.
+Note that **this parameter is currently a reserved function and is not recommended for configuration**. The feature takes effect only when the input at execution is host memory (the H2D copy source is on the host side). However, the input of the existing ACL model execution API (such as **aclmdlExecute**) is fixed in device memory handling and cannot pass in host input. Therefore, models compiled through **atc** cannot enable this feature end-to-end for now. After the ACL API exposure of host input passing is available in the future, this parameter can be used normally.
 
 ## Related Parameters
 
@@ -51,13 +51,13 @@ None.
 
 ## Recommended Configuration and Benefits
 
-Applies to scenarios with static shape and a single-stream graph, where the model contains many Host inputs, the H2D copy overhead is large, and the front-end computation of the model can cover partial input copy.
+Applies to scenarios with static shape and a single-stream graph, where the model contains many host inputs, the H2D copy overhead is large, and the front-end computation of the model can cover partial input copy.
 
 It is recommended to first configure it as "1" to let GE perform automatic planning, and check the actual grouping result through the INFO log above.
 
 If the profiling trace shows that the model computation has obvious H2D waiting, it indicates that the waited copy group is too long. In this case, manually adjust the group boundary to reduce the number of copies in this group.
 
-> Note: The GE INFO log is set through the environment variable `ASCEND_GLOBAL_LOG_LEVEL`. The value `1` indicates the INFO level (0=DEBUG, 1=INFO, 2=WARN, 3=ERROR). For details, see [*Environment Variable Reference*](https://gitcode.com/cann/docs/blob/master/docs/en/env-vars/README.md).
+> Note: The GE INFO log is set through the environment variable `ASCEND_GLOBAL_LOG_LEVEL`. A value of `1` indicates the INFO level (0=DEBUG, 1=INFO, 2=WARN, 3=ERROR). For details, see [Environment Variable Reference](https://gitcode.com/cann/docs/blob/9.3.0/docs/en/env-vars/README.md).
 
 ## Example
 
@@ -77,7 +77,7 @@ If the profiling trace shows that the model computation has obvious H2D waiting,
 
 - Currently takes effect only for static shape models.
 - Currently supports only single-stream graphs.
-- The feature takes effect only when the input at execution is Host memory. Currently limited by the ACL model execution API (the input is fixed in Device memory handling), it cannot be enabled end-to-end and is a reserved function. It can be used normally after the ACL API exposure of Host input.
+- The feature takes effect only when the input at execution is host memory. Currently limited by the ACL model execution API (the input is fixed in device memory handling), it cannot be enabled end-to-end and is a reserved function. It can be used normally after the ACL API exposure of host input.
 - The manually configured boundary must be a non-negative integer and in ascending permutation.
 - The manually configured boundary must be based on the input sorting and grouping result printed in the current model log.
 - After the model structure or topology sorting changes, the group boundary needs to be reconfirmed.

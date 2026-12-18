@@ -1,6 +1,6 @@
 # Dynamic Shape
 
-<!-- md-trans-meta sourceCommit=03b8f43b8d6d016735ca55a32b59cd73bc779bda translatedAt=2026-11-17T02:50:52.405Z pushedAt=2026-11-18T02:41:08.896Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:48:58.347Z pushedAt=2026-12-16T02:04:46.505Z nl=2 -->
 
 ## INPUT\_SHAPE
 
@@ -26,11 +26,7 @@ Shape information of the model input. This parameter actually corresponds to the
     Atlas 200I/500 A2 inference product **does not support setting the shape range**.
     <!-- end id1 -->
 
-    <!-- npu="IPV350" id2 -->
-    IPV350 **does not support setting the shape range**.
-    <!-- end id2 -->
-
-    When setting the INPUT\_SHAPE parameter, you can set the value of the corresponding dimension to a range, for example, 1\~10. **The set range value must be valid**.
+    When setting the **INPUT\_SHAPE** parameter, the value of the corresponding dimension can be set to a range, for example 1 to 10, and **the set range value must be valid**.
 
     - Setting by name is supported: "input\_name1:n1,c1,h1,w1;input\_name2:n2,c2,h2,w2", for example: "input\_name1:8\~20,3,5,-1;input\_name2:5,3\~9,10,-1". The specified node must be placed in double quotes, and nodes are separated by English semicolons. input\_name must be the node name in the network model before conversion. If you know the name of the data node, setting by name is recommended.
     - Setting by index is supported: "n1,c1,h1,w1;n2,c2,h2,w2", for example: "8\~20,3,5,-1;5,3\~9,10,-1". The node name can be omitted, nodes are arranged in index order, and nodes are separated by English semicolons. When setting the shape range by index, the data node needs to set the index attribute to indicate which input it is, with the index starting from 0.
@@ -165,7 +161,7 @@ For detailed usage examples and usage notes, see [more features \> dynamic Batch
 <!-- npu="910b" id51 -->
 - Atlas A2 series products: Supported
 <!-- end id51 -->
-<!-- npu="310b" id52 -->
+<!-- npu="910b" id52 -->
 - Atlas 200I/500 A2 inference product: Supported
 <!-- end id52 -->
 <!-- npu="310p" id53 -->
@@ -174,10 +170,7 @@ For detailed usage examples and usage notes, see [more features \> dynamic Batch
 <!-- npu="910" id54 -->
 - Atlas training products: Supported
 <!-- end id54 -->
-<!-- npu="IPV350" id55 -->
-- IPV350: Not supported
-<!-- end id55 -->
-<!-- @ref: ge/res/docs/en/api/graph_engine_api/cpp/ge/aclgrphBuildModel_config_params/dynamic_shape_res.md#id2 -->
+<!-- @ref: ge/res/docs/zh/api/graph_engine_api/cpp/ge/aclgrphBuildModel_config_params/dynamic_shape_res.md#id2 -->
 
 ## DYNAMIC\_IMAGE\_SIZE
 
@@ -255,10 +248,7 @@ For detailed usage examples and usage notes, see [more features \> dynamic resol
 <!-- npu="910" id22 -->
 - Atlas training products: Supported
 <!-- end id22 -->
-<!-- npu="IPV350" id23 -->
-- IPV350: Not supported
-<!-- end id23 -->
-<!-- @ref: ge/res/docs/en/api/graph_engine_api/cpp/ge/aclgrphBuildModel_config_params/dynamic_shape_res.md#id4 -->
+<!-- @ref: ge/res/docs/zh/api/graph_engine_api/cpp/ge/aclgrphBuildModel_config_params/dynamic_shape_res.md#id4 -->
 
 ## DYNAMIC\_DIMS
 
@@ -339,10 +329,7 @@ For detailed usage examples and usage notes, see [more features \> dynamic dimen
 <!-- npu="910" id36 -->
 - Atlas training products: Supported
 <!-- end id36 -->
-<!-- npu="IPV350" id37 -->
-- IPV350: Not supported
-<!-- end id37 -->
-<!-- @ref: ge/res/docs/en/api/graph_engine_api/cpp/ge/aclgrphBuildModel_config_params/dynamic_shape_res.md#id6 -->
+<!-- @ref: ge/res/docs/zh/api/graph_engine_api/cpp/ge/aclgrphBuildModel_config_params/dynamic_shape_res.md#id6 -->
 
 ## AC\_PARALLEL\_ENABLE
 
@@ -388,7 +375,4 @@ When the value of [OFFLINE_MODE](basic_functions.md#offline_mode) is 7, this par
 <!-- npu="910" id44 -->
 - Atlas training products: Supported
 <!-- end id44 -->
-<!-- npu="IPV350" id45 -->
-- IPV350: Not supported
-<!-- end id45 -->
-<!-- @ref: ge/res/docs/en/api/graph_engine_api/cpp/ge/aclgrphBuildModel_config_params/dynamic_shape_res.md#id8 -->
+<!-- @ref: ge/res/docs/zh/api/graph_engine_api/cpp/ge/aclgrphBuildModel_config_params/dynamic_shape_res.md#id8 -->

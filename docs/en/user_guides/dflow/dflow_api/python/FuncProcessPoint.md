@@ -1,6 +1,6 @@
 # FuncProcessPoint
 
-<!-- md-trans-meta sourceCommit=c239275db9361d5c1078e1b46ba8934372340ebc translatedAt=2026-11-16T05:31:51.029Z pushedAt=2026-11-16T07:58:34.580Z nl=2 -->
+<!-- md-trans-meta sourceCommit=abc081420c9f8dbc57e62d89634dc4ae3d917e68 translatedAt=2026-12-07T07:39:43.830Z pushedAt=2026-12-15T10:46:01.056Z nl=2 -->
 
 ## Applicable Products
 
@@ -11,7 +11,7 @@
 - Atlas A2 products: Supported
 <!-- end id2 -->
 
-## Function
+## Function Description
 
 Constructor of FuncProcessPoint. It returns a FuncProcessPoint object.
 

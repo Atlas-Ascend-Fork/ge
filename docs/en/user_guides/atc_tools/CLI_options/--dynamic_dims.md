@@ -1,18 +1,14 @@
 # --dynamic\_dims
 
-<!-- md-trans-meta sourceCommit=dab2d32812d032272e3871f14805454ee3acafe7 translatedAt=2026-11-16T13:50:11.184Z pushedAt=2026-11-17T08:17:14.281Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:16:59.030Z pushedAt=2026-12-15T10:46:00.863Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 <!-- npu="950,A3,910b,910,310p,310b" id2 -->
 Supported on all chips.
 <!-- end id2 -->
 
 <!-- @ref: ge/res/docs/zh/user_guides/atc_tools/CLI_options/--dynamic_dims_res.md#id1 -->
-
-<!-- npu="IPV350" id1 -->
-IPV350: does not support
-<!-- end id1 -->
 
 ## Function Description
 
@@ -22,7 +18,7 @@ To support scenarios where the input format dimensions of networks such as Trans
 
 ## Related Parameters
 
-This parameter must be used together with [--input\_shape](--input_shape.md) and [--input\_format](--input_format.md), and cannot be used at the same time as [--dynamic\_batch\_size](--dynamic_batch_size.md), [--dynamic\_image\_size](--dynamic_image_size.md), or [--insert\_op\_conf](--insert_op_conf.md).
+This parameter must be used together with [--input\_shape](--input_shape.md) and [--input\_format](--input_format.md), and cannot be used together with [--dynamic\_batch\_size](--dynamic_batch_size.md), [--dynamic\_image\_size](--dynamic_image_size.md), or [--insert\_op\_conf](--insert_op_conf.md).
 
 ## Parameter Values
 
@@ -30,12 +26,12 @@ This parameter must be used together with [--input\_shape](--input_shape.md) and
 Set the value in the "dim1,dim2,dim3;dim4,dim5,dim6;dim7,dim8,dim9" format.
 
 **Parameter value format:**
-All levels must be enclosed in double quotation marks. Levels are separated by English **semicolons**, and parameters within each level are separated by English **commas**. The dim values in each level correspond to the -1 identified parameters in the [--input\_shape](--input_shape.md) parameter in sequence. Each level must set as many dimensions as the number of -1 in the [--input\_shape](--input_shape.md) parameter.
+All gears must be enclosed in double quotation marks. Gears are separated by **semicolons**, and parameters within each gear are separated by **commas**. The dim values in each gear correspond to parameters identified by -1 in the [--input\_shape](--input_shape.md) parameter in sequence. Each gear must set as many dimensions as the number of -1 in the [--input\_shape](--input_shape.md) parameter.
 
 **Parameter value constraints:**
 
 <!-- npu="A3,910b,910,310p,310b" id3 -->
-- For the following products, the number of levels is constrained as follows: the number of levels ranges from \(1,100\], that is, at least 2 levels must be set, and a maximum of 100 levels are supported. It is recommended to configure 3\~4 levels.
+- For the following products, the number of gears is constrained as follows: the number of gears ranges from \(1,100\], that is, at least 2 gears must be set, and a maximum of 100 gears are supported. It is recommended to configure 3 to 4 gears.
 
     <!-- npu="A3" id5 -->
     Atlas A3 products
@@ -46,7 +42,7 @@ All levels must be enclosed in double quotation marks. Levels are separated by E
     <!-- end id6 -->
 
     <!-- npu="310b" id7 -->
-    Atlas 200I/500 A2 inference product
+    Atlas 200I/500 A2 inference products
     <!-- end id7 -->
 
     <!-- npu="310p" id8 -->
@@ -59,7 +55,7 @@ All levels must be enclosed in double quotation marks. Levels are separated by E
 <!-- end id3 -->
 
 <!-- npu="950" id4 -->
-- For Ascend 950PR&950DT products, the constraint on the number of levels is as follows: the number of levels ranges from \(1, 256\], that is, at least 2 levels must be set, and a maximum of 256 level configurations are supported. It is recommended to configure 3\~4 levels.
+- For Ascend 950PR&950DT products, the constraint on the number of gears is as follows: the number of gears ranges from \(1, 256\], that is, at least 2 gears must be set, and a maximum of 256 gear configurations are supported. It is recommended to configure 3 to 4 gears.
 <!-- end id4 -->
 
 <!-- @ref: ge/res/docs/zh/user_guides/atc_tools/CLI_options/--dynamic_dims_res.md#id2 -->
@@ -72,7 +68,7 @@ None.
 
 - If the network model has only one input:
 
-    The dim values in each level correspond to the parameters identified by -1 in the [--input\_shape](--input_shape.md) parameter in sequence. If there are several -1 in the [--input\_shape](--input_shape.md) parameter, each level must set several dimensions. For example:
+    The dim values in each gear correspond to the parameters identified by -1 in the [--input\_shape](--input_shape.md) parameter in sequence. If there are several -1 in the [--input\_shape](--input_shape.md) parameter, each gear must set several dimensions. For example:
 
     The ATC parameter value is:
 
@@ -92,19 +88,19 @@ None.
 
 - If the network model has multiple inputs:
 
-    The dim values in each level correspond to the parameters identified by -1 in the network model input parameters in sequence. If there are several -1 in the network model input parameters, each level must set several dimensions. For example, the network model has three inputs, namely data\(1,1,40,T\), label\(1,T\), and mask\(T,T\), where T is dynamically variable. The configuration example is:
+    The dim values in each gear correspond to the parameters identified by -1 in the network model input parameters in sequence. If there are several -1 in the network model input parameters, each gear must set several dimensions. For example, the network model has three inputs, namely data\(1,1,40,T\), label\(1,T\), and mask\(T,T\), where T is dynamically variable. The configuration example is:
 
     ```bash
     atc --input_shape="data:1,1,40,-1;label:1,-1;mask:-1,-1"  --dynamic_dims="20,20,1,1;40,40,2,2;80,60,4,4" --input_format=ND
     ```
 
-    When ATC compiles the model, the supported numbers of input dims combination levels are:
+    When ATC compiles the model, the supported numbers of input dims combination gears are:
 
-    Level 0: data\(1,1,40,20\)+label\(1,20\)+mask\(1,1\)
+    Gear 0: data\(1,1,40,20\)+label\(1,20\)+mask\(1,1\)
 
-    Level 1: data\(1,1,40,40\)+label\(1,40\)+mask\(2,2\)
+    Gear 1: data\(1,1,40,40\)+label\(1,40\)+mask\(2,2\)
 
-    Level 2: data\(1,1,40,80\)+label\(1,60\)+mask\(4,4\)
+    Gear 2: data\(1,1,40,80\)+label\(1,60\)+mask\(4,4\)
 
 ## Dependency Constraints
 

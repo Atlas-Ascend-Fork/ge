@@ -1,8 +1,8 @@
 # aclmdlGetDynamicBatch
 
-<!-- md-trans-meta sourceCommit=fcba9ddddeed35cd2a7a0ade347fab638d62fcb2 translatedAt=2026-11-17T14:20:09.640Z pushedAt=2026-11-18T03:30:55.084Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:10:18.638Z pushedAt=2026-12-16T02:04:46.402Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 <!-- npu="A3" id588 -->
 - Atlas A3 products: Supported
@@ -19,9 +19,6 @@
 <!-- npu="910" id592 -->
 - Atlas training products: Supported
 <!-- end id592 -->
-<!-- npu="IPV350" id593 -->
-- IPV350: not supported
-<!-- end id593 -->
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclmdlGetDynamicBatch_res.md#id1 -->
 
 ## Function Description
@@ -47,6 +44,7 @@ The definition of aclmdlBatch is as follows:
 
 ```c
 const int ACL_MAX_BATCH_NUM = 128;
+typedef struct aclmdBatch {
     size_t batchCount; /** Number of batch batching levels supported in the model */
     uint64_t batch[ACL_MAX_BATCH_NUM]; /** Specific batching levels supported in the model */
 } aclmdlBatch;

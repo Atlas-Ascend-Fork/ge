@@ -1,6 +1,6 @@
 # MapOutput
 
-<!-- md-trans-meta sourceCommit=688a734ba16efd86f64585d92b25babcec3a2576 translatedAt=2026-11-16T03:19:33.364Z pushedAt=2026-11-16T04:53:49.817Z nl=2 -->
+<!-- md-trans-meta sourceCommit=abc081420c9f8dbc57e62d89634dc4ae3d917e68 translatedAt=2026-12-07T07:12:27.173Z pushedAt=2026-12-15T10:46:00.977Z nl=2 -->
 
 ## Applicable Products
 
@@ -11,7 +11,7 @@
 - Atlas A2 products: Supported
 <!-- end id2 -->
 
-## Function
+## Function Description
 
 Maps the output of a FlowNode, indicating that the pp\_output\_index-th output of the ProcessPoint is passed to the node\_output\_index-th output of the FlowNode, and returns the FlowNode node after mapping.
 

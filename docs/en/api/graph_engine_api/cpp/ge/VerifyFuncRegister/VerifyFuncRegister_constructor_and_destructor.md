@@ -1,6 +1,6 @@
 # VerifyFuncRegister Constructor and Destructor
 
-<!-- md-trans-meta sourceCommit=84719ef8084affb0771904e2525c615132365471 translatedAt=2026-10-26T13:37:31.615Z pushedAt=2026-10-28T07:42:19.881Z nl=2 -->
+<!-- md-trans-meta sourceCommit=6fb6490d618ca832d83f4b94003e6b4e14b4eaea translatedAt=2026-12-07T07:22:51.787Z pushedAt=2026-12-16T02:04:46.577Z nl=2 -->
 
 ## Applicable Products
 
@@ -10,7 +10,7 @@ Supported on all chips.
 
 \#include <graph/operator\_factory.h\>
 
-## Description
+## Function Description
 
 **VerifyFuncRegister** constructor and destructor.
 
@@ -37,4 +37,4 @@ The **VerifyFuncRegister** constructor returns an object of the **VerifyFuncRegi
 
 ## Constraints
 
-API for registering the operator **verifyFunc** function. This API is referenced by other header files and generally is not directly called by operator developers.
+This is the operator verifyFunc function registration API. It is referenced by other header files and is generally not called directly by operator developers.

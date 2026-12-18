@@ -1,12 +1,19 @@
 # Running a Graph Synchronously
 
-<!-- md-trans-meta sourceCommit=84719ef8084affb0771904e2525c615132365471 translatedAt=2026-11-06T10:56:34.331Z pushedAt=2026-11-13T04:46:45.557Z nl=2 -->
+<!-- md-trans-meta sourceCommit=1794f5f4efa2f769d01bc6c05ed71ef1d6755e80 translatedAt=2026-12-07T08:11:47.314Z pushedAt=2026-12-15T10:46:01.127Z nl=2 -->
 
 This section describes the main APIs involved in synchronously running a graph and provides calling examples.
 
 ## Feature Overview
 
 After a graph is built, if you want to **directly compile and run the graph to obtain the running result**, refer to this section. The main APIs involved are as follows. For a Session example of compiling and running a graph, see [graph\_run](https://gitee.com/ascend/samples/tree/master/cplusplus/level1_single_api/8_graphrun/graph_run).
+
+In the OM2 scenario:
+
+- If a compute graph is passed in, configure `ge.modelFormat = "7"` through the `options` parameter when calling `AddGraph` to use the OM2 execution path.
+- If an execution graph is passed in, the OM2 execution path is used directly.
+
+For details about the configuration method, refer to [experimental_parameters](../../../api/graph_engine_api/cpp/ge/options_params/experimental_parameters.md).
 
 ![Illustration](../figures/feature_intro_3.png)
 
@@ -42,6 +49,8 @@ After a graph is built, if you want to **directly compile and run the graph to o
 
     ```c++
     std::map<AscendString, AscendString>options;
+    // In the OM2 scenario, if a computation graph is passed in, configure ge.modelFormat as "7" through the options parameter during AddGraph to use the OM2 execution path
+    std::map<AscendString, AscendString> graph_options = {{"ge.modelFormat", "7"}};
     // Create a Session object
     ge::GeSession *session = new GeSession(options);
     // Check whether the Session is created successfully
@@ -58,7 +67,7 @@ After a graph is built, if you want to **directly compile and run the graph to o
     ge::Graph conv_graph;
 
     // Add the Graph to the Session
-    Status ret = session->AddGraph(conv_graph_id, conv_graph);
+    Status ret = session->AddGraph(conv_graph_id, conv_graph, graph_options);
     if(ret != SUCCESS) {
       // ...
       // ...
@@ -83,7 +92,7 @@ After a graph is built, if you want to **directly compile and run the graph to o
     }
     ```
 
-    You can pass options to configure graph running-related information. For details about the related configuration, see [GESession](../../../api/graph_engine_api/cpp/ge/GeSession/GESession.md).
+    Users can pass in **options** to configure graph running-related configuration information. For details about the configuration, see the [GESession constructor](../../../api/graph_engine_api/cpp/ge/GeSession/GESession.md).
 
     The data obtained after the graph runs is stored in the Tensor output\_cov.
 

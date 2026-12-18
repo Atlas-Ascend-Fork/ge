@@ -1,6 +1,6 @@
 # Basic Functions
 
-<!-- md-trans-meta sourceCommit=6693584152164a17682ed389feb8e51961ab9533 translatedAt=2026-11-16T13:32:24.320Z pushedAt=2026-11-18T08:54:25.777Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:06:41.885Z pushedAt=2026-12-15T10:46:00.854Z nl=2 -->
 
 ## Converting an Original Model File or Offline Model to a JSON File
 
@@ -38,7 +38,7 @@ This section uses the ResNet50 network model of the TensorFlow framework as an e
 
 For details about the parameters, see [Parameter Description](../CLI_options/README.md). If the following information is displayed, the conversion is successful.
 <!-- npu="950,A3,910b,910,310p,310b" id2 -->
-If the model conversion fails, see *[Fault Handling](https://gitcode.com/cann/docs/blob/master/docs/en/troubleshooting/00_troubleshooting.md)*\>"Error Code Reference" for auxiliary location.
+If model conversion fails, see [Troubleshooting](https://gitcode.com/cann/docs/blob/9.3.0/docs/en/troubleshooting/00_troubleshooting.md) \> "Error Codes" to assist in locating the issue.
 
 <!-- end id2 -->
 ```console
@@ -91,10 +91,6 @@ After the command is successfully executed, you can view the converted JSON file
 
 ## Offline Model Supports Dynamic batch\_size/ Dynamic Resolution
 
-<!-- npu="IPV350" id1 -->
-**IPV350 does not support dynamic batch\_size and dynamic resolution features.**
-<!-- end id1 -->
-
 ### Scenario Description
 
 In some inference scenarios, for example, a target recognition network is executed after targets are detected, the input batch\_size of the target recognition network is not fixed because the number of targets is not fixed. If each inference is performed based on the maximum batch\_size or the maximum resolution, computing resources are wasted.
@@ -105,7 +101,7 @@ To address this, the ATC tool provides the [--dynamic\_batch\_size](../CLI_optio
 
 The following conversion example uses the ResNet50 network model of the TensorFlow framework as an example. Click [Link](https://gitee.com/ascend/ModelZoo-TensorFlow/tree/master/TensorFlow/contrib/cv/resnet50_for_TensorFlow) and follow the page prompt to obtain the model file of the ResNet50 network (\*.pb).
 
-1. Log in to the development environment as the CANN software package run user, and upload the model file (\*.pb) to any path in the development environment, for example, to the $HOME/module/ directory.
+1. Log in to the development environment as the CANN software package running user, and upload the model file (\*.pb) to any path in the development environment, for example, to the $HOME/module/ directory.
 2. Execute the following command to generate an offline model. (The directories and files used in the following command are examples. Please use the actual ones.)
 
     - Dynamic batch\_size
@@ -130,7 +126,7 @@ The following conversion example uses the ResNet50 network model of the TensorFl
 
     For details about the parameters and their usage, see [Parameter Description](../CLI_options/README.md). If the following information is displayed, the model conversion is successful.
     <!-- npu="950,A3,910b,910,310p,310b" id3 -->
-    If the model conversion fails, see *[Fault Handling](https://gitcode.com/cann/docs/blob/master/docs/en/troubleshooting/00_troubleshooting.md)*\>"Error Code Reference" for auxiliary location.
+    If model conversion fails, see [Troubleshooting](https://gitcode.com/cann/docs/blob/9.3.0/docs/en/troubleshooting/00_troubleshooting.md) \> "Error Codes" to assist in locating the issue.
     <!-- end id3 -->
 
     ```console
@@ -171,7 +167,7 @@ This section uses the ResNet50 network model of the TensorFlow framework as an e
 
     For details about the parameters and their usage, see [Parameter Description](../CLI_options/README.md). If the following information is displayed, the model conversion is successful.
     <!-- npu="950,A3,910b,910,310p,310b" id4 -->
-    If the model conversion fails, see *[Fault Handling](https://gitcode.com/cann/docs/blob/master/docs/en/troubleshooting/00_troubleshooting.md)*\>"Error Code Reference" for auxiliary location.
+    If model conversion fails, see [Troubleshooting](https://gitcode.com/cann/docs/blob/9.3.0/docs/en/troubleshooting/00_troubleshooting.md) \> "Error Codes" to assist in locating the issue.
     <!-- end id4 -->
 
     ```console
@@ -197,7 +193,7 @@ For example, for the ResNet-50 network model in the TensorFlow framework, suppos
 
 This section uses the ResNet50 network model of the TensorFlow framework as an example. Click [Link](https://gitee.com/ascend/ModelZoo-TensorFlow/tree/master/TensorFlow/contrib/cv/resnet50_for_TensorFlow) and follow the page prompts to obtain the ResNet50 network model file (\*.pb).
 
-1. Log in to the development environment as the CANN software package run user, and upload the model file (\*.pb) to any path in the development environment, for example, to the $HOME/module/ directory.
+1. Log in to the development environment as the CANN software package running user, and upload the model file (\*.pb) to any path in the development environment, for example, to the $HOME/module/ directory.
 2. Execute the following command to generate an offline model. (The directories and files used in the following command are examples. Please use the actual ones.)
 
     ```bash
@@ -214,7 +210,7 @@ This section uses the ResNet50 network model of the TensorFlow framework as an e
 
     For details about the parameters and their usage, see [Parameter Description](../CLI_options/README.md). If the following information is displayed, the model conversion is successful.
     <!-- npu="950,A3,910b,910,310p,310b" id5 -->
-    If the model conversion fails, see *[Fault Handling](https://gitcode.com/cann/docs/blob/master/docs/en/troubleshooting/00_troubleshooting.md)*\>"Error Code Reference" for auxiliary location.
+    If model conversion fails, see [Troubleshooting](https://gitcode.com/cann/docs/blob/9.3.0/docs/en/troubleshooting/00_troubleshooting.md) \> "Error Codes" to assist in locating the issue.
     <!-- end id5 -->
 
     ```console

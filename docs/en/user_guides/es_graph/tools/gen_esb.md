@@ -91,8 +91,8 @@ Note: Because environment variables have already been configured in the [Prerequ
 #### Historical Prototype Library Generation Mode Output
 
 - index.json: Version index
-- registry/<ver>/metadata.json: Version metadata
-- registry/<ver>/operators.json: Operator prototype data for that version
+- registry/\<ver>/metadata.json: Version metadata
+- registry/\<ver>/operators.json: Operator prototype data for that version
 
 ## Usage Examples
 

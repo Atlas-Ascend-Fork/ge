@@ -1,12 +1,12 @@
 # build\_model
 
-<!-- md-trans-meta sourceCommit=ba12e592e8f84bc59709464bd3ad6ca010498d8b translatedAt=2026-10-15T03:30:45.799Z pushedAt=2026-10-16T10:53:07.544Z -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T07:30:25.580Z pushedAt=2026-12-16T02:04:46.591Z nl=2 -->
 
 ## Applicable Products
 
 Supported on all chips.
 
-## Description
+## Function Description
 
 Compiles the input **Graph** into an offline model adapted to the AI processor and saves it to a memory buffer.
 
@@ -39,4 +39,4 @@ build_model(graph: Graph, build_options: Optional[dict] = None) -> ModelBuffer
   - To save the model in the memory buffer as an offline model file xx.om, call the **save\_model** API to serialize and save the offline model to a file. For subsequent inference, use the API that loads the model **from a file**, such as **aclmdlLoadFromFile**, and then use the **aclmdlExecute** API to perform inference.
   - If the offline model is stored in the memory buffer: for subsequent inference, use the API that loads the model **from memory**, such as **aclmdlLoadFromMem**, and then use the **aclmdlExecute** API to perform inference.
 
-For details about the APIs, see [Model Management](https://gitcode.com/cann/docs/blob/master/docs/en/app-dev/c/00_acl_cpp_dev.md).
+For details about the API, see the "[Model Management](https://gitcode.com/cann/docs/blob/9.3.0/docs/en/app-dev/c/00_acl_cpp_dev.md)" section.

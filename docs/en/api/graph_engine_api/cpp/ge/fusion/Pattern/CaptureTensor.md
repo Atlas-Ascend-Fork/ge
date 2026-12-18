@@ -1,6 +1,6 @@
 # CaptureTensor
 
-<!-- md-trans-meta sourceCommit=84719ef8084affb0771904e2525c615132365471 translatedAt=2026-10-16T13:31:56.140Z pushedAt=2026-10-28T07:40:22.570Z nl=2 -->
+<!-- md-trans-meta sourceCommit=6fb6490d618ca832d83f4b94003e6b4e14b4eaea translatedAt=2026-12-07T07:02:48.944Z pushedAt=2026-12-16T02:04:46.533Z nl=2 -->
 
 ## Applicable Products
 
@@ -11,11 +11,11 @@ Supported on all chips.
 - Header file: \#include <ge/fusion/pattern.h\>
 - Library file: libge\_compiler.so
 
-## Description
+## Function Description
 
 Captures a Tensor in a Pattern so that it can be obtained in order in [MatchResult](../MatchResult/MatchResult.md).
 
-Captures the output of a Node for later quick retrieval of the Node output in MatchResult by the index used at capture time. Users can obtain the Tensor description from Match Result for verification.
+Captures the output of a node so that it can be quickly obtained from MatchResult by the index used at capture time. You can then retrieve the tensor description from MatchResult for verification.
 
 ## Prototype
 

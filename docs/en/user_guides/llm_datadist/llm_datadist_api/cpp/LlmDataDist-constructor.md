@@ -1,6 +1,6 @@
 # LLMDataDist-constructor
 
-<!-- md-trans-meta sourceCommit=688a734ba16efd86f64585d92b25babcec3a2576 translatedAt=2026-11-16T09:56:24.271Z pushedAt=2026-11-17T06:30:44.431Z nl=2 -->
+<!-- md-trans-meta sourceCommit=abc081420c9f8dbc57e62d89634dc4ae3d917e68 translatedAt=2026-12-07T08:27:19.731Z pushedAt=2026-12-15T10:46:01.149Z nl=2 -->
 
 ## Applicable Products
 
@@ -14,7 +14,7 @@
 - Atlas A2 training products: Not supported
 <!-- end id3 -->
 
-## Function
+## Function Description
 
 Creates an LLM-DataDist object.
 

@@ -1,6 +1,6 @@
 # Precision Comparison
 
-<!-- md-trans-meta sourceCommit=dab2d32812d032272e3871f14805454ee3acafe7 translatedAt=2026-10-26T12:54:28.300Z pushedAt=2026-10-28T07:42:19.755Z nl=2 -->
+<!-- md-trans-meta sourceCommit=398819711d8720cacb410bda085487c9e8ec28dc translatedAt=2026-12-07T07:17:51.450Z pushedAt=2026-12-16T02:04:46.568Z nl=2 -->
 
 ## ge.bufferOptimize
 
@@ -49,6 +49,9 @@ Whether to enable the dump feature.
 - If the "ge.exec.enableDump/ge.exec.enableDumpDebug (choose one of two)" parameter is configured as "1" and "ge.exec.enable\_exception\_dump" is configured as "1" (that is, normal ExceptionDump is enabled), then:
   - For dynamic shape networks, only "ge.exec.enable\_exception\_dump" takes effect.
   - For static shape networks, both "ge.exec.enable\_exception\_dump" and "ge.exec.enableDump/ge.exec.enableDumpDebug (choose one of two)" take effect.
+<!-- npu="950,A3,910b,910,310p" id6 -->
+- When the dump function is enabled in OM2 model scenarios, ensure the driver package version is not lower than Ascend HDK 26.3.0.
+<!-- end id6 -->
 
 ## ge.exec.enableDumpDebug
 
@@ -73,6 +76,9 @@ Whether to enable overflow detection.
 - If the "ge.exec.enableDump/ge.exec.enableDumpDebug (choose one of two)" parameter is configured as "1" and "ge.exec.enable\_exception\_dump" is also configured as "1" (that is, normal ExceptionDump is enabled), then:
   - For dynamic shape networks, only "ge.exec.enable\_exception\_dump" takes effect.
   - For static shape networks, both "ge.exec.enable\_exception\_dump" and "ge.exec.enableDump/ge.exec.enableDumpDebug (choose one of two)" take effect.
+<!-- npu="950,A3,910b,910,310p" id7 -->
+- When the overflow detection function is enabled in OM2 model scenarios, ensure the driver package version is not lower than Ascend HDK 26.3.0.
+<!-- end id7 -->
 
 ## ge.exec.dumpData
 
@@ -98,7 +104,7 @@ Overflow detection mode.
 **Parameter values:**
 
 - aicore\_overflow: AI Core operator overflow detection. It detects whether the output contains abnormal extremely large values (such as 65500, 38400, and 51200 under float16) when the operator input data is normal. Once such an issue is detected, you need to analyze the overflow cause based on the actual network requirements and operator logic, and then modify the operator implementation.
-- atomic\_overflow: Atomic Add overflow detection. In addition to the AI Core, other modules that involve floating-point computation, such as SDMA, are also checked for overflow issues.
+- **atomic\_overflow**: Atomic Add overflow detection. In addition to the AI Core, other modules that involve floating-point calculation, such as SDMA, are checked for overflow issues that occur in these parts.
 - all: Performs both AI Core operator overflow detection and Atomic Add overflow detection.
 
 <!-- npu="A3,910b" id1 -->

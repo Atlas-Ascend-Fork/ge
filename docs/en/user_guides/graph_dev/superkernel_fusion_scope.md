@@ -1,6 +1,6 @@
 # SuperKernel Fusion Scope Marking
 
-<!-- md-trans-meta sourceCommit=8b169bef0bbf4ab4e48c0c6d69dcd8439f17cb6c translatedAt=2026-11-06T11:40:10.949Z pushedAt=2026-11-16T02:03:08.850Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T08:01:28.309Z pushedAt=2026-12-15T10:46:01.114Z nl=2 -->
 
 ## Overview
 
@@ -19,13 +19,13 @@ Ascend 950PR & 950DT products
 Atlas A3 products
 <!-- end id3 -->
 <!-- npu="910b" id4 -->
-Atlas A2 product series
+Atlas A2 products
 <!-- end id4 -->
 <!-- end id1 -->
 
 ### Implementation Principle
 
-When manual calibration by the user is detected, the system performs SuperKernel fusion according to the user-calibrated fusion scope. In terms of the SuperKernel generation strategy, the system groups operators based on their tag sets. Operators with exactly the same tag set are grouped together and enter the subsequent SuperKernel fusion process. The workflow is as follows:
+When manual calibration by the user is detected, the system performs SuperKernel fusion according to the user-calibrated scope. For the SuperKernel generation strategy, the system performs grouping based on the mark set. Operators with exactly the same mark set are classified into one group and enter the subsequent SuperKernel fusion process. The workflow is as follows:
 
 ![](figures/network_topo_example.png)
 
@@ -173,7 +173,7 @@ By calling the [aclskScopeBegin](../../api/graph_engine_api/c/super_kernel/aclsk
     }
     ```
 
-    For details about the preceding ACL APIs, see [Runtime APIs](https://gitcode.com/cann/runtime/blob/master/docs/en/api_ref/README.md).
+    For details about the above ACL APIs, see [Runtime API Reference](https://gitcode.com/cann/runtime/blob/9.3.0/docs/en/api_ref/README.md).
 
 - **Example of key steps for marking an operator as not fused into SuperKernel**
 
@@ -217,4 +217,4 @@ By calling the [aclskScopeBegin](../../api/graph_engine_api/c/super_kernel/aclsk
     }
     ```
 
-    For details about the preceding ACL APIs, see [Runtime APIs](https://gitcode.com/cann/runtime/blob/master/docs/en/api_ref/README.md).
+    For details about the above ACL APIs, see [Runtime API Reference](https://gitcode.com/cann/runtime/blob/9.3.0/docs/en/api_ref/README.md).

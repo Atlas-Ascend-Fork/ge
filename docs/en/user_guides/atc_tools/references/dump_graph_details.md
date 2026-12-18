@@ -1,6 +1,6 @@
 # Dump Graph Details
 
-<!-- md-trans-meta sourceCommit=f21fcdd0483aafceaf30c4bff43b317d1a83ef94 translatedAt=2026-11-16T15:06:06.683Z pushedAt=2026-11-17T12:51:06.183Z nl=2 -->
+<!-- md-trans-meta sourceCommit=6fb6490d618ca832d83f4b94003e6b4e14b4eaea translatedAt=2026-12-07T06:40:09.499Z pushedAt=2026-12-15T10:46:00.889Z nl=2 -->
 
 Before model conversion, set the following environment variables to dump the model graphs generated during compilation. You can view the dumped graphs to observe model changes:
 
@@ -56,7 +56,7 @@ Each of the preceding files corresponds to a step in the model compilation proce
 | 30 | ge_proto_xxxx_OptimizeQuantGraph_FeGraphFusionAfter.txt | FE | Graph structure after the quantization process in the graph optimization stage | - |
 | 31 | ge_proto_xxxx_OptimizeOriginalGraph_FeGraphFusionAfter.txt | FE | Graph structure after the graph fusion process | - |
 | 32 | ge_proto_xxxx_OptimizeOriginalGraph_FeTopoSortingAfter.txt | FE | Graph structure after topological sorting following graph fusion, used to check whether a cycle is formed after fusion | - |
-| 33 | ge_proto_xxxx_OptimizeOriginalGraph_DSAFeOpJudgeAfter.txt | FE | Graph after DataType and Format selection following dynamic shape analysis | - |
+| 33 | ge_proto_xxxx_OptimizeOriginalGraph_DSAFeOpJudgeAfter.txt | FE | Graph of DataType and format selection after dynamic shape analysis | - |
 | 34 | ge_proto_xxxx_HcclBeforeOptimizeOriginalGraph.txt | HCCL | Graph before HCCL original graph optimization | - |
 | 35 | ge_proto_xxxx_HcclAfterOptimizeOriginalGraph.txt | HCCL | Graph after HCCL original graph optimization | - |
 | 36 | ge_proto_xxxx_RunCustomPassAfterBuiltinFusionPass.txt | GE | Exit graph of the user-defined Pass after built-in Passes | Trustlist |

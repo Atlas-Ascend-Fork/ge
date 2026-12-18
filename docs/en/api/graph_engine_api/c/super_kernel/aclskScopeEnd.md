@@ -1,8 +1,8 @@
 # aclskScopeEnd
 
-<!-- md-trans-meta sourceCommit=c0c24c5cd1c86bd859c92aa19eb866b3cff12abf translatedAt=2026-11-17T15:54:35.470Z pushedAt=2026-11-18T07:01:25.454Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:37:56.519Z pushedAt=2026-12-16T02:04:46.487Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 <!-- npu="950" id1 -->
 - Ascend 950PR&950DT products: Supported
@@ -22,9 +22,6 @@
 <!-- npu="910" id6 -->
 - Atlas training products: Not supported
 <!-- end id6 -->
-<!-- npu="IPV350" id7 -->
-- IPV350: not supported
-<!-- end id7 -->
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/super_kernel/aclskScopeEnd_res.md#id1 -->
 
 ## Header File
@@ -55,5 +52,5 @@ Returns ACL_SUCCESS on success; otherwise, returns a failure value.
 ## Constraints
 
 - Used in pairs with [aclskScopeBegin](aclskScopeBegin.md). The scopeName passed in must be the same as that in aclskScopeBegin.
-- The scope name must not exceed 256 bytes. Note that the scopeName input parameter is of the char type, and the actual valid name length must not exceed 255 bytes.
+- The **scopeName** must not exceed 256 bytes. (Note: The **scopeName** input parameter is of type **char**, and the actual valid name length of **scopeName** must not exceed 255 bytes.)
 - The number of globally supported scope names (distinct) must not exceed 256.

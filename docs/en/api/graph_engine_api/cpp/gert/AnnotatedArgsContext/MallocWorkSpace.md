@@ -1,6 +1,6 @@
 # MallocWorkSpace
 
-<!-- md-trans-meta sourceCommit=f0a9fb067be0ab503b9c0f2dd50680654a1a1277 translatedAt=2026-10-28T07:58:25.098Z pushedAt=2026-10-28T08:50:45.431Z nl=2 -->
+<!-- md-trans-meta sourceCommit=6fb6490d618ca832d83f4b94003e6b4e14b4eaea translatedAt=2026-12-07T07:23:09.738Z pushedAt=2026-12-16T02:04:46.578Z nl=2 -->
 
 ## Applicable Products
 
@@ -11,9 +11,9 @@ Supported on all chips.
 - Header file: \#include <exe\_graph/runtime/annotated\_args\_context.h\>
 - Library file: liblowering.so
 
-## Description
+## Function Description
 
-At compile time, the framework applies [memory reuse optimization](https://www.hiascend.com/developer/techArticles/202407005-1?envFlag=1). This API describes the required workspace size. The framework records this information in the model and returns the offset of the workspace within the entire logical memory block of the model. Unlike a real physical address, this offset is usually called a logical address.
+At compile time, the framework uses the [memory reuse optimization technique](https://www.hiascend.com/developer/techArticles/202407005-1?envFlag=1). This API describes the required workspace size. The framework records this information in the model and returns the offset of the workspace within the entire block of logical memory in the model. Unlike a real physical address, this offset is usually called a logical address.
 
 ## Prototype
 

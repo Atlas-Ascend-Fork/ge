@@ -1,6 +1,6 @@
 # RequestAttachedStream
 
-<!-- md-trans-meta sourceCommit=15a778ecf7e4b3afeaf2e614d2b2a251acddc449 translatedAt=2026-11-17T02:43:53.642Z pushedAt=2026-11-18T02:41:08.879Z nl=2 -->
+<!-- md-trans-meta sourceCommit=47f2c48a8e462369807c1befdc9e9d647019b299 translatedAt=2026-12-07T07:24:26.446Z pushedAt=2026-12-16T02:04:46.581Z nl=2 -->
 
 ## Applicable Products
 
@@ -11,7 +11,7 @@ Supported on all chips.
 - Header file: \#include <exe\_graph/runtime/eager\_op\_execution\_context.h\>
 - Library file: liblowering.so
 
-## Description
+## Function Description
 
 Requests a framework-managed physical auxiliary stream by key, allowing Eager custom operators to request an auxiliary stream in the [`Execute`](../../ge/EagerExecuteOp/Execute.md) callback and dispatch kernels on the auxiliary stream.
 
@@ -39,7 +39,7 @@ rtStream RequestAttachedStream(const ge::AscendString &key, uint32_t flags)
 
 ## Constraints
 
-- The execution order between the main and auxiliary streams is managed by the operator itself, for example, by synchronizing through events (`aclrtRecordEvent`/`aclrtStreamWaitEvent`). The framework does not guarantee the execution order.
+- The execution order between the main and auxiliary streams is managed by the operator itself. For example, the operator must synchronize them through events (`aclrtRecordEvent`/`aclrtStreamWaitEvent`/`aclrtResetEvent`), and the framework does not ensure the execution order.
 - The operator must join back the work on the auxiliary stream to the execution stream returned by `GetStream()` before [`Execute`](../../ge/EagerExecuteOp/Execute.md) returns (record an event on the auxiliary stream and wait for the event on the execution stream). Memory reclamation on the RT2 path only perceives the framework logical stream. If the operator returns without joining back, the arguments and output memory allocated in this round may be reclaimed and reused before the auxiliary stream kernel finishes execution.
 - The stream lifecycle is managed by the framework. The operator must not destroy the returned auxiliary stream (calling `aclrtDestroyStream` is prohibited).
 - This API does not support concurrent calls.
@@ -71,6 +71,11 @@ ge::graphStatus Execute(gert::EagerOpExecutionContext *ctx) override {
   if (ret != ACL_SUCCESS) {
     return ge::GRAPH_FAILED;
   }
+  // After wait, reset must be performed on the same stream.
+  ret = aclrtResetEvent(ev_main_to_aux, static_cast<aclrtStream>(aux_stream));
+  if (ret != ACL_SUCCESS) {
+    return ge::GRAPH_FAILED;
+  }
 
   // Dispatch the kernel to the auxiliary stream (instead of the main stream) for execution.
   ret = aclrtLaunchKernelV2(func_handle, num_blocks, dev_args, sizeof(args), nullptr,
@@ -85,6 +90,10 @@ ge::graphStatus Execute(gert::EagerOpExecutionContext *ctx) override {
     return ge::GRAPH_FAILED;
   }
   ret = aclrtStreamWaitEvent(main_stream, ev_aux_to_main);
+  if (ret != ACL_SUCCESS) {
+    return ge::GRAPH_FAILED;
+  }
+  ret = aclrtResetEvent(ev_aux_to_main, main_stream);
   if (ret != ACL_SUCCESS) {
     return ge::GRAPH_FAILED;
   }

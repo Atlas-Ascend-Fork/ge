@@ -1,8 +1,8 @@
 # GeSessionExecuteGraphWithStreamAsync
 
-<!-- md-trans-meta sourceCommit=0e5c73f3b4489260ae9f6461e1178f02c751dbca translatedAt=2026-11-17T15:46:56.646Z pushedAt=2026-11-18T06:43:08.583Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:31:08.974Z pushedAt=2026-12-16T02:04:46.481Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 See [Session API Applicable Products](../../cpp/ge/Session/overview.md).
 
@@ -49,4 +49,4 @@ ge::Status GeSessionExecuteGraphWithStreamAsync(ge::Session &session, uint32_t g
 - Before calling this API, create a Stream by calling the **aclrtCreateStream** API provided by acl.
 - Before obtaining the output execution result, call the **aclrtSynchronizeStream** API to ensure that the tasks on the Stream have been executed.
 
-For details about the API, see "Stream Management" in *[Runtime API](https://gitcode.com/cann/runtime/blob/master/docs/en/api_ref/README.md)*.
+For details about the API, see "Stream Management" in [Runtime API Reference](https://gitcode.com/cann/runtime/blob/9.3.0/docs/en/api_ref/README.md).

@@ -1,8 +1,8 @@
 # aclmdlGetInputDims
 
-<!-- md-trans-meta sourceCommit=fcba9ddddeed35cd2a7a0ade347fab638d62fcb2 translatedAt=2026-11-17T14:22:11.654Z pushedAt=2026-11-18T03:31:27.683Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:10:32.300Z pushedAt=2026-12-16T02:04:46.402Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 <!-- npu="950" id615 -->
 - Ascend 950PR&950DT products: Supported
@@ -22,9 +22,6 @@
 <!-- npu="910" id620 -->
 - Atlas training products: Supported
 <!-- end id620 -->
-<!-- npu="IPV350" id621 -->
-- IPV350: support
-<!-- end id621 -->
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclmdlGetInputDims_res.md#id1 -->
 
 ## Function Description

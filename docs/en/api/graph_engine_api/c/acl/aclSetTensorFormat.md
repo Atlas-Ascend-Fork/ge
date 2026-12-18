@@ -1,8 +1,8 @@
 # aclSetTensorFormat
 
-<!-- md-trans-meta sourceCommit=dab2d32812d032272e3871f14805454ee3acafe7 translatedAt=2026-11-17T15:19:08.026Z pushedAt=2026-11-18T06:16:26.140Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:25:45.794Z pushedAt=2026-12-16T02:04:46.465Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 <!-- npu="950" id678 -->
 - Ascend 950PR&950DT products: Supported
@@ -22,9 +22,6 @@
 <!-- npu="910" id683 -->
 - Atlas training products: Not supported
 <!-- end id683 -->
-<!-- npu="IPV350" id684 -->
-- IPV350: not supported
-<!-- end id684 -->
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclSetTensorFormat_res.md#id1 -->
 
 ## Function Description

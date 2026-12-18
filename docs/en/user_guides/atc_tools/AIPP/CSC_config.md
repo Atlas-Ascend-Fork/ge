@@ -1,6 +1,6 @@
 # Color Gamut Conversion Configuration
 
-<!-- md-trans-meta sourceCommit=3b4c8f106b74c3a75512dd245c2b55b143c90db0 translatedAt=2026-11-16T13:29:25.074Z pushedAt=2026-11-17T02:17:31.723Z nl=2 -->
+<!-- md-trans-meta sourceCommit=6fb6490d618ca832d83f4b94003e6b4e14b4eaea translatedAt=2026-12-07T06:06:34.407Z pushedAt=2026-12-15T10:46:00.852Z nl=2 -->
 
 AIPP provides a more convenient image format conversion method: color gamut conversion, which converts the input image format to the image format required by the model. Once the image formats before and after AIPP processing are confirmed, the parameter values related to color gamut conversion can be determined (the values of the **matrix\_r\*c\* configuration items are fixed and do not need to be adjusted**).
 
@@ -30,33 +30,33 @@ Before AIPP processing, for the images or videos input to the model (in various 
 
 The supported color gamut conversion configurations are listed as follows:
 
-- [YUV420SP\_U8 Convert to YUV444](#yuv420sp_u8-convert-to-yuv444)
-- [YUV420SP\_U8 Convert to YVU444](#yuv420sp_u8-convert-to-yvu444)
-- [YUV420SP\_U8 Converting to RGB](#yuv420sp_u8-converting-to-rgb)
-- [YUV420SP\_U8 Converting to BGR](#yuv420sp_u8-converting-to-bgr)
-- [YUV420SP\_U8 Converting to GRAY](#yuv400_u8-converting-to-gray)
-- [YVU420SP\_U8 Convert to RGB](#yvu420sp_u8-convert-to-rgb)
-- [YVU420SP\_U8 Convert to BGR](#yvu420sp_u8-convert-to-bgr)
-- [RGB888\_U8 Converting to RGB](#rgb888_u8-converting-to-rgb)
-- [RGB888\_U8 Convert to BGR](#rgb888_u8-convert-to-bgr)
-- [RGB888\_U8 Converting to YUV444](#rgb888_u8-converting-to-yuv444)
-- [RGB888\_U8 Converting to YVU444](#rgb888_u8-converting-to-yvu444)
-- [RGB888\_U8 Converting to GRAY](#rgb888_u8-converting-to-gray)
-- [BGR888\_U8 Converting to GRAY](#bgr888_u8-converting-to-gray)
+- [YUV420SP\_U8 to YUV444](#yuv420sp_u8-to-yuv444)
+- [YUV420SP\_U8 to YVU444](#yuv420sp_u8-to-yvu444)
+- [YUV420SP\_U8 to RGB](#yuv420sp_u8-to-rgb)
+- [YUV420SP\_U8 to BGR](#yuv420sp_u8-to-bgr)
+- [YUV420SP\_U8 to GRAY](#yuv420sp_u8-to-gray)
+- [YVU420SP\_U8 to RGB](#yvu420sp_u8-to-rgb)
+- [YVU420SP\_U8 to BGR](#yvu420sp_u8-to-bgr)
+- [RGB888\_U8 to RGB](#rgb888_u8-to-rgb)
+- [RGB888\_U8 to BGR](#rgb888_u8-to-bgr)
+- [RGB888\_U8 to YUV444](#rgb888_u8-to-yuv444)
+- [RGB888\_U8 to YVU444](#rgb888_u8-to-yvu444)
+- [RGB888\_U8 to GRAY](#rgb888_u8-to-gray)
+- [BGR888\_U8 to GRAY](#bgr888_u8-to-gray)
 - [BGR888\_U8 To RGB](#bgr888_u8-to-rgb)
-- [BGR888\_U8 Convert to BGR](#bgr888_u8-convert-to-bgr)
-- [XRGB8888\_U8 Converting to RGB](#xrgb8888_u8-converting-to-rgb)
-- [XRGB8888\_U8 Convert to BGR](#xrgb8888_u8-convert-to-bgr)
-- [XRGB8888\_U8 Converting to YUV444](#rgb888_u8-converting-to-yuv444)
-- [XRGB8888\_U8 Convert to YVU444](#rgb888_u8-converting-to-yvu444)
-- [XRGB8888\_U8 Converting to GRAY](#xrgb8888_u8-converting-to-gray)
-- [XBGR8888\_U8 Convert to GRAY](#xbgr8888_u8-convert-to-gray)
+- [BGR888\_U8 to BGR](#bgr888_u8-to-bgr)
+- [XRGB8888\_U8 to RGB](#xrgb8888_u8-to-rgb)
+- [XRGB8888\_U8 to BGR](#xrgb8888_u8-to-bgr)
+- [XRGB8888\_U8 to YUV444](#xrgb8888_u8-to-yuv444)
+- [XRGB8888\_U8 to YVU444](#xrgb8888_u8-to-yvu444)
+- [XRGB8888\_U8 to GRAY](#xrgb8888_u8-to-gray)
+- [XBGR8888\_U8 to GRAY](#xbgr8888_u8-to-gray)
 - [RGBX8888\_U8 To GRAY](#rgbx8888_u8-to-gray)
-- [BGRX8888\_U8 Convert to GRAY](#bgrx8888_u8-convert-to-gray)
-- [YUV400\_U8 Converting to GRAY](#yuv400_u8-converting-to-gray)
-- [RGB888\_U8 Convert to FP16 RGB](#rgb888_u8-convert-to-fp16-rgb)
+- [BGRX8888\_U8 to GRAY](#bgrx8888_u8-to-gray)
+- [YUV400\_U8 to GRAY](#yuv400_u8-to-gray)
+- [RGB888\_U8 to FP16 RGB](#rgb888_u8-to-fp16-rgb)
 
-## YUV420SP\_U8 Convert to YUV444
+## YUV420SP\_U8 to YUV444
 
 ```textproto
 aipp_op {
@@ -67,7 +67,7 @@ aipp_op {
 }
 ```
 
-## YUV420SP\_U8 Convert to YVU444
+## YUV420SP\_U8 to YVU444
 
 ```textproto
 aipp_op {
@@ -78,7 +78,7 @@ aipp_op {
 }
 ```
 
-## YUV420SP\_U8 Converting to RGB
+## YUV420SP\_U8 to RGB
 
 - The input data is a JPEG image
 
@@ -110,7 +110,7 @@ aipp_op {
     | --- |
     | aipp_op {<br>   aipp_mode: static<br>   input_format : YUV420SP_U8<br>   csc_switch : true<br>   rbuv_swap_switch : false<br>   matrix_r0c0 : 256<br>   matrix_r0c1 : 0<br>   matrix_r0c2 : 403<br>   matrix_r1c0 : 256<br>   matrix_r1c1 : -48<br>   matrix_r1c2 : -120<br>   matrix_r2c0 : 256<br>   matrix_r2c1 : 475<br>   matrix_r2c2 : 0<br>   input_bias_0 : 0<br>   input_bias_1 : 128<br>   input_bias_2 : 128<br>   } |
 
-## YUV420SP\_U8 Converting to BGR
+## YUV420SP\_U8 to BGR
 
 - The input data is a JPEG image
 
@@ -142,7 +142,7 @@ aipp_op {
     | --- |
     | aipp_op {<br>   aipp_mode: static<br>   input_format : YUV420SP_U8<br>   csc_switch : true<br>   rbuv_swap_switch : false<br>   matrix_r0c0 : 256<br>   matrix_r0c1 : 475<br>   matrix_r0c2 : 0<br>   matrix_r1c0 : 256<br>   matrix_r1c1 : -48<br>   matrix_r1c2 : -120<br>   matrix_r2c0 : 256<br>   matrix_r2c1 : 0<br>   matrix_r2c2 : 403<br>   input_bias_0 : 0<br>   input_bias_1 : 128<br>   input_bias_2 : 128<br>   } |
 
-## YUV420SP\_U8 Converting to GRAY
+## YUV420SP\_U8 to GRAY
 
 ```textproto
 aipp_op {
@@ -165,7 +165,7 @@ aipp_op {
 }
 ```
 
-## YVU420SP\_U8 Convert to RGB
+## YVU420SP\_U8 to RGB
 
 - The input data is a JPEG image
 
@@ -197,7 +197,7 @@ aipp_op {
     | --- |
     | aipp_op {<br>   aipp_mode: static<br>   input_format : YUV420SP_U8<br>   csc_switch : true<br>   rbuv_swap_switch : true<br>   matrix_r0c0 : 256<br>   matrix_r0c1 : 0<br>   matrix_r0c2 : 403<br>   matrix_r1c0 : 256<br>   matrix_r1c1 : -48<br>   matrix_r1c2 : -120<br>   matrix_r2c0 : 256<br>   matrix_r2c1 : 475<br>   matrix_r2c2 : 0<br>   input_bias_0 : 0<br>   input_bias_1 : 128<br>   input_bias_2 : 128<br>   } |
 
-## YVU420SP\_U8 Convert to BGR
+## YVU420SP\_U8 to BGR
 
 - The input data is a JPEG image
 
@@ -229,7 +229,7 @@ aipp_op {
     | --- |
     | aipp_op {<br>   aipp_mode: static<br>   input_format : YUV420SP_U8<br>   csc_switch : true<br>   rbuv_swap_switch : true<br>   matrix_r0c0 : 256<br>   matrix_r0c1 : 475<br>   matrix_r0c2 : 0<br>   matrix_r1c0 : 256<br>   matrix_r1c1 : -48<br>   matrix_r1c2 : -120<br>   matrix_r2c0 : 256<br>   matrix_r2c1 : 0<br>   matrix_r2c2 : 403<br>   input_bias_0 : 0<br>   input_bias_1 : 128<br>   input_bias_2 : 128<br>   } |
 
-## RGB888\_U8 Converting to RGB
+## RGB888\_U8 to RGB
 
 ```textproto
 aipp_op {
@@ -240,7 +240,7 @@ aipp_op {
 }
 ```
 
-## RGB888\_U8 Convert to BGR
+## RGB888\_U8 to BGR
 
 ```textproto
 aipp_op {
@@ -251,7 +251,7 @@ aipp_op {
 }
 ```
 
-## RGB888\_U8 Converting to YUV444
+## RGB888\_U8 to YUV444
 
 - The input data is a JPEG image
 
@@ -283,7 +283,7 @@ aipp_op {
     | --- |
     | aipp_op {<br>   aipp_mode: static<br>   input_format : RGB888_U8<br>   csc_switch : true<br>   rbuv_swap_switch : false<br>   matrix_r0c0 : 55<br>   matrix_r0c1 : 183<br>   matrix_r0c2 : 19<br>   matrix_r1c0 : -29<br>   matrix_r1c1 : -99<br>   matrix_r1c2 : 128<br>   matrix_r2c0 : 128<br>   matrix_r2c1 : -116<br>   matrix_r2c2 : -12<br>   output_bias_0 : 0<br>   output_bias_1 : 128<br>   output_bias_2 : 128<br>   } |
 
-## RGB888\_U8 Converting to YVU444
+## RGB888\_U8 to YVU444
 
 - The input data is a JPEG image
 
@@ -315,7 +315,7 @@ aipp_op {
     | --- |
     | aipp_op {<br>   aipp_mode: static<br>   input_format : RGB888_U8<br>   csc_switch : true<br>   rbuv_swap_switch : false<br>   matrix_r0c0 : 55<br>   matrix_r0c1 : 183<br>   matrix_r0c2 : 19<br>   matrix_r1c0 : 128<br>   matrix_r1c1 : -116<br>   matrix_r1c2 : -12<br>   matrix_r2c0 : -29<br>   matrix_r2c1 : -99<br>   matrix_r2c2 : 128<br>   output_bias_0 : 0<br>   output_bias_1 : 128<br>   output_bias_2 : 128<br>   } |
 
-## RGB888\_U8 Converting to GRAY
+## RGB888\_U8 to GRAY
 
 ```textproto
 aipp_op {
@@ -338,7 +338,7 @@ aipp_op {
 }
 ```
 
-## BGR888\_U8 Converting to GRAY
+## BGR888\_U8 to GRAY
 
 ```textproto
 aipp_op {
@@ -372,7 +372,7 @@ aipp_op {
 }
 ```
 
-## BGR888\_U8 Convert to BGR
+## BGR888\_U8 to BGR
 
 ```textproto
 aipp_op {
@@ -383,7 +383,7 @@ aipp_op {
 }
 ```
 
-## XRGB8888\_U8 Converting to RGB
+## XRGB8888\_U8 to RGB
 
 ```textproto
 aipp_op {
@@ -395,7 +395,7 @@ aipp_op {
 }
 ```
 
-## XRGB8888\_U8 Convert to BGR
+## XRGB8888\_U8 to BGR
 
 ```textproto
 aipp_op {
@@ -407,7 +407,7 @@ ax_swap_switch : true
 }
 ```
 
-## XRGB8888\_U8 Converting to YUV444
+## XRGB8888\_U8 to YUV444
 
 - The input data is a JPEG image
 
@@ -439,7 +439,7 @@ ax_swap_switch : true
     | --- |
     | aipp_op {<br>   aipp_mode: static<br>   input_format : XRGB8888_U8<br>   csc_switch : true<br>   rbuv_swap_switch : false<br>   ax_swap_switch : true<br>   matrix_r0c0 : 55<br>   matrix_r0c1 : 183<br>   matrix_r0c2 : 19<br>   matrix_r1c0 : -29<br>   matrix_r1c1 : -99<br>   matrix_r1c2 : 128<br>   matrix_r2c0 : 128<br>   matrix_r2c1 : -116<br>   matrix_r2c2 : -12<br>   output_bias_0 : 0<br>   output_bias_1 : 128<br>   output_bias_2 : 128<br>   } |
 
-## XRGB8888\_U8 Convert to YVU444
+## XRGB8888\_U8 to YVU444
 
 - The input data is a JPEG image
 
@@ -471,7 +471,7 @@ ax_swap_switch : true
     | --- |
     | aipp_op {<br>   aipp_mode: static<br>   input_format : XRGB8888_U8<br>   csc_switch : true<br>   rbuv_swap_switch : false<br>   ax_swap_switch : true<br>   matrix_r0c0 : 55<br>   matrix_r0c1 : 183<br>   matrix_r0c2 : 19<br>   matrix_r1c0 : 128<br>   matrix_r1c1 : -116<br>   matrix_r1c2 : -12<br>   matrix_r2c0 : -29<br>   matrix_r2c1 : -99<br>   matrix_r2c2 : 128<br>   output_bias_0 : 0<br>   output_bias_1 : 128<br>   output_bias_2 : 128<br>   } |
 
-## XRGB8888\_U8 Converting to GRAY
+## XRGB8888\_U8 to GRAY
 
 ```textproto
 aipp_op {
@@ -495,7 +495,7 @@ aipp_op {
 }
 ```
 
-## XBGR8888\_U8 Convert to GRAY
+## XBGR8888\_U8 to GRAY
 
 ```textproto
 aipp_op {
@@ -543,7 +543,7 @@ aipp_op {
 }
 ```
 
-## BGRX8888\_U8 Convert to GRAY
+## BGRX8888\_U8 to GRAY
 
 ```textproto
 aipp_op {
@@ -567,7 +567,7 @@ aipp_op {
 }
 ```
 
-## YUV400\_U8 Converting to GRAY
+## YUV400\_U8 to GRAY
 
 ```textproto
 aipp_op {
@@ -577,7 +577,7 @@ aipp_op {
 }
 ```
 
-## RGB888\_U8 Convert to FP16 RGB
+## RGB888\_U8 to FP16 RGB
 
 ```textproto
 aipp_op {

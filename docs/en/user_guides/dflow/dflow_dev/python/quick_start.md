@@ -1,18 +1,18 @@
 # Quick Start
 
-<!-- md-trans-meta sourceCommit=f2e33566b0420150e0470a13f9852d17f1cfd42b translatedAt=2026-11-16T09:00:09.740Z pushedAt=2026-11-17T03:39:11.996Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T07:59:16.865Z pushedAt=2026-12-15T10:46:01.110Z nl=2 -->
 
 ## Development Process
 
 ![](figures/260109165520203.png)
 
-## Environment Preparation
+## Environment Setup
 
-Supported product models: Atlas A2 series and Atlas A3 series.
+Supported product models: Atlas A2 products and Atlas A3 products.
 
 - Currently, only Python 3.12 is supported. For installation methods, see the official Python website [https://www.python.org/](https://www.python.org/).
 
-- The development kit package Ascend-cann-toolkit has been installed. For details, see [CANN Software Installation](https://www.hiascend.com/document/detail/en/CANNCommunityEdition/latest/softwareinst/instg/instg_0000.html?OS=openEuler&InstallType=netyum).
+- The development kit package Ascend-cann-toolkit has been installed. For details, see [CANN Software Installation](https://www.hiascend.com/document/detail/en/CANNCommunityEdition/930/softwareinst/instg/instg_0000.html?OS=openEuler&InstallType=netyum).
 
     > [!NOTE]Note
     > In the AI Server scenario, the installation node should be isolated using containers or virtual machines (VMs). The lifecycle of a container or VM must be consistent with that of the business process or tenant. When the lifecycle of a container or VM ends, persistent data must be cleaned up to avoid affecting the next business process or tenant.

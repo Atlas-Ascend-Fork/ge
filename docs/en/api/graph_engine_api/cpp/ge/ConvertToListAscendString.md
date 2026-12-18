@@ -1,6 +1,6 @@
 # ConvertToListAscendString
 
-<!-- md-trans-meta sourceCommit=84719ef8084affb0771904e2525c615132365471 translatedAt=2026-10-16T11:16:27.517Z pushedAt=2026-10-28T07:40:22.142Z nl=2 -->
+<!-- md-trans-meta sourceCommit=6fb6490d618ca832d83f4b94003e6b4e14b4eaea translatedAt=2026-12-07T06:40:23.231Z pushedAt=2026-12-16T02:04:46.493Z nl=2 -->
 
 ## Applicable Products
 
@@ -10,7 +10,7 @@ Supported on all chips.
 
 \#include <graph/operator\_reg.h\>
 
-## Description
+## Function Description
 
 Defines a template function **ConvertToListAscendString** for converting string lists of different types into a list of the **AscendString** type.
 
@@ -24,7 +24,7 @@ The following two specializations are supported:
 
 - template<\> inline std::vector\<ge::AscendString\> ConvertToListAscendString\(std::vector\<std::string\> strs\)
 
-    For a string list of the `std::vector<std::string>` type, it is first converted to the std::vector\<const char \*\> type and then converted.
+    For a string list of the **std::vector\<std::string\>** type, first convert it to the **std::vector\<const char \*\>** type, and then perform the conversion.
 
 - template<\> inline std::vector\<ge::AscendString\> ConvertToListAscendString\(std::vector\<ge::AscendString\> strs\)
 

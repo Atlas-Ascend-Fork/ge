@@ -1,8 +1,8 @@
 # aclmdlSetAIPPScfParams
 
-<!-- md-trans-meta sourceCommit=dab2d32812d032272e3871f14805454ee3acafe7 translatedAt=2026-11-17T14:48:19.326Z pushedAt=2026-11-18T03:38:05.697Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:17:55.039Z pushedAt=2026-12-16T02:04:46.432Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 <!-- npu="950" id15 -->
 - Ascend 950PR&950DT products: Supported
@@ -22,9 +22,6 @@
 <!-- npu="910" id20 -->
 - Atlas training products: Supported
 <!-- end id20 -->
-<!-- npu="IPV350" id21 -->
-- IPV350: not supported
-<!-- end id21 -->
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclmdlSetAIPPScfParams_res.md#id1 -->
 
 ## Function Description
@@ -46,8 +43,8 @@ uint64_t batchIndex)
 | --- | --- | --- |
 | aippParmsSet | Output | Pointer to the dynamic AIPP parameter object.<br>Call [aclmdlCreateAIPP](aclmdlCreateAIPP.md) in advance to create data of the aclmdlAIPP type. |
 | scfSwitch | Input | Whether to perform scaling on the image. Value range:<br><br>  - 0: Do not perform scaling. When set to 0, the scfInputSizeW, scfInputSizeH, scfOutputSizeW, and scfOutputSizeH parameters are invalid.<br>  - 1: Perform scaling. |
-| scfInputSizeW | Input | Width of the image before scaling.<br>Value range: [16,4096]<br>If the matting function is enabled, the width of the image before scaling must remain consistent with the [width of the matting area](aclmdlSetAIPPCropParams.md). If the matting function is not enabled, the width of the image before scaling must remain consistent with the [width of the original image](aclmdlSetAIPPSrcImageSize.md). |
-| scfInputSizeH | Input | Height of the image before scaling.<br>Value range: [16,4096]<br>If the matting function is enabled, the height of the image before scaling must remain consistent with the [height of the matting area](aclmdlSetAIPPCropParams.md). If the matting function is not enabled, the height of the image before scaling must remain consistent with the [height of the original image](aclmdlSetAIPPSrcImageSize.md). |
+| scfInputSizeW | Input | Width of the image before scaling.<br>Value range: [16,4096]<br>If the cropping function is enabled, the width of the image before scaling must remain consistent with the [width of the cropping area](aclmdlSetAIPPCropParams.md). If the cropping function is not enabled, the width of the image before scaling must remain consistent with the [width of the original image](aclmdlSetAIPPSrcImageSize.md). |
+| scfInputSizeH | Input | Height of the image before scaling.<br>Value range: [16,4096]<br>If the cropping function is enabled, the height of the image before scaling must remain consistent with the [height of the cropping area](aclmdlSetAIPPCropParams.md). If the cropping function is not enabled, the height of the image before scaling must remain consistent with the [height of the original image](aclmdlSetAIPPSrcImageSize.md). |
 | scfOutputSizeW | Input | Width of the image after scaling.<br>Value range: [16,1920] |
 | scfOutputSizeH | Input | Height of the image after scaling.<br>Value range: [16,4096] |
 | batchIndex | Input | Specifies the batch on which to perform scaling on the image.<br>Value range: [0,batchSize)<br>batchSize is set when calling [aclmdlCreateAIPP](aclmdlCreateAIPP.md) to create data of the aclmdlAIPP type. |

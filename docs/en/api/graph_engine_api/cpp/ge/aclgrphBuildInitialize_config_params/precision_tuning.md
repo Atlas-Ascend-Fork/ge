@@ -1,7 +1,7 @@
 # Precision Tuning
 
 <!-- npu="950,A3,910b,910,310p,310b" id1 -->
-<!-- md-trans-meta sourceCommit=a0ebfd022a9200d2cd068bee8ba395fc30eab4d9 translatedAt=2026-11-17T02:51:11.062Z pushedAt=2026-11-18T02:41:08.899Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:47:20.357Z pushedAt=2026-12-16T02:04:46.503Z nl=2 -->
 
 ## ALLOW\_HF32
 
@@ -114,7 +114,7 @@ Sets the precision mode of operators. It cannot be used together with **PRECISIO
 
     If this mode is configured, then the parameter value of "precision\_reduce" can be viewed in the built-in optimization strategy file `${INSTALL_DIR}/opp/built-in/op_impl/ai_core/tbe/config/xxx/aic-xxx-ops-info-*.json`:
 
-  - If the value is **true** (allowlist), it means allowing the current float32 and bfloat16 operators to reduce precision to float16.
+  - If the value is **true** (trustlist), it means allowing the current float32 and bfloat16 operators to reduce precision to float16.
   - If the value is **false** (blocklist), the current float32 and bfloat16 operators are not allowed to reduce precision to float16, and the corresponding operators still use float32 or bfloat16 precision.
   - If the operator in the network model does not have this parameter configured (graylist), the mixed precision processing mechanism of the current operator remains consistent with that of the previous operator. That is, if the previous operator supports precision reduction, the current operator also supports precision reduction; if the previous operator does not allow precision reduction, the current operator also does not support precision reduction.
 
@@ -124,7 +124,7 @@ Sets the precision mode of operators. It cannot be used together with **PRECISIO
 
     If this mode is configured, the value of the "precision\_reduce" parameter can be viewed in the built-in optimization strategy file `${INSTALL_DIR}/opp/built-in/op_impl/ai_core/tbe/config/xxx/aic-xxx-ops-info-*.json`:
 
-  - If the value is **true** (allowlist), the current float32 operators are allowed to reduce precision to bfloat16.
+  - If the value is **true** (trustlist), the current float32 operators are allowed to reduce precision to bfloat16.
   - If the value is **false** (blocklist), the current float32 operators are not allowed to reduce precision to bfloat16, and the corresponding operators still use float32 precision.
   - If the operator in the network model does not have this parameter configured (graylist), the mixed precision processing mechanism of the current operator remains consistent with that of the previous operator. That is, if the previous operator supports precision reduction, the current operator also supports precision reduction; if the previous operator does not allow precision reduction, the current operator also does not support precision reduction.
 
@@ -136,9 +136,6 @@ Replace **$\{INSTALL\_DIR\}** in the preceding path with the file storage path a
 
 **Parameter value constraints:**
 
-<!-- npu="IPV350" id8 -->
-- **IPV350 does not support the bfloat16 type, and the corresponding option is also not supported.**
-<!-- end id8 -->
 <!-- npu="950,A3,910b,310b" id3 -->
 - **The bfloat16 data type is supported only on the following product types**:
 
@@ -160,7 +157,7 @@ Replace **$\{INSTALL\_DIR\}** in the preceding path with the file storage path a
 <!-- end id3 -->
 <!-- @ref: ge/res/docs/en/api/graph_engine_api/cpp/ge/aclgrphBuildInitialize_config_params/precision_tuning_res.md#id1 -->
 
-- This parameter prioritizes performance by default, which may cause precision overflow issues during subsequent inference. If precision issues occur during inference, see "Model Inference \> Precision/Performance Optimization \> Suggestions for Improving Model Inference Precision" in *[Application Development](https://gitcode.com/cann/docs/blob/master/docs/en/app-dev/c/00_acl_cpp_dev.md)* for troubleshooting.
+- This parameter defaults to performance priority, which may cause precision overflow issues in subsequent inference. If a precision issue occurs during inference, see "Model Inference \> Precision/Performance Optimization \> Model Inference Precision Improvement Suggestions" in [Application Development Programming Guide](https://gitcode.com/cann/docs/blob/9.3.0/docs/en/app-dev/c/00_acl_cpp_dev.md) to locate the issue.
 - If users focus on precision issues, they can change it to other values, such as **must\_keep\_origin\_dtype.**
 
 **Configuration example:**
@@ -215,7 +212,7 @@ Sets the precision mode of operators. It cannot be used together with **PRECISIO
 
     If this mode is configured, you can view the value of the "precision\_reduce" parameter in the built-in optimization strategy file `$`{INSTALL_DIR}/opp/built-in/op_impl/ai_core/tbe/config/xxx/aic-xxx-ops-info-*.json`:
 
-  - If the value is **true** (allowlist), it means that the current float32 and bfloat16 operators are allowed to be reduced to float16 precision.
+  - If the value is **true** (trustlist), it means that the current float32 and bfloat16 operators are allowed to be reduced to float16 precision.
   - If the value is **false** (blocklist), the current float32 and bfloat16 operators are not allowed to be reduced to float16 precision, and the corresponding operators still use float32 or bfloat16 precision.
   - If the operator in the network model does not have this parameter configured (graylist), the mixed precision processing mechanism of the current operator remains consistent with that of the previous operator. That is, if the previous operator supports precision reduction, the current operator also supports precision reduction; if the previous operator does not allow precision reduction, the current operator also does not support precision reduction.
 
@@ -225,7 +222,7 @@ Sets the precision mode of operators. It cannot be used together with **PRECISIO
 
     If this mode is configured, you can view the value of the "precision\_reduce" parameter in the built-in optimization strategy file `${INSTALL_DIR}/opp/built-in/op_impl/ai_core/tbe/config/xxx/aic-xxx-ops-info-*.json`:
 
-  - If the value is **true** (allowlist), it means that the current float32 operators are allowed to be reduced to bfloat16 precision.
+  - If the value is **true** (trustlist), it means that the current float32 operators are allowed to be reduced to bfloat16 precision.
   - If the value is **false** (blocklist), the current float32 operators are not allowed to be reduced to bfloat16 precision, and the corresponding operators still use float32 precision.
   - If the operator in the network model is not configured with this parameter (graylist), the mixed precision processing mechanism of the current operator remains consistent with that of the previous operator. That is, if the previous operator supports precision reduction, the current operator also supports precision reduction; if the previous operator does not allow precision reduction, the current operator also does not support precision reduction.
 
@@ -235,7 +232,7 @@ Sets the precision mode of operators. It cannot be used together with **PRECISIO
 
     If this mode is configured, you can view the value of the "**precision\_reduce**" parameter in the built-in optimization strategy file `${INSTALL_DIR}/opp/built-in/op_impl/ai_core/tbe/config/xxx/aic-xxx-ops-info-*.json`:
 
-  - If the value is **true** (allowlist), it means allowing the current float16, bfloat16, and float32 operators to be reduced in precision to hifloat8.
+  - If the value is **true** (trustlist), it means allowing the current float16, bfloat16, and float32 operators to be reduced in precision to hifloat8.
   - If the value is **false** (blocklist), the current float16, bfloat16, and float32 operators are not allowed to be reduced in precision to hifloat8, and the corresponding operators still use float16, bfloat16, or float32 precision.
   - If the operator in the original graph is not configured with this parameter (graylist), the mixed precision processing mechanism of the current operator remains consistent with that of the previous operator. That is, if the previous operator supports precision reduction, the current operator also supports precision reduction; if the previous operator does not allow precision reduction, the current operator also does not support precision reduction.
 
@@ -249,9 +246,6 @@ Replace **$\{INSTALL\_DIR\}** in the preceding path with the file storage path a
 
 <!-- @ref: ge/res/docs/en/api/graph_engine_api/cpp/ge/aclgrphBuildInitialize_config_params/precision_tuning_res.md#id2 -->
 
-<!-- npu="IPV350" id14 -->
-- **IPV350 does not support bfloat16 or hif8 types, and the corresponding options are also not supported.**
-<!-- end id14 -->
 <!-- npu="950,A3,910b,310b" id12 -->
 - **The bfloat16 data type is supported only on the following product models**:
 
@@ -271,7 +265,7 @@ Replace **$\{INSTALL\_DIR\}** in the preceding path with the file storage path a
     Ascend 950PR&950DT series products
 <!-- end id13 -->
 
-- This parameter defaults to performance-first, which may cause precision overflow issues during subsequent inference. If precision issues occur during inference, see "Model Inference \> Precision/Performance Optimization \> Model Inference Precision Improvement Suggestions" in [*Application Development*](https://gitcode.com/cann/docs/blob/master/docs/en/app-dev/c/00_acl_cpp_dev.md) for troubleshooting.
+- This parameter defaults to performance priority, which may cause precision overflow issues in subsequent inference. If a precision issue occurs during inference, see "Model Inference \> Precision/Performance Optimization \> Model Inference Precision Improvement Suggestions" in [Application Development Programming Guide](https://gitcode.com/cann/docs/blob/9.3.0/docs/en/app-dev/c/00_acl_cpp_dev.md) to locate the issue.
 - If users focus on precision issues, they can change it to another value, such as **origin.**
 
 **Configuration example:**
@@ -286,13 +280,13 @@ Supported on all chips.
 
 ## MODIFY\_MIXLIST
 
-In mixed precision scenarios, this parameter specifies the path and file name of the mixed precision allowlist/blocklist/graylist, allowing you to specify which operators are allowed to reduce precision and which are not. The **options** parameter actually corresponding to this parameter is `ge.exec.modify_mixlist`.
+In mixed precision scenarios, this parameter specifies the path and file name of the mixed precision trustlist/blocklist/graylist, allowing you to specify which operators are allowed to reduce precision and which are not. The **options** parameter actually corresponding to this parameter is `ge.exec.modify_mixlist`.
 
 **Parameter values:**
 
-Configure it as a path and file name, where the file is in JSON format. The allowlist/blocklist/graylist can be viewed from the flag parameter value of the "precision\_reduce" parameter in the built-in optimization strategy file `${INSTALL_DIR}/opp/built-in/op_impl/ai_core/tbe/config/xxx/aic-xxx-ops-info-*.json` (where **$\{INSTALL\_DIR\}** should be replaced with the file storage path after CANN software installation. Taking root user installation as an example, the default file storage path after installation is: **/usr/local/Ascend/cann**. xxx should be selected based on the actual product.):
+Configure it as a path and file name, where the file is in JSON format. The trustlist/blocklist/graylist can be viewed from the flag parameter value of the "precision\_reduce" parameter in the built-in optimization strategy file `${INSTALL_DIR}/opp/built-in/op_impl/ai_core/tbe/config/xxx/aic-xxx-ops-info-*.json` (where **$\{INSTALL\_DIR\}** should be replaced with the file storage path after CANN software installation. Taking root user installation as an example, the default file storage path after installation is: **/usr/local/Ascend/cann**. xxx should be selected based on the actual product.):
 
-- If the value is **true** (allowlist), it means that in mixed precision mode, precision reduction is **allowed**.
+- If the value is **true** (trustlist), it means that in mixed precision mode, precision reduction is **allowed**.
 - If the value is **false** (blocklist), it means that in mixed precision mode, precision reduction is **not allowed**.
 - If this parameter is not configured (graylist), it means that in mixed precision mode, the mixed precision processing mechanism of the current operator remains consistent with that of the previous operator. That is, if the previous operator supports precision reduction, the current operator also supports precision reduction; if the previous operator does not allow precision reduction, the current operator also does not support precision reduction.
 
@@ -342,23 +336,23 @@ Ways to enable mixed precision:
      "to-remove": [                // Convert blocklist operators to graylist operators. When configuring this parameter, ensure that the operators to be converted already exist in the blocklist.
      "Xlog1py"
      ],
-     "to-add": [                   // Convert allowlist or graylist operators to blocklist operators.
+     "to-add": [                   // Convert trustlist or graylist operators to blocklist operators.
      "Matmul",
      "Cast"
      ]
   },
   "white-list": {                  // Trustlist.
-     "to-remove": [                // Convert allowlist operators to graylist operators. When configuring this parameter, ensure that the operators to be converted already exist in the allowlist.
+     "to-remove": [                // Convert trustlist operators to graylist operators. When configuring this parameter, ensure that the operators to be converted already exist in the trustlist.
      "Conv2D"
      ],
-     "to-add": [                   // Convert blocklist or graylist operators to allowlist operators.
+     "to-add": [                   // Convert blocklist or graylist operators to trustlist operators.
      "Bias"
      ]
   }
 }
 ```
 
-The operators shown in the configuration file sample above are for reference only. Configure them based on the actual hardware environment and the specific built-in operator optimization strategy. A sample query of the allowlist, blocklist, and graylist is as follows:
+The operators shown in the configuration file sample above are for reference only. Configure them based on the actual hardware environment and the specific built-in operator optimization strategy. A sample query of the trustlist, blocklist, and graylist is as follows:
 
 ```json
 "Conv2D":{
@@ -368,7 +362,7 @@ The operators shown in the configuration file sample above are for reference onl
 },
 ```
 
-**true**: allowlist. **false**: blocklist. Not configured: graylist.
+**true**: trustlist. **false**: blocklist. Not configured: graylist.
 
 **Applicable products:**
 

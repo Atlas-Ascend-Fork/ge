@@ -1,6 +1,6 @@
 # SetRole
 
-<!-- md-trans-meta sourceCommit=688a734ba16efd86f64585d92b25babcec3a2576 translatedAt=2026-11-16T10:00:26.621Z pushedAt=2026-11-17T06:44:19.393Z nl=2 -->
+<!-- md-trans-meta sourceCommit=abc081420c9f8dbc57e62d89634dc4ae3d917e68 translatedAt=2026-12-07T08:28:53.412Z pushedAt=2026-12-15T10:46:01.154Z nl=2 -->
 
 ## Applicable Products
 
@@ -14,7 +14,7 @@
 - Atlas A2 training products: Not supported
 <!-- end id3 -->
 
-## Function
+## Function Description
 
 Sets the role of LLM-DataDist. It is recommended to use this API only in PagedAttention scenarios.
 

@@ -1,8 +1,8 @@
 # aclmdlQueryExeOMDesc
 
-<!-- md-trans-meta sourceCommit=dab2d32812d032272e3871f14805454ee3acafe7 translatedAt=2026-11-17T14:38:27.897Z pushedAt=2026-11-18T03:35:30.418Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:15:45.885Z pushedAt=2026-12-16T02:04:46.422Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 <!-- npu="950" id246 -->
 - Ascend 950PR&950DT products: Not supported
@@ -22,18 +22,11 @@
 <!-- npu="910" id251 -->
 - Atlas training products: Not supported
 <!-- end id251 -->
-<!-- npu="IPV350" id252 -->
-- IPV350: support
-<!-- end id252 -->
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclmdlQueryExeOMDesc_res.md#id1 -->
 
 ## Function Description
 
 Obtains the memory sizes required for model execution, including working memory, weight memory, model description information, and static and dynamic shape tasks, based on the model file.
-
-<!-- npu="IPV350" id1 -->
-The model file here is an exeom model file. For details about how to obtain an exeom file, see "[--mode](../../../../user_guides/atc_tools/CLI_options/--mode.md)" in *[ATC Offline Model Compilation Tool](../../../../user_guides/atc_tools/README.md)*.
-<!-- end id1 -->
 
 ## Prototype
 

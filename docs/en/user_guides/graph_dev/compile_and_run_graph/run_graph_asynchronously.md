@@ -1,6 +1,6 @@
 # Running a Graph Asynchronously
 
-<!-- md-trans-meta sourceCommit=15a778ecf7e4b3afeaf2e614d2b2a251acddc449 translatedAt=2026-11-18T02:06:54.710Z pushedAt=2026-11-18T02:54:52.583Z nl=2 -->
+<!-- md-trans-meta sourceCommit=1794f5f4efa2f769d01bc6c05ed71ef1d6755e80 translatedAt=2026-12-07T08:11:05.001Z pushedAt=2026-12-15T10:46:01.126Z nl=2 -->
 
 ## Running Asynchronously on a Single Device in a Single Process
 
@@ -8,14 +8,21 @@ This section provides an example of running a graph using the asynchronous runni
 
 ### Feature Overview
 
-After the graph is built, if you want to **compile and asynchronously run the graph and obtain the running result of the graph**, refer to this section. The main APIs involved are as follows:
+After the graph is built, if you want to **compile and asynchronously execute the graph to obtain the execution result**, refer to this section. The main APIs involved are as follows.
+
+In the OM2 scenario:
+
+- If a compute graph is passed in, configure `ge.modelFormat = "7"` through the `options` parameter when calling `AddGraph` to use the OM2 execution path.
+- If an execution graph is passed in, the OM2 execution path is used directly.
+
+For the specific configuration method, refer to [experimental_parameters](../../../api/graph_engine_api/cpp/ge/options_params/experimental_parameters.md).
 
 ![Illustration](../figures/feature_intro_4.png)
 
 1. Call [GEInitializeV2](../../../api/graph_engine_api/cpp/ge/GeSession/GEInitializeV2.md) to perform system initialization (which can also be called before the graph is built) and request system resources.
-2. Call the "Initialization and Deinitialization \> aclInit" API in [Runtime APIs](https://gitcode.com/cann/runtime/blob/master/docs/en/api_ref/README.md) to initialize acl.
+2. Call the "Initialization and Deinitialization \> aclInit" API in [Runtime API Reference](https://gitcode.com/cann/runtime/blob/9.3.0/docs/en/api_ref/README.md) to initialize acl.
 3. Call the [GESession](../../../api/graph_engine_api/cpp/ge/GeSession/GESession.md) to create a Session class object and request Session resources.
-4. Call the "Device Management \> aclrtSetDevice" API in [Runtime APIs](https://gitcode.com/cann/runtime/blob/master/docs/en/api_ref/README.md) to specify the device to run on, call "aclrtCreateStream" to create a stream, and then call the "Memory Management \> aclrtMallocHost/aclrtMalloc" API in [Runtime APIs](https://gitcode.com/cann/runtime/blob/master/docs/en/api_ref/README.md) to request host and device memory respectively.
+4. Call "Device Management \> aclrtSetDevice" in [Runtime API Reference](https://gitcode.com/cann/runtime/blob/9.3.0/docs/en/api_ref/README.md) to specify the device to run, call "aclrtCreateStream" to create a stream, and then call "Memory Management \> aclrtMallocHost/aclrtMalloc" in [Runtime API Reference](https://gitcode.com/cann/runtime/blob/9.3.0/docs/en/api_ref/README.md) to allocate host and device memory respectively.
 5. Call [AddGraph](../../../api/graph_engine_api/cpp/ge/GeSession/AddGraph.md) to add the defined graph to the Session class object.
 6. (Optional) Call [CompileGraph](../../../api/graph_engine_api/cpp/ge/GeSession/CompileGraph.md) to complete graph compilation.
 7. (Optional) Call [LoadGraph](../../../api/graph_engine_api/cpp/ge/GeSession/LoadGraph.md) (in the asynchronous Graph execution scenario) to load the graph model onto the stream created in the preceding step.
@@ -116,8 +123,10 @@ After the graph is built, if you want to **compile and asynchronously run the gr
     // Prepare the Graph ID to be added to the Session and create an empty Graph object
     uint32_t conv_graph_id = 0;
     ge::Graph conv_graph;
+    // In the OM2 scenario, if a computation graph is passed in, configure ge.modelFormat to "7" through the options parameter during AddGraph to use the OM2 execution path.
+    std::map<AscendString, AscendString> graph_options = {{"ge.modelFormat", "7"}};
     // Add the Graph to the Session
-    Status ret = session->AddGraph(conv_graph_id, conv_graph);
+    Status ret = session->AddGraph(conv_graph_id, conv_graph, graph_options);
     if(ret != SUCCESS) {
       // ...
       // ...
@@ -212,10 +221,10 @@ The main APIs involved are as follows:
 ![Illustration](../figures/single_thread.png)
 
 1. Call [GEInitializeV2](../../../api/graph_engine_api/cpp/ge/GeSession/GEInitializeV2.md) to perform system initialization (which can also be called before the graph is built) and request system resources.
-2. Call the "Initialization and Deinitialization \> aclInit" API in [Runtime APIs](https://gitcode.com/cann/runtime/blob/master/docs/en/api_ref/README.md) to initialize acl.
+2. Call the "Initialization and Deinitialization \> aclInit" API in [Runtime API Reference](https://gitcode.com/cann/runtime/blob/9.3.0/docs/en/api_ref/README.md) to initialize acl.
 3. Call the [GESession](../../../api/graph_engine_api/cpp/ge/GeSession/GESession.md) to create multiple Session class objects and request Session resources. Pass a different ge.session\_device\_id to each Session to run the model on different devices.
 4. Create multiple threads, each receiving a different Session. The following uses one thread as an example to describe the simple process:
-    1. Call the "Device Management \> aclrtSetDevice" API in [Runtime APIs](https://gitcode.com/cann/runtime/blob/master/docs/en/api_ref/README.md) to specify the device to run on, call "aclrtCreateStream" to create a stream, and then call the "Memory Management \> aclrtMalloc" API in [Runtime APIs](https://gitcode.com/cann/runtime/blob/master/docs/en/api_ref/README.md) to request device memory.
+    1. Call "Device Management \> aclrtSetDevice" in [Runtime API Reference](https://gitcode.com/cann/runtime/blob/9.3.0/docs/en/api_ref/README.md) to specify the device to run, call "aclrtCreateStream" to create a stream, and then call "Memory Management \> aclrtMalloc" in [Runtime API Reference](https://gitcode.com/cann/runtime/blob/9.3.0/docs/en/api_ref/README.md) to allocate device memory.
     2. Call [AddGraph](../../../api/graph_engine_api/cpp/ge/GeSession/AddGraph.md) to add the defined graph to the Session class object.
     3. Call [CompileGraph](../../../api/graph_engine_api/cpp/ge/GeSession/CompileGraph.md) to complete graph compilation.
     4. Call [LoadGraph](../../../api/graph_engine_api/cpp/ge/GeSession/LoadGraph.md) (for the asynchronous execution graph scenario) to load the graph model onto the stream created earlier.

@@ -1,8 +1,8 @@
 # --aicore\_num
 
-<!-- md-trans-meta sourceCommit=dab2d32812d032272e3871f14805454ee3acafe7 translatedAt=2026-11-16T13:35:12.786Z pushedAt=2026-11-17T02:51:47.737Z nl=2 -->
+<!-- md-trans-meta sourceCommit=7b946b110fe8b11161bb12dba91094b2b06ac959 translatedAt=2026-12-07T06:09:13.117Z pushedAt=2026-12-15T10:46:00.858Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 Supported on all chips.
 
@@ -12,52 +12,17 @@ Used to configure the AI Core count used during model compilation.
 
 ## Parameter Values
 
-**Parameter value:** "integer1|integer2", separated by "|".
+**Parameter value:** "integer1|integer2" (separated by "|") or "integer1". The meaning of the parameter value depends only on the value form and the Cube:Vector core ratio of the AI processor itself. Integer 1 indicates the number of Cube Cores in the AI Core used during operator build. Integer 2 indicates the number of Vector Cores used during operator build.
 
-<!-- npu="950,A3,910b" id11 -->
-- **Scenario 1**: For the following products, integer1 indicates the number of Cube Cores in the AI Core used for operator compilation, and integer2 indicates the number of Vector Cores in the AI Core used for operator compilation. Both integer1 and integer2 must be greater than or equal to 0 and less than or equal to the maximum number of Cube Cores and Vector Cores contained in the AI processor:
+- Value scenario 1 (paired syntax): In the "integer1|integer2" form, allocation is performed directly according to the configuration, with no derivation. integer1 and integer2 must satisfy a 1:1 or 1:2 relationship.
 
-    <!-- npu="950" id1 -->
-    Ascend 950PR&950DT products
-    <!-- end id1 -->
+- Value scenario 2 (single value): "integer1" only configures the number of AI Cores. The number of Vector Cores is automatically derived by GE according to the Cube:Vector core ratio of the AI processor:
+  - When the Cube:Vector ratio is 1:2, the number of Vector Cores = 2 × integer1.
+  - When the Cube:Vector ratio is 1:1, the number of Vector Cores = integer1.
 
-    <!-- npu="A3" id2 -->
-    Atlas A3 products
-    <!-- end id2 -->
+  "integer1" is equivalent to "integer1|" and "integer1|0", and all of them participate in the derivation described above.
 
-    <!-- npu="910b" id3 -->
-    Atlas A2 products
-    <!-- end id3 -->
-<!-- end id11 -->
-
-<!-- npu="910,310p,310b,IPV350" id12 -->
-- **Scenario 2**: For the following products, only integer1 needs to be configured, in the format "integer1|". Configuring integer2 does not take effect. It indicates the number of AI Cores used for operator compilation:
-
-    <!-- npu="310b" id4 -->
-    Atlas 200I/500 A2 inference product
-    <!-- end id4 -->
-
-    <!-- npu="310p" id5 -->
-    Atlas inference products
-    <!-- end id5 -->
-
-    <!-- npu="910" id6 -->
-    Atlas training products
-    <!-- end id6 -->
-
-    <!-- npu="IPV350" id7 -->
-    IPV350
-    <!-- end id7 -->
-<!-- end id12 -->
-
-<!-- @ref: ge/res/docs/zh/user_guides/atc_tools/CLI_options/--aicore_num_res.md#id1 -->
-
-**Parameter value constraints**:
-
-<!-- npu="950,A3,910b" id13 -->
-- For scenario 1 in the parameter values:
-
-    The maximum number of Cube Cores and Vector Cores contained in different AI processors can be viewed from the `${INSTALL_DIR}/<arch>-linux/data/platform_config/xxx.ini` file, as shown below, indicating that the AI processor has 24 Cube Cores and 48 Vector Cores.
+The Cube:Vector core ratio of the AI processor can be viewed in the `${INSTALL_DIR}/<arch>-linux/data/platform_config/xxx.ini` file:
 
     ```ini
     [SoCInfo]
@@ -66,23 +31,13 @@ Used to configure the AI Core count used during model compilation.
     cube_core_cnt=24
     vector_core_cnt=48
     ```
-<!-- end id13 -->
+As shown above, the AI processor has a maximum of 24 Cube Cores and 48 Vector Cores, and the Cube:Vector core ratio is 1:2. According to value scenario 2, when "integer1" is configured as 12, 24 Vector Cores are derived. If `cube_core_cnt` is not configured, `ai_core_cnt` is used as the Cube Core quantity to calculate the ratio.
 
-<!-- npu="910,310p,310b,IPV350" id14 -->
-- For scenario 2 in the parameter values:
+**Parameter value constraints:**
 
-    The maximum number of AI Cores contained in different AI processors can be viewed from the `${INSTALL_DIR}/<arch>-linux/data/platform_config/xxx.ini` file, as shown below, indicating that the AI processor has 10 AI Cores.
-
-    ```ini
-    [SoCInfo]
-    # AI Core default value, which is the maximum value
-    ai_core_cnt=10
-    vector_core_cnt=8
-    ```
-<!-- end id14 -->
-
-<!-- @ref: ge/res/docs/zh/user_guides/atc_tools/CLI_options/--aicore_num_res.md#id2 -->
-- Configuring the value as 0 does not cause an error, but it is treated as unconfigured and does not produce a core control effect. For example, configuring "integer1|0" is equivalent to configuring "integer1|".
+- When the value of [--mode](./--mode.md) is **7**, only core count control in static shape scenarios is supported.
+- In the paired syntax, when the right side is configured as 0 (for example, "integer1|0") or left empty (for example, "integer1|"), it is equivalent to configuring only integer1, and the number of Vector Cores is derived according to the single-value syntax. Configuring only "0" (single value 0) is equivalent to not configuring this parameter, and no derivation is performed.
+- The entire parameter value must be greater than or equal to 0 and less than or equal to the maximum value of the corresponding core count. The value range of the single-value syntax is 1 to the maximum number of Cube Cores (for products without independent Cube Cores, the maximum number of AI Cores). If the value is out of range or the format is invalid (for example, containing "+", leading zeros, spaces, decimals, non-numeric characters, or overflow), only a warning is printed during the parsing phase and no derivation is performed, and the parameter is reported as invalid (E10001) during the initialization phase.
 - If the operator compilation cache function is enabled while this parameter is configured (the [--op\_compiler\_cache\_mode](--op_compiler_cache_mode.md) parameter is set to "enable" or "force"), this parameter takes effect only during the first compilation. If you want this parameter to take effect in non-first compilations, you need to clear the cache on the compilation disk.
 
 Here, $\{INSTALL\_DIR\} must be replaced with the file storage path after CANN software installation. Taking installation by the root user as an example, the default file storage path after installation is /usr/local/Ascend/cann. <arch\> indicates the specific operating system architecture, and xxx must be selected based on the actual product.
@@ -93,25 +48,19 @@ None.
 
 ## Example
 
-<!-- npu="950,A3,910b" id15 -->
 - Scenario 1 configuration example:
 
     ```bash
     atc --aicore_num="24|48" ...
     ```
-<!-- end id15 -->
 
-<!-- npu="910,310p,310b,IPV350" id16 -->
-- Scenario 2 configuration example
+- Configuration example for scenario 2:
 
     ```bash
     atc --aicore_num="10|" ...
     or
     atc --aicore_num="10" ...
     ```
-<!-- end id16 -->
-
-<!-- @ref: ge/res/docs/zh/user_guides/atc_tools/CLI_options/--aicore_num_res.md#id3 -->
 
 ## Understanding the Relationship Among AI Core, Cube Core, and Vector Core
 

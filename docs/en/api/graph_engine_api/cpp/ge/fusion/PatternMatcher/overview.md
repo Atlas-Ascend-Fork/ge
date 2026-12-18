@@ -1,10 +1,10 @@
 # Overview
 
-<!-- md-trans-meta sourceCommit=84719ef8084affb0771904e2525c615132365471 translatedAt=2026-10-16T13:34:29.037Z pushedAt=2026-10-28T07:40:22.582Z nl=2 -->
+<!-- md-trans-meta sourceCommit=6fb6490d618ca832d83f4b94003e6b4e14b4eaea translatedAt=2026-12-07T07:03:07.165Z pushedAt=2026-12-16T02:04:46.534Z nl=2 -->
 
-A utility class for subgraph matching. It receives a **Pattern** definition and the **Graph** to be matched, matches the **Graph** against the **Pattern**, and provides the **MatchNext** API to return the matching results one by one.
+A utility class for subgraph matching. It receives a pattern definition and a graph to be matched, matches the graph against the pattern, and provides the **MatchNext** API to return matching results one by one.
 
-## Required Header Files
+## Header File to Include
 
 ```c++
 #include <ge/fusion/pattern_matcher.h>

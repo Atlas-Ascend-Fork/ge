@@ -1,12 +1,8 @@
 # AIPP
 
-<!-- md-trans-meta sourceCommit=0f9e5e70315a2093b02dc21846074a745fd9219a translatedAt=2026-11-06T11:29:44.876Z pushedAt=2026-11-13T11:49:57.627Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T08:20:25.022Z pushedAt=2026-12-15T10:46:01.137Z nl=2 -->
 
 This section describes how to enable the AIPP feature during graph construction.
-
-<!-- npu="IPV350" id1 -->
-IPV350 does not support the AIPP feature.
-<!-- end id1 -->
 
 <!-- @ref: ge/res/docs/zh/user_guides/graph_dev/AIPP_res.md#id1 -->
 
@@ -90,7 +86,7 @@ The following describes how to enable AIPP during model construction:
 - If the user configures the **dynamic** AIPP feature and also sets the dynamic shape range parameters through INPUT\_SHAPE, the width and height of the AIPP output must be within the range set by INPUT\_SHAPE.
 - If the user configures the **dynamic AIPP** feature and also sets dynamic batch\_size through DYNAMIC\_BATCH\_SIZE:
 
-    During actual inference, when calling the [aclmdlSetInputAIPP](../../../api/graph_engine_api/c/acl/aclmdlSetInputAIPP.md) API to set the dynamic AIPP-related parameter values, ensure that batch\_size is set to the maximum batch size.
+    During actual inference, when calling the [aclmdlSetInputAIPP](../../../api/graph_engine_api/c/acl/aclmdlSetInputAIPP.md) API to set the relevant parameter values of dynamic AIPP, ensure that **batch\_size** is set to the maximum batch size.
 
 - If the user configures the **dynamic AIPP** feature and also sets dynamic resolution through DYNAMIC\_IMAGE\_SIZE (the width and height of the input image are uncertain):
 

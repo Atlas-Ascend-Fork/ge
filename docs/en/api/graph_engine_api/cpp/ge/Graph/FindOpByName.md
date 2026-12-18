@@ -1,6 +1,6 @@
 # FindOpByName
 
-<!-- md-trans-meta sourceCommit=84719ef8084affb0771904e2525c615132365471 translatedAt=2026-10-16T14:15:59.184Z pushedAt=2026-10-28T07:40:22.738Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c4c5fdd397185e5fd47c7ae38760e50b8dc8859 translatedAt=2026-12-07T07:07:36.401Z pushedAt=2026-12-16T02:04:46.544Z nl=2 -->
 
 ## Applicable Products
 
@@ -11,7 +11,7 @@ Supported on all chips.
 - Header file: \#include <graph/graph.h\>
 - Library file: libgraph.so
 
-## Description
+## Function Description
 
 Obtains the **op** object cached in the **Graph** based on the operator name.
 
@@ -40,4 +40,5 @@ graphStatus FindOpByName(const char_t *name, ge::Operator &op) const
 
 ## Constraints
 
-This API is optional and is used together with [AddOp](AddOp.md).
+- This API is optional and is used together with [AddOp](AddOp.md).
+- This API is supported only for compute graphs: when the graph is constructed as an execution graph (`Graph(name, C_GRAPH_EXECUTE)`), calling this API returns **GRAPH_FAILED** and reports error code **E18888**.

@@ -1,6 +1,6 @@
 # Integrating a Triton Operator into a Graph
 
-<!-- md-trans-meta sourceCommit=15a778ecf7e4b3afeaf2e614d2b2a251acddc449 translatedAt=2026-11-18T02:04:59.321Z pushedAt=2026-11-18T02:53:24.120Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T08:04:53.402Z pushedAt=2026-12-15T10:46:01.118Z nl=2 -->
 
 ## Overview
 
@@ -17,7 +17,7 @@ The overall graph process is shown in the following figure.
 This feature is mainly divided into two phases: the development phase and the runtime phase:
 
 - Development phase:
-    1. The user needs to complete the environment configuration. For details, see [Environment Preparation](#environment-preparation).
+    1. The user needs to complete the environment configuration. For details, see [Environment Setup](#environment-setup).
     2. Compile the Triton operator kernel into the corresponding npubin file. For details, see [Generating the npubin File](#generating-the-npubin-file).
     3. [Developing the TensorFlow Graph Deliverable](#developing-the-tensorflow-graph-deliverable). Currently, only the TensorFlow framework is supported.
     4. Create the Triton custom operator GE graph deliverable. This step includes creating the operator graph integration project, developing the operator graph deliverable, and compiling and deploying it. For details, see [Developing the GE Graph Deliverable](#developing-the-ge-graph-deliverable).
@@ -28,12 +28,12 @@ This feature is mainly divided into two phases: the development phase and the ru
 
 This section describes the detailed development process for integrating Triton custom operators into the GE graph.
 
-### Environment Preparation
+### Environment Setup
 
 - **CANN Software Package Installation**: See [Environment Setup](../overview/environment_setup.md) to install the CANN software package and set environment variables.
 - **Triton-Ascend Installation**: See the [Triton-Ascend Installation Guide](https://gitcode.com/Ascend/triton-ascend/blob/master/docs/sources/getting-started/installation.md) for installation.
 
-For a detailed sample, click [Triton Custom Operator Integration Sample](../../../../../examples/custom_op/triton_add_custom/README.md).
+For a detailed example, click [Triton Custom Operator Graph Integration Sample](../../../../../examples/custom_op/triton_add_custom/README_en.md) to obtain it.
 
 ### Generating the npubin File
 
@@ -138,18 +138,18 @@ Use the following command to compile the preceding code. After successful compil
 
 ```bash
 #! /bin/bash
-SCRIPT_DIR=$(dirname "($realpath "$0")")
+SCRIPT_DIR=$(dirname "$(realpath "$0")")
 cd $SCRIPT_DIR || exit
 
 rm -rf outputs
 mkdir outputs
 
-TF_CFLAGS=( $(python3 -c 'import tensorflow as tf; print(" ".join(tf.sysconfig.get_compile_flags()))') )    # Obtain the TensorFlow compile options.
-TF_LFLAGS=( $(python3 -c 'import tensorflow as tf; print(" ".join(tf.sysconfig.get_link_flags()))') )       # Obtain the TensorFlow link options.
+TF_CFLAGS=( $(python3 -c 'import tensorflow as tf; print(" ".join(tf.sysconfig.get_compile_flags()))') )    # Obtain the TensorFlow compile options
+TF_LFLAGS=( $(python3 -c 'import tensorflow as tf; print(" ".join(tf.sysconfig.get_link_flags()))') )       # Obtain the TensorFlow link options
 
-SOURCE_FILES=$(find . -name '*.cc')                                                                         # cc files that contain TensorFlow operator registration and CPU kernel implementation
+SOURCE_FILES=$(find . -name '*.cc')                                                                         # cc file containing the TensorFlow operator registration and CPU kernel implementation
 
-g++ -std=c++14 -shared $SOURCE_FILES -o outputs/libcustom_ops.so -fPIC ${TF_CFLAGS[@]} ${TF_LFLAGS[@]} -O2  # Compile command. The output is libcustom_ops.so, which TensorFlow can load as a Python module through load_op_library to call the custom operator.
+g++ -std=c++14 -shared $SOURCE_FILES -o outputs/libcustom_ops.so -fPIC ${TF_CFLAGS[@]} ${TF_LFLAGS[@]} -O2  # Compile command. The artifact is libcustom_ops.so. TensorFlow can load the .so as a Python module through load_op_library to call the custom operator
 ```
 
 ### Developing the GE Graph Deliverable
@@ -304,9 +304,9 @@ g++ -std=c++14 -shared $SOURCE_FILES -o outputs/libcustom_ops.so -fPIC ${TF_CFLA
     ```
     <!-- end id1 -->
 
-    For details about the aclrtBinaryLoadFromFile, aclrtBinaryGetFunction, and aclrtLaunchKernelWithHostArgs APIs, see "Kernel Loading and Execution" in *[Runtime APIs](https://gitcode.com/cann/runtime/blob/master/docs/en/api_ref/README.md)*.
+    For details about the **aclrtBinaryLoadFromFile**, **aclrtBinaryGetFunction**, and **aclrtLaunchKernelWithHostArgs** APIs, see "Kernel Loading and Execution" in the [Runtime API Reference](https://gitcode.com/cann/runtime/blob/9.3.0/docs/en/api_ref/README.md).
 
-    For details about the GetAddr, GetShape, GetSize, GetDataType, GetFormat, and GetShapeSize APIs, see *[Basic Data Structures and APIs](https://gitcode.com/cann/metadef/blob/master/docs/en/api/README.md)*.
+    For details about the **GetAddr**, **GetShape**, **GetSize**, **GetDataType**, **GetFormat**, and **GetShapeSize** APIs, see the [Basic Data Structures and Interfaces](https://gitcode.com/cann/metadef/blob/9.3.0/docs/en/api/README.md).
 
     For details about other APIs, see [EagerExecuteOp](../../../api/graph_engine_api/cpp/ge/EagerExecuteOp/EagerExecuteOp.md/), [Execute](../../../api/graph_engine_api/cpp/ge/EagerExecuteOp/Execute.md), [GetInputTensor](../../../api/graph_engine_api/cpp/gert/EagerOpExecutionContext/GetInputTensor.md), [MallocOutputTensor](../../../api/graph_engine_api/cpp/gert/EagerOpExecutionContext/MallocOutputTensor.md), [GetStream](../../../api/graph_engine_api/cpp/gert/EagerOpExecutionContext/GetStream.md), [REG\_AUTO\_MAPPING\_OP](../../../api/graph_engine_api/cpp/ge/REG_AUTO_MAPPING_OP.md).
 

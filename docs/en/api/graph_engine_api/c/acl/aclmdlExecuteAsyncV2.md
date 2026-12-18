@@ -1,8 +1,8 @@
 # aclmdlExecuteAsyncV2
 
-<!-- md-trans-meta sourceCommit=aaa82213df16687539020ed5cae4f006363bb63c translatedAt=2026-11-17T14:13:17.751Z pushedAt=2026-11-18T03:29:12.882Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T06:07:53.783Z pushedAt=2026-12-16T02:04:46.392Z nl=2 -->
 
-## Product Support
+## Applicable Products
 
 <!-- npu="950" id372 -->
 - Ascend 950PR&950DT products: Not supported
@@ -22,9 +22,6 @@
 <!-- npu="910" id377 -->
 - Atlas training products: Not supported
 <!-- end id377 -->
-<!-- npu="IPV350" id378 -->
-- IPV350: support
-<!-- end id378 -->
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/acl/aclmdlExecuteAsyncV2_res.md#id1 -->
 
 ## Function Description
@@ -59,9 +56,5 @@ aclError aclmdlExecuteAsyncV2(uint32_t modelId, const aclmdlDataset *input, aclm
 Returns 0 on success; otherwise, returns a failure value. See [aclError](aclError.md).
 
 ## Constraints
-
-<!-- npu="IPV350" id1 -->
-The stream parameter does not support NULL. Otherwise, an error is returned.
-<!-- end id1 -->
 
 Other constraints are the same as those of [aclmdlExecuteAsync](aclmdlExecuteAsync.md).

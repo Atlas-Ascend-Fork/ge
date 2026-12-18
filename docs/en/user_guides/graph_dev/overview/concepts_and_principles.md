@@ -1,13 +1,12 @@
 # Concepts and Principles
 
-<!-- md-trans-meta sourceCommit=dab2d32812d032272e3871f14805454ee3acafe7 translatedAt=2026-11-06T11:35:54.117Z pushedAt=2026-11-16T01:43:42.722Z nl=2 -->
+<!-- md-trans-meta sourceCommit=498ac6bfbd89b64dce1893d96f3cfe8089c6e11d translatedAt=2026-12-07T08:23:03.667Z pushedAt=2026-12-15T10:46:01.144Z nl=2 -->
 
 ## Tensor/Node/Graph
 
 Ascend IR (Ascend Intermediate Representation) is an abstract data structure dedicated to AI processors and used to express computation flows. Based on the graph engine (GE) capability, algorithm models from mainstream AI frameworks such as PyTorch, TensorFlow, MindSpore, and PaddlePaddle can be uniformly converted into computation graphs represented by Ascend IR. Ascend IR also supports user-defined construction of computation graphs. All subsequent compilation acceleration and optimization are performed based on these computation graphs.
 
-**Figure 1** Computational graph represented by Ascend IR
-![Computational graph represented by Ascend IR](../figures/ascend_ir_compute_graph.png "Computational graph represented by Ascend IR")
+![Computation graph represented by IR](../figures/ascend_ir_compute_graph.png "Computation graph represented by Ascend IR")
 
 Ascend IR mainly includes information in three dimensions: Tensor, Node (Operator), and Graph.
 
@@ -38,8 +37,9 @@ A Node (operator) contains information such as the operator name, type, inputs, 
 |output|The output tensor data of the operator.|
 |Attributes|Defines the behavior and functions of an operator. Common operator attributes include Axis, Weight, and Bias.|
 
-**Figure 2** Computational graph represented by operator names
-![Computational graph represented by operator names](../figures/op_name_compute_graph.png "Computational graph represented by operator names")
+The following figure shows the computation graph represented by operator names:
+
+![Computation graph represented by names](../figures/op_name_compute_graph.png "Computation graph represented by operator names")
 
 ### Graph
 
@@ -60,19 +60,17 @@ A Graph contains information such as its name, operator list, input operators, a
 
 GE provides two methods for constructing graphs:
 
-- Graph construction from models in formats such as ONNX and PB: Through the ATC command-line tool or the Parser API in C++, users map the operators of the frontend framework to CANN operators one by one, thereby parsing the framework model file (in formats such as \*.onnx and \*.pb) into a computation graph represented by Ascend IR.
+- Graph construction from model files such as onnx/pb: The user maps the operators of the frontend framework to CANN operators one by one through the ATC command-line tool or the Parser API in C++, thereby parsing the framework model file (in formats such as \*.onnx and \*.pb) into a computation graph represented by Ascend IR. The following figure shows the computation graph parsed by Parser:
 
-    **Figure 1**  Parsing files into computational graphs using Parser APIs
-    ![Parsing files into computational graphs using Parser APIs](../figures/parser_parse_compute_graph.png "Parsing files into computational graphs using Parser APIs")
+    ![Computation graph parsed by Parser](../figures/parser_parse_compute_graph.png "Computation graph parsed by Parser")
 
     For details about the ATC command-line tool, see [Ascend Tensor Compiler (ATC)](../../atc_tools/README.md).
 
     For details about constructing a graph using the Parser API, see [Using Parser APIs to Parse the Original Model into a Graph](../construct_graph/parse_model_to_graph_using_parser.md).
 
-- Full construction of a Graph using the graph engine API: Through the graph engine API, users combine computation functions (operators) to construct a computation graph represented by Ascend IR. The following figure shows the basic process of graph construction. For details, see [Using Graph Engine APIs to Construct a New Graph](../construct_graph/construct_graph_using_ge_api.md).
+- Constructing a graph through the graph engine API: The user combines computation functions (operators) through the graph engine API to construct a computation graph represented by Ascend IR. The following figure shows the basic process of graph construction. For details about the process, see [Constructing a Graph Using the Graph Engine API](../construct_graph/construct_graph_using_ge_api.md).
 
-    **Figure 2**  Constructing a new computational graph
-    ![Constructing a new computational graph](../figures/build_compute_graph_new.png "Constructing a new computational graph")
+    ![Constructing a computation graph](../figures/build_compute_graph_new.png "Constructing a computation graph")
 
 ### Graph Compilation and Graph Optimization
 
@@ -90,6 +88,19 @@ For the computation graph represented by Ascend IR, GE performs a series of comp
 
     ![CANN architecture diagram](../figures/cann_architecture.png)
 
+### Computation Graph and Execution Graph
+
+In GE, graphs are classified into two types based on the phase they are in and the content they express: computation graph (**ComputeGraph**) and execution graph (**ExecuteGraph**).
+
+- **Computation graph (ComputeGraph)**: The graph seen during the compilation phase, which expresses the user's logical computation semantics. The nodes in the graph correspond one-to-one to the operators used by the user during graph construction. The graph construction and graph compilation optimization described earlier are both based on the computation graph.
+- **Execution graph (ExecuteGraph)**: The graph seen during the execution phase. For dynamic shape models, since the shape of the input tensor can only be determined at execution time, the dispatch of the entire graph cannot be completed at compile time. GE converts the computation graph into an execution graph through the lowering mechanism at compile time. In the execution graph of a dynamic shape model, the dispatch of an operator is split into multiple host execution units, each of which is called a host kernel. Each host kernel is responsible for completing an independent operation or dispatch task (such as shape inference, tiling computation, memory allocation, operator dispatch, etc.), and the nodes on the execution graph correspond one-to-one to host kernels. During execution of a dynamic shape model, the dispatch of the entire graph is completed by executing the host kernels on the execution graph sequentially.
+
+Taking a single-input single-output AI Core operator as an example, its corresponding execution graph is shown in the following figure. In the execution graph, the dispatch of this operator is split into multiple host kernels, including **InferShape** (shape inference), Tiling (Tiling computation), **AllocMemHbm** (device memory allocation), and Launch (operator dispatch). These host kernels are executed sequentially on the host side according to the order on the execution graph.
+
+![Execution graph corresponding to a single-input single-output AI Core operator](../figures/execute_graph.png)
+
+Since the conversion from the computation graph to the execution graph is completed at compile time, at runtime only the host kernels need to be scheduled sequentially according to the execution graph, without the need to "translate" the graph again. Therefore, dynamic shape models can be executed with lower overhead. The execution graph is also one of the graph categories supported by GE's external graph construction API. Users can directly construct a Graph of the execution graph category through the graph engine API (such as `Graph(name, C_GRAPH_EXECUTE)`). For API constraints, see [Graph Constructor and Destructor](../../../api/graph_engine_api/cpp/ge/Graph/Graph_constructor_and_destructor.md).
+
 ### Graph Loading and Graph Execution
 
 Load the compiled offline model file, allocate real runtime resources, and dispatch streams/tasks to the Device for execution. The main process includes:
@@ -105,13 +116,11 @@ During AI model execution, the CPU and an AI-specific processor (such as an NPU,
 
 The Host CPU dispatches the operators in the model to the Device one by one for execution (as indicated by label ① in the following figure). Each operator exists on the execution stream in the form of one or more Tasks, and the Ascend AI processor sequentially fetches and executes the Tasks on the execution stream. The problem with this Host scheduling approach is that it requires frequent interaction between the Host and the Device. In actual training or inference scenarios, a model runs multiple times, and each run triggers the Host to traverse and dispatch all operators in the model once.
 
-**Figure 1** Host scheduling diagram
 ![Host scheduling diagram](../figures/host_scheduling_diagram.png "Host scheduling diagram")
 
-For models with static shapes, where the input tensor shape remains fixed, the input and output shapes of all operators can be determined at compile time. Combined with the Ascend memory reuse algorithm, model-level memory orchestration can be completed. For static-shape models, Host-side computations such as the Tiling computation of all operators can also be completed in advance at compile time. Therefore, GE provides a static graph sinking scheduling mode, in which the operators in the model are dispatched to the Device in advance as a whole graph during the loading phase. During execution, only one model execution Task needs to be dispatched on the Host side to trigger the model to be scheduled and executed on the Device. Compared with the Host scheduling mode, the sinking scheduling mode can greatly reduce the Host-side scheduling overhead and effectively reduce the interaction between the Host and the Device.
+For static shape models whose input tensor shape is fixed, the input/output shapes of all operators can be determined at compile time. Combined with the Ascend memory reuse algorithm, model-level memory orchestration can be completed. For static shape models, Host-side computations such as Tiling computation of all operators can also be completed in advance at compile time. Therefore, GE provides a static graph sink scheduling mode, in which the operators in the model are dispatched to the Device in advance in the form of the entire graph during the loading phase. At execution time, only a Task for model execution needs to be dispatched on the Host side to trigger the model to be scheduled and executed on the Device. Compared with the Host scheduling mode, the sink scheduling mode can greatly reduce the scheduling overhead on the Host side and effectively reduce the interaction between the Host and the Device. The static graph sink scheduling diagram is shown below:
 
-**Figure 2** Static-graph offload scheduling
-![Static-graph offload scheduling](../figures/static_graph_scheduling_diagram.png "Static-graph offload scheduling")
+![Static graph sink scheduling diagram](../figures/static_graph_scheduling_diagram.png "Static graph sink scheduling diagram")
 
 ### Implementation Principle
 

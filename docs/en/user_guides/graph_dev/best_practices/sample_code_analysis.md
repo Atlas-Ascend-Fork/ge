@@ -1,6 +1,6 @@
 # Sample Code Analysis
 
-<!-- md-trans-meta sourceCommit=15a778ecf7e4b3afeaf2e614d2b2a251acddc449 translatedAt=2026-11-18T02:06:10.702Z pushedAt=2026-11-18T02:53:58.011Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T08:09:38.775Z pushedAt=2026-12-15T10:46:01.123Z nl=2 -->
 
 This practice adopts a modular design and is implemented in C++ by combining the GE graph engine APIs with the acl (Ascend Computing Language) APIs. To obtain the complete code, click [Recommendation Network High-Performance Example](../../../../../examples/recommendation). The core components are as follows:
 
@@ -20,10 +20,10 @@ The main execution process of the sample code and the APIs involved are as follo
 
 ![Figure 2 Illustration](../figures/single_thread_14.png)
 
-1. Call the "Initialization and Deinitialization \> aclInit" API in [Runtime APIs](https://gitcode.com/cann/runtime/blob/master/docs/en/api_ref/README.md) to initialize acl, and call the "Device Management \> aclrtSetDevice" API in **Runtime APIs** to specify the Device to run on.
+1. Call the "Initialization and Deinitialization \> aclInit" API in [Runtime API Reference](https://gitcode.com/cann/runtime/blob/9.3.0/docs/en/api_ref/README.md) to initialize acl, and call the "Device Management \> aclrtSetDevice" API in *Runtime API Reference* to specify the running device.
 2. Construct a ModelInference instance and initialize the feature switches: enable the batch H2D feature, configure the AICore core control policy, and use multi-instance parallelism.
 3. Initialize ModelInference:
-    1. Call the [Session](../../../api/graph_engine_api/cpp/ge/Session/Session.md) to create a Session class object and apply for Session resources. Configure the ge.aicoreNum parameter in the options of the Session.
+    1. Call the [session constructor](../../../api/graph_engine_api/cpp/ge/Session/Session.md) to create a session class object and request session resources. Configure the **ge.aicoreNum** parameter in the session options.
     2. Call [GEInitialize](../../../api/graph_engine_api/cpp/ge/Session/GEInitialize.md) to perform system initialization.
     3. Call [aclgrphParseTensorFlow](../../../api/graph_engine_api/cpp/ge/aclgrphParseTensorFlow.md) to parse the model and obtain the Graph.
     4. Call [AddGraph](../../../api/graph_engine_api/cpp/ge/Session/AddGraph.md) to add the defined graph to the Session class object.

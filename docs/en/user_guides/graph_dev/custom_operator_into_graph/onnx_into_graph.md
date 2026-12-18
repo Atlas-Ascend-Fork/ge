@@ -1,6 +1,6 @@
 # ONNX Graph Integration
 
-<!-- md-trans-meta sourceCommit=557fc263a581ed94fc4bb5447e90358eea64338d translatedAt=2026-11-06T11:12:53.401Z pushedAt=2026-11-13T11:14:23.210Z nl=2 -->
+<!-- md-trans-meta sourceCommit=498ac6bfbd89b64dce1893d96f3cfe8089c6e11d translatedAt=2026-12-07T08:17:45.554Z pushedAt=2026-12-15T10:46:01.134Z nl=2 -->
 
 The ONNX frontend differs from PyTorch: the GE ONNX Parser directly reports an error for op types it does not recognize (PARAM\_INVALID). Therefore, an additional **ONNX parsing plugin** is required to map ONNX node attributes to GE operator attributes. A brief diagram of the deliverables on both sides is shown below:
 
@@ -70,7 +70,7 @@ The ONNX frontend differs from PyTorch: the GE ONNX Parser directly reports an e
     | Method | Purpose |
     | --- | --- |
     | .FrameworkType(domi::ONNX) | Declares this as an ONNX framework plugin. |
-    | .OriginOpType("domain::ver::Type") | Specifies the ONNX op type (supports a list, covering multiple versions). |
+    | .OriginOpType("domain::version::Type") | Specifies the ONNX op type (support list, covering multiple versions) |
     | .ParseParamsFn(fn) | Attribute parsing function (Message* → Operator&). |
     | .ParseParamsByOperatorFn(fn) | Attribute parsing on the automatic mapping path (Operator → Operator). |
     | .ParseOpToGraphFn(fn) | Expands a single operator into a subgraph (optional). |

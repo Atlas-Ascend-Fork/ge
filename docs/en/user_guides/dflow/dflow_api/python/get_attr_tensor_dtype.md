@@ -1,6 +1,6 @@
 # get\_attr\_tensor\_dtype
 
-<!-- md-trans-meta sourceCommit=688a734ba16efd86f64585d92b25babcec3a2576 translatedAt=2026-11-16T05:37:27.232Z pushedAt=2026-11-16T08:01:17.292Z nl=2 -->
+<!-- md-trans-meta sourceCommit=abc081420c9f8dbc57e62d89634dc4ae3d917e68 translatedAt=2026-12-07T07:42:11.336Z pushedAt=2026-12-15T10:46:01.062Z nl=2 -->
 
 ## Applicable Products
 
@@ -11,7 +11,7 @@
 - Atlas A2 products: Supported
 <!-- end id2 -->
 
-## Function
+## Function Description
 
 Obtains the attribute value of the numpy dtype type with the specified name.
 

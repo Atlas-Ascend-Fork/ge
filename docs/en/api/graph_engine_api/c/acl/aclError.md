@@ -1,6 +1,6 @@
 # aclError
 
-<!-- md-trans-meta sourceCommit=15a778ecf7e4b3afeaf2e614d2b2a251acddc449 translatedAt=2026-11-17T13:38:16.813Z pushedAt=2026-11-18T03:07:37.265Z nl=2 -->
+<!-- md-trans-meta sourceCommit=6fb6490d618ca832d83f4b94003e6b4e14b4eaea translatedAt=2026-12-07T06:00:18.519Z pushedAt=2026-12-16T02:04:46.373Z nl=2 -->
 
 ```c
 typedef int aclError;
@@ -92,7 +92,7 @@ Return code definition rules:
 
 **Table 2**  Return code list passed through from RUNTIME
 
-| Return Code | Meaning | Possible causes and solutions |
+| Return Code | Meaning | Possible Causes and Solutions |
 | --- | --- | --- |
 | #define  ACL_RT_SUCCESS  0 | Executed successfully. | - |
 | #define  ACL_ERROR_RT_PARAM_INVALID  107000 | Parameter validation failed. | Check whether the input parameters of the API are correct. |
@@ -217,7 +217,7 @@ Return code definition rules:
 | #define  ACL_ERROR_RT_SUSPECT_REMOTE_ERROR  507057 | In multi-process and multi-Device scenarios, the memory of the peer Device may be faulty, or the memory access of the current Device is out of bounds. | You need to check the error information of the peer Device process or the memory access of the current Device. |
 | #define  ACL_ERROR_RT_DRV_INTERNAL_ERROR  507899 | Internal error in the Driver module. | You can obtain the log and click [Link](https://www.hiascend.com/support) to contact technical support. |
 | #define  ACL_ERROR_RT_AICPU_INTERNAL_ERROR  507900 | Internal error in the AI CPU module. | You can obtain the log and click [Link](https://www.hiascend.com/support) to contact technical support. |
-| #define  ACL_ERROR_RT_SOCKET_CLOSE  507901 | The internal HDC (Host Device Communication) session link is disconnected. | You can obtain the log and click [Link](https://www.hiascend.com/support) to contact technical support. |
+| #define  ACL_ERROR_RT_SOCKET_CLOSE  507901 | The internal HDC (Host Device Communication) session connection is disconnected. | You can obtain the log and click [here](https://www.hiascend.com/support) to contact technical support. |
 | #define  ACL_ERROR_RT_AICPU_INFO_LOAD_RSP_ERR  507902 | AI CPU scheduling failed. | You can obtain the log and click [Link](https://www.hiascend.com/support) to contact technical support. |
 | #define  ACL_ERROR_RT_STREAM_CAPTURE_INVALIDATED  507903 | Model capture exception. | You can obtain the log and click [Link](https://www.hiascend.com/support) to contact technical support. |
 | #define ACL_ERROR_RT_COMM_OP_RETRY_FAIL  507904 | Failed to re-execute the communication operator. | You can obtain the log and click [Link](https://www.hiascend.com/support) to contact technical support. |

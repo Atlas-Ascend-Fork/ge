@@ -1,6 +1,6 @@
 # Graph Build Cache
 
-<!-- md-trans-meta sourceCommit=dab2d32812d032272e3871f14805454ee3acafe7 translatedAt=2026-11-06T11:30:16.688Z pushedAt=2026-11-13T11:51:51.039Z nl=2 -->
+<!-- md-trans-meta sourceCommit=498ac6bfbd89b64dce1893d96f3cfe8089c6e11d translatedAt=2026-12-07T08:21:37.234Z pushedAt=2026-12-15T10:46:01.140Z nl=2 -->
 
 The graph compilation cache feature supports persisting graph compilation results to disk, so that when the application runs again, the cached compilation results on the disk can be loaded directly. During the process of **building and running the graph**, you can enable the graph compilation cache feature to reduce the graph compilation time.
 
@@ -52,7 +52,7 @@ The generated files include:
     }
     ```
 
-- Variable format file, generated only when variables exist in the graph. It is used by the framework to match the model cache file. If the variable format in the graph corresponding to graph\_key changes, the previously cached cache file cannot be directly restored for use. In this scenario, the compilation process is triggered again to regenerate the cache file.
+- A variable format file is generated only when variables exist in the graph. It is used by the framework to match model cache files. If the variable format in the corresponding graph changes, the previously cached cache files cannot be directly restored for use. In this scenario, the compilation process is triggered again to generate cache files.
 - If the external weight feature is enabled, that is, the ge.externalWeight parameter is configured in the options and set to 1, a weight directory is also generated under the path specified by the **ge.graph\_compiler\_cache\_dir** parameter to save the weight information of the Const/Constant nodes in the original network.
 
 File naming rules:

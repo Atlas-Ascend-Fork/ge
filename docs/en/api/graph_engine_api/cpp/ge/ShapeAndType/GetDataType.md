@@ -1,6 +1,6 @@
 # GetDataType
 
-<!-- md-trans-meta sourceCommit=6693584152164a17682ed389feb8e51961ab9533 translatedAt=2026-10-26T13:28:41.920Z pushedAt=2026-10-28T07:42:19.840Z nl=2 -->
+<!-- md-trans-meta sourceCommit=0c60069b23143956a305a6f6ca6d162dfcf2486e translatedAt=2026-12-07T07:20:41.967Z pushedAt=2026-12-16T02:04:46.572Z nl=2 -->
 
 ## Applicable Products
 
@@ -11,7 +11,7 @@ Supported on all chips.
 - Header file: \#include <graph/inference\_context.h\>
 - Library file: libgraph.so
 
-## Description
+## Function Description
 
 Obtains the data type of the **ShapeAndType** class.
 
@@ -27,7 +27,7 @@ None
 
 ## Return Value
 
-The [DataType](https://gitcode.com/cann/metadef/blob/master/docs/en/api/README.md) in the ShapeAndType object.
+Returns the [DataType](https://gitcode.com/cann/metadef/blob/9.3.0/docs/en/api/README.md) in the **ShapeAndType** object.
 
 ## Constraints
 

@@ -1,7 +1,7 @@
 # CacheTask-constructor
 
-<!-- md-trans-meta sourceCommit=816ef06d01755132788035613a4d64a7bafeebbb translatedAt=2026-11-17T03:41:45.126Z pushedAt=2026-11-17T10:19:49.277Z nl=2 -->
+<!-- md-trans-meta sourceCommit=abc081420c9f8dbc57e62d89634dc4ae3d917e68 translatedAt=2026-12-07T08:31:55.805Z pushedAt=2026-12-15T10:46:01.162Z nl=2 -->
 
-## Function
+## Function Description
 
 Constructs a cache task, which is returned by the [KvCacheManager.transfer_cache_async](transfer_cache_async.md) API and represents an asynchronous task for hierarchical transfer.

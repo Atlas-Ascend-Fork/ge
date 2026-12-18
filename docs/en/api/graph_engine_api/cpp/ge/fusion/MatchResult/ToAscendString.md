@@ -1,6 +1,6 @@
 # ToAscendString
 
-<!-- md-trans-meta sourceCommit=84719ef8084affb0771904e2525c615132365471 translatedAt=2026-10-16T13:30:40.702Z pushedAt=2026-10-28T07:40:22.564Z nl=2 -->
+<!-- md-trans-meta sourceCommit=6fb6490d618ca832d83f4b94003e6b4e14b4eaea translatedAt=2026-12-07T07:02:41.049Z pushedAt=2026-12-16T02:04:46.533Z nl=2 -->
 
 ## Applicable Products
 
@@ -11,9 +11,9 @@ Supported on all chips.
 - Header file: \#include <ge/fusion/match\_result.h\>
 - Library file: libge\_compiler.so
 
-## Description
+## Function Description
 
-Serializes the Match Result into a string.
+Serializes a MatchResult object into a string.
 
 ## Prototype
 
@@ -29,7 +29,7 @@ None
 
 | Parameter | Type | Description |
 | --- | --- | --- |
-| - | AscendString | Pattern name of the Match Result and the correspondence between Pattern Node and Match Node names in the form of a string. |
+| - | AscendString | Describes the pattern name of the MatchResult and the correspondence between Pattern Node and Match Node names in the form of a string. |
 
 ## Constraints
 
