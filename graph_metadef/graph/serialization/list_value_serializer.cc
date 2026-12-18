@@ -197,8 +197,10 @@ graphStatus ListValueSerializer::SerializeListBuffer(const AnyValue &av, proto::
   const auto mutable_list = def.mutable_list();
   GE_CHECK_NOTNULL(mutable_list);
   mutable_list->clear_bt();
-  for (auto val : list_val) {
-    if ((val.GetData() != nullptr) && (val.size() > 0U)) {
+  for (const auto &val : list_val) {
+    if (val.size() == 0U) {
+      mutable_list->add_bt();
+    } else if (val.GetData() != nullptr) {
       mutable_list->add_bt(val.GetData(), val.GetSize());
     }
   }
