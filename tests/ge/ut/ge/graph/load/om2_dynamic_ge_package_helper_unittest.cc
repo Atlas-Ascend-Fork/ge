@@ -29,6 +29,7 @@
 #include <gtest/gtest.h>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include "common/env_path.h"
 #include "mmpa/mmpa_api.h"
 #include "graph/ge_local_context.h"
@@ -50,7 +51,9 @@
 #include "ge_runtime_stub/include/faker/aicore_taskdef_faker.h"
 #include "common/tbe_handle_store/tbe_kernel_store.h"
 #include "common/opskernel/ops_kernel_info_types.h"
+#include "graph_builder/bg_platform.h"
 #include "lowering/model_converter.h"
+#include "register/core_num_utils.h"
 #include "stub/gert_runtime_stub.h"
 
 #include "om2_package_test_utils.h"
@@ -59,6 +62,19 @@
 namespace ge {
 using Om2DynamicGePackageHelperUt = om2_test::DynamicPackageTest;
 using om2_test::CreateGeRootModelWithAicoreOp;
+using om2_test::ExpectStreamCoreLimitSource;
+
+namespace {
+bool GeneratedSourceContains(const gert::GertModelData &data, const std::string &text) {
+  const auto &sources = data.models[0]->runtime->source_artifacts;
+  return std::any_of(sources.cbegin(), sources.cend(), [&text](const auto &source) {
+    return source.data_size != 0U &&
+           std::string(reinterpret_cast<const char *>(source.data.get()), source.data_size).find(text) !=
+               std::string::npos;
+  });
+}
+
+}  // namespace
 
 TEST_F(Om2DynamicGePackageHelperUt, DynamicWeightsUseLoweringIndicesRatherThanMapOrder) {
   auto root_model = std::make_shared<GeRootModel>();
@@ -308,6 +324,151 @@ TEST_F(Om2DynamicGePackageHelperUt, PackagesRegisteredKernelWithoutSpecializedCo
            std::string(reinterpret_cast<const char *>(source.data.get()), source.data_size).find("FakeExecuteNode") !=
                std::string::npos;
   }));
+}
+
+TEST_F(Om2DynamicGePackageHelperUt, ModelStreamCoreLimitsRequireRootGraphFlagEvenWithPlatformInfo) {
+  gert::GertRuntimeStub runtime_stub;
+  runtime_stub.StubByNodeTypes({"Rank"});
+  static const auto fake_rank = gert::NodeConverterRegistry::GetInstance().FindNodeConverter("Rank");
+  ASSERT_NE(fake_rank, nullptr);
+  runtime_stub.GetConverterStub().Register("Rank", [](const NodePtr &node, const gert::LowerInput &input) {
+    auto result = fake_rank(node, input);
+    auto platform = gert::bg::GetPlatformInfo(input.global_data);
+    const auto core_nums = input.global_data->GetCoreNumConfig();
+    EXPECT_EQ(core_nums.aicore_num, 7);
+    EXPECT_EQ(core_nums.vectorcore_num, 13);
+    EXPECT_EQ(platform.size(), 2U);
+    if (!platform.empty() && !result.order_holders.empty()) {
+      EXPECT_EQ(result.order_holders[0]->AppendInputs({platform[0]}), GRAPH_SUCCESS);
+    }
+    return result;
+  });
+
+  for (const bool explicit_false : {false, true}) {
+    SCOPED_TRACE(explicit_false);
+    om2_test::Om2CompileStub compiler;
+    auto graph = gert::ShareGraph::BuildRankGraph();
+    ASSERT_EQ(graph->TopologicalSorting(), GRAPH_SUCCESS);
+    auto root = gert::GeModelBuilder(graph).BuildGeRootModel();
+    ASSERT_NE(root, nullptr);
+    ASSERT_TRUE(AttrUtils::SetStr(root->GetRootGraph(), AICORE_NUM, "7"));
+    ASSERT_TRUE(AttrUtils::SetStr(root->GetRootGraph(), kVectorCoreNum, "13"));
+    if (explicit_false) {
+      ASSERT_TRUE(AttrUtils::SetBool(root->GetRootGraph(), "need_set_stream_core_limits", false));
+    }
+    ASSERT_EQ(root->GetRootGraph()->HasAttr("need_set_stream_core_limits"), explicit_false);
+    gert::GertModelData data;
+    ASSERT_EQ(Om2PackageHelper().BuildDynamicGertModelData(root, data), SUCCESS);
+    ASSERT_NO_FATAL_FAILURE(ExpectStreamCoreLimitSource(data, -1, -1));
+    EXPECT_TRUE(GeneratedSourceContains(data, "GetPlatformInfo"));
+  }
+}
+
+TEST_F(Om2DynamicGePackageHelperUt, RootGraphStreamCoreLimitsDoNotRequirePlatformInfo) {
+  struct Case {
+    const char *cube;
+    const char *vector;
+    int32_t expected_cube;
+    int32_t expected_vector;
+  };
+  const Case cases[] = {{nullptr, nullptr, -1, -1}, {"0", "0", 0, 0},   {"7", nullptr, 7, -1},
+                        {nullptr, "13", -1, 13},    {"0", "13", 0, 13}, {"7", "13", 7, 13}};
+  gert::GertRuntimeStub runtime_stub;
+  runtime_stub.StubByNodeTypes({"Rank"});
+  for (const auto &test : cases) {
+    SCOPED_TRACE(::testing::Message() << test.expected_cube << ", " << test.expected_vector);
+    om2_test::Om2CompileStub compiler;
+    auto graph = gert::ShareGraph::BuildRankGraph();
+    ASSERT_EQ(graph->TopologicalSorting(), GRAPH_SUCCESS);
+    auto root = gert::GeModelBuilder(graph).BuildGeRootModel();
+    ASSERT_NE(root, nullptr);
+    const auto &root_graph = root->GetRootGraph();
+    ASSERT_TRUE(AttrUtils::SetBool(root_graph, "need_set_stream_core_limits", true));
+    if (test.cube != nullptr) {
+      ASSERT_TRUE(AttrUtils::SetStr(root_graph, AICORE_NUM, test.cube));
+    }
+    if (test.vector != nullptr) {
+      ASSERT_TRUE(AttrUtils::SetStr(root_graph, kVectorCoreNum, test.vector));
+    }
+
+    gert::GertModelData data;
+    ASSERT_EQ(Om2PackageHelper().BuildDynamicGertModelData(root, data), SUCCESS);
+    ASSERT_NO_FATAL_FAILURE(ExpectStreamCoreLimitSource(data, test.expected_cube, test.expected_vector));
+    EXPECT_FALSE(GeneratedSourceContains(data, "GetPlatformInfo"));
+  }
+}
+
+TEST_F(Om2DynamicGePackageHelperUt, RejectsInvalidRootGraphStreamCoreLimits) {
+  gert::GertRuntimeStub runtime_stub;
+  runtime_stub.StubByNodeTypes({"Rank"});
+  auto graph = gert::ShareGraph::BuildRankGraph();
+  ASSERT_EQ(graph->TopologicalSorting(), GRAPH_SUCCESS);
+  auto root = gert::GeModelBuilder(graph).BuildGeRootModel();
+  ASSERT_NE(root, nullptr);
+  const auto &root_graph = root->GetRootGraph();
+  ASSERT_TRUE(AttrUtils::SetBool(root_graph, "need_set_stream_core_limits", true));
+  for (const auto &option : {AICORE_NUM, kVectorCoreNum}) {
+    SCOPED_TRACE(option);
+    for (const auto *value : {"-1", "2147483648", "invalid"}) {
+      SCOPED_TRACE(value);
+      ASSERT_TRUE(AttrUtils::SetStr(root_graph, option, value));
+      int32_t cube = -1;
+      int32_t vector = -1;
+      const auto parse_status = CoreNumUtils::GetCoreNumFromGraph(root_graph, cube, vector);
+      ASSERT_NE(parse_status, GRAPH_SUCCESS);
+      gert::GertModelData data;
+      EXPECT_EQ(Om2PackageHelper().BuildDynamicGertModelData(root, data), parse_status);
+      EXPECT_TRUE(data.models.empty());
+    }
+    ASSERT_EQ(root_graph->DelAttr(option), GRAPH_SUCCESS);
+  }
+}
+
+TEST_F(Om2DynamicGePackageHelperUt, EmitsRootGraphDeterministicConfigWithRt2Defaults) {
+  struct Case {
+    std::optional<int64_t> deterministic;
+    std::optional<int64_t> level;
+    std::optional<int32_t> expected_level;
+  };
+  const Case cases[] = {
+      {std::nullopt, std::nullopt, std::nullopt},
+      {0, std::nullopt, std::nullopt},
+      {1, std::nullopt, 1},
+      {std::nullopt, 0, 0},
+      {0, 0, 0},
+      {1, 0, 1},
+      {std::nullopt, 1, 1},
+      {std::nullopt, 2, 2},
+      {std::nullopt, 3, 3},
+      {0, 2, 2},
+      {1, 1, 1},
+      {1, 2, 2},
+      {1, 3, 3},
+  };
+  gert::GertRuntimeStub runtime_stub;
+  runtime_stub.StubByNodeTypes({"Rank"});
+  for (const auto &test : cases) {
+    SCOPED_TRACE(::testing::Message() << "deterministic=" << test.deterministic.value_or(-1)
+                                      << ", level=" << test.level.value_or(-1));
+    om2_test::Om2CompileStub compiler;
+    auto graph = gert::ShareGraph::BuildRankGraph();
+    ASSERT_EQ(graph->TopologicalSorting(), GRAPH_SUCCESS);
+    auto root = gert::GeModelBuilder(graph).BuildGeRootModel();
+    ASSERT_NE(root, nullptr);
+    const auto &root_graph = root->GetRootGraph();
+    if (test.deterministic.has_value()) {
+      ASSERT_TRUE(AttrUtils::SetInt(root_graph, DETERMINISTIC, *test.deterministic));
+    }
+    if (test.level.has_value()) {
+      ASSERT_TRUE(AttrUtils::SetInt(root_graph, DETERMINISTIC_LEVEL, *test.level));
+    }
+    ASSERT_EQ(root_graph->HasAttr(DETERMINISTIC), test.deterministic.has_value());
+    ASSERT_EQ(root_graph->HasAttr(DETERMINISTIC_LEVEL), test.level.has_value());
+
+    gert::GertModelData data;
+    ASSERT_EQ(Om2PackageHelper().BuildDynamicGertModelData(root, data), SUCCESS);
+    ASSERT_NO_FATAL_FAILURE(om2_test::ExpectDeterministicSource(data, test.expected_level));
+  }
 }
 
 class Om2DynamicPackageHelperUt : public Om2DynamicGePackageHelperUt, public testing::WithParamInterface<bool> {

@@ -49,6 +49,7 @@
 #include "graph/utils/graph_dump_utils.h"
 #include "graph/utils/graph_utils_ex.h"
 #include "graph/utils/tensor_utils.h"
+#include "register/core_num_utils.h"
 #include "graph_metadef/common/plugin/plugin_manager.h"
 #include "lowering/execute_graph_preparer.h"
 #include "lowering/model_converter.h"
@@ -257,17 +258,6 @@ Status OptimizeDynamicProgram(gert::om2::ProgramInfo &program_info, size_t threa
   return gert::om2::ProgramOptimizer(optimize_option).Run(program_info);
 }
 
-Status GenerateDynamicProgramBody(const gert::om2::ProgramInfo &program_info, const std::string &model_name,
-                                  size_t thread_num, gert::om2::ProgramBodyCodegenResult &result) {
-  gert::om2::ProgramBodyCodegenOption option;
-  option.model_name = model_name;
-  option.interface_file_name = model_name + "_interface.h";
-  option.source_file_name = model_name + "_program_body.cpp";
-  option.makefile_file_name = "Makefile";
-  option.thread_num = thread_num;
-  return gert::om2::ProgramBodyCodegen().Generate(program_info, option, result);
-}
-
 Status BuildDynamicSingleOutputDesc(const OpDescPtr &op_desc, const std::vector<std::string> &out_node_name,
                                     const size_t i, const std::string &src_name, const int64_t src_index,
                                     gert::GertModelDataModelMeta &model_meta) {
@@ -303,6 +293,24 @@ Status BuildDynamicSingleOutputDesc(const OpDescPtr &op_desc, const std::vector<
   model_meta.output_desc.push_back(std::move(desc));
   model_meta.output_desc_v2.push_back(std::move(desc_v2));
   return SUCCESS;
+}
+
+Status PopulateStreamCoreLimitOption(const ComputeGraphPtr &root_graph, gert::om2::ProgramBodyCodegenOption &option) {
+  bool need_set_stream_core_limits = false;
+  (void)AttrUtils::GetBool(root_graph, "need_set_stream_core_limits", need_set_stream_core_limits);
+  if (need_set_stream_core_limits) {
+    return CoreNumUtils::GetCoreNumFromGraph(root_graph, option.stream_cube_cores, option.stream_vector_cores);
+  }
+  return SUCCESS;
+}
+
+void PopulateDeterministicOption(const ComputeGraphPtr &root_graph, gert::om2::ProgramBodyCodegenOption &option) {
+  int32_t deterministic = 0;
+  int32_t deterministic_level = 0;
+  (void)AttrUtils::GetInt(root_graph, DETERMINISTIC, deterministic);
+  (void)AttrUtils::GetInt(root_graph, DETERMINISTIC_LEVEL, deterministic_level);
+  option.set_deterministic_level = (deterministic != 0) || AttrUtils::HasAttr(root_graph, DETERMINISTIC_LEVEL);
+  option.deterministic_level = ((deterministic != 0) && (deterministic_level == 0)) ? 1 : deterministic_level;
 }
 }  // namespace
 
@@ -556,6 +564,9 @@ Status Om2PackageHelper::BuildDynamicGertModelData(const GeRootModelPtr &ge_root
   GE_ASSERT_NOTNULL(ge_root_model);
   const auto &root_graph = ge_root_model->GetRootGraph();
   GE_ASSERT_NOTNULL(root_graph);
+  gert::om2::ProgramBodyCodegenOption option;
+  GE_ASSERT_SUCCESS(PopulateStreamCoreLimitOption(root_graph, option));
+  PopulateDeterministicOption(root_graph, option);
   // 1. GE lowering，并恢复 OM2 所需的执行依赖。
   gert::ModelConverter::Args args;
   args.for_om2 = true;
@@ -575,7 +586,7 @@ Status Om2PackageHelper::BuildDynamicGertModelData(const GeRootModelPtr &ge_root
   if (name.empty()) {
     name = root_graph->GetName().empty() ? "om2_dynamic" : root_graph->GetName();
   }
-  GE_ASSERT_SUCCESS(CompileAndPackageOm2(execute_graph, name, root_graph->GetGraphID(), built));
+  GE_ASSERT_SUCCESS(CompileAndPackageOm2(execute_graph, name, root_graph->GetGraphID(), built, std::move(option)));
   GE_ASSERT_SUCCESS(BuildDynamicManifest(built, GetModelsToBuild(nullptr, ge_root_model)));
   auto online = std::make_shared<gert::Om2OnlinePrepareData>();
   online->graph_id = root_graph->GetGraphID();
@@ -693,21 +704,24 @@ Status Om2PackageHelper::CompileDynamicProgramBody(const std::string &model_name
 // 模型元信息和资源的提取、装配仍保留在各自的准备函数中。
 Status Om2PackageHelper::CompileAndPackageOm2(const std::shared_ptr<ExecuteGraph> &graph, const std::string &model_name,
                                               uint32_t graph_id, gert::GertModelData &model_data,
-                                              bool defer_data_bindings) {
+                                              gert::om2::ProgramBodyCodegenOption option, bool defer_data_bindings) {
   GE_ASSERT_NOTNULL(graph);
-  size_t thread_num = 1U;
-  GE_ASSERT_SUCCESS(ResolveDynamicThreadNum(thread_num));
+  GE_ASSERT_SUCCESS(ResolveDynamicThreadNum(option.thread_num));
 
   // 1. 从最终执行图收集代码生成所需的信息。
   gert::om2::ProgramInfo program_info;
   GE_ASSERT_SUCCESS(gert::om2::ProgramInfoCollector().Collect(*graph, program_info, defer_data_bindings));
 
   // 2. 优化执行计划。
-  GE_ASSERT_SUCCESS(OptimizeDynamicProgram(program_info, thread_num));
+  GE_ASSERT_SUCCESS(OptimizeDynamicProgram(program_info, option.thread_num));
 
   // 3. 生成模型源码。
   gert::om2::ProgramBodyCodegenResult result;
-  GE_ASSERT_SUCCESS(GenerateDynamicProgramBody(program_info, model_name, thread_num, result));
+  option.model_name = model_name;
+  option.interface_file_name = model_name + "_interface.h";
+  option.source_file_name = model_name + "_program_body.cpp";
+  option.makefile_file_name = "Makefile";
+  GE_ASSERT_SUCCESS(gert::om2::ProgramBodyCodegen().Generate(program_info, option, result));
 
   // 4. 编译源码并打包执行图常量。
   auto &runtime = *model_data.models[0]->runtime;
@@ -738,7 +752,7 @@ Status Om2PackageHelper::BuildGertModelDataFromGraph(const Graph &graph, gert::G
   GE_ASSERT_SUCCESS(PrepareGraphModelData(name, prepared, built));
 
   // 3. 共用 OM2 编译打包流程，仅成功时发布结果。
-  GE_ASSERT_SUCCESS(CompileAndPackageOm2(execute_graph, name, 0U, built, /*defer_data_bindings=*/true));
+  GE_ASSERT_SUCCESS(CompileAndPackageOm2(execute_graph, name, 0U, built, {}, /*defer_data_bindings=*/true));
   GE_ASSERT_SUCCESS(BuildManifest(built, nullptr));
   built.online_prepare_data = std::make_shared<gert::Om2OnlinePrepareData>();
   model_data = std::move(built);

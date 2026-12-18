@@ -4018,7 +4018,7 @@ static inline aclError RunCalcOm2TensorSize(const ShapeType *shape, const ge::Da
   }
 }
 
-)" << R"(class Om2DynamicProgramBody {
+class Om2DynamicProgramBody {
  public:
   Om2DynamicProgramBody() : chains_(kOm2Model.chains.count) {}
 
@@ -4078,14 +4078,45 @@ static inline aclError RunCalcOm2TensorSize(const ShapeType *shape, const ge::Da
     const auto *callbacks = config.run_callbacks;
     const GertModelRunReportInfo report{sizeof(GertModelRunReportInfo), model_id_, is_async ? stream : nullptr,
                                        is_async ? 1U : 0U};
-    if ((callbacks != nullptr) &&
-        (callbacks->struct_size >= offsetof(GertModelRunCallbacks, report_run_info_preprocess) +
-                                       sizeof(callbacks->report_run_info_preprocess)) &&
-        (callbacks->report_run_info_preprocess != nullptr)) {
-      (void)callbacks->report_run_info_preprocess(instance_handle_, &report);
+    aclError run_ret = kFailed;
+    {
+)";
+  if (option.set_deterministic_level) {
+    ss << "      OM2_ASSERT_SUCCESS(aclrtSetSysParamOpt(ACL_OPT_DETERMINISTIC, " << option.deterministic_level
+       << "LL));\n"
+       << "      OM2_ASSERT_SUCCESS(aclrtCtxSetSysParamOpt(ACL_OPT_DETERMINISTIC, " << option.deterministic_level
+       << "LL));\n";
+  }
+  if (option.stream_cube_cores > 0) {
+    ss << "      OM2_ASSERT_SUCCESS(aclrtSetStreamResLimit(run_stream_, ACL_RT_DEV_RES_CUBE_CORE, "
+       << option.stream_cube_cores << "U));\n";
+  }
+  if (option.stream_vector_cores > 0) {
+    ss << "      OM2_ASSERT_SUCCESS(aclrtSetStreamResLimit(run_stream_, ACL_RT_DEV_RES_VECTOR_CORE, "
+       << option.stream_vector_cores << "U));\n";
+  }
+  if ((option.stream_cube_cores > 0) || (option.stream_vector_cores > 0)) {
+    ss << R"(      OM2_ASSERT_SUCCESS(aclrtUseStreamResInCurrentThread(run_stream_));
+      struct StreamCoreLimitGuard {
+        aclrtStream stream;
+        ~StreamCoreLimitGuard() {
+          const auto ret = aclrtUnuseStreamResInCurrentThread(stream);
+          if (ret != ACL_SUCCESS) {
+            OM2_LOGW("Failed to unbind stream resource limit in model entry thread, stream %p, ret %d.", stream, ret);
+          }
+        }
+      } core_limits{run_stream_};
+)";
+  }
+  ss << R"(      if ((callbacks != nullptr) &&
+          (callbacks->struct_size >= offsetof(GertModelRunCallbacks, report_run_info_preprocess) +
+                                         sizeof(callbacks->report_run_info_preprocess)) &&
+          (callbacks->report_run_info_preprocess != nullptr)) {
+        (void)callbacks->report_run_info_preprocess(instance_handle_, &report);
+      }
+      BindRunValues(parsed);
+      run_ret = RunMainProgram();
     }
-    BindRunValues(parsed);
-    aclError run_ret = RunMainProgram();
     if (!is_async) {
       const aclError sync_ret = aclrtSynchronizeStreamWithTimeout(
           stream, static_cast<int32_t>(config.stream_sync_timeout_ms));
