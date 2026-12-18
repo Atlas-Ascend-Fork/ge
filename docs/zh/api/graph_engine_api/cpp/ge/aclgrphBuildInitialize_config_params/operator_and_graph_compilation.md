@@ -202,7 +202,7 @@ AI处理器的Cube:Vector核数比例可从`${INSTALL_DIR}/<arch>-linux/data/pla
 路径支持大小写字母（a-z，A-Z）、数字（0-9）、下划线（\_）、中划线（-）、句点（.）、中文字符。
 
 **默认值：**
-$HOME/atc\_data
+`$HOME/atc_data`
 
 **配置示例：**
 

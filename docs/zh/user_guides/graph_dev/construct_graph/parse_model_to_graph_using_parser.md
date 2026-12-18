@@ -13,17 +13,23 @@
 - 解析TensorFlow模型：[aclgrphParseTensorFlow](../../../api/graph_engine_api/cpp/ge/aclgrphParseTensorFlow.md)
 - 解析Caffe模型：[aclgrphParseCaffe](../../../api/graph_engine_api/cpp/ge/aclgrphParseCaffe.md)
 
-    <!-- npu="910b" id1 -->
-    Atlas A2系列产品不支持Caffe框架：Caffe框架在该产品形态已不演进，不保证功能可用。
+    Caffe框架在该以下产品形态已不演进，不保证功能可用：
+
+    <!-- npu="960" id1 -->
+    Ascend 960DT系列产品
     <!-- end id1 -->
 
-    <!-- npu="A3" id2 -->
-    Atlas A3系列产品不支持Caffe框架：Caffe框架在该产品形态已不演进，不保证功能可用。
+    <!-- npu="950" id2 -->
+    Ascend 950PR&950DT系列产品
     <!-- end id2 -->
 
-    <!-- npu="950" id3 -->
-    Ascend 950PR&950DT系列产品不支持Caffe框架：Caffe框架在该产品形态已不演进，不保证功能可用。
+    <!-- npu="A3" id3 -->
+    Atlas A3系列产品
     <!-- end id3 -->
+
+    <!-- npu="910b" id5 -->
+    Atlas A2系列产品
+    <!-- end id5 -->
 
     <!-- @ref: ge/res/docs/zh/user_guides/graph_dev/parse_model_to_graph_using_parser_res.md#id1 -->
 
@@ -39,8 +45,8 @@ Parser层目前为用户开放了自定义OpParser和自定义TensorFlow Scope�
 - 自定义TensorFlow Scope融合规则：基于TensorFlow构建的神经网络计算图通常由大量的小算子组成，为了实现高性能的计算，往往需要对子图中的小算子进行融合，使得融合后的大算子可以充分利用硬件加速资源。具体请参见《TensorFlow Parser Scope融合规则开发》。
 
 >[!NOTE]说明
-> <!-- npu="950" id4 -->
->该说明**不适用于**Ascend 950PR&950DT系列产品：
+> <!-- npu="960,950" id4 -->
+>该说明**不适用于**Ascend 950PR&950DT系列产品、Ascend 960DT系列产品：
 > <!-- end id4 -->
 >原始模型转换为Graph时，如果Tensor的shape维度和format维度数量不一致，按照如下表格中的规则理解当前维度：
 >例如，shape只有1维为\[16\]，format为4维，比如NHWC，该场景下可以理解为shape的1维为C轴，其他轴需要补维，补维后格式为\[1,1,1,16\]；

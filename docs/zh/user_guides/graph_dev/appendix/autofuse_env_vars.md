@@ -232,7 +232,7 @@ PGO调优是通过预上板采样，选取表现相对更好的Tiling以提升�
 
 配置最多可融合节点的个数。
 
-**取值：**[0-uint64_t类型最大值]，配置为0表示不融合。
+**取值：**[0-uint64_t类型最大值]，配置为0表示不融合，默认为64。
 
 **配置示例：**
 
@@ -240,7 +240,7 @@ PGO调优是通过预上板采样，选取表现相对更好的Tiling以提升�
 --max_fusion_size=64
 ```
 
-上述示例表示最多支持融合64个Ascir节点。
+上述示例表示最多支持融合64个AscIR节点。
 
 **使用约束：**
 无
@@ -397,7 +397,7 @@ PGO调优是通过预上板采样，选取表现相对更好的Tiling以提升�
 **配置示例：**
 
 ```text
---autofuse_enable_pgo=true --autofuse_pgo_algo=core_select
+--autofuse_enable_pgo=true;--autofuse_pgo_algo=core_select
 ```
 
 **使用约束：**
@@ -415,7 +415,7 @@ PGO调优是通过预上板采样，选取表现相对更好的Tiling以提升�
 **配置示例：**
 
 ```text
---autofuse_enable_pgo=true --autofuse_pgo_algo=pruning --autofuse_pgo_step_max=16
+--autofuse_enable_pgo=true;--autofuse_pgo_algo=pruning;--autofuse_pgo_step_max=16
 ```
 
 **使用约束：**
@@ -438,7 +438,7 @@ PGO调优是通过预上板采样，选取表现相对更好的Tiling以提升�
 **配置示例：**
 
 ```text
---autofuse_enable_pgo=true --autofuse_pgo_topn=5
+--autofuse_enable_pgo=true;--autofuse_pgo_topn=5
 ```
 
 **使用约束：**
@@ -453,7 +453,7 @@ PGO调优是通过预上板采样，选取表现相对更好的Tiling以提升�
 **取值：**
 
 - true：保留文件。
-- false：（默认为false）不保留文件。
+- false：（默认值）不保留文件。
 
 **配置示例：**
 
@@ -477,7 +477,7 @@ PGO调优是通过预上板采样，选取表现相对更好的Tiling以提升�
 ```
 
 **使用约束：**
-需要先配置--codegen\_compile\_debug=true;打开自动融合debug开关。
+需要先配置--codegen\_compile\_debug=true，打开自动融合debug开关。
 
 #### --disable\_lifting
 
@@ -498,7 +498,7 @@ PGO调优是通过预上板采样，选取表现相对更好的Tiling以提升�
 
 **使用约束：**
 
-该控制点仅用于定位Ascbackend回滚结构的分析问题，开启该控制点可能会导致ApplyAdamD算子精度异常。
+该控制点仅用于定位AscBackend回滚结构的分析问题，开启该控制点可能会导致ApplyAdamD算子精度异常。
 
 #### --skip\_node\_names\_cfg
 

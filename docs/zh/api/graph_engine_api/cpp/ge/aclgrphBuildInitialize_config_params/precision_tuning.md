@@ -141,7 +141,7 @@ HF32是昇腾推出的专门用于算子内部计算的单精度浮点类型，�
 - **IPV350不支持bfloat16类型，对应选项也不支持。**
 <!-- end id8 -->
 <!-- npu="960,950,A3,910b,310b" id3 -->
-- **bfloat16数据类型仅支持以下产品类型**：
+- **bfloat16数据类型仅支持以下产品**：
 
     <!-- npu="960" id22 -->
     Ascend 960DT系列产品
@@ -257,24 +257,42 @@ HF32是昇腾推出的专门用于算子内部计算的单精度浮点类型，�
 <!-- npu="IPV350" id14 -->
 - **IPV350不支持bfloat16、hif8类型，对应选项也不支持。**
 <!-- end id14 -->
-<!-- npu="950,A3,910b,310b" id12 -->
-- **bfloat16数据类型仅支持以下产品型号**：
+<!-- npu="960,950,A3,910b,310b" id12 -->
+- **bfloat16数据类型仅支持以下产品**：
 
+    <!-- npu="960" id24 -->
+    Ascend 960DT系列产品
+    <!-- end id24 -->
+
+    <!-- npu="950" id25 -->
     Ascend 950PR&950DT系列产品
+    <!-- end id25 -->
 
+    <!-- npu="A3" id26 -->
     Atlas A3系列产品
+    <!-- end id26 -->
 
+    <!-- npu="910b" id27 -->
     Atlas A2系列产品
+    <!-- end id27 -->
 
+    <!-- npu="310b" id28 -->
     Atlas 200I/500 A2推理产品
+    <!-- end id28 -->
 
 <!-- end id12 -->
 
 <!-- npu="960,950" id13 -->
-- **hif8数据类型仅支持以下产品型号**：
+- **hif8数据类型仅支持以下产品**：
 
-    Ascend 950PR&950DT系列产品
+    <!-- npu="960" id29 -->
     Ascend 960DT系列产品
+    <!-- end id29 -->
+
+    <!-- npu="950" id32 -->
+    Ascend 950PR&950DT系列产品
+    <!-- end id32 -->
+
 <!-- end id13 -->
 
 - 该参数默认为性能优先，后续推理时可能会导致精度溢出问题。如果推理时出现精度问题，可以参见《[应用开发](https://gitcode.com/cann/docs/blob/master/docs/zh/app-dev/c/00_acl_cpp_dev.md)》中的“模型推理 \> 精度/性能优化 \> 模型推理精度提升建议”进行定位。
@@ -308,7 +326,7 @@ HF32是昇腾推出的专门用于算子内部计算的单精度浮点类型，�
 - PRECISION\_MODE\_V2参数设置为mixed\_float16、mixed\_bfloat16、mixed\_hif8，与PRECISION\_MODE参数不能同时配置，建议使用PRECISION\_MODE\_V2。
 
     <!-- npu="960,950,A3,910b,310b" id15 -->
-    **bf16仅在以下产品型号支持**：
+    **bf16仅在以下产品支持**：
 
     <!-- npu="960" id23 -->
     Ascend 960DT系列产品
@@ -333,11 +351,16 @@ HF32是昇腾推出的专门用于算子内部计算的单精度浮点类型，�
     <!-- end id15 -->
 
     <!-- npu="960,950" id20 -->
-    **hif8仅在以下产品型号支持**：
+    **hif8仅在以下产品支持**：
 
-    Ascend 950PR&950DT系列产品
-
+    <!-- npu="960" id33 -->
     Ascend 960DT系列产品
+    <!-- end id33 -->
+
+    <!-- npu="950" id34 -->
+    Ascend 950PR&950DT系列产品
+    <!-- end id34 -->
+
     <!-- end id20 -->
 
     <!-- @ref: ge/res/docs/zh/api/graph_engine_api/cpp/ge/aclgrphBuildInitialize_config_params/precision_tuning_res.md#id3 -->

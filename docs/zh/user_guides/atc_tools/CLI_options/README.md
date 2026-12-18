@@ -69,13 +69,13 @@
     - [--oo\_level](--oo_level.md)
     - [--quant\_dumpable](--quant_dumpable.md)
     - [--sparsity](--sparsity.md)
-    <!-- npu="950,A3,910b,310p" id2 -->
+    <!-- npu="960,950,A3,910b,910,310p,310b" id2 -->
     - [--tiling\_schedule\_optimize](--tiling_schedule_optimize.md)
     <!-- end id2 -->
     - [--topo\_sorting\_mode](--topo_sorting_mode.md)
 
   - [算子调优选项](operator_tuning_options.md)
-    <!-- npu="960,950,A3,910b" id1 -->
+    <!-- npu="960,950,A3,910b,910,310p,310b" id1 -->
     - [--allow\_hf32](--allow_hf32.md)
     <!-- end id1 -->
     - [--customize\_dtypes](--customize_dtypes.md)

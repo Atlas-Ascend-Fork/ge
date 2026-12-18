@@ -12,7 +12,7 @@
   - [TensorFlow入图](tf_into_graph.md)
   - [ONNX入图](onnx_into_graph.md)
   - [GE原生构图入图](ge_native_into_graph.md)
-  <!-- npu="950,A3,910b,910,310p" id1 -->
+  <!-- npu="960,950,A3,910b,910,310p" id1 -->
   - [基于fallback形式下发算子](operator_delivery_in_fallback_mode.md)
   <!-- end id1 -->
 

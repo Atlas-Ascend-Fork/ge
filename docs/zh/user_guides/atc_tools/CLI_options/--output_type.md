@@ -20,10 +20,10 @@
 - FP16：推荐分类网络、检测网络使用。通常用于一个网络输出作为另一个网络输入场景。
 - UINT8：图像超分辨率网络，推荐使用，推理性能更好。
 - INT8
-<!-- npu="950" id1 -->
-- HIF8：仅Ascend 950PR&950DT系列产品支持该类型。
-- FP8E5M2：仅Ascend 950PR&950DT系列产品支持该类型。
-- FP8E4M3FN：仅Ascend 950PR&950DT系列产品支持该类型。
+<!-- npu="960,950" id1 -->
+- HIF8：仅Ascend 950PR&950DT系列产品、Ascend 960DT系列产品支持该类型。
+- FP8E5M2：仅Ascend 950PR&950DT系列产品、Ascend 960DT系列产品支持该类型。
+- FP8E4M3FN：仅Ascend 950PR&950DT系列产品、Ascend 960DT系列产品支持该类型。
 <!-- end id1 -->
 <!-- npu="960" id3 -->
 - HIF4：仅Ascend 960DT系列产品支持该类型。

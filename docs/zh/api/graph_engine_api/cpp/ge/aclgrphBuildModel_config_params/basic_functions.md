@@ -71,10 +71,11 @@ aipp_op {
 >
 >配置文件详细说明，请参考《[ATC离线模型编译工具](../../../../../user_guides/atc_tools/README.md)》。
 
-<!-- @ref: ge/res/docs/zh/api/graph_engine_api/cpp/ge/aclgrphBuildModel_config_params/basic_functions_res.md#id3 -->
-
 **产品支持情况：**
 
+<!-- npu="960" id20 -->
+- Ascend 960DT系列产品：支持
+<!-- end id20 -->
 <!-- npu="950" id8 -->
 - Ascend 950PR&950DT系列产品：支持
 <!-- end id8 -->
@@ -186,10 +187,10 @@ OpA:Network1OpA
 - FP16：推荐分类网络、检测网络使用。通常用于一个网络输出作为另一个网络输入场景。
 - UINT8：图像超分辨率网络，推荐使用，推理性能更好。
 - INT8
-<!-- npu="950" id15 -->
-- HIF8：仅Ascend 950PR&950DT系列产品支持该类型。
-- FP8E5M2：仅Ascend 950PR&950DT系列产品支持该类型。
-- FP8E4M3FN：仅Ascend 950PR&950DT系列产品支持该类型。
+<!-- npu="960,950" id15 -->
+- HIF8：仅Ascend 950PR&950DT系列产品、Ascend 960DT系列产品支持该类型。
+- FP8E5M2：仅Ascend 950PR&950DT系列产品、Ascend 960DT系列产品支持该类型。
+- FP8E4M3FN：仅Ascend 950PR&950DT系列产品、Ascend 960DT系列产品支持该类型。
 <!-- end id15 -->
 <!-- npu="960" id17 -->
 - HIF4：仅Ascend 960DT系列产品支持该类型。

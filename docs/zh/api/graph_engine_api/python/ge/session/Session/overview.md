@@ -35,6 +35,9 @@ GeApi.ge_finalize()
 
 **Session接口产品支持情况如下：**
 
+<!-- npu="960" id8 -->
+- Ascend 960DT系列产品：支持
+<!-- end id8 -->
 <!-- npu="950" id1 -->
 - Ascend 950PR&950DT系列产品：支持
 <!-- end id1 -->

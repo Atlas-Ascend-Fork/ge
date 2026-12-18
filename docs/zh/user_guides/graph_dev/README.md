@@ -20,15 +20,15 @@
 
   - [自定义Pass开发<a name="sub_menu"></a>](custom_pass_development/README.md)
 
-  <!-- npu="950,A3,910b" id6 -->
+  <!-- npu="960,950,A3,910b" id6 -->
   - [AutoFuse自动融合<a name="sub_menu"></a>](autofuse/README.md)
   <!-- end id6 -->
-  <!-- npu="950,A3,910b" id2 -->
+  <!-- npu="960,950,A3,910b" id2 -->
   - [SuperKernel融合范围标定](superkernel_fusion_scope.md)
   <!-- end id2 -->
   - [自动多流并行](auto_multistream.md)
   - [更多特性<a name="sub_menu"></a>](more_features/README.md)
-<!-- npu="950,A3,910b" id5 -->
+<!-- npu="960,950,A3,910b" id5 -->
 - [最佳实践<a name="sub_menu"></a>](best_practices/README.md)
 <!-- end id5 -->
 - [附录<a name="sub_menu"></a>](appendix/README.md)
