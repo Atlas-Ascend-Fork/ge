@@ -304,9 +304,6 @@ class GE_FUNC_VISIBILITY ModelHelper : public ModelSaveHelper {
                                    const ComputeGraphPtr &root_graph, bool is_unknown_shape,
                                    std::vector<ge::Buffer> &model_buffers, std::vector<ge::Buffer> &task_buffers,
                                    size_t &cur_index);
-  Status SaveRootModelPartitionsForOmModel(std::shared_ptr<OmFileSaveHelper> &om_file_save_helper,
-                                           const GeRootModelPtr &ge_root_model, string &output_file_name,
-                                           const GeModelPtr &ge_model);
 };
 }  // namespace ge
 #endif  // INC_FRAMEWORK_COMMON_HELPER_MODEL_HELPER_H_

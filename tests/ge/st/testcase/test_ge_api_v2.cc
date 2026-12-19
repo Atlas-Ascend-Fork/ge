@@ -12,6 +12,7 @@
 #include <atomic>
 #include <chrono>
 #include <future>
+#include <fstream>
 #include <iostream>
 #include <map>
 #include <mutex>
@@ -28,6 +29,8 @@
 #include "macro_utils/dt_public_scope.h"
 #include "common/plugin/ge_make_unique_util.h"
 #include "common/helper/om2/om2_utils.h"
+#include "helper/model_helper.h"
+#include "jit_execution/exe_points/guarded_execution_point.h"
 #include "proto/ge_ir.pb.h"
 #include "ge/ge_api_v2.h"
 #include "easy_graph/builder/graph_dsl.h"
@@ -1431,6 +1434,230 @@ TEST_F(GeApiV2Test, session_execute_invalid) {
   session1.AddGraph(3, GraphUtilsEx::CreateGraphFromComputeGraph(compute_graph1));
   EXPECT_NE(SUCCESS, session1.RunGraphWithStreamAsync(4, nullptr, inputs, outputs));
 }
+
+namespace {
+class GeSessionCompileCacheST : public testing::Test {
+ protected:
+  void SetUp() override {
+    const char *opp = getenv("ASCEND_OPP_PATH");
+    had_opp_ = opp != nullptr;
+    old_opp_ = had_opp_ ? opp : "";
+    ASSERT_EQ(setenv("ASCEND_OPP_PATH", (EnvPath().GetAscendInstallPath() + "/opp").c_str(), 1), 0);
+    const char *cache_dir = getenv("GE_SESSION_COMPILE_CACHE_DIR");
+    cache_dir_ = (cache_dir != nullptr && cache_dir[0] != '\0')
+                     ? std::string(cache_dir)
+                     : ("/tmp/ge_session_compile_cache_st_" + std::to_string(getpid()));
+    RemoveAll(cache_dir_);
+    ASSERT_EQ(CreateDir(cache_dir_), 0);
+  }
+
+  void TearDown() override {
+    if (!cache_dir_.empty()) {
+      RemoveAll(cache_dir_);
+    }
+    if (had_opp_) {
+      setenv("ASCEND_OPP_PATH", old_opp_.c_str(), 1);
+    } else {
+      unsetenv("ASCEND_OPP_PATH");
+    }
+  }
+
+  Graph MakeGraph() const {
+    DEF_GRAPH(inference) {
+      auto data = OP_CFG(DATA).InCnt(1).OutCnt(1).Attr(ATTR_NAME_INDEX, 0).TensorDesc(FORMAT_NHWC, DT_FLOAT, shape_);
+      auto relu = OP_CFG(RELU).InCnt(1).OutCnt(1).TensorDesc(FORMAT_NHWC, DT_FLOAT, shape_);
+      CHAIN(NODE("input", data)->NODE("relu", relu)->NODE("output", NETOUTPUT));
+    };
+    return ToGeGraph(inference);
+  }
+
+  std::map<AscendString, AscendString> MakeCacheOptions() const {
+    return {{OPTION_GRAPH_COMPILER_CACHE_DIR, cache_dir_.c_str()}, {OPTION_GRAPH_KEY, "af_probe_key"}};
+  }
+
+  const std::string &GetCacheDir() const {
+    return cache_dir_;
+  }
+
+  std::string FindCachedModel(const std::string &dir_path, const std::string &model_pattern) const {
+    DIR *dir = opendir(dir_path.c_str());
+    if (dir == nullptr) {
+      return "";
+    }
+    const std::regex pattern(model_pattern);
+    std::string model_path;
+    dirent *entry = nullptr;
+    while ((entry = readdir(dir)) != nullptr) {
+      if (std::regex_match(entry->d_name, pattern)) {
+        model_path = dir_path + "/" + entry->d_name;
+        break;
+      }
+    }
+    closedir(dir);
+    return model_path;
+  }
+
+ private:
+  const std::vector<int64_t> shape_{4, 50, 50, 16};
+  bool had_opp_ = false;
+  std::string old_opp_;
+  std::string cache_dir_;
+};
+
+/**
+ * 用例描述：在线 AutoFuse 仅调用 CompileGraph 后，生成的完整磁盘缓存应能恢复 JIT 必需的 Guard。
+ * 预置条件：独立进程开启 AutoFuse，指定 graph_key 和空的模型缓存目录。
+ * 测试步骤：首个 Session 编译静态图并退出，校验 GEP 元数据及 OM，再由新 Session 编译同一图。
+ * 预期结果：GEP 列表和专属 OM 完整，OM 可恢复 Guard，新 Session 复用同一 GEP 缓存且编译成功。
+ */
+TEST_F(GeSessionCompileCacheST, GenerateLoadableCache) {
+  // slow_test_limit=3000，包含首次 AutoFuse Guard 编译、OM 序列化及动态加载校验。
+  auto graph = MakeGraph();
+  {
+    GeSession session(MakeCacheOptions());
+    ASSERT_EQ(session.AddGraph(3U, graph), SUCCESS);
+    ASSERT_EQ(session.CompileGraph(3U), SUCCESS);
+  }
+
+  const std::string gep_list_path = GetCacheDir() + "/jit/slicing_hierarchy/af_probe_key/0/gep_list.json";
+  std::ifstream gep_list_file(gep_list_path);
+  ASSERT_TRUE(gep_list_file.is_open()) << "CompileGraph must generate complete GEP metadata";
+  const std::string gep_list_data((std::istreambuf_iterator<char>(gep_list_file)), std::istreambuf_iterator<char>());
+  std::smatch gep_key_match;
+  const std::regex gep_key_pattern("\\\"gep_graph_key\\\"\\s*:\\s*\\\"([^\\\"]+)\\\"");
+  ASSERT_TRUE(std::regex_search(gep_list_data, gep_key_match, gep_key_pattern)) << gep_list_data;
+
+  const std::string jit_cache_dir = GetCacheDir() + "/jit";
+  const std::string model_path = FindCachedModel(jit_cache_dir, gep_key_match[1].str() + ".*\\.om");
+  ASSERT_FALSE(model_path.empty()) << "CompileGraph must generate the GEP-specific OM";
+  std::ifstream model_file(model_path, std::ios::binary);
+  ASSERT_TRUE(model_file.is_open());
+  const std::string model_data((std::istreambuf_iterator<char>(model_file)), std::istreambuf_iterator<char>());
+  ASSERT_NE(model_data.find("guard_check.so"), std::string::npos) << "Persistent OM does not contain the Guard SO";
+
+  ModelHelper model_helper;
+  ModelData om_data{const_cast<char *>(model_data.data()), model_data.size()};
+  ASSERT_EQ(model_helper.LoadRootModel(om_data), SUCCESS);
+  const auto loaded_root = model_helper.GetGeRootModel();
+  ASSERT_NE(loaded_root, nullptr);
+  GuardCheckFuncCaller guard_caller;
+  ASSERT_EQ(guard_caller.LoadGuardCheckFunc(loaded_root->GetRootGraph()), SUCCESS);
+  EXPECT_EQ(guard_caller.UnloadGraphCheckFunc(), SUCCESS);
+
+  {
+    GeSession cached_session(MakeCacheOptions());
+    auto cached_graph = MakeGraph();
+    ASSERT_EQ(cached_session.AddGraph(3U, cached_graph), SUCCESS);
+    EXPECT_EQ(cached_session.CompileGraph(3U), SUCCESS);
+  }
+  std::ifstream restored_gep_list_file(gep_list_path);
+  ASSERT_TRUE(restored_gep_list_file.is_open());
+  const std::string restored_gep_list_data((std::istreambuf_iterator<char>(restored_gep_list_file)),
+                                           std::istreambuf_iterator<char>());
+  EXPECT_EQ(restored_gep_list_data, gep_list_data) << "The second session must reuse the restored GEP cache";
+}
+
+/**
+ * 用例描述：CompileGraph 后接 RunGraphAsync 时，混合编译执行路径仍应保存可恢复的 Guard 缓存。
+ * 预置条件：独立进程开启 AutoFuse，首个 Session 仅编译静态图，第二个 Session 复用缓存后编译并执行。
+ * 测试步骤：首个 Session 编译退出，第二个 Session 编译、异步执行并等待回调，退出后检查 GEP 元数据。
+ * 预期结果：编译执行及回调成功，所有 GEP 均有缓存键，gep_list.json 完整保留。
+ */
+TEST_F(GeSessionCompileCacheST, CompileThenRunKeepsRestorableCache) {
+  // slow_test_limit=3000，覆盖 CompileGraph 与 CompileAndLoad 混合路径及缓存保存。
+  {
+    GeSession session(MakeCacheOptions());
+    auto graph = MakeGraph();
+    ASSERT_EQ(session.AddGraph(3U, graph), SUCCESS);
+    ASSERT_EQ(session.CompileGraph(3U), SUCCESS);
+  }
+
+  std::vector<float> data(4U * 50U * 50U * 16U, 3.0F);
+  std::vector<gert::Tensor> inputs(1U);
+  inputs[0] = {gert::StorageShape({4, 50, 50, 16}, {4, 50, 50, 16}), gert::StorageFormat(FORMAT_NHWC, FORMAT_NHWC, {}),
+               gert::kOnHost, DT_FLOAT, data.data()};
+  inputs[0].MutableTensorData().SetSize(data.size() * sizeof(float));
+  {
+    GeSession session(MakeCacheOptions());
+    auto graph = MakeGraph();
+    ASSERT_EQ(session.AddGraph(3U, graph), SUCCESS);
+    ASSERT_EQ(session.CompileGraph(3U), SUCCESS);
+    auto done = std::make_shared<std::promise<Status>>();
+    auto result = done->get_future();
+    const auto callback = [done](Status status, std::vector<gert::Tensor> &outputs) {
+      EXPECT_EQ(outputs.size(), 1U);
+      done->set_value(status);
+    };
+    ASSERT_EQ(session.RunGraphAsync(3U, inputs, callback), SUCCESS);
+    ASSERT_EQ(result.wait_for(std::chrono::seconds(60)), std::future_status::ready);
+    EXPECT_EQ(result.get(), SUCCESS);
+  }
+
+  const std::string gep_list_path = GetCacheDir() + "/jit/slicing_hierarchy/af_probe_key/0/gep_list.json";
+  std::ifstream gep_list_file(gep_list_path);
+  EXPECT_TRUE(gep_list_file.is_open()) << "Mixed CompileGraph/RunGraph must not leave an unrestorable cache";
+}
+
+/**
+ * 用例描述：在线 AutoFuse 动态 Shape 图编译后，磁盘缓存应保留 Guard SO 并支持新 Session 恢复执行。
+ * 预置条件：独立进程开启 AutoFuse，指定 graph_key 和空的模型缓存目录，构造动态 Shape 推理图。
+ * 测试步骤：先用首个 GeSession 执行动态图生成缓存 OM，再校验 OM 中的 Guard SO，最后新建 GeSession 复用缓存执行。
+ * 预期结果：动态图持久化 OM 包含 guard_check.so，OM 加载与 Guard 恢复成功，新 Session 复用缓存执行成功。
+ */
+TEST_F(GeSessionCompileCacheST, GenerateLoadableCacheForDynamicGraph) {
+  // slow_test_limit=3000，包含动态图 AutoFuse Guard 编译、OM 序列化及缓存恢复执行。
+  std::vector<int32_t> input_data_1(8U, 1);
+  std::vector<int32_t> input_data_2(8U, 2);
+  std::vector<gert::Tensor> inputs(2U);
+  inputs[0] = {{{4, 2}, {4, 2}}, {FORMAT_ND, FORMAT_ND, {}}, gert::kOnHost, DT_INT32, input_data_1.data()};
+  inputs[0].MutableTensorData().SetSize(input_data_1.size() * sizeof(int32_t));
+  inputs[1] = {{{4, 2}, {4, 2}}, {FORMAT_ND, FORMAT_ND, {}}, gert::kOnHost, DT_INT32, input_data_2.data()};
+  inputs[1].MutableTensorData().SetSize(input_data_2.size() * sizeof(int32_t));
+  {
+    GeSession session(MakeCacheOptions());
+    auto graph = gert::ShareGraph::OnlyDataGraph({-1, -1}, {-1, -1});
+    ASSERT_EQ(session.AddGraph(3U, graph), SUCCESS);
+    std::vector<gert::Tensor> outputs;
+    ASSERT_EQ(session.RunGraph(3U, inputs, outputs), SUCCESS);
+    ASSERT_EQ(outputs.size(), 2U);
+  }
+
+  const std::string jit_cache_dir = GetCacheDir() + "/jit";
+  DIR *dir = opendir(jit_cache_dir.c_str());
+  ASSERT_NE(dir, nullptr);
+  const std::regex model_name_pattern("af_probe_key_.*\\.om");
+  std::string model_path;
+  dirent *entry = nullptr;
+  while ((entry = readdir(dir)) != nullptr) {
+    if (std::regex_match(entry->d_name, model_name_pattern)) {
+      model_path = jit_cache_dir + "/" + entry->d_name;
+      break;
+    }
+  }
+  closedir(dir);
+  ASSERT_FALSE(model_path.empty());
+  std::ifstream model_file(model_path, std::ios::binary);
+  ASSERT_TRUE(model_file.is_open());
+  const std::string model_data((std::istreambuf_iterator<char>(model_file)), std::istreambuf_iterator<char>());
+  ASSERT_NE(model_data.find("guard_check.so"), std::string::npos) << "Dynamic OM does not contain the Guard SO";
+
+  ModelHelper model_helper;
+  ModelData om_data{const_cast<char *>(model_data.data()), model_data.size()};
+  ASSERT_EQ(model_helper.LoadRootModel(om_data), SUCCESS);
+  const auto loaded_root = model_helper.GetGeRootModel();
+  ASSERT_NE(loaded_root, nullptr);
+  GuardCheckFuncCaller guard_caller;
+  ASSERT_EQ(guard_caller.LoadGuardCheckFunc(loaded_root->GetRootGraph()), SUCCESS);
+  EXPECT_EQ(guard_caller.UnloadGraphCheckFunc(), SUCCESS);
+
+  GeSession cached_session(MakeCacheOptions());
+  auto cached_graph = gert::ShareGraph::OnlyDataGraph({-1, -1}, {-1, -1});
+  ASSERT_EQ(cached_session.AddGraph(3U, cached_graph), SUCCESS);
+  std::vector<gert::Tensor> cached_outputs;
+  ASSERT_EQ(cached_session.RunGraph(3U, inputs, cached_outputs), SUCCESS);
+  ASSERT_EQ(cached_outputs.size(), 2U);
+}
+}  // namespace
 
 TEST_F(GeApiV2Test, GetCompileGraphModel_Success) {
   std::map<AscendString, AscendString> options;

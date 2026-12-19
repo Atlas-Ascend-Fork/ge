@@ -810,31 +810,6 @@ Status ModelHelper::SaveAllModelPartiton(std::shared_ptr<OmFileSaveHelper> &om_f
   return SUCCESS;
 }
 
-Status ModelHelper::SaveRootModelPartitionsForOmModel(std::shared_ptr<OmFileSaveHelper> &om_file_save_helper,
-                                                      const GeRootModelPtr &ge_root_model, string &output_file_name,
-                                                      const GeModelPtr &ge_model) {
-  const bool has_embedded_custom_so = HasEmbeddedCustomOpSo(ge_root_model->GetRootGraph());
-  if (has_embedded_custom_so) {
-    GE_ASSERT_SUCCESS(ge_root_model->CheckAndSetNeedSoInOM(), "Check embedded custom op so dependencies failed.");
-  }
-  // Python 实现的自定义算子没有 SO 可打包，其 creator 只能由 PYTHON_CUSTOM_OPS 分区中的源码恢复，
-  // 因此在线路径也必须写出自定义算子分区。该判据与 SO_BINS 的判据相互独立。
-  std::set<std::string> used_custom_op_types;
-  bool has_python_deploy_custom_op = false;
-  GE_ASSERT_SUCCESS(DetectUsedPythonDeployCustomOp(ge_root_model, used_custom_op_types, has_python_deploy_custom_op),
-                    "[Detect][PythonDeployCustomOp]Failed");
-  if (is_offline_ || has_embedded_custom_so) {
-    GE_ASSERT_SUCCESS(SaveSoStoreModelPartitionInfo(om_file_save_helper, ge_root_model, output_file_name, ge_model),
-                      "[SaveSoStoreModelPartition]Failed");
-  }
-  if (is_offline_ || has_embedded_custom_so || has_python_deploy_custom_op) {
-    GE_ASSERT_SUCCESS(SaveCustomOpsPartition(om_file_save_helper, ge_root_model, used_custom_op_types),
-                      "[Save][CustomOpsPartition]Failed");
-  }
-  GE_ASSERT_SUCCESS(SaveTilingData(om_file_save_helper, ge_root_model), "Save tiling data to model failed.");
-  return SUCCESS;
-}
-
 Status ModelHelper::SetModelAttributes(const GeModelPtr &ge_model) const {
   GE_CHK_BOOL_EXEC(ge::AttrUtils::SetStr(*(ge_model.get()), ATTR_MODEL_ATC_CMDLINE, domi::GetContext().atc_cmdline),
                    GELOGE(FAILED, "SetStr for atc_cmdline failed.");
@@ -869,8 +844,7 @@ Status ModelHelper::SaveToOmModel(const GeModelPtr &ge_model, const std::string 
 
   string output_file_name = output_file;
   if (ge_root_model != nullptr) {
-    GE_ASSERT_SUCCESS(
-        SaveRootModelPartitionsForOmModel(om_file_save_helper, ge_root_model, output_file_name, ge_model));
+    GE_ASSERT_SUCCESS(SaveRootModelPartitions(om_file_save_helper, ge_root_model, ge_model, output_file_name, false));
   }
 
   GE_IF_BOOL_EXEC(SaveModelIntroduction(om_file_save_helper, ge_model) != SUCCESS,
@@ -923,9 +897,16 @@ void ModelHelper::SaveOutNodesFromRootGraph(const GeRootModelPtr &ge_root_model,
 Status ModelHelper::SaveRootModelPartitions(std::shared_ptr<OmFileSaveHelper> &om_file_save_helper,
                                             const GeRootModelPtr &ge_root_model, const GeModelPtr &first_ge_model,
                                             string &output_file_name, const bool has_asc_node) {
-  const bool has_embedded_custom_so = HasEmbeddedCustomOpSo(ge_root_model->GetRootGraph());
-  if (has_embedded_custom_so && !has_asc_node) {
-    GE_ASSERT_SUCCESS(ge_root_model->CheckAndSetNeedSoInOM(), "Check embedded custom op so dependencies failed.");
+  const ComputeGraphPtr &root_graph = ge_root_model->GetRootGraph();
+  const bool need_full_so_in_om = has_asc_node || HasEmbeddedCustomOpSo(root_graph);
+  const std::string *const guard_so_data =
+      (root_graph != nullptr) ? AttrUtils::GetStr(root_graph, "_guard_check_so_data") : nullptr;
+  const bool has_guard_so = guard_so_data != nullptr && !guard_so_data->empty();
+  if (need_full_so_in_om) {
+    GE_ASSERT_SUCCESS(ge_root_model->CheckAndSetNeedSoInOM(), "Check so dependencies failed.");
+  } else if (!is_offline_ && has_guard_so) {
+    GE_ASSERT_SUCCESS(ge_root_model->CheckAndSetAutofuseSo(ge_root_model->GetOmitStaticAutofuseSo()),
+                      "Check autofuse so dependencies failed.");
   }
   // Python 实现的自定义算子没有 SO 可打包，其 creator 只能由 PYTHON_CUSTOM_OPS 分区中的源码恢复，
   // 因此在线路径也必须写出自定义算子分区。该判据与 SO_BINS 的判据相互独立。
@@ -933,12 +914,12 @@ Status ModelHelper::SaveRootModelPartitions(std::shared_ptr<OmFileSaveHelper> &o
   bool has_python_deploy_custom_op = false;
   GE_ASSERT_SUCCESS(DetectUsedPythonDeployCustomOp(ge_root_model, used_custom_op_types, has_python_deploy_custom_op),
                     "[Detect][PythonDeployCustomOp]Failed");
-  if (is_offline_ || has_asc_node || has_embedded_custom_so) {
+  if (is_offline_ || need_full_so_in_om || has_guard_so) {
     GE_ASSERT_SUCCESS(
         SaveSoStoreModelPartitionInfo(om_file_save_helper, ge_root_model, output_file_name, first_ge_model),
         "[SaveSoStoreModelPartitionInfo]Failed");
   }
-  if (is_offline_ || has_asc_node || has_embedded_custom_so || has_python_deploy_custom_op) {
+  if (is_offline_ || need_full_so_in_om || has_python_deploy_custom_op) {
     GE_ASSERT_SUCCESS(SaveCustomOpsPartition(om_file_save_helper, ge_root_model, used_custom_op_types),
                       "[Save][CustomOpsPartition]Failed");
   }
@@ -1148,7 +1129,9 @@ Status ModelHelper::SaveDualBodyRootModel(const GeRootModelPtr &main_root, const
   const bool has_asc_node = (root_graph->FindFirstNodeMatchType("AscBackend") != nullptr) ||
                             (root_graph->FindFirstNodeMatchType("FusedAscBackend") != nullptr);
   is_need_compress_ = !has_asc_node;
-  GE_ASSERT_SUCCESS(main_root->CheckAndSetNeedSoInOM());
+  if (is_offline_) {
+    GE_ASSERT_SUCCESS(main_root->CheckAndSetNeedSoInOM());
+  }
 
   auto om_file_save_helper = ge::MakeShared<OmFileSaveHelper>();
   GE_CHECK_NOTNULL(om_file_save_helper);
@@ -1198,11 +1181,7 @@ Status ModelHelper::SaveToOmRootModel(const GeRootModelPtr &ge_root_model, const
   const auto asc_node_ascbackend = root_graph->FindFirstNodeMatchType("AscBackend");
   const auto asc_node_fusedascbackend = root_graph->FindFirstNodeMatchType("FusedAscBackend");
   const bool has_asc_node = (asc_node_ascbackend != nullptr) || (asc_node_fusedascbackend != nullptr);
-  if (has_asc_node) {
-    is_need_compress_ = false;
-    GE_ASSERT_SUCCESS(ge_root_model->CheckAndSetNeedSoInOM(), "Check so in om failed, model id:%u.",
-                      ge_root_model->GetModelId());
-  }
+  is_need_compress_ = !has_asc_node;
 
   string output_file_name = output_file;
   std::shared_ptr<OmFileSaveHelper> om_file_save_helper = ge::MakeShared<OmFileSaveHelper>();

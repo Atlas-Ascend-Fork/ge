@@ -2512,6 +2512,86 @@ TEST_F(UtestModelHelper, CheckAndSetNeedSoInOMCrossModePortableOpShouldCollectAl
   }
 }
 
+TEST_F(UtestModelHelper, CacheGuardSaveOnlyIncludesAutofuseSo) {
+  RegisterCustomOpCreatorForModelHelperUt(kPortableOpTypeForModelHelper, []() -> std::unique_ptr<BaseCustomOp> {
+    return std::make_unique<ModelHelperPortableOpForUt>();
+  });
+  const auto root_model =
+      CreateGeRootModelForModelHelperUt(kPortableOpTypeForModelHelper, kPortableOpTypeForModelHelper);
+  ASSERT_NE(root_model, nullptr);
+  ASSERT_TRUE(AttrUtils::SetStr(*root_model->GetRootGraph(), "_guard_check_so_data", "guard"));
+  // 构造存在合法 CustomOp SO 的跨架构环境，验证缓存 Guard 保存不会误触发 CustomOp SO 收集
+  std::string current_env_os;
+  std::string current_env_cpu;
+  std::string target_env_cpu;
+  ASSERT_TRUE(ResolveCrossModeTargetEnvForModelHelperUt(current_env_os, current_env_cpu, target_env_cpu));
+  ScopedHostEnvForModelHelperUt host_env_guard(current_env_os, target_env_cpu);
+  ScopedEnvVarForModelHelperUt custom_opp_guard(kEnvNameCustom);
+  std::string opp_path = __FILE__;
+  opp_path = opp_path.substr(0, opp_path.rfind("/") + 1);
+  const std::string custom_opp_path = opp_path + "custom_opp_cache_guard_ut";
+  ScopedTmpDirCleanerForModelHelperUt opp_dir_guard(custom_opp_path);
+  CrossModeCustomOppPathsForModelHelperUt so_paths;
+  ASSERT_TRUE(PrepareCrossModeCustomOppForModelHelperUt(custom_opp_path, current_env_os, current_env_cpu,
+                                                        target_env_cpu, so_paths));
+  mmSetEnv(kEnvNameCustom, custom_opp_path.c_str(), 1);
+  ModelHelper model_helper;
+  model_helper.SetSaveMode(false);
+  auto save_helper = std::make_shared<OmFileSaveHelper>();
+  std::string output_file = "cache_guard.om";
+  const auto &ge_model = root_model->subgraph_instance_name_to_model_.begin()->second;
+  ASSERT_EQ(model_helper.SaveRootModelPartitions(save_helper, root_model, ge_model, output_file, false), SUCCESS);
+  EXPECT_TRUE(OpSoStoreUtils::IsSoBinType(root_model->GetSoInOmFlag(), SoBinType::kAutofuse));
+  EXPECT_FALSE(OpSoStoreUtils::IsSoBinType(root_model->GetSoInOmFlag(), SoBinType::kCustomOp));
+  const auto saved_bins = model_helper.op_so_store_.GetSoBin();
+  ASSERT_EQ(saved_bins.size(), 1U);
+  EXPECT_EQ(saved_bins[0U]->GetSoName(), "guard_check.so");
+  ModelPartition so_partition;
+  EXPECT_TRUE(FindSoBinsPartitionForModelHelperUt(save_helper, so_partition));
+  ModelPartition custom_partition;
+  EXPECT_FALSE(FindCustomOpsPartitionForModelHelperUt(save_helper, custom_partition));
+}
+
+TEST_F(UtestModelHelper, CacheGuardSaveOnlyIncludesAutofuseSoForDynamicModel) {
+  RegisterCustomOpCreatorForModelHelperUt(kPortableOpTypeForModelHelper, []() -> std::unique_ptr<BaseCustomOp> {
+    return std::make_unique<ModelHelperPortableOpForUt>();
+  });
+  const auto root_model =
+      CreateGeRootModelForModelHelperUt(kPortableOpTypeForModelHelper, kPortableOpTypeForModelHelper);
+  ASSERT_NE(root_model, nullptr);
+  root_model->GetRootGraph()->SetGraphUnknownFlag(true);
+  ASSERT_TRUE(AttrUtils::SetStr(*root_model->GetRootGraph(), "_guard_check_so_data", "guard"));
+  std::string current_env_os;
+  std::string current_env_cpu;
+  std::string target_env_cpu;
+  ASSERT_TRUE(ResolveCrossModeTargetEnvForModelHelperUt(current_env_os, current_env_cpu, target_env_cpu));
+  ScopedHostEnvForModelHelperUt host_env_guard(current_env_os, target_env_cpu);
+  ScopedEnvVarForModelHelperUt custom_opp_guard(kEnvNameCustom);
+  std::string opp_path = __FILE__;
+  opp_path = opp_path.substr(0, opp_path.rfind("/") + 1);
+  const std::string custom_opp_path = opp_path + "custom_opp_cache_guard_dyn_ut";
+  ScopedTmpDirCleanerForModelHelperUt opp_dir_guard(custom_opp_path);
+  CrossModeCustomOppPathsForModelHelperUt so_paths;
+  ASSERT_TRUE(PrepareCrossModeCustomOppForModelHelperUt(custom_opp_path, current_env_os, current_env_cpu,
+                                                        target_env_cpu, so_paths));
+  mmSetEnv(kEnvNameCustom, custom_opp_path.c_str(), 1);
+  ModelHelper model_helper;
+  model_helper.SetSaveMode(false);
+  auto save_helper = std::make_shared<OmFileSaveHelper>();
+  std::string output_file = "cache_guard_dyn.om";
+  const auto &ge_model = root_model->subgraph_instance_name_to_model_.begin()->second;
+  ASSERT_EQ(model_helper.SaveRootModelPartitions(save_helper, root_model, ge_model, output_file, false), SUCCESS);
+  EXPECT_TRUE(OpSoStoreUtils::IsSoBinType(root_model->GetSoInOmFlag(), SoBinType::kAutofuse));
+  EXPECT_FALSE(OpSoStoreUtils::IsSoBinType(root_model->GetSoInOmFlag(), SoBinType::kCustomOp));
+  const auto saved_bins = model_helper.op_so_store_.GetSoBin();
+  ASSERT_EQ(saved_bins.size(), 1U);
+  EXPECT_EQ(saved_bins[0U]->GetSoName(), "guard_check.so");
+  ModelPartition so_partition;
+  EXPECT_TRUE(FindSoBinsPartitionForModelHelperUt(save_helper, so_partition));
+  ModelPartition custom_partition;
+  EXPECT_FALSE(FindCustomOpsPartitionForModelHelperUt(save_helper, custom_partition));
+}
+
 TEST_F(UtestModelHelper, CheckAndSetNeedSoInOMSameArchShouldKeepExistingBehavior) {
   RegisterCustomOpCreatorForModelHelperUt(kPortableOpTypeForModelHelper, []() -> std::unique_ptr<BaseCustomOp> {
     return std::make_unique<ModelHelperPortableOpForUt>();
