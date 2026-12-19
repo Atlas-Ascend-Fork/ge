@@ -362,8 +362,8 @@ allocator/
 
 **Main Methods**:
 
-- `ge_initialize(config)` - GE initialization
-- `ge_finalize()` - GE destruction
+- `ge_initialize(config)` - GE initialization, returns integer status code `0` on success
+- `ge_finalize()` - GE destruction, returns integer status code `0` on success
 
   **Relationships**:
 - Calls underlying C API through `geapi_lib`

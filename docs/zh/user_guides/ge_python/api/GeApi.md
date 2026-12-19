@@ -23,10 +23,10 @@ GeApi 类提供 GE 的全局初始化和资源释放接口。ge_initialize 必�
 ```python
 class GeApi:
     @classmethod
-    def ge_initialize(cls, config: dict) -> None
+    def ge_initialize(cls, config: dict) -> int
 
     @classmethod
-    def ge_finalize(cls) -> None
+    def ge_finalize(cls) -> int
 ```
 
 ## 函数说明
@@ -35,7 +35,7 @@ class GeApi:
 
 ```python
 @classmethod
-def ge_initialize(cls, config: dict) -> None
+def ge_initialize(cls, config: dict) -> int
 ```
 
 **功能说明**：初始化 GE，准备执行环境。此方法为类方法，无需实例化 GeApi 即可调用。必须在使用其他 GE 接口之前调用。
@@ -46,7 +46,7 @@ def ge_initialize(cls, config: dict) -> None
 | :----- | :--- | :-------- | :--- |
 | config | dict | 必选 | GE 初始化配置字典，键值对均为字符串类型，用于指定 GE 的运行参数。 |
 
-**返回值说明**：无返回值。
+**返回值说明**：int，GE 初始化结果，0 表示成功。
 
 **约束说明**：
 - config 必须为 dict 类型，否则抛出 TypeError。
@@ -59,14 +59,14 @@ def ge_initialize(cls, config: dict) -> None
 
 ```python
 @classmethod
-def ge_finalize(cls) -> None
+def ge_finalize(cls) -> int
 ```
 
 **功能说明**：释放 GE 资源，清理执行环境。此方法为类方法，无需实例化 GeApi 即可调用。应在程序退出或不再需要 GE 时调用。
 
 **参数说明**：无参数。
 
-**返回值说明**：无返回值。
+**返回值说明**：int，GE 终结结果，0 表示成功。
 
 **约束说明**：
 - 在调用 ge_finalize 之前，须确保所有 Session 已销毁，所有图资源已释放。
