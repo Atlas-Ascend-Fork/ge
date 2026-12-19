@@ -596,7 +596,22 @@ add_test(NAME GeSessionCompileCacheST COMMAND ${CMAKE_COMMAND} -E env
 set_tests_properties(GeSessionCompileCacheST PROPERTIES LABELS "st;st_ge;st_graph_engine_test"
                      WORKING_DIRECTORY "${CMAKE_BINARY_DIR}" RUN_SERIAL TRUE TIMEOUT 180)
 
-add_test(NAME st_graph_engine_test COMMAND graph_engine_test --gtest_filter=-${copy_graph_filter}:GeSessionCompileCacheST.* --gtest_output=xml:${CMAKE_INSTALL_PREFIX}/report/st/graph_engine_test.xml)
+foreach(af_enabled IN ITEMS true false)
+    set(case_name GeSessionGraphIdST.AutoFuse_${af_enabled})
+    add_test(NAME ${case_name} COMMAND ${CMAKE_COMMAND} -E env
+             "AUTOFUSE_FLAGS=--enable_autofuse=${af_enabled};--experimental_enable_jit_executor_v2=${af_enabled}"
+             $<TARGET_FILE:graph_engine_test> --gtest_filter=GeSessionGraphIdST.*
+             --gtest_output=xml:${CMAKE_INSTALL_PREFIX}/report/st/${case_name}.xml)
+    set_tests_properties(${case_name} PROPERTIES LABELS "st;st_ge;st_graph_engine_test"
+                         WORKING_DIRECTORY "${CMAKE_BINARY_DIR}" RUN_SERIAL TRUE TIMEOUT 180)
+endforeach()
+add_test(NAME GeSessionHybridGraphST COMMAND ${CMAKE_COMMAND} -E env
+         "AUTOFUSE_FLAGS=--enable_autofuse=false;--experimental_enable_jit_executor_v2=false"
+         $<TARGET_FILE:graph_engine_test> --gtest_filter=GeSessionHybridGraphST.*
+         --gtest_output=xml:${CMAKE_INSTALL_PREFIX}/report/st/GeSessionHybridGraphST.xml)
+set_tests_properties(GeSessionHybridGraphST PROPERTIES LABELS "st;st_ge;st_graph_engine_test"
+                     WORKING_DIRECTORY "${CMAKE_BINARY_DIR}" RUN_SERIAL TRUE TIMEOUT 180)
+add_test(NAME st_graph_engine_test COMMAND graph_engine_test --gtest_filter=-${copy_graph_filter}:GeSessionCompileCacheST.*:GeSessionGraphIdST.*:GeSessionHybridGraphST.* --gtest_output=xml:${CMAKE_INSTALL_PREFIX}/report/st/graph_engine_test.xml)
 set_tests_properties(st_graph_engine_test PROPERTIES
         LABELS "st;st_ge;st_graph_engine_test"
         WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"

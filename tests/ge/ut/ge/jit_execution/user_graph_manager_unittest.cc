@@ -12,6 +12,7 @@
 #include "ge_graph_dsl/graph_dsl.h"
 #include "es_ge_test_ops.h"
 #include "graph/utils/graph_utils_ex.h"
+#include "graph/fast_graph/execute_graph.h"
 #define private public
 #include "jit_execution/user_graphs_manager.h"
 #include "jit_execution/user_graph_ctrl.h"
@@ -1264,6 +1265,183 @@ TEST_F(UserGraphsManagerlUT, autofuse_dynamic_load_graph_and_flags) {
   EXPECT_EQ(user_graph_manager.Finalize(), SUCCESS);
   EXPECT_EQ(graph_manager.Finalize(), SUCCESS);
   unsetenv("AUTOFUSE_FLAGS");
+}
+
+class UserGraphsManagerModelExportUT : public UserGraphsManagerlUT {
+ protected:
+  void SetUp() override {
+    const char *flags = getenv("MODEL_EXPORT_AUTOFUSE_FLAGS");
+    const bool expect_auto_fuse = flags == nullptr || std::string(flags).find("true") != std::string::npos;
+    UserGraphsManagerlUT::SetUp();
+    if (flags != nullptr) {
+      setenv("AUTOFUSE_FLAGS", flags, 1);
+    }
+    ASSERT_EQ(EnableAutoFuse(), expect_auto_fuse);
+  }
+};
+
+TEST_F(UserGraphsManagerModelExportUT, CompileAndExportModel) {
+  ModelExecutor model_executor;
+  model_executor.Initialize({}, 0);
+  GraphManager graph_manager;
+  ASSERT_EQ(graph_manager.Initialize({}, &model_executor), SUCCESS);
+  UserGraphsManager user_graph_manager(graph_manager);
+
+  const uint32_t user_graph_id = 3U;
+  auto graph = JitShareGraph::AllNormalNodes({1, 2, 3, 4});
+  ASSERT_EQ(user_graph_manager.AddGraph(user_graph_id, *graph, {}), SUCCESS);
+  ASSERT_EQ(user_graph_manager.CompileGraph(user_graph_id, 0, {}), SUCCESS);
+
+  ModelBufferData model{};
+  EXPECT_EQ(user_graph_manager.GetCompiledModel(user_graph_id, model), SUCCESS);
+  EXPECT_NE(model.data, nullptr);
+  EXPECT_GT(model.length, 0U);
+
+  EXPECT_EQ(user_graph_manager.RemoveGraph(user_graph_id), SUCCESS);
+  EXPECT_EQ(user_graph_manager.Finalize(), SUCCESS);
+  EXPECT_EQ(graph_manager.Finalize(), SUCCESS);
+}
+
+TEST_F(UserGraphsManagerModelExportUT, RejectExportBeforeCompile) {
+  ModelExecutor model_executor;
+  model_executor.Initialize({}, 0);
+  GraphManager graph_manager;
+  ASSERT_EQ(graph_manager.Initialize({}, &model_executor), SUCCESS);
+  UserGraphsManager user_graph_manager(graph_manager);
+
+  const uint32_t user_graph_id = 3U;
+  auto graph = JitShareGraph::AllNormalNodes({1, 2, 3, 4});
+  ASSERT_EQ(user_graph_manager.AddGraph(user_graph_id, *graph, {}), SUCCESS);
+
+  ModelBufferData model{};
+  EXPECT_NE(user_graph_manager.GetCompiledModel(user_graph_id, model), SUCCESS);
+  EXPECT_EQ(model.data, nullptr);
+
+  EXPECT_EQ(user_graph_manager.RemoveGraph(user_graph_id), SUCCESS);
+  EXPECT_EQ(user_graph_manager.Finalize(), SUCCESS);
+  EXPECT_EQ(graph_manager.Finalize(), SUCCESS);
+}
+
+TEST_F(UserGraphsManagerModelExportUT, RejectExportOfMissingGraph) {
+  ModelExecutor model_executor;
+  model_executor.Initialize({}, 0);
+  GraphManager graph_manager;
+  ASSERT_EQ(graph_manager.Initialize({}, &model_executor), SUCCESS);
+  UserGraphsManager user_graph_manager(graph_manager);
+
+  ModelBufferData model{};
+  EXPECT_EQ(user_graph_manager.GetCompiledModel(100U, model), GE_GRAPH_GRAPH_NOT_EXIST);
+  EXPECT_EQ(model.data, nullptr);
+
+  EXPECT_EQ(user_graph_manager.Finalize(), SUCCESS);
+  EXPECT_EQ(graph_manager.Finalize(), SUCCESS);
+}
+
+TEST_F(UserGraphsManagerModelExportUT, RouteExecuteGraphExportToGraphManager) {
+  ModelExecutor model_executor;
+  model_executor.Initialize({}, 0);
+  GraphManager graph_manager;
+  ASSERT_EQ(graph_manager.Initialize({}, &model_executor), SUCCESS);
+  UserGraphsManager user_graph_manager(graph_manager);
+
+  const uint32_t execute_graph_id = 5U;
+  Graph execute_graph = *GraphUtilsEx::ExecuteGraph2Graph(std::make_shared<ExecuteGraph>("execute_export"));
+  ASSERT_TRUE(GraphUtilsEx::IsExecuteGraph(execute_graph));
+  ASSERT_EQ(user_graph_manager.AddGraph(execute_graph_id, execute_graph, {}), SUCCESS);
+
+  ModelBufferData model{};
+  const Status ret = user_graph_manager.GetCompiledModel(execute_graph_id, model);
+  EXPECT_NE(ret, SUCCESS);
+  EXPECT_NE(ret, GE_GRAPH_GRAPH_NOT_EXIST);
+  EXPECT_EQ(model.data, nullptr);
+
+  EXPECT_EQ(user_graph_manager.RemoveGraph(execute_graph_id), SUCCESS);
+  EXPECT_EQ(user_graph_manager.Finalize(), SUCCESS);
+  EXPECT_EQ(graph_manager.Finalize(), SUCCESS);
+}
+
+TEST_F(UserGraphsManagerModelExportUT, ExecuteGraphAtZeroDoesNotCollideWithAutoFuseCompile) {
+  ModelExecutor model_executor;
+  model_executor.Initialize({}, 0);
+  GraphManager graph_manager;
+  ASSERT_EQ(graph_manager.Initialize({}, &model_executor), SUCCESS);
+  UserGraphsManager user_graph_manager(graph_manager);
+
+  const uint32_t execute_graph_id = 0U;
+  const uint32_t compute_graph_id = 3U;
+  Graph execute_graph = *GraphUtilsEx::ExecuteGraph2Graph(std::make_shared<ExecuteGraph>("execute_at_zero"));
+  ASSERT_EQ(user_graph_manager.AddGraph(execute_graph_id, execute_graph, {}), SUCCESS);
+
+  auto compute_graph = JitShareGraph::AllNormalNodes({1, 2, 3, 4});
+  ASSERT_EQ(user_graph_manager.AddGraph(compute_graph_id, *compute_graph, {}), SUCCESS);
+  ASSERT_EQ(user_graph_manager.CompileGraph(compute_graph_id, 0, {}), SUCCESS);
+
+  ModelBufferData model{};
+  EXPECT_EQ(user_graph_manager.GetCompiledModel(compute_graph_id, model), SUCCESS);
+  EXPECT_NE(model.data, nullptr);
+  EXPECT_GT(model.length, 0U);
+
+  bool is_execute_graph = false;
+  ASSERT_EQ(user_graph_manager.IsExecuteGraph(execute_graph_id, is_execute_graph), SUCCESS);
+  EXPECT_TRUE(is_execute_graph);
+  EXPECT_EQ(user_graph_manager.RemoveGraph(compute_graph_id), SUCCESS);
+  EXPECT_TRUE(user_graph_manager.IsGraphIdRegistered(execute_graph_id));
+  EXPECT_EQ(user_graph_manager.RemoveGraph(execute_graph_id), SUCCESS);
+  EXPECT_EQ(user_graph_manager.Finalize(), SUCCESS);
+  EXPECT_EQ(graph_manager.Finalize(), SUCCESS);
+}
+
+TEST_F(UserGraphsManagerModelExportUT, ReverseOrderAutoFuseThenExecuteGraphAtSameIdDoesNotCollide) {
+  ModelExecutor model_executor;
+  model_executor.Initialize({}, 0);
+  GraphManager graph_manager;
+  ASSERT_EQ(graph_manager.Initialize({}, &model_executor), SUCCESS);
+  UserGraphsManager user_graph_manager(graph_manager);
+
+  const uint32_t compute_graph_id = 3U;
+  auto compute_graph = JitShareGraph::AllNormalNodes({1, 2, 3, 4});
+  ASSERT_EQ(user_graph_manager.AddGraph(compute_graph_id, *compute_graph, {}), SUCCESS);
+  ASSERT_EQ(user_graph_manager.CompileGraph(compute_graph_id, 0, {}), SUCCESS);
+
+  const uint32_t execute_graph_id = 0U;
+  Graph execute_graph = *GraphUtilsEx::ExecuteGraph2Graph(std::make_shared<ExecuteGraph>("execute_after_af"));
+  ASSERT_EQ(user_graph_manager.AddGraph(execute_graph_id, execute_graph, {}), SUCCESS);
+
+  uint32_t execute_inner_id = INVALID_GRAPH_ID;
+  ASSERT_EQ(user_graph_manager.GetInnerGraphId(execute_graph_id, execute_inner_id), SUCCESS);
+  if (EnableAutoFuse()) {
+    EXPECT_NE(execute_inner_id, execute_graph_id);
+  }
+  EXPECT_EQ(user_graph_manager.ResolveUserGraphId(execute_inner_id), execute_graph_id);
+
+  ModelBufferData model{};
+  EXPECT_EQ(user_graph_manager.GetCompiledModel(compute_graph_id, model), SUCCESS);
+  EXPECT_NE(model.data, nullptr);
+  EXPECT_GT(model.length, 0U);
+
+  bool is_execute_graph = false;
+  ASSERT_EQ(user_graph_manager.IsExecuteGraph(execute_graph_id, is_execute_graph), SUCCESS);
+  EXPECT_TRUE(is_execute_graph);
+  EXPECT_EQ(user_graph_manager.RemoveGraph(compute_graph_id), SUCCESS);
+  EXPECT_TRUE(user_graph_manager.IsGraphIdRegistered(execute_graph_id));
+  EXPECT_EQ(user_graph_manager.RemoveGraph(execute_graph_id), SUCCESS);
+  EXPECT_EQ(user_graph_manager.Finalize(), SUCCESS);
+  EXPECT_EQ(graph_manager.Finalize(), SUCCESS);
+}
+
+TEST_F(UserGraphsManagerModelExportUT, MissingInnerGraphIdReturnsNotExist) {
+  ModelExecutor model_executor;
+  model_executor.Initialize({}, 0);
+  GraphManager graph_manager;
+  ASSERT_EQ(graph_manager.Initialize({}, &model_executor), SUCCESS);
+  UserGraphsManager user_graph_manager(graph_manager);
+
+  uint32_t inner_graph_id = 123U;
+  EXPECT_EQ(user_graph_manager.GetInnerGraphId(999U, inner_graph_id), GE_GRAPH_GRAPH_NOT_EXIST);
+  EXPECT_EQ(inner_graph_id, 123U);
+
+  EXPECT_EQ(user_graph_manager.Finalize(), SUCCESS);
+  EXPECT_EQ(graph_manager.Finalize(), SUCCESS);
 }
 
 }  // namespace ge

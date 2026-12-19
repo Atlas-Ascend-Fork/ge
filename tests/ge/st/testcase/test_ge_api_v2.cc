@@ -39,8 +39,11 @@
 #include "session/ge_session_impl.h"
 #include "init_ge.h"
 #include "graph/utils/graph_utils_ex.h"
+#include "graph/fast_graph/execute_graph.h"
 #include "graph/load/graph_loader.h"
 #include "graph/load/model_manager/model_manager.h"
+#include "graph/execute/model_executor.h"
+#include "session/user_hybrid_graph_manager.h"
 #include "macro_utils/dt_public_unscope.h"
 #include "graph_metadef/depends/checker/tensor_check_utils.h"
 #include "acl/acl_rt.h"
@@ -1656,6 +1659,202 @@ TEST_F(GeSessionCompileCacheST, GenerateLoadableCacheForDynamicGraph) {
   std::vector<gert::Tensor> cached_outputs;
   ASSERT_EQ(cached_session.RunGraph(3U, inputs, cached_outputs), SUCCESS);
   ASSERT_EQ(cached_outputs.size(), 2U);
+}
+
+class GeSessionGraphIdST : public testing::Test {
+ protected:
+  void SetUp() override {
+    const char *opp = getenv("ASCEND_OPP_PATH");
+    had_opp_ = opp != nullptr;
+    old_opp_ = had_opp_ ? opp : "";
+    ASSERT_EQ(setenv("ASCEND_OPP_PATH", (EnvPath().GetAscendInstallPath() + "/opp").c_str(), 1), 0);
+  }
+
+  void TearDown() override {
+    if (had_opp_) {
+      setenv("ASCEND_OPP_PATH", old_opp_.c_str(), 1);
+    } else {
+      unsetenv("ASCEND_OPP_PATH");
+    }
+  }
+
+  Graph MakeGraph() const {
+    DEF_GRAPH(inference) {
+      auto data = OP_CFG(DATA).InCnt(1).OutCnt(1).Attr(ATTR_NAME_INDEX, 0).TensorDesc(FORMAT_NHWC, DT_FLOAT, shape_);
+      auto relu = OP_CFG(RELU).InCnt(1).OutCnt(1).TensorDesc(FORMAT_NHWC, DT_FLOAT, shape_);
+      CHAIN(NODE("input", data)->NODE("relu", relu)->NODE("output", NETOUTPUT));
+    };
+    return ToGeGraph(inference);
+  }
+
+  const std::vector<int64_t> shape_{4, 50, 50, 16};
+
+ private:
+  bool had_opp_ = false;
+  std::string old_opp_;
+};
+
+/**
+ * 用例描述：V1 按输入描述构建推理图后，继续按用户图 ID 异步执行。
+ * 预置条件：独立进程开启或关闭 AutoFuse，使用静态 NHWC 设备输入。
+ * 测试步骤：添加图 10，调用 InputTensorInfo 重载，再提交推理并等待回调。
+ * 预期结果：构建、提交和回调均成功，返回一个输出。
+ */
+TEST_F(GeSessionGraphIdST, BuildWithInputInfoThenRunAsync) {
+  TensorDesc desc(Shape(shape_), FORMAT_NHWC, DT_FLOAT);
+  desc.SetPlacement(kPlacementDevice);
+  std::vector<float> data(desc.GetShape().GetShapeSize(), 3.0F);
+  std::vector<ge::Tensor> inputs{ge::Tensor(desc)};
+  const size_t bytes = data.size() * sizeof(float);
+  ASSERT_EQ(inputs[0].SetData(reinterpret_cast<uint8_t *>(data.data()), bytes, [](uint8_t *) {}), GRAPH_SUCCESS);
+  Session session(std::map<AscendString, AscendString>{});
+  auto graph = MakeGraph();
+  ASSERT_EQ(session.AddGraph(10U, graph), SUCCESS);
+  const std::vector<InputTensorInfo> info{{DT_FLOAT, shape_, data.data(), static_cast<int64_t>(bytes)}};
+  EXPECT_EQ(session.BuildGraph(10U, info), SUCCESS);
+  auto done = std::make_shared<std::promise<Status>>();
+  auto result = done->get_future();
+  const auto callback = [done](Status status, std::vector<ge::Tensor> &outputs) {
+    EXPECT_EQ(outputs.size(), 1U);
+    done->set_value(status);
+  };
+  ASSERT_EQ(session.RunGraphAsync(10U, inputs, callback), SUCCESS);
+  ASSERT_EQ(result.wait_for(std::chrono::seconds(60)), std::future_status::ready);
+  EXPECT_EQ(result.get(), SUCCESS);
+}
+
+/**
+ * 用例描述：V2 在线编译后按原用户图 ID 导出模型。
+ * 预置条件：独立进程开启或关闭 AutoFuse，构造静态推理图。
+ * 测试步骤：添加并编译图 3，先查询摘要，再导出模型。
+ * 预期结果：摘要和模型均可获取，模型数据非空。
+ */
+TEST_F(GeSessionGraphIdST, ExportCompiledModelByUserId) {
+  GeSession session(std::map<AscendString, AscendString>{});
+  auto graph = MakeGraph();
+  ASSERT_EQ(session.AddGraph(3U, graph), SUCCESS);
+  ASSERT_EQ(session.CompileGraph(3U), SUCCESS);
+  ASSERT_NE(session.GetCompiledGraphSummary(3U), nullptr);
+  ModelBufferData model{};
+  ASSERT_EQ(session.GetCompiledModel(3U, model), SUCCESS);
+  EXPECT_NE(model.data, nullptr);
+  EXPECT_GT(model.length, 0U);
+}
+
+/**
+ * 用例描述：同一 Session 中未编译的图不能导出另一张图的模型。
+ * 预置条件：独立进程开启或关闭 AutoFuse，注册两个不同的图。
+ * 测试步骤：只编译图 3，查询图 0 的模型。
+ * 预期结果：查询失败，未返回模型数据。
+ */
+TEST_F(GeSessionGraphIdST, RejectExportOfUncompiledSecondGraph) {
+  GeSession session(std::map<AscendString, AscendString>{});
+  auto graph = MakeGraph();
+  auto other = gert::ShareGraph::OnlyDataGraph({1, 2, 3, 4}, {1, 2, 3, 4});
+  ASSERT_EQ(session.AddGraph(3U, graph), SUCCESS);
+  ASSERT_EQ(session.AddGraph(0U, other), SUCCESS);
+  ASSERT_EQ(session.CompileGraph(3U), SUCCESS);
+  ASSERT_NE(session.GetCompiledGraphSummary(3U), nullptr);
+  ModelBufferData model{};
+  EXPECT_NE(session.GetCompiledModel(0U, model), SUCCESS);
+  EXPECT_EQ(model.data, nullptr);
+}
+
+TEST_F(GeSessionGraphIdST, ExecuteGraphAtZeroDoesNotCollideWithClonedComputeGraph) {
+  GeSession session(std::map<AscendString, AscendString>{});
+  const uint32_t execute_graph_id = 0U;
+  const uint32_t compute_graph_id = 3U;
+  Graph execute_graph = *GraphUtilsEx::ExecuteGraph2Graph(std::make_shared<ExecuteGraph>("execute_at_zero"));
+  ASSERT_EQ(session.AddGraph(execute_graph_id, execute_graph), SUCCESS);
+
+  Graph compute_graph = MakeGraph();
+  ASSERT_EQ(session.AddGraphClone(compute_graph_id, compute_graph), SUCCESS);
+  ASSERT_EQ(session.CompileGraph(compute_graph_id), SUCCESS);
+
+  ModelBufferData model{};
+  EXPECT_EQ(session.GetCompiledModel(compute_graph_id, model), SUCCESS);
+  EXPECT_NE(model.data, nullptr);
+  EXPECT_GT(model.length, 0U);
+
+  EXPECT_EQ(session.RemoveGraph(compute_graph_id), SUCCESS);
+  EXPECT_EQ(session.RemoveGraph(execute_graph_id), SUCCESS);
+}
+class GeSessionHybridGraphST : public GeSessionGraphIdST {
+ protected:
+  std::map<AscendString, AscendString> MakeHybridOptions() const {
+    return {{"ge.inputShape", "data1:-1,-1,-1"},
+            {"ge.dynamicDims", "1,1,1"},
+            {"ge.dynamicNodeType", "1"},
+            {"ge.compileHybridMode", "1"}};
+  }
+};
+
+/**
+ * 用例描述：同一用户图 ID 不得在 Hybrid 双图与普通图之间重复注册。
+ * 预置条件：独立进程关闭 AutoFuse 切片调度，分别先添加 Hybrid 图和普通图。
+ * 测试步骤：Hybrid 图 42 上重复添加普通图，普通图 7 上重复添加 Hybrid 图，随后析构 Session。
+ * 预期结果：两种模式切换均返回图已存在，Session 析构可正常清理 Hybrid 双图映射。
+ */
+TEST_F(GeSessionHybridGraphST, RejectGraphModeChanges) {
+  GeSession session(std::map<AscendString, AscendString>{});
+  auto hybrid42 = MakeGraph();
+  ASSERT_EQ(session.AddGraph(42U, hybrid42, MakeHybridOptions()), SUCCESS);
+  auto regular42 = MakeGraph();
+  EXPECT_NE(session.AddGraph(42U, regular42), SUCCESS);
+
+  auto regular7 = MakeGraph();
+  ASSERT_EQ(session.AddGraph(7U, regular7), SUCCESS);
+  auto hybrid7 = MakeGraph();
+  EXPECT_NE(session.AddGraph(7U, hybrid7, MakeHybridOptions()), SUCCESS);
+}
+
+/**
+ * 用例描述：Hybrid 首个内部图添加失败后，用户图映射和预占 ID 应完整回滚。
+ * 预置条件：独立进程关闭 AutoFuse 切片调度，将输入图标记为已添加以触发底层 AddGraph 失败。
+ * 测试步骤：首次添加 Hybrid 图 42 并确认失败，再用正常图以相同用户 ID 重试。
+ * 预期结果：首次添加失败，回滚后重试成功，Session 析构正常。
+ */
+TEST_F(GeSessionHybridGraphST, RetryHybridAddAfterFirstInnerGraphFailure) {
+  GeSession session(std::map<AscendString, AscendString>{});
+  auto invalid_graph = MakeGraph();
+  const auto compute_graph = GraphUtilsEx::GetComputeGraph(invalid_graph);
+  ASSERT_NE(compute_graph, nullptr);
+  ASSERT_TRUE(AttrUtils::SetBool(*compute_graph, ATTR_NAME_GRAPH_HAS_BEEN_ADDED, true));
+  ASSERT_NE(session.AddGraph(42U, invalid_graph, MakeHybridOptions()), SUCCESS);
+
+  auto retry_graph = MakeGraph();
+  EXPECT_EQ(session.AddGraph(42U, retry_graph, MakeHybridOptions()), SUCCESS);
+}
+
+/**
+ * 用例描述：Hybrid 图的状态接口应同时作用于分档图和动态 Shape 图，并正确识别图类型。
+ * 预置条件：独立进程关闭 AutoFuse 切片调度，直接初始化 GraphManager 与 Hybrid 管理器。
+ * 测试步骤：添加 Hybrid 图，设置双内部图编译标志，查询图类型，最后执行 Finalize。
+ * 预期结果：添加、双图标志设置和类型查询均成功，Hybrid 图不判定为 ExecuteGraph，资源清理成功。
+ */
+TEST_F(GeSessionHybridGraphST, StateOperationsCoverBothInternalGraphs) {
+  ModelExecutor model_executor;
+  model_executor.Initialize({}, 0);
+  GraphManager graph_manager;
+  ASSERT_EQ(graph_manager.Initialize({}, &model_executor), SUCCESS);
+  UserGraphsManager user_graph_manager(graph_manager);
+  UserHybridGraphManager user_hybrid_graph_manager(user_graph_manager);
+
+  std::map<std::string, std::string> options;
+  options["ge.inputShape"] = "data1:-1,-1,-1";
+  options["ge.dynamicDims"] = "1,1,1";
+  options["ge.dynamicNodeType"] = "1";
+  options["ge.compileHybridMode"] = "1";
+  auto graph = MakeGraph();
+  ASSERT_EQ(user_hybrid_graph_manager.AddGraph(42U, graph, options), SUCCESS);
+  EXPECT_EQ(user_hybrid_graph_manager.SetCompiledFlag(42U, true), SUCCESS);
+  bool is_execute_graph = true;
+  EXPECT_EQ(user_hybrid_graph_manager.IsExecuteGraph(42U, is_execute_graph), SUCCESS);
+  EXPECT_FALSE(is_execute_graph);
+
+  EXPECT_EQ(user_hybrid_graph_manager.Finalize(), SUCCESS);
+  EXPECT_EQ(user_graph_manager.Finalize(), SUCCESS);
+  EXPECT_EQ(graph_manager.Finalize(), SUCCESS);
 }
 }  // namespace
 

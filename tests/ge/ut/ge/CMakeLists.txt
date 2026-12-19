@@ -1850,15 +1850,25 @@ target_link_options(ut_jit_execution PRIVATE
         -Wl,-Bsymbolic
         )
 
-add_test(NAME ut_jit_execution COMMAND ut_jit_execution --gtest_output=xml:${CMAKE_INSTALL_PREFIX}/report/ut/ut_jit_execution.xml)
+add_test(NAME ut_jit_execution COMMAND ut_jit_execution --gtest_filter=-UserGraphsManagerModelExportUT.* --gtest_output=xml:${CMAKE_INSTALL_PREFIX}/report/ut/ut_jit_execution.xml)
 set_tests_properties(ut_jit_execution PROPERTIES
         LABELS "ut;ge_common"
         DEPENDS ut_libge_multiparts_utest
         ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
-add_test(NAME ut_jit_execution_st COMMAND ut_jit_execution --gtest_output=xml:${CMAKE_INSTALL_PREFIX}/report/st/ut_jit_execution.xml)
+add_test(NAME ut_jit_execution_st COMMAND ut_jit_execution --gtest_filter=-UserGraphsManagerModelExportUT.* --gtest_output=xml:${CMAKE_INSTALL_PREFIX}/report/st/ut_jit_execution.xml)
 set_tests_properties(ut_jit_execution_st PROPERTIES
         LABELS "st;st_hetero"
         ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+
+# EnableAutoFuse caches its first value per process. Isolate the two switch states for complete branch coverage.
+foreach(af_enabled IN ITEMS true false)
+    set(case_name ut_jit_execution_model_export_af_${af_enabled})
+    add_test(NAME ${case_name} COMMAND ${CMAKE_COMMAND} -E env
+             "MODEL_EXPORT_AUTOFUSE_FLAGS=--enable_autofuse=${af_enabled}" "ASAN_OPTIONS=detect_leaks=0"
+             $<TARGET_FILE:ut_jit_execution> --gtest_filter=UserGraphsManagerModelExportUT.*
+             --gtest_output=xml:${CMAKE_INSTALL_PREFIX}/report/ut/${case_name}.xml)
+    set_tests_properties(${case_name} PROPERTIES LABELS "ut;ge_common" RUN_SERIAL TRUE TIMEOUT 180)
+endforeach()
 
 set(ES_HISTORY_REGISTRY_FIXTURE_SRC_DIR
         ${AIR_CODE_DIR}/tests/ge/ut/ge/graph/eager_style_graph_builder/es_generator/history/fixtures/history_registry)

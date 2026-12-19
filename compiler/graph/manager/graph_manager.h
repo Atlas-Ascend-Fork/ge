@@ -74,6 +74,10 @@ class GraphManager {
   Status AddGraph(const GraphId &graph_id, const Graph &graph, const std::map<std::string, std::string> &options,
                   const OmgContext &omg_context);
 
+  GraphId AllocGraphId();
+  GraphId ReserveOrAllocGraphId(GraphId preferred_id);
+  void ReleaseGraphId(GraphId graph_id);
+
   Status ForkGraph(uint32_t origin_graph_id, uint32_t forked_graph_id);
 
   Status AddGraphForBuild(const GraphId &graph_id, const ComputeGraphPtr &compute_graph,
@@ -486,6 +490,8 @@ class GraphManager {
 
   Status InnerRemoveGraph(const GraphId &graph_id);
 
+  GraphId AllocGraphIdLocked();
+
   std::atomic_bool thread_run_flag_{false};
   BlockingQueue<std::shared_ptr<RunArgs>> prerun_args_v2_q_{};
   std::thread prerun_thread_v2_;
@@ -532,6 +538,9 @@ class GraphManager {
   std::set<GraphId> to_be_deleted_graphs_;
   std::map<GraphId, uint32_t> graph_count_;
   std::mutex graph_count_mutex_;
+  std::mutex id_alloc_mutex_;
+  uint32_t next_graph_id_{0U};
+  std::unordered_set<GraphId> reserved_graph_ids_;
   uint8_t logLevel_ = DLOG_DEBUG;
 };
 }  // namespace ge

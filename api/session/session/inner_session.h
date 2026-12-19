@@ -155,6 +155,7 @@ class InnerSession {
  private:
   Status InnerInitialize();
   Status InnerFinalize();
+  uint32_t ResolveUserGraphId(uint32_t inner_graph_id) const;
   static void SetTrainFlagOption();
   static Status InitializeExecutionRuntime(const std::map<std::string, std::string> &options);
 

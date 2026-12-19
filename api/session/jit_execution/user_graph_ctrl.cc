@@ -369,6 +369,12 @@ CompiledGraphSummaryPtr UserGraphControl::GetCompiledGraphSummary() {
   return ret;
 }
 
+Status UserGraphControl::GetCompiledModel(ModelBufferData &model_buffer) {
+  uint32_t graph_id = 0U;
+  GE_CHK_STATUS_RET_NOLOG(GetCompiledGraphId(graph_id));
+  return graph_manager_.GetCompiledModel(graph_id, model_buffer);
+}
+
 Status UserGraphControl::GetCompiledGraphId(uint32_t &graph_id) {
   const auto instance_it = user_graph_id_to_ins_id.find(user_graph_id_);
   if (instance_it != user_graph_id_to_ins_id.end()) {

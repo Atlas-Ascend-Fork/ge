@@ -64,10 +64,7 @@ void UserHybridGraphManager::SetDynamicGraphId(const uint32_t user_graph_id) {
 }
 
 uint32_t UserHybridGraphManager::AllocateInnerGraphId() {
-  while (user_graph_manager_.IsGraphIdRegistered(inner_graph_id_cnt_)) {
-    --inner_graph_id_cnt_;
-  }
-  return inner_graph_id_cnt_--;
+  return user_graph_manager_.AllocInnerGraphId();
 }
 
 bool UserHybridGraphManager::TryGetDynamicGraphId(const uint32_t user_graph_id, uint32_t &dynamic_gear_graph_id,
@@ -97,8 +94,14 @@ Status UserHybridGraphManager::AddGraph(uint32_t user_graph_id, const Graph &gra
                                         const std::map<std::string, std::string> &options) {
   const bool is_execute_graph = GraphUtilsEx::IsExecuteGraph(graph);
   if (is_execute_graph || !IsHybridMode(options)) {
+    uint32_t gear_id = INVALID_GRAPH_ID;
+    uint32_t shape_id = INVALID_GRAPH_ID;
+    GE_CHK_BOOL_RET_STATUS(!TryGetDynamicGraphId(user_graph_id, gear_id, shape_id), GE_GRAPH_GRAPH_ALREADY_EXIST,
+                           "Graph %u already exists as hybrid graph.", user_graph_id);
     return user_graph_manager_.AddGraph(user_graph_id, graph, options);
   }
+  GE_CHK_BOOL_RET_STATUS(!user_graph_manager_.IsGraphIdRegistered(user_graph_id), GE_GRAPH_GRAPH_ALREADY_EXIST,
+                         "Graph %u already exists as non-hybrid graph.", user_graph_id);
   if (EnableSliceSchedule()) {
     REPORT_PREDEFINED_ERR_MSG("E10003", std::vector<const char *>({"parameter", "value", "reason"}),
                               std::vector<const char *>({"experimental_enable_jit_executor_v2", "true",
@@ -116,17 +119,42 @@ Status UserHybridGraphManager::AddGraph(uint32_t user_graph_id, const Graph &gra
   // need to clone first, because added graph will be set attr ATTR_NAME_GRAPH_HAS_BEEN_ADDED
   // which will be verified in AddGraph process
   GE_ASSERT_GRAPH_SUCCESS(graph_clone.CopyFrom(graph));
-  SetDynamicGraphId(user_graph_id);
-  uint32_t dynamic_gear_graph_id = 0;
-  uint32_t dynamic_shape_graph_id = 0;
-  GE_ASSERT_TRUE(TryGetDynamicGraphId(user_graph_id, dynamic_gear_graph_id, dynamic_shape_graph_id));
+  uint32_t dynamic_gear_graph_id = 0U;
+  uint32_t dynamic_shape_graph_id = 0U;
+  const bool existed = TryGetDynamicGraphId(user_graph_id, dynamic_gear_graph_id, dynamic_shape_graph_id);
+  if (!existed) {
+    SetDynamicGraphId(user_graph_id);
+    GE_ASSERT_TRUE(TryGetDynamicGraphId(user_graph_id, dynamic_gear_graph_id, dynamic_shape_graph_id));
+  }
   std::map<std::string, std::string> dynamic_gear_options;
   SetDefaultExternalWeightAndMultiParaCompile(user_graph_id, options, dynamic_gear_options);
-  GE_ASSERT_SUCCESS(user_graph_manager_.AddGraph(dynamic_gear_graph_id, graph, dynamic_gear_options));
+  GraphManager &graph_manager = user_graph_manager_.GetGraphManager();
+  Status ret = graph_manager.AddGraph(dynamic_gear_graph_id, graph, dynamic_gear_options, domi::GetContext());
+  if (ret != SUCCESS) {
+    if (!existed) {
+      graph_manager.ReleaseGraphId(dynamic_gear_graph_id);
+      graph_manager.ReleaseGraphId(dynamic_shape_graph_id);
+      const std::lock_guard<std::mutex> locker(dynamic_graph_id_mu_);
+      (void)dynamic_graph_id_map_.erase(user_graph_id);
+    }
+    return ret;
+  }
+  user_graph_manager_.RegisterInnerGraphOwner(dynamic_gear_graph_id, user_graph_id);
   std::map<std::string, std::string> dynamic_shape_options;
   SetDynamicShapeOptions(dynamic_gear_options, dynamic_shape_options);
-  GE_ASSERT_SUCCESS(user_graph_manager_.AddGraph(dynamic_shape_graph_id, graph_clone, dynamic_shape_options),
-                    "Add dynamic graph id %u failed", dynamic_shape_graph_id);
+  ret = graph_manager.AddGraph(dynamic_shape_graph_id, graph_clone, dynamic_shape_options, domi::GetContext());
+  if (ret != SUCCESS) {
+    if (!existed) {
+      user_graph_manager_.UnregisterInnerGraphOwner(dynamic_gear_graph_id);
+      (void)graph_manager.RemoveGraph(dynamic_gear_graph_id);
+      graph_manager.ReleaseGraphId(dynamic_shape_graph_id);
+      const std::lock_guard<std::mutex> locker(dynamic_graph_id_mu_);
+      (void)dynamic_graph_id_map_.erase(user_graph_id);
+    }
+    GELOGE(ret, "Add dynamic graph id %u failed", dynamic_shape_graph_id);
+    return ret;
+  }
+  user_graph_manager_.RegisterInnerGraphOwner(dynamic_shape_graph_id, user_graph_id);
   GELOGI("Add dynamic graph id %u successfully", dynamic_shape_graph_id);
   return SUCCESS;
 }
@@ -172,14 +200,18 @@ Status UserHybridGraphManager::BuildGraph(uint32_t user_graph_id, const std::vec
   const uint32_t kHybridThreadNum = 2;
   ThreadPool thread_pool("ge_hybrid_compile_mode", kHybridThreadNum);
   auto fut1 = thread_pool.commit([dynamic_gear_graph_id, this, &inputs, session_id]() -> Status {
-    GE_ASSERT_SUCCESS(user_graph_manager_.BuildGraph(dynamic_gear_graph_id, inputs, session_id));
+    GeRootModelPtr ge_root_model;
+    GE_ASSERT_SUCCESS(user_graph_manager_.GetGraphManager().BuildGraph(dynamic_gear_graph_id, inputs, ge_root_model,
+                                                                       session_id, true));
     GE_ASSERT_SUCCESS(RecordDynamicGearInfo(dynamic_gear_graph_id));
     return SUCCESS;
   });
   GE_ASSERT_TRUE(fut1.valid(), "create multi hybrid compile dynamic gear graph thread fail,graph_id = %u",
                  user_graph_id);
   auto fut2 = thread_pool.commit([dynamic_shape_graph_id, this, &inputs, session_id]() -> Status {
-    GE_ASSERT_SUCCESS(user_graph_manager_.BuildGraph(dynamic_shape_graph_id, inputs, session_id));
+    GeRootModelPtr ge_root_model;
+    GE_ASSERT_SUCCESS(user_graph_manager_.GetGraphManager().BuildGraph(dynamic_shape_graph_id, inputs, ge_root_model,
+                                                                       session_id, true));
     return SUCCESS;
   });
   GE_ASSERT_TRUE(fut2.valid(), "create multi hybrid compile dynamic shape graph thread fail,graph_id = %u",
@@ -257,7 +289,8 @@ Status UserHybridGraphManager::RunGraphAsync(uint32_t user_graph_id, std::vector
   }
   uint32_t selected_graph_id = 0U;
   GE_ASSERT_SUCCESS(SelectExecuteGraph(dynamic_gear_graph_id, dynamic_shape_graph_id, inputs, selected_graph_id));
-  GE_ASSERT_SUCCESS(user_graph_manager_.RunGraphAsync(selected_graph_id, std::move(inputs), session_id, callback));
+  GE_ASSERT_SUCCESS(
+      user_graph_manager_.GetGraphManager().RunGraphAsync(selected_graph_id, std::move(inputs), session_id, callback));
   return SUCCESS;
 }
 
@@ -267,15 +300,18 @@ Status UserHybridGraphManager::RemoveGraph(uint32_t user_graph_id) {
   if (!TryGetDynamicGraphId(user_graph_id, dynamic_gear_graph_id, dynamic_shape_graph_id)) {
     return user_graph_manager_.RemoveGraph(user_graph_id);
   }
-  GE_ASSERT_SUCCESS(user_graph_manager_.RemoveGraph(dynamic_gear_graph_id));
-  GE_ASSERT_SUCCESS(user_graph_manager_.RemoveGraph(dynamic_shape_graph_id));
+  user_graph_manager_.UnregisterInnerGraphOwner(dynamic_gear_graph_id);
+  user_graph_manager_.UnregisterInnerGraphOwner(dynamic_shape_graph_id);
+  GraphManager &graph_manager = user_graph_manager_.GetGraphManager();
+  GE_ASSERT_SUCCESS(graph_manager.RemoveGraph(dynamic_gear_graph_id));
+  GE_ASSERT_SUCCESS(graph_manager.RemoveGraph(dynamic_shape_graph_id));
   {
     const std::lock_guard<std::mutex> locker(dynamic_graph_id_mu_);
     dynamic_graph_id_map_.erase(user_graph_id);
   }
   {
     const std::lock_guard<std::mutex> locker(dynamic_dims_info_mu_);
-    dynamic_dims_info_map_.erase(user_graph_id);
+    dynamic_dims_info_map_.erase(dynamic_gear_graph_id);
   }
 
   return SUCCESS;
@@ -288,8 +324,9 @@ bool UserHybridGraphManager::IsGraphNeedRebuild(uint32_t user_graph_id) {
     return user_graph_manager_.IsGraphNeedRebuild(user_graph_id);
   }
 
-  return user_graph_manager_.IsGraphNeedRebuild(dynamic_gear_graph_id) ||
-         user_graph_manager_.IsGraphNeedRebuild(dynamic_shape_graph_id);
+  GraphManager &graph_manager = user_graph_manager_.GetGraphManager();
+  return graph_manager.IsGraphNeedRebuild(dynamic_gear_graph_id) ||
+         graph_manager.IsGraphNeedRebuild(dynamic_shape_graph_id);
 }
 
 Status UserHybridGraphManager::GetCompiledFlag(uint32_t user_graph_id, bool &flag) {
@@ -298,7 +335,7 @@ Status UserHybridGraphManager::GetCompiledFlag(uint32_t user_graph_id, bool &fla
   if (!TryGetDynamicGraphId(user_graph_id, dynamic_gear_graph_id, dynamic_shape_graph_id)) {
     return user_graph_manager_.GetCompiledFlag(user_graph_id, flag);
   }
-  return user_graph_manager_.GetCompiledFlag(dynamic_gear_graph_id, flag);
+  return user_graph_manager_.GetGraphManager().GetCompiledFlag(dynamic_gear_graph_id, flag);
 }
 
 Status UserHybridGraphManager::SetCompiledFlag(uint32_t user_graph_id, bool flag) {
@@ -307,8 +344,9 @@ Status UserHybridGraphManager::SetCompiledFlag(uint32_t user_graph_id, bool flag
   if (!TryGetDynamicGraphId(user_graph_id, dynamic_gear_graph_id, dynamic_shape_graph_id)) {
     return user_graph_manager_.SetCompiledFlag(user_graph_id, flag);
   }
-  GE_ASSERT_SUCCESS(user_graph_manager_.SetCompiledFlag(dynamic_gear_graph_id, flag));
-  GE_ASSERT_SUCCESS(user_graph_manager_.SetCompiledFlag(dynamic_shape_graph_id, flag));
+  GraphManager &graph_manager = user_graph_manager_.GetGraphManager();
+  GE_ASSERT_SUCCESS(graph_manager.SetCompiledFlag(dynamic_gear_graph_id, flag));
+  GE_ASSERT_SUCCESS(graph_manager.SetCompiledFlag(dynamic_shape_graph_id, flag));
   return SUCCESS;
 }
 
@@ -319,21 +357,22 @@ Status UserHybridGraphManager::Finalize() {
   }
   {
     const std::lock_guard<std::mutex> locker(dynamic_graph_id_mu_);
+    for (const auto &item : dynamic_graph_id_map_) {
+      user_graph_manager_.UnregisterInnerGraphOwner(item.second.first);
+      user_graph_manager_.UnregisterInnerGraphOwner(item.second.second);
+    }
     dynamic_graph_id_map_.clear();
   }
   return SUCCESS;
 }
 
 Status UserHybridGraphManager::IsExecuteGraph(uint32_t user_graph_id, bool &is_execute_graph) {
-  const auto ret = user_graph_manager_.IsExecuteGraph(user_graph_id, is_execute_graph);
-  if (ret != GE_GRAPH_GRAPH_NOT_EXIST) {
-    return ret;
-  }
   uint32_t dynamic_gear_graph_id = 0U;
   uint32_t dynamic_shape_graph_id = 0U;
   if (TryGetDynamicGraphId(user_graph_id, dynamic_gear_graph_id, dynamic_shape_graph_id)) {
-    return user_graph_manager_.IsExecuteGraph(dynamic_gear_graph_id, is_execute_graph);
+    is_execute_graph = false;
+    return SUCCESS;
   }
-  return ret;
+  return user_graph_manager_.IsExecuteGraph(user_graph_id, is_execute_graph);
 }
 }  // namespace ge

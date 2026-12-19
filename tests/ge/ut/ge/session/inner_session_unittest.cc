@@ -1038,4 +1038,47 @@ TEST_F(UtestInnerSession, SetSessionGraphIdAcceptsExecuteGraphBackend) {
   EXPECT_EQ(session.SetSessionGraphId(graph, 12U, 34U), SUCCESS);
 }
 
+TEST_F(UtestInnerSession, CallbackTranslatesRemappedInnerGraphIdToUserGraphId) {
+  std::map<std::string, std::string> options;
+  InnerSession inner_session(1U, options);
+  ASSERT_EQ(inner_session.Initialize(), SUCCESS);
+
+  std::map<std::string, std::string> hybrid_options;
+  hybrid_options["ge.inputShape"] = "data1:-1,-1,-1;data2:-1,-1,-1";
+  hybrid_options["ge.dynamicDims"] = "1,1,1,1,1,1;3,3,3,3,3,3;5,5,5,5,5,5";
+  hybrid_options["ge.dynamicNodeType"] = "1";
+  hybrid_options["ge.compileHybridMode"] = "1";
+  const uint32_t user_graph_id = 42U;
+  const Graph hybrid_graph = GraphUtilsEx::CreateGraphFromComputeGraph(MakeShared<ComputeGraph>("hybrid_cb"));
+  ASSERT_EQ(inner_session.AddGraph(user_graph_id, hybrid_graph, hybrid_options), SUCCESS);
+
+  uint32_t gear_inner_id = INVALID_GRAPH_ID;
+  uint32_t shape_inner_id = INVALID_GRAPH_ID;
+  ASSERT_TRUE(
+      inner_session.user_hybrid_graph_manager_->TryGetDynamicGraphId(user_graph_id, gear_inner_id, shape_inner_id));
+  EXPECT_NE(gear_inner_id, user_graph_id);
+
+  uint32_t received_graph_id = INVALID_GRAPH_ID;
+  const auto gert_cb = [&received_graph_id](uint32_t graph_id, const std::map<AscendString, gert::Tensor> &) -> Status {
+    received_graph_id = graph_id;
+    return SUCCESS;
+  };
+  ASSERT_EQ(inner_session.RegisterCallBackFunc("Summary", gert_cb), SUCCESS);
+  std::map<std::string, gert::Tensor> summary_data;
+  EXPECT_EQ(inner_session.graph_manager_.PushSummaryData2ME(gear_inner_id, summary_data), SUCCESS);
+  EXPECT_EQ(received_graph_id, user_graph_id);
+
+  received_graph_id = INVALID_GRAPH_ID;
+  const auto ge_cb = [&received_graph_id](uint32_t graph_id, const std::map<std::string, ge::Tensor> &) -> Status {
+    received_graph_id = graph_id;
+    return SUCCESS;
+  };
+  ASSERT_EQ(inner_session.RegisterCallBackFunc("Summary", ge_cb), SUCCESS);
+  EXPECT_EQ(inner_session.graph_manager_.PushSummaryData2ME(shape_inner_id, summary_data), SUCCESS);
+  EXPECT_EQ(received_graph_id, user_graph_id);
+
+  EXPECT_EQ(inner_session.RemoveGraph(user_graph_id), SUCCESS);
+  EXPECT_EQ(inner_session.Finalize(), SUCCESS);
+}
+
 }  // namespace ge

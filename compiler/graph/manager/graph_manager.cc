@@ -648,6 +648,10 @@ Status GraphManager::Finalize() {
   graph_map_.clear();
   graph_ids_.clear();
   graph_count_.clear();
+  {
+    const std::lock_guard<std::mutex> id_lock(id_alloc_mutex_);
+    reserved_graph_ids_.clear();
+  }
   (void)execute_graph_allocators_.clear();
 
   // graph context
@@ -2666,6 +2670,7 @@ Status GraphManager::InnerRemoveGraph(const GraphId &graph_id) {
   RemoveCompilerStages(graph_id);
   RemoveGraphCount(graph_id);
   RemoveAddGraphCondition(graph_id);
+  ReleaseGraphId(graph_id);
   GE_CHK_STATUS_RET(ret, "[Remove][Graph] failed, graph_id=%u.", graph_id);
   GELOGI("[GraphManager] remove graph success, graph_id=%u.", graph_id);
   return SUCCESS;
@@ -2699,6 +2704,35 @@ Status GraphManager::RemoveGraph(const GraphId &graph_id) {
     graph_ids_to_forked_ids_[graph_node->GetOriginGraphId()].erase(graph_id);
   }
   return SUCCESS;
+}
+
+GraphId GraphManager::AllocGraphIdLocked() {
+  GraphId id = next_graph_id_++;
+  while (id == INVALID_GRAPH_ID || reserved_graph_ids_.count(id) > 0U || HasGraphNode(id)) {
+    id = next_graph_id_++;
+  }
+  (void)reserved_graph_ids_.insert(id);
+  return id;
+}
+
+GraphId GraphManager::AllocGraphId() {
+  const std::lock_guard<std::mutex> lock(id_alloc_mutex_);
+  return AllocGraphIdLocked();
+}
+
+GraphId GraphManager::ReserveOrAllocGraphId(GraphId preferred_id) {
+  const std::lock_guard<std::mutex> lock(id_alloc_mutex_);
+  if (preferred_id != INVALID_GRAPH_ID && reserved_graph_ids_.count(preferred_id) == 0U &&
+      !HasGraphNode(preferred_id)) {
+    (void)reserved_graph_ids_.insert(preferred_id);
+    return preferred_id;
+  }
+  return AllocGraphIdLocked();
+}
+
+void GraphManager::ReleaseGraphId(GraphId graph_id) {
+  const std::lock_guard<std::mutex> lock(id_alloc_mutex_);
+  (void)reserved_graph_ids_.erase(graph_id);
 }
 
 Status GraphManager::ParseOptions(const std::map<std::string, std::string> &options) {

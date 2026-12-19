@@ -401,24 +401,9 @@ Status InnerSession::AddGraphWithCopy(uint32_t graph_id, const Graph &graph,
   std::lock_guard<std::mutex> lock(resource_mutex_);
   PrintOptionsWithLengthLimit(options, "AddGraphWithCopy option");
   UpdateGlobalSessionContext();
-  Status ret;
-  if (EnableAutoFuse() && !GraphUtilsEx::IsExecuteGraph(graph)) {
-    RunGraphMode mode;
-    if (GetRunGraphMode(graph_id, mode) == SUCCESS) {
-      GELOGE(GE_GRAPH_GRAPH_ALREADY_EXIST, "Graph already exists, graph_id:%u.", graph_id);
-      return GE_GRAPH_GRAPH_ALREADY_EXIST;
-    }
-    AscendString name;
-    GE_ASSERT_GRAPH_SUCCESS(graph.GetName(name));
-    Graph copy(name.GetString());
-    GE_ASSERT_GRAPH_SUCCESS(copy.CopyFrom(graph));
-    GE_ASSERT_SUCCESS(SetSessionGraphId(copy, session_id_, graph_id));
-    GE_ASSERT_NOTNULL(user_hybrid_graph_manager_);
-    ret = user_hybrid_graph_manager_->AddGraph(graph_id, copy, options);
-  } else {
-    GE_ASSERT_SUCCESS(SetSessionGraphId(graph, session_id_, graph_id));
-    ret = graph_manager_.AddGraphWithCopy(graph_id, graph, options, domi::GetContext());
-  }
+  GE_ASSERT_SUCCESS(SetSessionGraphId(graph, session_id_, graph_id));
+  GE_ASSERT_NOTNULL(user_graphs_manager_);
+  const Status ret = user_graphs_manager_->AddGraphWithCopy(graph_id, graph, options);
   if (ret != SUCCESS) {
     GELOGE(ret, "[Add][Graph] failed, InnerSession:%" PRIu64 " graphid: %u.", session_id_, graph_id);
     REPORT_INNER_ERR_MSG("E19999", "GraphManager AddGraphWithCopy failed, InnerSession:%" PRIu64 " graphid: %u.",
@@ -573,7 +558,7 @@ Status InnerSession::RegisterCallBackFunc(
   std::lock_guard<std::mutex> lock(resource_mutex_);
   UpdateGlobalSessionContext();
   GetThreadLocalContext().SetGraphOption({});
-  auto callback_func = [callback](uint32_t graph_id, const std::map<AscendString, gert::Tensor> &params_list) {
+  auto callback_func = [this, callback](uint32_t graph_id, const std::map<AscendString, gert::Tensor> &params_list) {
     std::map<std::string, ge::Tensor> para_map;
     for (const auto &item : params_list) {
       ge::Tensor tensor;
@@ -583,7 +568,7 @@ Status InnerSession::RegisterCallBackFunc(
       }
       para_map[item.first.GetString()] = std::move(tensor);
     }
-    return callback(graph_id, para_map);
+    return callback(ResolveUserGraphId(graph_id), para_map);
   };
   const Status ret = graph_manager_.RegisterCallBackFunc(key, callback_func);
   if (ret != SUCCESS) {
@@ -603,7 +588,7 @@ Status InnerSession::RegisterCallBackFunc(
   std::lock_guard<std::mutex> lock(resource_mutex_);
   UpdateGlobalSessionContext();
   GetThreadLocalContext().SetGraphOption({});
-  auto callback_func = [callback](uint32_t graph_id, const std::map<AscendString, gert::Tensor> &params_list) {
+  auto callback_func = [this, callback](uint32_t graph_id, const std::map<AscendString, gert::Tensor> &params_list) {
     std::map<AscendString, ge::Tensor> para_map;
     for (const auto &item : params_list) {
       ge::Tensor tensor;
@@ -613,7 +598,7 @@ Status InnerSession::RegisterCallBackFunc(
       }
       para_map[item.first] = std::move(tensor);
     }
-    return callback(graph_id, para_map);
+    return callback(ResolveUserGraphId(graph_id), para_map);
   };
   const Status ret = graph_manager_.RegisterCallBackFunc(key, callback_func);
   if (ret != SUCCESS) {
@@ -633,7 +618,10 @@ Status InnerSession::RegisterCallBackFunc(
   std::lock_guard<std::mutex> lock(resource_mutex_);
   UpdateGlobalSessionContext();
   GetThreadLocalContext().SetGraphOption({});
-  const Status ret = graph_manager_.RegisterCallBackFunc(key, callback);
+  auto callback_func = [this, callback](uint32_t graph_id, const std::map<AscendString, gert::Tensor> &params_list) {
+    return callback(ResolveUserGraphId(graph_id), params_list);
+  };
+  const Status ret = graph_manager_.RegisterCallBackFunc(key, callback_func);
   if (ret != SUCCESS) {
     GELOGE(ret, "[Register][CallBackFunc] failed, InnerSession:%" PRIu64 " register %s.", session_id_, key.c_str());
     REPORT_INNER_ERR_MSG("E19999", "GraphManager RegisterCallBackFunc failed, InnerSession:%" PRIu64 " register %s.",
@@ -659,8 +647,8 @@ Status InnerSession::BuildGraph(uint32_t graph_id, const std::vector<InputTensor
     ge_inputs.emplace_back(input_tensor_desc);
   }
   UpdateGlobalSessionContext();
-  GeRootModelPtr ge_root_model = nullptr;
-  Status ret = graph_manager_.BuildGraph(graph_id, ge_inputs, ge_root_model, session_id_, true);
+  GE_ASSERT_NOTNULL(user_hybrid_graph_manager_);
+  Status ret = user_hybrid_graph_manager_->BuildGraph(graph_id, ge_inputs, session_id_);
   if (ret != SUCCESS) {
     GELOGE(ret, "[Build][Graph] failed, InnerSession:%" PRIu64 " graph_id=%u.", session_id_, graph_id);
     REPORT_INNER_ERR_MSG("E19999", "GraphManager BuildGraph failed, InnerSession:%" PRIu64 " graph_id=%u.", session_id_,
@@ -941,8 +929,13 @@ Status InnerSession::CheckPaRemappedResult(const uint64_t va, const uint64_t len
   }
   return PARAM_INVALID;
 }
+uint32_t InnerSession::ResolveUserGraphId(uint32_t inner_graph_id) const {
+  return (user_graphs_manager_ != nullptr) ? user_graphs_manager_->ResolveUserGraphId(inner_graph_id) : inner_graph_id;
+}
+
 Status InnerSession::ForkGraph(uint32_t origin_graph_id, uint32_t forked_graph_id) {
-  const Status ret = graph_manager_.ForkGraph(origin_graph_id, forked_graph_id);
+  GE_ASSERT_NOTNULL(user_graphs_manager_);
+  const Status ret = user_graphs_manager_->ForkGraph(origin_graph_id, forked_graph_id);
   if (ret != SUCCESS) {
     return ret;
   }
@@ -1006,7 +999,8 @@ Status InnerSession::SetRunGraphMode(uint32_t graph_id, const RunGraphMode &mode
 Status InnerSession::GetCompiledModel(uint32_t graph_id, ModelBufferData &model_buffer) {
   GELOGI("Start to get the compiled model. graph_id: %u.", graph_id);
   UpdateGlobalSessionContext();
-  return graph_manager_.GetCompiledModel(graph_id, model_buffer);
+  GE_ASSERT_NOTNULL(user_graphs_manager_);
+  return user_graphs_manager_->GetCompiledModel(graph_id, model_buffer);
 }
 
 bool InnerSession::GetBuildFlag(uint32_t graph_id) const {

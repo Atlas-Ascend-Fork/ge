@@ -97,6 +97,7 @@ class UserGraphControl {
   Status ExecuteGraphWithStreamAsync(std::unique_ptr<UserGraphExecution> task);
   Status CompileGraph(uint64_t session_id, const std::vector<ge::Tensor> &inputs = {});
   CompiledGraphSummaryPtr GetCompiledGraphSummary();
+  Status GetCompiledModel(ModelBufferData &model_buffer);
   Status SetGraphConstMemoryBase(const void *const memory, size_t size);
   Status UpdateGraphFeatureMemoryBase(const void *const memory, size_t size);
   Status SetGraphFixedFeatureMemoryBase(MemoryType type, const void *const memory, size_t size);
