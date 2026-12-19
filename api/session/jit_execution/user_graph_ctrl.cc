@@ -49,6 +49,18 @@ std::string UserGraphExecutionToString(const std::unique_ptr<UserGraphExecution>
   }
   return ss.str();
 }
+
+void SyncOutputTensorDesc(const gert::Tensor &src, GeTensor &dst) {
+  GeTensorDesc &desc = dst.MutableTensorDesc();
+  desc.SetShape(TensorTransUtils::ContructGeShapeFromRtShape(src.GetStorageShape()));
+  desc.SetOriginShape(TensorTransUtils::ContructGeShapeFromRtShape(src.GetOriginShape()));
+  desc.SetDataType(src.GetDataType());
+  desc.SetFormat(src.GetStorageFormat());
+  desc.SetOriginFormat(src.GetOriginFormat());
+  const Placement placement =
+      gert::TensorPlacementUtils::IsOnHost(src.GetPlacement()) ? kPlacementHost : kPlacementDevice;
+  desc.SetPlacement(placement);
+}
 }  // namespace
 Status JitExecutorPool::AddJitExecutor(unique_ptr<JitExecutor> &jit_executor) {
   auto idle_executor = jit_executor.get();
@@ -207,6 +219,16 @@ Status UserGraphControl::RunGraphWithStreamAsync(void *stream, const std::vector
   GE_ASSERT_SUCCESS(ExecuteGraphWithStreamAsync(std::move(task)));
   if (outputs.empty()) {
     GE_ASSERT_SUCCESS(TensorTransUtils::GertTensors2GeTensors(rt_outputs, outputs));
+  } else {
+    GE_ASSERT_TRUE(outputs.size() == rt_outputs.size());
+    for (size_t i = 0U; i < outputs.size(); ++i) {
+      const uint8_t *const user_addr = outputs[i].GetData().data();
+      if (user_addr != nullptr && rt_outputs[i].GetAddr() == user_addr) {
+        SyncOutputTensorDesc(rt_outputs[i], outputs[i]);
+      } else {
+        GE_ASSERT_SUCCESS(TensorTransUtils::GertTensor2GeTensor(rt_outputs[i], outputs[i].GetTensorDesc(), outputs[i]));
+      }
+    }
   }
   return SUCCESS;
 }
