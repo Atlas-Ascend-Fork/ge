@@ -577,7 +577,9 @@ add_subdirectory(autofuse)
 include(CTest)
 enable_testing()
 # EnableAutoFuse caches the first flag value for the lifetime of the process.
-set(copy_graph_tests GeApiTest.AddGraphWithCopyAutoFuseRunGraphAsync GeApiV2Test.AddGraphCloneAutoFuseRunGraphAsync)
+set(copy_graph_tests GeApiTest.AddGraphWithCopyAutoFuseRunGraphAsync GeApiV2Test.AddGraphCloneAutoFuseRunGraphAsync
+    GeApiV2Test.AutoFuseDynamicExecuteMultiShapeUpdatesOutputShape
+    GeApiV2Test.AutoFuseDynamicExecuteShapeOpNotFoldedToStatic)
 list(JOIN copy_graph_tests ":" copy_graph_filter)
 foreach(case_name IN LISTS copy_graph_tests)
     add_test(NAME ${case_name} COMMAND graph_engine_test --gtest_filter=${case_name}
