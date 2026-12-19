@@ -1125,7 +1125,7 @@ ge::NodePtr FEGraphOptimizer::CreateSalcarConst(ge::ComputeGraph &graph, const s
     }
     std::unique_ptr<double> data(new (std::nothrow) double(value));
     tensor.SetTensorDesc(tensor_desc);
-    tensor.SetData(reinterpret_cast<uint8_t *>(data.get()), sizeof(float));
+    tensor.SetData(reinterpret_cast<uint8_t *>(data.get()), sizeof(double));
   }
   const int32_t origin_element_num = 1;
   // this attr is used for constant_folding_pass, which set to fuse constant
