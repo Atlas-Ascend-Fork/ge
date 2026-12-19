@@ -683,4 +683,158 @@ TEST_F(UserGraphControlUT, RunGraphAsync_DispatcherWakeup_NoTaskLost) {
   EXPECT_EQ(graph_manager.Finalize(), SUCCESS);
 }
 
+TEST_F(UserGraphControlUT, Finalize_DrainsQueuedTasksAndRejectsNewTasks) {
+  ModelExecutor model_executor;
+  model_executor.Initialize({}, 0);
+  GraphManager graph_manager;
+  EXPECT_EQ(graph_manager.Initialize({}, &model_executor), SUCCESS);
+  auto compute_graph = GraphUtilsEx::GetComputeGraph(*JitShareGraph::AllNormalNodes());
+  CompileContext compile_context(graph_manager);
+  auto ctrl = MakeUnique<UserGraphControl>(0U, compute_graph, compile_context, graph_manager,
+                                           std::map<std::string, std::string>{});
+  ASSERT_NE(ctrl, nullptr);
+  ASSERT_EQ(ctrl->AddGraphInstance(), SUCCESS);
+  auto *busy_executor = ctrl->jit_executor_pool_.GetIdleExecutor();
+  ASSERT_NE(busy_executor, nullptr);  // 持有唯一 executor，确保后续任务确定性留在队列中
+
+  constexpr size_t kTaskNum = 3U;
+  std::atomic_int32_t callback_times{0};
+  const RunAsyncCallbackV2 callback = [&callback_times](Status status, std::vector<gert::Tensor> &outputs) {
+    ++callback_times;
+    EXPECT_EQ(status, SUCCESS);
+    EXPECT_EQ(outputs.size(), 1U);
+  };
+  std::vector<gert::Tensor> inputs(1U);
+  TensorCheckUtils::ConstructGertTensor(inputs[0], {2, 3, 3, 2}, DT_FLOAT, FORMAT_NCHW);
+  for (size_t i = 0U; i < kTaskNum; ++i) {
+    auto task = MakeUnique<UserGraphExecution>(0U, inputs, callback, 0);
+    ctrl->RunGraphAsync(task);
+  }
+  {
+    std::lock_guard<std::mutex> lock(ctrl->add_execution_mutex_);
+    ASSERT_EQ(ctrl->executions_.size(), kTaskNum);
+  }
+
+  ctrl->jit_executor_pool_.BackToIdle(busy_executor);
+  EXPECT_EQ(ctrl->Finalize(), SUCCESS);
+  EXPECT_EQ(callback_times.load(), static_cast<int32_t>(kTaskNum));
+  {
+    const std::lock_guard<std::mutex> lock(ctrl->in_flight_mutex_);
+    EXPECT_EQ(ctrl->in_flight_tasks_, 0U);
+  }
+
+  std::atomic_int32_t rejected_times{0};
+  const RunAsyncCallbackV2 rejected_callback = [&rejected_times](Status status, std::vector<gert::Tensor> &outputs) {
+    ++rejected_times;
+    EXPECT_EQ(status, GE_GRAPH_GRAPH_NOT_EXIST);
+    EXPECT_TRUE(outputs.empty());
+  };
+  auto rejected_task = MakeUnique<UserGraphExecution>(0U, inputs, rejected_callback, 0);
+  ctrl->RunGraphAsync(rejected_task);
+  EXPECT_EQ(rejected_times.load(), 1);
+  EXPECT_EQ(graph_manager.Finalize(), SUCCESS);
+}
+
+TEST_F(UserGraphControlUT, Finalize_WithoutExecutorRejectsQueuedTasks) {
+  ModelExecutor model_executor;
+  model_executor.Initialize({}, 0);
+  GraphManager graph_manager;
+  EXPECT_EQ(graph_manager.Initialize({}, &model_executor), SUCCESS);
+  auto compute_graph = GraphUtilsEx::GetComputeGraph(*JitShareGraph::AllNormalNodes());
+  CompileContext compile_context(graph_manager);
+  auto ctrl = MakeUnique<UserGraphControl>(0U, compute_graph, compile_context, graph_manager,
+                                           std::map<std::string, std::string>{});
+  ASSERT_NE(ctrl, nullptr);
+
+  constexpr size_t kTaskNum = 2U;
+  std::atomic_int32_t rejected_times{0};
+  const RunAsyncCallbackV2 callback = [&rejected_times](Status status, std::vector<gert::Tensor> &outputs) {
+    ++rejected_times;
+    EXPECT_EQ(status, GE_GRAPH_GRAPH_NOT_EXIST);
+    EXPECT_TRUE(outputs.empty());
+  };
+  std::vector<gert::Tensor> inputs(1U);
+  TensorCheckUtils::ConstructGertTensor(inputs[0], {2, 3, 3, 2}, DT_FLOAT, FORMAT_NCHW);
+  for (size_t i = 0U; i < kTaskNum; ++i) {
+    auto task = MakeUnique<UserGraphExecution>(0U, inputs, callback, 0);
+    ctrl->RunGraphAsync(task);
+  }
+
+  EXPECT_EQ(ctrl->Finalize(), SUCCESS);
+  EXPECT_EQ(rejected_times.load(), static_cast<int32_t>(kTaskNum));
+  {
+    const std::lock_guard<std::mutex> lock(ctrl->in_flight_mutex_);
+    EXPECT_EQ(ctrl->in_flight_tasks_, 0U);
+  }
+  EXPECT_EQ(graph_manager.Finalize(), SUCCESS);
+}
+
+TEST_F(UserGraphControlUT, RunGraphAsync_ReleasesTaskResourcesBeforeFinalize) {
+  ModelExecutor model_executor;
+  model_executor.Initialize({}, 0);
+  GraphManager graph_manager;
+  EXPECT_EQ(graph_manager.Initialize({}, &model_executor), SUCCESS);
+  auto compute_graph = GraphUtilsEx::GetComputeGraph(*JitShareGraph::AllNormalNodes());
+  CompileContext compile_context(graph_manager);
+  auto ctrl = MakeUnique<UserGraphControl>(0U, compute_graph, compile_context, graph_manager,
+                                           std::map<std::string, std::string>{});
+  ASSERT_NE(ctrl, nullptr);
+  ASSERT_EQ(ctrl->AddGraphInstance(), SUCCESS);
+
+  constexpr int32_t kTaskNum = 4;
+  std::atomic_int32_t callback_times{0};
+  std::mutex done_mutex;
+  std::condition_variable done_cv;
+  std::atomic_int32_t released_tasks{0};
+  std::mutex release_mutex;
+  std::condition_variable release_cv;
+  std::vector<std::weak_ptr<int32_t>> task_tokens;
+  task_tokens.reserve(static_cast<size_t>(kTaskNum));
+
+  std::vector<gert::Tensor> inputs(1U);
+  TensorCheckUtils::ConstructGertTensor(inputs[0], {2, 3, 3, 2}, DT_FLOAT, FORMAT_NCHW);
+  for (int32_t i = 0; i < kTaskNum; ++i) {
+    std::shared_ptr<int32_t> token(new int32_t(i), [&](const int32_t *ptr) {
+      delete ptr;
+      if (++released_tasks == kTaskNum) {
+        const std::lock_guard<std::mutex> lock(release_mutex);
+        release_cv.notify_all();
+      }
+    });
+    task_tokens.emplace_back(token);
+    RunAsyncCallbackV2 callback = [token = std::move(token), &callback_times, &done_mutex, &done_cv](
+                                      Status status, std::vector<gert::Tensor> &outputs) {
+      EXPECT_EQ(status, SUCCESS);
+      EXPECT_EQ(outputs.size(), 1U);
+      if (++callback_times == kTaskNum) {
+        const std::lock_guard<std::mutex> lock(done_mutex);
+        done_cv.notify_all();
+      }
+    };
+    auto task = MakeUnique<UserGraphExecution>(0U, inputs, callback, 0);
+    ctrl->RunGraphAsync(task);
+  }
+  {
+    std::unique_lock<std::mutex> lock(done_mutex);
+    ASSERT_TRUE(done_cv.wait_for(lock, std::chrono::seconds(10), [&]() { return callback_times.load() == kTaskNum; }));
+  }
+  {
+    std::unique_lock<std::mutex> lock(release_mutex);
+    const bool all_released =
+        release_cv.wait_for(lock, std::chrono::seconds(3), [&]() { return released_tasks.load() == kTaskNum; });
+    EXPECT_TRUE(all_released);
+  }
+  EXPECT_EQ(released_tasks.load(), kTaskNum);
+  for (const auto &weak_token : task_tokens) {
+    EXPECT_TRUE(weak_token.expired());
+  }
+  {
+    std::unique_lock<std::mutex> lock(ctrl->in_flight_mutex_);
+    ASSERT_TRUE(
+        ctrl->in_flight_cv_.wait_for(lock, std::chrono::seconds(3), [&]() { return ctrl->in_flight_tasks_ == 0U; }));
+  }
+  EXPECT_EQ(ctrl->Finalize(), SUCCESS);
+  EXPECT_EQ(graph_manager.Finalize(), SUCCESS);
+}
+
 }  // namespace ge

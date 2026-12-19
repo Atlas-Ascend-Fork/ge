@@ -61,6 +61,14 @@ void SyncOutputTensorDesc(const gert::Tensor &src, GeTensor &dst) {
       gert::TensorPlacementUtils::IsOnHost(src.GetPlacement()) ? kPlacementHost : kPlacementDevice;
   desc.SetPlacement(placement);
 }
+
+void RejectTask(const UserGraphExecution *task) {
+  if (task != nullptr && task->callback != nullptr) {
+    std::vector<gert::Tensor> outputs;
+    task->callback(GE_GRAPH_GRAPH_NOT_EXIST, outputs);
+  }
+}
+
 }  // namespace
 Status JitExecutorPool::AddJitExecutor(unique_ptr<JitExecutor> &jit_executor) {
   auto idle_executor = jit_executor.get();
@@ -139,18 +147,18 @@ bool JitExecutorPool::IsGraphNeedRebuild() {
 Status UserGraphControl::Finalize() {
   GELOGD("Start to finalize user graph ctrl of %u", user_graph_id_);
   {
-    std::unique_lock<std::mutex> lock(jit_futures_mutex_);
-    while (!jit_futures_.empty()) {
-      GELOGD("Wait jit thread to finish.");
-      const Status ret_status = jit_futures_.front().get();
-      if (ret_status != SUCCESS) {
-        REPORT_INNER_ERR_MSG("E19999", "UserGraph %u run failed.", user_graph_id_);
-        GELOGE(ret_status, "[UserGraphCtrl][RunGraphAsync] UserGraph %u run failed", user_graph_id_);
-      }
-      jit_futures_.pop();
-    }
+    const std::lock_guard<std::mutex> locker(add_execution_mutex_);
+    thread_is_stopped_.store(true);
   }
-  StopQueue();
+  exe_cv_.notify_all();
+  if (user_graph_exe_thread_.joinable()) {
+    user_graph_exe_thread_.join();
+  }
+  {
+    std::unique_lock<std::mutex> lock(in_flight_mutex_);
+    in_flight_cv_.wait(lock, [this]() { return in_flight_tasks_ == 0U; });
+  }
+  jit_exe_thread_pool_.Destroy();
   GE_ASSERT_SUCCESS(jit_executor_pool_.Finalize());
   GE_ASSERT_SUCCESS(cmc_.SaveCache(order_));
   return SUCCESS;
@@ -254,9 +262,17 @@ Status UserGraphControl::AddGraphInstance() {
 
 void UserGraphControl::RunGraphAsync(std::unique_ptr<UserGraphExecution> &task) {
   GELOGI("RunGraphAsync USER_GRAPH[%u] with %s", user_graph_id_, UserGraphExecutionToString(task).c_str());
+  bool accepted = false;
   {
     std::lock_guard<std::mutex> lock(add_execution_mutex_);
-    executions_.push(std::move(task));
+    if (!thread_is_stopped_.load()) {
+      executions_.push(std::move(task));
+      accepted = true;
+    }
+  }
+  if (!accepted) {
+    RejectTask(task.get());
+    return;
   }
   exe_cv_.notify_one();
 }
@@ -470,26 +486,39 @@ Status UserGraphControl::ExecuteGraphWithStreamAsync(std::unique_ptr<UserGraphEx
   return ret;
 }
 
-void UserGraphControl::StopQueue() {
+void UserGraphControl::FinishInFlightTask() {
+  bool all_done = false;
   {
-    std::lock_guard<std::mutex> locker(add_execution_mutex_);
-    thread_is_stopped_.store(true);
+    const std::lock_guard<std::mutex> lock(in_flight_mutex_);
+    --in_flight_tasks_;
+    all_done = in_flight_tasks_ == 0U;
   }
-  exe_cv_.notify_all();
-  if (user_graph_exe_thread_.joinable()) {
-    user_graph_exe_thread_.join();
+  if (all_done) {
+    in_flight_cv_.notify_all();
   }
-  jit_exe_thread_pool_.Destroy();
 }
 
 void UserGraphControl::ExecuteUserGraph() {
   std::unique_lock<std::mutex> lock(add_execution_mutex_);
   while (true) {
-    // 阻塞等待"有任务且有空闲执行器"，避免空闲时自旋空跑占 CPU
+    // 阻塞等待"有任务且有空闲执行器"，避免空闲或停机 drain 期间自旋空跑占 CPU
     exe_cv_.wait(lock, [this]() {
-      return thread_is_stopped_.load() || (!executions_.empty() && (jit_executor_pool_.GetIdleExecutorCount() > 0U));
+      return (thread_is_stopped_.load() && (executions_.empty() || jit_executor_pool_.Size() == 0U)) ||
+             (!executions_.empty() && jit_executor_pool_.GetIdleExecutorCount() > 0U);
     });
-    if (thread_is_stopped_.load()) {
+    if (thread_is_stopped_.load() && executions_.empty()) {
+      break;
+    }
+    if (thread_is_stopped_.load() && jit_executor_pool_.Size() == 0U) {
+      std::vector<std::unique_ptr<UserGraphExecution>> dropped_tasks;
+      while (!executions_.empty()) {
+        dropped_tasks.emplace_back(std::move(executions_.front()));
+        executions_.pop();
+      }
+      lock.unlock();
+      for (const auto &dropped_task : dropped_tasks) {
+        RejectTask(dropped_task.get());
+      }
       break;
     }
     auto jit_executor = jit_executor_pool_.GetIdleExecutor();
@@ -502,22 +531,28 @@ void UserGraphControl::ExecuteUserGraph() {
     GELOGD("Start to commit user graph execution task");
     auto ge_context = ge::GetThreadLocalContext();
     lock.unlock();
-    auto fut = jit_exe_thread_pool_.commit(
-        [pool = &jit_executor_pool_, executor = jit_executor, task = std::move(exe_task), ge_context]() -> Status {
-          GELOGI("Start to commit user graph execution task in thread");
-          GE_MAKE_GUARD(jit_executor_to_idle, ([&pool, &executor]() { pool->BackToIdle(executor); }));
-          ge::GetThreadLocalContext() = ge_context;
-          GE_ASSERT_SUCCESS(executor->RunWithCallback(std::move(*task)));
-          return SUCCESS;
-        });
     {
-      std::lock_guard<std::mutex> futs_lock(jit_futures_mutex_);
-      if (!fut.valid()) {
-        GELOGE(GRAPH_FAILED, "Failed to commit new task.");
-        StopQueue();
-        return;
+      const std::lock_guard<std::mutex> in_flight_lock(in_flight_mutex_);
+      ++in_flight_tasks_;
+    }
+    auto fut = jit_exe_thread_pool_.commit([this, executor = jit_executor, task = exe_task, ge_context]() {
+      GELOGI("Start to commit user graph execution task in thread");
+      GE_MAKE_GUARD(finish_task, ([this, executor]() {
+                      jit_executor_pool_.BackToIdle(executor);
+                      FinishInFlightTask();
+                    }));
+      ge::GetThreadLocalContext() = ge_context;
+      const Status ret_status = executor->RunWithCallback(std::move(*task));
+      if (ret_status != SUCCESS) {
+        REPORT_INNER_ERR_MSG("E19999", "UserGraph %u run failed.", user_graph_id_);
+        GELOGE(ret_status, "[UserGraphCtrl][RunGraphAsync] UserGraph %u run failed", user_graph_id_);
       }
-      jit_futures_.emplace(std::move(fut));
+    });
+    if (!fut.valid()) {
+      GELOGE(GRAPH_FAILED, "Failed to commit new task.");
+      jit_executor_pool_.BackToIdle(jit_executor);
+      FinishInFlightTask();
+      RejectTask(exe_task.get());
     }
     lock.lock();
   }
