@@ -981,6 +981,14 @@ TEST_F(JitExecutorUT, test_autofuse_flag_slice_schedule_open) {
   unsetenv("AUTOFUSE_FLAGS");
 }
 
+TEST_F(JitExecutorUT, test_autofuse_flag_with_space_between_options) {
+  mmSetEnv("AUTOFUSE_FLAGS", "--enable_autofuse=true; --experimental_enable_jit_executor_v2=true", 1);
+  const bool enable_slice_schedule = (ge::GetAutofuseFlagValue("--enable_autofuse") == "true") &&
+                                     (ge::GetAutofuseFlagValue("--experimental_enable_jit_executor_v2") == "true");
+  EXPECT_EQ(enable_slice_schedule, true);
+  unsetenv("AUTOFUSE_FLAGS");
+}
+
 TEST_F(JitExecutorUT, test_autofuse_flag_with_error_option_name) {
   mmSetEnv("AUTOFUSE_FLAGS", "--enable_autofuse=true;--experimental_enable_jit_executor=true", 1);
   const bool enable_slice_schedule = (ge::GetAutofuseFlagValue("--enable_autofuse") == "true") &&
