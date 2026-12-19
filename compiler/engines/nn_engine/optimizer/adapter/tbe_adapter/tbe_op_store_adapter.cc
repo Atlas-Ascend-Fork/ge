@@ -2300,6 +2300,10 @@ template <typename T>
 Status TbeOpStoreAdapter::ParseJsonByKey(const std::string &json_str, const std::string &key, T &value) const {
   try {
     nlohmann::json specific_info = nlohmann::json::parse(json_str);
+    if (!specific_info.contains(key)) {
+      FE_LOGW("Key '%s' not found in json.", key.c_str());
+      return FAILED;
+    }
     value = specific_info.at(key).get<T>();
   } catch (std::exception &e) {
     FE_LOGW("Parse json_str failed, string is %s and the reason is %s.", json_str.c_str(), e.what());

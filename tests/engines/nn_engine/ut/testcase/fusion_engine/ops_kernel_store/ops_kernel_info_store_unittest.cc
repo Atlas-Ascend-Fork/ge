@@ -5186,3 +5186,16 @@ TEST_F(FEOpsKernelInfoStoreTest, get_op_imply_real_path_invalid) {
                                          op_imply_real_path, node_ptr);
   EXPECT_EQ(ret, fe::FAILED);
 }
+
+TEST_F(FEOpsKernelInfoStoreTest, test_parse_json_by_key_fail) {
+  string value;
+  Status status = tbe_adapter_ptr_->ParseJsonByKey<string>(R"({"key" : "v1"})", "missing_key", value);
+  EXPECT_EQ(fe::FAILED, status);
+}
+
+TEST_F(FEOpsKernelInfoStoreTest, test_parse_json_by_key_succ) {
+  string value;
+  Status status = tbe_adapter_ptr_->ParseJsonByKey<string>(R"({"key" : "v1"})", "key", value);
+  EXPECT_EQ(fe::SUCCESS, status);
+  EXPECT_EQ(value, "v1");
+}
