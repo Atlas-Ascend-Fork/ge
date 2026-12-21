@@ -31,4 +31,5 @@ None
 
 ## Constraints
 
-None
+- After [GEInitializeV2](GEInitializeV2.md) succeeds, call this API to release resources once all GE work, including asynchronous tasks, has finished and before the process exits.
+- Avoid calling this API from the destructor of a global or static object during process shutdown. GE may access singletons that have already been destroyed, which can cause the process to exit abnormally.

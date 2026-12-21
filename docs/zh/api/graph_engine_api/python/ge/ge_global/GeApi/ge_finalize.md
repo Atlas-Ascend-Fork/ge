@@ -20,4 +20,6 @@ ge_finalize() -> int
 
 ## 约束说明
 
-如果终结失败，抛出RuntimeError。
+- 应用调用[GeApi.ge\_initialize](ge_initialize.md)成功后，应在GE业务结束且异步任务全部完成后、Python解释器退出前，显式调用本接口释放资源。
+- 建议在应用的清理流程中调用本接口，避免依赖`__del__`在解释器退出时执行清理。
+- 如果终结失败，抛出RuntimeError。

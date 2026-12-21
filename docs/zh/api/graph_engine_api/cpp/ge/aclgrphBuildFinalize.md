@@ -29,4 +29,5 @@ void aclgrphBuildFinalize()
 
 ## 约束说明
 
-该接口在[aclgrphBuildInitialize](aclgrphBuildInitialize.md)之后调用，且仅能在进程退出时调用一次。
+- 应用调用[aclgrphBuildInitialize](aclgrphBuildInitialize.md)成功后，应在全部模型构建任务结束后、进程退出前，显式调用本接口一次。
+- 避免在进程退出阶段的全局或静态对象析构函数中调用本接口。此时，GE依赖的单例可能已被销毁，导致进程异常退出。

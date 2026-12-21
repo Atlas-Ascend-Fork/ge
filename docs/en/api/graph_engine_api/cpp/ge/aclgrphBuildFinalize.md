@@ -31,4 +31,5 @@ None
 
 ## Constraints
 
-This API is called after [aclgrphBuildInitialize](aclgrphBuildInitialize.md) and can be called only once when the process exits.
+- After [aclgrphBuildInitialize](aclgrphBuildInitialize.md) succeeds, explicitly call this API once after all model builds have finished and before the process exits.
+- Avoid calling this API from the destructor of a global or static object during process shutdown. GE may access singletons that have already been destroyed, which can cause the process to exit abnormally.

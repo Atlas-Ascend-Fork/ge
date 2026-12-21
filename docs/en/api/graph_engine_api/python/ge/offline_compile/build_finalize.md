@@ -26,4 +26,5 @@ None
 
 ## Constraints
 
-This interface is called after [build\_initialize](build_initialize.md) and can be called only once when the process exits.
+- After [build\_initialize](build_initialize.md) succeeds, explicitly call this API once after all model builds have finished and before the Python interpreter shuts down.
+- Call this API as part of application cleanup. Avoid relying on `__del__` to release resources during interpreter shutdown.

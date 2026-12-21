@@ -24,4 +24,5 @@ build_finalize() -> None
 
 ## 约束说明
 
-该接口在[build\_initialize](build_initialize.md)之后调用，且仅能在进程退出时调用一次。
+- 应用调用[build\_initialize](build_initialize.md)成功后，应在全部模型构建任务结束后、Python解释器退出前，显式调用本接口一次。
+- 建议在应用的清理流程中调用本接口，避免依赖`__del__`在解释器退出时执行清理。
