@@ -330,6 +330,7 @@ allocator/
 **功能**：提供GE初始化和析构
 
 **主要方法**:
+
 - `ge_initialize(config)` - GE初始化，成功时返回整数状态码 `0`
 - `ge_finalize()` - GE析构，成功时返回整数状态码 `0`
 
