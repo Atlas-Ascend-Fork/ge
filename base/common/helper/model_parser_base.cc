@@ -123,8 +123,15 @@ Status ModelParserBase::ParseModelContent(const ModelData &model, uint8_t *&mode
       (file_header->model_length == 0UL) ? static_cast<uint64_t>(file_header->length) : file_header->model_length;
   GE_CHK_BOOL_EXEC(
       (model_len == (model.model_len - sizeof(ModelFileHeader))) && (file_header->magic == MODEL_FILE_MAGIC_NUM),
+      std::string reason = (file_header->magic != MODEL_FILE_MAGIC_NUM)
+                               ? "Invalid om file. The magic number in the file header does not match, the file is "
+                                 "not a valid .om file. Regenerate the .om file with the ATC matching the current "
+                                 "CANN version and retry."
+                               : "Invalid om file. The model length in the file header does not match the file size, "
+                                 "the file may be damaged or incomplete. Regenerate the .om file with the ATC "
+                                 "matching the current CANN version and retry.";
       (void)REPORT_PREDEFINED_ERR_MSG("E10001", std::vector<const char_t *>({"parameter", "value", "reason"}),
-                                      std::vector<const char_t *>({"om", model.om_name.c_str(), "Invalid om file."}));
+                                      std::vector<const char_t *>({"om", model.om_name.c_str(), reason.c_str()}));
       GELOGE(ACL_ERROR_GE_EXEC_MODEL_DATA_SIZE_INVALID,
              "[Check][Param] Invalid model, file_header->(model)length[%" PRIu64 "]"
              " + sizeof(ModelFileHeader)[%zu] != model->model_len[%" PRIu64 "]"

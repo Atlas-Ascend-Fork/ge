@@ -9,6 +9,7 @@
  */
 
 #include "single_op/task/op_task.h"
+#include <cinttypes>
 #include <chrono>
 
 #include "aicpu_task_struct.h"
@@ -805,8 +806,11 @@ Status AtomicAddrCleanOpTask::UpdateIoAddr(const std::vector<DataBuffer> &inputs
   uintptr_t *arg_base = PtrToPtr<uint8_t, uintptr_t>(args_.get());
   for (const int32_t atomic_output_index : atomic_output_indices_) {
     if (atomic_output_index >= static_cast<int32_t>(outputs.size())) {
-      GELOGE(ACL_ERROR_GE_PARAM_INVALID, "[Update][Args] failed, atomic index must be smaller than data size.");
-      REPORT_INNER_ERR_MSG("E19999", "[Update][Args] failed, atomic index must smaller then data size.");
+      GELOGE(ACL_ERROR_GE_PARAM_INVALID,
+             "[Update][Args] failed, atomic index %d must be smaller than the output size %zu.", atomic_output_index,
+             outputs.size());
+      REPORT_INNER_ERR_MSG("E19999", "[Update][Args] failed, atomic index %d must be smaller than the output size %zu.",
+                           atomic_output_index, outputs.size());
       return ACL_ERROR_GE_PARAM_INVALID;
     }
     auto &output_buffer = outputs[static_cast<size_t>(atomic_output_index)];
@@ -827,8 +831,12 @@ Status AtomicAddrCleanOpTask::UpdateIoAddr(const std::vector<DataBuffer> &inputs
   for (const int32_t atomic_ws_index : atomic_workspace_indices_) {
     if (atomic_ws_index >= static_cast<int32_t>(workspaces_.size())) {
       GELOGE(ACL_ERROR_GE_PARAM_INVALID,
-             "[Update][Args] failed, workspace atomic index must be smaller than workspace size.");
-      REPORT_INNER_ERR_MSG("E19999", "[Update][Args] failed, workspace atomic index must smaller then workspace size.");
+             "[Update][Args] failed, workspace atomic index %d must be smaller than the workspace size %zu.",
+             atomic_ws_index, workspaces_.size());
+      REPORT_INNER_ERR_MSG("E19999",
+                           "[Update][Args] failed, workspace atomic index %d must be smaller than the workspace size "
+                           "%zu.",
+                           atomic_ws_index, workspaces_.size());
       return ACL_ERROR_GE_PARAM_INVALID;
     }
     *arg_base = static_cast<uintptr_t>(PtrToValue(workspaces_[static_cast<size_t>(atomic_ws_index)]));
@@ -1819,7 +1827,9 @@ Status MixL2OpTask::UpdateHostMemInputArgs(const std::vector<DataBuffer> &inputs
         GELOGE(ACL_ERROR_GE_MEMORY_OPERATE_FAILED,
                "[Update][HostMemInputArgs]failed, dst length is %zu, src length is %zu.", max_dst_len,
                inputs[i].length);
-        REPORT_INNER_ERR_MSG("E19999", "update kernel args failed");
+        REPORT_INNER_ERR_MSG(
+            "E19999", "Failed to copy host input index:%zu (%" PRIu64 " bytes) into kernel args, remaining %zu bytes.",
+            i, inputs[i].length, max_dst_len);
         return ACL_ERROR_GE_MEMORY_OPERATE_FAILED;
       }
       // Update addr for host memory

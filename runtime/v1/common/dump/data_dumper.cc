@@ -423,7 +423,7 @@ Status DataDumper::GenerateOutput(toolkit::aicpu::dump::Output &output,
   }
   int64_t output_size = 0;
   if (TensorUtils::GetTensorSizeInBytes(*tensor_descs.at(index), output_size) != SUCCESS) {
-    REPORT_INNER_ERR_MSG("E19999", "Get tensor size fail");
+    REPORT_INNER_ERR_MSG("E19999", "Failed to get the size of output tensor index:%zu", index);
     GELOGE(PARAM_INVALID, "[Get][OutputSize] failed, tensor index:%zu", index);
     return PARAM_INVALID;
   }
@@ -791,7 +791,7 @@ Status DataDumper::GenerateInput(toolkit::aicpu::dump::Input &input,
     GELOGI("Get aipp input size according to attr is %" PRId64 " bytes", input_size);
   } else {
     if (TensorUtils::GetTensorSizeInBytes(*tensor_descs.at(index), input_size) != SUCCESS) {
-      REPORT_INNER_ERR_MSG("E19999", "Get tensor size fail");
+      REPORT_INNER_ERR_MSG("E19999", "Failed to get the size of input tensor index:%zu", index);
       GELOGE(PARAM_INVALID, "[Get][TensorSize] failed, tensor index:%zu", index);
       return PARAM_INVALID;
     }

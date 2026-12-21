@@ -8,6 +8,7 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 
+#include <cinttypes>
 #include "graph/tuning_utils.h"
 
 #include "graph_metadef/graph/debug/ge_util.h"
@@ -908,7 +909,7 @@ graphStatus TuningUtils::MergeAllSubGraph(const std::vector<ComputeGraphPtr> &su
     (void)output_merged_compute_graph->AddNode(node);
     // set owner graph
     GE_CHK_STATUS_RET(node->SetOwnerComputeGraph(output_merged_compute_graph),
-                      "[Set][Graph] TUU:node %s set owner graph failed", node->GetName().c_str());
+                      "[Set][Graph] node %s set owner graph failed", node->GetName().c_str());
     GELOGD("TUU:graph %s add node %s success", output_merged_compute_graph->GetName().c_str(), node->GetName().c_str());
   }
 

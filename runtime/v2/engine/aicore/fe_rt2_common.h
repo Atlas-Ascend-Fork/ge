@@ -153,13 +153,13 @@ struct DfxExeArg {
     }                                                 \
   } while (false)
 
-#define FE_CHK_RT_RET(expr)                                       \
-  do {                                                            \
-    const rtError_t _rt_ret = (expr);                             \
-    if (_rt_ret != RT_ERROR_NONE) {                               \
-      REPORT_FE_ERROR("Call %s fail, ret: 0x%X", #expr, _rt_ret); \
-      return RT_ERROR_TO_GE_STATUS(_rt_ret);                      \
-    }                                                             \
+#define FE_CHK_RT_RET(expr)                                         \
+  do {                                                              \
+    const rtError_t _rt_ret = (expr);                               \
+    if (_rt_ret != RT_ERROR_NONE) {                                 \
+      REPORT_FE_ERROR("Call %s failed, ret: 0x%X", #expr, _rt_ret); \
+      return RT_ERROR_TO_GE_STATUS(_rt_ret);                        \
+    }                                                               \
   } while (false)
 
 #define FE_ASSERT_NOTNULL(v, ...) FE_ASSERT(((v) != nullptr), __VA_ARGS__)

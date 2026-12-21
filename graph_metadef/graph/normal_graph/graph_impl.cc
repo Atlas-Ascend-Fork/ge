@@ -113,8 +113,14 @@ graphStatus GraphImpl::AddControlEdge(GNode &src_node, GNode &dst_node) {
 graphStatus GraphImpl::RemoveEdge(GNode &src_node, const int32_t src_port_index, GNode &dst_node,
                                   const int32_t dst_port_index) {
   if ((src_port_index == -1) && (dst_port_index != -1)) {
-    REPORT_INNER_ERR_MSG("E19999", "src_port_index == -1 and dst_port_index != -1, check invalid .");
-    GELOGE(GRAPH_FAILED, "[Check][Param] src control anchor link to dst data anchor does not exist.");
+    REPORT_INNER_ERR_MSG("E19999",
+                         "RemoveEdge failed: src_port_index is %d but dst_port_index is %d, expected both -1 "
+                         "(control edge) or both not less than 0 (data edge).",
+                         src_port_index, dst_port_index);
+    GELOGE(GRAPH_FAILED,
+           "[Check][Param] RemoveEdge failed: src_port_index is %d but dst_port_index is %d, expected both -1 "
+           "(control edge) or both not less than 0 (data edge).",
+           src_port_index, dst_port_index);
     return GRAPH_FAILED;
   }
 

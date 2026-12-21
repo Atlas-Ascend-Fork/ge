@@ -85,7 +85,8 @@ ge::Status CheckShapeForHwcnToC1hwncoc0(const TransArgs &args) {
            ShapeToString(args.dst_shape).c_str(), static_cast<int32_t>(kC1hwncoc0DimsNum));
     REPORT_PREDEFINED_ERR_MSG("E10001", std::vector<const char *>({"parameter", "value", "reason"}),
                               std::vector<const char *>({"shape", ShapeToString(args.dst_shape).c_str(),
-                                                         "Invalid destination shape check."}));
+                                                         "The destination shape must be 6-D (C1HWNCoC0) with "
+                                                         "non-negative dims, expect dims num 6."}));
     return ACL_ERROR_GE_SHAPE_INVALID;
   }
   return ge::SUCCESS;
@@ -301,7 +302,9 @@ ge::Status FormatTransferHwcnC1hwncoc0::TransShape(const ge::Format src_format, 
              ShapeToString(src_shape).c_str(), static_cast<int32_t>(kHwcnDimsNum));
       REPORT_PREDEFINED_ERR_MSG(
           "E10001", std::vector<const char *>({"parameter", "value", "reason"}),
-          std::vector<const char *>({"shape", ShapeToString(src_shape).c_str(), "Invalid source shape check."}));
+          std::vector<const char *>({"shape", ShapeToString(src_shape).c_str(),
+                                     "The source shape must be 4-D (HWCN) with non-negative dims, "
+                                     "expect dims num 4."}));
       return ACL_ERROR_GE_SHAPE_INVALID;
     }
     const auto c0 = ge::GetC0Value(static_cast<int32_t>(dst_format));

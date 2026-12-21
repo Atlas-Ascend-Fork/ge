@@ -155,8 +155,17 @@ bool IsDynamicBatchSizeMatchModel(const uint64_t batch_size, const std::vector<s
       return true;
     }
   }
-  REPORT_INNER_ERR_MSG("E19999", "Dynamic batch %" PRIu64 " cannot match the gear of model.", batch_size);
-  GELOGE(ge::FAILED, "[Check][Param] Dynamic batch %" PRIu64 " cannot match the gear of model.", batch_size);
+  std::string gears;
+  for (const auto &batch : batch_info) {
+    if (!gears.empty()) {
+      gears += ", ";
+    }
+    gears += std::to_string(batch[0U]);
+  }
+  REPORT_INNER_ERR_MSG("E19999", "Dynamic batch %" PRIu64 " cannot match the gear of model, supported gears: [%s].",
+                       batch_size, gears.c_str());
+  GELOGE(ge::FAILED, "[Check][Param] Dynamic batch %" PRIu64 " cannot match the gear of model, supported gears: [%s].",
+         batch_size, gears.c_str());
   return false;
 }
 

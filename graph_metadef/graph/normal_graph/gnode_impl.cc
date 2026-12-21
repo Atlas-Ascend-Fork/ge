@@ -550,8 +550,9 @@ graphStatus NodeImpl::SetAttrs(const std::map<AscendString, AttrValue> &attr_val
   for (const auto &attr : attr_values) {
     const char_t *const ascend_name = attr.first.GetString();
     if (ascend_name == nullptr || ascend_name[0] == '\0') {
-      REPORT_INNER_ERR_MSG("E19999", "ascend string error.");
-      GELOGE(GRAPH_PARAM_INVALID, "[Check][Param] SetAttrs: ascend string error.");
+      REPORT_INNER_ERR_MSG("E19999", "Attr name of node[%s] is null or empty.", node.GetName().c_str());
+      GELOGE(GRAPH_PARAM_INVALID, "[Check][Param] SetAttrs: attr name of node[%s] is null or empty.",
+             node.GetName().c_str());
       return GRAPH_PARAM_INVALID;
     }
   }

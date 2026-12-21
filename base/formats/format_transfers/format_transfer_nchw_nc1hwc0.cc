@@ -115,9 +115,17 @@ Status GetDstDataAfterTransOfNchw2Nc1hwc0(const TransArgs &args, TransResult &re
 
   const int64_t c0 = GetC0Value(static_cast<int32_t>(args.dst_format));
   if (c0 <= 0) {
-    GELOGE(ACL_ERROR_GE_DATATYPE_INVALID, "[Check][Shape]The c0 is invalid %" PRId64 ", data_type %s", c0,
+    GELOGE(ACL_ERROR_GE_DATATYPE_INVALID,
+           "[Check][Shape]The c0 %" PRId64
+           " got from dst format %s is invalid, "
+           "expect a supported format whose c0 > 0, data_type %s",
+           c0, TypeUtils::FormatToSerialString(args.dst_format).c_str(),
            TypeUtils::DataTypeToSerialString(args.src_data_type).c_str());
-    REPORT_INNER_ERR_MSG("E19999", "Check shape failed, the c0 is invalid %" PRId64 ", data_type %s", c0,
+    REPORT_INNER_ERR_MSG("E19999",
+                         "Check shape failed, the c0 %" PRId64
+                         " got from dst format %s is invalid, "
+                         "expect a supported format whose c0 > 0, data_type %s",
+                         c0, TypeUtils::FormatToSerialString(args.dst_format).c_str(),
                          TypeUtils::DataTypeToSerialString(args.src_data_type).c_str());
     return ACL_ERROR_GE_DATATYPE_INVALID;
   }

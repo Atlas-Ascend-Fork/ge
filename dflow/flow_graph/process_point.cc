@@ -710,7 +710,7 @@ FunctionPp &FunctionPp::AddInvokedClosure(const char_t *name, const GraphPp &gra
   }
 
   if (impl_->AddInvokedClosure(name, graph_pp) != GRAPH_SUCCESS) {
-    REPORT_INNER_ERR_MSG("E19999", "AddInvokedClosure failed.");
+    REPORT_INNER_ERR_MSG("E19999", "AddInvokedClosure failed, name:%s, pp:%s.", name, graph_pp.GetProcessPointName());
   }
   return *this;
 }
@@ -723,7 +723,7 @@ FunctionPp &FunctionPp::AddInvokedClosure(const char_t *name, const FlowGraphPp 
   }
 
   if (impl_->AddInvokedClosure(name, graph_pp) != GRAPH_SUCCESS) {
-    REPORT_INNER_ERR_MSG("E19999", "AddInvokedClosure failed.");
+    REPORT_INNER_ERR_MSG("E19999", "AddInvokedClosure failed, name:%s, pp:%s.", name, graph_pp.GetProcessPointName());
   }
   return *this;
 }
@@ -735,7 +735,7 @@ FunctionPp &FunctionPp::AddInvokedClosure(const char_t *name, const ProcessPoint
   }
 
   if (impl_->AddInvokedClosure(name, pp) != GRAPH_SUCCESS) {
-    REPORT_INNER_ERR_MSG("E19999", "AddInvokedClosure failed.");
+    REPORT_INNER_ERR_MSG("E19999", "AddInvokedClosure failed, name:%s, pp:%s.", name, pp.GetProcessPointName());
   }
   return *this;
 }

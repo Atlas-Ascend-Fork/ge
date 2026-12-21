@@ -528,7 +528,8 @@ bool DumpConfig::CheckDumpSceneSwitch(const nlohmann::json &jsDumpConfig, std::s
              dumpScene.c_str());
       REPORT_PREDEFINED_ERR_MSG(
           "E10001", std::vector<const char *>({"value", "parameter", "reason"}),
-          std::vector<const char *>({dumpScene.c_str(), "dump_mode", "dump_mode only supports output for watcher."}));
+          std::vector<const char *>({GetConfigWithDefault(jsDumpConfig, GE_DUMP_MODE, GE_DUMP_MODE_DEFAULT).c_str(),
+                                     "dump_mode", "dump_mode only supports output when dump_scene is watcher."}));
       return false;
     }
     // watcher 依赖 dump_path 落盘目录，缺失时无法产出 dump 文件（对齐 v1 对 dump_path 的必填要求）
@@ -582,7 +583,8 @@ bool DumpConfig::CheckDumpOpnameRange(const nlohmann::json &model_json, const st
            "[Check][DumpOpNameRange]dump level only supports op when op name range is enabled.");
     REPORT_PREDEFINED_ERR_MSG("E10001", std::vector<const char *>({"value", "parameter", "reason"}),
                               std::vector<const char *>({dumpLevel.c_str(), "dump_level",
-                                                         "dump level only support op when op name range is enable."}));
+                                                         "dump level only supports op when op name range is "
+                                                         "enabled."}));
     return false;
   }
 
@@ -595,7 +597,7 @@ bool DumpConfig::CheckDumpOpnameRange(const nlohmann::json &model_json, const st
            "[Check][DumpOpNameRange]model name cannot be empty when op name range is enabled.");
     REPORT_PREDEFINED_ERR_MSG(
         "E10001", std::vector<const char *>({"value", "parameter", "reason"}),
-        std::vector<const char *>({"NULL", "model_name", "model name cannot be empty when op name range is enable."}));
+        std::vector<const char *>({"NULL", "model_name", "model name cannot be empty when op name range is enabled."}));
     return false;
   }
 
@@ -619,7 +621,8 @@ bool DumpConfig::CheckDumpOpnameRangeItems(const nlohmann::json &rangeArray) {
              begin.c_str(), end.c_str());
       REPORT_PREDEFINED_ERR_MSG(
           "E10001", std::vector<const char *>({"value", "parameter", "reason"}),
-          std::vector<const char *>({begin.c_str(), "opname_range", "op name range is incomplete."}));
+          std::vector<const char *>({("begin[" + begin + "] end[" + end + "]").c_str(), "opname_range",
+                                     "Both begin and end must be non-empty strings."}));
       return false;
     }
   }
@@ -674,7 +677,7 @@ bool DumpConfig::DumpStatsCheck(const nlohmann::json &jsDumpConfig) {
     REPORT_PREDEFINED_ERR_MSG(
         "E10001", std::vector<const char *>({"value", "parameter", "reason"}),
         std::vector<const char *>({GetConfigWithDefault(jsDumpConfig, GE_DUMP_DATA, GE_DUMP_DATA_DEFAULT).c_str(),
-                                   "dump_data", "nonsupport to enable dump_stats when dump_data is tensor."}));
+                                   "dump_data", "Enabling dump_stats is not supported when dump_data is not stats."}));
     return false;
   }
   return true;

@@ -197,7 +197,7 @@ Status GraphExecutor::AsyncExecuteModelArgsPtr(const GeRootModelPtr &ge_root_mod
     GELOGE(MEMALLOC_FAILED, "[Run][Async] failed, bad memory allocation occur, model_id %u", model_id);
     return MEMALLOC_FAILED;
   } catch (...) {
-    REPORT_INNER_ERR_MSG("E19999", "Some exceptions occurred, model_id %u", model_id);
+    REPORT_INNER_ERR_MSG("E19999", "Some exceptions occurred when calling RunAsync, model_id %u", model_id);
     GELOGE(FAILED, "[Run][Async] failed, some exceptions occur, model_id %u", model_id);
     return FAILED;
   }
@@ -218,7 +218,8 @@ Status GraphExecutor::GetInputOutputDescInfo(const uint32_t model_id, std::vecto
     GELOGE(MEMALLOC_FAILED, "[Get][InputOutputDescInfo] failed, bad memory allocation occur, model_id:%u.", model_id);
     return MEMALLOC_FAILED;
   } catch (...) {
-    REPORT_INNER_ERR_MSG("E19999", "Some exceptions occurred, model_id:%u.", model_id);
+    REPORT_INNER_ERR_MSG("E19999", "Some exceptions occurred when calling GetInputOutputDescInfo, model_id:%u.",
+                         model_id);
     GELOGE(FAILED, "[Get][InputOutputDescInfo] failed, some exceptions occur, model_id:%u.", model_id);
     return FAILED;
   }
@@ -242,7 +243,8 @@ Status GraphExecutor::GetInputOutputDescInfo(const uint32_t model_id, std::vecto
     GELOGE(MEMALLOC_FAILED, "[Get][InputOutputDescInfo] failed, bad memory allocation occur, model_id:%u.", model_id);
     return MEMALLOC_FAILED;
   } catch (...) {
-    REPORT_INNER_ERR_MSG("E19999", "Some exceptions occurred, model_id:%u.", model_id);
+    REPORT_INNER_ERR_MSG("E19999", "Some exceptions occurred when calling GetInputOutputDescInfo, model_id:%u.",
+                         model_id);
     GELOGE(FAILED, "[Get][InputOutputDescInfo] failed, some exceptions occur, model_id:%u.", model_id);
     return FAILED;
   }

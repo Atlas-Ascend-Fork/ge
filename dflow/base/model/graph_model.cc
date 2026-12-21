@@ -8,6 +8,7 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 
+#include <cinttypes>
 #include "dflow/inc/data_flow/model/graph_model.h"
 #include "framework/common/helper/model_helper.h"
 
@@ -26,7 +27,7 @@ GraphModel::GraphModel(const ComputeGraphPtr compute_graph) : PneModel(compute_g
 Status GraphModel::Init(const ModelData &model_data) {
   char *const model_data_addr = new (std::nothrow) char[model_data.model_len];
   if (model_data_addr == nullptr) {
-    REPORT_INNER_ERR_MSG("E19999", "new an object failed.");
+    REPORT_INNER_ERR_MSG("E19999", "Failed to allocate %" PRIu64 " bytes for model data.", model_data.model_len);
     GELOGE(FAILED, "Failed to allocate %" PRIu64 " bytes for model data.", model_data.model_len);
     return FAILED;
   }

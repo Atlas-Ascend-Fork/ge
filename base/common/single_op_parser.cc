@@ -272,8 +272,11 @@ void TransConstValue(const std::string &type_str, const Json &j, SingleOpTensorD
       default:
         GELOGE(UNSUPPORTED, "[Find][JsonAttr] name=%s, type=%s failed for Unsupported type.", kKeyType,
                type_str.c_str());
-        (void)REPORT_PREDEFINED_ERR_MSG("E13006", std::vector<const char *>({"file", "current_type", "expect_type"}),
-                                        std::vector<const char *>({kKeyType, type_str.c_str(), "a supported type"}));
+        (void)REPORT_PREDEFINED_ERR_MSG("E10001", std::vector<const char *>({"value", "parameter", "reason"}),
+                                        std::vector<const char *>({type_str.c_str(), "const_value of tensor desc",
+                                                                   "The type of the tensor desc must be int8, "
+                                                                   "uint8, int16, uint16, int32, uint32, int64, "
+                                                                   "uint64, float16, float or double"}));
         break;
     }
   }
@@ -332,8 +335,10 @@ void from_json(const Json &j, SingleOpAttr &attr) {
     GELOGE(UNSUPPORTED, "[Find][JsonAttr] name=%s, type=%s failed for Unsupported type.", attr.name.c_str(),
            attr.type.c_str());
     (void)REPORT_PREDEFINED_ERR_MSG(
-        "E13006", std::vector<const char *>({"file", "current_type", "expect_type"}),
-        std::vector<const char *>({attr.name.c_str(), attr.type.c_str(), "a supported type"}));
+        "E10001", std::vector<const char *>({"value", "parameter", "reason"}),
+        std::vector<const char *>({attr.type.c_str(), attr.name.c_str(),
+                                   "The attr type must be bool, int, float, string, list_bool, list_int, list_float, "
+                                   "list_string, list_list_int or data_type"}));
     return;
   }
 
@@ -372,8 +377,10 @@ void from_json(const Json &j, SingleOpAttr &attr) {
       GELOGE(UNSUPPORTED, "[Find][JsonAttr] name=%s, type=%s failed for Unsupported type.", attr.name.c_str(),
              attr.type.c_str());
       (void)REPORT_PREDEFINED_ERR_MSG(
-          "E13006", std::vector<const char *>({"file", "current_type", "expect_type"}),
-          std::vector<const char *>({attr.name.c_str(), attr.type.c_str(), "a supported type"}));
+          "E10001", std::vector<const char *>({"value", "parameter", "reason"}),
+          std::vector<const char *>({attr.type.c_str(), attr.name.c_str(),
+                                     "The attr type must be bool, int, float, string, list_bool, list_int, "
+                                     "list_float, list_string, list_list_int or data_type"}));
       break;
   }
 }
@@ -643,7 +650,7 @@ Status SingleOpParser::SetShapeRange(const std::string &op_name, const SingleOpT
           "E13014", std::vector<const char *>({"opname", "parameter", "value", "reason"}),
           std::vector<const char *>({op_name.c_str(), "shape range size",
                                      std::to_string(tensor_desc.dim_ranges.size()).c_str(),
-                                     "The tensor has dynamic dimensions, but the shape range is not empty"}));
+                                     "The tensor has unknown rank, so the shape range must be empty"}));
       GELOGE(PARAM_INVALID, "[Set][ShapeRange]Shape range is not needed while the rank of the shape is unknown.");
       return PARAM_INVALID;
     }

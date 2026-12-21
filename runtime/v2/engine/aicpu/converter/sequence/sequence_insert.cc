@@ -49,15 +49,15 @@ bg::ValueHolderPtr SequenceInsertCompute(bg::ValueHolderPtr session_id, bg::Valu
 LowerResult LoweringSequenceInsert(const ge::NodePtr &node, const LowerInput &lower_input) {
   if ((node == nullptr) || (node->GetOpDescBarePtr() == nullptr)) {
     GELOGE(ge::PARAM_INVALID, "[Check][Op]The node or its op desc is nullptr.");
-    REPORT_INNER_ERR_MSG("E39999", "Can not find op.");
-    return {HyperStatus::ErrorStatus(static_cast<const char *>("Can not find op")), {}, {}, {}};
+    REPORT_INNER_ERR_MSG("E39999", "The node or its op desc is nullptr.");
+    return {HyperStatus::ErrorStatus(static_cast<const char *>("The node or its op desc is nullptr.")), {}, {}, {}};
   }
   auto ret = CheckLowerInput(lower_input);
   if (!ret.IsSuccess()) {
-    GELOGE(ge::PARAM_INVALID, "[Check][LowerInput]Op %s type %s lower_input is invalid.", node->GetName().c_str(),
-           ge::NodeUtils::GetNodeType(node).c_str());
-    REPORT_INNER_ERR_MSG("E39999", "Op %s type %s lower_input is invalid.", node->GetName().c_str(),
-                         ge::NodeUtils::GetNodeType(node).c_str());
+    GELOGE(ge::PARAM_INVALID, "[Check][LowerInput]Op %s type %s lower_input is invalid, reason:%s.",
+           node->GetName().c_str(), ge::NodeUtils::GetNodeType(node).c_str(), ret.GetErrorMessage());
+    REPORT_INNER_ERR_MSG("E39999", "Op %s type %s lower_input is invalid, reason:%s.", node->GetName().c_str(),
+                         ge::NodeUtils::GetNodeType(node).c_str(), ret.GetErrorMessage());
     return {ret, {}, {}, {}};
   }
 
@@ -66,7 +66,11 @@ LowerResult LoweringSequenceInsert(const ge::NodePtr &node, const LowerInput &lo
   if (input_num < least_input_number) {
     GELOGE(ge::PARAM_INVALID, "[Check][Op]Invalid input count %zu, at least 2 required.", input_num);
     REPORT_INNER_ERR_MSG("E39999", "Invalid input count %zu, at least 2 required.", input_num);
-    return {HyperStatus::ErrorStatus(static_cast<const char *>("Invalid input num, at least 2 required.")), {}, {}, {}};
+    return {
+        HyperStatus::ErrorStatus(static_cast<const char *>("Invalid input count %zu, at least 2 required."), input_num),
+        {},
+        {},
+        {}};
   }
   auto input_num_holder = bg::ValueHolder::CreateConst(&input_num, sizeof(input_num));
   auto output_shape = bg::ValueHolder::CreateSingleDataOutput("GetSequenceHandleShape", {});

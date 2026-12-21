@@ -79,10 +79,12 @@ Status CaffeOpParser::ConvertWeight(const BlobProto &proto, const string &lay_na
     }
 
     if (dim >= INT32_MAX / count) {
-      REPORT_INNER_ERR_MSG("E19999", "Convert weight fail, shape:%s of layer:%s will overflow after multi",
-                           shape.ToString().c_str(), lay_name.c_str());
-      GELOGE(FAILED, "[Check][Size]Convert weight fail, Blob size exceeds INT64_MAX, dim:%d, count:%d, layer name:%s",
-             dim, count, lay_name.c_str());
+      REPORT_INNER_ERR_MSG("E19999",
+                           "Failed to convert weight, dim:%d * count:%d of layer:%s exceeds INT32_MAX, "
+                           "shape:%s",
+                           dim, count, lay_name.c_str(), shape.ToString().c_str());
+      GELOGE(FAILED, "[Check][Size]Failed to convert weight, dim:%d * count:%d exceeds INT32_MAX, layer name:%s", dim,
+             count, lay_name.c_str());
       return FAILED;
     }
 

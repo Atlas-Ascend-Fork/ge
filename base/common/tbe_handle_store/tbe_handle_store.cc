@@ -27,8 +27,10 @@ TbeHandleInfo::~TbeHandleInfo() {
 
 void TbeHandleInfo::used_inc(const uint32_t num) {
   if (used_ > (std::numeric_limits<uint32_t>::max() - num)) {
-    REPORT_INNER_ERR_MSG("E19999", "Used:%u reach numeric max", used_);
-    GELOGE(INTERNAL_ERROR, "[Check][Param] Used[%u] reach numeric max.", used_);
+    REPORT_INNER_ERR_MSG("E19999", "Used:%u plus %u exceeds numeric max %u", used_, num,
+                         std::numeric_limits<uint32_t>::max());
+    GELOGE(INTERNAL_ERROR, "[Check][Param] Used[%u] plus %u exceeds numeric max %u.", used_, num,
+           std::numeric_limits<uint32_t>::max());
     return;
   }
 
@@ -37,8 +39,8 @@ void TbeHandleInfo::used_inc(const uint32_t num) {
 
 void TbeHandleInfo::used_dec(const uint32_t num) {
   if (used_ < (std::numeric_limits<uint32_t>::min() + num)) {
-    REPORT_INNER_ERR_MSG("E19999", "Used:%u reach numeric min", used_);
-    GELOGE(INTERNAL_ERROR, "[Check][Param] Used[%u] reach numeric min.", used_);
+    REPORT_INNER_ERR_MSG("E19999", "Used:%u minus %u is below numeric min 0", used_, num);
+    GELOGE(INTERNAL_ERROR, "[Check][Param] Used[%u] minus %u is below numeric min 0.", used_, num);
     return;
   }
 

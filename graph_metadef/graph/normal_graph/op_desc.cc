@@ -540,7 +540,7 @@ bool OpDescImpl::OpDescGenTensorDescsAreEqual(const OpDescImpl &r_op_desc) const
     REPORT_INNER_ERR_MSG("E19999",
                          "param r_op_desc outputs count(%zu) not equal to %s outputs count(%zu), "
                          "verify failed.",
-                         r_inputs_desc_size, this->GetName().c_str(), inputs_desc_size);
+                         r_outputs_desc_size, this->GetName().c_str(), outputs_desc_size);
     GELOGE(GRAPH_FAILED, "[Check][Param] Size of OpDesc's outputs desc verify failed, node name: %s.",
            this->GetName().c_str());
     return false;
@@ -584,8 +584,10 @@ graphStatus OpDescImpl::UpdateInputDesc(const std::string &name, const ge::GeTen
     return GRAPH_FAILED;
   }
   if (it->second >= inputs_desc_.size()) {
-    REPORT_INNER_ERR_MSG("E19999", "%u is out of range(0, %zu), check invalid", it->second, inputs_desc_.size());
-    GELOGE(GRAPH_FAILED, "[Check][Param] [%u] more than size:%zu of inputs_desc_", it->second, inputs_desc_.size());
+    REPORT_INNER_ERR_MSG("E19999", "input name(%s) id(%u) is out of range(0, %zu)", name.c_str(), it->second,
+                         inputs_desc_.size());
+    GELOGE(GRAPH_FAILED, "[Check][Param] input name(%s) id(%u) is more than size:%zu of inputs_desc_", name.c_str(),
+           it->second, inputs_desc_.size());
     return GRAPH_FAILED;
   }
 

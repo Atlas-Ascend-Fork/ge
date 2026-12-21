@@ -42,7 +42,9 @@ ge::Status CheckArgsForNc1hwc0ToNchw(const TransArgs &args) {
            "[Check][DataType]Failed, shape from NC1HWC0 to NCHW, "
            "invalid data type %s, expect a data type with a known size",
            TypeUtilsInner::DataTypeToSerialString(args.src_data_type).c_str());
-    REPORT_INNER_ERR_MSG("E19999", "Failed to trans shape from NC1HWC0 to NCHW, invalid data type %s",
+    REPORT_INNER_ERR_MSG("E19999",
+                         "Failed to trans shape from NC1HWC0 to NCHW, invalid data type %s, "
+                         "expect a data type with a known size",
                          TypeUtilsInner::DataTypeToSerialString(args.src_data_type).c_str());
     return ACL_ERROR_GE_DATATYPE_INVALID;
   }
@@ -60,10 +62,15 @@ ge::Status CheckArgsForNc1hwc0ToNchw(const TransArgs &args) {
   }
   const int64_t c0 = ge::GetC0Value(static_cast<int32_t>(args.src_format));
   if (c0 <= 0) {
-    GELOGE(ACL_ERROR_GE_DATATYPE_INVALID, "[Get][Cube]Failed, the data type %s is invalid",
-           TypeUtilsInner::DataTypeToSerialString(args.src_data_type).c_str());
-    REPORT_INNER_ERR_MSG("E19999", "Failed to get cube size, the data type %s is invalid",
-                         TypeUtilsInner::DataTypeToSerialString(args.src_data_type).c_str());
+    GELOGE(ACL_ERROR_GE_DATATYPE_INVALID,
+           "[Get][Cube]Failed, the data type %s is invalid, src format %s, expect a data type with a known size",
+           TypeUtilsInner::DataTypeToSerialString(args.src_data_type).c_str(),
+           TypeUtilsInner::FormatToSerialString(args.src_format).c_str());
+    REPORT_INNER_ERR_MSG("E19999",
+                         "Failed to get cube size, the data type %s is invalid, src format %s, "
+                         "expect a data type with a known size",
+                         TypeUtilsInner::DataTypeToSerialString(args.src_data_type).c_str(),
+                         TypeUtilsInner::FormatToSerialString(args.src_format).c_str());
     return ACL_ERROR_GE_DATATYPE_INVALID;
   }
   if ((src_shape.at(kNc1hwc0H) != dst_shape.at(kNchwH)) || (src_shape.at(kNc1hwc0W) != dst_shape.at(kNchwW)) ||
@@ -71,12 +78,16 @@ ge::Status CheckArgsForNc1hwc0ToNchw(const TransArgs &args) {
       (src_shape.at(kNc1hwc0C1) != (Ceil(dst_shape.at(kNchwC), c0)))) {
     GELOGE(ACL_ERROR_GE_SHAPE_INVALID,
            "[Check][Shape]Failed to check relationship between "
-           "src shape %s and dst shape %s",
-           ShapeToString(src_shape).c_str(), ShapeToString(dst_shape).c_str());
+           "src shape %s and dst shape %s, cube size %" PRId64
+           ", expect src H/W/N equal to dst H/W/N, src C0 equal to cube size, "
+           "src C1 equal to ceil(dst C / cube size)",
+           ShapeToString(src_shape).c_str(), ShapeToString(dst_shape).c_str(), c0);
     REPORT_INNER_ERR_MSG("E19999",
                          "Failed to check relationship between src shape %s "
-                         "and dst shape %s",
-                         ShapeToString(src_shape).c_str(), ShapeToString(dst_shape).c_str());
+                         "and dst shape %s, cube size %" PRId64
+                         ", expect src H/W/N equal to dst H/W/N, src C0 equal to cube size, "
+                         "src C1 equal to ceil(dst C / cube size)",
+                         ShapeToString(src_shape).c_str(), ShapeToString(dst_shape).c_str(), c0);
     return ACL_ERROR_GE_SHAPE_INVALID;
   }
 

@@ -448,8 +448,10 @@ vector<ConstGeTensorPtr> InferValueRangePass::ConstructInputTensors(const NodePt
     const auto &input_tensor_desc = cur_op_desc->GetInputDesc(i);
     GeTensorPtr tmp_tensor_ptr = MakeShared<GeTensor>(input_tensor_desc);
     if (tmp_tensor_ptr == nullptr) {
-      REPORT_INNER_ERR_MSG("E19999", "Make shared failed");
-      GELOGE(MEMALLOC_FAILED, "Make shared failed");
+      REPORT_INNER_ERR_MSG("E19999", "Make shared GeTensor failed for input %zu of node:%s(%s)", i,
+                           node->GetName().c_str(), node->GetType().c_str());
+      GELOGE(MEMALLOC_FAILED, "Make shared GeTensor failed for input %zu of node:%s(%s)", i, node->GetName().c_str(),
+             node->GetType().c_str());
       return std::vector<ConstGeTensorPtr>();
     }
 

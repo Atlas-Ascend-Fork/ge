@@ -42,7 +42,7 @@ ge::Status CheckArgsForFracZToNhwc(const TransArgs &args) {
            "[Check][DataType]Failed, "
            "shape from FORMAT_FRACTAL_Z to NHWC, invalid data type %s",
            TypeUtilsInner::DataTypeToSerialString(args.src_data_type).c_str());
-    REPORT_INNER_ERR_MSG("E19999", "Failed to trans shape from FORMAT_FRACTAL_Z to NCHW, invalid data type %s",
+    REPORT_INNER_ERR_MSG("E19999", "Failed to trans shape from FORMAT_FRACTAL_Z to NHWC, invalid data type %s",
                          TypeUtilsInner::DataTypeToSerialString(args.src_data_type).c_str());
     return ACL_ERROR_GE_DATATYPE_INVALID;
   }
@@ -182,9 +182,12 @@ ge::Status FormatTransferFracZNhwc::TransFormat(const TransArgs &args, TransResu
            " from dst shape %s, "
            "src shape %s",
            total_size, ShapeToString(args.dst_shape).c_str(), ShapeToString(args.src_shape).c_str());
+    const std::string reason = "The total size of the destination shape must be greater than 0, but it is " +
+                               std::to_string(total_size) + " bytes, and the src shape is " +
+                               ShapeToString(args.src_shape) + ".";
     REPORT_PREDEFINED_ERR_MSG(
         "E10001", std::vector<const char *>({"parameter", "value", "reason"}),
-        std::vector<const char *>({"shape", ShapeToString(args.dst_shape).c_str(), "Invalid shape for transfer."}));
+        std::vector<const char *>({"shape", ShapeToString(args.dst_shape).c_str(), reason.c_str()}));
     return ACL_ERROR_GE_PARAM_INVALID;
   }
   GELOGD("Begin to trans format from FracZ to NHWC, src shape %s, data type %s, dst shape %s, memory size %" PRId64 "",

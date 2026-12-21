@@ -689,7 +689,7 @@ Status AicpuNodeTaskBase::AllocOutputBuffer(const TaskContext &context, const in
       std::string reason = "The memory " + std::to_string(data_size) + " required by the output " +
                            std::to_string(idx) + " of the node " + node_name_ + "(" + node_type_ +
                            ") is greater than the allocated memory " + std::to_string(allocated_size);
-      REPORT_PREDEFINED_ERR_MSG("E13025", std::vector<const char_t *>({"reason"}),
+      REPORT_PREDEFINED_ERR_MSG("E13031", std::vector<const char_t *>({"reason"}),
                                 std::vector<const char_t *>({reason.c_str()}));
       return GRAPH_PARAM_INVALID;
     }

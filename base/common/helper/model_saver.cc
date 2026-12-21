@@ -35,9 +35,16 @@ Status ModelSaver::SaveJsonToFile(const char_t *const file_path, const Json &mod
   if ((file_path == nullptr) || (CheckPathValid(file_path) != SUCCESS)) {
     const char_t *const safe_path = (file_path == nullptr) ? "null" : file_path;
     GELOGE(FAILED, "[Check][OutputFile]Failed, file %s", safe_path);
-    (void)REPORT_PREDEFINED_ERR_MSG(
-        "E10001", std::vector<const char *>({"value", "parameter", "reason"}),
-        std::vector<const char *>({safe_path, "output_file", "the output file path is invalid."}));
+    const std::string reason =
+        (file_path == nullptr)
+            ? std::string("the output file path is not set.")
+            : ((std::string(file_path).size() >= static_cast<size_t>(MMPA_MAX_PATH))
+                   ? "the output file path is too long, the length must be less than " + std::to_string(MMPA_MAX_PATH) +
+                         " characters. Set a shorter path and retry."
+                   : std::string("failed to create the directory of the output file. Check that the path is valid "
+                                 "and the directory is writable, then retry."));
+    (void)REPORT_PREDEFINED_ERR_MSG("E10001", std::vector<const char *>({"value", "parameter", "reason"}),
+                                    std::vector<const char *>({safe_path, "--json", reason.c_str()}));
     return FAILED;
   }
   std::string model_str;

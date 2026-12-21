@@ -2916,9 +2916,12 @@ struct ComputeGraphBuildOps {
 
   static graphStatus CheckDataOutput(const NodeType &node, int32_t index) {
     if (node->GetOutDataAnchor(index) == nullptr) {
-      GELOGE(GRAPH_FAILED, "[Get][OutDataAnchor] failed, index:%d.", index);
-      REPORT_INNER_ERR_MSG("E19999", "GetOutDataAnchor failed, index:%d, op:%s.", index,
-                           node->GetOpDesc()->GetNamePtr());
+      GELOGE(GRAPH_FAILED, "[Get][OutDataAnchor] failed, index:%d, op:%s, output num is %zu, valid range [0, %zu).",
+             index, node->GetOpDesc()->GetNamePtr(), node->GetOpDesc()->GetOutputsSize(),
+             node->GetOpDesc()->GetOutputsSize());
+      REPORT_INNER_ERR_MSG(
+          "E19999", "GetOutDataAnchor failed, index:%d, op:%s, output num is %zu, valid range [0, %zu).", index,
+          node->GetOpDesc()->GetNamePtr(), node->GetOpDesc()->GetOutputsSize(), node->GetOpDesc()->GetOutputsSize());
       return GRAPH_FAILED;
     }
     return GRAPH_SUCCESS;
@@ -2931,9 +2934,10 @@ struct ComputeGraphBuildOps {
     GE_ASSERT_NOTNULL(src_anchor, "GetOutDataAnchor failed, index:%d, op:%s", src_index,
                       src->GetOpDesc()->GetNamePtr());
     if (dst_anchor == nullptr) {
-      GELOGE(GRAPH_FAILED, "GetInDataAnchor failed, index:%d", dst_index);
-      REPORT_INNER_ERR_MSG("E19999", "GetInDataAnchor failed, index:%d, op:%s", dst_index,
-                           src->GetOpDesc()->GetNamePtr());
+      GELOGE(GRAPH_FAILED, "[Get][InDataAnchor] failed, index:%d, op:%s, input num:%zu", dst_index,
+             dst->GetOpDesc()->GetNamePtr(), dst->GetOpDesc()->GetInputsSize());
+      REPORT_INNER_ERR_MSG("E19999", "GetInDataAnchor failed, index:%d, op:%s, input num:%zu", dst_index,
+                           dst->GetOpDesc()->GetNamePtr(), dst->GetOpDesc()->GetInputsSize());
       return GRAPH_FAILED;
     }
     const auto ret = GraphUtils::AddEdge(src_anchor, dst_anchor);

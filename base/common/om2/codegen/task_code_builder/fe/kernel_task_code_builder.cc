@@ -1289,7 +1289,11 @@ Status KernelTaskCodeBuilder::AppendOrderedArgsByFormat(const TaskSemanticContri
         AppendOrderedTilingArg(context);
         break;
       default:
-        REPORT_INNER_ERR_MSG("E19999", "Args Format type %d is currently not supported.",
+        REPORT_INNER_ERR_MSG("E19999",
+                             "Args Format type %d is currently not supported, supported types: "
+                             "INPUT, OUTPUT, WORKSPACE, TILING, INPUT_DESC, OUTPUT_DESC, FFTS_ADDR, "
+                             "OVERFLOW_ADDR, PLACEHOLDER, CUSTOM_VALUE, INPUT_INSTANCE, OUTPUT_INSTANCE, "
+                             "EVENT_ADDR.",
                              static_cast<int32_t>(arg_format.addr_type));
         GELOGE(FAILED,
                "[OM2] Args Format type %d is currently not supported, supported types: "
@@ -2539,7 +2543,8 @@ Status KernelTaskCodeBuilder::InitKernelByContext(const domi::TaskDef &task_def,
 Status KernelTaskCodeBuilder::InitTVMContext(const domi::KernelContext &context) {
   if ((context.args_offset().size() / sizeof(uint16_t)) < 1U) {
     REPORT_INNER_ERR_MSG("E19999",
-                         "[OM2]args_offset().size():%zu / sizeof(uint16_t) less than 1, op:%s(%s), check invalid",
+                         "[OM2] Invalid parameter: args_offset().size() %zu / sizeof(uint16_t) is less than 1, "
+                         "op:%s(%s).",
                          context.args_offset().size(), op_desc_->GetName().c_str(), op_desc_->GetType().c_str());
     GELOGE(FAILED, "[OM2][Check][Param]invalid, args_offset().size():%zu / sizeof(uint16_t) less than 1, op:%s(%s)",
            context.args_offset().size(), op_desc_->GetName().c_str(), op_desc_->GetType().c_str());
@@ -2596,10 +2601,10 @@ Status KernelTaskCodeBuilder::InitKernel(const domi::TaskDef &task_def, const om
   } else if ((kernel_type_ == ccKernelType::AI_CPU) || (kernel_type_ == ccKernelType::CUST_AI_CPU)) {
     ret = InitAicpuTask(op_desc_, kernel_def);
   } else {
-    REPORT_INNER_ERR_MSG("E19999", "[OM2]Node op:%s(%s) kernel type invalid", op_desc_->GetName().c_str(),
-                         op_desc_->GetType().c_str());
-    GELOGE(FAILED, "[OM2][Check][Param] Node op:%s(%s) kernel type invalid", op_desc_->GetName().c_str(),
-           op_desc_->GetType().c_str());
+    REPORT_INNER_ERR_MSG("E19999", "[OM2]Node op:%s(%s) kernel type:%d invalid", op_desc_->GetName().c_str(),
+                         op_desc_->GetType().c_str(), static_cast<int32_t>(kernel_type_));
+    GELOGE(FAILED, "[OM2][Check][Param] Node op:%s(%s) kernel type:%d invalid", op_desc_->GetName().c_str(),
+           op_desc_->GetType().c_str(), static_cast<int32_t>(kernel_type_));
     return ret;
   }
   GELOGD("[OM2]KernelTaskInfo %s init finish, result=%u.", op_desc_->GetNamePtr(), ret);

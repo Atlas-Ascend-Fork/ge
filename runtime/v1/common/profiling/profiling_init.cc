@@ -53,7 +53,11 @@ ge::Status ProfilingInit::Init(const std::map<std::string, std::string> &options
              static_cast<uint32_t>(MsprofCtrlCallbackType::MSPROF_CTRL_INIT_GE_OPTIONS), cb_ret);
       REPORT_PREDEFINED_ERR_MSG("E10001", std::vector<const char_t *>({"parameter", "value", "reason"}),
                                 std::vector<const char_t *>({"profiling_options", prof_conf.options,
-                                                             "The current value is not within the valid range."}));
+                                                             "The value is rejected by the profiling module. "
+                                                             "Profiling options must be a valid JSON object and "
+                                                             "each option must be set to a valid value as described "
+                                                             "in the profiling documentation, for example, "
+                                                             "training_trace must be \"on\"."}));
       return FAILED;
     }
   } else {
@@ -134,7 +138,8 @@ ge::Status ProfilingInit::InitProfOptions(const std::map<std::string, std::strin
            ret);
     REPORT_PREDEFINED_ERR_MSG("E10001", std::vector<const char_t *>({"parameter", "value", "reason"}),
                               std::vector<const char_t *>({"profiling_options", prof_conf.options,
-                                                           "The current value is not within the valid range."}));
+                                                           "training_trace must be \"on\" or empty, and "
+                                                           "profiling_options must be a valid JSON object."}));
     return ge::PARAM_INVALID;
   }
 

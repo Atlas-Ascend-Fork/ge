@@ -236,7 +236,9 @@ rtError_t HandleCtrlSwitch(const MsprofCommandHandle &prof_command_handle) {
     GELOGE(ret, "[Check][Param]graph_id:%u not found", graph_id);
     REPORT_PREDEFINED_ERR_MSG(
         "E10001", std::vector<const char_t *>({"value", "parameter", "reason"}),
-        std::vector<const char_t *>({std::to_string(graph_id).c_str(), "GraphToModelMap", "Graph_id does not exist."}));
+        std::vector<const char_t *>({std::to_string(graph_id).c_str(), "modelId",
+                                     "The graph has not been subscribed; subscribe it first or use the id of a "
+                                     "subscribed graph."}));
     return RT_ERROR;
   }
   return ExecuteCommand(type, prof_command_handle, prof_params);

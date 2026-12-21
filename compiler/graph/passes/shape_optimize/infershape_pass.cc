@@ -9,6 +9,7 @@
  */
 
 #include "graph/passes/shape_optimize/infershape_pass.h"
+#include <cinttypes>
 #include <unordered_set>
 
 #include "common/checker.h"
@@ -384,8 +385,12 @@ graphStatus InferShapePass::UpdateOutputFromSubgraphsForMultiDims(const std::vec
         return PARAM_INVALID;
       }
       if (dim != 0 && INT64_MAX / dim < size) {
-        REPORT_INNER_ERR_MSG("E19999", "The shape:%s size overflow", shape.ToString().c_str());
-        GELOGE(PARAM_INVALID, "[Check][Overflow] The shape size overflow");
+        REPORT_INNER_ERR_MSG("E19999",
+                             "The shape:%s size overflow, size %" PRId64 " * dim %" PRId64 " exceeds INT64_MAX",
+                             shape.ToString().c_str(), size, dim);
+        GELOGE(PARAM_INVALID,
+               "[Check][Overflow] The shape:%s size overflow, size %" PRId64 " * dim %" PRId64 " exceeds INT64_MAX",
+               shape.ToString().c_str(), size, dim);
         return PARAM_INVALID;
       }
       size *= dim;

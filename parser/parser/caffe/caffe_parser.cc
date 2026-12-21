@@ -509,9 +509,12 @@ Status CaffeModelParser::ReadCaffeModelFromText(const char *model_path, google::
   GELOGI("Start to read model file: %s.", model_path);
   std::ifstream fs(model_path, std::ifstream::in);
   if (!fs.is_open()) {
+    char_t err_buf[kMaxErrStrLen + 1U] = {};
+    const auto err_msg = mmGetErrorFormatMessage(mmGetErrorCode(), &err_buf[0], kMaxErrStrLen);
+    const std::string reason = FormatErrnoReason(mmGetErrorCode(), err_msg);
     REPORT_PREDEFINED_ERR_MSG("E13001", std::vector<const char *>({"file", "errmsg"}),
-                              std::vector<const char *>({model_path, "Open file failed"}));
-    GELOGE(FAILED, "[Open][File] %s failed.", model_path);
+                              std::vector<const char *>({model_path, reason.c_str()}));
+    GELOGE(FAILED, "[Open][File] %s failed. reason:%s", model_path, reason.c_str());
     return FAILED;
   }
 
@@ -1670,9 +1673,7 @@ Status CaffeModelParser::ReorderInput(domi::caffe::NetParameter &net) const {
       if (it.moveType == domi::RemoveInputType::OMG_INPUT_REORDER) {
         auto inputs = layer->bottom();
         if (static_cast<size_t>(inputs.size()) != it.input_order.size()) {
-          REPORT_INNER_ERR_MSG("E19999",
-                               "Size of input is mismatched, check invalid,"
-                               "new order size is %zu, input size is %d.",
+          REPORT_INNER_ERR_MSG("E19999", "Size of input is mismatched, new order size is %zu, input size is %d.",
                                it.input_order.size(), inputs.size());
           GELOGE(INTERNAL_ERROR, "[Check][Size]Size of input is mismatched, new order size is %zu, input size is %d.",
                  it.input_order.size(), inputs.size());

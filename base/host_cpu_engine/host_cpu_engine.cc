@@ -45,8 +45,10 @@ Status GetDataNumber(const GeTensorDesc &out_desc, uint64_t &data_num) {
   if (out_desc.GetShape().IsUnknownShape()) {
     std::vector<std::pair<int64_t, int64_t>> range;
     if (out_desc.GetShapeRange(range) != GRAPH_SUCCESS) {
-      REPORT_INNER_ERR_MSG("E19999", "GetShapeRange failed.");
-      GELOGE(INTERNAL_ERROR, "[Get][ShapeRange] failed.");
+      REPORT_INNER_ERR_MSG("E19999", "GetShapeRange of output tensor %s failed, shape:%s.", out_desc.GetName().c_str(),
+                           out_desc.GetShape().ToString().c_str());
+      GELOGE(INTERNAL_ERROR, "[Get][ShapeRange] of output tensor %s failed, shape:%s.", out_desc.GetName().c_str(),
+             out_desc.GetShape().ToString().c_str());
       return INTERNAL_ERROR;
     }
     int64_t max_range_size = 1;

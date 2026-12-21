@@ -89,9 +89,12 @@ ge::Status TransShapeToFracZz(const ShapeVector &src_shape, const int64_t c0, Sh
     hw_shape.push_back(src_shape[kNdDimIndexN]);
     if (!IsShapeValid(dst_shape)) {
       GELOGE(ACL_ERROR_GE_SHAPE_INVALID, "[Check][DSTShape]Failed, dst shape %s", ShapeToString(dst_shape).c_str());
-      REPORT_PREDEFINED_ERR_MSG(
-          "E10001", std::vector<const char *>({"parameter", "value", "reason"}),
-          std::vector<const char *>({"shape", ShapeToString(dst_shape).c_str(), "Failed to check destination shape."}));
+      const std::string reason =
+          "The destination shape is derived from the source shape. Its dims must be non-negative "
+          "and its total element count must not exceed " +
+          std::to_string(kShapeItemNumMAX) + ".";
+      REPORT_PREDEFINED_ERR_MSG("E10001", std::vector<const char *>({"parameter", "value", "reason"}),
+                                std::vector<const char *>({"shape", ShapeToString(dst_shape).c_str(), reason.c_str()}));
       return ACL_ERROR_GE_SHAPE_INVALID;
     }
   } else {
@@ -110,9 +113,12 @@ ge::Status TransShapeToFracZz(const ShapeVector &src_shape, const int64_t c0, Sh
     hw_shape.push_back(src_shape[size - kNdDimCountBackwardsW]);
     if (!IsShapeValid(dst_shape)) {
       GELOGE(ACL_ERROR_GE_SHAPE_INVALID, "[Check][DSTShape]Failed, dst shape %s", ShapeToString(dst_shape).c_str());
-      REPORT_PREDEFINED_ERR_MSG(
-          "E10001", std::vector<const char *>({"parameter", "value", "reason"}),
-          std::vector<const char *>({"shape", ShapeToString(dst_shape).c_str(), "Failed to check destination shape."}));
+      const std::string reason =
+          "The destination shape is derived from the source shape. Its dims must be non-negative "
+          "and its total element count must not exceed " +
+          std::to_string(kShapeItemNumMAX) + ".";
+      REPORT_PREDEFINED_ERR_MSG("E10001", std::vector<const char *>({"parameter", "value", "reason"}),
+                                std::vector<const char *>({"shape", ShapeToString(dst_shape).c_str(), reason.c_str()}));
       return ACL_ERROR_GE_SHAPE_INVALID;
     }
   }

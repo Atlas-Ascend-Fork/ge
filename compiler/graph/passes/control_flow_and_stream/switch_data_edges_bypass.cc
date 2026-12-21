@@ -99,8 +99,10 @@ NodePtr AddIdentityAfterNode(const NodePtr &node, int32_t index) {
   auto identity_opdesc =
       MakeShared<OpDesc>("SwitchDataEdgesByPass_Identity_" + std::to_string(identity_counter), IDENTITY);
   if (identity_opdesc == nullptr) {
-    REPORT_INNER_ERR_MSG("E19999", "New OpDesc failed");
-    GELOGE(OUT_OF_MEMORY, "[New][OpDesc] failed");
+    REPORT_INNER_ERR_MSG("E19999", "New OpDesc failed for node:%s(%s), index:%d", node->GetName().c_str(),
+                         node->GetType().c_str(), index);
+    GELOGE(OUT_OF_MEMORY, "[New][OpDesc] failed, Node:%s(%s), index:%d", node->GetName().c_str(),
+           node->GetType().c_str(), index);
     return nullptr;
   }
   auto ret1 = identity_opdesc->AddInputDesc("x", *tensor);
@@ -148,8 +150,10 @@ NodePtr AddMemcpyBeforeNode(const NodePtr &node, int32_t index) {
 
   auto memcpy_opdesc = MakeShared<OpDesc>("SwitchDataEdgesByPass_Memcpy_" + std::to_string(counter), MEMCPYASYNC);
   if (memcpy_opdesc == nullptr) {
-    REPORT_INNER_ERR_MSG("E19999", "New OpDesc failed");
-    GELOGE(OUT_OF_MEMORY, "[New][OpDesc] failed");
+    REPORT_INNER_ERR_MSG("E19999", "New OpDesc failed for node:%s(%s), index:%d", node->GetName().c_str(),
+                         node->GetType().c_str(), index);
+    GELOGE(OUT_OF_MEMORY, "[New][OpDesc] failed, Node:%s(%s), index:%d", node->GetName().c_str(),
+           node->GetType().c_str(), index);
     return nullptr;
   }
   auto ret1 = memcpy_opdesc->AddInputDesc(*tensor);

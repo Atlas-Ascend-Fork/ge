@@ -216,10 +216,12 @@ Status HybridModel::GetInputOutputDescInfo(std::vector<InputOutputDescInfo> &inp
     GE_CHECK_NOTNULL(node_item_list[0U]->node);
     GE_CHECK_NOTNULL(node_item_list[0U]->node->GetOpDesc());
     if (node_item_list[0U]->node->GetOpDesc()->GetInputsSize() != 1U) {
-      REPORT_INNER_ERR_MSG("E19999", "Input size of op is not 1, op:%s, type:%s",
+      REPORT_INNER_ERR_MSG("E19999", "Input size of op is %zu, expect 1, op:%s, type:%s",
+                           node_item_list[0U]->node->GetOpDesc()->GetInputsSize(),
                            node_item_list[0U]->node->GetName().c_str(), node_item_list[0U]->node->GetType().c_str());
-      GELOGE(FAILED, "[Check][Size]input size of op is not 1! op:%s, type:%s",
-             node_item_list[0U]->node->GetName().c_str(), node_item_list[0U]->node->GetType().c_str());
+      GELOGE(FAILED, "[Check][Size]input size of op is %zu, expect 1, op:%s, type:%s",
+             node_item_list[0U]->node->GetOpDesc()->GetInputsSize(), node_item_list[0U]->node->GetName().c_str(),
+             node_item_list[0U]->node->GetType().c_str());
       return FAILED;
     }
     GE_CHK_STATUS_RET(GetInputDescInfo(input_desc, input_formats), "[Get][InputDescInfo] failed.");

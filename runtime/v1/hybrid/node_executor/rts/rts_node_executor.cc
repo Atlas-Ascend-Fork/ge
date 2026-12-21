@@ -26,6 +26,11 @@ constexpr uint64_t kProfilingIterStartLogid = 5UL;
 constexpr uint64_t kProfilingIterEndLogid = 4UL;
 constexpr uint64_t kProfilingArStartLogid = 10000UL;
 constexpr uint64_t kProfilingArMaxLogid = 19999UL;
+constexpr char kSupportedRtsOpTypes[] =
+    "IDENTITY, IDENTITYN, READVARIABLEOP, PROFILINGTRAININGTRACE, STARTOFSEQUENCE, MEMCPYASYNC, NPUGETFLOATSTATUS, "
+    "NPUCLEARFLOATSTATUS, NPUGETFLOATSTATUSV2, NPUCLEARFLOATSTATUSV2, STREAMACTIVE, STREAMSWITCH, STREAMMERGE, "
+    "ENTER, REFENTER, LOOPCOND, NEXTITERATION, REFNEXTITERATION, EXIT, REFEXIT, LABELSET, LABELGOTOEX, "
+    "LABELSWITCHBYINDEX";
 }  // namespace
 namespace ge {
 namespace hybrid {
@@ -224,9 +229,10 @@ Status RtsNodeExecutor::LoadTask(const HybridModel &model, const NodePtr &node, 
   const std::string node_type = NodeUtils::GetNodeType(node);
   const RtsNodeTaskPtr rts_task = RtsTaskFactory::GetInstance().Create(node_type);
   if (rts_task == nullptr) {
-    REPORT_INNER_ERR_MSG("E19999", "[%s] Unsupported RTS op type:%s", node->GetName().c_str(), node_type.c_str());
-    GELOGE(UNSUPPORTED, "[Create][Task] failed, as [%s] Unsupported RTS op type:%s", node->GetName().c_str(),
-           node_type.c_str());
+    REPORT_INNER_ERR_MSG("E19999", "[%s] Unsupported RTS op type:%s, supported types:[%s].", node->GetName().c_str(),
+                         node_type.c_str(), kSupportedRtsOpTypes);
+    GELOGE(UNSUPPORTED, "[Create][Task] failed, as [%s] Unsupported RTS op type:%s, supported types:[%s].",
+           node->GetName().c_str(), node_type.c_str(), kSupportedRtsOpTypes);
     return UNSUPPORTED;
   }
 

@@ -1664,9 +1664,9 @@ Status GenerateModelBySingleGraph(GeGenerator &ge_generator, const std::string &
     ret = CreateInputsForInference(graph, inputs);
     if (ret != SUCCESS) {
       GELOGE(FAILED, "[Create][InputsForInference] failed.");
-      const std::string reason = "Failed to create inputs for inference from --graph and --inputs.";
-      REPORT_PREDEFINED_ERR_MSG("E10003", std::vector<const char *>({"value", "parameter", "reason"}),
-                                std::vector<const char *>({"N/A", "graph", reason.c_str()}));
+      const std::string reason = "Check that the shape and dtype of each input (Data) node of the model are complete";
+      REPORT_PREDEFINED_ERR_MSG("E10059", std::vector<const char *>({"stage", "reason"}),
+                                std::vector<const char *>({"Create inputs for inference", reason.c_str()}));
       return FAILED;
     }
   } else {
@@ -2148,7 +2148,7 @@ Status ConvertPbtxtToJson() {
 
   const std::string &suffix = FLAGS_om.substr(FLAGS_om.find_last_of('.') + 1);
   if (suffix != "txt") {
-    static const std::string reason = "If the value of --model is " +
+    static const std::string reason = "If the value of --mode is " +
                                       std::to_string(static_cast<uint32_t>(RunMode::PBTXT_TO_JSON)) +
                                       ", --om only supports *.txt format.";
     REPORT_PREDEFINED_ERR_MSG("E10001", std::vector<const char *>({"parameter", "value", "reason"}),

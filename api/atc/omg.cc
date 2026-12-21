@@ -303,12 +303,12 @@ domi::Status StringToInt(const std::string &str, int32_t &value) {
   } catch (std::invalid_argument &) {
     GELOGE(PARAM_INVALID, "[Check][Param]Invalid digit string: %s, caught invalid_argument.", str.c_str());
     REPORT_PREDEFINED_ERR_MSG("E10014", std::vector<const char *>({"parameter", "value"}),
-                              std::vector<const char *>({"--output_type", str.c_str()}));
+                              std::vector<const char *>({"output_type", str.c_str()}));
     return PARAM_INVALID;
   } catch (std::out_of_range &) {
     GELOGE(PARAM_INVALID, "[Check][Param]Invalid digit string: %s, caught out_of_range.", str.c_str());
     REPORT_PREDEFINED_ERR_MSG("E10013", std::vector<const char *>({"parameter", "value"}),
-                              std::vector<const char *>({"--output_type", str.c_str()}));
+                              std::vector<const char *>({"output_type", str.c_str()}));
     return PARAM_INVALID;
   }
   return SUCCESS;
@@ -702,13 +702,13 @@ domi::Status ParseOutNodes(const std::string &out_nodes) {
            "node_name2:0\".",
            out_nodes.c_str());
     REPORT_PREDEFINED_ERR_MSG("E10014", std::vector<const char *>({"parameter", "value"}),
-                              std::vector<const char *>({"--out_nodes", out_nodes.c_str()}));
+                              std::vector<const char *>({"out_nodes", out_nodes.c_str()}));
     return PARAM_INVALID;
   } catch (std::out_of_range &) {
     GELOGE(PARAM_INVALID, "[Parse][Param]Invalid out_nodes: %s, node index out of range, expected [0, %d].",
            out_nodes.c_str(), std::numeric_limits<int32_t>::max());
     REPORT_PREDEFINED_ERR_MSG("E10013", std::vector<const char *>({"parameter", "value"}),
-                              std::vector<const char *>({"--out_nodes", out_nodes.c_str()}));
+                              std::vector<const char *>({"out_nodes", out_nodes.c_str()}));
     return PARAM_INVALID;
   }
   return SUCCESS;

@@ -395,8 +395,8 @@ ge::NodePtr VariablePrepareOpPass::CreateRefIdentity(const std::string &ref_iden
 
   OpDescPtr ref_identity_op_desc = MakeShared<OpDesc>(ref_identity_name.c_str(), REFIDENTITY);
   if (ref_identity_op_desc == nullptr) {
-    REPORT_INNER_ERR_MSG("E19999", "New OpDesc failed.");
-    GELOGE(FAILED, "[New][OpDesc] failed, name:%s", ref_identity_name.c_str());
+    REPORT_INNER_ERR_MSG("E19999", "New OpDesc failed, name:%s, type:%s", ref_identity_name.c_str(), REFIDENTITY);
+    GELOGE(FAILED, "[New][OpDesc] failed, name:%s, type:%s", ref_identity_name.c_str(), REFIDENTITY);
     return nullptr;
   }
 
@@ -424,8 +424,9 @@ ge::NodePtr VariablePrepareOpPass::CreateVariableRef(const std::string &variable
 
   OpDescPtr var_ref_op_desc = MakeShared<OpDesc>(variable_ref_name.c_str(), var_op_desc->GetType());
   if (var_ref_op_desc == nullptr) {
-    REPORT_INNER_ERR_MSG("E19999", "New OpDesc failed");
-    GELOGE(FAILED, "[New][OpDesc] failed, name:%s", variable_ref_name.c_str());
+    REPORT_INNER_ERR_MSG("E19999", "New OpDesc failed, name:%s, type:%s", variable_ref_name.c_str(),
+                         var_op_desc->GetType().c_str());
+    GELOGE(FAILED, "New OpDesc failed, name:%s, type:%s", variable_ref_name.c_str(), var_op_desc->GetType().c_str());
     return nullptr;
   }
 

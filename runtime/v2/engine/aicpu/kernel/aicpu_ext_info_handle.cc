@@ -264,8 +264,14 @@ ge::Status AicpuExtInfoHandler::ParseExtTopicType(AicpuExtInfo &aicpu_ext_info) 
 
 ge::Status AicpuExtInfoHandler::UpdateEventId(const uint32_t event_id) {
   if (async_wait_ == nullptr) {
-    REPORT_INNER_ERR_MSG("E19999", "async_wait_ is nullptr.");
-    GELOGE(ge::FAILED, "[Check][Param] async_wait_ is nullptr.");
+    REPORT_INNER_ERR_MSG("E19999",
+                         "Node[%s]: failed to update the event id because the async wait info is not contained in "
+                         "the AiCpu ext info.",
+                         node_name_.c_str());
+    GELOGE(ge::FAILED,
+           "[Check][Param] Node[%s]: failed to update the event id because the async wait info is not contained in "
+           "the AiCpu ext info.",
+           node_name_.c_str());
     return ge::FAILED;
   }
   async_wait_->waitType = 1U;

@@ -59,8 +59,8 @@ Status ConvertExternalDataValueToInt64(const std::string &value, const std::stri
   }
   try {
     converted_value = static_cast<int64_t>(stoll(value));
-  } catch (const std::exception &e) {
-    ReportInvalidExternalDataValue(value, key, e.what());
+  } catch (const std::exception &) {
+    ReportInvalidExternalDataValue(value, key, "it is out of the int64_t range");
     return FAILED;
   }
   return SUCCESS;

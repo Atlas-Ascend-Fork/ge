@@ -434,7 +434,8 @@ Status ConvertToInt32(const std::string &str, int32_t &val) {
     val = std::stoi(str, &pos);
     if (pos != str.size()) {
       GELOGE(FAILED, "[Parse][Param]Failed, digit string %s cannot be converted to int", str.c_str());
-      REPORT_INNER_ERR_MSG("E19999", "Parse param failed, digit str:%s cannot change to int", str.c_str());
+      REPORT_INNER_ERR_MSG("E19999", "Failed to parse parameter: digit string %s cannot be converted to int.",
+                           str.c_str());
       return FAILED;
     }
   } catch (std::invalid_argument &) {
@@ -443,11 +444,13 @@ Status ConvertToInt32(const std::string &str, int32_t &val) {
     return FAILED;
   } catch (std::out_of_range &) {
     GELOGE(FAILED, "[Parse][Param]Failed, digit string %s cannot be converted to int", str.c_str());
-    REPORT_INNER_ERR_MSG("E19999", "Parse param failed, digit str:%s cannot change to int", str.c_str());
+    REPORT_INNER_ERR_MSG("E19999", "Failed to parse parameter: digit string %s cannot be converted to int.",
+                         str.c_str());
     return FAILED;
   } catch (...) {
     GELOGE(FAILED, "[Parse][Param]Failed, digit string %s cannot be converted to int", str.c_str());
-    REPORT_INNER_ERR_MSG("E19999", "Parse param failed, digit str:%s cannot change to int", str.c_str());
+    REPORT_INNER_ERR_MSG("E19999", "Failed to parse parameter: digit string %s cannot be converted to int.",
+                         str.c_str());
     return FAILED;
   }
 
@@ -463,7 +466,8 @@ Status ConvertToInt64(const std::string &str, int64_t &val) {
     return FAILED;
   } catch (std::out_of_range &) {
     GELOGE(FAILED, "[Parse][Param]Failed, digit string %s cannot be converted to int64", str.c_str());
-    REPORT_INNER_ERR_MSG("E19999", "Parse param failed, digit str:%s cannot change to int", str.c_str());
+    REPORT_INNER_ERR_MSG("E19999", "Failed to parse parameter: digit string %s cannot be converted to int64.",
+                         str.c_str());
     return FAILED;
   }
   return SUCCESS;
@@ -478,7 +482,8 @@ Status ConvertToUint64(const std::string &str, uint64_t &val) {
     return FAILED;
   } catch (std::out_of_range &) {
     GELOGE(FAILED, "[Parse][Param]Failed, digit string %s is out of range for uint64", str.c_str());
-    REPORT_INNER_ERR_MSG("E19999", "Parse param failed, digit str:%s cannot change to uint64", str.c_str());
+    REPORT_INNER_ERR_MSG("E19999", "Failed to parse parameter: digit string %s is out of range for uint64.",
+                         str.c_str());
     return FAILED;
   }
   return SUCCESS;

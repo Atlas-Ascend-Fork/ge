@@ -153,17 +153,22 @@ Status HostCpuNodeExecutor::PrepareTask(NodeTask &task, TaskContext &context) co
 Status HostCpuNodeExecutor::ValidateTaskDef(const domi::TaskDef &task_def) {
   const auto task_type = static_cast<ModelTaskType>(task_def.type());
   if (task_type != ModelTaskType::MODEL_TASK_KERNEL) {
-    REPORT_INNER_ERR_MSG("E19999", "[Check][TaskType]Invalid task type (%d) in host cpu executor.",
-                         static_cast<int32_t>(task_type));
-    GELOGE(INTERNAL_ERROR, "[Check][TaskType]Invalid task type (%d) in host cpu executor.",
-           static_cast<int32_t>(task_type));
+    REPORT_INNER_ERR_MSG("E19999",
+                         "[Check][TaskType]Invalid task type (%d) in host cpu executor, "
+                         "expect MODEL_TASK_KERNEL(%d).",
+                         static_cast<int32_t>(task_type), static_cast<int32_t>(ModelTaskType::MODEL_TASK_KERNEL));
+    GELOGE(INTERNAL_ERROR,
+           "[Check][TaskType]Invalid task type (%d) in host cpu executor, "
+           "expect MODEL_TASK_KERNEL(%d).",
+           static_cast<int32_t>(task_type), static_cast<int32_t>(ModelTaskType::MODEL_TASK_KERNEL));
     return INTERNAL_ERROR;
   }
   const auto kernel_type = static_cast<ccKernelType>(task_def.kernel().context().kernel_type());
   if (kernel_type != ccKernelType::HOST_CPU) {
-    REPORT_INNER_ERR_MSG("E19999", "Invalid kernel type(%d) in host cpu executor.", static_cast<int32_t>(kernel_type));
-    GELOGE(INTERNAL_ERROR, "[Check][TaskType]Invalid kernel type(%d) in host cpu executor.",
-           static_cast<int32_t>(kernel_type));
+    REPORT_INNER_ERR_MSG("E19999", "Invalid kernel type(%d) in host cpu executor, expect HOST_CPU(%d).",
+                         static_cast<int32_t>(kernel_type), static_cast<int32_t>(ccKernelType::HOST_CPU));
+    GELOGE(INTERNAL_ERROR, "[Check][TaskType]Invalid kernel type(%d) in host cpu executor, expect HOST_CPU(%d).",
+           static_cast<int32_t>(kernel_type), static_cast<int32_t>(ccKernelType::HOST_CPU));
     return INTERNAL_ERROR;
   }
 
@@ -199,16 +204,21 @@ Status HostCpuNodeExecutor::LoadTask(const HybridModel &model, const NodePtr &no
 
   const auto handle = HostCpuEngine::GetInstance().GetConstantFoldingHandle();
   if (handle == nullptr) {
-    REPORT_INNER_ERR_MSG("E19999", "Get constant folding handle failed.");
-    GELOGE(INTERNAL_ERROR, "[Get][Handle]Get constant folding handle failed.");
+    REPORT_INNER_ERR_MSG("E19999", "Get constant folding handle failed when loading task of node[%s(%s)].",
+                         node->GetName().c_str(), node->GetType().c_str());
+    GELOGE(INTERNAL_ERROR, "[Get][Handle]Get constant folding handle failed when loading task of node[%s(%s)].",
+           node->GetName().c_str(), node->GetType().c_str());
     return INTERNAL_ERROR;
   }
   const auto run_cpu_kernel = reinterpret_cast<uint32_t (*)(void *)>(mmDlsym(handle, "RunHostCpuKernel"));
   if (run_cpu_kernel != nullptr) {
     host_aicpu_task->SetRunKernel(run_cpu_kernel);
   } else {
-    REPORT_INNER_ERR_MSG("E19999", "Get run cpu kernel failed.");
-    GELOGE(INTERNAL_ERROR, "[Get][Kernel]Get run cpu kernel failed.");
+    const char_t *error = mmDlerror();
+    error = (error == nullptr) ? "" : error;
+    REPORT_INNER_ERR_MSG("E19999", "Symbol RunHostCpuKernel not found in constant folding library, reason:%s.", error);
+    GELOGE(INTERNAL_ERROR, "[Get][Kernel]Symbol RunHostCpuKernel not found in constant folding library, reason:%s.",
+           error);
     return INTERNAL_ERROR;
   }
 

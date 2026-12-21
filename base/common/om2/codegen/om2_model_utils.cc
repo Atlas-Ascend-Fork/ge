@@ -672,9 +672,15 @@ Status Om2ModelUtils::GetRtVarAddress(const TaskSemanticContributeContext &conte
     ConstructVariableAddr(match, addr_node);
     return SUCCESS;
   }
-  REPORT_INNER_ERR_MSG("E19999", "Var Manager is not implemented, logic addr:0x%" PRIx64 " abnormal",
+  REPORT_INNER_ERR_MSG("E19999",
+                       "[OM2] The logic address 0x%" PRIx64
+                       " does not belong to any constant weight or variable"
+                       " address range, so the variable address cannot be resolved.",
                        static_cast<uint64_t>(logic_addr));
-  GELOGE(PARAM_INVALID, "[Check][Param] Var Manager is not implemented, logic addr:0x%" PRIx64 " is abnormal",
+  GELOGE(PARAM_INVALID,
+         "[OM2][Check][Param] The logic address 0x%" PRIx64
+         " does not belong to any constant weight or variable"
+         " address range, so the variable address cannot be resolved.",
          static_cast<uint64_t>(logic_addr));
   return PARAM_INVALID;
 }

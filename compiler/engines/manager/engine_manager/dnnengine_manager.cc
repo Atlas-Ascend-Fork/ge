@@ -508,13 +508,13 @@ std::string DNNEngineManager::GetCompositeEngineName(const ge::NodePtr &node_ptr
   if (recursive_depth > kMaxRecursiveDepth) {
     REPORT_INNER_ERR_MSG("E19999",
                          "Get CompositeEngineName will be terminated because too many nesting levels(%u) of "
-                         "subgraphs, last node is %s",
-                         recursive_depth, op_desc->GetName().c_str());
+                         "subgraphs, maximum allowed is %u, last node is %s",
+                         recursive_depth, kMaxRecursiveDepth, op_desc->GetName().c_str());
     GELOGE(
         PARAM_INVALID,
         "[Check][Param] Get CompositeEngineName will be terminated because too many nesting levels(%u) of subgraphs, "
-        "last node is %s",
-        recursive_depth, op_desc->GetName().c_str());
+        "maximum allowed is %u, last node is %s",
+        recursive_depth, kMaxRecursiveDepth, op_desc->GetName().c_str());
     return "";
   }
 
@@ -879,9 +879,11 @@ Status DNNEngineManager::ReadJsonFile(const std::string &file_path, JsonHandle h
 
   std::ifstream ifs(file_path);
   if (!ifs.is_open()) {
+    const int32_t err_no = errno;
+    const std::string reason = FormatErrnoReason(err_no, strerror(err_no));
     GELOGE(FAILED, "[Open][JsonFile]Failed, file %s", file_path.c_str());
     REPORT_PREDEFINED_ERR_MSG("E13001", std::vector<const char *>({"file", "errmsg"}),
-                              std::vector<const char *>({file_path.c_str(), "failed to open the file"}));
+                              std::vector<const char *>({file_path.c_str(), reason.c_str()}));
     return FAILED;
   }
 

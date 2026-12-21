@@ -112,7 +112,8 @@ Status CpuSchedModelBuilder::AddMarkStepTask(uint32_t stream_id, bool is_head) {
   const auto dump_step = DumpManager::GetInstance().GetDumpProperties(kInferSessionId).GetDumpStep();
   const auto ret = strcpy_s(task_param->dump_step, sizeof(task_param->dump_step), dump_step.c_str());
   if (ret != EOK) {
-    REPORT_INNER_ERR_MSG("E19999", "Call strcpy failed, dump_step: %s is too long", dump_step.c_str());
+    REPORT_INNER_ERR_MSG("E19999", "dump_step length %zu exceeds the maximum %u, dump_step: %s", dump_step.size(),
+                         kMaxDumpStepStrLen - 1U, dump_step.c_str());
     GELOGE(FAILED, "[Call][strcpy_s] strcpy failed, result: %d, dump_step: %s", ret, dump_step.c_str());
     return FAILED;
   }

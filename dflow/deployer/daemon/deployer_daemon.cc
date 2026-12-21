@@ -19,7 +19,9 @@ int main(int argc, char_t *argv[]) {
   std::string process_name(argv[0]);
   bool is_sub_deployer = (process_name.find("sub_deployer") != std::string::npos);
   if (ge::Configurations::GetInstance().InitInformation() != ge::SUCCESS) {
-    REPORT_INNER_ERR_MSG("E19999", "Parse configuration failed.");
+    REPORT_INNER_ERR_MSG("E19999",
+                         "Parse deployer configuration failed. Check env RESOURCE_CONFIG_PATH and the configuration "
+                         "file, and see the error log above for details.");
     return 1;
   }
 

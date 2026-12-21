@@ -1358,13 +1358,13 @@ GE_FUNC_DEV_VISIBILITY GE_FUNC_HOST_VISIBILITY void GraphUtils::WriteProtoToText
       GE_IF_BOOL_EXEC(remove(real_path) != 0, GELOGW("[WriteProto][RemovePath] Remove path %s failed", real_path));
       GE_CHK_BOOL_EXEC(fclose(file) == 0,
                        REPORT_INNER_ERR_MSG("E19999", "close file:%s failed, error:%s", real_path, strerror(errno));
-                       return, "[FClose][File] %s failed error:%s", real_path, strerror(errno));
+                       return, "[FClose][File] %s failed, error:%s", real_path, strerror(errno));
       return;
     }
   }
   GE_CHK_BOOL_EXEC(fclose(file) == 0,
                    REPORT_INNER_ERR_MSG("E19999", "close file:%s failed, error:%s", real_path, strerror(errno));
-                   return, "[FClose][File] %s failed error:%s", real_path, strerror(errno));
+                   return, "[FClose][File] %s failed, error:%s", real_path, strerror(errno));
 #else
   (void)proto;
   (void)real_path;

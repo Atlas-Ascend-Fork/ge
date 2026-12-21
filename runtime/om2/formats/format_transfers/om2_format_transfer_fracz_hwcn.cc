@@ -65,9 +65,11 @@ ge::Status CheckShapeForFracZToHwcn(const TransArgs &args) {
   if (!CheckShapeValid(args.dst_shape, kHwcnDimsNum)) {
     GELOGE(ACL_ERROR_GE_SHAPE_INVALID, "[Check][Shape]Value is invalid, dst shape %s, expect dims num %d",
            ShapeToString(args.dst_shape).c_str(), static_cast<int32_t>(kHwcnDimsNum));
-    REPORT_PREDEFINED_ERR_MSG("E10001", std::vector<const char *>({"parameter", "value", "reason"}),
-                              std::vector<const char *>({"shape", ShapeToString(args.dst_shape).c_str(),
-                                                         "Invalid destination shape check."}));
+    const std::string reason =
+        "Invalid destination shape check, expect dims num " + std::to_string(static_cast<int32_t>(kHwcnDimsNum)) + ".";
+    REPORT_PREDEFINED_ERR_MSG(
+        "E10001", std::vector<const char *>({"parameter", "value", "reason"}),
+        std::vector<const char *>({"shape", ShapeToString(args.dst_shape).c_str(), reason.c_str()}));
     return ACL_ERROR_GE_SHAPE_INVALID;
   }
   return ge::SUCCESS;

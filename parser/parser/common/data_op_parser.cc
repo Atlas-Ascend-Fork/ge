@@ -105,8 +105,14 @@ Status DataOpParser::Init5DInputTensor(const std::vector<int64_t> &shape, ge::Ge
   int64_t tensor_size = 0;
   ge::graphStatus graph_status = ge::TensorUtils::GetTensorSizeInBytes(tensor_desc, tensor_size);
   if (graph_status != ge::GRAPH_SUCCESS) {
-    REPORT_INNER_ERR_MSG("E19999", "GetTensorSizeInBytes failed");
-    GELOGE(FAILED, "[Invoke][GetTensorSizeInBytes] failed!");
+    REPORT_INNER_ERR_MSG("E19999", "GetTensorSizeInBytes failed, shape:%s, format:%s, dtype:%s",
+                         tensor_desc.GetShape().ToString().c_str(),
+                         ge::TypeUtils::FormatToSerialString(tensor_desc.GetFormat()).c_str(),
+                         ge::TypeUtils::DataTypeToSerialString(tensor_desc.GetDataType()).c_str());
+    GELOGE(FAILED, "[Invoke][GetTensorSizeInBytes] failed, shape:%s, format:%s, dtype:%s",
+           tensor_desc.GetShape().ToString().c_str(),
+           ge::TypeUtils::FormatToSerialString(tensor_desc.GetFormat()).c_str(),
+           ge::TypeUtils::DataTypeToSerialString(tensor_desc.GetDataType()).c_str());
     return domi::FAILED;
   }
   // Set the actual occupied space size
@@ -151,8 +157,13 @@ Status DataOpParser::Init5DOutputTensor(const std::vector<int64_t> &shape, ge::G
   int64_t output_size = 0;
   ge::graphStatus graph_status = ge::TensorUtilsEx::GetTensorMemorySizeInBytesWithAutoPadding(output, output_size);
   if (graph_status != ge::GRAPH_SUCCESS) {
-    REPORT_INNER_ERR_MSG("E19999", "GetTensorMemorySizeInBytesWithAutoPadding failed!");
-    GELOGE(FAILED, "[Invoke][GetTensorMemorySizeInBytesWithAutoPadding] failed!");
+    REPORT_INNER_ERR_MSG("E19999", "GetTensorMemorySizeInBytesWithAutoPadding failed, shape:%s, format:%s, dtype:%s",
+                         output.GetShape().ToString().c_str(),
+                         ge::TypeUtils::FormatToSerialString(output.GetFormat()).c_str(),
+                         ge::TypeUtils::DataTypeToSerialString(output.GetDataType()).c_str());
+    GELOGE(FAILED, "[Invoke][GetTensorMemorySizeInBytesWithAutoPadding] failed, shape:%s, format:%s, dtype:%s",
+           output.GetShape().ToString().c_str(), ge::TypeUtils::FormatToSerialString(output.GetFormat()).c_str(),
+           ge::TypeUtils::DataTypeToSerialString(output.GetDataType()).c_str());
     return domi::FAILED;
   }
   // Set the actual occupied space size
@@ -209,13 +220,17 @@ Status DataOpParser::InitOutputTensor(const std::vector<int64_t> &shape, ge::GeT
   int64_t size = output_size;
   auto valid_max_size = INT64_MAX - kTwoTimesAlign * kDataMemAlignSize;
   if (size > valid_max_size || size < 0) {
-    REPORT_INNER_ERR_MSG(
-        "E19999", "updated mem size is out of data range [0, %" PRId64 "], shape:%s, format:%s, datatype:%s",
-        valid_max_size, output_shape.ToString().c_str(), ge::TypeUtils::FormatToSerialString(format).c_str(),
-        ge::TypeUtils::DataTypeToSerialString(data_type).c_str());
+    REPORT_INNER_ERR_MSG("E19999",
+                         "updated mem size is out of data range [0, %" PRId64 "], size:%" PRId64
+                         ", shape:%s, format:%s, "
+                         "datatype:%s",
+                         valid_max_size, size, output_shape.ToString().c_str(),
+                         ge::TypeUtils::FormatToSerialString(format).c_str(),
+                         ge::TypeUtils::DataTypeToSerialString(data_type).c_str());
     GELOGE(FAILED,
-           "[Check][Size] updated mem size is out of data range [0, %" PRId64 "], shape:%s, format:%s, datatype:%s",
-           valid_max_size, output_shape.ToString().c_str(), ge::TypeUtils::FormatToSerialString(format).c_str(),
+           "[Check][Size] updated mem size is out of data range [0, %" PRId64 "], size:%" PRId64
+           ", shape:%s, format:%s, datatype:%s",
+           valid_max_size, size, output_shape.ToString().c_str(), ge::TypeUtils::FormatToSerialString(format).c_str(),
            ge::TypeUtils::DataTypeToSerialString(data_type).c_str());
     return FAILED;
   } else {

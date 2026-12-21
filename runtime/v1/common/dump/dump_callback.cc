@@ -500,9 +500,18 @@ bool DumpConfigValidator::DumpDebugCheck(const nlohmann::json &jsDumpConfig) {
     return false;
   }
 
-  if (dumpPath.empty() || (!CheckDumpPath(jsDumpConfig))) {
+  if (dumpPath.empty()) {
     GELOGE(ACL_GE_INVALID_DUMP_CONFIG, "[Check][DumpDebug]dump_path is empty in dump config");
-    REPORT_INNER_ERR_MSG("E19999", "dump path is invalid in dump config");
+    REPORT_INNER_ERR_MSG("E19999", "dump_path is empty in dump config");
+    return false;
+  }
+  if (!CheckDumpPath(jsDumpConfig)) {
+    GELOGE(ACL_GE_INVALID_DUMP_CONFIG,
+           "[Check][DumpDebug]dump_path[%s] is invalid, it must be a non-empty path of no more than %u characters",
+           dumpPath.c_str(), MAX_DUMP_PATH_LENGTH);
+    REPORT_INNER_ERR_MSG("E19999",
+                         "dump_path[%s] is invalid, it must be a non-empty path of no more than %u characters",
+                         dumpPath.c_str(), MAX_DUMP_PATH_LENGTH);
     return false;
   }
 
