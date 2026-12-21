@@ -15,6 +15,7 @@
 #include "graph/utils/node_utils.h"
 #include "graph/utils/graph_utils.h"
 #include "ascendc_ir/ascendc_ir_core/asc_graph_ge_bridge.h"
+#include "ascendc_ir/ascendc_ir_core/improve_precision_cast.h"
 #include "utils/autofuse_utils.h"
 #include "fusion/autofuse_attrs.h"
 #include "post_process/post_process_util.h"
@@ -161,7 +162,11 @@ Status IsNeedInsertCastBeforeStore(const AscGraph &asc_graph, const NodePtr &sto
 
 NodePtr CreateCastNode(AscGraph &asc_graph, const NodePtr &node) {
   const std::string name = "Cast_" + node->GetName() + "_" + std::to_string(AutofuseUtils::GenUniqueNumber());
-  return af::AscGraphAddAscirNodeByType(asc_graph, kCastType.c_str(), name.c_str(), 0U, 0U);
+  const auto cast_node = af::AscGraphAddAscirNodeByType(asc_graph, kCastType.c_str(), name.c_str(), 0U, 0U);
+  // 标记为精度提升流程插入的 Cast：标记写入节点的 IR 属性，随 AscGraph 序列化后保留，
+  // AutoFuse 侧据此区分精度提升流程插入的 Cast 和模型自带的 Cast
+  af::MarkImprovePrecisionCast(cast_node);
+  return cast_node;
 }
 
 Status ConstructAndInsertCastNode(AscGraph &asc_graph, const NodePtr &peer_in_node, NodePtr &c_node,
