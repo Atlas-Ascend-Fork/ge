@@ -2040,7 +2040,7 @@ Status GraphPrepare::PrepareInit(const GraphNodePtr &graph_node, uint64_t sessio
 
 Status GraphPrepare::NormalizeGraph(const ComputeGraphPtr &compute_graph,
                                     const std::map<std::string, std::string> &options,
-                                    const std::vector<GeTensor> &user_input, bool skip_optimize_after_norm) {
+                                    const std::vector<GeTensor> &user_input) {
   GetLocalOmgContext().type = static_cast<domi::FrameworkType>(options_.framework_type);
   GE_CHECK_NOTNULL(compute_graph);
   compute_graph_ = compute_graph;
@@ -2054,7 +2054,7 @@ Status GraphPrepare::NormalizeGraph(const ComputeGraphPtr &compute_graph,
   GraphLint graph_lint;
   (void)graph_lint.Verify(compute_graph);
 
-  if (!graph_normalized_ && !skip_optimize_after_norm) {
+  if (!graph_normalized_) {
     GraphOptimize graph_optimize;
     PP_RUN_AND_DUMP("OptimizeAfterGraphNormalization", graph_optimize.OptimizeAfterGraphNormalization, compute_graph_);
   }

@@ -283,31 +283,20 @@ void PropagatePullable(std::vector<NodePtr> &uninferred_nodes, std::vector<NodeP
     }
   }
 }
-bool HasDynamicExecuteShapeRange(const std::map<std::string, std::string> &graph_options) {
-  const auto mode_iter = graph_options.find(OPTION_EXEC_DYNAMIC_EXECUTE_MODE);
-  if (mode_iter == graph_options.end() || mode_iter->second != "dynamic_execute") {
-    return false;
-  }
-  const auto range_iter = graph_options.find(OPTION_EXEC_DATA_INPUTS_SHAPE_RANGE);
-  return range_iter != graph_options.end() && !range_iter->second.empty();
-}
 }  // namespace
 
 Status JitInferUtils::InferSymbolForGraph(const ComputeGraphPtr &graph, const std::vector<GeTensor> &inputs,
-                                          std::vector<NodePtr> &inferred_nodes,
-                                          const std::map<std::string, std::string> &graph_options) {
-  GE_ASSERT_SUCCESS(PrepareBeforeInferSymbol(graph, inputs, graph_options));
+                                          std::vector<NodePtr> &inferred_nodes) {
+  GE_ASSERT_SUCCESS(PrepareBeforeInferSymbol(graph, inputs));
   GE_ASSERT_SUCCESS(InferGraphAndGetInferredNodes(graph, inputs, inferred_nodes));
   return SUCCESS;
 }
 
-Status JitInferUtils::PrepareBeforeInferSymbol(const ComputeGraphPtr &graph, const std::vector<GeTensor> &inputs,
-                                               const std::map<std::string, std::string> &graph_options) {
+Status JitInferUtils::PrepareBeforeInferSymbol(const ComputeGraphPtr &graph, const std::vector<GeTensor> &inputs) {
   GE_ASSERT_SUCCESS(GeOptInfo::SetOptInfo());
 
   GraphNodePtr graph_node = make_shared<GraphNode>(0);
   graph_node->SetComputeGraph(graph);
-  graph_node->SetOptions(graph_options);
   GraphPtr graph_ptr = std::make_shared<Graph>(GraphUtilsEx::CreateGraphFromComputeGraph(graph));
   graph_node->SetGraph(graph_ptr);
 
@@ -315,11 +304,8 @@ Status JitInferUtils::PrepareBeforeInferSymbol(const ComputeGraphPtr &graph, con
   GraphOptimize graph_optimize;
   GE_ASSERT_SUCCESS(graph_prepare.PrepareInit(graph_node, graph->GetSessionID()));
   GE_ASSERT_SUCCESS(graph_optimize.HandleSummaryOp(graph));
-  const bool has_dynamic_shape_range = HasDynamicExecuteShapeRange(graph_options);
-  if (!has_dynamic_shape_range) {
-    graph_prepare.SetGraphNormalized(true);  // to skip GraphOptimize::OptimizeAfterGraphNormalization
-  }
-  GE_ASSERT_SUCCESS(graph_prepare.NormalizeGraph(graph, graph_node->GetOptions(), inputs, has_dynamic_shape_range));
+  graph_prepare.SetGraphNormalized(true);  // to skip GraphOptimize::OptimizeAfterGraphNormalization
+  GE_ASSERT_SUCCESS(graph_prepare.NormalizeGraph(graph, graph_node->GetOptions(), inputs));
   // 与标准编译管线 GraphManager::PreRunOptimizeOriginalGraph 的阶段序列对齐：
   // 符号推导基于未经 FE prepare 的图进行，而 sliced graph 最终编译时仍会执行这两个
   // 阶段，会导致"推导图"与"编译图"状态不一致（切图边界与可符号化节点集合错位）。
