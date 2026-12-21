@@ -8,6 +8,7 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 
+#include <algorithm>
 #include <numeric>
 #include <gtest/gtest.h>
 
@@ -89,8 +90,8 @@ TEST_F(ConcatSliceSimplificationPassTest, OptimizeSuccessAndPrune) {
     concat_0.SetShape({32, 5});
     auto slice_0 = es::SliceD(concat_0, {1, 2}, {4, 2});
     slice_0.SetSymbolShape({"4", "2"});
-    auto slice_1 = es::SliceD(concat_0, {1, 2}, {4, -1});
-    slice_1.SetSymbolShape({"4", "3"});
+    auto slice_1 = es::SliceD(concat_0, {1, 2}, {-1, -1});
+    slice_1.SetSymbolShape({"31", "3"});
     es_graph.SetOutput(slice_0, 0);
     es_graph.SetOutput(slice_1, 1);
   }
@@ -123,6 +124,20 @@ TEST_F(ConcatSliceSimplificationPassTest, OptimizeSuccessAndPrune) {
   auto data_1_node = graph->FindNode("data_1");
   ASSERT_TRUE(data_1_node != nullptr);
   EXPECT_EQ(data_1_node->GetOutDataNodes().size(), 3);
+  std::vector<std::vector<int64_t>> slice_sizes;
+  for (const auto &node : data_1_node->GetOutDataNodes()) {
+    if (node->GetType() != kOpTypeSliceD) {
+      continue;
+    }
+    std::vector<int64_t> offsets;
+    std::vector<int64_t> sizes;
+    ASSERT_TRUE(AttrUtils::GetListInt(node->GetOpDesc(), "offsets", offsets));
+    ASSERT_TRUE(AttrUtils::GetListInt(node->GetOpDesc(), "size", sizes));
+    EXPECT_EQ(offsets, (std::vector<int64_t>{1, 1}));
+    slice_sizes.push_back(sizes);
+  }
+  std::sort(slice_sizes.begin(), slice_sizes.end());
+  EXPECT_EQ(slice_sizes, (std::vector<std::vector<int64_t>>{{4, 2}, {31, 3}}));
   EXPECT_TRUE(prune_invoked);
   EXPECT_FALSE(const_folding_invoked);
 }

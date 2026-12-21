@@ -94,14 +94,25 @@ graphStatus ConcatSliceSimplificationPass::HandleSlice(const NodePtr &node) {
   // replace node
   const auto &[src_node, src_node_out_anchor] =
       NodeUtils::GetInDataNodeAndAnchorByIndex(*concat_node, static_cast<int32_t>(input_index));
+  GE_ASSERT_NOTNULL(src_node);
+  const auto &input_desc = src_node->GetOpDesc()->GetOutputDesc(src_node_out_anchor->GetIdx());
+  const auto &input_shape = input_desc.GetShape();
+  for (size_t i = 0; i < sizes.size(); ++i) {
+    if (sizes[i] != -1) {
+      continue;
+    }
+    if ((i >= input_shape.GetDimNum()) || (offsets[i] < 0) || (input_shape.GetDim(i) < offsets[i])) {
+      GELOGD("Skip slice %s: cannot resolve size -1 at axis %zu", node->GetNamePtr(), i);
+      return GRAPH_SUCCESS;
+    }
+    sizes[i] = input_shape.GetDim(i) - offsets[i];
+  }
   GELOGD("found single source input, index = %zu, src_node = %s(%s)", input_index, src_node->GetNamePtr(),
          src_node->GetTypePtr());
-  GE_ASSERT_NOTNULL(src_node);
   const std::string new_name = node->GetName() + "_by_ConcatSliceSimplificationPass";
   auto new_slice_node = AddNewSliceNode(node->GetOwnerComputeGraph(), new_name, offsets, sizes);
   GE_ASSERT_NOTNULL(new_slice_node);
-  GE_ASSERT_GRAPH_SUCCESS(new_slice_node->GetOpDesc()->UpdateInputDesc(
-      0, src_node->GetOpDesc()->GetOutputDesc(src_node_out_anchor->GetIdx())));
+  GE_ASSERT_GRAPH_SUCCESS(new_slice_node->GetOpDesc()->UpdateInputDesc(0, input_desc));
   GE_ASSERT_GRAPH_SUCCESS(new_slice_node->GetOpDesc()->UpdateOutputDesc(0, node->GetOpDesc()->GetOutputDesc(0)));
   GE_ASSERT_GRAPH_SUCCESS(GraphUtils::ReplaceNodesOutDataAnchors({new_slice_node}, {node}, {0}));
   NodeUtils::UnlinkAll(*node);
