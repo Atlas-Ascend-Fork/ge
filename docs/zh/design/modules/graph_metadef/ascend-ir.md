@@ -127,7 +127,6 @@ AscendIR 选择将连接关系内嵌于节点的锚点系统，而非使用独�
 3. **内存效率**：weak_ptr 避免循环引用，anchor 本身是节点的组成部分而非独立对象，减少了内存分配次数。
 4. **图变换友好**：GE 编译器的大量 Pass（融合、常量折叠、死代码消除）需要频繁修改图结构。锚点系统使得"断开旧连接、建立新连接"操作非常局部化，不需要全局重构。
 
-使用 `weak_ptr` 意味着每次访问都需要 `lock()` 操作，但在图编译的语境下，这一开销远小于简化图变换带来的收益。
 
 ## 3. 图结构：ComputeGraph 的设计
 
@@ -148,7 +147,7 @@ ComputeGraphImpl 的核心成员：
 
 **删除节点**（`RemoveNode`）：这是一个复合操作——首先删除该节点关联的所有 Const 输入节点，然后从 input_nodes_ 和 output_nodes_info_ 中移除，再调用 `IsolateNode` 断开所有连边（将上游输出直接连接到下游输入，bypass 被删除的节点），最后从 nodes_ 列表中移除。
 
-**融合节点**（`FuseNodeKeepTopo`）：用于算子融合场景，将多个原始节点替换为一组融合算子。插入位置选择在原始节点中 topo id 最小的位置，同时继承原始节点的流标签、SuperKernel 属性和核数配置。
+**融合节点**（`FuseNodeKeepTopo`）：用于算子融合场景，将多个原始节点替换为一组融合算子。插入位置选择在原始节点中topo id最小的位置，同时继承原始节点的流标签、SuperKernel属性和核数配置。其中的属性继承部分另以`GraphUtils`的静态入口**`GraphUtils::InheritAttrsFromOriginNodes`**单独提供：先按`IsSupportFuse`校验被融合节点集合，再把上述继承属性直接写入调用方给定的`OpDesc`，不向图中插入任何节点、不依赖图实例状态，供融合替换链在不构造临时节点的情况下取得继承属性。
 
 ### 3.3 子图管理
 
@@ -318,11 +317,11 @@ ModelDef
 
 `graph/utils/` 目录提供了丰富的图操作工具：
 
-- **GraphUtils**：图级别的操作（AddEdge、RemoveEdge、ReplaceEdgeSrc、CopyGraph、DumpGraph 等）
-- **NodeUtils**：节点级别的操作（GetInDataNodes、MoveOutputEdges、IsAnchorStatusSet 等）
+- **GraphUtils**：图级别的操作（AddEdge、RemoveEdge、ReplaceEdgeSrc、CopyGraph、DumpGraph等）。与融合替换链相关的两个新增入口：**`IsolateAndRemoveNodesWithoutRelink`**按调用方给定顺序对一组节点逐个执行与`IsolateNode` + `RemoveNodeWithoutRelink` + `ClearOwnerGraph(nullptr)`完全相同的处理，区别只在节点表定位方式——进入时单趟遍历节点表缓存各待删节点的迭代器（找齐即停），之后每个节点O(log n)二分定位，替代逐节点从头`find`；回调内不得修改节点表（尾部追加除外）。**`IsOpDescLosslessCloneable`**只读判定`CopyOpDesc`能否无损克隆给定`OpDesc`（排除不进protobuf也不在补齐清单里的推导函数、tiling信息、算子库/引擎名、子图实例、required attr、无序列化器的属性与TensorDesc的`expand_dims_rule`），替换链据此决定替换图节点直接移入目标图还是回退拷贝。
+- **NodeUtils**：节点级别的操作（GetInDataNodes、MoveOutputEdges、IsAnchorStatusSet等）。其中`Node::GetOutNodesPtr`的缓冲区重载把出边邻居追加到调用方提供的缓冲区，不分配临时容器、不修改图状态
 - **OpDescUtils**：OpDesc 操作（SetSubgraphInstanceName、ClearInDesc 等）
 - **TensorUtils**：张量操作（CalcTensorMemSize 等）
-- **AnchorUtils**：锚点操作（GetStatus、SetStatus、GetIdx）
+- **AnchorUtils**：锚点操作（GetStatus、SetStatus、GetIdx）。其中`OutDataAnchor::GetPeerInDataAnchorsPtr`的缓冲区重载把对端锚点追加到调用方提供的缓冲区，不分配临时容器、不修改图状态，供判环等热路径复用缓冲。
 - **TypeUtils**：类型转换（DataType ↔ 字符串、Format ↔ 字符串）
 
 这些工具类大多以**静态方法**的形式提供，采用函数式风格，不持有状态。这是 AscendIR 设计中的一个惯用模式：**核心对象（Graph/Node/OpDesc/Anchor）提供数据访问接口，工具类提供复合操作**。

@@ -1014,29 +1014,36 @@ bool ComputeGraphImpl::IsSupportFuse(const std::vector<NodePtr> &nodes, std::str
   return true;
 }
 
-std::vector<NodePtr> ComputeGraphImpl::FuseNodeKeepTopo(const std::vector<NodePtr> &ori_nodes,
-                                                        const std::vector<OpDescPtr> &fusion_ops,
-                                                        const ComputeGraphPtr &compute_graph) {
+graphStatus ComputeGraphImpl::InheritAttrsForFusion(const std::vector<NodePtr> &ori_nodes,
+                                                    const std::vector<OpDescPtr> &fusion_ops) {
   std::string failed_reason;
   GE_WARN_ASSERT(IsSupportFuse(ori_nodes, failed_reason), failed_reason.c_str());
   if (InheritUserSteamLabelFromOriginNodes(ori_nodes, fusion_ops) != GRAPH_SUCCESS) {
     GELOGD("Abandoned to fuse nodes because inherit user stream label failed.");
-    return {};
+    return GRAPH_FAILED;
   }
   if (InheritSkFromOriginNodes(ori_nodes, fusion_ops) != GRAPH_SUCCESS) {
     GELOGI("Skip node fusion due to sk attrs inheritance issue.");
-    return {};
+    return GRAPH_FAILED;
   }
   if (InheritCoreNumFromOriginNodes(ori_nodes, fusion_ops) != GRAPH_SUCCESS) {
-    return {};
+    return GRAPH_FAILED;
   }
   if (InheritDeterministicFromOriginNodes(ori_nodes, fusion_ops) != GRAPH_SUCCESS) {
-    return {};
+    return GRAPH_FAILED;
   }
   if (InheritDeterministicLevelFromOriginNodes(ori_nodes, fusion_ops) != GRAPH_SUCCESS) {
+    return GRAPH_FAILED;
+  }
+  return GRAPH_SUCCESS;
+}
+
+std::vector<NodePtr> ComputeGraphImpl::FuseNodeKeepTopo(const std::vector<NodePtr> &ori_nodes,
+                                                        const std::vector<OpDescPtr> &fusion_ops,
+                                                        const ComputeGraphPtr &compute_graph) {
+  if (InheritAttrsForFusion(ori_nodes, fusion_ops) != GRAPH_SUCCESS) {
     return {};
   }
-
   auto min_id_node = NodeUtils::GetNodeWithMinimalId(ori_nodes);
   GE_ASSERT_NOTNULL(min_id_node);
   return InsertNodes(min_id_node, fusion_ops, compute_graph);

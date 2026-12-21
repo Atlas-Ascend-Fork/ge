@@ -140,6 +140,10 @@ class PythonPatternFusionPassAdapter : public PatternFusionPassV2 {
 
   bool IsValid() const;
 
+  // Python pattern 缓存：首次 Run 经 bridge 跨界回调后缓存结果，executor 生命周期内复用，
+  // Patterns() 跨界回调次数从 (1+子图数)/图 降为 1/executor。回调失败不写缓存（下次 Run 重试）。
+  Status Run(GraphPtr &graph, CustomPassContext &pass_context) override;
+
  protected:
   std::vector<PatternUniqPtr> Patterns() override;
   bool MeetRequirements(const std::unique_ptr<MatchResult> &match_result, CustomPassContext &pass_context) override;
@@ -150,6 +154,9 @@ class PythonPatternFusionPassAdapter : public PatternFusionPassV2 {
       std::pair<std::unique_ptr<PythonPassHolder>, std::unique_ptr<PatternMatcherConfig>> init);
 
   std::unique_ptr<PythonPassHolder> holder_;
+  std::vector<PatternUniqPtr> cached_patterns_;                 // executor 生命周期内复用的 pattern 缓存
+  bool patterns_cached_ = false;                                // 仅成功回调后置位，失败保持 false 以便重试
+  std::unique_ptr<PatternMatcherConfig> adapter_match_config_;  // 自持匹配配置（基类成员私有）
 };
 
 class PythonDecomposePassAdapter : public DecomposePassV2 {

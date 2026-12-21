@@ -374,3 +374,55 @@ TEST_F(UtestDim1TransposeToSqueezePass, replace_transpse_inserted_by_fe_not_trig
   EXPECT_TestTransposeInsertedByFeNotTrigger<uint64_t, DT_UINT64, int32_t, DT_INT32>(data_vec, dim_value_vec,
                                                                                      result_vec);
 }
+TEST_F(UtestDim1TransposeToSqueezePass, replace_transpse_inherits_control_edges) {
+  std::vector<int64_t> data_vec = {1, 16, 32, 64};
+  std::vector<int32_t> dim_value_vec = {1, 0, 2, 3};
+  std::vector<int64_t> result_vec = {16, 1, 32, 64};
+  ComputeGraphPtr graph =
+      BuildGraph<uint64_t, DT_UINT64, int32_t, DT_INT32>(data_vec, dim_value_vec, result_vec, TRANSPOSE, false);
+  auto transpose = graph->FindNode("Transpose");
+  ASSERT_NE(transpose, nullptr);
+  auto ctrl_in = graph->AddNode(std::make_shared<OpDesc>("ctrl_in", NOOP));
+  auto ctrl_out = graph->AddNode(std::make_shared<OpDesc>("ctrl_out", NOOP));
+  ASSERT_NE(ctrl_in, nullptr);
+  ASSERT_NE(ctrl_out, nullptr);
+  ctrl_in->Init();
+  ctrl_out->Init();
+  ASSERT_EQ(GraphUtils::AddEdge(ctrl_in->GetOutControlAnchor(), transpose->GetInControlAnchor()), GRAPH_SUCCESS);
+  ASSERT_EQ(GraphUtils::AddEdge(transpose->GetOutControlAnchor(), ctrl_out->GetInControlAnchor()), GRAPH_SUCCESS);
+  EXPECT_EQ(6U, graph->GetDirectNodesSize());
+
+  std::shared_ptr<Dim1TransposeToSqueezePass> pass = std::make_shared<Dim1TransposeToSqueezePass>();
+  EXPECT_EQ(SUCCESS, pass->Run(transpose));
+  EXPECT_EQ(8U, graph->GetDirectNodesSize());
+
+  auto squeeze = graph->FindNode("Transpose_replaced_Squeeze");
+  auto unsqueeze = graph->FindNode("Transpose_replaced_Unsqueeze");
+  auto noop_in = graph->FindNode("noop_in_Transpose_replaced_Squeeze");
+  auto noop_out = graph->FindNode("noop_out_Transpose_replaced_Unsqueeze");
+  ASSERT_NE(squeeze, nullptr);
+  ASSERT_NE(unsqueeze, nullptr);
+  ASSERT_NE(noop_in, nullptr);
+  ASSERT_NE(noop_out, nullptr);
+  EXPECT_EQ(graph->FindNode("Transpose"), nullptr);
+  EXPECT_EQ(graph->FindNode("dim"), nullptr);
+  const auto names = [](const Node::Vistor<NodePtr> &nodes) {
+    std::vector<std::string> result;
+    for (const auto &node : nodes) {
+      result.emplace_back(node->GetName());
+    }
+    std::sort(result.begin(), result.end());
+    return result;
+  };
+  EXPECT_EQ(names(noop_in->GetInControlNodes()), (std::vector<std::string>{"ctrl_in"}));
+  EXPECT_EQ(names(noop_in->GetOutControlNodes()),
+            (std::vector<std::string>{"Transpose_replaced_Squeeze", "Transpose_replaced_Unsqueeze"}));
+  EXPECT_EQ(names(noop_out->GetInControlNodes()),
+            (std::vector<std::string>{"Transpose_replaced_Squeeze", "Transpose_replaced_Unsqueeze"}));
+  EXPECT_EQ(names(noop_out->GetOutControlNodes()), (std::vector<std::string>{"ctrl_out"}));
+  EXPECT_EQ(names(squeeze->GetInControlNodes()), (std::vector<std::string>{"noop_in_Transpose_replaced_Squeeze"}));
+  EXPECT_EQ(names(squeeze->GetOutControlNodes()), (std::vector<std::string>{"noop_out_Transpose_replaced_Unsqueeze"}));
+  EXPECT_EQ(names(unsqueeze->GetInControlNodes()), (std::vector<std::string>{"noop_in_Transpose_replaced_Squeeze"}));
+  EXPECT_EQ(names(unsqueeze->GetOutControlNodes()),
+            (std::vector<std::string>{"noop_out_Transpose_replaced_Unsqueeze"}));
+}

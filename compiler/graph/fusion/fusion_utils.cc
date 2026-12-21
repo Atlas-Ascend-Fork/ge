@@ -9,7 +9,9 @@
  */
 
 #include <algorithm>
+#include <functional>
 #include <fstream>
+#include <unordered_map>
 #include <unordered_set>
 #include "graph/utils/graph_utils_ex.h"
 #include "graph/utils/op_type_utils.h"
@@ -100,8 +102,80 @@ std::vector<NodePtr> ToNodePtrs(const std::vector<GNode> &nodes) {
   return node_ptrs;
 }
 
+namespace {
+// 连续内存 + 线性探测的 epoch 集合：判重不分配节点、不 clear，跨调用只递增 epoch。
+// 相比 unordered_map：无链地址指针追逐、无每调用 clear()/rehash，缓存局部性更好。
+class EpochSet {
+ public:
+  void Begin() {
+    ++gen_;
+    if (gen_ == 0U) {
+      std::fill(gens_.begin(), gens_.end(), 0U);
+      gen_ = 1U;
+    }
+    size_ = 0U;
+    if (keys_.empty()) {
+      Rehash(1024U);
+    }
+  }
+
+  bool Insert(const Node *node) {
+    if ((size_ + 1U) * 10U >= keys_.size() * 7U) {
+      Rehash(keys_.size() * 2U);
+    }
+    const size_t mask = keys_.size() - 1U;
+    size_t idx = Hash(node) & mask;
+    while (gens_[idx] == gen_) {
+      if (keys_[idx] == node) {
+        return false;
+      }
+      idx = (idx + 1U) & mask;
+    }
+    gens_[idx] = gen_;
+    keys_[idx] = node;
+    ++size_;
+    return true;
+  }
+
+ private:
+  static size_t Hash(const Node *node) {
+    return std::hash<const Node *>{}(node);
+  }
+
+  void Rehash(size_t new_size) {
+    std::vector<const Node *> old_keys;
+    std::vector<uint32_t> old_gens;
+    old_keys.swap(keys_);
+    old_gens.swap(gens_);
+    keys_.assign(new_size, nullptr);
+    gens_.assign(new_size, 0U);
+    const size_t mask = new_size - 1U;
+    for (size_t j = 0U; j < old_keys.size(); ++j) {
+      if (old_gens[j] != gen_) {
+        continue;
+      }
+      const Node *const node = old_keys[j];
+      size_t idx = Hash(node) & mask;
+      while (gens_[idx] == gen_) {
+        idx = (idx + 1U) & mask;
+      }
+      gens_[idx] = gen_;
+      keys_[idx] = node;
+    }
+  }
+
+  std::vector<const Node *> keys_;
+  std::vector<uint32_t> gens_;
+  uint32_t gen_{0U};
+  size_t size_{0U};
+};
+}  // namespace
+
 // 公共实现：过滤无效节点后做局部 BFS 判环。
 // matched_nodes 需已确保非空且均为有效节点（非 nullptr 且有 owner_graph）。
+// 以匹配集合 S 为起点：从 S 的外部后继沿数据/控制出边正向遍历，回到 S 即成环。
+// 判重使用线程内复用的 epoch 表（只递增 epoch，不逐次清空）；邻接遍历复用调用方 buffer。
+// 遍历域与判环结果与原实现一致（数据+控制出边、跳过 S 内部边、回到 S 即成环）。
 static bool WillCauseCycleIfFuseImpl(const std::vector<NodePtr> &matched_nodes) {
   // 单节点集合特判：SubgraphRewriter 的替换流程（RelinkSubgraphIO 一比一重连数据边、
   // InheritExecutionOrder 迁移控制边）保持融合集合的边界边不变，单节点替换不可能产生
@@ -113,37 +187,62 @@ static bool WillCauseCycleIfFuseImpl(const std::vector<NodePtr> &matched_nodes) 
   // 把 matched_nodes 集合 S 融成一个节点是否会成环，等价于：从 S 的某个"外部后继"出发，
   // 沿有向边（数据+控制后继）正向能否回到 S。能回到即成环。无状态局部 BFS，O(V+E)，
   // 不依赖任何缓存/连通矩阵，多线程各判各的，天然并发安全。
-  std::unordered_set<const Node *> fused;
+  //
+  // 实现要点：
+  // 1) 邻接遍历走 Node::GetOutNodesPtr(caller buffer)，不再每次 GetOutNodesPtr()/GetPeerInDataAnchorsPtr()
+  //    分配临时 vector；buffer 在线程内复用，容量只增不减。
+  // 2) 判重使用线程内的 epoch 表，只递增 epoch、不逐次清空，避免反复 rehash 与清空开销。
+  // 3) S 很小（pattern 规模），用 vector + 线性查找代替每次构造 unordered_set。
+  std::vector<const Node *> fused;
+  fused.reserve(matched_nodes.size());
   for (const auto &node : matched_nodes) {
-    fused.insert(node.get());
+    fused.push_back(node.get());
   }
-  std::unordered_set<const Node *> visited;
-  std::queue<const Node *> to_visit;
-  // 起点：S 各节点的外部直接后继（跳过 S 内部边）
-  for (const auto &node : matched_nodes) {
-    for (const auto *const out_node : node->GetOutNodesPtr()) {
-      if ((out_node == nullptr) || (fused.count(out_node) > 0)) {
-        continue;
-      }
-      if (visited.insert(out_node).second) {
-        to_visit.push(out_node);
+  const auto in_fused = [&fused](const Node *node) {
+    for (const auto *member : fused) {
+      if (member == node) {
+        return true;
       }
     }
-  }
-  // 从外部后继正向 BFS；若回到 S 内任一节点，说明存在经过外部节点又绕回 S 的路径，融合后成环
-  while (!to_visit.empty()) {
-    const auto *const cur = to_visit.front();
-    to_visit.pop();
-    for (const auto *const out_node : cur->GetOutNodesPtr()) {
+    return false;
+  };
+
+  static thread_local EpochSet visited;
+  visited.Begin();
+  const auto mark_visited = [](const Node *node) { return visited.Insert(node); };
+
+  // frontier 用 vector + head 下标复用，避免每次调用构造/销毁 deque。
+  static thread_local std::vector<const Node *> frontier;
+  static thread_local std::vector<Node *> out_nodes;
+  frontier.clear();
+  size_t head = 0U;
+  const auto push_successors = [&](const Node *node, const bool stop_on_fused) {
+    out_nodes.clear();
+    node->GetOutNodesPtr(out_nodes);
+    for (const auto *out_node : out_nodes) {
       if (out_node == nullptr) {
         continue;
       }
-      if (fused.count(out_node) > 0) {
-        return true;
+      if (in_fused(out_node)) {
+        if (stop_on_fused) {
+          return true;
+        }
+        continue;
       }
-      if (visited.insert(out_node).second) {
-        to_visit.push(out_node);
+      if (mark_visited(out_node)) {
+        frontier.push_back(out_node);
       }
+    }
+    return false;
+  };
+
+  for (const auto &node : matched_nodes) {
+    (void)push_successors(node.get(), false);
+  }
+  while (head < frontier.size()) {
+    const Node *const cur = frontier[head++];
+    if (push_successors(cur, true)) {
+      return true;
     }
   }
   return false;
@@ -180,28 +279,42 @@ std::unique_ptr<SubgraphBoundary> FusionUtils::BuildSubgraphBoundaryFromNode(con
   return ge::MakeUnique<SubgraphBoundary>(subgraph_inputs, subgraph_outputs);
 }
 
+namespace {
+Status MarkPassNameOnNodesImpl(const Graph &replacement, const std::vector<NodePtr> &subgraph_nodes,
+                               const std::string &pass_name) {
+  const auto replacement_graph = GraphUtilsEx::GetComputeGraph(replacement);
+  GE_ASSERT_NOTNULL(replacement_graph);
+  for (const auto &node : replacement_graph->GetAllNodes()) {
+    GE_ASSERT_NOTNULL(node);
+    const auto op_desc = node->GetOpDesc();
+    GE_ASSERT_NOTNULL(op_desc, "Node[%s][%s] has null op_desc.", node->GetNamePtr(), node->GetTypePtr());
+    GE_ASSERT_SUCCESS(fe::GraphPassUtil::StoreAndUpdataOriginFusionPassName(op_desc, subgraph_nodes, pass_name),
+                      "Failed to mark pass name[%s] on node[%s][%s].", pass_name.c_str(), node->GetNamePtr(),
+                      node->GetTypePtr());
+    if (!OpTypeUtils::IsDataNode(node->GetTypePtr()) && !OpTypeUtils::IsGraphOutputNode(node->GetTypePtr())) {
+      fe::GraphPassUtil::RecordOriginalOpAttrs(subgraph_nodes, op_desc, pass_name);
+    }
+  }
+  return SUCCESS;
+}
+}  // namespace
+
 Status FusionUtils::MarkPassNameOnReplacementNodes(const std::unique_ptr<Graph> &replacement,
                                                    const std::unique_ptr<SubgraphBoundary> &subgraph,
                                                    const std::string &pass_name) {
   GE_ASSERT_NOTNULL(replacement);
   GE_ASSERT_NOTNULL(subgraph);
-  const auto replacement_graph = GraphUtilsEx::GetComputeGraph(*replacement);
-  GE_ASSERT_NOTNULL(replacement_graph);
   InnerSubgraphBoundary inner_boundary;
   std::string boundary_invalid_reason;
   GE_ASSERT_SUCCESS(inner_boundary.Init(*subgraph, boundary_invalid_reason), boundary_invalid_reason.c_str());
-  for (const auto &node : replacement_graph->GetAllNodes()) {
-    GE_ASSERT_NOTNULL(node);
-    const auto op_desc = node->GetOpDesc();
-    GE_ASSERT_NOTNULL(op_desc, "Node[%s][%s] has null op_desc.", node->GetNamePtr(), node->GetTypePtr());
-    GE_ASSERT_SUCCESS(
-        fe::GraphPassUtil::StoreAndUpdataOriginFusionPassName(op_desc, inner_boundary.GetNodes(), pass_name),
-        "Failed to mark pass name[%s] on node[%s][%s].", pass_name.c_str(), node->GetNamePtr(), node->GetTypePtr());
-    if (!OpTypeUtils::IsDataNode(node->GetTypePtr()) && !OpTypeUtils::IsGraphOutputNode(node->GetTypePtr())) {
-      fe::GraphPassUtil::RecordOriginalOpAttrs(inner_boundary.GetNodes(), op_desc, pass_name);
-    }
-  }
-  return SUCCESS;
+  return MarkPassNameOnNodesImpl(*replacement, inner_boundary.GetNodes(), pass_name);
+}
+
+Status FusionUtils::MarkPassNameOnReplacementNodes(const std::unique_ptr<Graph> &replacement,
+                                                   const std::vector<NodePtr> &subgraph_nodes,
+                                                   const std::string &pass_name) {
+  GE_ASSERT_NOTNULL(replacement);
+  return MarkPassNameOnNodesImpl(*replacement, subgraph_nodes, pass_name);
 }
 
 std::string FusionUtils::ToString(const std::unique_ptr<Graph> &graph) {

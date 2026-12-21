@@ -6535,4 +6535,78 @@ TEST_F(UtestGraphUtils, CovAddDataNodeParentNodeWithoutInputMapping) {
   EXPECT_EQ(err, GRAPH_SUCCESS);
   EXPECT_NE(data_node, nullptr);
 }
+
+// 仅带动态输入/输出描述、普通属性与描述属性的 OpDesc，CopyOpDesc 不会丢信息，可走无损克隆快路径
+TEST_F(UtestGraphUtils, IsOpDescLosslessCloneable_PlainOpDescWithTensorDescAttrs) {
+  auto op_desc = MakeShared<OpDesc>("plain", "Relu");
+  op_desc->AddDynamicInputDesc("x", 2, true);
+  op_desc->AddDynamicOutputDesc("y", 2, true);
+  EXPECT_TRUE(AttrUtils::SetStr(op_desc, "attr", "value"));
+  EXPECT_TRUE(AttrUtils::SetInt(op_desc->MutableInputDesc(0), "desc_attr", 7));
+  EXPECT_TRUE(GraphUtils::IsOpDescLosslessCloneable(op_desc));
+}
+
+// CopyOpDesc 会丢弃的成员（算子库/引擎名、tiling 函数、infer 函数、子图名、required attr、expand_dims_rule 等）
+// 任一存在时都判定为不可无损克隆，避免右值快路径静默丢字段
+TEST_F(UtestGraphUtils, IsOpDescLosslessCloneable_RejectsMembersCopyOpDescWouldDrop) {
+  const auto check = [](const std::function<void(OpDesc &)> &setup) {
+    auto op_desc = MakeShared<OpDesc>("lossy", "Relu");
+    setup(*op_desc);
+    EXPECT_FALSE(GraphUtils::IsOpDescLosslessCloneable(op_desc));
+  };
+  check([](OpDesc &op_desc) { op_desc.SetOpKernelLibName("libopk.so"); });
+  check([](OpDesc &op_desc) { op_desc.SetOpEngineName("ge_local"); });
+  check([](OpDesc &op_desc) {
+    int32_t fake_tiling_func = 0;
+    op_desc.SetTilingFuncInfo(&fake_tiling_func);
+  });
+  check([](OpDesc &op_desc) {
+    int32_t fake_atomic_tiling_func = 0;
+    op_desc.SetAtomicTilingFuncInfo(&fake_atomic_tiling_func);
+  });
+  check([](OpDesc &op_desc) { op_desc.AddInferValueRangeFunc([](Operator &) { return GRAPH_SUCCESS; }); });
+  check([](OpDesc &op_desc) { op_desc.AddInferDataSliceFunc([](Operator &) { return GRAPH_SUCCESS; }); });
+  check([](OpDesc &op_desc) { EXPECT_EQ(op_desc.AddSubgraphName("branch"), GRAPH_SUCCESS); });
+  check([](OpDesc &op_desc) { EXPECT_EQ(op_desc.AddRequiredAttrWithType("required", "int"), GRAPH_SUCCESS); });
+  check([](OpDesc &op_desc) {
+    op_desc.AddDynamicInputDesc("x", 1, false);
+    op_desc.MutableInputDesc(0)->SetExpandDimsRule("1,0");
+  });
+  check([](OpDesc &op_desc) {
+    op_desc.AddDynamicOutputDesc("y", 1, false);
+    op_desc.MutableOutputDesc(0)->SetExpandDimsRule("1,0");
+  });
+  // 对照臂：仅带动态输入/输出描述、未设置 expand_dims_rule 时仍可克隆
+  auto dynamic_only = MakeShared<OpDesc>("dynamic_only", "Relu");
+  dynamic_only->AddDynamicInputDesc("x", 1, false);
+  dynamic_only->AddDynamicOutputDesc("y", 1, false);
+  EXPECT_TRUE(GraphUtils::IsOpDescLosslessCloneable(dynamic_only));
+  // 空 required attr / 空 expand_dims_rule 不影响快路径
+  EXPECT_TRUE(GraphUtils::IsOpDescLosslessCloneable(MakeShared<OpDesc>("no_required", "Relu")));
+  EXPECT_FALSE(GraphUtils::IsOpDescLosslessCloneable(nullptr));
+}
+
+// 属性类型没有 GEIR 序列化器时，protobuf 往返会丢失该属性，只能走移动路径。
+// double 属于 AnyValue 可承载但未注册序列化器的类型，用于覆盖 OpDesc 与输入/输出 TensorDesc 三处判据。
+TEST_F(UtestGraphUtils, IsOpDescLosslessCloneable_RejectsAttrsWithoutSerializer) {
+  auto serializable = MakeShared<OpDesc>("serializable", "Relu");
+  ASSERT_EQ(serializable->SetAttr("int_attr", AnyValue::CreateFrom<int64_t>(1)), GRAPH_SUCCESS);
+  EXPECT_TRUE(GraphUtils::IsOpDescLosslessCloneable(serializable));
+
+  auto lossy_op_attr = MakeShared<OpDesc>("lossy_op_attr", "Relu");
+  ASSERT_EQ(lossy_op_attr->SetAttr("double_attr", AnyValue::CreateFrom<double>(1.0)), GRAPH_SUCCESS);
+  EXPECT_FALSE(GraphUtils::IsOpDescLosslessCloneable(lossy_op_attr));
+
+  auto lossy_in_desc = MakeShared<OpDesc>("lossy_in_desc", "Relu");
+  ASSERT_EQ(lossy_in_desc->AddDynamicInputDesc("x", 1, false), GRAPH_SUCCESS);
+  ASSERT_EQ(lossy_in_desc->MutableInputDesc(0)->SetAttr("double_attr", AnyValue::CreateFrom<double>(1.0)),
+            GRAPH_SUCCESS);
+  EXPECT_FALSE(GraphUtils::IsOpDescLosslessCloneable(lossy_in_desc));
+
+  auto lossy_out_desc = MakeShared<OpDesc>("lossy_out_desc", "Relu");
+  ASSERT_EQ(lossy_out_desc->AddDynamicOutputDesc("y", 1, false), GRAPH_SUCCESS);
+  ASSERT_EQ(lossy_out_desc->MutableOutputDesc(0)->SetAttr("double_attr", AnyValue::CreateFrom<double>(1.0)),
+            GRAPH_SUCCESS);
+  EXPECT_FALSE(GraphUtils::IsOpDescLosslessCloneable(lossy_out_desc));
+}
 }  // namespace ge

@@ -135,6 +135,7 @@ When writing patterns, note:
 - Tensors that will still be used externally after replacement must be outputs of the pattern.
 - Input count for normal operators must match the real graph.
 - Do not use control edges, subgraphs, or nodes with dynamic input/output counts in patterns.
+- `Patterns()` is called at most once in a process: the framework caches its result by pass name, and subsequent compilations reuse it directly. Each call must return the same constant template that is independent of the target graph. Do not read the target graph, compilation options, or any state that changes over time in it.
 
 ## 4. MeetRequirements: Determine Whether to Replace
 
@@ -161,6 +162,8 @@ bool MeetRequirements(const std::unique_ptr<MatchResult> &match_result) override
 ```
 
 If no filtering is needed, this method can be omitted; it returns `true` by default.
+
+Neither `MeetRequirements()` nor `Replacement()` may modify the target graph: do not add or remove nodes or edges in the target graph, and do not modify the attributes of matched nodes. The framework reuses the boundary information obtained in the matching phase and does not repeat the fusion support check during replacement. Modifying the graph in these callbacks makes the replacement result inconsistent with expectations, and the release version does not report an error. If you need to modify the graph, write a normal pass instead; put auxiliary nodes needed for replacement into the replacement graph returned by `Replacement()`.
 
 ## 5. Replacement: Define What to Replace With
 
@@ -192,6 +195,8 @@ GraphUniqPtr Replacement(const std::unique_ptr<MatchResult> &match_result) overr
 ```
 
 If the pass is registered after InferShape, shape information for new nodes in the replacement needs to be handled manually. Refer to existing examples for using `InferShapeUtil::InferShape` when shape inference is needed for replacement.
+
+Each call to `Replacement()` must return a newly created replacement graph. Do not return the same graph twice, including copies that share the underlying graph object (for example, a `Graph` obtained by copy construction). The framework moves nodes in the replacement graph directly into the target graph, and a graph whose nodes have been moved cannot be used again. Using it again makes the replacement fail and prints an error log.
 
 ## 6. CaptureTensor: Read Key Tensors in Pattern
 

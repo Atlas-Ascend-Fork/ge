@@ -13,6 +13,7 @@
 #include "es_ge_test_ops.h"
 #include "graph/debug/ge_attr_define.h"
 #include "fusion/utils/log_checker.h"
+#include "graph/ir_definitions_recover.h"
 #include "graph/utils/node_adapter.h"
 
 #include "compiler/graph/fusion/node_matcher.h"
@@ -91,10 +92,16 @@ TEST_F(UtestNormalNodeMatcher, EnableIrAttr_SingleAttr_TypeAttr) {
   auto cast_tensor_match = EsCast(input_tensor, DT_FLOAT16);
   auto cast_tensor_miss = EsCast(input_tensor, DT_INT32);
 
+  // 生产路径中 pattern 侧 IR 定义在发布前或拥有线程的 matcher 初始化时恢复；
+  // 这里直接调用 IsMatch，需先恢复 pattern 节点，才能与目标节点按相同的 IR 属性集合比较
+  auto cast_node_match = NodeAdapter::GNode2Node(cast_tensor_match->GetProducer());
+  auto cast_node_miss = NodeAdapter::GNode2Node(cast_tensor_miss->GetProducer());
+  ASSERT_EQ(RecoverOpDescIrDefinition(cast_node_match->GetOpDesc()), GRAPH_SUCCESS);
+  ASSERT_EQ(RecoverOpDescIrDefinition(cast_node_miss->GetOpDesc()), GRAPH_SUCCESS);
   auto target_node = GetTargetNode("cast_to_fp16");
   NormalNodeMatcher matcher(true);
-  EXPECT_TRUE(matcher.IsMatch(NodeAdapter::GNode2Node(cast_tensor_match->GetProducer()), target_node));
-  EXPECT_FALSE(matcher.IsMatch(NodeAdapter::GNode2Node(cast_tensor_miss->GetProducer()), target_node));
+  EXPECT_TRUE(matcher.IsMatch(cast_node_match, target_node));
+  EXPECT_FALSE(matcher.IsMatch(cast_node_miss, target_node));
 }
 
 TEST_F(UtestNormalNodeMatcher, EnableIrAttr_SingleAttr_FloatAttr) {
@@ -105,10 +112,14 @@ TEST_F(UtestNormalNodeMatcher, EnableIrAttr_SingleAttr_FloatAttr) {
   auto cast_tensor_match = EsCast(input_tensor, DT_FLOAT16);
   auto cast_tensor_miss = EsCast(input_tensor, DT_INT32);
 
+  auto cast_node_match = NodeAdapter::GNode2Node(cast_tensor_match->GetProducer());
+  auto cast_node_miss = NodeAdapter::GNode2Node(cast_tensor_miss->GetProducer());
+  ASSERT_EQ(RecoverOpDescIrDefinition(cast_node_match->GetOpDesc()), GRAPH_SUCCESS);
+  ASSERT_EQ(RecoverOpDescIrDefinition(cast_node_miss->GetOpDesc()), GRAPH_SUCCESS);
   auto target_node = GetTargetNode("cast_to_fp16");
   NormalNodeMatcher matcher(true);
-  EXPECT_TRUE(matcher.IsMatch(NodeAdapter::GNode2Node(cast_tensor_match->GetProducer()), target_node));
-  EXPECT_FALSE(matcher.IsMatch(NodeAdapter::GNode2Node(cast_tensor_miss->GetProducer()), target_node));
+  EXPECT_TRUE(matcher.IsMatch(cast_node_match, target_node));
+  EXPECT_FALSE(matcher.IsMatch(cast_node_miss, target_node));
 }
 
 TEST_F(UtestNormalNodeMatcher, EnableIrAttr_SingleAttr_ListIntAttr) {

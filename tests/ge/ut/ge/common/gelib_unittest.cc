@@ -10,6 +10,7 @@
 
 #include <gtest/gtest.h>
 #include <gmock/gmock.h>
+#include <atomic>
 #include <vector>
 #include "graph/ge_context.h"
 #include "nlohmann/json.hpp"
@@ -19,6 +20,7 @@
 #include "framework/omg/ge_init.h"
 #include "macro_utils/dt_public_unscope.h"
 #include "graph/ge_global_options.h"
+#include "graph/fusion/pass/pattern_cache.h"
 
 using namespace std;
 using namespace testing;
@@ -148,7 +150,19 @@ TEST_F(UtestGeLib, Finalize) {
   EXPECT_EQ(p1->Finalize(), SUCCESS);
   p1->init_flag_ = true;
   p1->is_train_mode_ = true;
+
+  // Finalize 应清空进程级 pattern 缓存：清空后再次 GetOrBuild 会重新执行 build_fn。
+  std::atomic<int32_t> build_count{0};
+  const auto build_fn = [&build_count]() {
+    ++build_count;
+    return std::vector<fusion::PatternUniqPtr>{};
+  };
+  (void)fusion::PatternCache::GetInstance().GetOrBuild("P2FinalizeClearTest", build_fn);
+  EXPECT_EQ(build_count.load(), 1);
   EXPECT_EQ(p1->Finalize(), SUCCESS);
+  (void)fusion::PatternCache::GetInstance().GetOrBuild("P2FinalizeClearTest", build_fn);
+  EXPECT_EQ(build_count.load(), 2);
+  fusion::PatternCache::GetInstance().Clear();
 }
 
 TEST_F(UtestGeLib, set_valid_SyncTimeout_success) {

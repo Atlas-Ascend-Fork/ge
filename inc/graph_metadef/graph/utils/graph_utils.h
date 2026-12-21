@@ -233,6 +233,26 @@ class GraphUtils {
    */
   static graphStatus RemoveNodesWithoutRelink(const ComputeGraphPtr &compute_graph,
                                               const std::unordered_set<NodePtr> &nodes);
+
+  /**
+   * 按`ordered_nodes`给定的顺序，对每个节点依次做与
+   * `IsolateNode(node, {})` + `RemoveNodeWithoutRelink(compute_graph, node)` + `node->ClearOwnerGraph(nullptr)`
+   * 完全相同的处理，区别只在于节点表定位方式：进入时单趟遍历`compute_graph`的节点表缓存各待删节点的
+   * 迭代器（找齐即停，遍历到最靠后的待删节点即止），之后每个节点的定位只需 O(log n) 二分查找，而逐个调用
+   * `RemoveNodeWithoutRelink`每个节点都要从头查找一次。
+   * 各节点的处理顺序、以及单个节点内部各步骤的先后都与逐个调用时一致，因此处理过程中若有节点被新增
+   * （如`IsolateNode`的NoOp优化分支），其编号与在节点表中的位置也与逐个调用时相同。
+   * @param compute_graph
+   * @param ordered_nodes 待删除的节点，按调用方期望的处理顺序排列
+   * @param on_node_removed 每个节点的`ClearOwnerGraph`之后调用的回调，可以为空；
+   *        回调返回非`GRAPH_SUCCESS`时中断后续节点的处理。
+   *        回调内不得修改`compute_graph`的节点表（尾部`AddNode`追加除外），否则已缓存的迭代器失效
+   * @return 成功返回GRAPH_SUCCESS, 失败返回GRAPH_FAILED或首个失败步骤的状态码
+   */
+  static graphStatus IsolateAndRemoveNodesWithoutRelink(
+      const ComputeGraphPtr &compute_graph, const std::vector<NodePtr> &ordered_nodes,
+      const std::function<graphStatus(const NodePtr &)> &on_node_removed = nullptr);
+
   /**
    * ComputeGraph图对象的全量深拷贝接口
    * @param src_compute_graph 需要是根图对象
@@ -308,6 +328,15 @@ class GraphUtils {
    * @return
    */
   static OpDescPtr CopyOpDesc(const ConstOpDescPtr &org_op_desc, const AttrFilter &attr_filter);
+  /**
+   * 判断 `CopyOpDesc` 能否无损克隆该 OpDesc。CopyOpDesc 走 protobuf 序列化往返，再显式补齐
+   * ext_attrs、输入输出名称索引、IRMeta 与 infer/infer_format/verifier 函数；源对象上其余未被
+   * 承载的成员（值域/切片推导函数、tiling 信息、算子库与引擎名、子图实例、无序列化器的属性）
+   * 会在克隆体上丢失，本接口逐项排除这些情况。返回 true 时直接沿用源对象与使用其克隆体等价。
+   * @param org_op_desc 待判定的 OpDesc
+   * @return true 表示 CopyOpDesc 对该 OpDesc 无损；org_op_desc 为空时返回 false
+   */
+  static bool IsOpDescLosslessCloneable(const ConstOpDescPtr &org_op_desc);
 
   /**
    * 接口行为是在数据`src`锚点所属的`src_node`节点和数据`dsts`锚点所属的`dst_node`节点们之间插入一个`insert_node`节点,
@@ -409,6 +438,19 @@ class GraphUtils {
    * @param node
    */
   static void RecordOriginalNames(std::vector<std::string> names_tmp, const ge::NodePtr &node);
+  /**
+   * 只执行 ComputeGraph::FuseNodeKeepTopo 的属性继承部分：先按 IsSupportFuse 校验被融合节点集合，
+   * 再把 user stream label、super kernel scope/options、AI/vector core num、deterministic、deterministic level
+   * 继承到 fusion_ops。
+   * 不向图中插入任何节点，也不依赖图实例的状态，供融合替换链在不构造临时节点的情况下取得继承属性。
+   * @param ori_nodes 被融合的Node
+   * @param fusion_ops 需要继承属性的OpDesc
+   * @return GRAPH_SUCCESS；IsSupportFuse 不通过或任一属性继承失败时返回非 SUCCESS，此时 fusion_ops 可能已被部分写入
+   * @note 仅属性继承部分的失败语义与 ComputeGraph::FuseNodeKeepTopo 一致：同样的检查失败时 FuseNodeKeepTopo
+   * 返回空 vector；后者另有两个插节点相关的失败条件，本接口不涉及。
+   */
+  static graphStatus InheritAttrsFromOriginNodes(const std::vector<NodePtr> &ori_nodes,
+                                                 const std::vector<OpDescPtr> &fusion_ops);
   /**
    * 图dump接口，用于把`graph`对象序列化到文件，默认落盘到当前路径
    * 接口内部受DUMP_GE_GRAPH/DUMP_GRAPH_LEVEL环境变量控制，除非is_always_dump为true

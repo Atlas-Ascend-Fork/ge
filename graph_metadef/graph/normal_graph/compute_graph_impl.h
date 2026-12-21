@@ -75,6 +75,9 @@ class ComputeGraphImpl {
   NodePtr InsertNodeBefore(const NodePtr &node, const OpDescPtr &insert_op, const ComputeGraphPtr &compute_graph);
 
   static bool IsSupportFuse(const std::vector<NodePtr> &nodes, std::string &reason_not_support);
+  // FuseNodeKeepTopo 的属性继承部分：IsSupportFuse 校验 + 5 步继承，只写 fusion_ops，不触碰图
+  static graphStatus InheritAttrsForFusion(const std::vector<NodePtr> &ori_nodes,
+                                           const std::vector<OpDescPtr> &fusion_ops);
   std::vector<NodePtr> FuseNodeKeepTopo(const std::vector<NodePtr> &ori_nodes, const std::vector<OpDescPtr> &fusion_ops,
                                         const ComputeGraphPtr &compute_graph);
 

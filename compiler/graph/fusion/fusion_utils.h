@@ -27,6 +27,12 @@ class FusionUtils {
   static Status MarkPassNameOnReplacementNodes(const std::unique_ptr<Graph> &replacement,
                                                const std::unique_ptr<SubgraphBoundary> &subgraph,
                                                const std::string &pass_name);
+  // 重载：直接接收被替换节点集合（与上方重载语义一致）——调用方已持有 Init 好的
+  // InnerSubgraphBoundary（如 RunPatternFusion 复用 matcher 缓存的已验证 boundary）时，
+  // 免去按 SubgraphBoundary 再次 Init/重收集（消除一次 BFS）。
+  static Status MarkPassNameOnReplacementNodes(const std::unique_ptr<Graph> &replacement,
+                                               const std::vector<NodePtr> &subgraph_nodes,
+                                               const std::string &pass_name);
   static std::string ToString(const std::unique_ptr<Graph> &graph);
 
   static std::string GetFusionSwitchFileFromOption();

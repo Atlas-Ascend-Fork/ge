@@ -78,6 +78,9 @@ class Node::NodeImpl {
   Node::Vistor<NodePtr> GetOutNodes(const ConstNodePtr &owner_node) const;
   Node::Vistor<NodePtr> GetOutAllNodes(const ConstNodePtr &owner_node) const;
   std::vector<Node *> GetOutNodesPtr() const;
+  // GetOutNodesPtr() 的缓冲区重载：将输出节点（数据出边 + 控制出边）追加到调用方复用的
+  // 容器中，避免逐节点临时 vector。顺序与按值返回版本一致；不会清空 out。
+  void GetOutNodesPtr(std::vector<Node *> &out) const;
 
   OpDescPtr GetOpDesc() const;
   OpDesc *GetOpDescBarePtr() const;

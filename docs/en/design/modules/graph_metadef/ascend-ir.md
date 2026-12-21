@@ -128,7 +128,6 @@ If independent Edge objects are introduced, it adds a layer of indirection—tra
 3. **Memory efficiency**: weak_ptr avoids circular references, anchor itself is node's component rather than independent object, reducing memory allocation count.
 4. **Graph transformation friendly**: GE compiler's many Passes (fusion, constant folding, dead code elimination) need frequent graph structure modifications. Anchor system makes "disconnect old connections, establish new connections" operations very localized, no global reconstruction needed.
 
-Using `weak_ptr` means each access needs `lock()` operation, but in graph compilation context, this overhead is far less than benefits from simplifying graph transformations.
 
 ## 3. Graph Structure: ComputeGraph Design
 
@@ -149,7 +148,7 @@ ComputeGraphImpl's core members:
 
 **Removing node** (`RemoveNode`): This is a compound operation—first delete all Const input nodes associated with this node, then remove from input_nodes_ and output_nodes_info_, then call `IsolateNode` to disconnect all edges (directly connect upstream output to downstream input, bypassing deleted node), finally remove from nodes_ list.
 
-**Fusing nodes** (`FuseNodeKeepTopo`): Used for operator fusion scenarios, replacing multiple original nodes with a set of fusion operators. Insert position chosen at position with smallest topo id among original nodes, simultaneously inheriting original nodes' stream labels, SuperKernel attributes and core count configuration.
+**Fusing nodes** (`FuseNodeKeepTopo`): Used for operator fusion scenarios, replacing multiple original nodes with a set of fusion operators. Insert position chosen at position with smallest topo id among original nodes, simultaneously inheriting original nodes' stream labels, SuperKernel attributes and core count configuration. The attribute-inheritance part is also exposed as the `GraphUtils` static entry **`GraphUtils::InheritAttrsFromOriginNodes`**: it validates the fused node set with `IsSupportFuse`, writes the inherited attributes directly into the caller-supplied `OpDesc` without inserting any node into the graph or depending on graph-instance state, so the fusion replacement chain can obtain the inherited attributes without constructing a temporary node.
 
 ### 3.3 Subgraph Management
 
@@ -325,11 +324,11 @@ This design supports extension — new attribute types only need to register new
 
 `graph/utils/` directory provides rich graph operation utilities:
 
-- **GraphUtils**: Graph-level operations (AddEdge, RemoveEdge, ReplaceEdgeSrc, CopyGraph, DumpGraph etc.)
-- **NodeUtils**: Node-level operations (GetInDataNodes, MoveOutputEdges, IsAnchorStatusSet etc.)
+- **GraphUtils**: Graph-level operations (AddEdge, RemoveEdge, ReplaceEdgeSrc, CopyGraph, DumpGraph etc.). Two entries added for the fusion replacement chain: **`IsolateAndRemoveNodesWithoutRelink`** processes a set of nodes in caller order with exactly the same effect per node as `IsolateNode` + `RemoveNodeWithoutRelink` + `ClearOwnerGraph(nullptr)`, differing only in how each node is located in the node table — a single pass over the node table caches one iterator per node to remove (stopping once all are located), then each node is located with an O(log n) binary search instead of a `find` from the beginning; the callback must not modify the node table (appending at the tail is allowed). **`IsOpDescLosslessCloneable`** is a read-only check of whether `CopyOpDesc` can clone a given `OpDesc` losslessly (excluding inference functions, tiling info, op library/engine names, subgraph instances, required attrs, attributes without a serializer and the TensorDesc `expand_dims_rule`, none of which reach the protobuf or the explicit patch-up list); the replacement chain uses it to decide whether replacement-graph nodes are moved into the target graph directly or copied.
+- **NodeUtils**: Node-level operations (GetInDataNodes, MoveOutputEdges, IsAnchorStatusSet etc.). The buffer overload of `Node::GetOutNodesPtr` appends out-edge neighbours to a caller-supplied buffer without allocating temporary containers or modifying graph state.
 - **OpDescUtils**: OpDesc operations (SetSubgraphInstanceName, ClearInDesc etc.)
 - **TensorUtils**: Tensor operations (CalcTensorMemSize etc.)
-- **AnchorUtils**: Anchor operations (GetStatus, SetStatus, GetIdx)
+- **AnchorUtils**: Anchor operations (GetStatus, SetStatus, GetIdx). The buffer overload of `OutDataAnchor::GetPeerInDataAnchorsPtr` appends peer anchors to a caller-supplied buffer without allocating temporary containers or modifying graph state, letting hot paths such as cycle detection reuse buffers.
 - **TypeUtils**: Type conversions (DataType ↔ string, Format ↔ string)
 
 These utility classes mostly provide **static methods**, adopting functional style, not holding state. This is an idiomatic pattern in AscendIR design: **core objects (Graph/Node/OpDesc/Anchor) provide data access interfaces, utility classes provide compound operations**.

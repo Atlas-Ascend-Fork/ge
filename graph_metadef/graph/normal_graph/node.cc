@@ -642,6 +642,32 @@ std::vector<Node *> Node::NodeImpl::GetOutNodesPtr() const {
   return vec;
 }
 
+void Node::NodeImpl::GetOutNodesPtr(std::vector<Node *> &out) const {
+  // Reused across calls on this thread: the only allocation happens on first use/growth.
+  static thread_local std::vector<InDataAnchor *> peer_buf;
+  // 换到局部变量中使用：同线程嵌套调用时，内层拿到的是空缓冲区，不会覆盖外层正在使用的
+  // 缓冲区；返回前换回，保留线程级容量复用。
+  std::vector<InDataAnchor *> local_buf;
+  local_buf.swap(peer_buf);
+  for (const auto &out_anchor : out_data_anchors_) {
+    if (out_anchor == nullptr) {
+      continue;
+    }
+    local_buf.clear();
+    out_anchor->GetPeerInDataAnchorsPtr(local_buf);
+    for (const auto *peer : local_buf) {
+      out.push_back(peer->GetOwnerNodeBarePtr());
+    }
+  }
+  if (out_control_anchor_ != nullptr) {
+    // Control edges are rare; reuse the existing accessor so only InControlAnchor peers are followed.
+    for (const auto *peer : out_control_anchor_->GetPeerInControlAnchorsPtr()) {
+      out.push_back(peer->GetOwnerNodeBarePtr());
+    }
+  }
+  local_buf.swap(peer_buf);
+}
+
 Node::Vistor<NodePtr> Node::NodeImpl::GetInAllNodes(const ge::ConstNodePtr &owner_node) const {
   return GetInNodes(owner_node);
 }
@@ -1212,6 +1238,10 @@ GE_FUNC_DEV_VISIBILITY GE_FUNC_HOST_VISIBILITY std::vector<Node *> Node::GetInNo
 
 GE_FUNC_DEV_VISIBILITY GE_FUNC_HOST_VISIBILITY std::vector<Node *> Node::GetOutNodesPtr() const {
   return impl_->GetOutNodesPtr();
+}
+
+GE_FUNC_DEV_VISIBILITY GE_FUNC_HOST_VISIBILITY void Node::GetOutNodesPtr(std::vector<Node *> &out) const {
+  impl_->GetOutNodesPtr(out);
 }
 
 GE_FUNC_DEV_VISIBILITY GE_FUNC_HOST_VISIBILITY std::vector<InDataAnchor *> Node::GetAllInDataAnchorsPtr() const {

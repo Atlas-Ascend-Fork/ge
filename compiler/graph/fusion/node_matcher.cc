@@ -147,7 +147,8 @@ bool NormalNodeMatcher::IsMatch(const NodePtr &p_node, const NodePtr &t_node) co
     return strcmp(p_node->GetTypePtr(), t_node->GetTypePtr()) == 0;
   }
   // 恢复ir属性后，没被设置的可选属性将挂在节点上，并设置为默认值，因此预期p和t的IR属性个数一致, 且ir attr names顺序一致
-  GE_ASSERT_GRAPH_SUCCESS(RecoverOpDescIrDefinition(p_node->GetOpDesc()));
+  // pattern 侧 IR 定义已在 pattern 发布前（或拥有线程的 matcher 初始化时）恢复完成，
+  // 匹配阶段对共享 pattern 只读；这里只恢复目标节点。
   GE_ASSERT_GRAPH_SUCCESS(RecoverOpDescIrDefinition(t_node->GetOpDesc()));
 
   return IsIrAttrMatch(p_node, t_node);

@@ -35,7 +35,9 @@ class SubgraphRewriter {
   /**
    * 给定SubgraphBoundary，将边界内算子替换为replacement
    * @param subgraph
-   * @param replacement
+   * @param replacement 替换图。右值传入与左值传入行为一致：内部深拷贝 replacement，替换后
+   *                     replacement 保持不变，调用方可以继续复用同一张替换图。框架内部融合路径
+   *                     使用独立的 ownership-transfer 入口获得免拷贝收益，不经过本重载。
    * @return
    * @since 8.5.0(2025-12)
    */
@@ -46,7 +48,9 @@ class SubgraphRewriter {
    * 在替换过程中会自动执行结构匹配上报、可融合检查与融合结果上报，
    * 调用方无需（不应）再手动调用ReportMatch/ReportFuse，否则统计会重复累计。
    * @param subgraph
-   * @param replacement
+   * @param replacement 替换图。右值传入与左值传入行为一致：内部深拷贝 replacement，替换后
+   *                     replacement 保持不变，调用方可以继续复用同一张替换图。框架内部融合路径
+   *                     使用独立的 ownership-transfer 入口获得免拷贝收益，不经过本重载。
    * @param ctx 用于获取pass name并执行融合上报
    * @return
    * @since 9.1.0(2026-06)

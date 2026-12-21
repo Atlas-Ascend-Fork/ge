@@ -2010,6 +2010,66 @@ TEST_F(IncCovLogSTest, IncCovSt_ModelLoad_InvalidWeightLength) {
   (void)Model::Load(buffer.GetData(), buffer.GetSize(), loaded);
 }
 
+namespace {
+constexpr const char *kStDeterministicAttr = "_deterministic";
+constexpr const char *kStDeterministicLevelAttr = "_deterministic_level";
+
+// 构造 Data -> Relu1 -> Relu2 链，两个 Relu 带相同的 attr_key=attr_value，返回待融合的两个 Relu
+std::vector<NodePtr> AddFuseChainWithAttr(ut::GraphBuilder &builder, const std::string &suffix,
+                                          const std::string &attr_key, const std::string &attr_value) {
+  auto data = builder.AddNode("Data" + suffix, "Data", 0, 1);
+  auto relu1 = builder.AddNode("Relu1" + suffix, "Relu", 1, 1);
+  auto relu2 = builder.AddNode("Relu2" + suffix, "Relu", 1, 1);
+  builder.AddDataEdge(data, 0, relu1, 0);
+  builder.AddDataEdge(relu1, 0, relu2, 0);
+  (void)AttrUtils::SetStr(relu1->GetOpDesc(), attr_key, attr_value);
+  (void)AttrUtils::SetStr(relu2->GetOpDesc(), attr_key, attr_value);
+  return {relu1, relu2};
+}
+}  // namespace
+
+// 覆盖 ComputeGraphImpl::InheritAttrsForFusion 的属性继承失败分支：fusion op 的 OpDesc 为空时，
+// 流标签 / super kernel scope / 核数无处写入，FuseNodeKeepTopo 返回空 vector 且不向图中插入节点
+TEST_F(IncCovLogSTest, IncCovSt_FuseNodeKeepTopo_FusionOpDescNull) {
+  ut::GraphBuilder builder = ut::GraphBuilder("st_fuse_op_desc_null");
+  const auto stream_nodes = AddFuseChainWithAttr(builder, "Stream", public_attr::USER_STREAM_LABEL, "st_stream");
+  const auto sk_nodes = AddFuseChainWithAttr(builder, "Sk", ATTR_NAME_SUPER_KERNEL_SCOPE, "st_scope");
+  const auto core_nodes = AddFuseChainWithAttr(builder, "Core", public_attr::OP_AI_CORE_NUM, "4");
+  auto graph = builder.GetGraph();
+  const size_t node_num_before = graph->GetDirectNode().size();
+
+  EXPECT_TRUE(graph->FuseNodeKeepTopo(stream_nodes, {nullptr}).empty());
+  EXPECT_TRUE(graph->FuseNodeKeepTopo(sk_nodes, {nullptr}).empty());
+  EXPECT_TRUE(graph->FuseNodeKeepTopo(core_nodes, {nullptr}).empty());
+  EXPECT_EQ(graph->GetDirectNode().size(), node_num_before);
+}
+
+// 覆盖 InheritAttrsForFusion 的 deterministic / deterministic level 继承失败分支：
+// fusion op 预置的取值与被融合节点不一致
+TEST_F(IncCovLogSTest, IncCovSt_FuseNodeKeepTopo_DeterministicMismatch) {
+  ut::GraphBuilder builder = ut::GraphBuilder("st_fuse_deterministic");
+  auto data = builder.AddNode("Data", "Data", 0, 1);
+  auto relu1 = builder.AddNode("Relu1", "Relu", 1, 1);
+  auto relu2 = builder.AddNode("Relu2", "Relu", 1, 1);
+  builder.AddDataEdge(data, 0, relu1, 0);
+  builder.AddDataEdge(relu1, 0, relu2, 0);
+  auto graph = builder.GetGraph();
+  const size_t node_num_before = graph->GetDirectNode().size();
+
+  (void)AttrUtils::SetStr(relu1->GetOpDesc(), kStDeterministicAttr, "1");
+  (void)AttrUtils::SetStr(relu2->GetOpDesc(), kStDeterministicAttr, "1");
+  (void)AttrUtils::SetStr(relu1->GetOpDesc(), kStDeterministicLevelAttr, "2");
+  (void)AttrUtils::SetStr(relu2->GetOpDesc(), kStDeterministicLevelAttr, "2");
+  const auto op_desc = std::make_shared<OpDesc>("st_fuse_deterministic", "Relu");
+  (void)AttrUtils::SetStr(op_desc, kStDeterministicAttr, "0");
+  EXPECT_TRUE(graph->FuseNodeKeepTopo({relu1, relu2}, {op_desc}).empty());
+
+  const auto op_desc_level = std::make_shared<OpDesc>("st_fuse_deterministic_level", "Relu");
+  (void)AttrUtils::SetStr(op_desc_level, kStDeterministicLevelAttr, "1");
+  EXPECT_TRUE(graph->FuseNodeKeepTopo({relu1, relu2}, {op_desc_level}).empty());
+  EXPECT_EQ(graph->GetDirectNode().size(), node_num_before);
+}
+
 // 覆盖 file_utils.cc:168-174 —— GetBinDataFromFile 文件长度超过 uint32_t 上限
 TEST_F(IncCovLogSTest, IncCovSt_FileUtils_GetBinDataFromFileTooLarge) {
   const std::string file_path = "./st_file_utils_too_large.bin";

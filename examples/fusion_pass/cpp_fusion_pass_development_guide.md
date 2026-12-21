@@ -135,6 +135,7 @@ c ----------------/
 - replacement 后仍会被外部使用的 Tensor 必须作为 pattern 输出。
 - 普通算子的输入个数要和真实图一致。
 - 不要在 pattern 中使用控制边、子图或动态输入输出个数的节点。
+- `Patterns()`在进程内至多被调用一次：框架按pass名缓存其结果，之后的编译直接复用。每次调用都要返回相同的、与目标图无关的常量模板，不要在其中读取目标图、编译选项或会随时间变化的状态。
 
 ## 4. MeetRequirements：判断能不能替换
 
@@ -161,6 +162,8 @@ bool MeetRequirements(const std::unique_ptr<MatchResult> &match_result) override
 ```
 
 如果不需要过滤，可以不重写这个方法，默认返回 `true`。
+
+`MeetRequirements()`和`Replacement()`都不得修改目标图：不能增加或删除目标图的节点、边，也不能修改匹配到的节点的属性。框架会复用匹配阶段得到的边界信息，替换时不再重复做可融合检查；回调改图会使替换结果与预期不一致，而release版本不会报错。需要改图时请写成普通pass；替换时需要的辅助节点放进`Replacement()`返回的替换图。
 
 ## 5. Replacement：定义替换成什么
 
@@ -192,6 +195,8 @@ GraphUniqPtr Replacement(const std::unique_ptr<MatchResult> &match_result) overr
 ```
 
 如果 pass 注册在 InferShape 后，replacement 中新建节点的 shape 信息需要自行处理。需要对 replacement 做 shape 推导时，可参考现有样例中对 `InferShapeUtil::InferShape` 的使用。
+
+`Replacement()`每次被调用都要返回一张新建的替换图，不能把同一张图返回两次，包括与它共享底层图对象的拷贝（例如用拷贝构造得到的`Graph`）。框架会把替换图中的节点直接移入目标图，被移入过的图不能再次使用；再次使用时本次替换会失败并打印错误日志。
 
 ## 6. CaptureTensor：读取 pattern 中的关键 Tensor
 

@@ -149,6 +149,14 @@ class Node : public std::enable_shared_from_this<Node> {
    */
   std::vector<Node *> GetOutNodesPtr() const;
 
+  /**
+   * `GetOutNodesPtr()` 的缓冲区重载：获取 Node 的输出节点（数据出边 + 控制出边），
+   * 追加写入调用方复用的容器，避免每次调用分配临时 vector。
+   * 顺序与按值返回的 `GetOutNodesPtr()` 一致：数据出边 peer 在前、控制出边 peer 在后；不会清空 out。
+   * @param[out] out 输出节点容器，调用方负责复用与初始状态
+   */
+  void GetOutNodesPtr(std::vector<Node *> &out) const;
+
   AnchorPtr GetInAnchor(const int32_t idx) const;
   AnchorPtr GetOutAnchor(const int32_t idx) const;
 

@@ -303,7 +303,7 @@ classDiagram
     NodeMatcher <|-- NormalNodeMatcher
 ```
 
-Matching algorithm (`pattern_matcher.cc`) adopts **backtracking search**:
+Matching algorithm (`pattern_matcher.cc` + internal header `pattern_matcher_impl.h`) adopts **backtracking search**:
 
 1. Start from Pattern graph output node, find type-matching node in target graph
 2. Traverse Pattern graph and target graph backward along data edges, match node by node
@@ -311,6 +311,13 @@ Matching algorithm (`pattern_matcher.cc`) adopts **backtracking search**:
 4. After all branches match successfully, validate subgraph boundary validity (`InnerSubgraphBoundary`)
 
 Starting matching from output node is because output nodes are usually much fewer than intermediate nodes — output node type and quantity are Pattern's most distinctive part. Starting from output can quickly prune, avoiding large amount of invalid intermediate node matching.
+
+Candidate sources come in two equivalent modes (candidate sequences are proven equivalent by double-implementation UT comparison):
+
+- **Pass-level index mode** (production path of `RunPatternFusion`): `PassFusionIndex` builds an OpType-to-nodes index once per pass Run, shared by all patterns and all `MatchNext()` calls; nodes actually moved into the target graph are returned by `ReplaceSubgraphWithValidatedBoundary` after each replacement and appended incrementally, so later `MatchNext()` calls only collect candidates from new nodes. Combined with **type pre-pruning** (a pattern whose output type is absent from the graph is skipped entirely), this removes the idle full-graph rescans of non-matching patterns.
+- **Full-rescan mode** (external `PatternMatcher` class): candidates are rebuilt from a full graph scan on every `MatchNext()`, preserving the existing behavior since 8.5.0 and serving as the equivalence reference path.
+
+At the implementation level the replacement chain (`SubgraphRewriter::Replace` → `ReplaceSubgraph`) has three convergences that work with the new metadef entries, with semantics identical to the baseline item by item (mechanisms, equivalence argument and data: feature document 2.5.1): pruning of fused nodes first computes the deletion set and order in memory by replicating the baseline double loop (`CalcFusedNodePruneOrder`) and then hands them to `GraphUtils::IsolateAndRemoveNodesWithoutRelink` for single-pass lookup and ordered replay; the membership test in `GraphUtils::InheritExecutionOrder` becomes "sorted array + binary search" and skips creating/deleting NoOps entirely when there is no cross-boundary control edge; replacement-graph nodes are moved directly into the target graph when `GraphUtils::IsOpDescLosslessCloneable` says they can be cloned losslessly, otherwise `CopyComputeGraph` is used as before. The copy-free path also removes cross-graph edges that mix data and control anchors, keeping the returned target graph identical to the copy path.
 
 ### 3.3 FusionPassExecutor: Fusion Pass Executor
 
@@ -322,7 +329,7 @@ Starting matching from output node is because output nodes are usually much fewe
 Currently custom Pass is no longer limited to C++ static registration. Python pass will also register to `PassRegistry` through bridge, then at execution phase be connected to existing main flow by three types of adapters:
 
 - `PythonFusionBasePassAdapter` directly calls Python `run(graph, context)`
-- `PythonPatternFusionPassAdapter` reuses C++ `PatternFusionPass::Run()`, only callbacks Python on `Patterns / MeetRequirements / Replacement` three hooks
+- `PythonPatternFusionPassAdapter` overrides `Run()` and calls the `RunPatternFusion` main loop shared by V1/V2 directly (bypassing `PatternFusionPassV2::Run`, so Python passes never enter the C++ `PatternCache`), only callbacks Python on `Patterns / MeetRequirements / Replacement` three hooks; `Patterns()` results are cached for the adapter (executor) lifetime and reused after the first cross-language callback, a failed callback is not cached so the next Run retries
 - `PythonDecomposePassAdapter` reuses C++ `DecomposePass::Run()`, only callbacks Python on `MeetRequirements / Replacement` two hooks
 
 This design guarantees existing execution semantics of `FusionPassExecutor`, `PassRegistry`, `PatternFusionPass` and `DecomposePass` do not need to set up a parallel scheduling framework for Python.

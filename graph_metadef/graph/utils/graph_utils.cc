@@ -35,6 +35,7 @@
 #include "graph/utils/op_desc_utils.h"
 #include "graph/utils/tensor_utils.h"
 #include "graph/detail/model_serialize_imp.h"
+#include "graph/serialization/attr_serializer_registry.h"
 #include "graph/normal_graph/compute_graph_impl.h"
 #include "graph/normal_graph/op_desc_impl.h"
 #include "mmpa/mmpa_api.h"
@@ -501,6 +502,80 @@ GraphUtils::RemoveNodesWithoutRelink(const ComputeGraphPtr &compute_graph, const
   return GRAPH_SUCCESS;
 }
 
+GE_FUNC_DEV_VISIBILITY GE_FUNC_HOST_VISIBILITY graphStatus GraphUtils::IsolateAndRemoveNodesWithoutRelink(
+    const ComputeGraphPtr &compute_graph, const std::vector<NodePtr> &ordered_nodes,
+    const std::function<graphStatus(const NodePtr &)> &on_node_removed) {
+  GE_CHECK_NOTNULL(compute_graph);
+  GE_CHECK_NOTNULL(compute_graph->impl_);
+  if (ordered_nodes.empty()) {
+    return GRAPH_SUCCESS;
+  }
+  // 单趟遍历节点表（找齐即停）缓存各待删节点的迭代器，替代 RemoveNodeWithoutRelink 里每节点一次的全表查找。
+  // std::list 的 erase 只失效被擦元素自身的迭代器，其余迭代器在整个处理过程中保持有效。
+  // 成员判定与迭代器缓存都用「按裸指针排序的数组 + 二分查找」：二者只用于定位、不参与任何遍历与
+  // 输出顺序，因此既省去大图上逐节点的散列开销，也让定位结果与平台和堆地址无关
+  std::vector<const Node *> to_remove_nodes;
+  to_remove_nodes.reserve(ordered_nodes.size());
+  for (const auto &node : ordered_nodes) {
+    if (node != nullptr) {
+      to_remove_nodes.emplace_back(node.get());
+    }
+  }
+  std::sort(to_remove_nodes.begin(), to_remove_nodes.end());
+  to_remove_nodes.erase(std::unique(to_remove_nodes.begin(), to_remove_nodes.end()), to_remove_nodes.end());
+  std::vector<std::pair<const Node *, std::list<NodePtr>::iterator>> node_positions;
+  node_positions.reserve(to_remove_nodes.size());
+  auto &graph_nodes = compute_graph->impl_->nodes_;
+  // 找齐即停：待删节点通常彼此相邻，定位到最靠后的一个之后不再继续遍历节点表，
+  // 遍历量不超过「逐节点 find 中最靠后那次」的遍历量，也不超过全表
+  for (auto iter = graph_nodes.begin(); (iter != graph_nodes.end()) && (node_positions.size() < to_remove_nodes.size());
+       ++iter) {
+    const auto *node_in_list = iter->get();
+    if ((node_in_list != nullptr) && std::binary_search(to_remove_nodes.begin(), to_remove_nodes.end(), node_in_list)) {
+      node_positions.emplace_back(node_in_list, iter);
+    }
+  }
+  std::sort(node_positions.begin(), node_positions.end(),
+            [](const auto &lhs, const auto &rhs) { return lhs.first < rhs.first; });
+  for (const auto &node : ordered_nodes) {
+    if (node == nullptr) {
+      REPORT_INNER_ERR_MSG("E18888", "param node is nullptr, graph:%s.", compute_graph->GetName().c_str());
+      GELOGE(GRAPH_FAILED, "[Check][Param] The node ptr should not be null.");
+      return GRAPH_FAILED;
+    }
+    const auto isolate_ret = IsolateNode(node, {});
+    if (isolate_ret != GRAPH_SUCCESS) {
+      return isolate_ret;
+    }
+    // 以下步骤与 RemoveNodeWithoutRelink 逐条相同，只有节点表定位方式不同
+    // If the node save as input node, delete it
+    (void)compute_graph->RemoveInputNode(node);
+    // If the node save as output node, delete it
+    (void)compute_graph->RemoveOutputNode(node);
+    // If the node has sub-graphs, delete them
+    if (RemoveSubgraphRecursively(compute_graph, node) != GRAPH_SUCCESS) {
+      return GRAPH_FAILED;
+    }
+    const auto position = std::lower_bound(node_positions.begin(), node_positions.end(), node.get(),
+                                           [](const std::pair<const Node *, std::list<NodePtr>::iterator> &entry,
+                                              const Node *key) { return entry.first < key; });
+    if ((position == node_positions.end()) || (position->first != node.get())) {
+      GELOGE(GRAPH_FAILED, "Cannot find node %s in graph %s.", node->GetName().c_str(),
+             compute_graph->GetName().c_str());
+      return GRAPH_FAILED;
+    }
+    compute_graph->EraseFromNodeList(position->second);
+    (void)node_positions.erase(position);
+    if (node->ClearOwnerGraph(nullptr) != GRAPH_SUCCESS) {
+      return GRAPH_FAILED;
+    }
+    if ((on_node_removed != nullptr) && (on_node_removed(node) != GRAPH_SUCCESS)) {
+      return GRAPH_FAILED;
+    }
+  }
+  return GRAPH_SUCCESS;
+}
+
 GE_FUNC_DEV_VISIBILITY GE_FUNC_HOST_VISIBILITY NodePtr
 GraphUtils::InsertNodeAfter(const OutDataAnchorPtr &src, const std::vector<InDataAnchorPtr> &dsts,
                             const OpDescPtr &insert_op, const uint32_t input_index, const uint32_t output_index) {
@@ -743,6 +818,11 @@ GE_FUNC_DEV_VISIBILITY GE_FUNC_HOST_VISIBILITY void GraphUtils::RecordOriginalNa
   GE_CHK_BOOL_EXEC(ge::AttrUtils::SetListStr(node->GetOpDesc(), ATTR_NAME_DATA_DUMP_ORIGIN_OP_NAMES, original_names),
                    REPORT_INNER_ERR_MSG("E19999", "Set original_op_names to node %s fail.", node->GetName().c_str());
                    return, "[Invoke][SetListStr] Set original_op_names to node %s fail.", node->GetName().c_str());
+}
+
+GE_FUNC_DEV_VISIBILITY GE_FUNC_HOST_VISIBILITY graphStatus GraphUtils::InheritAttrsFromOriginNodes(
+    const std::vector<NodePtr> &ori_nodes, const std::vector<OpDescPtr> &fusion_ops) {
+  return ComputeGraphImpl::InheritAttrsForFusion(ori_nodes, fusion_ops);
 }
 
 namespace {
@@ -2245,21 +2325,80 @@ graphStatus ExtractAndCheckOutDataAnchorsByOrder(const std::vector<NodePtr> &nod
   return GRAPH_SUCCESS;
 }
 
+// 与 NodeUtils::GetInControlNodes / GetOutControlNodes 同一遍历、同一 filter，只回答是否存在满足 filter 的
+// 控制邻居：首个命中即返回，不把全部对端拷进 vector，控制边密集的节点上不付拷贝代价
+static bool HasCtrlNeighbourPassedFilter(const Node &node, const bool in_side, const NodeFilter &node_filter) {
+  const Anchor *const ctrl_anchor = in_side ? static_cast<const Anchor *>(node.GetInControlAnchor().get())
+                                            : static_cast<const Anchor *>(node.GetOutControlAnchor().get());
+  if (ctrl_anchor == nullptr) {
+    return false;
+  }
+  for (const auto *peer : ctrl_anchor->GetPeerAnchorsPtr()) {
+    const auto *peer_owner = (peer != nullptr) ? peer->GetOwnerNodeBarePtr() : nullptr;
+    if ((peer_owner != nullptr) && node_filter(*peer_owner)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 GE_FUNC_DEV_VISIBILITY GE_FUNC_HOST_VISIBILITY graphStatus
 GraphUtils::InheritExecutionOrder(const std::vector<NodePtr> &new_nodes, const std::vector<NodePtr> &old_nodes,
                                   const ComputeGraphPtr &graph, bool need_convert_data_edges_2_ctrl_edges) {
   GE_ASSERT_NOTNULL(graph);
   GE_ASSERT_TRUE(!old_nodes.empty());
   GE_ASSERT_TRUE(!new_nodes.empty());
+  // old_nodes 的成员判定只做「是否在集合内」，不参与任何遍历与输出顺序，因此可以用「按裸指针
+  // 排序的数组 + 二分」把每条控制边上的 O(|old_nodes|) 线性查找降为 O(log|old_nodes|)，并消除
+  // 原实现在每次比较时构造 shared_from_this() 临时智能指针的开销。
+  // 索引推迟到 node_filter 首次被调用时才建：old_node 没有任何控制邻居时 filter 根本不会被调用，
+  // 纯数据边的图因此不付任何索引成本
+  std::vector<const Node *> old_node_index;
+  bool old_node_index_ready = false;
+  // 注意old_nodes内部的控制关系不需要带到noop上
+  NodeFilter node_filter = [&old_nodes, &old_node_index, &old_node_index_ready](const Node &node) {
+    if (!old_node_index_ready) {
+      old_node_index.reserve(old_nodes.size());
+      for (const auto &old_node : old_nodes) {
+        if (old_node != nullptr) {
+          old_node_index.emplace_back(old_node.get());
+        }
+      }
+      std::sort(old_node_index.begin(), old_node_index.end());
+      old_node_index.erase(std::unique(old_node_index.begin(), old_node_index.end()), old_node_index.end());
+      old_node_index_ready = true;
+    }
+    return !std::binary_search(old_node_index.begin(), old_node_index.end(), &node);
+  };
+  // 探测 old_nodes 是否有跨边界的控制邻居：判据与下文 noop_in / noop_out 的保留条件同构——
+  // noop_in 因 CopyInCtrlEdges 而有入控制边，当且仅当某个 old_node 经同一 node_filter 过滤后仍有
+  // 控制前驱；noop_out 同理。两侧都没有时，建两个 NoOp 再删掉对图没有任何可观测影响，这里直接不建。
+  // 只做全有或全无：只要一侧有，就按原有顺序把两个都建出来、不需要的那个照常 RemoveJustNode，
+  // 保证被保留 NoOp 的 id 不变。
+  // need_convert_data_edges_2_ctrl_edges 为 true 时循环内还会新建控制边，探测不再充分，走原路径。
+  // old_nodes 含 nullptr 时同样跳过探测、走下方原路径：先建两个 NoOp，再由 CopyInCtrlEdges(nullptr, …)
+  // 返回 GRAPH_PARAM_INVALID 使整体失败；不能只在循环内跳过空指针，否则会把原本的失败变成成功。
+  const bool old_nodes_all_valid =
+      std::all_of(old_nodes.cbegin(), old_nodes.cend(), [](const NodePtr &node) { return node != nullptr; });
+  if (old_nodes_all_valid && !need_convert_data_edges_2_ctrl_edges) {
+    bool need_noop_in = false;
+    bool need_noop_out = false;
+    for (const auto &old_node : old_nodes) {
+      need_noop_in = need_noop_in || HasCtrlNeighbourPassedFilter(*old_node, true, node_filter);
+      need_noop_out = need_noop_out || HasCtrlNeighbourPassedFilter(*old_node, false, node_filter);
+      if (need_noop_in && need_noop_out) {
+        break;
+      }
+    }
+    if (!need_noop_in && !need_noop_out) {
+      return GRAPH_SUCCESS;
+    }
+  }
   const auto &first_new_old = new_nodes.front();
   const auto &last_new_old = new_nodes.back();
   // 防止name重名
   const auto &noop_in = graph->AddNode(OpDescBuilder("noop_in_" + first_new_old->GetName(), NOOP).Build());
   const auto &noop_out = graph->AddNode(OpDescBuilder("noop_out_" + last_new_old->GetName(), NOOP).Build());
-  // 注意old_nodes内部的控制关系不需要带到noop上
-  NodeFilter node_filter = [&old_nodes](const Node &node) {
-    return std::find(old_nodes.begin(), old_nodes.end(), node.shared_from_this()) == old_nodes.end();
-  };
   for (const auto &old_node : old_nodes) {
     GE_ASSERT_GRAPH_SUCCESS(CopyInCtrlEdges(old_node, noop_in, node_filter));
     GE_ASSERT_GRAPH_SUCCESS(CopyOutCtrlEdges(old_node, noop_out, node_filter));
@@ -2669,6 +2808,59 @@ GE_FUNC_DEV_VISIBILITY GE_FUNC_HOST_VISIBILITY OpDescPtr GraphUtils::CopyOpDesc(
 
 GE_FUNC_DEV_VISIBILITY GE_FUNC_HOST_VISIBILITY OpDescPtr GraphUtils::CopyOpDesc(const ConstOpDescPtr &org_op_desc) {
   return CopyOpDesc(org_op_desc, nullptr);
+}
+
+namespace {
+bool AllAttrsSerializable(const std::map<std::string, AnyValue> &attrs) {
+  for (const auto &attr : attrs) {
+    // 与 ModelSerializeImp::SerializeAllAttrsFromAnyMap 同判据：没有序列化器的属性在往返中丢失
+    if (AttrSerializerRegistry::GetInstance().GetSerializer(attr.second.GetValueTypeId()) == nullptr) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool AllTensorDescAttrsSerializable(const OpDesc::Vistor<GeTensorDescPtr> &descs) {
+  for (const auto &desc : descs) {
+    if ((desc != nullptr) && (!AllAttrsSerializable(desc->GetAllAttrs()))) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// TensorDesc 的 expand_dims_rule 不进 proto，CopyOpDesc 也不补齐
+bool AllTensorDescExpandDimsRulesEmpty(const OpDesc::Vistor<GeTensorDescPtr> &descs) {
+  for (const auto &desc : descs) {
+    if ((desc != nullptr) && (!desc->GetExpandDimsRule().empty())) {
+      return false;
+    }
+  }
+  return true;
+}
+}  // namespace
+
+GE_FUNC_DEV_VISIBILITY GE_FUNC_HOST_VISIBILITY bool GraphUtils::IsOpDescLosslessCloneable(
+    const ConstOpDescPtr &org_op_desc) {
+  if (org_op_desc == nullptr) {
+    return false;
+  }
+  // 以下成员既不进 protobuf，也不在 CopyOpDesc 的显式补齐清单里。
+  // required_attrs_and_type_ 的下游（exe_graph/lowering/bg_ir_attrs.cc）据此判定 IR 属性缺值是否致命；
+  // 拷贝路径会把它丢掉，因此带 required attr 的 OpDesc 不能直接移入目标图（否则会相对基线
+  // 多保留该字段），只能回退拷贝以保持与基线一致。
+  if ((org_op_desc->GetInferValueRangeFunc() != nullptr) || (org_op_desc->GetInferDataSliceFunc() != nullptr) ||
+      (org_op_desc->GetTilingFuncInfo() != nullptr) || (org_op_desc->GetAtomicTilingFuncInfo() != nullptr) ||
+      (!org_op_desc->GetOpKernelLibName().empty()) || (!org_op_desc->GetOpEngineName().empty()) ||
+      (!org_op_desc->GetSubgraphInstanceNames().empty()) || (!org_op_desc->GetRequiredAttrWithType().empty())) {
+    return false;
+  }
+  return AllAttrsSerializable(org_op_desc->GetAllAttrs()) &&
+         AllTensorDescAttrsSerializable(org_op_desc->GetAllInputsDescPtr()) &&
+         AllTensorDescAttrsSerializable(org_op_desc->GetAllOutputsDescPtr()) &&
+         AllTensorDescExpandDimsRulesEmpty(org_op_desc->GetAllInputsDescPtr()) &&
+         AllTensorDescExpandDimsRulesEmpty(org_op_desc->GetAllOutputsDescPtr());
 }
 
 GE_FUNC_DEV_VISIBILITY GE_FUNC_HOST_VISIBILITY graphStatus

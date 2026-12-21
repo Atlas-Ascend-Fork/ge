@@ -10,11 +10,16 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
+#include <cstring>
+#include <vector>
+
 #include "common/share_graph.h"
 #include "es_ge_test_ops.h"
 #include "ge/fusion/pass/pattern_fusion_pass.h"
 #include "ge/fusion/pattern.h"
 #include "ge_graph_dsl/graph_dsl.h"
+#include "graph/debug/ge_attr_define.h"
+#include "graph/utils/graph_utils.h"
 #include "graph/utils/graph_utils_ex.h"
 #include "graph/utils/node_adapter.h"
 #include "register/custom_pass_context_impl.h"
@@ -37,6 +42,10 @@ class ProbeV2Pass : public PatternFusionPassV2 {
  public:
   using MeetReqProbe = std::function<bool(const std::unique_ptr<MatchResult> &, CustomPassContext &)>;
   using ReplacementProbe = std::function<GraphUniqPtr(const std::unique_ptr<MatchResult> &, CustomPassContext &)>;
+
+  ProbeV2Pass() = default;
+  explicit ProbeV2Pass(std::unique_ptr<PatternMatcherConfig> match_config)
+      : PatternFusionPassV2(std::move(match_config)) {}
 
   void SetMeetRequirementsProbe(MeetReqProbe probe) {
     meet_req_probe_ = std::move(probe);
@@ -89,6 +98,50 @@ GraphPtr MakeTargetGraph() {
   auto target_compute_graph = gert::ShareGraph::LstmpGraph();
   return GraphUtilsEx::CreateGraphPtrFromComputeGraph(target_compute_graph);
 }
+
+// 模板非法（NetOutput 输入未连接）的 V2 pass，用来观测发布前准备失败的收敛行为。
+class InvalidPatternV2Pass : public PatternFusionPassV2 {
+ public:
+  int32_t GetBuildCount() const {
+    return build_count_;
+  }
+
+ protected:
+  std::vector<PatternUniqPtr> Patterns() override {
+    ++build_count_;
+    auto pattern_graph = ge::es::EsGraphBuilder("invalid_pattern_v2");
+    auto esb_graph = pattern_graph.GetCGraphBuilder();
+    auto data = EsCreateGraphInput(esb_graph, 0);
+    auto relu = EsRelu(data);
+    esb_graph->SetGraphOutput(relu, 0);
+    auto graph = pattern_graph.BuildAndReset();
+    const auto pattern_compute_graph = GraphUtilsEx::GetComputeGraph(*graph);
+    if (pattern_compute_graph == nullptr) {
+      return {};
+    }
+    const auto netoutput = pattern_compute_graph->FindFirstNodeMatchType(NETOUTPUT);
+    NodePtr relu_node;
+    for (const auto &node : pattern_compute_graph->GetDirectNode()) {
+      if (strcmp(node->GetTypePtr(), "Relu") == 0) {
+        relu_node = node;
+      }
+    }
+    if ((netoutput == nullptr) || (relu_node == nullptr)) {
+      return {};
+    }
+    (void)GraphUtils::RemoveEdge(relu_node->GetOutDataAnchor(0), netoutput->GetInDataAnchor(0));
+    std::vector<PatternUniqPtr> patterns;
+    patterns.emplace_back(std::make_unique<Pattern>(std::move(*graph)));
+    return patterns;
+  }
+
+  GraphUniqPtr Replacement(const std::unique_ptr<MatchResult> &, CustomPassContext &) override {
+    return nullptr;
+  }
+
+ private:
+  int32_t build_count_ = 0;
+};
 }  // namespace
 
 TEST_F(UtestPatternFusionPassV2, RunSuccess_BasicV2Flow) {
@@ -193,6 +246,52 @@ TEST_F(UtestPatternFusionPassV2, Replacement_NullptrAborts) {
       [](const std::unique_ptr<MatchResult> &, CustomPassContext &) -> GraphUniqPtr { return nullptr; });
 
   EXPECT_NE(pass.Run(target_graph, context), SUCCESS);
+}
+
+// 发布前准备失败（NetOutput 输入未连接）必须由 Run 收敛为失败返回，不能让 PatternCache 的异常
+// 冒泡终止进程；失败条目不进缓存，后续同名 Run 会重新执行 Patterns()。
+TEST_F(UtestPatternFusionPassV2, Run_InvalidPatternReturnsFailedAndRetries) {
+  InvalidPatternV2Pass pass;
+  CustomPassContext context;
+  context.SetPassName(AscendString("V2_InvalidPatternPass"));
+  auto target_graph = MakeTargetGraph();
+
+  EXPECT_EQ(pass.Run(target_graph, context), FAILED);
+  EXPECT_EQ(pass.Run(target_graph, context), FAILED);
+  EXPECT_EQ(pass.GetBuildCount(), 2);
+}
+
+// 开启 IR 属性匹配的 V2 pass 走进程级缓存路径：pattern 侧 IR 定义恢复由缓存按 IsEnableIrAttrMatch()
+// 在发布前完成。与 V1 用例 SingleNode_1Input_1Output_EnableIrAttrMatch_NotChange 使用相同的模板与目标图，
+// 期望结果一致。
+TEST_F(UtestPatternFusionPassV2, Run_EnableIrAttrMatch_NotChangedSameAsV1) {
+  ProbeV2Pass pass(PatternMatcherConfigBuilder().EnableIrAttrMatch().Build());
+  CustomPassContext context;
+  context.SetPassName(AscendString("V2_IrAttrMatchPass"));
+  auto target_graph = MakeTargetGraph();
+
+  EXPECT_EQ(pass.Run(target_graph, context), NOT_CHANGED);
+}
+
+// 显式传入空 PatternMatcherConfig 时回退默认配置，Run 不应解引用空指针崩溃。
+TEST_F(UtestPatternFusionPassV2, NullConfigFallsBackToDefault) {
+  class NullConfigV2Pass : public PatternFusionPassV2 {
+   public:
+    NullConfigV2Pass() : PatternFusionPassV2(nullptr) {}
+
+   protected:
+    std::vector<PatternUniqPtr> Patterns() override {
+      return {};
+    }
+    GraphUniqPtr Replacement(const std::unique_ptr<MatchResult> &, CustomPassContext &) override {
+      return nullptr;
+    }
+  };
+  NullConfigV2Pass pass;
+  auto target_graph = MakeTargetGraph();
+  CustomPassContext context;
+  context.SetPassName("V2_NullConfigPass");
+  EXPECT_EQ(pass.Run(target_graph, context), NOT_CHANGED);
 }
 }  // namespace fusion
 }  // namespace ge
