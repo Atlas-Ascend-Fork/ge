@@ -32,8 +32,8 @@ static Operator CreateOperator(const char_t *const operator_name, const char_t *
 
 ## 返回值说明
 
-算子对象实例。
+算子对象实例。使用`const char_t*`重载时，如果`operator_name`或`operator_type`为`nullptr`，则返回空的`Operator`对象。
 
 ## 约束说明
 
-无。
+使用`const char_t*`重载时，`operator_name`和`operator_type`均不能为`nullptr`。
