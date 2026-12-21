@@ -9,6 +9,8 @@
 # INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
 # See LICENSE in the root of the software repository for the full text of the License.
 # ----------------------------------------------------------------------------
+from contextlib import suppress
+
 import numpy as np
 
 ACL_SUCCESS = 0
@@ -40,17 +42,37 @@ def prepare_acl_mdl_dataset(model_desc, io_type: str):
 
     # 创建aclmdlDataset类型的数据
     dataset = acl.mdl.create_dataset()
+    if not dataset:
+        raise RuntimeError(f"acl.mdl.create_dataset({io_type}) failed")
     dataset_items = []
-    # 循环为每个输入/输出申请内存，并将每个输入/输出添加到aclmdlDataset类型的数据中
-    for index in range(io_num):
-        buffer_size = get_size_by_index(model_desc, index)
-        # 申请内存
-        buffer, ret = acl.rt.malloc(buffer_size, ACL_MEM_MALLOC_NORMAL_ONLY)
-        check_ret(f"acl.rt.malloc({io_type})", ret)
-        data_buffer = acl.create_data_buffer(buffer, buffer_size)
-        _, ret = acl.mdl.add_dataset_buffer(dataset, data_buffer)
-        check_ret(f"acl.mdl.add_dataset_buffer({io_type})", ret)
-        dataset_items.append({"buffer": buffer, "size": buffer_size})
+    cleanup = [(acl.mdl.destroy_dataset, dataset)]
+    try:
+        # 循环为每个输入/输出申请内存，并将每个输入/输出添加到aclmdlDataset类型的数据中
+        for index in range(io_num):
+            buffer_size = get_size_by_index(model_desc, index)
+            if not buffer_size:
+                raise RuntimeError(f"Invalid buffer size for {io_type} {index}")
+            # 申请内存
+            buffer, ret = acl.rt.malloc(buffer_size, ACL_MEM_MALLOC_NORMAL_ONLY)
+            check_ret(f"acl.rt.malloc({io_type})", ret)
+            if not buffer:
+                raise RuntimeError(f"acl.rt.malloc({io_type}) returned a null pointer")
+            cleanup.append((acl.rt.free, buffer))
+
+            data_buffer = acl.create_data_buffer(buffer, buffer_size)
+            if not data_buffer:
+                raise RuntimeError(f"acl.create_data_buffer({io_type}) failed")
+            cleanup.append((acl.destroy_data_buffer, data_buffer))
+
+            _, ret = acl.mdl.add_dataset_buffer(dataset, data_buffer)
+            check_ret(f"acl.mdl.add_dataset_buffer({io_type})", ret)
+            dataset_items.append({"buffer": buffer, "size": buffer_size})
+    except Exception:
+        # 逐项释放，避免清理失败覆盖原始异常。
+        for release, handle in reversed(cleanup):
+            with suppress(Exception):
+                release(handle)
+        raise
     return dataset, dataset_items
 
 
