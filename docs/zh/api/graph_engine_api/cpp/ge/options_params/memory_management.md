@@ -50,7 +50,14 @@ Host侧输入数据搬运到Device侧时，将用户离散多个输入数据合�
 - ge.exec.input\_fusion\_size=100KB，则上述4个输入合并为300KB，执行搬运；其他6个输入，直接从host搬运到device。
 - ge.exec.input\_fusion\_size=0KB，则该功能关闭，无输入合并，即10个输入直接从host搬运到device。
 
-该参数只在异步静态shape图执行时生效，即使用[RunGraphAsync](../Session/RunGraphAsync.md)接口运行Graph。
+该参数在以下场景生效：
+
+- 异步静态shape图执行时，即使用[RunGraphAsync](../Session/RunGraphAsync.md)接口运行Graph。
+- 动态shape图经RT2.0执行器（Hybrid执行器）执行时的输入准备阶段（包括RunGraphAsync运行动态图、混合流水线执行等场景）。该场景下合并阈值的判定同样基于单个输入的实际数据大小，且参与合并的输入个数不少于2个；标记为host输入的输入（`_host_tensor_as_model_input`）以及空输入不参与合并。该场景默认不开启合并拷贝，需显式配置该参数（大于0）后才生效。
+
+该参数的配置变更在下次加载模型时生效。将该参数设置为0后重新加载模型，静态shape场景和动态shape场景的合并拷贝都会关闭（动态shape场景未配置该参数时本身不开启）。动态shape场景下，若合并过程中出现内存分配或拷贝失败，当前执行自动回退为逐个输入拷贝，模型照常执行，同时该模型实例的合并拷贝功能自动关闭，重新加载模型后恢复。
+
+该参数可与`ge.inputBatchCpy`同时配置：满足合并条件的输入优先合并拷贝，其余输入再根据`ge.inputBatchCpy`的配置决定是否批量拷贝。
 
 **配置示例**：
 

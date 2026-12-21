@@ -557,6 +557,8 @@ flowchart TD
 
 Different from v1's operator-by-operator Host scheduling, v2's Hybrid executor converts whole graph to `ExecuteGraph`, runtime only needs to execute minimalist node loop, significantly reducing Host-side scheduling overhead.
 
+Input merge copy feature: in the input preparation stage of `HybridModelRtV2Executor`, multiple small host inputs of each frame (each no larger than the `ge.exec.input_fusion_size` threshold, at least 2 candidates, excluding host-marked and empty inputs and the host execution mode) are merged into a single contiguous HBM allocation, aggregated on the host and moved by one synchronous H2D (`ACL_MEMCPY_HOST_TO_DEVICE`). Members are written into `inputs_holder_` as device view tensors referenced by `rt_inputs_`, and the block lifetime reuses the existing `input_mem_block` mechanism. The two synchronous entries (`Execute(InputData)` / `Execute(gert::Tensor)`) finish the merge before the Prepare loop and skip the members; the two overloads of `ExecuteWithStreamAsync` do not merge and keep passing inputs through. The host merge buffer is allocated once at executor initialisation with the worst-case candidate capacity (inputs that can be told from their descriptions to always exceed the threshold are not counted). The execution graph, lowering and kernels are unchanged. The feature is off by default for dynamic shape models and takes effect after `ge.exec.input_fusion_size` is explicitly configured (greater than 0) and the model is reloaded. Any merge failure falls back to the existing path for the current frame and disables the feature permanently for the instance (escape: set the option to 0 and reload the model).
+
 ---
 
 ## 6. Single Operator Execution Mode

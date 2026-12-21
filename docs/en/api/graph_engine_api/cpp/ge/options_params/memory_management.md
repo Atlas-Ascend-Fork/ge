@@ -52,7 +52,14 @@ For example, a user has 10 inputs, of which 2 inputs are 100 KB in size, 2 input
 - ge.exec.input\_fusion\_size=100KB, the above 4 inputs are merged into 300 KB and transferred; the other 6 inputs are transferred directly from the host to the device.
 - ge.exec.input\_fusion\_size=0KB, the function is disabled and no inputs are merged, that is, the 10 inputs are transferred directly from the host to the device.
 
-This parameter takes effect only when the graph is executed in asynchronous static shape mode, that is, when the Graph is run using the [RunGraphAsync](../Session/RunGraphAsync.md) API.
+This parameter takes effect in the following scenarios:
+
+- When the graph is executed in asynchronous static shape mode, that is, when the Graph is run using the [RunGraphAsync](../Session/RunGraphAsync.md) API.
+- During the input preparation phase when a dynamic shape graph is executed by the RT2.0 executor (Hybrid executor), including running a dynamic graph through RunGraphAsync and hybrid pipeline execution. In this scenario, the merge threshold is likewise judged based on the actual data size of each single input, and the number of inputs involved in the merge must be no less than 2. Inputs marked as host inputs (`_host_tensor_as_model_input`) and empty inputs are not merged. In this scenario, merge copy is disabled by default and takes effect only after this parameter is explicitly configured (greater than 0).
+
+Configuration changes of this parameter take effect the next time the model is loaded. Setting this parameter to 0 and reloading the model disables merge copy in both the static shape and dynamic shape scenarios (the dynamic shape scenario is off by default when this parameter is not configured). In the dynamic shape scenario, if a memory allocation or copy failure occurs during merging, the current execution automatically falls back to copying inputs one by one and the model still executes normally; meanwhile, merge copy of this model instance is automatically disabled and is restored after the model is reloaded.
+
+This parameter can be configured together with `ge.inputBatchCpy`: inputs that meet the merge conditions are merged and copied first, and the remaining inputs are then copied according to the configuration of `ge.inputBatchCpy`.
 
 **Configuration example:**
 
