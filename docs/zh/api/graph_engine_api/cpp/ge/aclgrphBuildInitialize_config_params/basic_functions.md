@@ -65,9 +65,6 @@ cluster\_config.json配置示例如下：
 - HcclCommConfig：HCCL通信层的全局配置信息。
   - hcclCommName：必选，全局通信组的名称或标识符。
 
-**使用约束：**
-[OFFLINE_MODE](../aclgrphBuildModel_config_params/basic_functions.md#offline_mode)取值为7时，不支持配置该参数。
-
 **产品支持情况：**
 
 <!-- npu="960" id29 -->
@@ -239,9 +236,6 @@ sub\_comm\_config.json文件示例如下：
     例如，若device\_ip按照物理连接从小到大设置，则rank\_id也建议按照从小到大的顺序设置。
 
 - hcclCommName：通信组命名，供程序调用和区分。
-
-**使用约束：**
-[OFFLINE_MODE](../aclgrphBuildModel_config_params/basic_functions.md#offline_mode)取值为7时，不支持配置该参数。
 
 **产品支持情况：**
 

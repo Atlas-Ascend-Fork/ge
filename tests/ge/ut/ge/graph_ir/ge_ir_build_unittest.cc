@@ -2102,6 +2102,50 @@ TEST(UtestIrBuild, aclgrphBuildModelOm2OpNameMapQuantDumpableNotBlockedByUnsuppo
   }
 }
 
+// cluster_config 与 hccl_sub_comm_config 已从 kOm2UnsupportedOptions 移除，与 ATC 的 OM2 不支持列表一致。
+// 这两项在 IR 构图中属于全局选项，作为构建选项传入时会被后续的构建选项白名单拒绝，且与"om2 不支持"
+// 检查的返回值相同，因此通过日志区分：OM2 构建须越过"om2 不支持"检查并到达白名单检查。
+TEST(UtestIrBuild, aclgrphBuildModelOm2HcclConfigNotBlockedByOm2UnsupportedCheck) {
+  Graph graph = BuildIrGraph1();
+  const std::vector<std::string> released_options = {
+      ge::ir_option::CLUSTER_CONFIG,
+      ge::ir_option::HCCL_SUB_COMM_CONFIG,
+  };
+  for (const auto &option : released_options) {
+    FILE *capture_file = tmpfile();
+    ASSERT_NE(capture_file, nullptr);
+    const int32_t saved_stdout_fd = dup(STDOUT_FILENO);
+    ASSERT_GE(saved_stdout_fd, 0);
+    (void)fflush(stdout);
+    (void)dup2(fileno(capture_file), STDOUT_FILENO);
+
+    ModelBufferData model;
+    const std::map<std::string, std::string> build_options = {
+        {"ge.offlineMode", "7"},
+        {option, "1"},
+    };
+    (void)ge::aclgrphBuildModel(graph, build_options, model);
+
+    (void)fflush(stdout);
+    (void)dup2(saved_stdout_fd, STDOUT_FILENO);
+    (void)close(saved_stdout_fd);
+    std::string captured;
+    (void)fseek(capture_file, 0, SEEK_SET);
+    char buffer[4096];
+    while (true) {
+      const size_t read_size = fread(buffer, 1, sizeof(buffer), capture_file);
+      if (read_size == 0U) {
+        break;
+      }
+      captured.append(buffer, read_size);
+    }
+    (void)fclose(capture_file);
+
+    EXPECT_EQ(captured.find("is not supported in om2 mode"), std::string::npos) << option;
+    EXPECT_NE(captured.find("unsupported option(" + option + ")"), std::string::npos) << option;
+  }
+}
+
 TEST(UtestIrCommon, CheckDynamicBatchSizeInputShapeValidTest) {
   map<string, vector<int64_t>> shape_map;
   shape_map.insert(std::pair<string, vector<int64_t>>("data", {}));

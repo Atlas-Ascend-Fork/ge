@@ -104,9 +104,7 @@ const std::set<std::string> kOm2UnsupportedOptions = {ge::ir_option::AC_PARALLEL
                                                       ge::ir_option::VIRTUAL_TYPE,
                                                       ge::ir_option::ENABLE_COMPRESS_WEIGHT,
                                                       ge::ir_option::COMPRESS_WEIGHT_CONF,
-                                                      ge::ir_option::TUNE_DEVICE_IDS,
-                                                      ge::ir_option::CLUSTER_CONFIG,
-                                                      ge::ir_option::HCCL_SUB_COMM_CONFIG};
+                                                      ge::ir_option::TUNE_DEVICE_IDS};
 /**
  * @name  SetOpAttrFun
  * @brief set attribute for operators in the configuration file
