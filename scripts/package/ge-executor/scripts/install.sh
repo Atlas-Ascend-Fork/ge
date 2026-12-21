@@ -609,10 +609,6 @@ normalize_and_check_feature() {
     fi
 
     for _item in $(echo "${_feature_param}" | tr ',' ' '); do
-        if [ "${_item}" = "all" ]; then
-            eval "${_outvar}=\"all\""
-            return 0
-        fi
         case " ${_result} " in
             *" ${_item} "*) ;;
             *) _result="${_result} ${_item}" ;;
