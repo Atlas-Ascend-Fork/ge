@@ -139,7 +139,7 @@ class GraphManager {
                         const aclrtStream stream = nullptr) const;
 
   Status LoadGraph(const uint32_t graph_id, const std::map<AscendString, AscendString> &options,
-                   const aclrtStream stream);
+                   const aclrtStream stream, bool is_specific_stream = false);
 
   Status BuildGraphForUnregisteredOp(const GraphId &graph_id, const std::vector<GeTensor> &inputs,
                                      GeRootModelPtr &ge_root_model, uint64_t session_id);

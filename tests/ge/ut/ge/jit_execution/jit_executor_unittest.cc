@@ -15,6 +15,8 @@
 #include "graph/debug/ge_attr_define.h"
 #define private public
 #include "jit_execution/jit_executor.h"
+#include "graph/load/model_manager/model_manager.h"
+#include "graph/custom_op_factory.h"
 #undef private public
 #include <vector>
 #include "jit_share_graph.h"
@@ -1264,4 +1266,55 @@ TEST_F(JitExecutorUT, run_fast_path_keep_symbolize_input_on_host) {
 
   EXPECT_EQ(jit_executor->Finalize(), SUCCESS);
   EXPECT_EQ(graph_manager.Finalize(), SUCCESS);
+}
+
+TEST_F(JitExecutorUT, CompileContextLoadWithStreamSkipsModelRunStartWithoutAffectingDefaultLoadGraph) {
+  ModelExecutor model_executor;
+  ASSERT_EQ(model_executor.Initialize({}, 0), SUCCESS);
+  GraphManager graph_manager;
+  ASSERT_EQ(graph_manager.Initialize({}, &model_executor), SUCCESS);
+  CompileContext compile_context(graph_manager);
+
+  auto add_static_compiled_graph = [&graph_manager](GraphId graph_id, GraphNodePtr &graph_node) {
+    auto compute_graph = MakeShared<ComputeGraph>("jit_load_stream_graph_" + std::to_string(graph_id));
+    Graph graph = GraphUtilsEx::CreateGraphFromComputeGraph(compute_graph);
+    ASSERT_EQ(graph_manager.AddGraph(graph_id, graph, {}, domi::GetContext()), SUCCESS);
+    ASSERT_EQ(graph_manager.GetGraphNode(graph_id, graph_node), SUCCESS);
+    ASSERT_NE(graph_node, nullptr);
+    auto ge_root_model = MakeShared<GeRootModel>();
+    ASSERT_EQ(ge_root_model->Initialize(compute_graph), SUCCESS);
+    ge_root_model->SetCustomOpRegistry(CustomOpFactory::GetGlobalRegistryPtr());
+    auto ge_model = MakeShared<GeModel>();
+    ge_model->SetGraph(compute_graph);
+    ge_model->SetModelTaskDef(MakeShared<domi::ModelTaskDef>());
+    ge_root_model->SetSubgraphInstanceNameToModel(compute_graph->GetName(), ge_model);
+    graph_node->SetGeRootModel(ge_root_model);
+    graph_node->SetAsync(false);
+  };
+  int32_t user_stream_token = 0;
+  // 1. CompileContext::Load 两个重载带非空 stream：设置 IsSpecificStream(true)，不启动 ge_davidmdlrun 线程
+  GraphNodePtr jit_graph_node = nullptr;
+  add_static_compiled_graph(9201U, jit_graph_node);
+  ASSERT_EQ(compile_context.Load(9201U, {}, &user_stream_token), SUCCESS);
+  EXPECT_TRUE(jit_graph_node->GetGeRootModel()->IsSpecificStream());
+  EXPECT_FALSE(jit_graph_node->IsSpecificStream());
+  auto jit_model = ModelManager::GetInstance().GetModel(jit_graph_node->GetGeRootModel()->GetModelId());
+  ASSERT_NE(jit_model, nullptr);
+  EXPECT_FALSE(jit_model->run_flg_);
+  EXPECT_FALSE(jit_model->is_inner_model_stream_);
+  GraphNodePtr const_load_graph_node = nullptr;
+  add_static_compiled_graph(9202U, const_load_graph_node);
+  ASSERT_EQ(compile_context.Load(9202U, &user_stream_token), SUCCESS);
+  EXPECT_TRUE(const_load_graph_node->GetGeRootModel()->IsSpecificStream());
+  // 2. 公开 GraphManager::LoadGraph 默认路径带非空 stream：保持原行为，仍启动模型运行线程以兼容 RunGraphAsync
+  GraphNodePtr public_graph_node = nullptr;
+  add_static_compiled_graph(9203U, public_graph_node);
+  ASSERT_EQ(graph_manager.LoadGraph(9203U, {}, &user_stream_token), SUCCESS);
+  EXPECT_FALSE(public_graph_node->GetGeRootModel()->IsSpecificStream());
+  auto public_model = ModelManager::GetInstance().GetModel(public_graph_node->GetGeRootModel()->GetModelId());
+  ASSERT_NE(public_model, nullptr);
+  EXPECT_TRUE(public_model->run_flg_);
+
+  EXPECT_EQ(graph_manager.Finalize(), SUCCESS);
+  EXPECT_EQ(model_executor.Finalize(), SUCCESS);
 }

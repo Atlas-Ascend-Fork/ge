@@ -176,3 +176,42 @@ TEST_F(ExecutionOrderUT, seperate_graph_options_and_select_ep_option) {
   EXPECT_EQ(eo.SelectEpOption(PartionResult{nullptr, compute_graph, {}}), eo.middle_ep_options_);
   EXPECT_EQ(eo.SelectEpOption(PartionResult{nullptr, nullptr, {}}), eo.last_ep_options_);
 }
+
+TEST_F(ExecutionOrderUT, DynamicExecuteShapeRangeStaysInFirstEpAndGeneralizesInput) {
+  [this]() {
+    auto data = es_graph_->CreateInput(0, "data", DATA);
+    data.SetShape({1, 28, 28, 3});
+    auto relu = es::Relu(data);
+    es::EsGraphBuilder::SetOutput(relu, 0);
+  }();
+  auto graph = es_graph_->BuildAndReset();
+  auto compute_graph = GraphUtilsEx::GetComputeGraph(*graph.get());
+
+  const std::map<std::string, std::string> graph_options = {
+      {OPTION_EXEC_DYNAMIC_EXECUTE_MODE, "dynamic_execute"},
+      {OPTION_EXEC_DATA_INPUTS_SHAPE_RANGE, "[-1,-1,-1,-1]"},
+  };
+  UserGraph user_graph{0, compute_graph, graph_options, true};
+  ExecutionOrder eo(user_graph);
+
+  EXPECT_NE(eo.first_ep_options_.find(OPTION_EXEC_DATA_INPUTS_SHAPE_RANGE), eo.first_ep_options_.end());
+  EXPECT_EQ(eo.middle_ep_options_.find(OPTION_EXEC_DATA_INPUTS_SHAPE_RANGE), eo.middle_ep_options_.end());
+  EXPECT_EQ(eo.last_ep_options_.find(OPTION_EXEC_DATA_INPUTS_SHAPE_RANGE), eo.last_ep_options_.end());
+
+  GeTensorDesc td;
+  td.SetShape(GeShape({1, 28, 28, 3}));
+  td.SetOriginShape(GeShape({1, 28, 28, 3}));
+  td.SetFormat(FORMAT_ND);
+  td.SetOriginFormat(FORMAT_ND);
+  td.SetDataType(DT_FLOAT);
+  const std::vector<GeTensor> inputs = {GeTensor(td)};
+
+  ExecutionPoint *first_ep = nullptr;
+  ASSERT_EQ(eo.FirstPoint(inputs, first_ep), SUCCESS);
+  ASSERT_NE(first_ep, nullptr);
+  const auto sliced_graph = first_ep->GetSlicedGraph();
+  ASSERT_NE(sliced_graph, nullptr);
+  const auto data_node = sliced_graph->FindFirstNodeMatchType(DATA);
+  ASSERT_NE(data_node, nullptr);
+  EXPECT_EQ(data_node->GetOpDesc()->GetOutputDesc(0U).GetShape(), GeShape({-1, -1, -1, -1}));
+}

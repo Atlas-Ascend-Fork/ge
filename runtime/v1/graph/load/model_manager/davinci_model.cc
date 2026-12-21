@@ -5844,10 +5844,6 @@ void DavinciModel::Run() {
   GELOGI("Model Run thread start, model_id:%u.", model_id_);
   ModelUtils::SetDevice(run_dev_id);
 
-  // set graphLevelSat
-  if (isGraphLevelSat_) {
-    (void)ge::rtSetStreamTag(rt_model_stream_, model_id_);
-  }
   // DeviceReset before thread run finished!
   GE_MAKE_GUARD(reset_device, [run_dev_id]() { GE_CHK_STATUS(ModelUtils::ResetDevice(run_dev_id)); });
 
@@ -6027,6 +6023,10 @@ Status DavinciModel::ModelRunStart() {
       reusable_stream_allocator_->GetOrCreateRtStream(rt_model_stream_, runtime_model_id_, priority_, stream_flags));
   is_inner_model_stream_ = true;
   GE_CHK_ACL_RET(aclrtSetStreamFailureMode(rt_model_stream_, ACL_STOP_ON_FAILURE));
+  // set graphLevelSat before spawning Run thread to avoid racing with InitModelStream replacing rt_model_stream_
+  if (isGraphLevelSat_) {
+    (void)ge::rtSetStreamTag(rt_model_stream_, model_id_);
+  }
   error_context_ = error_message::GetErrMgrContext();
   thread_id_ = std::thread(&DavinciModel::Run, this);
 

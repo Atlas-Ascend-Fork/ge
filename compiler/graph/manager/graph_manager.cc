@@ -1962,7 +1962,7 @@ Status GraphManager::SetFrozenInputAttrs(const GeRootModelPtr &ge_root_model, co
 }
 
 Status GraphManager::LoadGraph(const uint32_t graph_id, const std::map<AscendString, AscendString> &options,
-                               const aclrtStream stream) {
+                               const aclrtStream stream, bool is_specific_stream) {
   GraphNodePtr graph_node = nullptr;
   GE_ASSERT_SUCCESS(GetGraphNode(graph_id, graph_node));
   GE_ASSERT_NOTNULL(graph_node);
@@ -2013,6 +2013,14 @@ Status GraphManager::LoadGraph(const uint32_t graph_id, const std::map<AscendStr
       GE_ASSERT_NOTNULL(summary);
     }
   }
+  if (is_specific_stream) {
+    graph_node->SetIsSpecificStream(true);
+  }
+  GE_MAKE_GUARD(specific_stream_guard, ([&graph_node, is_specific_stream]() {
+                  if (is_specific_stream) {
+                    graph_node->SetIsSpecificStream(false);
+                  }
+                }));
   return InnerLoadGraph(ge_root_model, graph_node, stream);
 }
 

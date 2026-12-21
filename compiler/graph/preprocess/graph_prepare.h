@@ -41,7 +41,7 @@ class GraphPrepare {
                      GraphRebuildStateCtrl *graph_rebuild_state_ctrl = nullptr,
                      ResourceContextMgr *resource_context_mgr = nullptr);
   Status NormalizeGraph(const ComputeGraphPtr &compute_graph, const std::map<std::string, std::string> &options,
-                        const std::vector<GeTensor> &user_input);
+                        const std::vector<GeTensor> &user_input, bool skip_optimize_after_norm = false);
   Status PrepareDynShape();
   Status RecordAIPPInfo(const ge::ComputeGraphPtr &compute_graph) const;
   Status PrepareRunningFormatRefiner();
