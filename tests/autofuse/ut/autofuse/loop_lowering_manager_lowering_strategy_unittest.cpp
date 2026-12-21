@@ -1571,6 +1571,43 @@ tmp2 = ge.NetOutput(NetOutput, [tmp1])
   EXPECT_EQ(adapter.DoBeforePass(cg), SUCCESS);
 }
 
+TEST_F(ScalarGraphLoweringStrategyUT, BroadcastOnlyScalarOperandOfSingleElementAdd) {
+  [this]() {
+    auto data = es_graph_->CreateInput(0, "data0", nullptr);
+    data.SetSymbolShape({"1"});
+    auto scalar = CreateConst(*es_graph_, DT_FLOAT, {}, std::vector<float>{2.0F});
+    scalar.SetSymbolShape({});
+    auto add = es::Add(data, scalar);
+    add.SetSymbolShape({"1"});
+    auto abs = es::Abs(add);
+    abs.SetSymbolShape({"1"});
+    es_graph_->SetOutput(abs, 0);
+  }();
+
+  auto graph = es_graph_->Build();
+  auto cg = GraphUtilsEx::GetComputeGraph(*graph);
+  ASSERT_EQ(LoweringManager::LoweringGraph(cg), GRAPH_SUCCESS);
+  ASSERT_EQ(LoweringManager::FusedLoopToAscBackendOp(cg), GRAPH_SUCCESS);
+  ASSERT_EQ(AscBackendSchedulerAdapter().DoBeforePass(cg), SUCCESS);
+  const auto backend = cg->FindNode("autofuse_pointwise_0_Add_Abs");
+  ASSERT_NE(backend, nullptr);
+  const auto attrs = backend->GetOpDesc()->GetAttrsGroup<AutoFuseAttrs>();
+  ASSERT_NE(attrs, nullptr);
+  ASSERT_NE(attrs->GetAscGraph(), nullptr);
+  for (const auto &node : attrs->GetAscGraph()->GetAllNodes()) {
+    if (node->GetType() == "Add") {
+      ASSERT_EQ(node->GetInDataNodesSize(), 2U);
+      EXPECT_EQ(node->GetInDataNodes().at(0)->GetType(), "Load");
+      const auto broadcast = node->GetInDataNodes().at(1);
+      ASSERT_EQ(broadcast->GetType(), "Broadcast");
+      ASSERT_EQ(broadcast->GetInDataNodesSize(), 1U);
+      EXPECT_EQ(broadcast->GetInDataNodes().at(0)->GetType(), "Scalar");
+      return;
+    }
+  }
+  FAIL() << "Missing Add in AscGraph";
+}
+
 TEST_F(ScalarGraphLoweringStrategyUT, KeepLowerResultForScalarGraphShape1) {
   [this]() {
     auto data = es_graph_->CreateInput(0, "data0", nullptr);

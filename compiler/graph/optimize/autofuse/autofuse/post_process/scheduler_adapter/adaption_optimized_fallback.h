@@ -136,16 +136,24 @@ inline Status OptimizedBackSteppingPro(AscGraph &asc_graph, const NodePtr &cur_n
   }
   std::vector<NodePtr> peer_out_nodes;
   GE_ASSERT_SUCCESS(asc_adapt::GetPeerOutNodes(cur_node, peer_out_nodes));
-  int32_t index = 0;
-  for (const auto &peer_out_node : peer_out_nodes) {
+  for (size_t index = 0; index < peer_out_nodes.size(); ++index) {
+    const auto &peer_out_node = peer_out_nodes[index];
+    const bool is_scalar = peer_out_node->GetType() == kScalarType;
+    if (is_scalar && cur_node->GetType() == kBroadcastType) {
+      continue;
+    }
     TensorAttrInfo temp_peer_out_attr;
     GE_ASSERT_SUCCESS(BackendUtils::GetNodeTensorAttrInfo(peer_out_node, temp_peer_out_attr));
     GE_ASSERT_SUCCESS(AlignMatMulOutputForBroadcast(peer_out_node, temp_cur_attr, temp_peer_out_attr));
     ViewOpAttrInfo attr_info;
     GE_ASSERT_SUCCESS(BackendUtils::FusedBackSteppingViewOpBroadcast(temp_cur_attr, temp_peer_out_attr, attr_info));
+    // Scalar 即使没有需要扩展的轴，也要先通过 Broadcast 提供单元素 Tensor，后续按算子能力消除。
+    if (is_scalar && attr_info.broadcast_info.empty() && !temp_peer_out_attr.axis.empty()) {
+      attr_info.broadcast_info.push_back(temp_peer_out_attr.axis.back());
+    }
 
     if (!attr_info.broadcast_info.empty()) {
-      std::pair<int32_t, ViewOpAttrInfo> input_index_to_view_info(index, attr_info);
+      std::pair<int32_t, ViewOpAttrInfo> input_index_to_view_info(static_cast<int32_t>(index), attr_info);
       GELOGD(
           "optimizes back step, graph %s, peer out node:%s(%s) repeats:%s strides:%s axis:%s, sched axis:%s. "
           "cur node:%s(%s) repeats:%s strides:%s axis:%s, sched axis:%s.",
@@ -161,7 +169,6 @@ inline Status OptimizedBackSteppingPro(AscGraph &asc_graph, const NodePtr &cur_n
       GE_ASSERT_SUCCESS(
           InsertBroadcastBeforeNode(asc_graph, cur_node, temp_cur_attr, temp_peer_out_attr, input_index_to_view_info));
     }
-    index++;
   }
 
   return SUCCESS;

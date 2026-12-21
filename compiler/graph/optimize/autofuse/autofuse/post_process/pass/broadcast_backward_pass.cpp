@@ -107,6 +107,10 @@ Status GetBroAxisFromNode(const NodePtr &bro_node, int64_t &bro_axis) {
   auto bro_attr_axis = bro_output_attr->axis;
   GE_ASSERT_TRUE(pre_bro_repeats.size() == pre_bro_strides.size());
   GE_ASSERT_TRUE(bro_attr_axis.size() == pre_bro_axis.size());
+  // Scalar 到单元素 Tensor 的 Broadcast 没有扩维轴，保留 bro_axis = -1。
+  if (pre_bro_node->GetType() == kScalarType && AutofuseUtils::IsUbScalar(bro_repeats)) {
+    return SUCCESS;
+  }
   for (auto index = 0U; index < bro_attr_axis.size(); index++) {
     if ((BackendUtils::IsEqOne(pre_bro_repeats[index])) && BackendUtils::IsEqZero(pre_bro_strides[index])) {
       if (!BackendUtils::IsEqOne(bro_repeats[index])) {
