@@ -28,6 +28,15 @@
 #include "graph/utils/graph_utils.h"
 #include "graph/ge_context.h"
 
+extern "C" {
+void ReleaseCustomPassRegInfo();
+}
+
+void ReleaseCustomPassRegInfo() {
+  ge::CustomPassHelper::Instance().ReleaseAllRegistrationData();
+  GELOGI("Release custom pass reg info success.");
+}
+
 namespace ge {
 const std::set<CustomPassStage> kConstGraphStages = {CustomPassStage::kAfterAssignLogicStream};
 const std::map<CustomPassStage, std::string> kCustomPassStageToStringMap = {
@@ -330,6 +339,11 @@ void CustomPassHelper::Insert(const PassRegistrationData &reg_data) {
   // which already holds the unique_lock. Using a lock here would cause deadlock
   // since std::shared_mutex is not recursive.
   (void)registration_datas_.emplace_back(reg_data);
+}
+
+void CustomPassHelper::ReleaseAllRegistrationData() {
+  std::unique_lock<std::shared_mutex> lock(mutex_);
+  registration_datas_.clear();
 }
 
 bool CustomPassHelper::RegisterPythonResourcePlanPass(const PassRegistrationData &reg_data) {

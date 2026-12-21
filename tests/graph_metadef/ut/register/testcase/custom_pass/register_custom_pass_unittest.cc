@@ -751,4 +751,28 @@ TEST_F(UtestRegisterPass, StreamPass_NoPriorityEntry_NameOrderFallback) {
   // 流分配stage无priority条目时按pass名字序兜底（保持多流组件化的确定性语义，与注册序无关）
   EXPECT_EQ(run_order, (std::vector<std::string>{"StreamPrioAlfPass", "StreamPrioZedPass"}));
 }
+
+TEST_F(UtestRegisterPass, ReleaseCustomPassRegInfo_ReleasesRegistrations) {
+  CustomPassHelper::Instance().Unload();
+  int32_t run_count = 0;
+  CustomPassFunc count_pass = [&run_count](ge::GraphPtr &, CustomPassContext &) -> Status {
+    ++run_count;
+    return SUCCESS;
+  };
+  PassRegistrationData pass_data("TestReleasePass");
+  pass_data.CustomPassFn(count_pass);
+  CustomPassHelper::Instance().Insert(pass_data);
+  auto graph = std::make_shared<Graph>("test_release");
+  CustomPassContext custom_pass_context;
+  EXPECT_EQ(CustomPassHelper::Instance().Run(graph, custom_pass_context), SUCCESS);
+  EXPECT_EQ(run_count, 1);
+
+  // 与 metadef 侧 OpImplRegistryHolderManager 的调用方式一致：按符号名从全局作用域查找
+  auto release_func = reinterpret_cast<void (*)()>(mmDlsym(nullptr, "ReleaseCustomPassRegInfo"));
+  ASSERT_NE(release_func, nullptr);
+  release_func();
+
+  EXPECT_EQ(CustomPassHelper::Instance().Run(graph, custom_pass_context), SUCCESS);
+  EXPECT_EQ(run_count, 1);
+}
 }  // namespace ge
