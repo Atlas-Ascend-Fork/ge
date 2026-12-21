@@ -275,4 +275,29 @@ TEST_F(CompiledModelCacheUT, check_restore_execution_point_gep_list_type_error) 
       ep_util.RestoreExecutionPoint(root_dir, user_graph_key_, slice_graph_info, ep_options, false, exec_point_ptr),
       ge::FAILED);
 }
+
+TEST_F(CompiledModelCacheUT, SaveExecutionOrder_EmptySliceGraphsSkipsAndPreservesExistingCache) {
+  const std::string root_dir = cache_dir_ + "/";
+  const std::string user_graph_key = "empty_order_key";
+  const std::string user_graph_root_dir = root_dir + kSlicingHierarchySubDirName + "/" + user_graph_key + "/";
+  const std::string slicing_result_file = user_graph_root_dir + kSlicingResultJsonFileName;
+
+  ExecutionOrder empty_order(UserGraph{user_graph_id_, nullptr, {}});
+  ExecutionOrderUtil eo_util;
+  EXPECT_EQ(eo_util.SaveExecutionOrder(root_dir, user_graph_key, user_graph_id_, empty_order), ge::SUCCESS);
+  EXPECT_NE(mmAccess(user_graph_root_dir.c_str()), EN_OK);
+
+  GenDirectory(user_graph_root_dir);
+  const std::string existing_content = "{\"slice_graph_infos\":[{\"slice_graph_id\":0}]}";
+  {
+    std::ofstream out_file(slicing_result_file);
+    ASSERT_TRUE(out_file.is_open());
+    out_file << existing_content;
+  }
+  EXPECT_EQ(eo_util.SaveExecutionOrder(root_dir, user_graph_key, user_graph_id_, empty_order), ge::SUCCESS);
+  std::ifstream in_file(slicing_result_file);
+  ASSERT_TRUE(in_file.is_open());
+  const std::string actual_content((std::istreambuf_iterator<char>(in_file)), std::istreambuf_iterator<char>());
+  EXPECT_EQ(actual_content, existing_content);
+}
 }  // namespace ge

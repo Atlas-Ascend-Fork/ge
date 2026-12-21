@@ -27,10 +27,29 @@
     - --model：原始网络模型文件路径与文件名。
     - --framework：原始网络模型框架类型，“3”代表TensorFlow模型，“5”代表ONNX模型，“1”代表MindSpore框架\*.air格式的模型文件或TorchAir通过export导出的标准\*.air格式文件
     - --output：存放转换后的离线模型的路径以及文件名，例如，若配置为`$HOME/module/out/tf_resnet50`，则转换后的离线模型存储路径为`$HOME/module/out/`，转换后的离线模型名称为“tf\_resnet50.om”。
-    <!-- npu="950,A3,910b,910,310p,310b" id1 -->
+    <!-- npu="960,950,A3,910b,910,310p,310b" id1 -->
     - --soc\_version：AI处理器的型号。取值查询方法如下：
+
+        <!-- npu="960,950" id4 -->
+        - 针对以下产品，在安装AI处理器的服务器执行`npu-smi info -t board -i id`命令进行查询，获取**Chip Name**和**NPU Name**信息，实际配置值为Chip Name\_NPU Name。例如**Chip Name**取值为`Ascendxxx`，**NPU Name**取值为1234，实际配置值为`Ascendxxx_1234`。其中，id为设备id，通过**npu-smi info -l**命令查出的NPU ID即为设备id。
+
+          <!-- npu="960" id5 -->
+          Ascend 960DT系列产品
+          <!-- end id5 -->
+
+          <!-- npu="950" id6 -->
+          Ascend 950PR&950DT系列产品
+          <!-- end id6 -->
+        <!-- end id4 -->
+
+        <!-- npu="A3" id2 -->
+        - 针对Atlas A3系列产品，在安装AI处理器的服务器执行`npu-smi info -t board -i id -c chip_id`命令进行查询，获取**Chip Name**和**NPU Name**信息，实际配置值为Chip Name\_NPU Name。例如**Chip Name**取值为`Ascendxxx`，**NPU Name**取值为1234，实际配置值为`Ascendxxx_1234`。其中：
+            - id：设备id，通过**npu-smi info -l**命令查出的NPU ID即为设备id。
+            - chip\_id：芯片id，通过**npu-smi info -m**命令查出的Chip ID即为芯片id。
+        <!-- end id2 -->
+
         <!-- npu="910b,910,310p,310b" id3 -->
-        - 针对如下产品：在安装AI处理器的服务器执行`npu-smi info`命令进行查询，获取**Name**信息。实际配置值为AscendName，例如**Name**取值为`xxxyy`，实际配置值为`Ascendxxxyy`。
+        - 针对以下产品：在安装AI处理器的服务器执行`npu-smi info`命令进行查询，获取**Name**信息。实际配置值为AscendName，例如**Name**取值为`xxxyy`，实际配置值为`Ascendxxxyy`。
 
             Atlas A2系列产品
 
@@ -40,16 +59,7 @@
 
             Atlas训练系列产品
         <!-- end id3 -->
-        <!-- npu="A3" id2 -->
-        - 针对Atlas A3系列产品，在安装AI处理器的服务器执行`npu-smi info -t board -i id -c chip_id`命令进行查询，获取**Chip Name**和**NPU Name**信息，实际配置值为Chip Name\_NPU Name。例如**Chip Name**取值为`Ascendxxx`，**NPU Name**取值为1234，实际配置值为`Ascendxxx_1234`。其中：
-            - id：设备id，通过**npu-smi info -l**命令查出的NPU ID即为设备id。
-            - chip\_id：芯片id，通过**npu-smi info -m**命令查出的Chip ID即为芯片id。
-        <!-- end id2 -->
-        <!-- npu="950" id4 -->
-        - 针对Ascend 950PR&950DT系列产品，在安装AI处理器的服务器执行`npu-smi info -t board -i id`命令进行查询，获取**Chip Name**和**NPU Name**信息，实际配置值为Chip Name\_NPU Name。例如**Chip Name**取值为`Ascendxxx`，**NPU Name**取值为1234，实际配置值为`Ascendxxx_1234`。
 
-            其中，id为设备id，通过**npu-smi info -l**命令查出的NPU ID即为设备id。
-        <!-- end id4 -->
     <!-- end id1 -->
 
     <!-- @ref: ge/res/docs/zh/user_guides/graph_dev/quick_start_res.md#id1 -->

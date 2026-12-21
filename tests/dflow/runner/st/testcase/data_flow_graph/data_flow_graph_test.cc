@@ -25,6 +25,8 @@
 #include "dflow/runner/compiler/pne/udf/udf_process_node_engine.h"
 #include "dflow/runner/compiler/model/flow_model_cache.h"
 #include "dflow/runner/compiler/data_flow_graph/function_compile.h"
+#include "dflow/runner/compiler/data_flow_graph/data_flow_graph.h"
+#include "dflow/runner/compiler/data_flow_graph/process_point_loader.h"
 #include "depends/runtime/src/runtime_stub.h"
 #include "graph/ge_global_options.h"
 #include "framework/common/ge_types.h"
@@ -1187,6 +1189,35 @@ cd -
       std::ofstream json_file(builtin_udf_config_file);
       json_file << builtin_udf_cfg_json << std::endl;
     }
+  }
+
+  static void WriteInvalidFunctionPpBufCfg(const std::string &path, const nlohmann::json &buf_cfg) {
+    nlohmann::json cfg = {{"workspace", "./temp"},
+                          {"target_bin", "libxxx.so"},
+                          {"input_num", 2},
+                          {"output_num", 1},
+                          {"cmakelist_path", "CMakeLists.txt"},
+                          {"compiler", "./cpu_compile.json"},
+                          {"func_list",
+                           {{{"func_name", "func1"}, {"inputs_index", {0}}, {"outputs_index", {0}}},
+                            {{"func_name", "func2"}, {"inputs_index", {1}}, {"outputs_index", {0}}}}},
+                          {"buf_cfg", buf_cfg}};
+    std::ofstream json_file(path);
+    json_file << cfg << std::endl;
+  }
+
+  static Status LoadFunctionPpWithBufCfg(const std::string &cfg_file) {
+    auto root_graph = BuildAbnormalDataFlowGraph(cfg_file);
+    auto pp0 = dataflow::ProcessPoint();
+    pp0.set_name("pp0");
+    pp0.set_type(dataflow::ProcessPoint_ProcessPointType_FUNCTION);
+    pp0.set_compile_cfg_file(cfg_file);
+    DataFlowGraph data_flow_graph(root_graph, "", true);
+    auto node0 = root_graph->FindNode("node0");
+    if (node0 == nullptr) {
+      return SUCCESS;
+    }
+    return ProcessPointLoader::LoadProcessPoint(pp0, data_flow_graph, node0);
   }
 };
 
@@ -2826,5 +2857,64 @@ TEST_F(DataFlowGraphTest, GetAscendLatestInstallPath) {
   unsetenv(kAscendHomePath);
   path = FunctionCompile::GetAscendLatestInstallPath();
   EXPECT_EQ(path, "/usr/local/Ascend/cann");
+}
+
+/**
+ * 用例描述：buf_cfg 中 blk_size 超过上限时，加载 function pp 失败
+ * 预置条件：
+ *   1. 在 fixture 的 SetUp 中准备 temp 目录和编译配置
+ *   2. 写出 blk_size 超过上限的 pp 配置文件
+ * 测试步骤：
+ *   1. 构造带 function pp 的 dataflow 图
+ *   2. 调用 ProcessPointLoader::LoadProcessPoint 加载 pp0
+ * 预期结果：
+ *   1. LoadProcessPoint 返回失败
+ */
+TEST_F(DataFlowGraphTest, Build_Failed_buf_cfg_blk_size_exceeds_max) {
+  const std::string cfg_file = "./invalid_pp0_config_buf_blk_size.json";
+  WriteInvalidFunctionPpBufCfg(
+      cfg_file, {{{"total_size", 8388608}, {"blk_size", 4194304}, {"max_buf_size", 4194304}, {"page_type", "normal"}}});
+  EXPECT_NE(LoadFunctionPpWithBufCfg(cfg_file), SUCCESS);
+  remove(cfg_file.c_str());
+}
+
+/**
+ * 用例描述：buf_cfg 中 normal 页的 max_buf_size 未按升序排列时，加载 function pp 失败
+ * 预置条件：
+ *   1. 在 fixture 的 SetUp 中准备 temp 目录和编译配置
+ *   2. 写出 normal 页 max_buf_size 降序的 pp 配置
+ * 测试步骤：
+ *   1. 构造带 function pp 的 dataflow 图
+ *   2. 调用 ProcessPointLoader::LoadProcessPoint 加载 pp0
+ * 预期结果：
+ *   1. LoadProcessPoint 返回失败
+ */
+TEST_F(DataFlowGraphTest, Build_Failed_buf_cfg_normal_disorder) {
+  const std::string cfg_file = "./invalid_pp0_config_buf_normal_disorder.json";
+  WriteInvalidFunctionPpBufCfg(
+      cfg_file, {{{"total_size", 33554432}, {"blk_size", 8192}, {"max_buf_size", 8388608}, {"page_type", "normal"}},
+                 {{"total_size", 2097152}, {"blk_size", 256}, {"max_buf_size", 8192}, {"page_type", "normal"}}});
+  EXPECT_NE(LoadFunctionPpWithBufCfg(cfg_file), SUCCESS);
+  remove(cfg_file.c_str());
+}
+
+/**
+ * 用例描述：buf_cfg 中 huge 页的 max_buf_size 未按升序排列时，加载 function pp 失败
+ * 预置条件：
+ *   1. 在 fixture 的 SetUp 中准备 temp 目录和编译配置
+ *   2. 写出 huge 页 max_buf_size 降序的 pp 配置文件
+ * 测试步骤：
+ *   1. 构造带 function pp 的 dataflow 图
+ *   2. 调用 ProcessPointLoader::LoadProcessPoint 加载 pp0
+ * 预期结果：
+ *   1. LoadProcessPoint 返回失败
+ */
+TEST_F(DataFlowGraphTest, Build_Failed_buf_cfg_huge_disorder) {
+  const std::string cfg_file = "./invalid_pp0_config_buf_huge_disorder.json";
+  WriteInvalidFunctionPpBufCfg(
+      cfg_file, {{{"total_size", 2097152}, {"blk_size", 256}, {"max_buf_size", 8192}, {"page_type", "huge"}},
+                 {{"total_size", 33554432}, {"blk_size", 256}, {"max_buf_size", 1024}, {"page_type", "huge"}}});
+  EXPECT_NE(LoadFunctionPpWithBufCfg(cfg_file), SUCCESS);
+  remove(cfg_file.c_str());
 }
 }  // namespace ge

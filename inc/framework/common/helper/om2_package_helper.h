@@ -20,6 +20,9 @@
 #include <vector>
 
 namespace gert {
+namespace om2 {
+struct ProgramBodyCodegenOption;
+}  // namespace om2
 struct GertModelDataConstMeta;
 struct GertModelData;
 struct GertModelDataFile;
@@ -86,7 +89,7 @@ class GE_FUNC_VISIBILITY Om2PackageHelper : public ModelSaveHelper {
   static Status BuildCustomOpResources(const GeRootModelPtr &ge_root_model, gert::GertModelData &model_data);
   static Status CompileAndPackageOm2(const std::shared_ptr<ExecuteGraph> &graph, const std::string &model_name,
                                      uint32_t graph_id, gert::GertModelData &model_data,
-                                     bool defer_data_bindings = false);
+                                     gert::om2::ProgramBodyCodegenOption option, bool defer_data_bindings = false);
   static Status CompileDynamicProgramBody(const std::string &model_name, uint32_t graph_id,
                                           std::vector<gert::GertModelDataFile> &&artifacts,
                                           gert::GertModelDataRuntime &runtime);

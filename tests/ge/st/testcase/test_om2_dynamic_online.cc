@@ -9,10 +9,15 @@
  */
 
 #include <gtest/gtest.h>
+#include <algorithm>
 #include <array>
 #include <chrono>
+#include <condition_variable>
 #include <filesystem>
+#include <future>
+#include <map>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 #include "exe_graph/lowering/exe_graph_attrs.h"
@@ -34,6 +39,7 @@
 #include "graph/utils/execute_graph_utils.h"
 #include "graph/utils/op_desc_utils.h"
 #include "graph/utils/attr_utils.h"
+#include "register/core_num_utils.h"
 #include "session/ge_session_impl.h"
 #include "../../common/om2_generated_model_runner.h"
 #include "graph/utils/op_desc_utils_ex.h"
@@ -389,58 +395,388 @@ void BuildGatherRoot(GeRootModelPtr &root) {
   ASSERT_NE(root, nullptr);
 }
 
+void CheckGatherOutput(const std::vector<gert::Tensor> &outputs, const int64_t dimension) {
+  ASSERT_EQ(outputs.size(), 1U);
+  EXPECT_EQ(outputs[0].GetDataType(), DT_INT64);
+  EXPECT_EQ(outputs[0].GetStorageShape(), gert::Shape({2}));
+  ASSERT_NE(outputs[0].GetData<int64_t>(), nullptr);
+  ASSERT_GE(outputs[0].GetSize(), 2U * sizeof(int64_t));
+  EXPECT_EQ(outputs[0].GetData<int64_t>()[0], dimension + 1);
+  EXPECT_EQ(outputs[0].GetData<int64_t>()[1], dimension);
+}
+
+constexpr std::array<int64_t, 2U> kGatherDimensions{3, 7};
+using GatherInputSlots = std::array<std::vector<gert::Tensor>, kGatherDimensions.size()>;
+
+std::vector<gert::Tensor> GatherInputs(const int64_t dimension) {
+  std::vector<gert::Tensor> inputs;
+  inputs.emplace_back(gert::StorageShape({1, 2, dimension, 4}, {1, 2, dimension, 4}),
+                      gert::StorageFormat(FORMAT_ND, FORMAT_ND, {}), gert::kOnHost, DT_FLOAT, nullptr);
+  inputs.emplace_back(gert::StorageShape({dimension + 1, 6}, {dimension + 1, 6}),
+                      gert::StorageFormat(FORMAT_ND, FORMAT_ND, {}), gert::kOnHost, DT_INT64, nullptr);
+  return inputs;
+}
+
+std::vector<gert::Tensor> GatherOutputs(std::array<int64_t, 2U> &buffer) {
+  gert::Tensor output({{2}, {2}}, {FORMAT_ND, FORMAT_ND, {}}, gert::kOnHost, DT_INT64, buffer.data());
+  output.SetSize(sizeof(buffer));
+  std::vector<gert::Tensor> outputs;
+  outputs.emplace_back(std::move(output));
+  return outputs;
+}
+
+void LoadGatherModel(ModelExecutor &executor, const GeRootModelPtr &root, const GraphId graph_id, const bool om2,
+                     GraphNodePtr &node) {
+  const std::map<std::string, std::string> options{
+      {"ge.modelFormat", std::to_string(om2 ? MODEL_FORMAT_OM2 : MODEL_FORMAT_OM)},
+      {"ge.buildConfig", "make -s CXXFLAGS='-std=c++17 -fPIC -O0 -D_GLIBCXX_USE_CXX11_ABI=0'"}};
+  GetThreadLocalContext().SetGraphOption(options);
+  if (om2 && root->GetOm2ModelData() == nullptr) {
+    auto generated = std::make_shared<gert::GertModelData>();
+    ASSERT_EQ(Om2PackageHelper().BuildDynamicGertModelData(root, *generated), SUCCESS);
+    root->SetOm2ModelData(generated);
+  }
+  node = std::make_shared<GraphNode>(graph_id);
+  node->SetGeRootModel(root);
+  node->SetOptions(options);
+  node->SetAsync(true);
+  ASSERT_EQ(executor.LoadGraph(root, node), SUCCESS);
+  if (om2) {
+    const auto loaded = Om2ModelManager::GetInstance().GetModelExecutor(root->GetModelId());
+    ASSERT_NE(loaded, nullptr);
+    ASSERT_TRUE(loaded->IsDynamicModel());
+  }
+}
+
+void RunGatherCallback(ModelExecutor &executor, const GraphNodePtr &node, const uint64_t session_id,
+                       const int64_t dimension) {
+  const auto graph_id = node->GetGraphId();
+  using RunResult = std::pair<Status, std::vector<gert::Tensor>>;
+  auto completion = std::make_shared<std::promise<RunResult>>();
+  auto future = completion->get_future();
+  auto args = std::make_shared<RunArgs>();
+  args->graph_node = node;
+  args->graph_id = graph_id;
+  args->session_id = session_id;
+  args->context = GetThreadLocalContext();
+  args->error_context = error_message::ErrorManagerContext{};
+  args->input_tensor = GatherInputs(dimension);
+  args->callback = [completion](Status status, std::vector<gert::Tensor> &tensors) {
+    completion->set_value({status, std::move(tensors)});
+  };
+  node->Lock();
+  const auto push_status = executor.PushRunArgs(args);
+  if (push_status != SUCCESS) {
+    node->Unlock();
+  }
+  ASSERT_EQ(push_status, SUCCESS);
+  ASSERT_EQ(future.wait_for(std::chrono::seconds(5)), std::future_status::ready);
+  const auto result = future.get();
+  ASSERT_EQ(result.first, SUCCESS);
+  ASSERT_NO_FATAL_FAILURE(CheckGatherOutput(result.second, dimension));
+}
+
+class DeterministicGatherAcl final : public gert::AclRuntimeStubImpl {
+ public:
+  void EnableRendezvous(bool enabled) {
+    rendezvous_ = enabled;
+  }
+
+  aclError aclrtSetSysParamOpt(aclSysParamOpt option, int64_t value) override {
+    const auto result = AclRuntimeStubImpl::aclrtSetSysParamOpt(option, value);
+    if (result != ACL_SUCCESS || option != ACL_OPT_DETERMINISTIC || !rendezvous_) {
+      return result;
+    }
+    // The base stub has released its record lock before we wait for the other Run.
+    std::unique_lock<std::mutex> lock(rendezvous_mutex_);
+    if (++arrivals_ == 2U) {
+      rendezvous_cv_.notify_all();
+    }
+    return rendezvous_cv_.wait_for(lock, std::chrono::seconds(5), [this] { return arrivals_ >= 2U; })
+               ? ACL_SUCCESS
+               : ACL_ERROR_FAILURE;
+  }
+
+  aclError aclrtSetCurrentContext(aclrtContext context) override {
+    current_context_ = context;
+    return ACL_SUCCESS;
+  }
+
+  aclError aclrtGetCurrentContext(aclrtContext *context) override {
+    if (current_context_ == nullptr) {
+      return AclRuntimeStubImpl::aclrtGetCurrentContext(context);
+    }
+    *context = current_context_;
+    return ACL_SUCCESS;
+  }
+
+  aclError aclrtCtxSetSysParamOpt(aclSysParamOpt option, int64_t value) override {
+    const auto result = AclRuntimeStubImpl::aclrtCtxSetSysParamOpt(option, value);
+    if (result == ACL_SUCCESS && option == ACL_OPT_DETERMINISTIC) {
+      const std::lock_guard<std::mutex> lock(context_mutex_);
+      context_levels_[current_context_] = value;
+    }
+    return result;
+  }
+
+  aclError aclrtCtxGetSysParamOpt(aclSysParamOpt option, int64_t *value) override {
+    if (option != ACL_OPT_DETERMINISTIC || value == nullptr) {
+      return AclRuntimeStubImpl::aclrtCtxGetSysParamOpt(option, value);
+    }
+    *value = ContextLevel(current_context_);
+    return ACL_SUCCESS;
+  }
+
+  int64_t ContextLevel(aclrtContext context) {
+    const std::lock_guard<std::mutex> lock(context_mutex_);
+    const auto it = context_levels_.find(context);
+    return it == context_levels_.end() ? 0 : it->second;
+  }
+
+  aclError aclrtGetSysParamOpt(aclSysParamOpt option, int64_t *value) override {
+    if (option != ACL_OPT_DETERMINISTIC || value == nullptr) {
+      return AclRuntimeStubImpl::aclrtGetSysParamOpt(option, value);
+    }
+    const auto records = GetSysParamSetRecords();
+    const auto it = std::find_if(records.rbegin(), records.rend(),
+                                 [option](const auto &record) { return record.opt == option && !record.is_context; });
+    *value = it == records.rend() ? 0 : it->value;
+    return ACL_SUCCESS;
+  }
+
+ private:
+  static thread_local aclrtContext current_context_;
+  std::mutex context_mutex_;
+  std::map<aclrtContext, int64_t> context_levels_;
+  bool rendezvous_ = false;
+  std::mutex rendezvous_mutex_;
+  std::condition_variable rendezvous_cv_;
+  size_t arrivals_ = 0U;
+};
+
+thread_local aclrtContext DeterministicGatherAcl::current_context_ = nullptr;
+
+struct ScopedGatherAcl {
+  explicit ScopedGatherAcl(AclRuntimeStub &acl, bool use_for_callbacks = false)
+      : saved(AclRuntimeStub::GetInstance()),
+        original_instance(AclRuntimeStub::instance_),
+        use_for_callbacks(use_for_callbacks) {
+    if (use_for_callbacks) {
+      AclRuntimeStub::SetInstance(std::shared_ptr<AclRuntimeStub>(original_instance, &acl));
+    }
+    AclRuntimeStub::Install(&acl);
+  }
+
+  ~ScopedGatherAcl() {
+    AclRuntimeStub::Install(saved);
+    if (use_for_callbacks) {
+      AclRuntimeStub::SetInstance(original_instance);
+    }
+  }
+
+  AclRuntimeStub *saved;
+  std::shared_ptr<AclRuntimeStub> original_instance;
+  bool use_for_callbacks;
+};
+
+struct DeterministicGatherResources {
+  explicit DeterministicGatherResources(const uint64_t session) : session_id(session) {}
+
+  ~DeterministicGatherResources() {
+    (void)executor.Finalize();
+    for (const auto stream : streams) {
+      if (stream != nullptr) {
+        (void)aclrtDestroyStream(stream);
+      }
+    }
+    for (const auto context : contexts) {
+      if (context != nullptr) {
+        (void)aclrtDestroyContext(context);
+      }
+    }
+    VarManagerPool::Instance().RemoveVarManager(session_id);
+  }
+
+  ModelExecutor executor;
+  const uint64_t session_id;
+  std::array<aclrtStream, 2U> streams{};
+  std::array<aclrtContext, 2U> contexts{};
+};
+
+void CheckDeterministicReads(const int64_t expected) {
+  int64_t system = -1;
+  int64_t context = -1;
+  ASSERT_EQ(aclrtGetSysParamOpt(ACL_OPT_DETERMINISTIC, &system), ACL_SUCCESS);
+  ASSERT_EQ(aclrtCtxGetSysParamOpt(ACL_OPT_DETERMINISTIC, &context), ACL_SUCCESS);
+  EXPECT_EQ(system, expected);
+  EXPECT_EQ(context, expected);
+}
+
+struct GatherRunConfig {
+  uint32_t cube;
+  uint32_t vector;
+  int64_t level;
+};
+
+void RunGatherSerial(DeterministicGatherAcl &acl, DeterministicGatherResources &resources, const GraphNodePtr &node,
+                     const GatherRunConfig &config, std::vector<int64_t> &writes,
+                     const GatherInputSlots &inputs_by_shape) {
+  const auto graph_id = node->GetGraphId();
+  const auto stream = resources.streams[0];
+  const auto check_writes = [&] {
+    if (config.level >= 0) {
+      writes.push_back(config.level);
+    }
+    ASSERT_NO_FATAL_FAILURE(gert::om2_test::CheckDeterministicWrites(acl, writes));
+    ASSERT_NO_FATAL_FAILURE(CheckDeterministicReads(writes.back()));
+  };
+  for (size_t i = 0U; i < inputs_by_shape.size(); ++i) {
+    const auto dimension = kGatherDimensions[i];
+    const auto &inputs = inputs_by_shape[i];
+    acl.Clear();
+    std::vector<gert::Tensor> sync_outputs;
+    node->SetRunFlag(true);
+    ASSERT_EQ(resources.executor.RunGraph(node, graph_id, inputs, sync_outputs), SUCCESS);
+    EXPECT_FALSE(node->GetRunFlag());
+    ASSERT_NO_FATAL_FAILURE(CheckGatherOutput(sync_outputs, dimension));
+    ASSERT_NO_FATAL_FAILURE(gert::om2_test::CheckEntryCoreLimits(acl, nullptr, config.cube, config.vector));
+    ASSERT_NO_FATAL_FAILURE(check_writes());
+
+    acl.Clear();
+    std::array<int64_t, 2U> buffer{};
+    auto outputs = GatherOutputs(buffer);
+    ASSERT_EQ(resources.executor.ExecuteGraphWithStream(node, graph_id, stream, inputs, outputs), SUCCESS);
+    ASSERT_EQ(aclrtSynchronizeStream(stream), ACL_SUCCESS);
+    ASSERT_NO_FATAL_FAILURE(CheckGatherOutput(outputs, dimension));
+    ASSERT_NO_FATAL_FAILURE(gert::om2_test::CheckEntryCoreLimits(acl, stream, config.cube, config.vector));
+    ASSERT_NO_FATAL_FAILURE(check_writes());
+
+    acl.Clear();
+    ASSERT_NO_FATAL_FAILURE(RunGatherCallback(resources.executor, node, resources.session_id, dimension));
+    ASSERT_NO_FATAL_FAILURE(gert::om2_test::CheckEntryCoreLimits(acl, nullptr, config.cube, config.vector));
+    ASSERT_NO_FATAL_FAILURE(check_writes());
+  }
+}
+
+void RunGatherConcurrently(DeterministicGatherAcl &acl, const GeRootModelPtr &first_root,
+                           const GeRootModelPtr &second_root, const std::array<aclrtStream, 2U> &streams,
+                           const std::array<aclrtContext, 2U> &contexts) {
+  const auto first = Om2ModelManager::GetInstance().GetModelExecutor(first_root->GetModelId());
+  const auto second = Om2ModelManager::GetInstance().GetModelExecutor(second_root->GetModelId());
+  ASSERT_NE(first, nullptr);
+  ASSERT_NE(second, nullptr);
+  ASSERT_NE(first, second);
+  ASSERT_NE(first_root->GetModelId(), second_root->GetModelId());
+  ASSERT_NE(streams[0], streams[1]);
+  ASSERT_NE(contexts[0], contexts[1]);
+  const auto prior_writes = acl.GetSysParamSetRecords().size();
+  const auto run = [&](const auto &loaded, size_t index, int64_t dimension) {
+    ScopedGatherAcl thread_install(acl);
+    ASSERT_EQ(aclrtSetCurrentContext(contexts[index]), ACL_SUCCESS);
+    std::array<int64_t, 2U> buffer{};
+    auto outputs = GatherOutputs(buffer);
+    ASSERT_EQ(loaded->RunDynamicOnline(streams[index], GatherInputs(dimension), outputs, nullptr), SUCCESS);
+    ASSERT_EQ(aclrtSynchronizeStream(streams[index]), ACL_SUCCESS);
+    ASSERT_NO_FATAL_FAILURE(CheckGatherOutput(outputs, dimension));
+    ASSERT_NO_FATAL_FAILURE(CheckDeterministicReads(2));
+  };
+  acl.EnableRendezvous(true);
+  auto first_run = std::async(std::launch::async, run, first, 0U, 3);
+  auto second_run = std::async(std::launch::async, run, second, 1U, 7);
+  first_run.get();
+  second_run.get();
+  acl.EnableRendezvous(false);
+  EXPECT_EQ(acl.ContextLevel(contexts[0]), 2);
+  EXPECT_EQ(acl.ContextLevel(contexts[1]), 2);
+
+  const auto writes = acl.GetSysParamSetRecords();
+  ASSERT_EQ(writes.size(), prior_writes + 4U);
+  size_t context_writes = 0U;
+  for (size_t i = prior_writes; i < writes.size(); ++i) {
+    EXPECT_EQ(writes[i].opt, ACL_OPT_DETERMINISTIC);
+    EXPECT_EQ(writes[i].value, 2);
+    context_writes += writes[i].is_context ? 1U : 0U;
+  }
+  EXPECT_EQ(context_writes, 2U);
+}
+
+void RunSharedGatherModel(DeterministicGatherAcl &acl, const GeRootModelPtr &root) {
+  DeterministicGatherResources secondary(90288U);
+  ASSERT_EQ(VarManager::Instance(secondary.session_id)->Init(0U, secondary.session_id, 0U, 0U), SUCCESS);
+  ASSERT_EQ(secondary.executor.Initialize({}, secondary.session_id), SUCCESS);
+  GeRootModelPtr second_root;
+  ASSERT_NO_FATAL_FAILURE(BuildGatherRoot(second_root));
+  ASSERT_NE(root->GetOm2ModelData(), nullptr);
+  second_root->SetOm2ModelData(root->GetOm2ModelData());
+  GraphNodePtr second_node;
+  const auto writes_before_load = acl.GetSysParamSetRecords().size();
+  ASSERT_NO_FATAL_FAILURE(LoadGatherModel(secondary.executor, second_root, 1940U, true, second_node));
+  EXPECT_EQ(acl.GetSysParamSetRecords().size(), writes_before_load);
+
+  ASSERT_EQ(aclrtCreateContext(&secondary.contexts[0], 0), ACL_SUCCESS);
+  ASSERT_EQ(aclrtCreateContext(&secondary.contexts[1], 0), ACL_SUCCESS);
+  ASSERT_EQ(aclrtCreateStream(&secondary.streams[0]), ACL_SUCCESS);
+  ASSERT_EQ(aclrtCreateStream(&secondary.streams[1]), ACL_SUCCESS);
+  ASSERT_NO_FATAL_FAILURE(RunGatherConcurrently(acl, root, second_root, secondary.streams, secondary.contexts));
+  ASSERT_EQ(secondary.executor.UnloadGraph(second_root, second_node->GetGraphId()), SUCCESS);
+}
+
+void ConfigureGatherRoot(const GeRootModelPtr &root, const GatherRunConfig &config) {
+  const auto &graph = root->GetRootGraph();
+  if (config.cube > 0U) {
+    ASSERT_TRUE(AttrUtils::SetBool(graph, "need_set_stream_core_limits", true));
+    ASSERT_TRUE(AttrUtils::SetStr(graph, AICORE_NUM, std::to_string(config.cube)));
+    ASSERT_TRUE(AttrUtils::SetStr(graph, kVectorCoreNum, std::to_string(config.vector)));
+  }
+  if (config.level >= 0) {
+    ASSERT_TRUE(AttrUtils::SetInt(graph, DETERMINISTIC_LEVEL, config.level));
+  }
+}
+
 /**
- * 用例描述：GE 计算图动态生成产物经 ModelExecutor 和真实动态插件执行。
- * 预置条件：GE 编译模型使用 faker；lowering、打包、动态上下文、pbody 均不打桩，RTS 使用桩。
- * 测试步骤：生成 GatherShapes 模型，加载，使用空输出执行变化 shape，卸载。
- * 预期结果：真实动态执行器被选择；输出数值和描述正确；源图可在模型生命周期内使用。
+ * 用例描述：对照 RT2 和动态 OM2 的在线控核、确定性配置与输出。
+ * 预置条件：GatherShapes 真实 lowering、打包与执行，流和确定性 API 使用记录桩。
+ * 测试步骤：连续执行控核与 L2、未配置、显式 L0 的模型。两个独立 OM2 实例复用 L2 产物并发执行。
+ * 预期结果：空输出可填充，两个 shape 和 run flag 正确。流核数逐轮配对，未配置保留 L2，L0 清零。
+ *           并发实例各自在独立流与 Context 上成功，均读取 L2。
  */
 TEST_F(Om2DynamicOnlineST, GeGeneratedModelRunsThroughDynamicOnlineExecutor) {
-  // slow_test_limit = 4000
-  // End-to-end execution includes compiling generated model SOs.
-  GeRootModelPtr root;
-  ASSERT_NO_FATAL_FAILURE(BuildGatherRoot(root));
-  auto generated = std::make_shared<gert::GertModelData>();
-  ASSERT_EQ(Om2PackageHelper().BuildDynamicGertModelData(root, *generated), SUCCESS);
-  ASSERT_EQ(gert::GetGertModelExecutionType(*generated->models[0]), gert::GertModelExecutionType::kDynamic);
-  root->SetOm2ModelData(generated);
-  constexpr uint64_t session_id = 90281U;
-  ASSERT_EQ(VarManager::Instance(session_id)->Init(0U, session_id, 0U, 0U), SUCCESS);
-  ModelExecutor executor;
-  ASSERT_EQ(executor.Initialize({}, session_id), SUCCESS);
-  struct Cleanup {
-    ModelExecutor &executor;
-    ~Cleanup() {
-      (void)executor.Finalize();
-      VarManagerPool::Instance().RemoveVarManager(90281U);
+  // slow_test_limit = 20000
+  om2_test::ScopedEnvVar threads("MAX_RUNTIME_CORE_NUMBER", "1");
+  om2_test::ScopedEnvVar enable_rt2("ENABLE_RUNTIME_V2", "1");
+  DeterministicGatherAcl acl;
+  ScopedGatherAcl install(acl, /*use_for_callbacks=*/true);
+  DeterministicGatherResources resources(90287U);
+  ASSERT_EQ(VarManager::Instance(resources.session_id)->Init(0U, resources.session_id, 0U, 0U), SUCCESS);
+  ASSERT_EQ(resources.executor.Initialize({}, resources.session_id), SUCCESS);
+  resources.executor.StartRunThread();
+  ASSERT_EQ(aclrtCreateStream(&resources.streams[0]), ACL_SUCCESS);
+  GraphId graph_id = 1930U;
+  for (const bool om2 : {false, true}) {
+    std::vector<int64_t> writes;
+    acl.ClearDeterministicConfigStub();
+    for (const GatherRunConfig config : {GatherRunConfig{2U, 4U, 2}, {0U, 0U, -1}, {0U, 0U, 0}}) {
+      SCOPED_TRACE(::testing::Message() << "OM2=" << om2 << ", level=" << config.level);
+      GeRootModelPtr root;
+      ASSERT_NO_FATAL_FAILURE(BuildGatherRoot(root));
+      ASSERT_NO_FATAL_FAILURE(ConfigureGatherRoot(root, config));
+      GraphNodePtr node;
+      ASSERT_NO_FATAL_FAILURE(LoadGatherModel(resources.executor, root, graph_id++, om2, node));
+      if (om2) {
+        ASSERT_EQ(gert::GetGertModelExecutionType(*root->GetOm2ModelData()->models[0]),
+                  gert::GertModelExecutionType::kDynamic);
+      }
+      ASSERT_NO_FATAL_FAILURE(gert::om2_test::CheckDeterministicWrites(acl, writes));
+      if (om2 && config.level == 2) {
+        ASSERT_NO_FATAL_FAILURE(RunSharedGatherModel(acl, root));
+        acl.ClearDeterministicConfigStub();
+      }
+      // RT2 can keep pointers to the input tensors until the graph is unloaded.
+      const GatherInputSlots inputs_by_shape{GatherInputs(kGatherDimensions[0]), GatherInputs(kGatherDimensions[1])};
+      ASSERT_NO_FATAL_FAILURE(RunGatherSerial(acl, resources, node, config, writes, inputs_by_shape));
+      ASSERT_EQ(resources.executor.UnloadGraph(root, node->GetGraphId()), SUCCESS);
     }
-  } cleanup{executor};
-  auto node = std::make_shared<GraphNode>(705U);
-  node->SetGeRootModel(root);
-  node->SetOptions({{"ge.modelFormat", std::to_string(MODEL_FORMAT_OM2)}});
-  GetThreadLocalContext().SetGraphOption({{"ge.modelFormat", std::to_string(MODEL_FORMAT_OM2)}});
-  ASSERT_EQ(executor.LoadGraph(root, node), SUCCESS);
-  const auto loaded = Om2ModelManager::GetInstance().GetModelExecutor(root->GetModelId());
-  ASSERT_NE(loaded, nullptr);
-  EXPECT_TRUE(loaded->IsDynamicModel());
-  for (const int64_t dimension : {3, 7}) {
-    std::vector<gert::Tensor> inputs;
-    inputs.emplace_back(gert::StorageShape({1, 2, dimension, 4}, {1, 2, dimension, 4}),
-                        gert::StorageFormat(FORMAT_ND, FORMAT_ND, {}), gert::kOnHost, DT_FLOAT, nullptr);
-    inputs.emplace_back(gert::StorageShape({dimension + 1, 6}, {dimension + 1, 6}),
-                        gert::StorageFormat(FORMAT_ND, FORMAT_ND, {}), gert::kOnHost, DT_INT64, nullptr);
-    std::vector<gert::Tensor> outputs;
-    node->SetRunFlag(true);
-    ASSERT_EQ(executor.RunGraph(node, 705U, inputs, outputs), SUCCESS);
-    EXPECT_FALSE(node->GetRunFlag());
-    ASSERT_EQ(outputs.size(), 1U);
-    EXPECT_EQ(outputs[0].GetDataType(), DT_INT64);
-    EXPECT_EQ(outputs[0].GetStorageShape(), gert::Shape({2}));
-    ASSERT_NE(outputs[0].GetAddr(), nullptr);
-    EXPECT_EQ(outputs[0].GetData<int64_t>()[0], dimension + 1);
-    EXPECT_EQ(outputs[0].GetData<int64_t>()[1], dimension);
   }
-  EXPECT_EQ(executor.UnloadGraph(root, 705U), SUCCESS);
 }
 }  // namespace
 }  // namespace ge

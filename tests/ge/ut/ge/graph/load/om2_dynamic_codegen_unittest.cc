@@ -13,6 +13,7 @@
 #include "framework/common/zip_archive_writer.h"
 #include "common/om2/codegen/om2_codegen.h"
 #include "common/om2/codegen/om2_codegen_types.h"
+#include "common/om2/dynamic_codegen/program_body_codegen.h"
 #include "framework/om2/model_data/gert_model_data.h"
 #include "framework/common/gert_model_data_utils.h"
 #include "framework/om2/model_data/om2_package_contants.h"
@@ -81,7 +82,7 @@ TEST_F(Om2DynamicCodegenUt, CompileAndPackageOm2FailureKeepsPreparedResources) {
   const auto *original_kernel = data.kernels->binaries[0].get();
   const auto *original_libraries = data.so_bins.get();
   // 缺少生命周期子图，信息收集失败；公共流程不能重置准备好的模型数据。
-  EXPECT_NE(Om2PackageHelper::CompileAndPackageOm2(graph, "unprepared", 0U, data), SUCCESS);
+  EXPECT_NE(Om2PackageHelper::CompileAndPackageOm2(graph, "unprepared", 0U, data, {}), SUCCESS);
   ASSERT_EQ(data.models.size(), 1U);
   EXPECT_EQ(data.models[0].get(), original_model);
   ASSERT_EQ(data.kernels->binaries.size(), 1U);

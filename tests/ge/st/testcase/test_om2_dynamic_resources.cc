@@ -41,7 +41,11 @@
 #include "ge/eager_style_graph_builder/cpp/es_graph_builder.h"
 #include "graph/fast_graph/gert_graph_attributes.h"
 #include "graph/utils/execute_graph_utils.h"
+#include "graph/utils/graph_utils.h"
 #include "graph/utils/graph_utils_ex.h"
+#include "graph/utils/node_utils.h"
+#include "lowering/model_converter.h"
+#include "register/core_num_utils.h"
 #include "register/kernel_registry.h"
 #include "stub/gert_runtime_stub.h"
 #include "../../common/om2_dynamic_host_graph.h"
@@ -129,12 +133,35 @@ void BuildKnownRoot(GeRootModelPtr &root) {
   ASSERT_NE(graph, nullptr);
   ASSERT_EQ(graph->GetAllSubgraphs().size(), 1U);
   const auto subgraph = graph->GetAllSubgraphs().front();
+  ASSERT_FALSE(subgraph->GetGraphUnknownFlag());
   const auto constant = subgraph->FindNode("const1");
   ASSERT_NE(constant, nullptr);
   const std::array<float, 4U> values{7.0F, -2.0F, 13.0F, 0.5F};
   const GeTensorDesc desc(GeShape({2, 2}), FORMAT_NCHW, DT_FLOAT);
   const GeTensor weight(desc, reinterpret_cast<const uint8_t *>(values.data()), sizeof(values));
   ASSERT_TRUE(AttrUtils::SetTensor(constant->GetOpDesc(), "value", weight));
+
+  // This input bypasses the static subgraph, so its shape can vary independently.
+  const GeTensorDesc dynamic_desc(GeShape({-1}), FORMAT_ND, DT_FLOAT);
+  auto passthrough = std::make_shared<OpDesc>("dynamic_input", DATA);
+  ASSERT_EQ(passthrough->AddInputDesc("x", dynamic_desc), GRAPH_SUCCESS);
+  ASSERT_EQ(passthrough->AddOutputDesc("y", dynamic_desc), GRAPH_SUCCESS);
+  ASSERT_TRUE(AttrUtils::SetInt(passthrough, ATTR_NAME_INDEX, 1));
+  auto input_node = graph->AddNode(passthrough);
+  ASSERT_NE(input_node, nullptr);
+  ASSERT_NE(graph->AddInputNode(input_node), nullptr);
+  graph->SetInputSize(2U);
+  auto root_output = graph->FindNode("netoutput");
+  ASSERT_NE(root_output, nullptr);
+  const auto root_output_desc = root_output->GetOpDesc();
+  ASSERT_EQ(root_output_desc->AddInputDesc("dynamic", dynamic_desc), GRAPH_SUCCESS);
+  ASSERT_EQ(NodeUtils::AppendInputAnchor(root_output, 4U), GRAPH_SUCCESS);
+  ASSERT_EQ(GraphUtils::AddEdge(input_node->GetOutDataAnchor(0), root_output->GetInDataAnchor(3)), GRAPH_SUCCESS);
+  root_output_desc->SetSrcName({PARTITIONEDCALL, PARTITIONEDCALL, PARTITIONEDCALL, "dynamic_input"});
+  root_output_desc->SetSrcIndex({0, 1, 2, 0});
+  ASSERT_TRUE(AttrUtils::SetBool(graph, "need_set_stream_core_limits", true));
+  ASSERT_TRUE(AttrUtils::SetStr(graph, AICORE_NUM, "2"));
+  ASSERT_TRUE(AttrUtils::SetStr(graph, kVectorCoreNum, "4"));
   ASSERT_EQ(graph->TopologicalSorting(), GRAPH_SUCCESS);
   root = gert::GeModelBuilder(graph).BuildGeRootModel();
   ASSERT_NE(root, nullptr);
@@ -167,11 +194,18 @@ void CheckKnownSources(const gert::GertModelData &generated) {
   }
 }
 
-void RunKnownOutputs(om2_test::GeneratedModelRunner &runner, const float first) {
+template <typename Run>
+void RunKnownOutputs(const Run &execute, const float first, const int64_t length) {
   std::array<float, 4U> values{first, 2.0F, -3.0F, 4.0F};
   std::array<std::array<float, 4U>, 3U> storage{};
   gert::Tensor input({{2, 2}, {2, 2}}, {FORMAT_NCHW, FORMAT_NCHW, {}}, gert::kOnDeviceHbm, DT_FLOAT, values.data());
   input.SetSize(sizeof(values));
+  std::vector<float> dynamic_values(length, first);
+  std::vector<float> dynamic_storage(length, -777.0F);
+  gert::Tensor dynamic_input({{length}, {length}}, {FORMAT_ND, FORMAT_ND, {}}, gert::kOnDeviceHbm, DT_FLOAT,
+                             dynamic_values.data());
+  const auto dynamic_size = dynamic_values.size() * sizeof(float);
+  dynamic_input.SetSize(dynamic_size);
   std::vector<gert::Tensor> output_tensors;
   for (auto &buffer : storage) {
     buffer.fill(-777.0F);
@@ -179,14 +213,17 @@ void RunKnownOutputs(om2_test::GeneratedModelRunner &runner, const float first) 
                                 gert::kOnDeviceHbm, DT_FLOAT, buffer.data());
     output_tensors.back().SetSize(sizeof(buffer));
   }
-  gert::Tensor *inputs[]{&input};
-  gert::Tensor *outputs[]{&output_tensors[0], &output_tensors[1], &output_tensors[2]};
+  gert::Tensor dynamic_output({{length}, {length}}, {FORMAT_ND, FORMAT_ND, {}}, gert::kOnDeviceHbm, DT_FLOAT,
+                              dynamic_storage.data());
+  dynamic_output.SetSize(dynamic_size);
+  gert::Tensor *inputs[]{&input, &dynamic_input};
+  gert::Tensor *outputs[]{&output_tensors[0], &output_tensors[1], &output_tensors[2], &dynamic_output};
   GertModelRunConfig run;
-  run.input_count = 1U;
+  run.input_count = 2U;
   run.input_data = inputs;
-  run.output_count = 3U;
+  run.output_count = 4U;
   run.output_data = outputs;
-  ASSERT_EQ(runner.Run(run), ACL_SUCCESS);
+  ASSERT_EQ(execute(run), SUCCESS);
   ASSERT_NE(output_tensors[1].GetData<float>(), nullptr);
   ASSERT_NE(output_tensors[2].GetData<float>(), nullptr);
   const std::array<float, 4U> weights{7.0F, -2.0F, 13.0F, 0.5F};
@@ -200,23 +237,15 @@ void RunKnownOutputs(om2_test::GeneratedModelRunner &runner, const float first) 
     EXPECT_EQ(output.GetDataType(), DT_FLOAT);
     EXPECT_EQ(output.GetSize(), sizeof(values));
   }
+  EXPECT_EQ(dynamic_output.GetStorageShape(), gert::Shape({length}));
+  EXPECT_EQ(dynamic_output.GetSize(), dynamic_size);
+  ASSERT_NE(dynamic_output.GetData<float>(), nullptr);
+  for (size_t i = 0U; i < dynamic_values.size(); ++i) {
+    EXPECT_FLOAT_EQ(dynamic_output.GetData<float>()[i], dynamic_values[i]);
+  }
 }
 
-/**
- * 用例描述：在线 known-shape 子图经真实 OM2 生成、加载、两轮执行和卸载。
- * 预置条件：复用 KnownSubgraph ST 图和 GeModelBuilder；只使用编译模型及 RTS 桩。
- * 测试步骤：在线生成模型 SO，检查创建/地址获取/执行/释放代码；加载后改变输入重复运行。
- * 预期结果：输入直通与常量输出逐元素正确；生命周期成功。RTS 桩不验证 Conv2d 数值。
- */
-TEST_F(Om2DynamicResourcesST, OnlineKnownSubgraphPreservesInputAndWeightAcrossRuns) {
-  // slow_test_limit = 4000
-  gert::GertRuntimeStub stub;
-  GeRootModelPtr root;
-  ASSERT_NO_FATAL_FAILURE(BuildKnownRoot(root));
-  gert::GertModelData generated;
-  ASSERT_EQ(Om2PackageHelper().BuildDynamicGertModelData(root, generated), SUCCESS);
-  ASSERT_NO_FATAL_FAILURE(CheckKnownSources(generated));
-  std::vector<void *> constants(root->GetSubgraphInstanceNameToModel().size(), nullptr);
+void CollectKnownConstantAddresses(const gert::GertModelData &generated, std::vector<void *> &constants) {
   ASSERT_NE(generated.constants, nullptr);
   const auto &metadata = generated.models[0]->constants_config;
   ASSERT_NE(metadata, nullptr);
@@ -228,6 +257,41 @@ TEST_F(Om2DynamicResourcesST, OnlineKnownSubgraphPreservesInputAndWeightAcrossRu
     ASSERT_LT(metadata->consts[i]->index, constants.size());
     constants[metadata->consts[i]->index] = const_cast<uint8_t *>(constant->data.get());
   }
+}
+
+/**
+ * 用例描述：带 known-shape 子图的动态图在 RT2 与 OM2 中仅由根图入口设置核数。
+ * 预置条件：复用 KnownSubgraph ST 图和 GeModelBuilder；只使用编译模型及 RTS 桩。
+ * 测试步骤：分别加载 RT2 与 OM2，改变旁路输入 shape 后重复运行，记录 ACL 流资源操作。
+ * 预期结果：直通及常量输出逐元素正确，每轮只在根图绑定一次资源。RTS 桩不验证 Conv2d 数值。
+ */
+TEST_F(Om2DynamicResourcesST, OnlineKnownSubgraphPreservesInputAndWeightAcrossRuns) {
+  // slow_test_limit = 4000
+  gert::GertRuntimeStub stub;
+  om2_test::ScopedEnvVar threads("MAX_RUNTIME_CORE_NUMBER", "1");
+  GeRootModelPtr root;
+  ASSERT_NO_FATAL_FAILURE(BuildKnownRoot(root));
+  auto execute_graph = gert::ModelConverter().ConvertGeModelToExecuteGraph(root);
+  ASSERT_NE(execute_graph, nullptr);
+  auto rt2 = gert::ModelV2Executor::Create(execute_graph, root);
+  ASSERT_NE(rt2, nullptr);
+  ASSERT_EQ(rt2->Load(), SUCCESS);
+  const auto run_rt2 = [&rt2](const GertModelRunConfig &run) {
+    return rt2->ExecuteSync(run.input_data, run.input_count, run.output_data, run.output_count);
+  };
+  for (const int64_t length : {3, 7}) {
+    stub.GetAclRuntimeStub().Clear();
+    ASSERT_NO_FATAL_FAILURE(RunKnownOutputs(run_rt2, static_cast<float>(length), length));
+    ASSERT_NO_FATAL_FAILURE(gert::om2_test::CheckEntryCoreLimits(stub.GetAclRuntimeStub(), nullptr, 2U, 4U));
+  }
+  ASSERT_EQ(rt2->UnLoad(), SUCCESS);
+  // The dynamic package path gets a fresh graph so RT2 lowering cannot affect the comparison.
+  ASSERT_NO_FATAL_FAILURE(BuildKnownRoot(root));
+  gert::GertModelData generated;
+  ASSERT_EQ(Om2PackageHelper().BuildDynamicGertModelData(root, generated), SUCCESS);
+  ASSERT_NO_FATAL_FAILURE(CheckKnownSources(generated));
+  std::vector<void *> constants(root->GetSubgraphInstanceNameToModel().size(), nullptr);
+  ASSERT_NO_FATAL_FAILURE(CollectKnownConstantAddresses(generated, constants));
   gert::RtSession session;
   struct Cleanup {
     gert::RtSession &session;
@@ -243,8 +307,12 @@ TEST_F(Om2DynamicResourcesST, OnlineKnownSubgraphPreservesInputAndWeightAcrossRu
   load.dynamic_config = &dynamic;
   load.constants = constants.data();
   ASSERT_EQ(runner.Load(load), ACL_SUCCESS);
-  ASSERT_NO_FATAL_FAILURE(RunKnownOutputs(runner, 1.0F));
-  ASSERT_NO_FATAL_FAILURE(RunKnownOutputs(runner, 19.0F));
+  const auto run_om2 = [&runner](const GertModelRunConfig &run) { return runner.Run(run); };
+  for (const int64_t length : {3, 7}) {
+    stub.GetAclRuntimeStub().Clear();
+    ASSERT_NO_FATAL_FAILURE(RunKnownOutputs(run_om2, static_cast<float>(length), length));
+    ASSERT_NO_FATAL_FAILURE(gert::om2_test::CheckEntryCoreLimits(stub.GetAclRuntimeStub(), nullptr, 2U, 4U));
+  }
   ASSERT_EQ(runner.Unload(), ACL_SUCCESS);
 }
 

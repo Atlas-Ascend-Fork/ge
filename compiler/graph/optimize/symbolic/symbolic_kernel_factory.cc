@@ -19,7 +19,7 @@ SymbolicKernelFactory &SymbolicKernelFactory::GetInstance() {
 InferSymbolComputeKernelFunc SymbolicKernelFactory::Create(const std::string &op_type) const {
   const auto it = creators_.find(op_type);
   if (it == creators_.end()) {
-    GELOGW("Cannot find op type %s to do host symbolic compute.", op_type.c_str());
+    GELOGD("Cannot find op type %s to do host symbolic compute.", op_type.c_str());
     return nullptr;
   }
   return it->second;

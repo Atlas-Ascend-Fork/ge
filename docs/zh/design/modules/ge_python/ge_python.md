@@ -330,8 +330,9 @@ allocator/
 **功能**：提供GE初始化和析构
 
 **主要方法**:
-- `ge_initialize(config)` - GE初始化
-- `ge_finalize()` - GE析构
+
+- `ge_initialize(config)` - GE初始化，成功时返回整数状态码 `0`
+- `ge_finalize()` - GE析构，成功时返回整数状态码 `0`
 
   **关系**:
 - 通过`geapi_lib`调用底层C API

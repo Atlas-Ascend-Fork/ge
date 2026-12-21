@@ -1220,7 +1220,8 @@ std::string GetAutofuseFlagValue(const std::string &option) {
     return "";
   }
   std::vector<std::string> option_strs = ge::StringUtils::Split(std::string(auto_fuse_options), ';');
-  for (const auto &opt : option_strs) {
+  for (auto &opt : option_strs) {
+    (void)ge::StringUtils::Trim(opt);
     if (opt.find(option) != std::string::npos) {
       std::vector<std::string> key_and_values = ge::StringUtils::Split(std::string(opt), '=');
       constexpr const size_t options_key_and_value_num = 2UL;

@@ -49,12 +49,12 @@ flow_info = df.FlowInfo()
 for i in range(3):
     dag.feed_data({data0: feed_data, data1: feed_data}, flow_info)
 
-s = time.time()
+s = time.perf_counter()
 for i in range(10):
     dag.feed_data({data0: feed_data, data1: feed_data}, flow_info)
-e = time.time()
+e = time.perf_counter()
 
-print(f"TEST-TIME: fetch cost {(e - s * 1000000)} us")
+print(f"TEST-TIME: fetch cost {(e - s) * 1000000} us")
 print("TEST SUCCESS")
 
 # 释放dataflow资源

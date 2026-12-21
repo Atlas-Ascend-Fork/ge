@@ -238,6 +238,45 @@ inline ProgramInfo LifecycleProgram() {
   return program;
 }
 
+class StreamCoreProbe final : public KernelCodeBuilder {
+ public:
+  ge::graphStatus Collect(const KernelCollectContext &, KernelProgramInfo &) override {
+    return ge::GRAPH_PARAM_INVALID;
+  }
+
+  ge::graphStatus GenerateKernelCode(const std::string &symbol, std::string &code) const override {
+    code = "  aclError " + symbol + "() { uint32_t count = 0U; return aclrtGetStreamAvailableNum(&count); }\n";
+    return ge::GRAPH_SUCCESS;
+  }
+};
+
+inline ProgramInfo StreamCoreProgram() {
+  auto program = LifecycleProgram();
+  program.init = {};
+  program.deinit = {};
+  program.chains.clear();
+  auto &kernel = program.main.kernels[0U];
+  kernel.kernel_type = "InferShape";
+  kernel.code_builder = std::make_shared<StreamCoreProbe>();
+  return program;
+}
+
+inline ProgramBodyCodegenOption StreamCoreOption(const size_t threads, const bool enable_limits = true) {
+  ProgramBodyCodegenOption option;
+  option.model_name = "stream_core_" + std::to_string(threads) + (enable_limits ? "" : "_disabled");
+  option.interface_file_name = option.model_name + ".h";
+  option.source_file_name = option.model_name + ".cpp";
+  option.makefile_file_name = "Makefile";
+  option.thread_num = threads;
+  if (enable_limits) {
+    option.stream_cube_cores = 10;
+    option.stream_vector_cores = 20;
+    option.set_deterministic_level = true;
+    option.deterministic_level = 2;
+  }
+  return option;
+}
+
 class ExecConstProbe final : public KernelCodeBuilder {
  public:
   ge::graphStatus Collect(const KernelCollectContext &, KernelProgramInfo &) override {

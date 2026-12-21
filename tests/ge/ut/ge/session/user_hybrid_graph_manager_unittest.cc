@@ -439,4 +439,108 @@ TEST_F(UserHybridGraphManagerlUT, RunGraphAsyncTest) {
   ge_env.Reset();
 }
 
+TEST_F(UserHybridGraphManagerlUT, RegularGraphAtHybridInnerIdRemapsWithoutCollision) {
+  uint64_t session_id = 0U;
+  ModelExecutor model_executor;
+  model_executor.Initialize({}, session_id);
+  GraphManager graph_manager;
+  graph_manager.Initialize({}, &model_executor);
+  UserGraphsManager user_graph_manager(graph_manager);
+  UserHybridGraphManager user_hybrid_graph_manager(user_graph_manager);
+
+  std::map<std::string, std::string> options;
+  options["ge.inputShape"] = "data1:-1,-1,-1;data2:-1,-1,-1";
+  options["ge.dynamicDims"] = "1,1,1,1,1,1;3,3,3,3,3,3;5,5,5,5,5,5";
+  options["ge.dynamicNodeType"] = "1";
+  options["ge.compileHybridMode"] = "1";
+  const auto hybrid_compute_graph = MakeShared<ComputeGraph>("hybrid_graph");
+  Graph hybrid_graph = GraphUtilsEx::CreateGraphFromComputeGraph(hybrid_compute_graph);
+  ASSERT_EQ(user_hybrid_graph_manager.AddGraph(42U, hybrid_graph, options), SUCCESS);
+
+  uint32_t gear_graph_id = INVALID_GRAPH_ID;
+  uint32_t shape_graph_id = INVALID_GRAPH_ID;
+  ASSERT_TRUE(user_hybrid_graph_manager.TryGetDynamicGraphId(42U, gear_graph_id, shape_graph_id));
+  EXPECT_EQ(user_graph_manager.ResolveUserGraphId(gear_graph_id), 42U);
+  EXPECT_EQ(user_graph_manager.ResolveUserGraphId(shape_graph_id), 42U);
+
+  const auto regular_compute_graph = MakeShared<ComputeGraph>("regular_graph");
+  Graph regular_graph = GraphUtilsEx::CreateGraphFromComputeGraph(regular_compute_graph);
+  ASSERT_EQ(user_hybrid_graph_manager.AddGraph(gear_graph_id, regular_graph, {}), SUCCESS);
+
+  uint32_t regular_inner_id = INVALID_GRAPH_ID;
+  ASSERT_EQ(user_graph_manager.GetInnerGraphId(gear_graph_id, regular_inner_id), SUCCESS);
+  EXPECT_NE(regular_inner_id, gear_graph_id);
+  EXPECT_NE(regular_inner_id, shape_graph_id);
+  EXPECT_EQ(user_graph_manager.ResolveUserGraphId(regular_inner_id), gear_graph_id);
+
+  ASSERT_EQ(user_hybrid_graph_manager.RemoveGraph(42U), SUCCESS);
+  EXPECT_TRUE(user_graph_manager.IsGraphIdRegistered(gear_graph_id));
+  ASSERT_EQ(user_hybrid_graph_manager.RemoveGraph(gear_graph_id), SUCCESS);
+
+  EXPECT_EQ(user_hybrid_graph_manager.Finalize(), SUCCESS);
+  EXPECT_EQ(user_graph_manager.Finalize(), SUCCESS);
+  EXPECT_EQ(graph_manager.Finalize(), SUCCESS);
+}
+
+TEST_F(UserHybridGraphManagerlUT, AddGraphFailureRollsBackHybridIds) {
+  ModelExecutor model_executor;
+  model_executor.Initialize({}, 0);
+  GraphManager graph_manager;
+  ASSERT_EQ(graph_manager.Initialize({}, &model_executor), SUCCESS);
+  UserGraphsManager user_graph_manager(graph_manager);
+  UserHybridGraphManager user_hybrid_graph_manager(user_graph_manager);
+
+  const auto compute_graph = MakeShared<ComputeGraph>("already_added_hybrid");
+  ASSERT_TRUE(AttrUtils::SetBool(*compute_graph, ATTR_NAME_GRAPH_HAS_BEEN_ADDED, true));
+  Graph graph = GraphUtilsEx::CreateGraphFromComputeGraph(compute_graph);
+  std::map<std::string, std::string> options;
+  options["ge.inputShape"] = "data1:-1,-1,-1";
+  options["ge.dynamicDims"] = "1,1,1";
+  options["ge.dynamicNodeType"] = "1";
+  options["ge.compileHybridMode"] = "1";
+  ASSERT_NE(user_hybrid_graph_manager.AddGraph(42U, graph, options), SUCCESS);
+
+  uint32_t gear_graph_id = INVALID_GRAPH_ID;
+  uint32_t shape_graph_id = INVALID_GRAPH_ID;
+  EXPECT_FALSE(user_hybrid_graph_manager.TryGetDynamicGraphId(42U, gear_graph_id, shape_graph_id));
+  EXPECT_EQ(user_hybrid_graph_manager.Finalize(), SUCCESS);
+  EXPECT_EQ(user_graph_manager.Finalize(), SUCCESS);
+  EXPECT_EQ(graph_manager.Finalize(), SUCCESS);
+}
+
+TEST_F(UserHybridGraphManagerlUT, DuplicateModesAndHybridStateOperations) {
+  ModelExecutor model_executor;
+  model_executor.Initialize({}, 0);
+  GraphManager graph_manager;
+  ASSERT_EQ(graph_manager.Initialize({}, &model_executor), SUCCESS);
+  UserGraphsManager user_graph_manager(graph_manager);
+  UserHybridGraphManager user_hybrid_graph_manager(user_graph_manager);
+
+  std::map<std::string, std::string> options;
+  options["ge.inputShape"] = "data1:-1,-1,-1";
+  options["ge.dynamicDims"] = "1,1,1";
+  options["ge.dynamicNodeType"] = "1";
+  options["ge.compileHybridMode"] = "1";
+  Graph hybrid42 = GraphUtilsEx::CreateGraphFromComputeGraph(MakeShared<ComputeGraph>("hybrid42"));
+  ASSERT_EQ(user_hybrid_graph_manager.AddGraph(42U, hybrid42, options), SUCCESS);
+  Graph regular42 = GraphUtilsEx::CreateGraphFromComputeGraph(MakeShared<ComputeGraph>("regular42"));
+  EXPECT_EQ(user_hybrid_graph_manager.AddGraph(42U, regular42, {}), GE_GRAPH_GRAPH_ALREADY_EXIST);
+
+  Graph regular7 = GraphUtilsEx::CreateGraphFromComputeGraph(MakeShared<ComputeGraph>("regular7"));
+  ASSERT_EQ(user_hybrid_graph_manager.AddGraph(7U, regular7, {}), SUCCESS);
+  Graph hybrid7 = GraphUtilsEx::CreateGraphFromComputeGraph(MakeShared<ComputeGraph>("hybrid7"));
+  EXPECT_EQ(user_hybrid_graph_manager.AddGraph(7U, hybrid7, options), GE_GRAPH_GRAPH_ALREADY_EXIST);
+
+  bool is_execute_graph = true;
+  EXPECT_EQ(user_hybrid_graph_manager.IsExecuteGraph(42U, is_execute_graph), SUCCESS);
+  EXPECT_FALSE(is_execute_graph);
+  EXPECT_EQ(user_hybrid_graph_manager.IsExecuteGraph(7U, is_execute_graph), SUCCESS);
+  EXPECT_FALSE(is_execute_graph);
+  EXPECT_EQ(user_hybrid_graph_manager.SetCompiledFlag(42U, true), SUCCESS);
+
+  EXPECT_EQ(user_hybrid_graph_manager.Finalize(), SUCCESS);
+  EXPECT_EQ(user_graph_manager.Finalize(), SUCCESS);
+  EXPECT_EQ(graph_manager.Finalize(), SUCCESS);
+}
+
 }  // namespace ge

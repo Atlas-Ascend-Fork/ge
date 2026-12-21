@@ -160,6 +160,7 @@ class GeRootModel : public std::enable_shared_from_this<GeRootModel> {
     return omit_static_autofuse_so_;
   }
   Status CheckAndSetNeedOpMasterDeviceSo();
+  Status CheckAndSetAutofuseSo(bool omit_static_autofuse_so);
 
   uint16_t GetSoInOmFlag() const;
 
@@ -243,7 +244,6 @@ class GeRootModel : public std::enable_shared_from_this<GeRootModel> {
  private:
   Status CheckAndSetSpaceRegistry();
   Status CheckAndSetOpMasterDevice();
-  Status CheckAndSetAutofuseSo(bool omit_static_autofuse_so);
   Status CheckAndSetCustomOpSo();
   Status CollectCustomOpTypesForRootModel(std::set<std::string> &used_custom_op_types) const;
   Status CollectCustomOpSo(const std::set<std::string> &used_custom_op_types, const bool is_cross_compile,

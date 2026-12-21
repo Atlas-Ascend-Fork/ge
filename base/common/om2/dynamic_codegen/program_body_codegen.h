@@ -12,6 +12,7 @@
 #define AIR_CXX_BASE_COMMON_OM2_DYNAMIC_CODEGEN_PROGRAM_BODY_CODEGEN_H_
 
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
@@ -31,6 +32,10 @@ struct ProgramBodyCodegenOption {
   std::string makefile_file_name;
   bool emit_makefile = true;
   size_t thread_num = 1U;
+  int32_t stream_cube_cores = -1;
+  int32_t stream_vector_cores = -1;
+  bool set_deterministic_level = false;
+  int32_t deterministic_level = 0;
 };
 
 struct ProgramBodyCodegenResult {

@@ -24,12 +24,9 @@ void WriteFile(const std::filesystem::path &path, const void *data, const size_t
   ASSERT_TRUE(output.good()) << path;
 }
 
-void CompileModel(const std::filesystem::path &root, const std::string &name, const gert::om2::ProgramInfo &program) {
-  gert::om2::ProgramBodyCodegenOption option;
-  option.model_name = name;
-  option.interface_file_name = name + ".h";
-  option.source_file_name = name + ".cpp";
-  option.makefile_file_name = "Makefile";
+void CompileModel(const std::filesystem::path &root, const gert::om2::ProgramInfo &program,
+                  const gert::om2::ProgramBodyCodegenOption &option) {
+  const auto &name = option.model_name;
   gert::om2::ProgramBodyCodegenResult generated;
   ASSERT_EQ(gert::om2::ProgramBodyCodegen().Generate(program, option, generated), ge::SUCCESS);
   gert::GertModelDataFile so;
@@ -39,6 +36,15 @@ void CompileModel(const std::filesystem::path &root, const std::string &name, co
         WriteFile(root / name / gert::GertGetStr(artifact.file_name), artifact.data.get(), artifact.data_size));
   }
   ASSERT_NO_FATAL_FAILURE(WriteFile(root / name / (name + ".so"), so.data.get(), so.data_size));
+}
+
+void CompileModel(const std::filesystem::path &root, const std::string &name, const gert::om2::ProgramInfo &program) {
+  gert::om2::ProgramBodyCodegenOption option;
+  option.model_name = name;
+  option.interface_file_name = name + ".h";
+  option.source_file_name = name + ".cpp";
+  option.makefile_file_name = "Makefile";
+  CompileModel(root, program, option);
 }
 
 void GenerateLiterals(const std::filesystem::path &root) {
@@ -65,6 +71,10 @@ void GenerateLiterals(const std::filesystem::path &root) {
 void GenerateFixtures(const std::filesystem::path &root) {
   using namespace gert::om2;
   ASSERT_NO_FATAL_FAILURE(CompileModel(root, "lifecycle_probe", program_body_fixture::LifecycleProgram()));
+  const auto core_program = program_body_fixture::StreamCoreProgram();
+  for (const auto threads : {1U, 3U}) {
+    ASSERT_NO_FATAL_FAILURE(CompileModel(root, core_program, program_body_fixture::StreamCoreOption(threads)));
+  }
   ProgramInfo exec_const_program;
   ASSERT_NO_FATAL_FAILURE(program_body_fixture::BuildExecConstProgram(exec_const_program));
   ASSERT_NO_FATAL_FAILURE(CompileModel(root, "exec_const_probe", exec_const_program));

@@ -12,6 +12,7 @@
 #include <cstring>
 #include <dlfcn.h>
 #include <limits>
+#include <optional>
 #include "exe_graph/lowering/exe_graph_attrs.h"
 #include "common/om2/dynamic_codegen/info_collect/kernel_code_builder.h"
 #include "common/om2/dynamic_codegen/info_collect/common_collector_utils.h"
@@ -29,6 +30,7 @@
 #include "graph/utils/execute_graph_utils.h"
 #include "graph/utils/graph_utils_ex.h"
 #include "graph_metadef/graph/stage/stage_splitter.h"
+#include "register/core_num_utils.h"
 #include "register/kernel_registry.h"
 
 namespace ge {
@@ -581,6 +583,39 @@ TEST(Om2GraphPackageHelperUT, IgnoresExternalComputeNodeIndexBeforeScheduling) {
   gert::GertModelData data;
   ASSERT_EQ(Om2PackageHelper().BuildGertModelDataFromGraph(*facade, data), SUCCESS);
   EXPECT_FALSE(node->GetOpDescBarePtr()->HasAttr(gert::kComputeNodeIndex));
+}
+
+TEST(Om2GraphPackageHelperUT, ExternalExecuteGraphDoesNotSetModelStreamCoreLimits) {
+  gert::GertRuntimeStub stub;
+  om2_test::Om2CompileStub compiler;
+  auto graph = std::make_shared<ExecuteGraph>("external_core_limits");
+  ASSERT_NO_FATAL_FAILURE(SetEmptyModelIo(*graph));
+  ASSERT_NO_FATAL_FAILURE(AddModelOutput(graph));
+  ASSERT_TRUE(AttrUtils::SetBool(*graph, "need_set_stream_core_limits", true));
+  ASSERT_TRUE(AttrUtils::SetStr(*graph, AICORE_NUM, "7"));
+  ASSERT_TRUE(AttrUtils::SetStr(*graph, kVectorCoreNum, "13"));
+  const auto facade = GraphUtilsEx::ExecuteGraph2Graph(graph);
+  ASSERT_NE(facade, nullptr);
+
+  gert::GertModelData data;
+  ASSERT_EQ(Om2PackageHelper().BuildGertModelDataFromGraph(*facade, data), SUCCESS);
+  ASSERT_NO_FATAL_FAILURE(om2_test::ExpectStreamCoreLimitSource(data, -1, -1));
+}
+
+TEST(Om2GraphPackageHelperUT, ExternalExecuteGraphDoesNotSetModelDeterministicConfig) {
+  gert::GertRuntimeStub stub;
+  om2_test::Om2CompileStub compiler;
+  auto graph = std::make_shared<ExecuteGraph>("external_deterministic_config");
+  ASSERT_NO_FATAL_FAILURE(SetEmptyModelIo(*graph));
+  ASSERT_NO_FATAL_FAILURE(AddModelOutput(graph));
+  ASSERT_TRUE(AttrUtils::SetInt(*graph, DETERMINISTIC, 1));
+  ASSERT_TRUE(AttrUtils::SetInt(*graph, DETERMINISTIC_LEVEL, 2));
+  const auto facade = GraphUtilsEx::ExecuteGraph2Graph(graph);
+  ASSERT_NE(facade, nullptr);
+
+  gert::GertModelData data;
+  ASSERT_EQ(Om2PackageHelper().BuildGertModelDataFromGraph(*facade, data), SUCCESS);
+  ASSERT_NO_FATAL_FAILURE(om2_test::ExpectDeterministicSource(data, std::nullopt));
 }
 
 }  // namespace ge

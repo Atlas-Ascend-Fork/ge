@@ -171,6 +171,15 @@ def test_raise_ge_error_contains_context_and_errmgr_message(fake_runtime_wrapper
     assert "E10062: invalid input" in str(err.value)
 
 
+def test_ge_initialize_and_finalize_return_integer_status(fake_runtime_wrapper):
+    geapi_mod = importlib.import_module("ge.ge_global.geapi")
+
+    assert geapi_mod.GeApi.ge_initialize.__annotations__["return"] is int
+    assert geapi_mod.GeApi.ge_finalize.__annotations__["return"] is int
+    assert geapi_mod.GeApi.ge_initialize({"ge.execDeviceId": "0"}) == 0
+    assert geapi_mod.GeApi.ge_finalize() == 0
+
+
 def test_ge_initialize_raises_ge_error(fake_runtime_wrapper):
     fake_runtime_wrapper.GeApiWrapper_GEInitialize.impl = lambda *_args: 145000
     error_mod = importlib.import_module("ge.error")

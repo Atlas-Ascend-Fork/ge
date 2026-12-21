@@ -58,6 +58,11 @@ Status GenerateCMOTaskBase::ParseTensorInfo(const CmoAttr &cmo_attr, TaskArgs &t
       return FAILED;
     }
     ge::GeTensorDescPtr tensor_desc_ptr = cmo_attr.node->GetOpDesc()->MutableOutputDesc(cmo_attr.object_index);
+    if (tensor_desc_ptr == nullptr) {
+      FE_LOGW("Node[%s] output desc is nullptr, object_index[%d].", cmo_attr.node->GetName().c_str(),
+              cmo_attr.object_index);
+      return FAILED;
+    }
     if (OpTensorUtils::CalcTensorSize(*tensor_desc_ptr, 1, tensor_size) != SUCCESS || tensor_size > UINT32_MAX) {
       FE_LOGW("Node[%s] tensor size %ld exceeds max range %u.", cmo_attr.node->GetName().c_str(), tensor_size,
               UINT32_MAX);

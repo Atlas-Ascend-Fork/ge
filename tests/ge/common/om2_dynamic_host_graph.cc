@@ -9,6 +9,7 @@
  */
 
 #include "om2_dynamic_host_graph.h"
+#include <gtest/gtest.h>
 #include "common/memory/tensor_trans_utils.h"
 #include "common/om2/dynamic_codegen/info_collect/kernel_code_builder.h"
 #include "common/om2/dynamic_codegen/info_collect/common_collector_utils.h"
@@ -23,6 +24,7 @@
 #include "graph/utils/execute_graph_utils.h"
 #include "graph/utils/tensor_utils.h"
 #include "register/kernel_registry.h"
+#include "stub/acl_runtime_stub_impl.h"
 
 namespace gert {
 namespace om2_test {
@@ -221,5 +223,46 @@ std::shared_ptr<ge::ExecuteGraph> AffineGraph(const bool load_bound_parameters, 
   return graph;
 }
 
+void CheckEntryCoreLimits(const AclRuntimeStubImpl &acl, const aclrtStream expected_stream, const uint32_t cube,
+                          const uint32_t vector) {
+  const auto &sets = acl.GetStreamResLimitRecords();
+  ASSERT_EQ(sets.size(), (cube > 0U ? 1U : 0U) + (vector > 0U ? 1U : 0U));
+  if (sets.empty()) {
+    EXPECT_TRUE(acl.GetUseStreamResRecords().empty());
+    EXPECT_TRUE(acl.GetNotUseStreamResRecords().empty());
+    return;
+  }
+  const auto actual_stream = sets.front().stream;
+  ASSERT_NE(actual_stream, nullptr);
+  if (expected_stream != nullptr) {
+    EXPECT_EQ(actual_stream, expected_stream);
+  }
+  if (cube > 0U) {
+    EXPECT_EQ(sets.front().type, ACL_RT_DEV_RES_CUBE_CORE);
+    EXPECT_EQ(sets.front().value, cube);
+  }
+  if (vector > 0U) {
+    EXPECT_EQ(sets.back().type, ACL_RT_DEV_RES_VECTOR_CORE);
+    EXPECT_EQ(sets.back().value, vector);
+    EXPECT_EQ(sets.back().stream, actual_stream);
+  }
+  EXPECT_EQ(acl.GetUseStreamResRecords(), std::vector<aclrtStream>{actual_stream});
+  EXPECT_EQ(acl.GetNotUseStreamResRecords(), std::vector<aclrtStream>{actual_stream});
+}
+
+void CheckDeterministicWrites(const ge::AclRuntimeStub &acl, const std::vector<int64_t> &levels) {
+  const auto records = acl.GetSysParamSetRecords();
+  ASSERT_EQ(records.size(), 2U * levels.size());
+  for (size_t i = 0U; i < levels.size(); ++i) {
+    const auto &system = records[2U * i];
+    const auto &context = records[2U * i + 1U];
+    EXPECT_FALSE(system.is_context);
+    EXPECT_TRUE(context.is_context);
+    EXPECT_EQ(system.opt, ACL_OPT_DETERMINISTIC);
+    EXPECT_EQ(context.opt, ACL_OPT_DETERMINISTIC);
+    EXPECT_EQ(system.value, levels[i]);
+    EXPECT_EQ(context.value, levels[i]);
+  }
+}
 }  // namespace om2_test
 }  // namespace gert

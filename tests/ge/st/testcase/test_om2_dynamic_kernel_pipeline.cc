@@ -10,6 +10,7 @@
 
 #include <gtest/gtest.h>
 #include "securec.h"
+#include <array>
 #include <deque>
 #include <functional>
 #include <memory>
@@ -21,6 +22,9 @@
 #include "aicpu_engine_struct.h"
 #include "base/registry/op_impl_space_registry_v2.h"
 #include "common/share_graph.h"
+#include "exe_graph/runtime/op_execute_context.h"
+#include "exe_graph/runtime/op_execute_launch_context.h"
+#include "exe_graph/runtime/op_execute_prepare_context.h"
 #include "faker/aicpu_taskdef_faker.h"
 #include "faker/fake_value.h"
 #include "faker/ge_model_builder.h"
@@ -30,8 +34,14 @@
 #include "framework/common/helper/om2_package_helper.h"
 #include "framework/common/taskdown_common.h"
 #include "framework/runtime/rt_session.h"
+#include "framework/runtime/model_v2_executor.h"
+#include "graph/utils/graph_utils.h"
+#include "graph/utils/node_utils.h"
 #include "graph/utils/op_desc_utils_ex.h"
+#include "lowering/model_converter.h"
+#include "register/core_num_utils.h"
 #include "stub/gert_runtime_stub.h"
+#include "tests/ge/common/om2_dynamic_host_graph.h"
 #include "tests/ge/common/om2_generated_model_runner.h"
 #include "tests/ge/ut/ge/graph/load/om2_package_test_utils.h"
 #define private public
@@ -410,6 +420,202 @@ TEST_F(Om2DynamicKernelPipelineST, AicoreTilingWorkspaceAndLaunchSurvivePackageR
       EXPECT_EQ(observed_.tiling_keys, (std::vector<uint64_t>{3U, 7U}));
     }
     ASSERT_EQ(package.runner.Unload(), ACL_SUCCESS);
+  }
+}
+
+template <typename Context>
+graphStatus ExecutePipelineAdd(Context *context) {
+  const auto *left = context->GetInputTensor(0U);
+  const auto *right = context->GetInputTensor(1U);
+  auto *output = const_cast<gert::Tensor *>(context->GetOutputTensor(0U));
+  if (left == nullptr || right == nullptr || output == nullptr || left->GetAddr() == nullptr ||
+      right->GetAddr() == nullptr || output->GetAddr() == nullptr) {
+    return GRAPH_FAILED;
+  }
+  const auto size = output->GetStorageShape().GetShapeSize();
+  for (int64_t i = 0; i < size; ++i) {
+    output->GetData<float>()[i] = left->template GetData<float>()[i] + right->template GetData<float>()[i];
+  }
+  return GRAPH_SUCCESS;
+}
+
+graphStatus PreparePipelineAdd(gert::OpExecutePrepareContext *context) {
+  gert::om2_test::CheckDeterministicWrites(*AclRuntimeStub::GetInstance(), {1, 2});
+  return context->SetWorkspaceSizes({16U});
+}
+
+graphStatus LaunchPipelineAdd(gert::OpExecuteLaunchContext *context) {
+  gert::om2_test::CheckDeterministicWrites(*AclRuntimeStub::GetInstance(), {1, 2, 1});
+  return ExecutePipelineAdd(context);
+}
+
+void BuildAclnnCoreLimitRoot(GeRootModelPtr &root, const uint32_t cube, const uint32_t vector, const bool two_stage) {
+  auto graph = gert::ShareGraph::BuildSingleNodeGraph();
+  const auto add = graph->FindNode("add1");
+  auto add_desc = add->GetOpDesc();
+  OpDescUtilsEx::SetType(add_desc, "Add");
+  add_desc->MutableAllInputName() = {{"x1", 0U}, {"x2", 1U}};
+  add_desc->SetWorkspaceBytes({});
+  ASSERT_TRUE(AttrUtils::SetBool(add_desc, "SmallShapeHostcpu", false));
+  ASSERT_TRUE(AttrUtils::SetStr(add_desc, kAttrLowingFunc, "AclnnLoweringFunc"));
+  ASSERT_TRUE(AttrUtils::SetStr(add_desc, kAiCoreNumOp, "1"));
+  ASSERT_TRUE(AttrUtils::SetStr(add_desc, kVectorCoreNumOp, "2"));
+
+  auto rank = std::make_shared<OpDesc>("rank", "Rank");
+  rank->SetOpKernelLibName(kEngineNameGeLocal);
+  rank->AppendIrInput("x", kIrInputRequired);
+  ASSERT_EQ(rank->AddInputDesc("x", add_desc->GetOutputDesc(0U)), GRAPH_SUCCESS);
+  const GeTensorDesc scalar(GeShape(), FORMAT_ND, DT_INT32);
+  ASSERT_EQ(rank->AddOutputDesc("y", scalar), GRAPH_SUCCESS);
+  auto rank_node = graph->AddNode(rank);
+  ASSERT_NE(rank_node, nullptr);
+  auto output = graph->FindNode("NetOutput");
+  ASSERT_NE(output, nullptr);
+  const auto output_desc = output->GetOpDesc();
+  ASSERT_EQ(output_desc->AddInputDesc("rank", scalar), GRAPH_SUCCESS);
+  ASSERT_EQ(NodeUtils::AppendInputAnchor(output, 2U), GRAPH_SUCCESS);
+  ASSERT_EQ(GraphUtils::AddEdge(add->GetOutDataAnchor(0), rank_node->GetInDataAnchor(0)), GRAPH_SUCCESS);
+  ASSERT_EQ(GraphUtils::AddEdge(add->GetOutControlAnchor(), rank_node->GetInControlAnchor()), GRAPH_SUCCESS);
+  ASSERT_EQ(GraphUtils::AddEdge(rank_node->GetOutDataAnchor(0), output->GetInDataAnchor(1)), GRAPH_SUCCESS);
+  output_desc->SetSrcName({"add1", "rank"});
+  output_desc->SetSrcIndex({0, 0});
+  ASSERT_TRUE(AttrUtils::SetBool(graph, "need_set_stream_core_limits", true));
+  ASSERT_TRUE(AttrUtils::SetStr(graph, AICORE_NUM, std::to_string(cube)));
+  ASSERT_TRUE(AttrUtils::SetStr(graph, kVectorCoreNum, std::to_string(vector)));
+  if (two_stage) {
+    ASSERT_TRUE(AttrUtils::SetInt(graph, DETERMINISTIC, 1));
+    ASSERT_TRUE(AttrUtils::SetStr(add_desc, "_deterministic_level", "2"));
+  }
+  ASSERT_EQ(graph->TopologicalSorting(), GRAPH_SUCCESS);
+  root = gert::GeModelBuilder(graph).BuildGeRootModel();
+  ASSERT_NE(root, nullptr);
+}
+
+template <typename Run>
+void RunAclnnRankPipeline(const Run &execute, const aclrtStream stream) {
+  float left[]{1.0F, 2.0F, 3.0F};
+  float right[]{4.0F, -2.0F, -5.0F};
+  float sum[]{-99.0F, -99.0F, -99.0F};
+  int32_t dimensions = -1;
+  const gert::StorageShape shape({3}, {3});
+  const gert::StorageFormat format(FORMAT_ND, FORMAT_ND, {});
+  gert::Tensor input1(shape, format, gert::kOnDeviceHbm, DT_FLOAT, left);
+  gert::Tensor input2(shape, format, gert::kOnDeviceHbm, DT_FLOAT, right);
+  gert::Tensor output1(shape, format, gert::kOnDeviceHbm, DT_FLOAT, sum);
+  gert::Tensor output2(gert::StorageShape{}, format, gert::kOnHost, DT_INT32, &dimensions);
+  input1.SetSize(sizeof(left));
+  input2.SetSize(sizeof(right));
+  output1.SetSize(sizeof(sum));
+  output2.SetSize(sizeof(dimensions));
+  gert::Tensor *inputs[]{&input1, &input2};
+  gert::Tensor *outputs[]{&output1, &output2};
+  GertModelRunConfig run;
+  run.input_count = 2U;
+  run.input_data = inputs;
+  run.output_count = 2U;
+  run.output_data = outputs;
+  ASSERT_EQ(execute(run), SUCCESS);
+  ASSERT_EQ(aclrtSynchronizeStream(stream), ACL_SUCCESS);
+  ASSERT_NE(output1.GetData<float>(), nullptr);
+  ASSERT_NE(output2.GetData<int32_t>(), nullptr);
+  EXPECT_EQ(output1.GetStorageShape(), gert::Shape({3}));
+  EXPECT_EQ(output2.GetStorageShape(), gert::Shape{});
+  EXPECT_FLOAT_EQ(output1.GetData<float>()[0], 5.0F);
+  EXPECT_FLOAT_EQ(output1.GetData<float>()[1], 0.0F);
+  EXPECT_FLOAT_EQ(output1.GetData<float>()[2], -2.0F);
+  EXPECT_EQ(output2.GetData<int32_t>()[0], 1);
+}
+
+void CheckAclnnCoreLimits(const gert::AclRuntimeStubImpl &acl, const aclrtStream stream, const uint32_t cube,
+                          const uint32_t vector) {
+  const auto &sets = acl.GetStreamResLimitRecords();
+  const std::array<uint32_t, 6U> expected{cube, vector, 1U, 2U, 8U, 8U};
+  ASSERT_EQ(sets.size(), expected.size());
+  for (size_t i = 0U; i < sets.size(); ++i) {
+    EXPECT_EQ(sets[i].type, i % 2U == 0U ? ACL_RT_DEV_RES_CUBE_CORE : ACL_RT_DEV_RES_VECTOR_CORE);
+    EXPECT_EQ(sets[i].stream, stream);
+    EXPECT_EQ(sets[i].value, expected[i]);
+  }
+  EXPECT_EQ(acl.GetUseStreamResRecords(), (std::vector<aclrtStream>{stream, stream}));
+  EXPECT_EQ(acl.GetNotUseStreamResRecords(), std::vector<aclrtStream>{stream});
+}
+
+void RunAclnnRankOnBothPaths(gert::AclRuntimeStubImpl &acl, const aclrtStream stream, const uint32_t cube,
+                             const uint32_t vector, const bool two_stage) {
+  const std::vector<int64_t> expected_levels = two_stage ? std::vector<int64_t>{1, 2, 1} : std::vector<int64_t>{};
+  GeRootModelPtr root;
+  acl.ClearDeterministicConfigStub();
+  ASSERT_NO_FATAL_FAILURE(BuildAclnnCoreLimitRoot(root, cube, vector, two_stage));
+  auto graph = gert::ModelConverter().ConvertGeModelToExecuteGraph(root);
+  ASSERT_NE(graph, nullptr);
+  auto rt2 = gert::ModelV2Executor::Create(graph, root);
+  ASSERT_NE(rt2, nullptr);
+  ASSERT_EQ(rt2->Load({stream}), SUCCESS);
+  EXPECT_TRUE(acl.GetSysParamSetRecords().empty());
+  acl.Clear();
+  ASSERT_NO_FATAL_FAILURE(RunAclnnRankPipeline(
+      [&rt2, stream](const GertModelRunConfig &run) {
+        return rt2->Execute({stream}, run.input_data, run.input_count, run.output_data, run.output_count);
+      },
+      stream));
+  ASSERT_NO_FATAL_FAILURE(CheckAclnnCoreLimits(acl, stream, cube, vector));
+  ASSERT_NO_FATAL_FAILURE(gert::om2_test::CheckDeterministicWrites(acl, expected_levels));
+  ASSERT_EQ(rt2->UnLoad(), SUCCESS);
+
+  acl.ClearDeterministicConfigStub();
+  ASSERT_NO_FATAL_FAILURE(BuildAclnnCoreLimitRoot(root, cube, vector, two_stage));
+  PipelinePackage package;
+  ASSERT_NO_FATAL_FAILURE(package.BuildAndLoad(root));
+  EXPECT_TRUE(acl.GetSysParamSetRecords().empty());
+  acl.Clear();
+  ASSERT_NO_FATAL_FAILURE(RunAclnnRankPipeline(
+      [&package, stream](const GertModelRunConfig &run) { return package.runner.RunAsync(stream, run); }, stream));
+  ASSERT_NO_FATAL_FAILURE(CheckAclnnCoreLimits(acl, stream, cube, vector));
+  ASSERT_NO_FATAL_FAILURE(gert::om2_test::CheckDeterministicWrites(acl, expected_levels));
+  ASSERT_EQ(package.runner.Unload(), ACL_SUCCESS);
+}
+
+/**
+ * 用例描述：ACLNN 算子覆盖后恢复平台桩核数，两个模型串行复用同一借用流。
+ * 预置条件：Add 的 ACLNN 插件用 CPU 计算替身，真实 ACLNN lowering 和后继 Rank，ACL 使用记录桩。
+ * 测试步骤：在同一流上对照 RT2 和 OM2，先执行单阶段模型 2/4，再执行双阶段模型 3/6，后者配置模型级别 1 和 Add 级别 2。
+ * 预期结果：每轮下发自身模型限值，ACLNN 覆盖后恢复平台桩的 8/8，解绑及 Add 和 Rank 输出一致；双阶段 prepare 看到级别
+ * 2，launch 和 Rank 看到恢复后的 1。
+ */
+TEST_F(Om2DynamicKernelPipelineST, AclnnOverrideRestoresPlatformStubLimitsOnReusedStream) {
+  // slow_test_limit = 10000
+  om2_test::ScopedEnvVar threads("MAX_RUNTIME_CORE_NUMBER", "1");
+  auto registry = gert::DefaultOpImplSpaceRegistryV2::GetInstance().GetSpaceRegistry();
+  ASSERT_NE(registry, nullptr);
+  auto *add_impl = registry->CreateOrGetOpImpl("Add");
+  gert::GertRuntimeStub stub;
+  auto &acl = stub.GetAclRuntimeStub();
+  aclrtStream stream = nullptr;
+  ASSERT_EQ(aclrtCreateStream(&stream), ACL_SUCCESS);
+  struct StreamCleanup {
+    aclrtStream stream;
+    ~StreamCleanup() {
+      (void)aclrtDestroyStream(stream);
+    }
+  } cleanup{stream};
+  for (const uint32_t cube : {2U, 3U}) {
+    SCOPED_TRACE(cube);
+    const uint32_t vector = 2U * cube;
+    const bool two_stage = cube == 3U;
+    add_impl->op_execute_func = two_stage ? nullptr : ExecutePipelineAdd<gert::OpExecuteContext>;
+    add_impl->op_execute_prepare_func = two_stage ? PreparePipelineAdd : nullptr;
+    add_impl->op_execute_launch_func = two_stage ? LaunchPipelineAdd : nullptr;
+    if (two_stage) {
+      const auto *rank = gert::KernelRegistry::GetInstance().FindKernelFuncs("RankKernel");
+      ASSERT_NE(rank, nullptr);
+      static const auto original_rank = rank->run_func;
+      ASSERT_NE(original_rank, nullptr);
+      ASSERT_TRUE(stub.GetKernelStub().SetUp("RankKernel", [](gert::KernelContext *context) {
+        gert::om2_test::CheckDeterministicWrites(*AclRuntimeStub::GetInstance(), {1, 2, 1});
+        return original_rank(context);
+      }));
+    }
+    ASSERT_NO_FATAL_FAILURE(RunAclnnRankOnBothPaths(acl, stream, cube, vector, two_stage));
   }
 }
 

@@ -49,6 +49,16 @@ static int32_t &GetJitThreadDeviceId() {
   return tl_device_id;
 }
 
+ComputeGraphPtr ResolveCompiledGraph(const GraphManager &graph_manager, uint32_t instance_id,
+                                     const ComputeGraphPtr &fallback_graph) {
+  GraphNodePtr graph_node;
+  if (graph_manager.GetGraphNode(instance_id, graph_node) == SUCCESS && graph_node != nullptr &&
+      graph_node->GetComputeGraph() != nullptr) {
+    return graph_node->GetComputeGraph();
+  }
+  return fallback_graph;
+}
+
 static aclError SetDeviceCached(int32_t device_id) {
   auto &tl_id = GetJitThreadDeviceId();
   if (tl_id == device_id) {
@@ -594,11 +604,15 @@ Status JitExecutor::Compile(const std::vector<ge::Tensor> &inputs, GuardedExecut
     GELOGI("Start to compile GEP[%u] for EP[%ld].", instance_id, gep->GetOwnerEp()->GetId());
     GE_ASSERT_TRUE(geps_to_inner_ge_graph_id_.emplace(gep, instance_id).second);
 
-    GE_ASSERT_SUCCESS(compile_context_.Compile(instance_id, gep->GetGraph(), inputs,
-                                               gep->GetOwnerEp()->GetEpGraphOptions(), session_id));
+    std::map<std::string, std::string> options;
+    GE_ASSERT_SUCCESS(cmc_.CreateKeyOptionForGuardedExecutionPoint(gep, options));
+    const std::map<std::string, std::string> &ep_options = gep->GetOwnerEp()->GetEpGraphOptions();
+    options.insert(ep_options.begin(), ep_options.end());
+    GE_ASSERT_SUCCESS(compile_context_.Compile(instance_id, gep->GetGraph(), inputs, options, session_id),
+                      "GEP:%u, EP:%ld, session_id:%llu", instance_id, gep->GetOwnerEp()->GetId(), session_id);
     GE_ASSERT_RT_OK(SetDeviceCached(device_id_));
     compiled_ge_graph_id_.emplace_back(instance_id);
-    GE_ASSERT_TRUE(gep->SetCompiled(instance_id, gep->GetGraph()));
+    GE_ASSERT_TRUE(gep->SetCompiled(instance_id, ResolveCompiledGraph(graph_manager_, instance_id, gep->GetGraph())));
   }
   return SUCCESS;
 }
@@ -633,7 +647,7 @@ Status JitExecutor::CompileAndLoad(const std::vector<gert::Tensor> &inputs, Guar
     GE_ASSERT_RT_OK(SetDeviceCached(device_id_));
     // todo 编译失败的时候，需要处理死锁问题
     compiled_ge_graph_id_.emplace_back(instance_id);
-    GE_ASSERT_TRUE(gep->SetCompiled(instance_id, gep->GetGraph()));
+    GE_ASSERT_TRUE(gep->SetCompiled(instance_id, ResolveCompiledGraph(graph_manager_, instance_id, gep->GetGraph())));
     GE_ASSERT_TRUE(gep->Match(inputs), "Guard self-check failed before loading model, instance id: %u", instance_id);
     GE_ASSERT_SUCCESS(ApplyFixedFeatureMemory(instance_id));
     GE_ASSERT_SUCCESS(compile_context_.Load(instance_id, load_options, stream));

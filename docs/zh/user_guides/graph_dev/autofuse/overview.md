@@ -9,27 +9,30 @@ AutoFuse是CANN生态中面向昇腾系列芯片的自动算子融合组件。�
 **图1**  收益原理
 ![图1示例](../figures/benefit_principle.png "收益原理")
 
-<!-- npu="950,A3,910b" id4 -->
-自动融合特性仅支持如下产品型号：
+自动融合特性仅支持以下产品：
+
+<!-- npu="960" id4 -->
+- Ascend 960DT系列产品
 <!-- end id4 -->
 
 <!-- npu="950" id1 -->
-
-- Ascend 950PR/Ascend 950DT
+- Ascend 950PR&950DT系列产品
 <!-- end id1 -->
+
 <!-- npu="A3" id2 -->
 - Atlas A3系列产品
 <!-- end id2 -->
+
 <!-- npu="910b" id3 -->
 - Atlas A2系列产品
 <!-- end id3 -->
 
 ## 系统架构
 
-自动融合整体逻辑结构如下图所示：
+自动融合整体逻辑架构如下图所示：
 
 **图2**  系统架构<a id="fig1"></a>
-![图2示例](../figures/autofusion_arch.png "技术路线")
+![自动融合整体逻辑架构](../figures/autofusion_arch.png)
 
 如上图所示，自动融合方案基于昇腾NPU底层统一的AscendLoopIR（面向Ascend C编程语言建模的IR）以及配套的Schedule和代码生成等能力，构建了两条融合实现路径：
 

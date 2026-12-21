@@ -23,10 +23,10 @@ GeApi class provides GE global initialization and resource release interfaces. g
 ```python
 class GeApi:
     @classmethod
-    def ge_initialize(cls, config: dict) -> None
+    def ge_initialize(cls, config: dict) -> int
 
     @classmethod
-    def ge_finalize(cls) -> None
+    def ge_finalize(cls) -> int
 ```
 
 ## Function Description
@@ -35,7 +35,7 @@ class GeApi:
 
 ```python
 @classmethod
-def ge_initialize(cls, config: dict) -> None
+def ge_initialize(cls, config: dict) -> int
 ```
 
 **Functionality Description**: Initializes GE, prepares execution environment. This method is a class method, can be called without instantiating GeApi. Must be called before using other GE interfaces.
@@ -46,7 +46,7 @@ def ge_initialize(cls, config: dict) -> None
 | :----- | :--- | :-------- | :--- |
 | config | dict | Required | GE initialization configuration dictionary, key-value pairs are string type, used to specify GE runtime parameters. |
 
-**Return Value Description**: No return value.
+**Return Value Description**: int, the GE initialization result, where 0 indicates success.
 
 **Constraint Description**:
 - config must be dict type, otherwise throws TypeError.
@@ -59,14 +59,14 @@ def ge_initialize(cls, config: dict) -> None
 
 ```python
 @classmethod
-def ge_finalize(cls) -> None
+def ge_finalize(cls) -> int
 ```
 
 **Functionality Description**: Releases GE resources, cleans up execution environment. This method is a class method, can be called without instantiating GeApi. Should be called when program exits or no longer needs GE.
 
 **Parameter Description**: No parameters.
 
-**Return Value Description**: No return value.
+**Return Value Description**: int, the GE finalization result, where 0 indicates success.
 
 **Constraint Description**:
 - Before calling ge_finalize, must ensure all Sessions are destroyed, all graph resources are released.

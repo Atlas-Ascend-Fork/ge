@@ -124,7 +124,7 @@ class KernelBox {
 11. 带有\_disable\_autofuse\_scope会跳过Lowering。
 12. 实际属性和算子IR不一致。
 13. 算子的dtype校验如果不支持会跳过。
-14. 纯scalar图会跳过融合（以单个Ascbackend为限）。
+14. 纯scalar图会跳过融合（以单个AscBackend为限）。
 
 对于不支持Lowering的算子，会调用默认的Lowering实现，默认的Lowering函数会完成两个动作：
 

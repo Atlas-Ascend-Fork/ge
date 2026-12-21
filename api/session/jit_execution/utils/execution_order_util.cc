@@ -130,6 +130,10 @@ Status ExecutionOrderUtil::RestoreExecutionOrder(const std::string root_dir, con
 
 Status ExecutionOrderUtil::SaveExecutionOrder(const std::string root_dir, const std::string user_graph_key,
                                               uint32_t user_graph_id, ExecutionOrder &order) {
+  if (order.slice_graphs_.empty()) {
+    GELOGI("ExecutionOrder for user graph[%u] has no slice graphs, skip saving cache.", user_graph_id);
+    return SUCCESS;
+  }
   // construct user_graph_root_dir example: ./cache_dir/jit/slicing_hierarchy/userGraphKey0/
   const std::string user_graph_root_dir = root_dir + kSlicingHierarchySubDirName + "/" + user_graph_key + "/";
   GE_CHK_STATUS_RET(CreateDirectory(user_graph_root_dir));

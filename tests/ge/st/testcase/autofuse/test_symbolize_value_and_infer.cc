@@ -926,11 +926,11 @@ TEST_F(JitValueDependentExecuteST, ExecuteGraphWithStreamAsyncValueDependentBoun
 /**
  * 用例描述：RT2 动态图的带流执行应通过 JIT 使用 Host 上的 Reshape 目标形状。
  * 预置条件：开启 AutoFuse 和切片调度，Device 数据为 [4, 8]，Host 输入为一维 int64 Tensor。
- * 测试步骤：在同一用户流上依次传入 [2, 16] 和 [8, 4]，每次执行后同步流。
- * 预期结果：两次均进入 JIT 执行路径，输出形状随 Host 输入值变化。
+ * 测试步骤：先以空输出依次传入 [2, 16] 和 [8, 4]，再复用同一预分配输出连续传入 [2, 16] 和 [8, 4] 并校验错误输出数。
+ * 预期结果：均进入 JIT 执行路径，空输出及复用预分配输出均返回实际形状与原地址，输出数量不匹配时返回失败。
  */
 TEST_F(JitValueDependentExecuteST, RunGraphWithStreamAsyncDynamicHostShapeUsesJit) {
-  // slow_test_limit=4000，包含首次 Guard 编译和两次 RT2 执行。
+  // slow_test_limit=4000，包含首次 Guard 编译和多次 RT2 执行。
   DEF_GRAPH(dynamic_reshape) {
     auto x = OP_CFG(DATA).InCnt(1).OutCnt(1).Attr(ATTR_NAME_INDEX, 0).TensorDesc(FORMAT_ND, DT_FLOAT, {-1, -1});
     auto shape = OP_CFG(DATA).InCnt(1).OutCnt(1).Attr(ATTR_NAME_INDEX, 1).TensorDesc(FORMAT_ND, DT_INT64, {2});
@@ -974,6 +974,29 @@ TEST_F(JitValueDependentExecuteST, RunGraphWithStreamAsyncDynamicHostShapeUsesJi
     EXPECT_NE(logs.FindLog(-1, "ExecuteGraphWithStreamAsync USER_GRAPH[4325]"), -1);
     EXPECT_EQ(logs.CountLog(-1, "input[1] need copy data to host"), 0);
   }
+
+  TensorDesc output_desc(Shape({4, 8}), FORMAT_ND, DT_FLOAT);
+  output_desc.SetPlacement(kPlacementDevice);
+  std::vector<Tensor> preallocated_outputs{Tensor(output_desc)};
+  std::vector<float> output_data(32, 0.0F);
+  auto *output_addr = reinterpret_cast<uint8_t *>(output_data.data());
+  const size_t output_bytes = output_data.size() * sizeof(float);
+  ASSERT_EQ(preallocated_outputs[0].SetData(output_addr, output_bytes, [](uint8_t *) {}), GRAPH_SUCCESS);
+  for (const std::vector<int64_t> &target : {std::vector<int64_t>{2, 16}, std::vector<int64_t>{8, 4}}) {
+    ASSERT_EQ(inputs[1].SetData(reinterpret_cast<const uint8_t *>(target.data()), target.size() * sizeof(int64_t)),
+              GRAPH_SUCCESS);
+    logs.Clear();
+    ASSERT_EQ(session.RunGraphWithStreamAsync(graph_id, stream, inputs, preallocated_outputs), SUCCESS);
+    ASSERT_EQ(aclrtSynchronizeStream(stream), ACL_SUCCESS);
+    ASSERT_EQ(preallocated_outputs.size(), 1U);
+    EXPECT_EQ(preallocated_outputs[0].GetData(), output_addr);
+    EXPECT_EQ(preallocated_outputs[0].GetSize(), output_bytes);
+    EXPECT_EQ(preallocated_outputs[0].GetTensorDesc().GetShape().GetDims(), target);
+    EXPECT_EQ(preallocated_outputs[0].GetTensorDesc().GetOriginShape().GetDims(), target);
+    EXPECT_NE(logs.FindLog(-1, "ExecuteGraphWithStreamAsync USER_GRAPH[4325]"), -1);
+  }
+  std::vector<Tensor> mismatched_outputs{Tensor(output_desc), Tensor(output_desc)};
+  EXPECT_NE(session.RunGraphWithStreamAsync(graph_id, stream, inputs, mismatched_outputs), SUCCESS);
 }
 
 class JitUniqueStreamST : public JitValueDependentExecuteST {

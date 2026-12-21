@@ -70,7 +70,7 @@ class UserGraphControl {
     // 归一化"队列有任务 + 有空闲执行器"这一可推进条件：任务入队与执行器归还均在此通知
     jit_executor_pool_.SetIdleNotifier([this]() {
       std::lock_guard<std::mutex> locker(add_execution_mutex_);
-      exe_cv_.notify_one();
+      exe_cv_.notify_all();
     });
     auto ge_context = ge::GetThreadLocalContext();
     user_graph_exe_thread_ = std::thread([this, ge_context]() mutable {
@@ -97,6 +97,7 @@ class UserGraphControl {
   Status ExecuteGraphWithStreamAsync(std::unique_ptr<UserGraphExecution> task);
   Status CompileGraph(uint64_t session_id, const std::vector<ge::Tensor> &inputs = {});
   CompiledGraphSummaryPtr GetCompiledGraphSummary();
+  Status GetCompiledModel(ModelBufferData &model_buffer);
   Status SetGraphConstMemoryBase(const void *const memory, size_t size);
   Status UpdateGraphFeatureMemoryBase(const void *const memory, size_t size);
   Status SetGraphFixedFeatureMemoryBase(MemoryType type, const void *const memory, size_t size);
@@ -112,7 +113,7 @@ class UserGraphControl {
   std::map<AscendString, AscendString> GetLoadOptions() const;
 
  private:
-  void StopQueue();
+  void FinishInFlightTask();
   void ExecuteUserGraph();
   void SetLoadOptions(const std::map<AscendString, AscendString> &load_options);
   Status CompileCompleteGraph(uint64_t session_id, const std::vector<ge::Tensor> &inputs);
@@ -134,8 +135,9 @@ class UserGraphControl {
   // mutext is inside
   JitExecutorPool jit_executor_pool_;
   ThreadPool jit_exe_thread_pool_;
-  std::mutex jit_futures_mutex_;
-  std::queue<std::future<Status>> jit_futures_;
+  std::mutex in_flight_mutex_;
+  std::condition_variable in_flight_cv_;
+  size_t in_flight_tasks_{0U};
   mutable std::mutex options_mutex_;
   std::map<AscendString, AscendString> load_options_;
   std::map<uint32_t, uint32_t> user_graph_id_to_ins_id;

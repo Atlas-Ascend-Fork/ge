@@ -12,6 +12,7 @@
 #define USER_GRAPHS_MANAGER_H
 #include <cstdint>
 #include <map>
+#include <unordered_map>
 
 #include "graph/graph.h"
 #include "exe_graph/runtime/runtime_tensor.h"
@@ -25,6 +26,9 @@ class UserGraphsManager {
   explicit UserGraphsManager(GraphManager &graph_manager)
       : compile_context_(graph_manager), graph_manager_(graph_manager) {}
   Status AddGraph(uint32_t user_graph_id, const Graph &graph, const std::map<std::string, std::string> &options);
+  Status AddGraphWithCopy(uint32_t user_graph_id, const Graph &graph,
+                          const std::map<std::string, std::string> &options);
+  Status ForkGraph(uint32_t origin_user_graph_id, uint32_t forked_user_graph_id);
   Status BuildGraph(uint32_t user_graph_id, const std::vector<GeTensor> &inputs, uint64_t session_id) const;
   Status RunGraphAsync(uint32_t user_graph_id, std::vector<gert::Tensor> &&inputs, uint64_t session_id,
                        const RunAsyncCallbackV2 &callback);
@@ -42,6 +46,7 @@ class UserGraphsManager {
   Status Finalize();
   Status CompileGraph(uint32_t user_graph_id, uint64_t session_id, const vector<ge::Tensor> &inputs);
   Status GetCompiledGraphSummary(uint32_t user_graph_id, CompiledGraphSummaryPtr &summary);
+  Status GetCompiledModel(uint32_t user_graph_id, ModelBufferData &model_buffer);
   Status SetGraphConstMemoryBase(uint32_t user_graph_id, const void *const memory, size_t size);
   Status UpdateGraphFeatureMemoryBase(uint32_t user_graph_id, const void *const memory, size_t size);
   Status SetGraphFixedFeatureMemoryBase(uint32_t user_graph_id, MemoryType type, const void *const memory, size_t size);
@@ -56,8 +61,15 @@ class UserGraphsManager {
   Status SetRunGraphMode(uint32_t user_graph_id, const RunGraphMode &mode);
   Status IsExecuteGraph(uint32_t user_graph_id, bool &is_execute_graph) const;
   bool IsGraphIdRegistered(uint32_t graph_id) const;
+  uint32_t AllocInnerGraphId();
+  void RegisterInnerGraphOwner(uint32_t inner_graph_id, uint32_t user_graph_id);
+  void UnregisterInnerGraphOwner(uint32_t inner_graph_id);
+  Status GetInnerGraphId(uint32_t user_graph_id, uint32_t &inner_graph_id) const;
+  uint32_t ResolveUserGraphId(uint32_t inner_graph_id) const;
+  GraphManager &GetGraphManager();
 
  private:
+  bool TryResolveDirectGraph(uint32_t user_graph_id, uint32_t &inner_graph_id) const;
   std::shared_ptr<UserGraphControl> GetUserGraphControl(uint32_t user_graph_id);
 
  private:
@@ -66,6 +78,8 @@ class UserGraphsManager {
 
   mutable std::mutex user_graph_ctrl_mutex_;
   std::map<uint32_t, std::shared_ptr<UserGraphControl>> ids_to_user_graph_ctrl_;
+  std::unordered_map<uint32_t, uint32_t> user_to_inner_graph_id_;
+  std::unordered_map<uint32_t, uint32_t> inner_to_user_graph_id_;
 };
 using UserGraphsManagerPtr = std::shared_ptr<UserGraphsManager>;
 }  // namespace ge

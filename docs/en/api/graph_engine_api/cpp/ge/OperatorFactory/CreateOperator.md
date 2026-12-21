@@ -34,8 +34,8 @@ static Operator CreateOperator(const char_t *const operator_name, const char_t *
 
 ## Return Value
 
-Operator object instance.
+Operator object instance. For the `const char_t*` overload, a null `operator_name` or `operator_type` returns an empty `Operator` object.
 
 ## Constraints
 
-None
+For the `const char_t*` overload, both `operator_name` and `operator_type` must be non-null.

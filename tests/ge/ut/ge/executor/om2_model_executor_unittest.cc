@@ -1416,6 +1416,13 @@ std::vector<std::string> ReadTraceFile(const std::string &trace_file) {
 
 class Om2ModelExecutorUt : public testing::Test {
  protected:
+  static void ExpectNoDeterministicWrites(const char *phase) {
+    for (const auto &record : AclRuntimeStub::GetInstance()->GetSysParamSetRecords()) {
+      EXPECT_NE(record.opt, ACL_OPT_DETERMINISTIC)
+          << phase << (record.is_context ? " Context write" : " process write");
+    }
+  }
+
   void SetUp() override {
     unsetenv("OM2_EXPECT_WORK_PTR_MODE");
     unsetenv("OM2_EXPECT_WORK_PTR_VALUE");
@@ -2083,7 +2090,9 @@ TEST_F(Om2ModelExecutorUt, load_ok) {
   auto model_data_holder = LoadValidModelData();
   gert::Om2ModelExecutor executor;
   auto load_arg = MakeOm2LoadArg();
+  AclRuntimeStub::GetInstance()->ClearDeterministicConfigStub();
   EXPECT_EQ(executor.Load(model_data_holder.model_data, load_arg, 1U), SUCCESS);
+  ExpectNoDeterministicWrites("Load");
 }
 
 TEST_F(Om2ModelExecutorUt, ModelManagerForwardsLoadStreamToExistingLoader) {
@@ -2898,7 +2907,9 @@ TEST_F(Om2ModelExecutorUt, run_ok_after_load) {
   auto model_data_holder = LoadValidModelData();
   gert::Om2ModelExecutor executor;
   auto load_arg = MakeOm2LoadArg();
+  AclRuntimeStub::GetInstance()->ClearDeterministicConfigStub();
   ASSERT_EQ(executor.Load(model_data_holder.model_data, load_arg, 1U), SUCCESS);
+  ExpectNoDeterministicWrites("Load");
 
   std::vector<gert::Tensor> input_tensors;
   std::vector<gert::Tensor> output_tensors;
@@ -2906,6 +2917,7 @@ TEST_F(Om2ModelExecutorUt, run_ok_after_load) {
   std::vector<gert::Tensor *> outputs;
   ConstructIoTensors(input_tensors, output_tensors, inputs, outputs);
   EXPECT_EQ(executor.Run(inputs, outputs, gert::Om2ModelRunArg{}), SUCCESS);
+  ExpectNoDeterministicWrites("Run");
 }
 
 TEST_F(Om2ModelExecutorUt, run_async_before_load_failed) {
@@ -2922,7 +2934,9 @@ TEST_F(Om2ModelExecutorUt, run_async_ok_after_load) {
   auto model_data_holder = LoadValidModelData();
   gert::Om2ModelExecutor executor;
   auto load_arg = MakeOm2LoadArg();
+  AclRuntimeStub::GetInstance()->ClearDeterministicConfigStub();
   ASSERT_EQ(executor.Load(model_data_holder.model_data, load_arg, 1U), SUCCESS);
+  ExpectNoDeterministicWrites("Load");
 
   std::vector<gert::Tensor> input_tensors;
   std::vector<gert::Tensor> output_tensors;
@@ -2930,6 +2944,7 @@ TEST_F(Om2ModelExecutorUt, run_async_ok_after_load) {
   std::vector<gert::Tensor *> outputs;
   ConstructIoTensors(input_tensors, output_tensors, inputs, outputs);
   EXPECT_EQ(executor.RunAsync(nullptr, inputs, outputs, gert::Om2ModelRunArg{}), SUCCESS);
+  ExpectNoDeterministicWrites("RunAsync");
 }
 
 TEST_F(Om2ModelExecutorUt, set_get_stream_priority_before_load_failed) {

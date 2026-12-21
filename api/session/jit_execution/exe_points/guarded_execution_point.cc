@@ -112,6 +112,7 @@ bool GuardedExecutionPoint::SetCompiled(uint32_t compiled_graph_id, ComputeGraph
     return false;
   }
 
+  compiled_graph_ = std::move(graph);
   compiled_graph_id_ = compiled_graph_id;
   compiled_ = true;
   return true;

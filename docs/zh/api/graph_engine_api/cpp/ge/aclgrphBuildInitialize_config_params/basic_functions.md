@@ -122,6 +122,9 @@ cluster\_config.json配置示例如下：
 
 **产品支持情况：**
 
+<!-- npu="960" id30 -->
+- Ascend 960DT系列产品：支持
+<!-- end id30 -->
 <!-- npu="950" id8 -->
 - Ascend 950PR&950DT系列产品：支持
 <!-- end id8 -->
@@ -173,6 +176,9 @@ cluster\_config.json配置示例如下：
 
 **产品支持情况：**
 
+<!-- npu="960" id31 -->
+- Ascend 960DT系列产品：支持
+<!-- end id31 -->
 <!-- npu="950" id15 -->
 - Ascend 950PR&950DT系列产品：支持
 <!-- end id15 -->
@@ -239,6 +245,9 @@ sub\_comm\_config.json文件示例如下：
 
 **产品支持情况：**
 
+<!-- npu="960" id32 -->
+- Ascend 960DT系列产品：不支持
+<!-- end id32 -->
 <!-- npu="950" id22 -->
 - Ascend 950PR&950DT系列产品：不支持
 <!-- end id22 -->
@@ -342,7 +351,6 @@ sub\_comm\_config.json文件示例如下：
 
 全量芯片支持。
 
-<!-- npu="950,A3,910b,910,310p,310b,IPV350" id44 -->
 ## VIRTUAL\_TYPE
 
 是否支持离线模型在昇腾虚拟化实例特性生成的虚拟设备上运行。此参数实际对应的options参数为`ge.virtual_type`。
@@ -379,17 +387,20 @@ sub\_comm\_config.json文件示例如下：
 
 **产品支持情况：**
 
+<!-- npu="960" id33 -->
+- Ascend 960DT系列产品：不支持
+<!-- end id33 -->
 <!-- npu="950" id37 -->
-- Ascend 950PR&950DT系列产品：支持
+- Ascend 950PR&950DT系列产品：不支持
 <!-- end id37 -->
 <!-- npu="A3" id38 -->
-- Atlas A3系列产品：支持
+- Atlas A3系列产品：不支持
 <!-- end id38 -->
 <!-- npu="910b" id39 -->
 - Atlas A2系列产品：支持
 <!-- end id39 -->
 <!-- npu="310b" id40 -->
-- Atlas 200I/500 A2推理产品：支持
+- Atlas 200I/500 A2推理产品：不支持
 <!-- end id40 -->
 <!-- npu="310p" id41 -->
 - Atlas推理系列产品：支持
@@ -397,8 +408,7 @@ sub\_comm\_config.json文件示例如下：
 <!-- npu="910" id42 -->
 - Atlas训练系列产品：支持
 <!-- end id42 -->
-<!-- npu="IPV350" id43 -->
+<!-- npu="IPV350" id34 -->
 - IPV350：不支持
-<!-- end id43 -->
-
-<!-- end id44 -->
+<!-- end id34 -->
+<!-- @ref: ge/res/docs/zh/api/graph_engine_api/cpp/ge/aclgrphBuildInitialize_config_params/basic_functions_res.md#id5 -->

@@ -1257,3 +1257,132 @@ TEST_F(CMOTaskBuilderSTest, parse_tensor_info_output_neg_dim) {
   Status ret = generator.ParseTensorInfo(cmo_attr, task_args, data_type, source_addr, length_inner);
   EXPECT_EQ(ret, fe::FAILED);
 }
+
+// 合法下标的 output 槽没有公开办法置空。
+// object_index 为负数时越过上界判断，MutableOutputDesc 越界返回 nullptr。
+// 下面的用例用这一点覆盖 OUTPUT 判空分支。
+
+/**
+ * 用例描述：input desc 无效时，公开接口 GenerateCMOTask 失败
+ * 预置条件：
+ * 1. BuildCmoTestGraph 构造 add1，input0 下标合法
+ * 2. UpdateInputDesc 写入 dtype=DT_UNDEFINED 且 format=FORMAT_RESERVED 的 desc
+ * 测试步骤：
+ * 1. 断言 MutableInputDesc(0) 为 nullptr
+ * 2. 在 mul1 上设置 kCmoInvalid，object 为 INPUT，object_index 为 0
+ * 3. 调用 CMOTaskBuilder::GenerateCMOTask
+ * 4. 用原来的合法 GeTensorDesc 调 UpdateInputDesc 恢复 input0
+ * 预期结果：
+ * 1. GenerateCMOTask 返回 FAILED
+ */
+TEST_F(CMOTaskBuilderSTest, cmo_invalid_input_desc_null) {
+  auto ctx = BuildCmoTestGraph(std::vector<int64_t>(4, 4), 1056, false);
+  const ge::GeTensorDesc origin_desc = ctx.add1->GetInputDesc(0);
+  ge::GeTensorDesc invalid_desc;
+  invalid_desc.Update(ge::GeShape(), ge::FORMAT_RESERVED, ge::DT_UNDEFINED);
+  ASSERT_EQ(ctx.add1->UpdateInputDesc(0, invalid_desc), ge::GRAPH_SUCCESS);
+  EXPECT_EQ(ctx.add1->MutableInputDesc(0), nullptr);
+
+  CmoExtraAttr mul1_cmo_ext_attr = {{kCmoInvalid, {{ctx.add1_node, CmoTypeObject::INPUT, 0}}}};
+  ctx.mul1->SetExtAttr("cmo_", mul1_cmo_ext_attr);
+  ctx.add1->SetInputOffset({256, 512});
+  ctx.add1->SetOutputOffset({1024});
+  ctx.add1->SetWorkspaceBytes({256});
+  ctx.add1->SetWorkspace({2048});
+  std::vector<domi::TaskDef> task_defs;
+  TaskBuilderContext context;
+  context.dataMemSize = 2048 * 1000;
+  CMOTaskBuilderPtr cmo_task_builder_ptr = std::make_shared<CMOTaskBuilder>();
+  EXPECT_EQ(cmo_task_builder_ptr->GenerateCMOTask(*ctx.mul1_node, task_defs, context, false), FAILED);
+  EXPECT_EQ(ctx.add1->UpdateInputDesc(0, origin_desc), ge::GRAPH_SUCCESS);
+}
+
+/**
+ * 用例描述：weight desc 无效时，公开接口 GenerateCMOTask 失败
+ * 预置条件：
+ * 1. BuildCmoTestGraph 构造 add1，input0 下标合法
+ * 2. UpdateInputDesc 写入 dtype=DT_UNDEFINED 且 format=FORMAT_RESERVED 的 desc
+ * 测试步骤：
+ * 1. 断言 MutableInputDesc(0) 为 nullptr
+ * 2. 在 mul1 上设置 kCmoInvalid，object 为 WEIGHT，object_index 为 0
+ * 3. 调用 CMOTaskBuilder::GenerateCMOTask
+ * 4. 用原来的合法 GeTensorDesc 调 UpdateInputDesc 恢复 input0
+ * 预期结果：
+ * 1. GenerateCMOTask 返回 FAILED
+ */
+TEST_F(CMOTaskBuilderSTest, cmo_invalid_weight_desc_null) {
+  auto ctx = BuildCmoTestGraph(std::vector<int64_t>(4, 4), 1056, false);
+  const ge::GeTensorDesc origin_desc = ctx.add1->GetInputDesc(0);
+  ge::GeTensorDesc invalid_desc;
+  invalid_desc.Update(ge::GeShape(), ge::FORMAT_RESERVED, ge::DT_UNDEFINED);
+  ASSERT_EQ(ctx.add1->UpdateInputDesc(0, invalid_desc), ge::GRAPH_SUCCESS);
+  EXPECT_EQ(ctx.add1->MutableInputDesc(0), nullptr);
+
+  CmoExtraAttr mul1_cmo_ext_attr = {{kCmoInvalid, {{ctx.add1_node, CmoTypeObject::WEIGHT, 0}}}};
+  ctx.mul1->SetExtAttr("cmo_", mul1_cmo_ext_attr);
+  ctx.add1->SetInputOffset({256, 512});
+  ctx.add1->SetOutputOffset({1024});
+  ctx.add1->SetWorkspaceBytes({256});
+  ctx.add1->SetWorkspace({2048});
+  std::vector<domi::TaskDef> task_defs;
+  TaskBuilderContext context;
+  context.dataMemSize = 2048 * 1000;
+  CMOTaskBuilderPtr cmo_task_builder_ptr = std::make_shared<CMOTaskBuilder>();
+  EXPECT_EQ(cmo_task_builder_ptr->GenerateCMOTask(*ctx.mul1_node, task_defs, context, false), FAILED);
+  EXPECT_EQ(ctx.add1->UpdateInputDesc(0, origin_desc), ge::GRAPH_SUCCESS);
+}
+
+/**
+ * 用例描述：output object_index 为负数时，kCmoInvalid 的 GenerateCMOTask 失败
+ * 预置条件：
+ * 1. BuildCmoTestGraph 构造 add1，output 槽下标合法且非空
+ * 2. CmoAttr::object_index 为 -1，不满足 object_index >= output_size
+ * 测试步骤：
+ * 1. 在 mul1 上设置 kCmoInvalid，object 为 OUTPUT，object_index 为 -1，目标节点为 add1
+ * 2. 按已有用例设置 add1 的 offset 和 workspace
+ * 3. 调用 CMOTaskBuilder::GenerateCMOTask，pre_cmo_task 为 false
+ * 预期结果：
+ * 1. GenerateCMOTask 返回 FAILED
+ */
+TEST_F(CMOTaskBuilderSTest, cmo_invalid_output_negative_index) {
+  auto ctx = BuildCmoTestGraph(std::vector<int64_t>(4, 4), 1056, false);
+  CmoExtraAttr mul1_cmo_ext_attr = {{kCmoInvalid, {{ctx.add1_node, CmoTypeObject::OUTPUT, -1}}}};
+  ctx.mul1->SetExtAttr("cmo_", mul1_cmo_ext_attr);
+  ctx.add1->SetInputOffset({256, 512});
+  ctx.add1->SetOutputOffset({1024});
+  ctx.add1->SetWorkspaceBytes({256});
+  ctx.add1->SetWorkspace({2048});
+  std::vector<domi::TaskDef> task_defs;
+  TaskBuilderContext context;
+  context.dataMemSize = 2048 * 1000;
+  CMOTaskBuilderPtr cmo_task_builder_ptr = std::make_shared<CMOTaskBuilder>();
+  EXPECT_EQ(cmo_task_builder_ptr->GenerateCMOTask(*ctx.mul1_node, task_defs, context, false), FAILED);
+}
+
+/**
+ * 用例描述：output object_index 为负数时，kCmoWriteback 的 GenerateCMOTask 失败
+ * 预置条件：
+ * 1. BuildCmoTestGraph 构造 mul1，output 槽下标合法且非空
+ * 2. 与 cmo_task_builder_writeback_output 相同：属性挂在 mul2，pre_cmo_task 为 false
+ * 3. CmoAttr::object_index 为 -1，不满足 object_index >= output_size
+ * 测试步骤：
+ * 1. 在 mul2 上设置 kCmoWriteback，object 为 OUTPUT，object_index 为 -1，目标节点为 mul1
+ * 2. 按 cmo_task_builder_writeback_output 设置 mul1 的 offset 和 workspace
+ * 3. 调用 CMOTaskBuilder::GenerateCMOTask，第一个参数为 mul2，pre_cmo_task 为 false
+ * 预期结果：
+ * 1. GenerateCMOTask 返回 FAILED
+ */
+TEST_F(CMOTaskBuilderSTest, cmo_writeback_output_negative_index) {
+  auto ctx = BuildCmoTestGraph(std::vector<int64_t>(4, 4), 1056, true);
+  CmoExtraAttr mul2_cmo_ext_attr = {{kCmoWriteback, {{ctx.mul1_node, CmoTypeObject::OUTPUT, -1}}}};
+  ctx.mul2->SetExtAttr("cmo_", mul2_cmo_ext_attr);
+  ctx.mul1->SetInputOffset({256, 512});
+  ctx.mul1->SetOutputOffset({1024});
+  ctx.mul1->SetWorkspaceBytes({256});
+  ctx.mul1->SetWorkspace({2048});
+  std::vector<domi::TaskDef> task_defs;
+  TaskBuilderContext context;
+  context.dataMemSize = 20480000;
+  CMOTaskBuilderPtr cmo_task_builder_ptr = std::make_shared<CMOTaskBuilder>();
+  EXPECT_EQ(cmo_task_builder_ptr->GenerateCMOTask(*ctx.mul2_node, task_defs, context, false), FAILED);
+}

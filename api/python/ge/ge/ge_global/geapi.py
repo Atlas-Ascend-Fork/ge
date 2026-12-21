@@ -24,7 +24,7 @@ class GeApi:
         pass
 
     @classmethod
-    def ge_initialize(cls, config: dict) -> None:
+    def ge_initialize(cls, config: dict) -> int:
         """Initialize GE, prepare for execution
 
         Args:
@@ -52,7 +52,7 @@ class GeApi:
         return ret
 
     @classmethod
-    def ge_finalize(cls) -> None:
+    def ge_finalize(cls) -> int:
         """
         GE finalize, releasing all resources
         """

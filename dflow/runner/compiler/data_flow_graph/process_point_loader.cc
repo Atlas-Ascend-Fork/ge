@@ -391,12 +391,13 @@ Status ProcessPointLoader::CheckBufConfigIsValid(const std::vector<CompileConfig
         item.total_size, item.max_buf_size, item.blk_size);
     GE_ASSERT_TRUE(item.blk_size != 0, "The blk_size[%u] should not be 0.", item.blk_size);
     GE_ASSERT_TRUE((item.blk_size & (item.blk_size - 1U)) == 0U, "The blk_size[%u] should be 2^n.", item.blk_size);
-    GE_ASSERT_TRUE(item.blk_size <= kMaxBlkSize, "The blk_size[%u] should not greater than %u.", kMaxBlkSize);
+    GE_ASSERT_TRUE(item.blk_size <= kMaxBlkSize, "The blk_size[%u] should not greater than %u.", item.blk_size,
+                   kMaxBlkSize);
     GE_ASSERT_TRUE(item.total_size % item.blk_size == 0U, "The total_size[%u] should be multiple of blk_size[%u].",
                    item.total_size, item.blk_size);
     if (item.page_type == kPageTypeNormal) {
       if (item.max_buf_size <= last_normal_max_buf_size) {
-        GELOGE(FAILED, "Normal page type should be sorted. But current size[%zu] is less or equal to last gear[%zu].",
+        GELOGE(FAILED, "Normal page type should be sorted. But current size[%u] is less or equal to last gear[%u].",
                item.max_buf_size, last_normal_max_buf_size);
         return FAILED;
       }
@@ -405,7 +406,7 @@ Status ProcessPointLoader::CheckBufConfigIsValid(const std::vector<CompileConfig
                      "The normal page size[%u] should be multiple of %u", item.total_size, kNormalPageAtomicValue);
     } else if (item.page_type == kPageTypeHuge) {
       if (item.max_buf_size <= last_huge_max_buf_size) {
-        GELOGE(FAILED, "Huge page type should be sorted. But current size[%zu] is less or equal to last gear[%zu].",
+        GELOGE(FAILED, "Huge page type should be sorted. But current size[%u] is less or equal to last gear[%u].",
                item.max_buf_size, last_huge_max_buf_size);
         return FAILED;
       }
