@@ -1184,6 +1184,8 @@ Status GraphManager::OptimizeSubGraphWithMultiThreads(ComputeGraphPtr compute_gr
   ThreadPool executor("ge_optsbgrh", thread_num, false);
   std::vector<std::future<Status>> vector_future;
   const auto &root_subgraph_list = sub_graph_map[compute_graph];
+  std::string om_mode = "om";
+  (void)AttrUtils::GetStr(compute_graph, ATTR_NAME_OM_MODE, om_mode);
   std::string op_compile_strategy;
   (void)AttrUtils::GetStr(compute_graph, ATTR_NAME_OP_COMPILE_STRATEGY, op_compile_strategy);
   GELOGD("OptimizeSubGraphWithMultiThreads Process op_compile_strategy:%s", op_compile_strategy.c_str());
@@ -1193,6 +1195,7 @@ Status GraphManager::OptimizeSubGraphWithMultiThreads(ComputeGraphPtr compute_gr
   (void)aclrtGetDevice(&device_id);
   for (const auto &subgraph : root_subgraph_list) {
     GE_CHECK_NOTNULL(subgraph);
+    GE_ASSERT_TRUE(AttrUtils::SetStr(subgraph->GetSubGraph(), ATTR_NAME_OM_MODE, om_mode));
     if (!op_compile_strategy.empty()) {
       (void)AttrUtils::SetStr(subgraph->GetSubGraph(), ATTR_NAME_OP_COMPILE_STRATEGY, op_compile_strategy);
     }
@@ -1209,6 +1212,7 @@ Status GraphManager::OptimizeSubGraphWithMultiThreads(ComputeGraphPtr compute_gr
     auto subgraph_list = sub_graph_map[function_graph];
     for (const auto &subgraph : subgraph_list) {
       GE_CHECK_NOTNULL(subgraph);
+      GE_ASSERT_TRUE(AttrUtils::SetStr(subgraph->GetSubGraph(), ATTR_NAME_OM_MODE, om_mode));
       if (!op_compile_strategy.empty()) {
         (void)AttrUtils::SetStr(subgraph->GetSubGraph(), ATTR_NAME_OP_COMPILE_STRATEGY, op_compile_strategy);
       }
@@ -1559,6 +1563,10 @@ Status GraphManager::RunCustomPass(ConstGraphPtr const_graph) const {
   return SUCCESS;
 }
 
+bool GraphManager::SetRootGraphOmMode(const ComputeGraphPtr &root_graph) {
+  return AttrUtils::SetStr(root_graph, ATTR_NAME_OM_MODE, IsOm2Mode() ? "om2" : "om");
+}
+
 Status GraphManager::PreRun(const GraphNodePtr &graph_node, const std::vector<GeTensor> &inputs,
                             GeRootModelPtr &ge_root_model, uint64_t session_id) {
   GE_CHECK_NOTNULL(graph_node);
@@ -1588,6 +1596,7 @@ Status GraphManager::PreRun(const GraphNodePtr &graph_node, const std::vector<Ge
   GE_CHECK_NOTNULL(graph_node->GetGraph());
   ComputeGraphPtr root_graph = GraphUtilsEx::GetComputeGraph(*graph_node->GetGraph());
   GE_CHECK_NOTNULL(root_graph);
+  GE_ASSERT_TRUE(SetRootGraphOmMode(root_graph));
   graph_node->SetComputeGraph(root_graph);
   GE_CHK_STATUS_RET(BuildModel(graph_node, inputs, root_graph, ge_root_model),
                     "[Build][Model] failed, session_id:%" PRIu64 ", graph_id:%u.", session_id, graph_id);

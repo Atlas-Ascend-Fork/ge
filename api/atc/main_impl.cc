@@ -1897,8 +1897,8 @@ static Status AppendOptimizationOptions(std::map<std::string, std::string> &opti
 }
 
 void SetAtcBasicOptions(std::map<std::string, std::string> &options) {
-  // Carry ge.offlineMode=40 for mobile offline builds.
-  if (FLAGS_mode == static_cast<int32_t>(RunMode::GEN_MOBILE_OM_MODEL)) {
+  if ((FLAGS_mode == static_cast<int32_t>(RunMode::GEN_MOBILE_OM_MODEL)) ||
+      (FLAGS_mode == static_cast<int32_t>(RunMode::GEN_OM2_MODEL))) {
     options.insert(
         std::pair<std::string, std::string>(std::string(ge::ir_option::OFFLINE_MODE), std::to_string(FLAGS_mode)));
   }

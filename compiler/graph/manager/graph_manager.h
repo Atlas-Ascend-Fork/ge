@@ -299,6 +299,7 @@ class GraphManager {
   Status CheckGraphExisted(const GraphId &graph_id, bool &is_added, const Graph *graph = nullptr);
   Status RunCustomPassAfterOriginGraphOptimize(ConstGraphPtr const_graph) const;
   Status RunCustomPass(ConstGraphPtr const_graph) const;
+  static bool SetRootGraphOmMode(const ComputeGraphPtr &root_graph);
   Status PreRun(const GraphNodePtr &graph_node, const std::vector<GeTensor> &inputs, GeRootModelPtr &ge_root_model,
                 uint64_t session_id = INVALID_SESSION_ID);
   Status SaveOriginCommunicationNodes(const ComputeGraphPtr &compute_graph) const;
