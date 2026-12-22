@@ -33,8 +33,8 @@ ge::Status FillAttrOfAicpuNodeDef(const ge::OpDescPtr &op_desc_ptr, aicpuops::No
 
 ge::Status GetAicpuFftsPlusInfo(const ge::OpDescPtr &op_desc_ptr, FftsPlusInfo &ffts_info);
 
-ge::Status InsertAicpuNodeDefAttrToOp(const ge::OpDescPtr &op_desc_ptr, aicpuops::NodeDef &node_def,
-                                      const std::string &attr_name);
+ge::Status InsertAicpuNodeDefToOp(const ge::OpDescPtr &op_desc_ptr, aicpuops::NodeDef &node_def,
+                                  const std::string &attr_name);
 
 ge::Status BuildFftsPlusAicpuNodeShapeInfo(const ge::OpDescPtr &op_desc_ptr, aicpuops::NodeDef &node_def,
                                            const FftsPlusInfo &ffts_info);

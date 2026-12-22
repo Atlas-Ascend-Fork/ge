@@ -9,6 +9,7 @@
  */
 
 #include "cpu_optimizer.h"
+#include "aicpu_nodedef_wire_builder.h"
 
 #include <dirent.h>
 #include <sys/types.h>
@@ -219,13 +220,7 @@ ge::Status CpuOptimizer::BuildAndSetFusedAicpuNodeDef(const ge::NodePtr &node, c
     return ge::SUCCESS;
   }
 
-  aicpuops::NodeDef node_def;
-  BuildAicpuNodeDef(op_desc_ptr, node_def);
-  auto ret = InsertAicpuNodeDefAttrToOp(op_desc_ptr, node_def, kCustomizedOpDef);
-  if (ret != ge::SUCCESS) {
-    return ret;
-  }
-  return ge::SUCCESS;
+  return BuildAndInsertAicpuNodeDef(op_desc_ptr);
 }
 
 ge::Status CpuOptimizer::OptimizeFusedGraph(ge::ComputeGraph &graph,

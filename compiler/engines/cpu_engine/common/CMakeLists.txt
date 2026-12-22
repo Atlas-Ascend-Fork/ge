@@ -38,6 +38,7 @@ set(local_lib_src_files
     ${CMAKE_CURRENT_SOURCE_DIR}/../cpu_engine/common/kernel_builder/cpu_kernel_builder.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../cpu_engine/common/optimizer/cpu_optimizer.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../cpu_engine/common/util/cpu_engine_util.cc
+    ${CMAKE_CURRENT_SOURCE_DIR}/../cpu_engine/common/util/aicpu_nodedef_wire_builder.cc
     ${CMAKE_CURRENT_SOURCE_DIR}/util/util.cc
     ${CMAKE_CURRENT_SOURCE_DIR}/config/ops_parallel_rule_json_file.cpp
     ${PROTO_HDRS}
