@@ -149,3 +149,151 @@ set_tests_properties(tefusion_st PROPERTIES
         WORKING_DIRECTORY "${TEFUSION_ST_WORKDIR}"
         RUN_SERIAL TRUE
         TIMEOUT 7200)
+
+# ST target for the standalone asc_op_compile adapter.
+# It is built and executed inside the same "ST_Test_tefusion/st" job as tefusion_st,
+# and its coverage is collected from this directory into the same lcov report.
+set(ASC_OP_COMPILE_ADAPTER_ROOT_PATH ${AIR_CODE_DIR}/compiler/asc_op_compile/op_compile_adapter)
+foreach(tefusion_src IN LISTS TEFUSION_SRC_CC_LIST)
+  string(REPLACE "${OP_COMPILE_ADAPTER_ROOT_PATH}" "${ASC_OP_COMPILE_ADAPTER_ROOT_PATH}"
+  asc_src "${tefusion_src}")
+  list(APPEND ASC_OP_COMPILE_ST_SRC_CC_LIST "${asc_src}")
+endforeach()
+
+add_executable(asc_op_compile_st
+        ${PROTO_HDRS}
+        ${ASC_OP_COMPILE_ST_SRC_CC_LIST}
+        ${CMAKE_CURRENT_LIST_DIR}/stub/Python.cc
+        ${CMAKE_CURRENT_LIST_DIR}/stub/Python_stub.cc
+        ${CMAKE_CURRENT_LIST_DIR}/stub/te_llt_utils.cc
+        ${FE_TEST_ROOT_PATH}/graph_constructor/fe_llt_utils.cc
+        ${FE_TEST_ROOT_PATH}/graph_constructor/pass_manager.cc
+        ${FE_TEST_ROOT_PATH}/graph_constructor/ub_pass_manager.cc
+        ${FE_TEST_ROOT_PATH}/graph_constructor/graph_builder_utils.cc
+        ${FE_TEST_ROOT_PATH}/graph_constructor/graph_constructor.cc
+        ${CMAKE_CURRENT_LIST_DIR}/testcase/op_compile_adapter/stub/common_stub.cc
+        ${CMAKE_CURRENT_LIST_DIR}/testcase/op_compile_adapter/stub/example_stest_stub.cc
+        ${CMAKE_CURRENT_LIST_DIR}/testcase/op_compile_adapter/testcase/api/fusion_api_st.cc
+        ${CMAKE_CURRENT_LIST_DIR}/testcase/op_compile_adapter/testcase/asc_op_compile_binary_match_st.cc
+        ${CMAKE_CURRENT_LIST_DIR}/testcase/op_compile_adapter/testcase/asc_op_compile_cache_space_st.cc
+        ${CMAKE_CURRENT_LIST_DIR}/testcase/op_compile_adapter/testcase/asc_op_compile_fusion_manager_st.cc
+        ${CMAKE_CURRENT_LIST_DIR}/testcase/op_compile_adapter/testcase/asc_op_compile_json_assemble_st.cc
+        ${CMAKE_CURRENT_LIST_DIR}/testcase/op_compile_adapter/testcase/asc_op_compile_prebuild_st.cc
+        ${CMAKE_CURRENT_LIST_DIR}/testcase/op_compile_adapter/testcase/asc_op_compile_st.cc
+        ${CMAKE_CURRENT_LIST_DIR}/testcase/op_compile_adapter/testcase/asc_op_compile_superkernel_st.cc
+        ${CMAKE_CURRENT_LIST_DIR}/testcase/op_compile_adapter/testcase/asc_op_compile_tbe_op_info_st.cc
+        ${CMAKE_CURRENT_LIST_DIR}/testcase/op_compile_adapter/testcase/cache/te_cache_manager_st.cc
+        ${CMAKE_CURRENT_LIST_DIR}/testcase/op_compile_adapter/testcase/common/te_config_info_st.cc
+        ${CMAKE_CURRENT_LIST_DIR}/testcase/op_compile_adapter/testcase/te_fusion_base.cc
+        ${CMAKE_CURRENT_LIST_DIR}/testcase/op_compile_adapter/testcase/te_fusion_binary_st.cc
+        ${CMAKE_CURRENT_LIST_DIR}/testcase/op_compile_adapter/testcase/te_fusion_build_file_st.cc
+        ${CMAKE_CURRENT_LIST_DIR}/testcase/op_compile_adapter/testcase/te_fusion_dfx_st.cc
+        ${CMAKE_CURRENT_LIST_DIR}/testcase/op_compile_adapter/testcase/te_fusion_fuzzy_build.cc
+        ${CMAKE_CURRENT_LIST_DIR}/testcase/op_compile_adapter/testcase/te_fusion_py_obj_st.cc
+        ${CMAKE_CURRENT_LIST_DIR}/testcase/op_compile_adapter/testcase/te_fusion_test.cc
+        ${CMAKE_CURRENT_LIST_DIR}/testcase/op_compile_adapter/testcase/te_fusion_binary_coverage_st.cc
+        ${CMAKE_CURRENT_LIST_DIR}/testcase/op_compile_adapter/testcase/te_fusion_fuzzy_build_coverage_st.cc
+        ${CMAKE_CURRENT_LIST_DIR}/testcase/op_compile_adapter/testcase/te_fusion_test_coverage_st.cc
+        ${AIR_CODE_DIR}/tests/engines/te_fusion/ut/testcase/op_compile_adapter/testcase/te_fusion_test_coverage_extra_ut.cc
+        ${CMAKE_CURRENT_LIST_DIR}/testcase/op_compile_adapter/testcase/asc_op_compile_ops_deliverable_binary_st.cc
+        ${CMAKE_CURRENT_LIST_DIR}/testcase/main.cc)
+
+target_include_directories(asc_op_compile_st PRIVATE
+        ${CMAKE_CURRENT_LIST_DIR}
+        ${FE_ROOT_PATH}/utils
+        ${FE_ROOT_PATH}/optimizer
+        ${FE_ROOT_PATH}/fusion
+        ${ASCEND_INSTALL_PATH}/include
+        ${AIR_CODE_DIR}/tests/engines/nn_engine/graph_constructor
+        ${AIR_CODE_DIR}/compiler/asc_op_compile/inc
+        ${AIR_CODE_DIR}/compiler/asc_op_compile/inc/tensor_engine
+        ${ASC_OP_COMPILE_ADAPTER_ROOT_PATH}/source
+        ${AIR_CODE_DIR}/inc
+        ${AIR_CODE_DIR}/inc/external
+        ${AIR_CODE_DIR}/inc/framework
+        ${AIR_CODE_DIR}/inc/graph_metadef/exe_graph
+        ${AIR_CODE_DIR}/compiler
+        ${AIR_CODE_DIR}/base
+        ${AIR_CODE_DIR}/tests/engines/nn_engine/depends
+        ${AIR_CODE_DIR}/tests/engines/nn_engine/depends/ops_stub
+        ${CMAKE_BINARY_DIR}/proto/tefusion_st
+        ${TEFUSION_TEST_ROOT_PATH}
+        ${CMAKE_CURRENT_LIST_DIR}/stub
+        ${CMAKE_CURRENT_LIST_DIR}/testcase/op_compile_adapter/stub
+        ${ASCEND_INSTALL_PATH}/include/exe_graph
+        ${ASCEND_INSTALL_PATH}/include/experiment/metadef)
+
+target_compile_options(asc_op_compile_st PRIVATE
+        $<$<STREQUAL:${ENABLE_GCOV},true>:--coverage>
+        -D__OPTIMIZER_KT_TEST__
+        -DDAVINCI_CLOUD
+        -Dgoogle=ascend_private)
+
+target_compile_definitions(asc_op_compile_st PRIVATE
+        ASC_OP_COMPILE
+        $<$<STREQUAL:${BUILD_OPEN_PROJECT},True>:ONLY_COMPILE_BLUE>
+        $<$<STREQUAL:${ENABLE_GCOV},true>:GE_TEFUSION_GCOV>)
+
+target_link_directories(asc_op_compile_st PRIVATE
+    ${ASCEND_INSTALL_PATH}/lib64
+    ${ASCEND_INSTALL_PATH}/devlib
+)
+
+target_link_options(asc_op_compile_st PRIVATE
+    -Wl,--disable-new-dtags
+    -Wl,-rpath,${CMAKE_BINARY_DIR}/tests/engines/te_fusion/depends/ascendcl
+    -Wl,-rpath,${CMAKE_BINARY_DIR}/tests/engines/te_fusion/depends/runtime
+)
+
+target_link_libraries(asc_op_compile_st PRIVATE
+        $<$<STREQUAL:${ENABLE_GCOV},true>:--coverage>
+        msprof_headers
+        cce_headers
+        runtime_headers
+        asc_op_compile_headers
+        -Wl,--no-as-needed
+        -lrt -ldl -lpthread -lgcov
+        exe_graph
+        lowering
+        graph
+        air_headers
+        ge_metadef_headers
+        metadef
+        $<BUILD_INTERFACE:atrace_headers>
+        atrace_stub
+        register
+        opp_registry
+        op_tiling_rt2_stub
+        ge_common_pkg
+        runtime_stub_fe
+        ascend_protobuf
+        c_sec
+        platform
+        compress
+        error_manager
+        json
+        GTestShared::gtest
+        GTestShared::gtest_main
+        GTestShared::gmock
+        GTestShared::gmock_main
+        mockcpp
+        c_sec_static
+        easy_graph
+        ge_graph_dsl
+        mmpa_stub
+        slog_stub
+        unified_dlog
+        cann_kb_stub
+        fe
+        aicore_utils
+        fusion_pass
+        intf_llt_pub
+        ge_common_base
+        ascendcl_stub)
+
+add_test(NAME asc_op_compile_st COMMAND asc_op_compile_st --gtest_output=xml:${CMAKE_INSTALL_PREFIX}/report/st/asc_op_compile_st.xml)
+set_tests_properties(asc_op_compile_st PROPERTIES
+        LABELS "st;st_tefusion;asc_op_compile_st"
+        WORKING_DIRECTORY "${TEFUSION_ST_WORKDIR}"
+        RUN_SERIAL TRUE
+        TIMEOUT 7200)

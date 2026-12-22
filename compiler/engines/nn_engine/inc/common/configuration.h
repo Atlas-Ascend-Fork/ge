@@ -280,11 +280,15 @@ class Configuration {
 
   const std::string &GetAscendWorkPath() const;
 
+  const std::string &GetAscendOpsPath() const;
+
   uint64_t GetCompileTaskTraceTimeInterval() const;
 
   uint64_t GetCompileTaskTraceTimeConstThreshold() const;
 
   Status GetOppLatestPath(std::string &opp_path) const;
+
+  bool HasLegacyTbeBuildcfgImport() const;
 
  private:
   explicit Configuration(const string &engine_name);

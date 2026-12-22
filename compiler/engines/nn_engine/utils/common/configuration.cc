@@ -10,8 +10,10 @@
 
 #include "common/configuration.h"
 #include <algorithm>
+#include <dirent.h>
 #include <sstream>
 #include <iosfwd>
+#include <sys/stat.h>
 #include "common/comm_error_codes.h"
 #include "common/fe_log.h"
 #include "common/constants_define.h"
@@ -74,6 +76,10 @@ constexpr char const *kEnableFirstQuantKey = "enable_first_layer_quantization";
 constexpr char const *kOldBuiltInPassPath = "fusion_pass/built_in";
 constexpr char const *kFp16OpType = "fp16.op_type";
 constexpr char const *kOppConfigFile = "vendors/config.ini";
+constexpr char const *kLegacyTbeBuildcfgImport = "from tbe.common.buildcfg";
+constexpr char const *kCustomOpPythonSuffix = ".py";
+constexpr char const *kCustomOpImplRelativePath = "/op_impl/ai_core/tbe/";
+constexpr char const *kCustomOpImplDirSuffix = "_impl";
 constexpr char const *CONFIG_FILE_RELATIVE_PATH = "plugin/opskernel/fe_config/fe.ini";
 constexpr char const *CONFIG_OPS_RELATIVE_PATH = "/opp/";
 constexpr char const *CONFIG_OPS_RELATIVE_PATH_BACK = "../../opp/";
@@ -195,6 +201,53 @@ const std::map<std::string, std::string> kLicensePassNameMap{{"3", "MatMulBiasAd
 
 bool ComparePriority(const FEOpsStoreInfo &left, const FEOpsStoreInfo &right) {
   return left.priority < right.priority;
+}
+
+bool FileContainsTargetString(const std::string &file_path, const std::string &target) {
+  std::ifstream ifs(file_path);
+  if (!ifs.is_open()) {
+    return false;
+  }
+  std::string line;
+  while (std::getline(ifs, line)) {
+    if (line.find(target) != std::string::npos) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// 仅遍历指定目录下的一层 .py 文件，不递归子目录
+bool PyFileInDirContainsTarget(const std::string &dir_path, const std::string &target) {
+  DIR *dir = opendir(dir_path.c_str());
+  if (dir == nullptr) {
+    return false;
+  }
+  bool found = false;
+  struct dirent *entry = nullptr;
+  while (!found && (entry = readdir(dir)) != nullptr) {
+    const std::string name = entry->d_name;
+    if (!StringUtils::EndWith(name, kCustomOpPythonSuffix)) {
+      continue;
+    }
+    const std::string full_path = dir_path + "/" + name;
+    struct stat file_stat;
+    if ((stat(full_path.c_str(), &file_stat) != 0) || (!S_ISREG(file_stat.st_mode))) {
+      continue;
+    }
+    found = FileContainsTargetString(full_path, target);
+  }
+  (void)closedir(dir);
+  return found;
+}
+
+// 先查 <impl_dir>，再查 <impl_dir>/dynamic，仅一层
+bool DirContainsTargetString(const std::string &impl_dir, const std::string &target) {
+  if (PyFileInDirContainsTarget(impl_dir, target)) {
+    return true;
+  }
+  const std::string dynamic_dir = impl_dir + "/dynamic";
+  return PyFileInDirContainsTarget(dynamic_dir, target);
 }
 }  // namespace
 
@@ -415,6 +468,10 @@ const std::string &Configuration::GetDumpGraphLevel() const {
 
 const std::string &Configuration::GetAscendWorkPath() const {
   return env_str_param_vec_[static_cast<size_t>(ENV_STR_PARAM::AscendWorkPath)];
+}
+
+const std::string &Configuration::GetAscendOpsPath() const {
+  return ascend_ops_path_;
 }
 
 Status Configuration::InitConfigParamFromOptions(const std::map<string, string> &options) {
@@ -848,6 +905,64 @@ Status Configuration::GetCustomOppPathFromOppConfigFile(std::vector<string> &cus
   }
   ifs.close();
   return SUCCESS;
+}
+
+bool Configuration::HasLegacyTbeBuildcfgImport() const {
+  const std::string target(kLegacyTbeBuildcfgImport);
+
+  // 形态一：ASCEND_OPP_PATH/vendors/config.ini 中 load_priority 配置的 vendor 子目录
+  std::vector<string> vendor_sub_path_vec;
+  if ((GetCustomOppPathFromOppConfigFile(vendor_sub_path_vec) == SUCCESS) && (!vendor_sub_path_vec.empty()) &&
+      (!ascend_ops_path_.empty())) {
+    std::string vendor_prefix = ascend_ops_path_;
+    if (vendor_prefix.back() != '/') {
+      vendor_prefix += '/';
+    }
+    vendor_prefix += "vendors/";
+    for (const std::string &vendor_sub_path : vendor_sub_path_vec) {
+      if (vendor_sub_path.empty()) {
+        continue;
+      }
+      const std::string impl_dir =
+          vendor_prefix + vendor_sub_path + kCustomOpImplRelativePath + vendor_sub_path + kCustomOpImplDirSuffix;
+      FE_LOGD("Begin to check [%s] under vendor impl path[%s].", target.c_str(), impl_dir.c_str());
+      if (DirContainsTargetString(impl_dir, target)) {
+        FE_LOGI("Found [%s] under vendor impl path[%s].", target.c_str(), impl_dir.c_str());
+        return true;
+      }
+    }
+  }
+
+  // 形态二：ASCEND_CUSTOM_OPP_PATH 环境变量（':' 分隔）返回的自定义算子包路径
+  const char_t *custom_opp_env = nullptr;
+  MM_SYS_GET_ENV(MM_ENV_ASCEND_CUSTOM_OPP_PATH, custom_opp_env);
+  if ((custom_opp_env == nullptr) || (custom_opp_env[0U] == '\0')) {
+    FE_LOGD("ASCEND_CUSTOM_OPP_PATH is empty.");
+    return false;
+  }
+  std::vector<string> custom_opp_path_vec;
+  StringUtils::SplitWithTrim(string(custom_opp_env), ':', custom_opp_path_vec);
+  for (const std::string &custom_path : custom_opp_path_vec) {
+    std::string normalized_path = custom_path;
+    while ((!normalized_path.empty()) && (normalized_path.back() == '/')) {
+      normalized_path.pop_back();
+    }
+    if (normalized_path.empty()) {
+      continue;
+    }
+    const size_t pos = normalized_path.rfind('/');
+    const std::string custom_name = (pos == std::string::npos) ? normalized_path : normalized_path.substr(pos + 1);
+    if (custom_name.empty()) {
+      continue;
+    }
+    const std::string impl_dir = normalized_path + kCustomOpImplRelativePath + custom_name + kCustomOpImplDirSuffix;
+    FE_LOGD("Begin to check [%s] under custom impl path[%s].", target.c_str(), impl_dir.c_str());
+    if (DirContainsTargetString(impl_dir, target)) {
+      FE_LOGI("Found [%s] under custom impl path[%s].", target.c_str(), impl_dir.c_str());
+      return true;
+    }
+  }
+  return false;
 }
 
 void Configuration::InitBinaryConfigFilePath() {

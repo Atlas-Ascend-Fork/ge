@@ -23,6 +23,8 @@
 #include "graph/node.h"
 #include "graph/utils/node_utils.h"
 #include "graph/utils/graph_utils.h"
+#include <memory>
+#include "binary/fusion_binary_info.h"
 
 using namespace ge;
 using namespace te;
@@ -53,4 +55,30 @@ void AddOpParamToTbeOpInfoPtr(std::vector<int64_t> shape, std::string dtype, std
 void ReplaceFileContent(std::string fileName, std::string oldStr, std::string newStr);
 
 std::string GetCodeDir();
+
+// 二进制相关公共辅助函数
+void BinaryTeFusionCreateSingleNodeGraph(ComputeGraphPtr graph, std::vector<ge::Node *> &teGraphNode, bool isCustom);
+void BinaryTeFusionCreateSingleNodeGraphV2(ComputeGraphPtr graph, std::vector<ge::Node *> &teGraphNode, bool isCustom,
+                                           int switchCase);
+void BinaryAddOpParamToTbeOpInfo(std::vector<int64_t> shape, std::string dtype, std::string format, std::string name,
+                                 std::vector<std::pair<int64_t, int64_t>> &range, bool isInput, TbeOpInfo &op_info);
+void BinaryAddAttrToTbeOpInfo(TbeOpInfo &opInfo);
+void DoTestDeterministicReuse(char *deterministicInBin, char *deterministicInOpParam, bool expectReuse);
+void AddOpParamToTbeOpInfoV3(std::vector<int64_t> shape, std::string dtype, std::string format, std::string name,
+                             std::vector<std::pair<int64_t, int64_t>> &range, bool isInput, TbeOpInfo &op_info);
+void AddOpParamToTbeOpInfoV3(std::vector<int64_t> shape, std::string dtype, std::string format, std::string name,
+                             const std::vector<float> &constValue, bool isInput, TbeOpInfo &op_info);
+bool GetBinaryInfoConfigPath_Stub(te::fusion::BinaryInfoBase *This, const std::string &configPath,
+                                  std::string &configRealPath, bool isSuperKernel);
+te::fusion::BinaryInfoBasePtr CreateBinaryInfoPtrForSimpleKeyTest();
+void CreateAbsOpInfoForSimpleKeyTest(const std::string &format, TbeOpInfoPtr &pTbeOp);
+
+// 模糊构建相关公共辅助函数
+void TeFusionCreateSingleNodeGraph(ComputeGraphPtr graph, std::vector<ge::Node *> &teGraphNode);
+bool FindOpKernelMap(te::fusion::OpBuildTaskPtr &opTask);
+bool FindOpKernelBuildingMap(te::fusion::OpBuildTaskPtr &opTask, bool isBuilding);
+void WriteCompileInfoTojson(std::string dstRealPath);
+
+// 其他公共辅助函数
+bool GetOpInputKeyName_stub(const ge::Node *node, std::vector<std::string> &key_name);
 #endif

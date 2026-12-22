@@ -149,6 +149,7 @@ TEST(TEST_TEFUSION_ST, OpGetSpecificInfo) {
   EXPECT_EQ(opSpecificInfo, "SpecificInfo : Unsupported");
 }
 
+#ifndef ASC_OP_COMPILE  // asc_op_compile does not support this scenario
 TEST(TEST_TEFUSION_ST, QueryOpPattern) {
   bool res = false;
   std::vector<std::pair<std::string, std::string>> opPatternVec;
@@ -157,6 +158,7 @@ TEST(TEST_TEFUSION_ST, QueryOpPattern) {
   EXPECT_EQ(res, true);
   te::fusion::HandleManager::Instance().TE_PyList_Size = PyList_Size_Stub;
 }
+#endif  // ASC_OP_COMPILE
 
 TEST(TEST_TEFUSION_ST, OpGetDynamicLxFusionInfo) {
   LX_QUERY_STATUS res = LX_QUERY_FAIL;
@@ -188,6 +190,7 @@ TEST(TEST_TEFUSION_ST, OpGetStaticLxFusionInfo) {
   EXPECT_EQ(result, "not support lxfusion");
 }
 
+#ifndef ASC_OP_COMPILE  // asc_op_compile does not support this scenario
 TEST(TEST_TEFUSION_ST, OpDynamicShapeRangeSupported) {
   bool res = false;
   TbeOpInfo op_info("fill", "", "Fill", "AIcoreEngine");
@@ -199,7 +202,9 @@ TEST(TEST_TEFUSION_ST, OpDynamicShapeRangeSupported) {
   EXPECT_EQ(res, true);
   EXPECT_EQ(isSupported, true);
 }
+#endif  // ASC_OP_COMPILE
 
+#ifndef ASC_OP_COMPILE  // asc_op_compile does not support this scenario
 TEST(TEST_TEFUSION_ST, OpDynamicShapeRangeUnsupported) {
   bool res = false;
   TbeOpInfo op_info("div", "", "Div", "AIcoreEngine");
@@ -224,6 +229,7 @@ TEST(TEST_TEFUSION_ST, OpDynamicShapeRangeUnsupported) {
   }
   EXPECT_EQ(res, true);
 }
+#endif  // ASC_OP_COMPILE
 
 // const value
 TEST(TeFusionUTest, InputsTensorDescToJson1) {
@@ -258,30 +264,6 @@ TEST(TeFusionUTest, InputsTensorDescToJson1) {
   TeJsonAssemble::InputsTensorDescToJson(tensor2, input_desc_json2);
   printf("jsonRes is %s\n", input_desc_json2.dump().c_str());
   EXPECT_EQ(input_desc_json2.contains("const_value_null_desc"), false);
-}
-
-void AddOpParamToTbeOpInfoV3(std::vector<int64_t> shape, std::string dtype, std::string format, std::string name,
-                             const std::vector<float> &constValue, bool isInput, TbeOpInfo &op_info) {
-  TbeOpParam opParam;
-  std::vector<TbeOpTensor> tensors;
-  TbeOpTensor tensor(name, shape, dtype, format);
-  tensor.SetOriginShape(shape);
-  tensor.SetOriginFormat(format);
-
-  if (!constValue.empty()) {
-    opParam.SetValueDepend(VALUE_DEPEND_OPTIONAL);
-    TbeAttrValue attrValue(name, constValue);
-    tensor.SetConstValue(attrValue);
-  }
-
-  tensors.push_back(tensor);
-  opParam.SetTensors(tensors);
-
-  if (isInput) {
-    op_info.AddInput(opParam);
-  } else {
-    op_info.AddOutput(opParam);
-  }
 }
 
 // attr value
@@ -606,13 +588,7 @@ TEST(TEST_TEFUSION_ST, RefreshSgtSliceShape_ST) {
   TeJsonAssemble::RefreshSgtSliceShape(output_desc, output_data_desc);
 }
 
-bool GetOpInputKeyName_stub(const ge::Node *node, std::vector<std::string> &key_name) {
-  key_name.push_back("11");
-  key_name.push_back("22");
-  printf("Get in GetOpInputKeyName_stub. key_name size is 2.\r\n");
-  return true;
-}
-
+#ifndef ASC_OP_COMPILE  // asc_op_compile does not support this scenario
 TEST(TEFUSION, PrebuildFailAndBuildFail_ST) {
   // 1. create params
   std::vector<Node *> nodeList;
@@ -712,7 +688,9 @@ TEST(TEFUSION, PrebuildFailAndBuildFail_ST) {
   EXPECT_EQ(resCode, OP_BUILD_FAIL);
   te::fusion::HandleManager::Instance().TE_PyObject_CallMethod_SizeT = PyObject_CallMethod_Stub;
 }
+#endif  // ASC_OP_COMPILE
 
+#ifndef ASC_OP_COMPILE  // asc_op_compile does not support this scenario
 TEST(TEFUSION, BuildWithBuildModeOpatResult) {
   // 1. create params
   std::vector<Node *> nodeList;
@@ -817,6 +795,7 @@ TEST(TEFUSION, BuildWithBuildModeOpatResult) {
   ge::GetThreadLocalContext().SetGraphOption(options_map);
   ge::GetThreadLocalContext().SetSessionOption(options_map);
 }
+#endif  // ASC_OP_COMPILE
 
 TEST(TEFUSION, BuildOpFail_ST) {
   // 1. create params
@@ -1175,6 +1154,7 @@ te::fusion::OpBuildTaskResultPtr ParseOpTaskResult_stub4(PyObject *pyRes) {
   return ptr;
 }
 
+#ifndef ASC_OP_COMPILE  // te_fusion prebuild path not supported in asc_op_compile
 TEST(TEFUSION, GetFinishedCompilationTask_PreBuild_ST) {
   ErrorManager::GetInstance().is_init_ = true;
   ErrorManager::GetInstance().error_message_per_work_id_.clear();
@@ -1302,7 +1282,9 @@ TEST(TEFUSION, GetFinishedCompilationTask_PreBuild_ST) {
 
   ErrorManager::GetInstance().error_message_per_work_id_.clear();
 }
+#endif  // ASC_OP_COMPILE
 
+#ifndef ASC_OP_COMPILE  // te_fusion prebuild path not supported in asc_op_compile
 TEST(TEFUSION, GetFinishedCompilationTask_PreBuild_ErrMsg_ST) {
   ErrorManager::GetInstance().is_init_ = true;
   ErrorManager::GetInstance().error_message_per_work_id_.clear();
@@ -1421,6 +1403,7 @@ TEST(TEFUSION, GetFinishedCompilationTask_PreBuild_ErrMsg_ST) {
 
   ErrorManager::GetInstance().error_message_per_work_id_.clear();
 }
+#endif  // ASC_OP_COMPILE
 
 TEST(TEFUSION, GetFinishedCompilationTask_BuildOp_ST) {
   bool finalRes = true;
@@ -2183,6 +2166,7 @@ void AddOpParamToTbeOpInfoV2(std::vector<int64_t> shape, std::string dtype, std:
   }
 }
 
+#ifndef ASC_OP_COMPILE  // asc_op_compile does not support this scenario
 TEST(TEST_TEFUSION_ST, TaskFusion_001) {
   std::vector<std::pair<int64_t, int64_t>> range;
 
@@ -2247,7 +2231,9 @@ TEST(TEST_TEFUSION_ST, TaskFusion_001) {
   OpBuildResCode res = TaskFusion(teGraphNode, opDescPtr, taskId, graphId);
   EXPECT_EQ(res, OP_BUILD_SUCC);
 }
+#endif  // ASC_OP_COMPILE
 
+#ifndef ASC_OP_COMPILE  // asc_op_compile does not support this scenario
 TEST(TEST_TEFUSION_ST, BuildSuperKernel_001) {
   std::vector<std::pair<int64_t, int64_t>> range;
 
@@ -2313,7 +2299,9 @@ TEST(TEST_TEFUSION_ST, BuildSuperKernel_001) {
   OpBuildResCode res = BuildSuperKernel(teGraphNode, opDescPtr, taskId, graphId);
   EXPECT_EQ(res, OP_BUILD_SUCC);
 }
+#endif  // ASC_OP_COMPILE
 
+#ifndef ASC_OP_COMPILE  // asc_op_compile does not support this scenario
 TEST(TEST_TEFUSION_ST, BuildSuperKernel_002) {
   std::vector<std::pair<int64_t, int64_t>> range;
 
@@ -2398,6 +2386,7 @@ TEST(TEST_TEFUSION_ST, BuildSuperKernel_002) {
   OpBuildResCode res = BuildSuperKernel(teGraphNode, opDescPtr, taskId, graphId);
   EXPECT_EQ(res, OP_BUILD_SUCC);
 }
+#endif  // ASC_OP_COMPILE
 
 TEST(TEST_TEFUSION_ST, BinaryGeneralizeRegistered_001) {
   std::vector<std::pair<int64_t, int64_t>> range;
@@ -2636,6 +2625,7 @@ TEST(TEST_TEFUSION_ST, BinaryGeneralizeUnregistered_004) {
   te::fusion::ShapeGeneralization::GeneralizeSingleOp(opTaskPtr, generalizedResult);
 }
 
+#ifndef ASC_OP_COMPILE  // asc_op_compile does not support this scenario
 TEST(TEST_TEFUSION_ST, BinaryGeneralize_001) {
   json nulljson0;
   json nulljson1;
@@ -2680,7 +2670,9 @@ TEST(TEST_TEFUSION_ST, BinaryGeneralize_001) {
   res = te::fusion::ShapeGeneralization::ParseGeneralizedResToBinaryJson(tmpJson1, true, tmpJson4, "test");
   EXPECT_EQ(res, true);
 }
+#endif  // ASC_OP_COMPILE
 
+#ifndef ASC_OP_COMPILE  // asc_op_compile does not support this scenario
 TEST(TEST_TEFUSION_ST, BinaryGeneralize_002) {
   json nulljson0;
   json nulljson1;
@@ -2694,6 +2686,7 @@ TEST(TEST_TEFUSION_ST, BinaryGeneralize_002) {
   tmpJson1.emplace_back(nulljson0);
   te::fusion::ShapeGeneralization::ParseAttrsJsonByTensor(tmpJson0, false, iter, tmpJson1);
 }
+#endif  // ASC_OP_COMPILE
 
 TEST(TEST_TEFUSION_ST, GetJsonValueFromJsonFileFailed) {
   std::string cacheFile = "./temp.json";
@@ -2925,6 +2918,7 @@ TEST(TEST_TEFUSION_ST, TestGetPeerInOrder5) {
   EXPECT_EQ(peerInputsOrder, peerInputsOrderExpect);
 }
 
+#ifndef ASC_OP_COMPILE  // asc_op_compile does not support this scenario
 TEST(TEST_TEFUSION_ST, TestFusionOpInplace1_NoResueMap) {
   std::vector<std::pair<int64_t, int64_t>> range;
   ge::OpDescPtr opDescPtr1 = std::make_shared<ge::OpDesc>("Conv2D", "Conv2D");
@@ -3007,7 +3001,9 @@ TEST(TEST_TEFUSION_ST, TestFusionOpInplace1_NoResueMap) {
   te::fusion::TeFusionManager::GetInstance()->GenerateFusionOpRelationParam(teGraphNode, relationParam);
   EXPECT_EQ(relationParam, "");
 }
+#endif  // ASC_OP_COMPILE
 
+#ifndef ASC_OP_COMPILE  // asc_op_compile does not support this scenario
 TEST(TEST_TEFUSION_ST, TestFusionOpInplace1_ReusedOnly_SUCC) {
   std::vector<std::pair<int64_t, int64_t>> range;
   ge::OpDescPtr opDescPtr1 = std::make_shared<ge::OpDesc>("Conv2D", "Conv2D");
@@ -3084,7 +3080,9 @@ TEST(TEST_TEFUSION_ST, TestFusionOpInplace1_ReusedOnly_SUCC) {
   te::fusion::TeFusionManager::GetInstance()->GenerateFusionOpRelationParam(teGraphNode, relationParam);
   EXPECT_NE(relationParam, "");
 }
+#endif  // ASC_OP_COMPILE
 
+#ifndef ASC_OP_COMPILE  // asc_op_compile does not support this scenario
 TEST(TEST_TEFUSION_ST, TestFusionOpInplace1_ReusedOnly_Fail) {
   std::vector<std::pair<int64_t, int64_t>> range;
   ge::OpDescPtr opDescPtr1 = std::make_shared<ge::OpDesc>("Conv2D", "Conv2D");
@@ -3157,7 +3155,9 @@ TEST(TEST_TEFUSION_ST, TestFusionOpInplace1_ReusedOnly_Fail) {
   te::fusion::TeFusionManager::GetInstance()->GenerateFusionOpRelationParam(teGraphNode, relationParam);
   EXPECT_EQ(relationParam, "");
 }
+#endif  // ASC_OP_COMPILE
 
+#ifndef ASC_OP_COMPILE  // asc_op_compile does not support this scenario
 TEST(TEST_TEFUSION_ST, TestFusionOpInplace1_RelationMapOnly_Succ) {
   std::vector<std::pair<int64_t, int64_t>> range;
   ge::OpDescPtr opDescPtr1 = std::make_shared<ge::OpDesc>("Conv2D", "Conv2D");
@@ -3241,7 +3241,9 @@ TEST(TEST_TEFUSION_ST, TestFusionOpInplace1_RelationMapOnly_Succ) {
   te::fusion::TeFusionManager::GetInstance()->GenerateFusionOpRelationParam(teGraphNode, relationParam);
   EXPECT_NE(relationParam, "");
 }
+#endif  // ASC_OP_COMPILE
 
+#ifndef ASC_OP_COMPILE  // asc_op_compile does not support this scenario
 TEST(TEST_TEFUSION_ST, TestFusionOpInplace1_RelationMapOnly_Fail) {
   std::vector<std::pair<int64_t, int64_t>> range;
   ge::OpDescPtr opDescPtr1 = std::make_shared<ge::OpDesc>("Conv2D", "Conv2D");
@@ -3325,6 +3327,7 @@ TEST(TEST_TEFUSION_ST, TestFusionOpInplace1_RelationMapOnly_Fail) {
   te::fusion::TeFusionManager::GetInstance()->GenerateFusionOpRelationParam(teGraphNode, relationParam);
   EXPECT_EQ(relationParam, "");
 }
+#endif  // ASC_OP_COMPILE
 
 TEST(TEST_TEFUSION_ST, TestSingleOpInplace1_Reused_Succ) {
   std::vector<std::pair<int64_t, int64_t>> range;
@@ -3400,6 +3403,7 @@ TEST(TEST_TEFUSION_ST, TestSingleOpInplace1_Relation_Suss) {
   EXPECT_NE(relationParam, "");
 }
 
+#ifndef ASC_OP_COMPILE  // asc_op_compile does not support this scenario
 TEST(TEST_TEFUSION_ST, TestFusionOpInplace1_ReusedMixRelation_SUCC) {
   std::vector<std::pair<int64_t, int64_t>> range;
   ge::OpDescPtr opDescPtr1 = std::make_shared<ge::OpDesc>("Conv2D", "Conv2D");
@@ -3476,6 +3480,7 @@ TEST(TEST_TEFUSION_ST, TestFusionOpInplace1_ReusedMixRelation_SUCC) {
   te::fusion::TeFusionManager::GetInstance()->GenerateFusionOpRelationParam(teGraphNode, relationParam);
   EXPECT_NE(relationParam, "");
 }
+#endif  // ASC_OP_COMPILE
 
 TEST(TEST_TEFUSION_ST, PrintCompilingProcessPromot) {
   te::fusion::TeConfigInfo::Instance().debugDirs_.push(".");
@@ -3493,6 +3498,7 @@ TEST(TEST_TEFUSION_ST, PrintCompilingProcessPromot) {
   }
 }
 
+#ifndef ASC_OP_COMPILE  // asc_op_compile does not support this scenario
 TEST(TEFUSION, TestFusionOpInplace1_RelationMapOnly_Fail1) {
   std::vector<std::pair<int64_t, int64_t>> range;
   ge::OpDescPtr opDescPtr1 = std::make_shared<ge::OpDesc>("Conv2D", "Conv2D");
@@ -3576,6 +3582,7 @@ TEST(TEFUSION, TestFusionOpInplace1_RelationMapOnly_Fail1) {
   te::fusion::TeFusionManager::GetInstance()->GenerateFusionOpRelationParam(teGraphNode, relationParam);
   EXPECT_EQ(relationParam, "");
 }
+#endif  // ASC_OP_COMPILE
 
 TEST(TEST_TEFUSION_ST, GetOpModuleName_001) {
   ComputeGraphPtr owner_graph = std::make_shared<ComputeGraph>("te");
@@ -3662,6 +3669,7 @@ TEST(TEST_TEFUSION_ST, GenerateSingleNodeKernelName_003) {
   std::cout << "kernelName " << kernelName << std::endl;
 }
 
+#ifndef ASC_OP_COMPILE  // asc_op_compile does not support this scenario
 TEST(TEST_TEFUSION_ST, ParallelCompilationProcess_001) {
   ComputeGraphPtr owner_graph = std::make_shared<ComputeGraph>("te");
   ge::OpDescPtr opDescPtr = std::make_shared<ge::OpDesc>("conv2d_backprop_input", "Conv2d_backprop_input");
@@ -3683,6 +3691,7 @@ TEST(TEST_TEFUSION_ST, ParallelCompilationProcess_001) {
   bool res = te::fusion::TeFusionManager::GetInstance()->ParallelCompilationProcess(task);
   EXPECT_EQ(res, true);
 }
+#endif  // ASC_OP_COMPILE
 
 TEST(TEST_TEFUSION_ST, test_py_dict_to_map) {
   PyObject *pyObj = PyDict_New();
@@ -3867,6 +3876,7 @@ TEST(TEST_TEFUSION_ST, DumpOpTuneJson_failed) {
   te::fusion::PythonApiCall::Instance().DumpFusionJson(jsonStr, tuningPath);
 }
 
+#ifndef ASC_OP_COMPILE  // asc_op_compile does not support this scenario
 TEST(TEST_TEFUSION_ST, get_op_unique_keys_success) {
   OpDescPtr op = std::make_shared<ge::OpDesc>("TestOp", "TestOp");
   ComputeGraphPtr graphPtr = std::make_shared<ComputeGraph>("test");
@@ -3880,6 +3890,7 @@ TEST(TEST_TEFUSION_ST, get_op_unique_keys_success) {
   te::fusion::HandleManager::Instance().TE_PyList_Size = PyList_Size_Stub;
   cout << "op_unique_keys.size() = " << op_unique_keys.size() << endl;
 }
+#endif  // ASC_OP_COMPILE
 
 TEST(TEST_TEFUSION_ST, check_op_impl_mode_supported) {
   TbeOpInfoPtr tbeOpInfo = std::make_shared<TbeOpInfo>("add", "add", "Add", "AiCore");
@@ -3958,6 +3969,7 @@ TEST(TEST_TEFUSION_ST, ReportErrMsgs) {
   te::fusion::TeFusionManager::GetInstance()->ReportBuildErrMessage(task, opModuleNames, opResPtr, errMsgs);
 }
 
+#ifndef ASC_OP_COMPILE  // asc_op_compile does not support this scenario
 TEST(TEFUSION, Check_prebuilt_options_in_tbeopinfo) {
   // 1. create params
   std::vector<Node *> nodeList;
@@ -4078,6 +4090,7 @@ TEST(TEFUSION, Check_prebuilt_options_in_tbeopinfo) {
 
   te::fusion::HandleManager::Instance().TE_PyList_Size = PyList_Size_Stub;
 }
+#endif  // ASC_OP_COMPILE
 
 TEST(TEFUSION, DeleteCaxisValuesFromJsonTest) {
   std::string currentFilePath =
@@ -4119,6 +4132,7 @@ TEST(TEFUSION, DeleteCaxisValuesFromJsonTest) {
   te::fusion::TeJsonUtils::DeleteValuesFromJson("caxis_values", twoWithOneCaxisjsonValue);
 }
 
+#ifndef ASC_OP_COMPILE  // asc_op_compile does not support this scenario
 TEST(TEST_TEFUSION_ST, BuildBinarySingleOp) {
   TbeOpInfoCache::Instance().secondTbeOpInfoMap_.clear();
   bool res = false;
@@ -4196,7 +4210,9 @@ TEST(TEST_TEFUSION_ST, BuildBinarySingleOp) {
   res = pInstance->BuildBinarySingleOp(opTask);
   EXPECT_EQ(res, true);
 }
+#endif  // ASC_OP_COMPILE
 
+#ifndef ASC_OP_COMPILE  // asc_op_compile does not support this scenario
 TEST(TEST_TEFUSION_ST, BuildBinaryFusionOp) {
   bool res = false;
   ComputeGraphPtr owner_graph = std::make_shared<ComputeGraph>("te");
@@ -4229,6 +4245,7 @@ TEST(TEST_TEFUSION_ST, BuildBinaryFusionOp) {
 
   EXPECT_EQ(res, true);
 }
+#endif  // ASC_OP_COMPILE
 
 TEST(TEST_TEFUSION_ST, Test_CanReuseBuildBinaryCache_001) {
   bool res = false;
@@ -4409,12 +4426,14 @@ TEST(TEST_TEFUSION_ST, Test_get_Unrepeated_Hash) {
   EXPECT_NE(kernelHash, someHash);
 }
 
+#ifndef ASC_OP_COMPILE  // asc_op_compile does not support this scenario
 TEST(TEST_TEFUSION_ST, sync_optune_params_case) {
   EXPECT_EQ(TeFusionManager::SyncOpTuneParams(), true);
   ge::GetThreadLocalContext().graph_options_[ge::OP_BANK_UPDATE_FLAG] = "true";
   EXPECT_EQ(TeFusionManager::SyncOpTuneParams(), true);
   ge::GetThreadLocalContext().graph_options_[ge::OP_BANK_UPDATE_FLAG] = "false";
 }
+#endif  // ASC_OP_COMPILE
 
 TEST(TEST_TEFUSION_ST, CheckCommandValid) {
   std::string cmd = "config";
@@ -4451,6 +4470,7 @@ TEST(TEST_TEFUSION_ST, LaunchDynamicLib_load_so_fail) {
   GlobalMockObject::verify();
 }
 
+#ifndef ASC_OP_COMPILE  // te_fusion Python module not supported in asc_op_compile
 TEST(TEFUSION, Test_Parse_Error_Message) {
   // 1. create params
   std::vector<Node *> nodeList;
@@ -4571,6 +4591,7 @@ TEST(TEFUSION, Test_Parse_Error_Message) {
 
   te::fusion::HandleManager::Instance().TE_PyList_Size = PyList_Size_Stub;
 }
+#endif  // ASC_OP_COMPILE
 
 // TEST(TEST_TEFUSION_ST, CheckFuncsCallingOpResApiSuccess)
 // {

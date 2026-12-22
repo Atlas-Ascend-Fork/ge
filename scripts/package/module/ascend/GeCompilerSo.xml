@@ -26,6 +26,7 @@
         <file value="libaicore_utils.so" file_type="shared"/>
         <file value="libfusion_pass.so" file_type="shared"/>
         <file value="libop_compile_adapter.so" file_type="shared"/>
+        <file value="libasc_op_compile.so" file_type="shared"/>
         <file value="libaicpu_engine_common.so" file_type="shared"/>
         <file value="libfmk_parser.so" file_type="shared"/>
         <file value="libge_compiler.so" file_type="shared"/>

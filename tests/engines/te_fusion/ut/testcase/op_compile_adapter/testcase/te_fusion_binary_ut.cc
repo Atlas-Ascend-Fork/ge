@@ -415,6 +415,7 @@ TEST(TeFusionBinaryUTest, test_SetBinaryConfigPaths) {
   BinaryManager::Instance().ParseAllBinaryInfoConfigPath();
 }
 
+#ifndef ASC_OP_COMPILE
 TEST(TeFusionBinaryUTest, fuzzycompile_binary_reuse_singleop_success) {
   bool res = false;
   uint64_t graphId = 100;
@@ -542,6 +543,7 @@ TEST(TeFusionBinaryUTest, fuzzycompile_binary_reuse_fusionop_success) {
   EXPECT_EQ(jsonPath.empty(), true);
   GlobalMockObject::verify();
 }
+#endif
 
 TEST(TeFusionBinaryUTest, fuzzycompile_binary_condition_fail) {
   bool res = false;
@@ -1574,6 +1576,7 @@ TEST(TeFusionBinaryUTest, fuzzycompile_binary_fileinvalid_fail) {
   printf("fuzzycompile_binary_fileinvalid_fail jsonFilePath=%s.\r\n", jsonFilePath.c_str());
 }
 
+#ifndef ASC_OP_COMPILE
 TEST(TeFusionBinaryUTest, fuzzycompile_binary_reuse_singleop_om_success) {
   bool res = false;
   uint64_t graphId = 100;
@@ -1702,6 +1705,7 @@ TEST(TeFusionBinaryUTest, fuzzycompile_binary_reuse_fusionop_om_success) {
   EXPECT_EQ(jsonPath.empty(), true);
   GlobalMockObject::verify();
 }
+#endif
 
 TEST(TeFusionBinaryUTest, fuzzycompile_binary_om_key_id_fail) {
   bool res = false;
@@ -1833,6 +1837,7 @@ TEST(TeFusionBinaryUTest, deleteOfile) {
   DeleteOfile(fileName);
 }
 
+#ifndef ASC_OP_COMPILE
 TEST(TeFusionBinaryUTest, BinaryGeneralizeFusionOps_001) {
   std::vector<std::pair<int64_t, int64_t>> range;
   ge::OpDescPtr opDescPtr1 = std::make_shared<ge::OpDesc>("Conv2D", "Conv2D");
@@ -1987,6 +1992,7 @@ TEST(TeFusionBinaryUTest, BinaryGeneralizeFusionOps_001) {
   bool res = te::fusion::ShapeGeneralization::GeneralizeOps(opTaskPtr, generalizedResult);
   EXPECT_EQ(res, true);
 }
+#endif
 
 TEST(TeFusionBinaryUTest, GetAttrGeneralizedResFromTensor_001) {
   nlohmann::json tensorJson;
@@ -2170,6 +2176,7 @@ TEST(TeFusionBinaryUTest, test_fuzzy_om_compile_singleop_success) {
   EXPECT_EQ(res, OP_BUILD_SUCC);
 }
 
+#ifndef ASC_OP_COMPILE
 TEST(TeFusionBinaryUTest, test_fuzzy_om_compile_fusionop_success) {
   bool res = false;
   uint64_t graphId = 100;
@@ -2263,6 +2270,7 @@ TEST(TeFusionBinaryUTest, test_fuzzy_om_compile_fusionop_success) {
   printf("res is %d.", res);
   EXPECT_EQ(res, OP_BUILD_SUCC);
 }
+#endif
 
 TEST(TeFusionBinaryUTest, test_check_git_compile_success) {
   std::string opType = "Fill";
@@ -3646,4 +3654,165 @@ TEST(TeFusionBinaryUTest, test_GenerateSimpleKeyCandidatesWithoutFallback) {
   ASSERT_EQ(simpleKeys.size(), 2);
   EXPECT_EQ(simpleKeys[0], "Abs/d=0,p=0,dt=0/0,2/0,2");
   EXPECT_EQ(simpleKeys[1], "Abs/d=0,p=0/0,2/0,2");
+}
+
+TEST(TeFusionBinaryUTest, test_GenerateSimpleKeyImplModeUnknown_ST) {
+  GenerateSimpleKey key = {"Abs", SimpleKeyModeType::SIMPLE_MODE, "default", "false", true};
+  EXPECT_EQ(key.GenerateImplMode("unknown_mode"), "");
+  EXPECT_EQ(key.GenerateImplMode("default"), "p=0");
+}
+
+TEST(TeFusionBinaryUTest, test_GenerateSimpleKeyDeterminAndLevel_ST) {
+  GenerateSimpleKey key = {"Abs", SimpleKeyModeType::SIMPLE_MODE, "default", "false", true, "3"};
+  EXPECT_EQ(key.GenerateDetermin("true"), "d=1");
+  EXPECT_EQ(key.GenerateDetermin("false"), "d=0");
+  EXPECT_EQ(key.GenerateDeterminLevel(), ",dt=3");
+}
+
+TEST(TeFusionBinaryUTest, test_GenerateSimpleKeyFormatNormalize_ST) {
+  GenerateSimpleKey key = {"Abs", SimpleKeyModeType::SIMPLE_MODE, "default", "false", true};
+  DtypeFormatMode ndAgnosticMode;
+  ndAgnosticMode.formatMode.push_back(FORMAT_MODE_ND_AGNOSTIC);
+  std::string ndFormat = "NCHW";
+  EXPECT_TRUE(key.FormatNormalize(0, ndAgnosticMode, ndFormat));
+  EXPECT_EQ(ndFormat, "ND");
+
+  GenerateSimpleKey staticKey = {"Abs", SimpleKeyModeType::SIMPLE_MODE, "default", "false", false};
+  DtypeFormatMode staticNdAgnosticMode;
+  staticNdAgnosticMode.formatMode.push_back(FORMAT_STATIC_ND_AGNOSTIC);
+  std::string staticFormat = "NCHW";
+  EXPECT_TRUE(staticKey.FormatNormalize(0, staticNdAgnosticMode, staticFormat));
+  EXPECT_EQ(staticFormat, "ND");
+
+  DtypeFormatMode normalMode;
+  normalMode.formatMode.push_back(FORMAT_MODE_NORMAL);
+  std::string normalFormat = "NCHW";
+  EXPECT_TRUE(key.FormatNormalize(0, normalMode, normalFormat));
+  EXPECT_EQ(normalFormat, "NCHW");
+}
+
+TEST(TeFusionBinaryUTest, test_GenerateSimpleKeyDtypeNormalizeBool_ST) {
+  GenerateSimpleKey key = {"Abs", SimpleKeyModeType::SIMPLE_MODE, "default", "false", true};
+  DtypeFormatMode boolMode;
+  boolMode.dTypeMode.push_back(DTYPE_MODE_BOOL);
+  std::string boolDtype = "bool";
+  EXPECT_TRUE(key.DtypeNormalize(0, boolMode, boolDtype));
+  EXPECT_EQ(boolDtype, "int8");
+  std::string notBoolDtype = "int8";
+  EXPECT_FALSE(key.DtypeNormalize(0, boolMode, notBoolDtype));
+
+  DtypeFormatMode normalMode;
+  normalMode.dTypeMode.push_back(DTYPE_MODE_NORMAL);
+  std::string normalDtype = "float32";
+  EXPECT_TRUE(key.DtypeNormalize(0, normalMode, normalDtype));
+}
+
+TEST(TeFusionBinaryUTest, test_GenerateSimpleKeyGenerateAttrsBool_ST) {
+  GenerateSimpleKey key = {"Abs", SimpleKeyModeType::SIMPLE_MODE, "default", "false", true};
+  std::vector<TbeAttrValue> attrs;
+  TbeAttrValue boolAttr("flag", true);
+  std::string modeStr = "reflect";
+  TbeAttrValue strAttr("mode", modeStr);
+  attrs.push_back(boolAttr);
+  attrs.push_back(strAttr);
+  std::string attrsStr = key.GenerateAttrs(attrs);
+  EXPECT_EQ(attrsStr, "/1,reflect");
+}
+
+TEST(TeFusionBinaryUTest, test_GenerateSimpleKeyCheckParamInvalid_ST) {
+  GenerateSimpleKey invalidModeKey = {"Abs", static_cast<SimpleKeyModeType>(99), "default", "false", true};
+  EXPECT_FALSE(invalidModeKey.CheckParamSetDefaultVal());
+
+  GenerateSimpleKey invalidDetKey = {"Abs", SimpleKeyModeType::SIMPLE_MODE, "default", "bad_value", true};
+  EXPECT_FALSE(invalidDetKey.CheckParamSetDefaultVal());
+
+  GenerateSimpleKey emptyOpTypeKey = {"", SimpleKeyModeType::SIMPLE_MODE, "default", "false", true};
+  EXPECT_FALSE(emptyOpTypeKey.CheckParamSetDefaultVal());
+}
+
+TEST(TeFusionBinaryUTest, test_GenerateSimpleKeyMatchInOutPutCntMismatch_ST) {
+  BinaryInfoBasePtr binaryInfoPtr = CreateBinaryInfoPtrForSimpleKeyTest();
+  ASSERT_NE(binaryInfoPtr, nullptr);
+
+  std::vector<std::pair<int64_t, int64_t>> range = {{1, 10}, {1, 10}};
+  TbeOpInfo opInfo("abs_mismatch", "", "Abs", "AIcoreEngine");
+  TbeOpInfoPtr pTbeOp = std::make_shared<TbeOpInfo>(opInfo);
+  AddOpParamToTbeOpInfoPtr({-1, -1}, "float32", "ND", "x", range, true, pTbeOp, TT_REQ);
+  AddOpParamToTbeOpInfoPtr({-1, -1}, "float32", "ND", "x2", range, true, pTbeOp, TT_REQ);
+  AddOpParamToTbeOpInfoPtr({-1, -1}, "float32", "ND", "y", range, false, pTbeOp, TT_REQ);
+  AddOpParamToTbeOpInfoPtr({-1, -1}, "float32", "ND", "y2", range, false, pTbeOp, TT_REQ);
+  std::vector<TbeOpParam> inputs;
+  std::vector<TbeOpParam> outputs;
+  pTbeOp->GetInputs(inputs);
+  pTbeOp->GetOutputs(outputs);
+
+  GenerateSimpleKey key = {"Abs", SimpleKeyModeType::SIMPLE_MODE, "default", "false", true};
+  key.SetBinaryInfoPtr(binaryInfoPtr);
+  EXPECT_FALSE(key.MatchInOutPutCnt(inputs, "inputs"));
+  EXPECT_FALSE(key.MatchInOutPutCnt(outputs, "outputs"));
+}
+
+TEST(TeFusionBinaryUTest, test_GenerateSimpleKeyFormatAgnostic_ST) {
+  GenerateSimpleKey key = {"Abs", SimpleKeyModeType::SIMPLE_MODE, "default", "false", true};
+  DtypeFormatMode agnosticMode;
+  agnosticMode.formatMode.push_back(FORMAT_MODE_AGNOSTIC);
+  std::string format = "NCHW";
+  EXPECT_TRUE(key.FormatNormalize(0, agnosticMode, format));
+  EXPECT_EQ(format, "ND");
+}
+
+TEST(TeFusionBinaryUTest, test_GenerateSimpleKeyDtypeBitNotFound_ST) {
+  GenerateSimpleKey key = {"Abs", SimpleKeyModeType::SIMPLE_MODE, "default", "false", true};
+  DtypeFormatMode bitMode;
+  bitMode.dTypeMode.push_back(DTYPE_MODE_BIT);
+  std::string dtype = "complex128";
+  EXPECT_FALSE(key.DtypeNormalize(0, bitMode, dtype));
+}
+
+TEST(TeFusionBinaryUTest, test_GenerateSimpleKeyDtypeUnknownMode_ST) {
+  GenerateSimpleKey key = {"Abs", SimpleKeyModeType::SIMPLE_MODE, "default", "false", true};
+  DtypeFormatMode unknownMode;
+  unknownMode.dTypeMode.push_back("unknown_mode");
+  std::string dtype = "float32";
+  EXPECT_FALSE(key.DtypeNormalize(0, unknownMode, dtype));
+}
+
+TEST(TeFusionBinaryUTest, test_GenerateSimpleKeyCheckParamDefaults_ST) {
+  GenerateSimpleKey emptyImplKey = {"Abs", SimpleKeyModeType::SIMPLE_MODE, "", "false", true};
+  EXPECT_TRUE(emptyImplKey.CheckParamSetDefaultVal());
+  GenerateSimpleKey emptyDetKey = {"Abs", SimpleKeyModeType::SIMPLE_MODE, "default", "", true};
+  EXPECT_TRUE(emptyDetKey.CheckParamSetDefaultVal());
+}
+
+TEST(TeFusionBinaryUTest, test_GenerateSimpleKeyCustomizeOpInfoNull_ST) {
+  GenerateSimpleKey key = {"Abs", SimpleKeyModeType::CUSTOM_MODE, "default", "false", true};
+  std::string simpleKeystr;
+  EXPECT_FALSE(key.GenerateSimpleKeyStr(simpleKeystr));
+}
+
+TEST(TeFusionBinaryUTest, test_GenerateSimpleKeyNormalizationNoMode_ST) {
+  GenerateSimpleKey key = {"Abs", SimpleKeyModeType::SIMPLE_MODE, "default", "false", true};
+  BinaryInfoBasePtr emptyBinary = std::make_shared<BinaryInfoBase>();
+  key.SetBinaryInfoPtr(emptyBinary);
+  std::string format = "NCHW";
+  std::string dtype = "float32";
+  EXPECT_FALSE(key.Normalization(0, "inputs", format, dtype));
+  EXPECT_FALSE(key.Normalization(0, "outputs", format, dtype));
+}
+
+TEST(TeFusionBinaryUTest, test_GenerateSimpleKeyMatchInOutPutCntNoMode_ST) {
+  GenerateSimpleKey key = {"Abs", SimpleKeyModeType::SIMPLE_MODE, "default", "false", true};
+  BinaryInfoBasePtr emptyBinary = std::make_shared<BinaryInfoBase>();
+  key.SetBinaryInfoPtr(emptyBinary);
+  std::vector<TbeOpParam> inputs;
+  EXPECT_FALSE(key.MatchInOutPutCnt(inputs, "inputs"));
+  EXPECT_FALSE(key.MatchInOutPutCnt(inputs, "outputs"));
+}
+
+TEST(TeFusionBinaryUTest, test_GenerateSimpleKeyGenerateInOutPutFail_ST) {
+  GenerateSimpleKey key = {"Abs", SimpleKeyModeType::SIMPLE_MODE, "default", "false", true};
+  BinaryInfoBasePtr emptyBinary = std::make_shared<BinaryInfoBase>();
+  key.SetBinaryInfoPtr(emptyBinary);
+  std::string outStr;
+  EXPECT_FALSE(key.GenerateInOutPut({}, "inputs", outStr));
 }

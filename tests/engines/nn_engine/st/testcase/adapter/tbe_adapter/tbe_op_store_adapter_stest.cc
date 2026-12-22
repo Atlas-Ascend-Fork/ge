@@ -37,6 +37,7 @@
 #include "ops_store/ops_kernel_manager.h"
 #include "common/ffts_plus_type.h"
 #include <unistd.h>
+#include <cstdlib>
 #undef protected
 #undef private
 
@@ -1340,4 +1341,119 @@ TEST_F(STEST_tbe_op_store_adapter, set_tbe_op_slice_info_query_failed) {
   };
   Status ret = tbe_adapter_ptr->SetTbeOpSliceInfo(node, op_kernel_info);
   EXPECT_EQ(ret, fe::SUCCESS);
+}
+
+TEST_F(STEST_tbe_op_store_adapter, LimitedNodesCheck_FuncNotRegistered) {
+  TbeOpStoreAdapterPtr tbe_adapter_ptr = std::make_shared<TbeOpStoreAdapter>(AI_CORE_NAME);
+  tbe_adapter_ptr->Initialize(std::map<std::string, std::string>());
+  te::TbeOpInfo op_info("test", "test", "Add", AI_CORE_NAME);
+  tbe_adapter_ptr->DynamicShapeRangeCheck = nullptr;
+
+  bool is_support = false;
+  std::vector<size_t> upper_limited_input_indexs;
+  std::vector<size_t> lower_limited_input_indexs;
+  Status status =
+      tbe_adapter_ptr->LimitedNodesCheck(is_support, op_info, upper_limited_input_indexs, lower_limited_input_indexs);
+  EXPECT_EQ(status, fe::SUCCESS);
+  EXPECT_TRUE(is_support);
+}
+
+TEST_F(STEST_tbe_op_store_adapter, IsGeneralizeFuncRegistered_FuncNotRegistered) {
+  TbeOpStoreAdapterPtr tbe_adapter_ptr = std::make_shared<TbeOpStoreAdapter>(AI_CORE_NAME);
+  tbe_adapter_ptr->Initialize(std::map<std::string, std::string>());
+  te::TbeOpInfo op_info("test", "test", "Add", AI_CORE_NAME);
+  tbe_adapter_ptr->CheckIsTbeGeneralizeFuncRegistered = nullptr;
+
+  bool is_registered = true;
+  Status status = tbe_adapter_ptr->IsGeneralizeFuncRegistered(is_registered, op_info);
+  EXPECT_EQ(status, fe::SUCCESS);
+  EXPECT_FALSE(is_registered);
+}
+
+TEST_F(STEST_tbe_op_store_adapter, GetOpUniqueKeys_FuncNotRegistered) {
+  TbeOpStoreAdapterPtr tbe_adapter_ptr = std::make_shared<TbeOpStoreAdapter>(AI_CORE_NAME);
+  tbe_adapter_ptr->Initialize(std::map<std::string, std::string>());
+  tbe_adapter_ptr->GetOpUniqueKeyFunc = nullptr;
+
+  std::vector<std::string> op_unique_keys;
+  Status status = tbe_adapter_ptr->GetOpUniqueKeys(nullptr, nullptr, op_unique_keys);
+  EXPECT_EQ(status, fe::FAILED);
+}
+
+TEST_F(STEST_tbe_op_store_adapter, TaskFusion_FuncNotRegistered) {
+  TbeOpStoreAdapterPtr tbe_adapter_ptr = std::make_shared<TbeOpStoreAdapter>(AI_CORE_NAME);
+  tbe_adapter_ptr->Initialize(std::map<std::string, std::string>());
+  tbe_adapter_ptr->TaskFusionFunc = nullptr;
+
+  ScopeNodeIdMap fusion_nodes_map;
+  CompileResultMap compile_ret_map;
+  Status status = tbe_adapter_ptr->TaskFusion(fusion_nodes_map, compile_ret_map);
+  EXPECT_EQ(status, fe::FAILED);
+}
+
+TEST_F(STEST_tbe_op_store_adapter, SetTaskFusionTask_FuncNotRegistered) {
+  TbeOpStoreAdapterPtr tbe_adapter_ptr = std::make_shared<TbeOpStoreAdapter>(AI_CORE_NAME);
+  tbe_adapter_ptr->Initialize(std::map<std::string, std::string>());
+  tbe_adapter_ptr->TaskFusionFunc = nullptr;
+
+  std::vector<ge::Node *> nodes;
+  TbeOpStoreAdapter::CompileTaskPara task_para;
+  Status status = tbe_adapter_ptr->SetTaskFusionTask(0UL, 0L, nodes, task_para);
+  EXPECT_EQ(status, fe::FAILED);
+}
+
+TEST_F(STEST_tbe_op_store_adapter, GeneralizeNode_FuncNotRegistered) {
+  TbeOpStoreAdapterPtr tbe_adapter_ptr = std::make_shared<TbeOpStoreAdapter>(AI_CORE_NAME);
+  tbe_adapter_ptr->Initialize(std::map<std::string, std::string>());
+  tbe_adapter_ptr->TeGeneralize = nullptr;
+
+  ComputeGraphPtr graph = std::make_shared<ComputeGraph>("test_graph");
+  OpDescPtr op_desc = std::make_shared<OpDesc>("test_op", "Add");
+  NodePtr node = graph->AddNode(op_desc);
+  te::TbeOpInfo op_info("test", "test", "Add", AI_CORE_NAME);
+  Status status = tbe_adapter_ptr->GeneralizeNode(node, op_info, te::DEFAULT_TBE_OP_INFO);
+  EXPECT_EQ(status, fe::SUCCESS);
+}
+
+TEST_F(STEST_tbe_op_store_adapter, case_is_legacy_opp_exist_with_py) {
+  const std::string saved = Configuration::Instance(AI_CORE_NAME).ascend_ops_path_;
+  const std::string opp_path = "/tmp/opp_legacy_test";
+  const std::string legacy_dir = opp_path + "/built-in/op_impl/ai_core/tbe/impl/ops_legacy";
+  system(("mkdir -p " + legacy_dir).c_str());
+  system(("touch " + legacy_dir + "/test_op.py").c_str());
+
+  Configuration::Instance(AI_CORE_NAME).ascend_ops_path_ = opp_path;
+  fe::InitPlatformInfo("Ascend310B1", true);
+  PlatformUtils::Instance().soc_version_ = "Ascend310B1";
+  PlatformUtils::Instance().pm_item_vec_[static_cast<size_t>(PlatformUtils::PlatformInfoItem::IsaArchVersion)] =
+      static_cast<int64_t>(ISAArchVersion::EN_ISA_ARCH_V300);
+  PlatformInfoManager::Instance().opti_compilation_info_.soc_version = "Ascend310B1";
+  PlatformInfoManager::Instance().opti_compilation_infos_.SetSocVersion("Ascend310B1");
+  TbeOpStoreAdapterPtr adapter = std::make_shared<TbeOpStoreAdapter>(AI_CORE_NAME);
+  (void)adapter->Initialize(std::map<std::string, std::string>());
+  EXPECT_TRUE(adapter->is_legacy_tbe_impl_);
+
+  system(("rm -rf " + opp_path).c_str());
+  Configuration::Instance(AI_CORE_NAME).ascend_ops_path_ = saved;
+}
+
+TEST_F(STEST_tbe_op_store_adapter, case_is_legacy_opp_exist_without_py) {
+  const std::string saved = Configuration::Instance(AI_CORE_NAME).ascend_ops_path_;
+  const std::string opp_path = "/tmp/opp_legacy_test2";
+  const std::string legacy_dir = opp_path + "/built-in/op_impl/ai_core/tbe/impl/ops_legacy";
+  system(("mkdir -p " + legacy_dir).c_str());
+
+  Configuration::Instance(AI_CORE_NAME).ascend_ops_path_ = opp_path;
+  fe::InitPlatformInfo("Ascend310B1", true);
+  PlatformUtils::Instance().soc_version_ = "Ascend310B1";
+  PlatformUtils::Instance().pm_item_vec_[static_cast<size_t>(PlatformUtils::PlatformInfoItem::IsaArchVersion)] =
+      static_cast<int64_t>(ISAArchVersion::EN_ISA_ARCH_V300);
+  PlatformInfoManager::Instance().opti_compilation_info_.soc_version = "Ascend310B1";
+  PlatformInfoManager::Instance().opti_compilation_infos_.SetSocVersion("Ascend310B1");
+  TbeOpStoreAdapterPtr adapter = std::make_shared<TbeOpStoreAdapter>(AI_CORE_NAME);
+  (void)adapter->Initialize(std::map<std::string, std::string>());
+  EXPECT_FALSE(adapter->is_legacy_tbe_impl_);
+
+  system(("rm -rf " + opp_path).c_str());
+  Configuration::Instance(AI_CORE_NAME).ascend_ops_path_ = saved;
 }

@@ -69,6 +69,7 @@ bool GenerateOFileSha256HashValue_stub(te::fusion::PythonApiCall *This, const ch
   return true;
 }
 
+#ifndef ASC_OP_COMPILE
 TEST(FuzzyBuildUTest, GeneralizeFuncNotRegister) {
   bool res = false;
   TbeOpInfo op_info("fill", "", "Fill", "AIcoreEngine");
@@ -78,7 +79,9 @@ TEST(FuzzyBuildUTest, GeneralizeFuncNotRegister) {
   EXPECT_EQ(res, true);
   EXPECT_EQ(hasRegisteredFunc, false);
 }
+#endif
 
+#ifndef ASC_OP_COMPILE
 TEST(FuzzyBuildUTest, GeneralizeFuncRegister) {
   bool res = false;
   TbeOpInfo op_info("add", "", "Add", "AIcoreEngine");
@@ -89,7 +92,9 @@ TEST(FuzzyBuildUTest, GeneralizeFuncRegister) {
   EXPECT_EQ(res, true);
   EXPECT_EQ(hasRegisteredFunc, true);
 }
+#endif
 
+#ifndef ASC_OP_COMPILE
 TEST(FuzzyBuildUTest, GeneralizeFuncRegisterWithErrorPyAPI) {
   bool res = false;
   TbeOpInfo op_info("crop", "", "Crop", "AIcoreEngine");
@@ -99,6 +104,7 @@ TEST(FuzzyBuildUTest, GeneralizeFuncRegisterWithErrorPyAPI) {
   res = CheckIsTbeGeneralizeFuncRegistered(op_info, hasRegisteredFunc);
   EXPECT_EQ(res, false);
 }
+#endif
 
 void CompareGeneralizeShape(pair<vector<int64_t>, vector<int64_t>> &shapeGeneralize,
                             ge::GeTensorDescPtr &tenosrDescPtr) {
@@ -224,6 +230,7 @@ void CompareGeneralizeRes(
   }
 }
 
+#ifndef ASC_OP_COMPILE
 TEST(FuzzyBuildUTest, GeneralizeFuncReturnNone) {
   bool res = false;
   ComputeGraphPtr owner_graph = std::make_shared<ComputeGraph>("te");
@@ -344,7 +351,9 @@ TEST(FuzzyBuildUTest, GeneralizeFuncReturnNone) {
 
   CompareGeneralizeRes(shapeGeneralizeRes, rangeGeneralizeRes, nodePtr2);
 }
+#endif
 
+#ifndef ASC_OP_COMPILE
 TEST(FuzzyBuildUTest, GeneralizeFuncReturnSuccess) {
   bool res = false;
   std::vector<std::pair<int64_t, int64_t>> range;
@@ -451,7 +460,9 @@ bool SetFuzzBuildAttrFromJsonForInputs_stub(te::fusion::TeFusionManager *This, c
   (void)tensorAttr.SetAttr("_need_return_result", ge::GeAttrValue::CreateFrom<bool>(false));
   return true;
 }
+#endif
 
+#ifndef ASC_OP_COMPILE
 TEST(FuzzyBuildUTest, GeneralizeTbeOpInfoReturnSuccess) {
   bool res = false;
   std::vector<std::pair<int64_t, int64_t>> range;
@@ -514,7 +525,9 @@ TEST(FuzzyBuildUTest, GeneralizeTbeOpInfoReturnSuccess) {
 
   CompareGeneralizeRes(shapeGeneralizeRes, rangeGeneralizeRes, nodeAdd);
 }
+#endif
 
+#ifndef ASC_OP_COMPILE
 TEST(FuzzyBuildUTest, GeneralizeTbeOpInfoReturnSuccess_001) {
   bool res = false;
   std::vector<std::pair<int64_t, int64_t>> range;
@@ -577,7 +590,9 @@ TEST(FuzzyBuildUTest, GeneralizeTbeOpInfoReturnSuccess_001) {
 
   CompareGeneralizeRes(shapeGeneralizeRes, rangeGeneralizeRes, nodeAdd);
 }
+#endif
 
+#ifndef ASC_OP_COMPILE
 TEST(FuzzyBuildUTest, GeneralizeNodeReturnSuccess) {
   bool res = false;
   std::vector<std::pair<int64_t, int64_t>> range;
@@ -632,7 +647,9 @@ TEST(FuzzyBuildUTest, GeneralizeNodeReturnSuccess) {
 
   CompareGeneralizeRes(shapeGeneralizeRes, rangeGeneralizeRes, nodeAdd);
 }
+#endif
 
+#ifndef ASC_OP_COMPILE
 TEST(FuzzyBuildUTest, GeneralizeWithInvalidGeneralizeType) {
   bool res = false;
   std::vector<std::pair<int64_t, int64_t>> range;
@@ -663,7 +680,9 @@ TEST(FuzzyBuildUTest, GeneralizeWithInvalidGeneralizeType) {
   res = TeGeneralize(op_info, GENERALIZE_TYPE_MAX, nodeAdd);
   EXPECT_EQ(res, false);
 }
+#endif
 
+#ifndef ASC_OP_COMPILE
 TEST(FuzzyBuildUTest, GeneralizeFuncReturnNotList) {
   bool res = false;
   std::vector<std::pair<int64_t, int64_t>> range;
@@ -696,6 +715,7 @@ TEST(FuzzyBuildUTest, GeneralizeFuncReturnNotList) {
   res = TeGeneralize(op_info, REGISTER_FUNC, nodeMul);
   EXPECT_EQ(res, false);
 }
+#endif
 
 TEST(FuzzyBuildUTest, TaskFirstCompileSuccess) {
   bool res = false;
@@ -903,6 +923,7 @@ static bool FindOpKernelBuildingMap(OpBuildTaskPtr &opTask, bool isBuilding) {
   return true;
 }
 
+#ifndef ASC_OP_COMPILE
 TEST(FuzzyBuildUTest, CacheFuzzyFlockingTaskCompileUt) {
   TbeOpInfoCache::Instance().secondTbeOpInfoMap_.clear();
   bool res = false;
@@ -978,6 +999,7 @@ TEST(FuzzyBuildUTest, CacheFuzzyFlockingTaskCompileUt) {
   // manually release lock
   te::fusion::TeFileUtils::DeleteFile(lockFilePath);
 }
+#endif
 
 TEST(FuzzyBuildUTest, CacheFuzzyCompileSuccessUt) {
   bool res = false;
@@ -1265,6 +1287,7 @@ TEST(FuzzyBuildUTest, FuzzyBuildFindNoCacheCompileUt) {
   te::fusion::TeFileUtils::DeleteFile(lockFilePath);
 }
 
+#ifndef ASC_OP_COMPILE
 TEST(FuzzyBuildUTest, FuncTeGeneralizeTest) {
   bool res = false;
   ComputeGraphPtr owner_graph = std::make_shared<ComputeGraph>("te");
@@ -1285,6 +1308,7 @@ TEST(FuzzyBuildUTest, FuncTeGeneralizeTest) {
   res = te::fusion::BinaryManager::Instance().TeGeneralize(op_info, REGISTER_FUNC, nodePtr);
   EXPECT_EQ(res, true);
 }
+#endif
 
 TEST(FuzzyBuildUTest, FuzzyBuildFindNoCacheOriShapeRangeCompileUt) {
   TbeOpInfoCache::Instance().secondTbeOpInfoMap_.clear();
@@ -1738,6 +1762,7 @@ TEST(FuzzyBuildUTest, AutoFusionBuildUt) {
   te::fusion::TeFileUtils::DeleteFile(dstPath);
 }
 
+#ifndef ASC_OP_COMPILE
 TEST(FuzzyBuildUTest, SetShapeAndValueToTensor_001) {
   nlohmann::json singleGeneralizeRes;
   std::vector<std::pair<int64_t, int64_t>> valueRange = {{1, -1}, {10, 100}};
@@ -1750,6 +1775,7 @@ TEST(FuzzyBuildUTest, SetShapeAndValueToTensor_001) {
 
   te::fusion::BinaryManager::Instance().SetShapeAndValueToTensor(singleGeneralizeRes, tenosrDescPtr);
 }
+#endif
 
 TEST(FuzzyBuildUTest, fusion_serial_GetFilesAccessTime) {
   std::string currentFilePath = GetCodeDir() + "/tests/engines/nn_engine/ut/testcase/op_compile_adapter";
@@ -1903,6 +1929,7 @@ TEST(FuzzyBuildUTest, OutputsDescToJsonProcess_002) {
   TeJsonAssemble::GetOutputSuffix(anchor, allNodes, suffix, ref_count);
 }
 
+#ifndef ASC_OP_COMPILE
 TEST(FuzzyBuildUTest, OutputsDescToJsonProcess_003) {
   bool res = false;
   std::vector<std::pair<int64_t, int64_t>> range;
@@ -2180,3 +2207,4 @@ TEST(FuzzyBuildUTest, GeneralizeWitLimitedRule) {
   std::vector<std::pair<int64_t, int64_t>> newShapeRange;
   te::fusion::BinaryManager::Instance().GeneralizeWitLimitedRule(shape, format, newShapeRange);
 }
+#endif

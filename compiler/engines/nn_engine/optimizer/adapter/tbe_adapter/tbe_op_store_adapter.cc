@@ -9,6 +9,7 @@
  */
 
 #include "adapter/tbe_adapter/tbe_op_store_adapter.h"
+#include <dirent.h>
 #include <thread>
 #include <unistd.h>
 #include <ctime>
@@ -34,6 +35,7 @@
 #include "framework/common/ge_types.h"
 #include "trace_handle_manager/trace_handle_manager.h"
 #include "trace_handle_manager/trace_msg/compile_process_trace_msg.h"
+#include "graph_metadef/common/plugin/plugin_manager.h"
 #include "trace_handle_manager/trace_msg/long_time_trace_msg.h"
 #include "register/graph_optimizer/fusion_common/unknown_shape_utils.h"
 #include "graph/utils/op_type_utils.h"
@@ -42,7 +44,7 @@
 
 namespace fe {
 namespace {
-constexpr char const *kTbeSoName = "libte_fusion.so";
+constexpr char const *kTbeSoName = "libasc_op_compile.so";
 constexpr char const *kOpCompileSoName = "libop_compile_adapter.so";
 constexpr char const *kHiddenSize = "hidden_size";
 constexpr char const *kInputSize = "input_size";
@@ -59,6 +61,48 @@ constexpr const char *kTileFwkOpFlag = "tileFwkOp";
 constexpr int64_t kThreadSleepCost = 25;
 constexpr uint32_t kMaxPathSize = 1024U;
 const std::string kStageGeneralizeGraph = "[GraphOptimizePrepare][ShapeAndValueGeneralize][GeneralizeGraph]";
+
+constexpr char const *kLegacyImplDir = "built-in/op_impl/ai_core/tbe/impl/ops_legacy";
+
+bool IsLegacyOppExist(const std::string &engine_name) {
+  // 与nn_engine一致：经Configuration读取ASCEND_OPP_PATH（环境变量优先，GetRealPath后末尾带'/'）
+  const std::string &opp_path = Configuration::Instance(engine_name).GetAscendOpsPath();
+  if (opp_path.empty()) {
+    FE_LOGW("Failed to get ASCEND_OPP_PATH, try to check legacy tbe buildcfg import in custom opp path.");
+  } else {
+    std::string normalized_path = opp_path;
+    if (normalized_path.back() != '/') {
+      normalized_path += '/';
+    }
+    const std::string legacy_dir = normalized_path + kLegacyImplDir;
+    DIR *dir = opendir(legacy_dir.c_str());
+    if (dir == nullptr) {
+      FE_LOGI("Legacy opp dir does not exist, dir[%s].", legacy_dir.c_str());
+      return false;
+    }
+    bool has_py_file = false;
+    struct dirent *entry = nullptr;
+    while ((entry = readdir(dir)) != nullptr) {
+      const std::string file_name(entry->d_name);
+      if (file_name.size() > 3U && file_name.compare(file_name.size() - 3U, 3U, ".py") == 0) {
+        has_py_file = true;
+        break;
+      }
+    }
+    (void)closedir(dir);
+    if (has_py_file) {
+      FE_LOGI("Legacy opp package exists, py file found in dir[%s].", legacy_dir.c_str());
+      return true;
+    }
+    FE_LOGI("No py file in legacy opp dir[%s], treat legacy opp package as not exist.", legacy_dir.c_str());
+    // 兼容场景：自定义算子包中存在 legacy TBE 脚本（from tbe.common.buildcfg）时也按 legacy 处理
+    if (Configuration::Instance(engine_name).HasLegacyTbeBuildcfgImport()) {
+      FE_LOGI("Legacy tbe buildcfg import is found in custom opp path, treat legacy opp package as exist.");
+      return true;
+    }
+  }
+  return false;
+}
 
 const std::map<CompileStrategy, std::string> kCompileStrategyStrMap{
     {CompileStrategy::COMPILE_STRATEGY_KEEP_OPTUNE, "set by fe: keep compiling in op tune"},
@@ -508,6 +552,10 @@ Status TbeOpStoreAdapter::SetTensorDescRange(const ge::OpDescPtr &op_desc,
 }
 
 Status TbeOpStoreAdapter::GenerateSingleOpRange(const PreCompileNodePara &comp_para) const {
+  if (TeGeneralize == nullptr) {
+    FE_LOGD("[SubGraphOpt][PreCompile][GenerateSingleOpRange]TeGeneralize is not registered, skip.");
+    return SUCCESS;
+  }
   ge::NodePtr node_ptr = comp_para.node->shared_from_this();
   bool stc_to_dyn_soft_sync = false;
   (void)ge::AttrUtils::GetBool(node_ptr->GetOpDesc(), kStaticToDynamicSoftSyncOp, stc_to_dyn_soft_sync);
@@ -657,6 +705,10 @@ Status TbeOpStoreAdapter::ParallelPreCompileOp(vector<PreCompileNodePara> &compi
 
 Status TbeOpStoreAdapter::SetTaskFusionTask(const uint64_t thread_id, const int64_t scope_id,
                                             const std::vector<ge::Node *> &nodes, CompileTaskPara &task_para) const {
+  if (TaskFusionFunc == nullptr) {
+    FE_LOGD("[SubGraphOpt][TaskFusion] TaskFusionFunc is not registered, skip.");
+    return FAILED;
+  }
   uint64_t taskId = GetAtomicId();
   task_para.task_scope_id_map.emplace(taskId, scope_id);
   ge::Node *first_node = nodes[0];
@@ -677,7 +729,10 @@ Status TbeOpStoreAdapter::SetTaskFusionTask(const uint64_t thread_id, const int6
 
 Status TbeOpStoreAdapter::TaskFusion(const ScopeNodeIdMap &fusion_nodes_map, CompileResultMap &compile_ret_map) {
   FE_TIMECOST_START(TaskFusion)
-  FE_CHECK_NOTNULL(TaskFusionFunc);
+  if (TaskFusionFunc == nullptr) {
+    FE_LOGD("[SubGraphOpt][TaskFusion] TaskFusionFunc is not registered, skip task fusion.");
+    return FAILED;
+  }
   if (fusion_nodes_map.empty()) {
     return SUCCESS;
   }
@@ -1284,6 +1339,10 @@ void TbeOpStoreAdapter::SetOpDescCustomOp(ge::OpDescPtr op_desc) const {
 }
 
 Status TbeOpStoreAdapter::DoFuzzBuildTbeOp(std::vector<ge::Node *> &node_vec, uint64_t taskId, uint64_t thread_id) {
+  if (FuzzBuildTbeOp == nullptr) {
+    FE_LOGD("[SubGraphOpt][DoFuzzBuild]FuzzBuildTbeOp is not registered, skip fuzzy build tbe op.");
+    return NOT_CHANGED;
+  }
   if (node_vec.size() != 1) {
     return NOT_CHANGED;
   }
@@ -1749,17 +1808,6 @@ Status TbeOpStoreAdapter::InitTbeFunctions(const PluginManagerPtr &plugin_manage
                                                          const std::string &>(TBE_COMPILER_FUNC_NAME_V, TeFusionV);
   FE_CHECK(ret != SUCCESS, FE_LOGE("Failed to get function[%s].", TBE_COMPILER_FUNC_NAME_V.c_str()), return FAILED);
 
-  const string TBE_FUZZ_COMPILER_FUNC_NAME = "FuzzBuildTbeOp";
-  ret = plugin_manager_ptr_param->GetFunctionFromTbePlugin<te::OpBuildResCode, uint64_t, uint64_t, ge::Node &>(
-      TBE_FUZZ_COMPILER_FUNC_NAME, FuzzBuildTbeOp);
-  FE_CHECK(ret != SUCCESS, FE_LOGE("Failed to get function[%s].", TBE_FUZZ_COMPILER_FUNC_NAME.c_str()), return FAILED);
-
-  const string TBE_TASK_FUSION_FUNC_NAME = "TaskFusion";
-  ret = plugin_manager_ptr_param->GetFunctionFromTbePlugin<te::OpBuildResCode, const std::vector<ge::Node *> &,
-                                                           ge::OpDescPtr, uint64_t, uint64_t>(TBE_TASK_FUSION_FUNC_NAME,
-                                                                                              TaskFusionFunc);
-  FE_CHECK(ret != SUCCESS, FE_LOGE("Failed to get function[%s].", TBE_TASK_FUSION_FUNC_NAME.c_str()), return FAILED);
-
   const string TBE_WAIT_FINISH_FUNC_NAME = "WaitAllFinished";
   ret = plugin_manager_ptr_param->GetFunctionFromTbePlugin<bool, uint64_t, vector<te::FinComTask> &>(
       TBE_WAIT_FINISH_FUNC_NAME, WaitAllFinished);
@@ -1780,38 +1828,10 @@ Status TbeOpStoreAdapter::InitTbeFunctions(const PluginManagerPtr &plugin_manage
   FE_CHECK(ret != SUCCESS, FE_LOGE("Failed to get function[%s].", TBE_FINALIZE_SESSION_INFO_FUNC_NAME.c_str()),
            return FAILED);
 
-  const string CHECK_IS_TBE_GENERALIZEFUNC_REGISTERED = "CheckIsTbeGeneralizeFuncRegistered";
-  ret = plugin_manager_ptr_param->GetFunctionFromTbePlugin<bool, const te::TbeOpInfo &, bool &>(
-      CHECK_IS_TBE_GENERALIZEFUNC_REGISTERED, CheckIsTbeGeneralizeFuncRegistered);
-  FE_CHECK(ret != SUCCESS, FE_LOGE("Failed to get function[%s].", CHECK_IS_TBE_GENERALIZEFUNC_REGISTERED.c_str()),
-           return FAILED);
-
-  const string TE_GENERALIZE = "TeGeneralize";
-  ret = plugin_manager_ptr_param->GetFunctionFromTbePlugin<bool, const te::TbeOpInfo &, const te::TE_GENERALIZE_TYPE &,
-                                                           const ge::NodePtr &>(TE_GENERALIZE, TeGeneralize);
-  FE_CHECK(ret != SUCCESS, FE_LOGE("Failed to get function[%s].", TE_GENERALIZE.c_str()), return FAILED);
-
   const string GET_SPECIFIC_INFO = "GetOpSpecificInfo";
   ret = plugin_manager_ptr_param->GetFunctionFromTbePlugin<bool, const te::TbeOpInfo &, std::string &>(
       GET_SPECIFIC_INFO, GetOpSpecificInfo);
   FE_CHECK(ret != SUCCESS, FE_LOGE("Failed to get function[%s].", GET_SPECIFIC_INFO.c_str()), return FAILED);
-
-  const string GET_OP_UNIQUE_KEY_FUNC_NAME = "GetOpUniqueKeys";
-  ret = plugin_manager_ptr_param->GetFunctionFromTbePlugin<bool, const te::TbeOpInfo &, std::vector<std::string> &>(
-      GET_OP_UNIQUE_KEY_FUNC_NAME, GetOpUniqueKeyFunc);
-  FE_CHECK(ret != SUCCESS, FE_LOGE("Failed to get function[%s].", GET_OP_UNIQUE_KEY_FUNC_NAME.c_str()), return FAILED);
-
-  const string DYNAMIC_SHAPE_RANGE_CHECK = "DynamicShapeRangeCheck";
-  ret =
-      plugin_manager_ptr_param
-          ->GetFunctionFromTbePlugin<bool, const te::TbeOpInfo &, bool &, std::vector<size_t> &, std::vector<size_t> &>(
-              DYNAMIC_SHAPE_RANGE_CHECK, DynamicShapeRangeCheck);
-  FE_CHECK(ret != SUCCESS, FE_LOGE("Failed to get function[%s].", DYNAMIC_SHAPE_RANGE_CHECK.c_str()), return FAILED);
-
-  const string QUERYOPPATTERN = "QueryOpPattern";
-  ret = plugin_manager_ptr_param->GetFunctionFromTbePlugin<bool, std::vector<std::pair<std::string, std::string>> &>(
-      QUERYOPPATTERN, QueryOpPattern);
-  FE_CHECK(ret != SUCCESS, FE_LOGE("Failed to get function[%s].", QUERYOPPATTERN.c_str()), return FAILED);
 
   const string GET_ALL_COMPILE_STATISTICS = "GetAllCompileStatistics";
   ret = plugin_manager_ptr_param->GetFunctionFromTbePlugin<void, std::vector<std::string> &>(GET_ALL_COMPILE_STATISTICS,
@@ -1832,6 +1852,49 @@ Status TbeOpStoreAdapter::InitTbeFunctions(const PluginManagerPtr &plugin_manage
   const string GET_KERNEL_META_DIR = "GetKernelMetaDir";
   ret = plugin_manager_ptr_param->GetFunctionFromTbePlugin<std::string>(GET_KERNEL_META_DIR, GetKernelMetaDir);
   FE_CHECK(ret != SUCCESS, FE_LOGE("Failed to get function[%s].", GET_KERNEL_META_DIR.c_str()), return FAILED);
+
+  if (is_legacy_tbe_impl_) {
+    const string TBE_FUZZ_COMPILER_FUNC_NAME = "FuzzBuildTbeOp";
+    ret = plugin_manager_ptr_param->GetFunctionFromTbePlugin<te::OpBuildResCode, uint64_t, uint64_t, ge::Node &>(
+        TBE_FUZZ_COMPILER_FUNC_NAME, FuzzBuildTbeOp);
+    FE_CHECK(ret != SUCCESS, FE_LOGE("Failed to get function[%s].", TBE_FUZZ_COMPILER_FUNC_NAME.c_str()),
+             return FAILED);
+
+    const string TBE_TASK_FUSION_FUNC_NAME = "TaskFusion";
+    ret = plugin_manager_ptr_param->GetFunctionFromTbePlugin<te::OpBuildResCode, const std::vector<ge::Node *> &,
+                                                             ge::OpDescPtr, uint64_t, uint64_t>(
+        TBE_TASK_FUSION_FUNC_NAME, TaskFusionFunc);
+    FE_CHECK(ret != SUCCESS, FE_LOGE("Failed to get function[%s].", TBE_TASK_FUSION_FUNC_NAME.c_str()), return FAILED);
+
+    const string CHECK_IS_TBE_GENERALIZEFUNC_REGISTERED = "CheckIsTbeGeneralizeFuncRegistered";
+    ret = plugin_manager_ptr_param->GetFunctionFromTbePlugin<bool, const te::TbeOpInfo &, bool &>(
+        CHECK_IS_TBE_GENERALIZEFUNC_REGISTERED, CheckIsTbeGeneralizeFuncRegistered);
+    FE_CHECK(ret != SUCCESS, FE_LOGE("Failed to get function[%s].", CHECK_IS_TBE_GENERALIZEFUNC_REGISTERED.c_str()),
+             return FAILED);
+
+    const string TE_GENERALIZE = "TeGeneralize";
+    ret =
+        plugin_manager_ptr_param->GetFunctionFromTbePlugin<bool, const te::TbeOpInfo &, const te::TE_GENERALIZE_TYPE &,
+                                                           const ge::NodePtr &>(TE_GENERALIZE, TeGeneralize);
+    FE_CHECK(ret != SUCCESS, FE_LOGE("Failed to get function[%s].", TE_GENERALIZE.c_str()), return FAILED);
+
+    const string GET_OP_UNIQUE_KEY_FUNC_NAME = "GetOpUniqueKeys";
+    ret = plugin_manager_ptr_param->GetFunctionFromTbePlugin<bool, const te::TbeOpInfo &, std::vector<std::string> &>(
+        GET_OP_UNIQUE_KEY_FUNC_NAME, GetOpUniqueKeyFunc);
+    FE_CHECK(ret != SUCCESS, FE_LOGE("Failed to get function[%s].", GET_OP_UNIQUE_KEY_FUNC_NAME.c_str()),
+             return FAILED);
+
+    const string DYNAMIC_SHAPE_RANGE_CHECK = "DynamicShapeRangeCheck";
+    ret = plugin_manager_ptr_param->GetFunctionFromTbePlugin<bool, const te::TbeOpInfo &, bool &, std::vector<size_t> &,
+                                                             std::vector<size_t> &>(DYNAMIC_SHAPE_RANGE_CHECK,
+                                                                                    DynamicShapeRangeCheck);
+    FE_CHECK(ret != SUCCESS, FE_LOGE("Failed to get function[%s].", DYNAMIC_SHAPE_RANGE_CHECK.c_str()), return FAILED);
+
+    const string QUERYOPPATTERN = "QueryOpPattern";
+    ret = plugin_manager_ptr_param->GetFunctionFromTbePlugin<bool, std::vector<std::pair<std::string, std::string>> &>(
+        QUERYOPPATTERN, QueryOpPattern);
+    FE_CHECK(ret != SUCCESS, FE_LOGE("Failed to get function[%s].", QUERYOPPATTERN.c_str()), return FAILED);
+  }
   return SUCCESS;
 }
 
@@ -1923,14 +1986,12 @@ Status TbeOpStoreAdapter::InitializeInner(const std::map<std::string, std::strin
 
   string root_path = Configuration::Instance(engine_name_).GetRootPath();
   FE_LOGD("Start to initialize tbe compiler adapter.");
-  string real_path = root_path + kTbeSoName;
-  string plugin_mgr_name = kTbeSoName;
 
-  if (!GetRealPath(root_path + kOpCompileSoName).empty()) {
-    real_path = root_path + kOpCompileSoName;
-    plugin_mgr_name = kOpCompileSoName;
-    FE_LOGI("FE using libop_compile_adapter.so.");
-  }
+  is_legacy_tbe_impl_ = IsLegacyOppExist(engine_name_);
+  // legacy opp目录(impl/ops_legacy)存在加载libop_compile_adapter.so，否则加载libasc_op_compile.so
+  string plugin_mgr_name = is_legacy_tbe_impl_ ? kOpCompileSoName : kTbeSoName;
+  string real_path = root_path + plugin_mgr_name;
+  FE_LOGI("FE using %s [legacy opp %s].", plugin_mgr_name.c_str(), is_legacy_tbe_impl_ ? "exist" : "not exist");
 
   FE_MAKE_SHARED(plugin_manager_ptr = std::make_shared<PluginManager>(plugin_mgr_name), return FAILED);
   FE_CHECK(plugin_manager_ptr == nullptr,
@@ -2874,6 +2935,10 @@ Status TbeOpStoreAdapter::SetTbeOpSliceInfo(const ge::NodePtr &node_ptr, OpKerne
 
 Status TbeOpStoreAdapter::GeneralizeNode(const ge::NodePtr &node, const te::TbeOpInfo &op_info,
                                          te::TE_GENERALIZE_TYPE generalize_type) {
+  if (TeGeneralize == nullptr) {
+    FE_LOGD("%s TeGeneralize is not registered, skip generalize node.", kStageGeneralizeGraph.c_str());
+    return SUCCESS;
+  }
   FE_LOGI("Begin to generalize node[%s, %s].", node->GetName().c_str(), node->GetType().c_str());
   auto op_desc = node->GetOpDesc();
   FE_CHECK(
@@ -2919,6 +2984,11 @@ Status TbeOpStoreAdapter::GetRangeLimitType(const ge::NodePtr &node_ptr, const t
 Status TbeOpStoreAdapter::LimitedNodesCheck(bool &is_support, const te::TbeOpInfo &tbe_op_info,
                                             std::vector<size_t> &upper_limited_input_indexs,
                                             std::vector<size_t> &lower_limited_input_indexs) {
+  if (DynamicShapeRangeCheck == nullptr) {
+    FE_LOGD("DynamicShapeRangeCheck is not registered, skip limited nodes check.");
+    is_support = true;
+    return SUCCESS;
+  }
   if (!DynamicShapeRangeCheck(tbe_op_info, is_support, upper_limited_input_indexs, lower_limited_input_indexs)) {
     return FAILED;
   }
@@ -2926,6 +2996,11 @@ Status TbeOpStoreAdapter::LimitedNodesCheck(bool &is_support, const te::TbeOpInf
 }
 
 Status TbeOpStoreAdapter::IsGeneralizeFuncRegistered(bool &is_registered, const te::TbeOpInfo &op_info) {
+  if (CheckIsTbeGeneralizeFuncRegistered == nullptr) {
+    FE_LOGD("CheckIsTbeGeneralizeFuncRegistered is not registered, treat generalize func as not registered.");
+    is_registered = false;
+    return SUCCESS;
+  }
   FE_CHECK(!CheckIsTbeGeneralizeFuncRegistered(op_info, is_registered),
            FE_LOGW("%s Thread[%lu] failed to check whether it is registered.", kStageGeneralizeGraph.c_str(),
                    GetCurThreadId()),
@@ -2971,6 +3046,10 @@ void TbeOpStoreAdapter::GetAndSetOpsPathNamePrefix(const OpKernelInfoPtr &op_ker
 
 Status TbeOpStoreAdapter::GetOpUniqueKeys(const ge::NodePtr &node, const OpKernelInfoPtr &op_kernel_info_ptr,
                                           std::vector<std::string> &op_unique_keys) {
+  if (GetOpUniqueKeyFunc == nullptr) {
+    FE_LOGD("GetOpUniqueKeyFunc is not registered, skip GetOpUniqueKeys.");
+    return FAILED;
+  }
   FE_CHECK_NOTNULL(node);
   const ge::OpDescPtr op_desc = node->GetOpDesc();
   FE_CHECK_NOTNULL(op_desc);
@@ -3075,9 +3154,10 @@ Status TbeOpStoreAdapter::FeedNodeGeneralInfoFromOpStore(const ge::NodePtr &node
 }
 
 Status TbeOpStoreAdapter::UpdatePrebuildPattern() {
-  FE_CHECK(QueryOpPattern == nullptr,
-           REPORT_FE_ERROR("[Init][UpdatePrebuildPattern] The function QueryOpPattern of TeFusion is nullptr."),
-           return FAILED);
+  if (QueryOpPattern == nullptr) {
+    FE_LOGD("QueryOpPattern is not registered, skip prebuild pattern update.");
+    return SUCCESS;
+  }
   std::vector<std::pair<std::string, std::string>> op_prebuild_patterns;
   if (!QueryOpPattern(op_prebuild_patterns)) {
     FE_LOGW("[Init][UpdatePrebuildPattern] Failed to get op prebuild patterns from tefusion.");

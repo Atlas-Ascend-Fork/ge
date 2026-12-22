@@ -25,6 +25,7 @@
 #include "register/op_ext_gentask_registry.h"
 #define private public
 #include "common/platform_utils.h"
+#include "adapter/tbe_adapter/tbe_op_store_adapter.h"
 #undef private
 
 ge::Status StubFunc(const ge::Node &node, std::vector<std::vector<domi::TaskDef>> &subTasks,
@@ -50,6 +51,15 @@ class SuperkernelTaskBuilderUT : public testing::Test {
     map<string, string> options;
     Configuration::Instance(AI_CORE_NAME).Initialize(options);
     OpStoreAdapterManager::Instance(AI_CORE_NAME).Initialize(options);
+    // UT加载的stub包含全部TBE接口，但is_legacy_tbe_impl_为false时TaskFusionFunc不会被注册，
+    // 这里按stub实际能力重新注册，避免task fusion相关用例静默失败
+    TbeOpStoreAdapterPtr tbe_adapter = std::dynamic_pointer_cast<TbeOpStoreAdapter>(
+        OpStoreAdapterManager::Instance(AI_CORE_NAME).GetOpStoreAdapter(EN_IMPL_HW_TBE));
+    if (tbe_adapter != nullptr) {
+      tbe_adapter->is_legacy_tbe_impl_ = true;
+      (void)tbe_adapter->InitTbeFunctions(tbe_adapter->plugin_manager_ptr);
+      tbe_adapter->is_legacy_tbe_impl_ = false;
+    }
     PlatformUtils::Instance().short_soc_version_ = "Ascend910B";
     PlatformUtils::Instance().soc_version_ = "Ascend910B";
     cout << "SuperkernelTaskBuilderUT SetUp" << endl;

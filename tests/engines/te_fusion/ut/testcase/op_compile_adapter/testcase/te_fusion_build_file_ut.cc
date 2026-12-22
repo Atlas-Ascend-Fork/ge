@@ -9,6 +9,8 @@
  */
 
 #include <gtest/gtest.h>
+#include <fstream>
+#include <cstdio>
 #include <nlohmann/json.hpp>
 #include "mockcpp/mockcpp.hpp"
 #include <mockcpp/ChainingMockHelper.h>
@@ -386,4 +388,40 @@ TEST(TeFusionApiSTest, TestUpdateOpCacheSizeCfg) {
   fusionSerial.UpdateOpCacheSizeCfg(opMaxCacheSize, opRemainCacheRadio);
   opRemainCacheRadio = "-1";
   fusionSerial.UpdateOpCacheSizeCfg(opMaxCacheSize, opRemainCacheRadio);
+}
+
+TEST(TeFusionApiUTest, CheckFileEmptyUt) {
+  EXPECT_FALSE(CheckFileEmpty("/tmp/not_exist_pid_file.json"));
+
+  std::string emptyPath = "/tmp/empty_pid_file.json";
+  {
+    std::ofstream ofs(emptyPath, std::ios::trunc);
+  }
+  EXPECT_TRUE(CheckFileEmpty(emptyPath));
+  std::remove(emptyPath.c_str());
+
+  std::string nonEmptyPath = "/tmp/non_empty_pid_file.json";
+  {
+    std::ofstream ofs(nonEmptyPath, std::ios::trunc);
+    ofs << "{\"a\":1}";
+  }
+  EXPECT_FALSE(CheckFileEmpty(nonEmptyPath));
+  std::remove(nonEmptyPath.c_str());
+}
+
+TEST(TeFusionApiUTest, ReadPidTimeIdFromJsonErrUt) {
+  std::vector<std::pair<uint32_t, std::string>> pidTimeId;
+  EXPECT_FALSE(ReadPidTimeIdFromJson("/tmp/not_exist_pid2.json", pidTimeId));
+
+  std::string badPath = "/tmp/bad_pid2.json";
+  {
+    std::ofstream ofs(badPath, std::ios::trunc);
+    ofs << "{bad}";
+  }
+  EXPECT_FALSE(ReadPidTimeIdFromJson(badPath, pidTimeId));
+  std::remove(badPath.c_str());
+}
+
+TEST(TeFusionApiUTest, WritePidTimeIdToJsonFailUt) {
+  WritePidTimeIdToJson("/tmp/not_exist_pid3.json", 123, "/tmp/kernel");
 }
