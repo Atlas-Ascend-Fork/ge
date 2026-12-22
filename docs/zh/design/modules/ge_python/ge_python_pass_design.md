@@ -148,7 +148,7 @@ V1采用“两层绑定”策略，而不是把所有Python接口一次性迁到
 
 - 版本发布策略
 - 主wheel负责Python代码、发现逻辑和运行时选择逻辑
-- `cp37-cp314`提供预编译`pybind11` native子wheel
+- `cp37-cp314`提供预编译`pybind11` native子wheel；矩阵构建器仅接受`sys.implementation.name`为`cpython`的解释器，PyPy不使用CPython标签进入该矩阵
 - 未命中预编译版本时，运行时fallback codegen作为最后兜底
 
 也就是说，V1并不是“全量pybind化”，而是“图接口沿用现有ctypes/C wrapper，pass bridge采用pybind11”。

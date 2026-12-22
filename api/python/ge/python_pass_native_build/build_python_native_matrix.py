@@ -109,15 +109,15 @@ def _python_tag(python: str) -> Optional[Tuple[str, str]]:
     command = [
         python,
         "-c",
-        "import sys; print('cp%d%d' % sys.version_info[:2]); print(sys.executable)",
+        "import sys; print(sys.implementation.name); print('cp%d%d' % sys.version_info[:2]); print(sys.executable)",
     ]
     completed = _run(command)
     if completed.returncode != 0:
         return None
     lines = [line.strip() for line in completed.stdout.splitlines() if line.strip()]
-    if len(lines) < 2:
+    if len(lines) < 3 or lines[0] != "cpython":
         return None
-    return lines[0], lines[1]
+    return lines[1], lines[2]
 
 
 def _candidate_python_commands() -> Iterable[str]:
