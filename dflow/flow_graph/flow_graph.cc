@@ -286,7 +286,10 @@ FlowNode &FlowNode::MapInput(uint32_t node_input_index, const ProcessPoint &pp, 
     return *this;
   }
   if (impl_->MapInput(node_input_index, pp, pp_input_index, attrs) != GRAPH_SUCCESS) {
-    REPORT_INNER_ERR_MSG("E19999", "MapInput failed.");
+    AscendString node_name;
+    (void)GetName(node_name);
+    REPORT_INNER_ERR_MSG("E19999", "MapInput failed, node:%s, input index:%u, pp:%s, pp input index:%u.",
+                         node_name.GetString(), node_input_index, pp.GetProcessPointName(), pp_input_index);
   }
   return *this;
 }
@@ -298,7 +301,10 @@ FlowNode &FlowNode::MapOutput(uint32_t node_output_index, const ProcessPoint &pp
     return *this;
   }
   if (impl_->MapOutput(node_output_index, pp, pp_output_index) != GRAPH_SUCCESS) {
-    REPORT_INNER_ERR_MSG("E19999", "MapOutput failed.");
+    AscendString node_name;
+    (void)GetName(node_name);
+    REPORT_INNER_ERR_MSG("E19999", "MapOutput failed, node:%s, output index:%u, pp:%s, pp output index:%u.",
+                         node_name.GetString(), node_output_index, pp.GetProcessPointName(), pp_output_index);
   }
   return *this;
 }

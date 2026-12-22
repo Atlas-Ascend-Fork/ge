@@ -40,6 +40,32 @@ TEST_F(Om2UtilsTest, ExecuteGraph_ReturnsTrue) {
   EXPECT_TRUE(IsOm2OnlineMode({}, true));
 }
 
+TEST_F(Om2UtilsTest, IsOm2ModeAcceptsAtcOrOfflineOrOnlineMode) {
+  auto &run_mode = GetLocalOmgContext().run_mode;
+  const auto saved_mode = run_mode;
+  auto &context = GetThreadLocalContext();
+  const auto saved_options = context.GetAllGraphOptions();
+  context.SetGraphOption({});
+  run_mode = RunMode::GEN_OM2_MODEL;
+  EXPECT_TRUE(IsOm2Mode());
+  EXPECT_FALSE(IsOm2OnlineMode());
+  run_mode = RunMode::GEN_OM_MODEL;
+  EXPECT_FALSE(IsOm2Mode());
+  context.SetGraphOption({{ir_option::OFFLINE_MODE, "7"}});
+  EXPECT_TRUE(IsOm2Mode());
+  EXPECT_FALSE(IsOm2OnlineMode());
+  context.SetGraphOption({{"ge.modelFormat", "7"}});
+  EXPECT_TRUE(IsOm2Mode());
+  for (const auto &offline : {"0", "7", "40"}) {
+    for (const auto &online : {"0", "7"}) {
+      context.SetGraphOption({{ir_option::OFFLINE_MODE, offline}, {"ge.modelFormat", online}});
+      EXPECT_EQ(IsOm2Mode(), (std::string(offline) == "7") || (std::string(online) == "7"));
+    }
+  }
+  context.SetGraphOption(saved_options);
+  run_mode = saved_mode;
+}
+
 TEST_F(Om2UtilsTest, ThreadLocalModelFormatOm2_ReturnsTrue) {
   GetThreadLocalContext().SetGraphOption({{"ge.modelFormat", std::to_string(MODEL_FORMAT_OM2)}});
   EXPECT_TRUE(IsOm2OnlineMode());

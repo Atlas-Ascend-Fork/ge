@@ -187,7 +187,8 @@ EsCTensor *EsCreateEsCTensor(const void *data, const int64_t *dim, int64_t dim_n
           "E10001", std::vector<const char *>({"parameter", "value", "reason"}),
           std::vector<const char *>(
               {"data_type", ge::TypeUtils::DataTypeToAscendString(static_cast<ge::DataType>(data_type)).GetString(),
-               "Doesn't support current data type."}));
+               "The supported data types are DT_FLOAT, DT_FLOAT16, DT_INT8, DT_INT16, DT_INT32, DT_INT64, DT_UINT8, "
+               "DT_UINT16, DT_UINT32, DT_UINT64 and DT_BOOL."}));
       GELOGE(ge::GRAPH_FAILED, "[Create][EsCTensor] unsupported data type %s",
              ge::TypeUtils::DataTypeToAscendString(static_cast<ge::DataType>(data_type)).GetString());
       break;

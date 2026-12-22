@@ -104,9 +104,7 @@ const std::set<std::string> kOm2UnsupportedOptions = {ge::ir_option::AC_PARALLEL
                                                       ge::ir_option::VIRTUAL_TYPE,
                                                       ge::ir_option::ENABLE_COMPRESS_WEIGHT,
                                                       ge::ir_option::COMPRESS_WEIGHT_CONF,
-                                                      ge::ir_option::TUNE_DEVICE_IDS,
-                                                      ge::ir_option::CLUSTER_CONFIG,
-                                                      ge::ir_option::HCCL_SUB_COMM_CONFIG};
+                                                      ge::ir_option::TUNE_DEVICE_IDS};
 /**
  * @name  SetOpAttrFun
  * @brief set attribute for operators in the configuration file
@@ -792,9 +790,10 @@ graphStatus Impl::CheckBuildModeAndBuildStep() {
   auto it = options_.find(BUILD_MODE);
   if (it != options_.end() && !(it->second.empty())) {
     if (build_mode_options.find(it->second) == build_mode_options.end()) {
+      const std::string reason = "The current value is not within the valid range: " +
+                                 StringUtils::Join(build_mode_options.begin(), build_mode_options.end(), "/") + ".";
       REPORT_PREDEFINED_ERR_MSG("E10001", std::vector<const char_t *>({"parameter", "value", "reason"}),
-                                std::vector<const char_t *>({BUILD_MODE, it->second.c_str(),
-                                                             "The current value is not within the valid range."}));
+                                std::vector<const char_t *>({BUILD_MODE, it->second.c_str(), reason.c_str()}));
       GELOGE(GRAPH_PARAM_INVALID,
              "[Check][BuildMode]:%s is unsupported, valid values are normal/tuning/baseline/opat_result.",
              it->second.c_str());
@@ -805,9 +804,10 @@ graphStatus Impl::CheckBuildModeAndBuildStep() {
   it = options_.find(BUILD_STEP);
   if (it != options_.end() && !(it->second.empty())) {
     if (build_step_options.find(it->second) == build_step_options.end()) {
+      const std::string reason = "The current value is not within the valid range: " +
+                                 StringUtils::Join(build_step_options.begin(), build_step_options.end(), "/") + ".";
       REPORT_PREDEFINED_ERR_MSG("E10001", std::vector<const char_t *>({"parameter", "value", "reason"}),
-                                std::vector<const char_t *>({BUILD_STEP, it->second.c_str(),
-                                                             "The current value is not within the valid range."}));
+                                std::vector<const char_t *>({BUILD_STEP, it->second.c_str(), reason.c_str()}));
       GELOGE(GRAPH_PARAM_INVALID, "[Check][BuildStep]:%s is unsupported. Please check!", it->second.c_str());
       return GRAPH_PARAM_INVALID;
     }

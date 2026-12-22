@@ -469,6 +469,22 @@ std::vector<InDataAnchor *> OutDataAnchor::GetPeerInDataAnchorsPtr() const {
   return ret;
 }
 
+void OutDataAnchor::GetPeerInDataAnchorsPtr(std::vector<InDataAnchor *> &out) const {
+  if (impl_ == nullptr) {
+    return;
+  }
+  for (const auto &anchor : impl_->peer_anchors_) {
+    const auto peer = anchor.lock();
+    if (peer == nullptr) {
+      continue;
+    }
+    const auto in_data_anchor = Anchor::DynamicAnchorPtrCast<InDataAnchor>(peer.get());
+    if (in_data_anchor != nullptr) {
+      out.push_back(in_data_anchor);
+    }
+  }
+}
+
 uint32_t OutDataAnchor::GetPeerInDataNodesSize() const {
   uint32_t out_nums = 0U;
   if (impl_ != nullptr) {

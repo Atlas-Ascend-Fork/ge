@@ -189,6 +189,12 @@ class GE_FUNC_DEV_VISIBILITY GE_FUNC_HOST_VISIBILITY OutDataAnchor : public Data
   // Get dst in data anchor(one or more)
   Vistor<InDataAnchorPtr> GetPeerInDataAnchors() const;
   std::vector<InDataAnchor *> GetPeerInDataAnchorsPtr() const;
+  /**
+   * `GetPeerInDataAnchorsPtr()` 的缓冲区重载：获取目的端 InDataAnchor（一个或多个），
+   * 追加写入调用方复用的容器，避免每次调用分配临时 vector。不会清空 out。
+   * @param[out] out 目的端 InDataAnchor 容器，调用方负责复用与初始状态
+   */
+  void GetPeerInDataAnchorsPtr(std::vector<InDataAnchor *> &out) const;
   uint32_t GetPeerInDataNodesSize() const;
 
   // Get dst in control anchor(one or more)

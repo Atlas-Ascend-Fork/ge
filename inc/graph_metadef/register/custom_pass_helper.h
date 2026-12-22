@@ -25,6 +25,12 @@ class CustomPassHelper {
 
   void Insert(const PassRegistrationData &reg_data);
 
+  // 在注册方 so 仍处于映射状态时，清理全部注册信息。
+  // 由 ReleaseCustomPassRegInfo 在算子 so 句柄 dlclose 之前调用：
+  // PassRegistrationDataImpl 中的 std::function 成员指向注册方 so 的代码段，
+  // 若在 dlclose 之后才析构，会触发 use-after-unload。
+  void ReleaseAllRegistrationData();
+
   // Register a compiler-owned Python resource-plan pass.  Unlike Insert(),
   // this method is safe to call while the plugin loader is not holding the
   // helper lock (the bridge registration path is concurrent with other init

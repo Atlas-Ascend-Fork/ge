@@ -652,4 +652,75 @@ TEST_F(UtestNode, IncCov_GetOutDataNodesSize_NullAnchor) {
   data_node->impl_->out_data_anchors_.push_back(nullptr);
   EXPECT_EQ(data_node->GetOutDataNodesSize(), 0U);
 }
+
+TEST_F(UtestNode, GetOutNodesPtrBuffer_MatchesByValue) {
+  ut::GraphBuilder builder = ut::GraphBuilder("graph");
+  auto src = builder.AddNode("Src", "Data", 1, 1);
+  auto dst1 = builder.AddNode("Dst1", "Relu", 1, 1);
+  auto dst2 = builder.AddNode("Dst2", "Relu", 1, 1);
+  auto dst3 = builder.AddNode("Dst3", "Relu", 1, 1);
+  auto ctrl_dst = builder.AddNode("CtrlDst", "Relu", 1, 1);
+  builder.AddDataEdge(src, 0, dst1, 0);
+  builder.AddDataEdge(src, 0, dst2, 0);
+  builder.AddDataEdge(src, 0, dst3, 0);
+  builder.AddControlEdge(src, ctrl_dst);
+
+  const auto expected = src->GetOutNodesPtr();
+  ASSERT_EQ(expected.size(), 4U);
+  std::vector<Node *> out;
+  src->GetOutNodesPtr(out);
+  ASSERT_EQ(out.size(), expected.size());
+  for (size_t i = 0U; i < out.size(); ++i) {
+    EXPECT_EQ(out[i], expected[i]);
+  }
+
+  // Append semantics: existing content is preserved.
+  Node *const keep = dst1.get();
+  out.clear();
+  out.push_back(keep);
+  src->GetOutNodesPtr(out);
+  EXPECT_EQ(out.front(), keep);
+  EXPECT_EQ(out.size(), expected.size() + 1U);
+}
+
+TEST_F(UtestNode, GetOutNodesPtrBuffer_NoOutEdges_Empty) {
+  ut::GraphBuilder builder = ut::GraphBuilder("graph");
+  auto src = builder.AddNode("Src", "Data", 1, 1);
+  std::vector<Node *> out;
+  src->GetOutNodesPtr(out);
+  EXPECT_TRUE(out.empty());
+  EXPECT_TRUE(src->GetOutNodesPtr().empty());
+}
+
+TEST_F(UtestNode, GetOutNodesPtrBuffer_RepeatedCalls_MatchesByValue) {
+  ut::GraphBuilder builder = ut::GraphBuilder("graph");
+  auto src = builder.AddNode("Src", "Data", 1, 1);
+  auto dst1 = builder.AddNode("Dst1", "Relu", 1, 1);
+  auto dst2 = builder.AddNode("Dst2", "Relu", 1, 1);
+  builder.AddDataEdge(src, 0, dst1, 0);
+  builder.AddDataEdge(src, 0, dst2, 0);
+
+  std::vector<Node *> first;
+  src->GetOutNodesPtr(first);
+  std::vector<Node *> second;
+  src->GetOutNodesPtr(second);
+  EXPECT_EQ(first, second);
+}
+
+TEST_F(UtestNode, GetOutNodesPtrBuffer_ControlToDataEdge_MatchesByValue) {
+  ut::GraphBuilder builder = ut::GraphBuilder("graph");
+  auto src = builder.AddNode("Src", "Data", 1, 1);
+  auto dst = builder.AddNode("Dst", "Relu", 1, 1);
+  // Out-control anchor linked to an in-data anchor: GetOutNodesPtr follows only
+  // control-to-control edges, so GetOutNodesPtr must keep the same traversal domain.
+  ASSERT_EQ(src->GetOutControlAnchor()->LinkTo(dst->GetInDataAnchor(0)), GRAPH_SUCCESS);
+
+  const auto expected = src->GetOutNodesPtr();
+  std::vector<Node *> out;
+  src->GetOutNodesPtr(out);
+  ASSERT_EQ(out.size(), expected.size());
+  for (size_t i = 0U; i < out.size(); ++i) {
+    EXPECT_EQ(out[i], expected[i]);
+  }
+}
 }  // namespace ge

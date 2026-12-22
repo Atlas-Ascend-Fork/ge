@@ -307,8 +307,11 @@ Status CopyBlocksToDevice(const void *const curr_dev_ptr, const std::string &fil
     const aclError rts_error = aclrtMemcpy(cur_dev_ptr, left_size - used_memory, compress_nodes.get(), copy_len_once,
                                            ACL_MEMCPY_HOST_TO_DEVICE);
     if (rts_error != ACL_SUCCESS) {
-      GELOGE(GRAPH_FAILED, "copy failed, result code = %d.", rts_error);
-      REPORT_INNER_ERR_MSG("E19999", "copy failed, result code = %d.", rts_error);
+      GELOGE(GRAPH_FAILED, "Failed to copy %zu bytes of weight file[%s] to the target memory, result code = %d.",
+             copy_len_once, file_path.c_str(), rts_error);
+      REPORT_INNER_ERR_MSG("E19999",
+                           "Failed to copy %zu bytes of weight file[%s] to the target memory, result code = %d.",
+                           copy_len_once, file_path.c_str(), rts_error);
       return RT_ERROR_TO_GE_STATUS(rts_error);
     }
     used_memory += copy_len_once;
@@ -351,8 +354,8 @@ Status FileConstantUtils::CheckAndSeekWeightFile(std::ifstream &ifs, const std::
   const std::streamoff file_size = ifs.tellg();
   if (ifs.fail() || (file_size < 0)) {
     GELOGE(FAILED, "Failed to get size of weight file[%s].", file_path.c_str());
-    (void)REPORT_PREDEFINED_ERR_MSG("E13001", std::vector<const char *>({"file", "errmsg"}),
-                                    std::vector<const char *>({file_path.c_str(), "Get file size failed"}));
+    (void)REPORT_PREDEFINED_ERR_MSG("E13003", std::vector<const char *>({"file", "errmsg"}),
+                                    std::vector<const char *>({file_path.c_str(), "Failed to get the file size"}));
     return FAILED;
   }
   // 减法比较: 既避免 offset + length 溢出, 也能拦截 int64 负属性值转成 size_t 后的超大值
@@ -418,9 +421,14 @@ Status FileConstantUtils::CopyOneWeightFromFile(const void *const curr_dev_ptr, 
   const std::string real_path = RealPath(file_path.c_str());
   std::ifstream ifs(real_path, std::ifstream::binary);
   if (!ifs.is_open()) {
+    const int32_t err_no = errno;
+    std::string reason = FormatErrnoReason(err_no, strerror(err_no));
+    if (real_path.empty()) {
+      reason = "The file does not exist or cannot be accessed. " + reason;
+    }
     GELOGE(FAILED, "[Open][File] %s failed.", file_path.c_str());
     (void)REPORT_PREDEFINED_ERR_MSG("E13001", std::vector<const char *>({"file", "errmsg"}),
-                                    std::vector<const char *>({file_path.c_str(), "Open file failed"}));
+                                    std::vector<const char *>({file_path.c_str(), reason.c_str()}));
     return FAILED;
   }
   const Status ret = CopyOneWeightFromFileWithFilehandler(curr_dev_ptr, real_path, offset, file_constant_size,

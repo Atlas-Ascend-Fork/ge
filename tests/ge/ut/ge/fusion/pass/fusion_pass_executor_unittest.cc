@@ -18,6 +18,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cwchar>
+#include <thread>
 #include <unistd.h>
 #include <vector>
 #include "common/share_graph.h"
@@ -52,6 +53,7 @@
 #include "compiler/graph/fusion/pass/pass_registry.h"
 #include "ge/fusion/pass/decompose_pass.h"
 #undef private
+#include "compiler/graph/fusion/pass/pattern_cache.h"
 #include "compiler/graph/fusion/pass/python_pass_adapter.h"
 #include "compiler/graph/fusion/pass/python_pass_bridge_c_api.h"
 #include "compiler/graph/fusion/pass/python_pass_bridge_loader_helper.h"
@@ -936,6 +938,35 @@ FusionBasePass *CreateBuiltinFusionPassSwitchPass() {
 }
 }  // namespace
 using namespace ge::es;
+namespace {
+// 多 session 并发编译用例使用的 pass：注册动作放在 fixture 的 SetUp 中完成，
+// 用例体只负责并发执行，避免用例体同时出现全局 pass 注册与线程创建。
+class MultiSessionTransDataToReluPass : public PatternFusionPass {
+ protected:
+  std::vector<PatternUniqPtr> Patterns() override {
+    std::vector<PatternUniqPtr> patterns;
+    auto pattern_graph = ge::es::EsGraphBuilder("multi_session_pattern");
+    auto esb_graph = pattern_graph.GetCGraphBuilder();
+    auto data = EsCreateGraphInput(esb_graph, 0);
+    auto transdata = EsTransData(data, "0", "29", 0, 0, 0);
+    esb_graph->SetGraphOutput(transdata, 0);
+    patterns.emplace_back(std::make_unique<Pattern>(std::move(*pattern_graph.BuildAndReset())));
+    return patterns;
+  }
+  bool MeetRequirements(const std::unique_ptr<MatchResult> &match_result) override {
+    return true;
+  }
+  std::unique_ptr<Graph> Replacement(const std::unique_ptr<MatchResult> &match_result) override {
+    auto replace_graph = ge::es::EsGraphBuilder("multi_session_replacement");
+    auto esb_graph = replace_graph.GetCGraphBuilder();
+    auto data = EsCreateGraphInput(esb_graph, 0);
+    auto relu = EsRelu(data);
+    esb_graph->SetGraphOutput(relu, 0);
+    return replace_graph.BuildAndReset();
+  }
+};
+}  // namespace
+
 class UtestFusionPassExecutor : public testing::Test {
  public:
   static void TearDownTestSuite() {
@@ -960,6 +991,10 @@ class UtestFusionPassExecutor : public testing::Test {
     PassRegistry::GetInstance().pass_name_to_origins_.clear();
     PassRegistry::GetInstance().descriptor_key_2_python_pass_descs_.clear();
     PassRegistry::GetInstance().pass_name_2_python_pass_create_contexts_.clear();
+    // PatternCache（进程级 pattern 缓存）以 pass_name 为 key——本测试文件的多个用例以相同
+    // 类名（即 pass_name）注册不同的 pattern 定义（注册表被上方清理后各自生效），进程级缓存
+    // 若不随 fixture 清理，后序用例会命中前序用例的同名陈旧 pattern，破坏用例隔离
+    PatternCache::GetInstance().Clear();
     ClearCurrentPythonPassCreateContext();
     ClearPythonPassRuntimeRegistry();
     ResetPythonFusionBasePassRuntimeSnapshot();
@@ -983,6 +1018,10 @@ class UtestFusionPassExecutor : public testing::Test {
     PassRegistry::GetInstance().pass_name_to_origins_.clear();
     PassRegistry::GetInstance().descriptor_key_2_python_pass_descs_.clear();
     PassRegistry::GetInstance().pass_name_2_python_pass_create_contexts_.clear();
+    // PatternCache（进程级 pattern 缓存）以 pass_name 为 key——本测试文件的多个用例以相同
+    // 类名（即 pass_name）注册不同的 pattern 定义（注册表被上方清理后各自生效），进程级缓存
+    // 若不随 fixture 清理，后序用例会命中前序用例的同名陈旧 pattern，破坏用例隔离
+    PatternCache::GetInstance().Clear();
     ClearCurrentPythonPassCreateContext();
     ClearPythonPassRuntimeRegistry();
     ResetPythonFusionBasePassRuntimeSnapshot();
@@ -1044,6 +1083,15 @@ class UtestFusionPassExecutor : public testing::Test {
   bool data_infer_registered_{false};
   bool netoutput_infer_registered_{false};
 };
+
+class UtestFusionPassExecutorMultiSession : public UtestFusionPassExecutor {
+ protected:
+  void SetUp() override {
+    UtestFusionPassExecutor::SetUp();
+    REG_FUSION_PASS(MultiSessionTransDataToReluPass).Stage(CustomPassStage::kAfterInferShape);
+  }
+};
+
 /**
  * single node match
  *      data
@@ -1118,6 +1166,42 @@ TEST_F(UtestFusionPassExecutor, PatternFusionPassReg_Run_BeforeInferShape) {
   }
   EXPECT_EQ(pass_executor.RunPasses(target_compute_graph, CustomPassStage::kAfterInferShape), SUCCESS);
 }
+// 多 session 并发编译：每个线程独立创建 FusionPassExecutor 和目标图，
+// 同名 pass 共享进程级 pattern 缓存，各 session 融合结果一致。
+TEST_F(UtestFusionPassExecutorMultiSession, MultiSessionConcurrentCompile_SharedPatternCache) {
+  constexpr int32_t kSessionNum = 2;
+  std::vector<ComputeGraphPtr> session_graphs;
+  for (int32_t i = 0; i < kSessionNum; ++i) {
+    session_graphs.emplace_back(gert::ShareGraph::LstmpGraph());
+  }
+  struct SessionResult {
+    Status status = INTERNAL_ERROR;
+    size_t relu_count = 0U;
+  };
+  const auto run_session = [&session_graphs](const int32_t index) {
+    FusionPassExecutor executor;
+    SessionResult result;
+    result.status = executor.RunPasses(session_graphs[index], CustomPassStage::kAfterInferShape);
+    for (const auto &node : session_graphs[index]->GetDirectNode()) {
+      if (node->GetType() == "Relu") {
+        ++result.relu_count;
+      }
+    }
+    return result;
+  };
+
+  SessionResult worker_result;
+  std::thread worker([&run_session, &worker_result]() { worker_result = run_session(0); });
+  const auto main_result = run_session(1);
+  worker.join();
+
+  EXPECT_EQ(worker_result.status, SUCCESS);
+  EXPECT_EQ(main_result.status, SUCCESS);
+  EXPECT_GT(worker_result.relu_count, 0U);
+  EXPECT_GT(main_result.relu_count, 0U);
+  EXPECT_EQ(worker_result.relu_count, main_result.relu_count);
+}
+
 TEST_F(UtestFusionPassExecutor, PatternFusionPassReg_Run_BeforeInferShape_OptionToOff) {
   // define pass
   class TransDataToReluPass : public PatternFusionPass {
@@ -1402,7 +1486,9 @@ TEST_F(UtestFusionPassExecutor, PatternFusionPassReg_Run_BeforeInferShape_WithSu
 
 TEST_F(UtestFusionPassExecutor, PatternFusionPassReg_Run_BeforeInferShape_WithSubgraph_Failed) {
   // define pass
-  class TransDataToReluPass : public PatternFusionPass {
+  // 注：类名（即 pass_name）在本测试文件内唯一——PatternCache 以 pass_name 为 key 做进程级
+  // 缓存，同名注册的不同 pattern 定义会被前序用例的缓存条目替代，破坏用例隔离。
+  class TransDataToReluInvalidReplacementPass : public PatternFusionPass {
    protected:
     std::vector<PatternUniqPtr> Patterns() override {
       std::vector<PatternUniqPtr> patterns;
@@ -1430,7 +1516,7 @@ TEST_F(UtestFusionPassExecutor, PatternFusionPassReg_Run_BeforeInferShape_WithSu
       return replace_graph.BuildAndReset();
     }
   };
-  REG_FUSION_PASS(TransDataToReluPass).Stage(CustomPassStage::kAfterInferShape);
+  REG_FUSION_PASS(TransDataToReluInvalidReplacementPass).Stage(CustomPassStage::kAfterInferShape);
 
   auto target_compute_graph = gert::ShareGraph::IfGraph2();
   auto target_graph = GraphUtilsEx::CreateGraphPtrFromComputeGraph(target_compute_graph);
@@ -3121,6 +3207,66 @@ TEST_F(UtestFusionPriorityCache, UpdateOverwritesPreviousCache) {
   EXPECT_EQ(snapshot.size(), 1UL);
   EXPECT_NE(snapshot.find("NewPass"), snapshot.end());
   EXPECT_EQ(snapshot.find("OldPass"), snapshot.end());
+}
+
+// ==================== Python pattern fusion adapter 的 pattern 缓存 ====================
+// executor 生命周期内（root 图 + 全部子图共 1+N 次 Run）Patterns 跨界回调至多一次；
+// 回调失败不写缓存（后续 Run 重试，与现状失败语义一致）。
+TEST_F(UtestFusionPassExecutor, PythonPatternFusionPass_RunCachesPatternsAcrossRuns) {
+  ResetPatternFusionRuntimeSnapshot();
+  PythonPassDescriptor pass_desc;
+  pass_desc.descriptor_key = "python.pattern.fusion.cache";
+  pass_desc.pass_name = "PythonPatternFusionCachePass";
+  pass_desc.module_name = "python.pass.sample";
+  pass_desc.class_name = "PythonPatternFusionCachePass";
+  pass_desc.stage = CustomPassStage::kAfterInferShape;
+  pass_desc.kind = PythonPassKind::kPatternFusion;
+
+  PythonFusionPassCallbacks callbacks;
+  callbacks.create = CreatePatternFusionPassHolderForUt;
+  callbacks.destroy = DestroyPatternFusionPassHolderForUt;
+  callbacks.patterns = GetPatternsForUt;  // 计数并按 snapshot.patterns_status 返回
+  callbacks.meet_requirements = MeetRequirementsForUt;
+  callbacks.replacement = ReplacementForUt;
+
+  ASSERT_TRUE(RegisterPythonPass(pass_desc, callbacks));
+
+  const auto target_compute_graph = gert::ShareGraph::BuildSingleNodeGraph();
+  auto graph = GraphUtilsEx::CreateGraphPtrFromComputeGraph(target_compute_graph);
+  CustomPassContext context;
+  context.SetPassName("PythonPatternFusionCachePass");
+
+  // 场景一：回调成功 → 首次 Run 写缓存，后续 Run 复用不再跨界回调
+  g_pattern_fusion_runtime_snapshot.patterns_status = SUCCESS;
+  {
+    auto adapter = std::make_unique<PythonPatternFusionPassAdapter>(pass_desc);
+    ASSERT_TRUE(adapter->IsValid());
+    EXPECT_EQ(adapter->Run(graph, context), NOT_CHANGED);  // 空 patterns → NOT_CHANGED
+    EXPECT_EQ(g_pattern_fusion_runtime_snapshot.patterns_count, 1);
+    EXPECT_EQ(adapter->Run(graph, context), NOT_CHANGED);
+    EXPECT_EQ(adapter->Run(graph, context), NOT_CHANGED);
+    EXPECT_EQ(g_pattern_fusion_runtime_snapshot.patterns_count, 1);
+  }
+
+  // 场景二：回调失败不写缓存 → 本次 Run 返回 NOT_CHANGED，下次 Run 重试重新回调；
+  // 重试成功后写缓存，再后续 Run 复用
+  g_pattern_fusion_runtime_snapshot.patterns_count = 0;
+  g_pattern_fusion_runtime_snapshot.patterns_status = FAILED;
+  {
+    auto adapter = std::make_unique<PythonPatternFusionPassAdapter>(pass_desc);
+    ASSERT_TRUE(adapter->IsValid());
+    EXPECT_EQ(adapter->Run(graph, context), NOT_CHANGED);
+    EXPECT_EQ(g_pattern_fusion_runtime_snapshot.patterns_count, 1);  // 失败重试了一次回调
+    EXPECT_EQ(adapter->Run(graph, context), NOT_CHANGED);            // 未缓存 → 再次回调
+    EXPECT_EQ(g_pattern_fusion_runtime_snapshot.patterns_count, 2);
+    g_pattern_fusion_runtime_snapshot.patterns_status = SUCCESS;
+    EXPECT_EQ(adapter->Run(graph, context), NOT_CHANGED);  // 本次成功 → 写缓存
+    EXPECT_EQ(g_pattern_fusion_runtime_snapshot.patterns_count, 3);
+    EXPECT_EQ(adapter->Run(graph, context), NOT_CHANGED);  // 后续复用
+    EXPECT_EQ(adapter->Run(graph, context), NOT_CHANGED);
+    EXPECT_EQ(g_pattern_fusion_runtime_snapshot.patterns_count, 3);
+  }
+  ResetPatternFusionRuntimeSnapshot();
 }
 
 }  // namespace fusion

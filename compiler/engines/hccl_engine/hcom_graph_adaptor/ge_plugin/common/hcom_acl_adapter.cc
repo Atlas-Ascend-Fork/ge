@@ -252,7 +252,7 @@ HcclResult hrtMalloc(void **devPtr, u64 size, bool level2Address) {
   if (ret != ACL_SUCCESS) {
     REPORT_PREDEFINED_ERR_MSG(
         "EI0007", std::vector<const char *>({"resource_type", "resource_info"}),
-        std::vector<const char *>({"DeviceMemory", (std::string("size:") + std::to_string(size)).c_str()}));
+        std::vector<const char *>({"DeviceMemory", (std::string("size:") + std::to_string(size) + " bytes").c_str()}));
     HCCL_ERROR(
         "[Malloc][Mem] rtMalloc failed, "
         "return[%d], para: devPtrAddr[%p], size[%llu Byte], isTsMem[%d].",
@@ -330,7 +330,7 @@ HcclResult hrtMallocHost(void **hostPtr, u64 size) {
   if (ret != ACL_SUCCESS) {
     REPORT_PREDEFINED_ERR_MSG(
         "EI0007", std::vector<const char *>({"resource_type", "resource_info"}),
-        std::vector<const char *>({"HostMemory", (std::string("size:") + std::to_string(size)).c_str()}));
+        std::vector<const char *>({"HostMemory", (std::string("size:") + std::to_string(size) + " bytes").c_str()}));
     HCCL_ERROR(
         "[Malloc][Host]errNo rt malloc host fail. return[%d], "
         "para: hostPtr[%p], size[%llu Byte].",

@@ -22,31 +22,32 @@ using domi::tensorflow::DataType;
 using domi::tensorflow::NodeDef;
 
 namespace ge {
-#define GET_CONST_VALUE(tensor, param, index, FIELD)                                                           \
-  do {                                                                                                         \
-    google::protobuf::RepeatedField<FIELD> val_vec;                                                            \
-    int32_t val_size = 0;                                                                                      \
-    val_vec = (tensor).FIELD##_val();                                                                          \
-    val_size = val_vec.size();                                                                                 \
-    if ((index) < val_size) {                                                                                  \
-      (param) = val_vec.Get(index);                                                                            \
-    } else if ((tensor).has_tensor_shape()) {                                                                  \
-      const std::string &tensor_content = (tensor).tensor_content();                                           \
-      const char *buf = tensor_content.data();                                                                 \
-      const FIELD *buf_v = reinterpret_cast<const FIELD *>(buf);                                               \
-      if (static_cast<uint32_t>(index) >= tensor_content.length() / sizeof(FIELD)) {                           \
-        REPORT_INNER_ERR_MSG("E19999", "Const data size of node:%s is smaller than index: %d, not supported!", \
-                             node_def->name().c_str(), index);                                                 \
-        GELOGE(domi::PARAM_INVALID, "Const data size is smaller than index: %d, not supported!", index);       \
-        return domi::PARAM_INVALID;                                                                            \
-      }                                                                                                        \
-      (param) = buf_v[index];                                                                                  \
-    } else {                                                                                                   \
-      REPORT_INNER_ERR_MSG("E19999", "Const data size of node:%s is smaller than index: %d, not supported!",   \
-                           node_def->name().c_str(), index);                                                   \
-      GELOGE(domi::PARAM_INVALID, "Const data size is smaller than index: %d, not supported!", index);         \
-      return domi::PARAM_INVALID;                                                                              \
-    }                                                                                                          \
+#define GET_CONST_VALUE(tensor, param, index, FIELD)                                                               \
+  do {                                                                                                             \
+    google::protobuf::RepeatedField<FIELD> val_vec;                                                                \
+    int32_t val_size = 0;                                                                                          \
+    val_vec = (tensor).FIELD##_val();                                                                              \
+    val_size = val_vec.size();                                                                                     \
+    if ((index) < val_size) {                                                                                      \
+      (param) = val_vec.Get(index);                                                                                \
+    } else if ((tensor).has_tensor_shape()) {                                                                      \
+      const std::string &tensor_content = (tensor).tensor_content();                                               \
+      const char *buf = tensor_content.data();                                                                     \
+      const FIELD *buf_v = reinterpret_cast<const FIELD *>(buf);                                                   \
+      const auto data_size = tensor_content.length() / sizeof(FIELD);                                              \
+      if (static_cast<uint32_t>(index) >= data_size) {                                                             \
+        REPORT_INNER_ERR_MSG("E19999", "Const data size:%zu of node:%s is not greater than index: %d.", data_size, \
+                             node_def->name().c_str(), index);                                                     \
+        GELOGE(domi::PARAM_INVALID, "Const data size:%zu is not greater than index: %d.", data_size, index);       \
+        return domi::PARAM_INVALID;                                                                                \
+      }                                                                                                            \
+      (param) = buf_v[index];                                                                                      \
+    } else {                                                                                                       \
+      REPORT_INNER_ERR_MSG("E19999", "Const data size:%d of node:%s is not greater than index: %d.", val_size,     \
+                           node_def->name().c_str(), index);                                                       \
+      GELOGE(domi::PARAM_INVALID, "Const data size:%d is not greater than index: %d.", val_size, index);           \
+      return domi::PARAM_INVALID;                                                                                  \
+    }                                                                                                              \
   } while (false)
 
 Status TensorFlowFusionOpParser::GetTensorFromNode(const NodeDef *node_def, TensorProto &tensor) {

@@ -121,8 +121,14 @@ void ParseConstShapeDescV2(const nlohmann::json &shape_json, ge::Operator &op_pa
   std::vector<uint8_t> value;
   const bool bres = CopyConstData(dtype_str, shape_json["const_value"], value);
   if (!bres) {
+    std::string reason = "const tensor " + name;
+    if (dtype_str.empty()) {
+      reason += " has no dtype, please configure the dtype for it";
+    } else {
+      reason += " has unknown dtype: " + dtype_str;
+    }
     REPORT_PREDEFINED_ERR_MSG("E13025", std::vector<const char *>({"reason"}),
-                              std::vector<const char *>({"CopyConstData failed, buffer is null"}));
+                              std::vector<const char *>({reason.c_str()}));
     return;
   }
   auto res = const_values.emplace(name, std::move(value));
@@ -343,6 +349,12 @@ extern "C" int32_t AscendCPyInterfaceCheckOp(const char *check_type, const char 
   try {
     ParseInputsAndOutputs(inputs, outputs, op_desc_ptr, operator_param, const_values);
     CheckAndSetAttr(attrs, operator_param);
+  } catch (const std::exception &e) {
+    const std::string parse_reason = std::string("inputs = ") + inputs + ", outputs = " + outputs +
+                                     ", attrs = " + attrs + ", exception = " + e.what();
+    REPORT_PREDEFINED_ERR_MSG("E10059", std::vector<const char *>({"stage", "reason"}),
+                              std::vector<const char *>({"AscendCPyInterfaceCheckOp", parse_reason.c_str()}));
+    return 0;
   } catch (...) {
     const std::string parse_reason =
         std::string("inputs = ") + inputs + ", outputs = " + outputs + ", attrs = " + attrs;

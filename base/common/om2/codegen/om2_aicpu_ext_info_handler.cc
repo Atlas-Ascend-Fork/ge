@@ -331,8 +331,14 @@ Status Om2AicpuExtInfoHandler::UpdateSessionInfo(const uint64_t session_id, cons
 
 Status Om2AicpuExtInfoHandler::UpdateEventId(const uint32_t event_id) const {
   if (async_wait_ == nullptr) {
-    REPORT_INNER_ERR_MSG("E19999", "[OM2] async_wait_ is nullptr.");
-    GELOGE(FAILED, "[OM2][Check][Param] async_wait_ is nullptr.");
+    REPORT_INNER_ERR_MSG("E19999",
+                         "[OM2] Node[%s]: failed to update the event id because the async wait info is not "
+                         "contained in the AiCpu ext info.",
+                         node_name_.c_str());
+    GELOGE(FAILED,
+           "[OM2][Check][Param] Node[%s]: failed to update the event id because the async wait info is not "
+           "contained in the AiCpu ext info.",
+           node_name_.c_str());
     return FAILED;
   }
   async_wait_->waitType = 1U;

@@ -18,25 +18,40 @@
 
 #include "base/common/plugin/ge_make_unique_util.h"
 #include "framework/common/framework_types_internal.h"
+#include "graph/fusion/pattern_internal.h"
 
 namespace ge {
 namespace fusion {
+namespace {
+// matcher 构造 MatchResult 前通过线程局部上下文传入已构建的 pattern 侧索引；
+// 没有上下文（对外直接构造 MatchResult）时按 pattern 最新定义构建。
+std::shared_ptr<const PatternSideIndex> GetOrCreatePatternSideIndex(const Pattern &pattern) {
+  auto &context = GetPatternMatchContext();
+  if ((context.pattern == &pattern) && (context.side_index != nullptr)) {
+    return context.side_index;
+  }
+  return BuildPatternSideIndex(pattern);
+}
+}  // namespace
+
 class MatchResultImpl {
  public:
   explicit MatchResultImpl(const Pattern *const pattern)
-      : pattern_(const_cast<Pattern *>(pattern)), captured_tensors_(pattern) {}
+      : pattern_(const_cast<Pattern *>(pattern)),
+        side_index_(GetOrCreatePatternSideIndex(*pattern)),
+        matched_captured_tensor_(side_index_->GetCapturedSize()) {}
+  // 回溯快照拷贝只复制匹配结果容器与共享索引指针——pattern 侧只读索引
+  // （输出表/捕获表）与匹配结果无关且 pattern 生命周期内不变，由 matcher 上下文共享，
+  // 不再随每次回溯重建与深拷贝。
+  MatchResultImpl(const MatchResultImpl &other)
+      : pattern_(other.pattern_),
+        side_index_(other.side_index_),
+        matched_nodes_(other.matched_nodes_),
+        pattern_node_2_matched_node_(other.pattern_node_2_matched_node_),
+        in_idx_2_out_data_anchor_(other.in_idx_2_out_data_anchor_),
+        out_idx_2_out_data_anchor_(other.out_idx_2_out_data_anchor_),
+        matched_captured_tensor_(other.matched_captured_tensor_) {}
   MatchResultImpl &operator=(const MatchResultImpl &) = delete;
-  MatchResultImpl(const MatchResultImpl &other) : pattern_(other.pattern_), captured_tensors_(other.pattern_) {
-    if (&other != this) {
-      this->pattern_node_2_matched_node_ = other.pattern_node_2_matched_node_;
-      this->in_idx_2_out_data_anchor_ = other.in_idx_2_out_data_anchor_;
-      this->out_idx_2_out_data_anchor_ = other.out_idx_2_out_data_anchor_;
-      this->matched_nodes_ = other.matched_nodes_;
-      this->pattern_ = other.pattern_;
-      this->pattern_outputs_ = other.pattern_outputs_;
-      this->captured_tensors_ = other.captured_tensors_;
-    }
-  }
 
   NodePtr GetMatchedNode(const NodePtr &pattern_node) const {
     const auto iter = pattern_node_2_matched_node_.find(pattern_node);
@@ -61,11 +76,6 @@ class MatchResultImpl {
   }
 
   Status AppendNodeMatchPair(const NodeIo &p_out_anchor, const NodeIo &t_out_anchor) {
-    if (pattern_outputs_.IsEmpty()) {
-      auto pattern_graph = pattern_->GetGraph();
-      GE_ASSERT_SUCCESS(pattern_outputs_.CollectPatternOutput(GraphUtilsEx::GetComputeGraph(pattern_graph)));
-    }
-
     const auto p_node = NodeAdapter::GNode2Node(p_out_anchor.node);
     const auto t_node = NodeAdapter::GNode2Node(t_out_anchor.node);
     pattern_node_2_matched_node_[p_node] = t_node;
@@ -77,13 +87,12 @@ class MatchResultImpl {
       GE_ASSERT_TRUE(AttrUtils::GetInt(p_node->GetOpDesc(), ATTR_NAME_INDEX, data_index));
       GELOGD("[MATCH][NODE] %s(%s) as %d input of match ret.", t_node->GetNamePtr(), t_node->GetTypePtr(), data_index);
       in_idx_2_out_data_anchor_[data_index] = t_out_anchor;
-    } else if (pattern_outputs_.IsPatternOutput(p_node->GetOutDataAnchor(p_out_anchor.index))) {
+    } else if (side_index_->IsPatternOutput(p_node->GetOutDataAnchor(p_out_anchor.index))) {
       size_t pattern_out_idx = UINT64_MAX;
-      GE_ASSERT_SUCCESS(pattern_outputs_.GetOutputIdx(p_node->GetOutDataAnchor(p_out_anchor.index), pattern_out_idx));
+      GE_ASSERT_SUCCESS(side_index_->GetOutputIdx(p_node->GetOutDataAnchor(p_out_anchor.index), pattern_out_idx));
       out_idx_2_out_data_anchor_[pattern_out_idx] = t_out_anchor;
     }
-
-    GE_ASSERT_SUCCESS(captured_tensors_.TryCaptureMatchedTensor(p_out_anchor, t_out_anchor));
+    GE_ASSERT_SUCCESS(TryCaptureMatchedTensor(p_out_anchor, t_out_anchor));
     return SUCCESS;
   }
 
@@ -108,8 +117,6 @@ class MatchResultImpl {
       const auto producer_output = idx_2_out_anchor.second;
       auto out_data_anchor = NodeAdapter::GNode2Node(producer_output.node)->GetOutDataAnchor(producer_output.index);
       GE_ASSERT_NOTNULL(out_data_anchor);
-      // todo 确认一下匹配的时候，单输出多引用场景是否有问题
-      // todo 考虑直接把boundary作为match result的成员
       for (const auto &peer_in_data_anchor : out_data_anchor->GetPeerInDataAnchors()) {
         const auto peer_in_node = peer_in_data_anchor->GetOwnerNode();
         if (matched_nodes_.count(peer_in_node) > 0) {
@@ -130,7 +137,11 @@ class MatchResultImpl {
   }
 
   Status GetCapturedTensor(size_t capture_idx, NodeIo &node_output) const {
-    return captured_tensors_.GetCapturedTensor(capture_idx, node_output);
+    GE_ASSERT_TRUE(capture_idx < matched_captured_tensor_.size());
+    auto out_data_anchor = matched_captured_tensor_[capture_idx];
+    GE_ASSERT_NOTNULL(out_data_anchor);
+    node_output = {NodeAdapter::Node2GNode(out_data_anchor->GetOwnerNode()), out_data_anchor->GetIdx()};
+    return SUCCESS;
   }
 
   const Graph &GetPatternGraph() const {
@@ -138,116 +149,32 @@ class MatchResultImpl {
   }
 
  private:
-  struct PatternOutputs {
-   public:
-    bool IsPatternOutput(const NodePtr &node) const {
-      return output_nodes_.count(node) > 0;
-    }
-    bool IsPatternOutput(const OutDataAnchorPtr &out_anchor) const {
-      auto iter = output_anchors_.find(out_anchor->GetOwnerNode());
-      if (iter == output_anchors_.end()) {
-        return false;
-      }
-      return (iter->second.count(out_anchor->GetIdx()) > 0);
-    }
-
-    bool IsEmpty() const {
-      return output_anchors_.empty();
-    }
-
-    Status GetOutputIdx(const OutDataAnchorPtr &output_anchor, size_t &output_idx) {
-      auto iter = out_data_anchor_2_out_idx_.find(output_anchor);
-      if (iter == out_data_anchor_2_out_idx_.end()) {
-        auto owner_node = output_anchor->GetOwnerNode();
-        GE_ASSERT_NOTNULL(owner_node);
-        GELOGE(FAILED, "Failed to find pattern output idx from Node[%s][%s] output idx[%d]", owner_node->GetNamePtr(),
-               owner_node->GetTypePtr(), output_anchor->GetIdx());
-        return FAILED;
-      }
-      output_idx = iter->second;
+  Status TryCaptureMatchedTensor(const NodeIo &p_node_output, const NodeIo &matched_node_output) {
+    const auto pattern_node = NodeAdapter::GNode2Node(p_node_output.node);
+    GE_ASSERT_NOTNULL(pattern_node);
+    const auto p_out_data_anchor = pattern_node->GetOutDataAnchor(p_node_output.index);
+    if (!side_index_->IsCapturedAnchor(p_out_data_anchor)) {
       return SUCCESS;
     }
-
-    Status CollectPatternOutput(const ComputeGraphPtr &pattern_graph) {
-      auto netoutput = pattern_graph->FindFirstNodeMatchType(NETOUTPUT);
-      GE_ASSERT_NOTNULL(netoutput);
-      for (size_t output_idx = 0U; output_idx < netoutput->GetAllInDataAnchorsSize(); ++output_idx) {
-        auto peer_out_anchor = netoutput->GetInDataAnchor(output_idx)->GetPeerOutAnchor();
-        out_data_anchor_2_out_idx_[peer_out_anchor] = output_idx;
-        output_nodes_.emplace(peer_out_anchor->GetOwnerNode());
-        output_anchors_[peer_out_anchor->GetOwnerNode()].emplace(peer_out_anchor->GetIdx());
-      }
-      return SUCCESS;
-    }
-
-   private:
-    std::set<NodePtr> output_nodes_;
-    std::map<NodePtr, std::set<size_t>> output_anchors_;
-    std::map<OutDataAnchorPtr, size_t> out_data_anchor_2_out_idx_;
-  };
-
-  struct CapturedTensors {
-   public:
-    // init pattern captured tensor
-    explicit CapturedTensors(const Pattern *const pattern) {
-      std::vector<NodeIo> captured_tensors;
-      pattern->GetCapturedTensors(captured_tensors);
-      size_t captured_index = 0U;
-      for (const auto &node_output : captured_tensors) {
-        const auto node = NodeAdapter::GNode2Node(node_output.node);
-        OutDataAnchorPtr out_data_anchor = nullptr;
-        if (node != nullptr) {
-          out_data_anchor = node->GetOutDataAnchor(node_output.index);
-          pattern_captured_set_.emplace(out_data_anchor);
-          pattern_captured_tensor_2_idx_[out_data_anchor] = captured_index;
-        }
-        captured_index++;
-      }
-      matched_captured_tensor_.resize(captured_index + 1);
-    }
-
-    Status TryCaptureMatchedTensor(const NodeIo &p_node_output, const NodeIo &matched_node_output) {
-      const auto pattern_node = NodeAdapter::GNode2Node(p_node_output.node);
-      GE_ASSERT_NOTNULL(pattern_node);
-      const auto p_out_data_anchor = pattern_node->GetOutDataAnchor(p_node_output.index);
-      if (pattern_captured_set_.count(p_out_data_anchor) == 0) {
-        return SUCCESS;
-      }
-
-      const auto matched_node = NodeAdapter::GNode2Node(matched_node_output.node);
-      GE_ASSERT_NOTNULL(matched_node);
-      const auto matched_out_data_anchor = matched_node->GetOutDataAnchor(matched_node_output.index);
-      auto captured_index = pattern_captured_tensor_2_idx_[p_out_data_anchor];
-      GE_ASSERT_TRUE(captured_index < matched_captured_tensor_.size());
-      matched_captured_tensor_[captured_index] = matched_out_data_anchor;
-      GELOGD("[MATCH][CAPTURED]Found captured tensor [%s][%s]output[%d], capture index: %zu.",
-             matched_node->GetNamePtr(), matched_node->GetTypePtr(), matched_out_data_anchor->GetIdx(), captured_index);
-      return SUCCESS;
-    }
-
-    Status GetCapturedTensor(size_t captured_index, NodeIo &node_output) const {
-      GE_ASSERT_TRUE(captured_index < matched_captured_tensor_.size());
-      auto out_data_anchor = matched_captured_tensor_[captured_index];
-      GE_ASSERT_NOTNULL(out_data_anchor);
-      node_output = {NodeAdapter::Node2GNode(out_data_anchor->GetOwnerNode()), out_data_anchor->GetIdx()};
-      return SUCCESS;
-    }
-
-   private:
-    std::set<OutDataAnchorPtr> pattern_captured_set_;
-    std::map<OutDataAnchorPtr, size_t> pattern_captured_tensor_2_idx_;
-
-    std::vector<OutDataAnchorPtr> matched_captured_tensor_;
-  };
+    const auto captured_index = side_index_->GetCapturedIdx(p_out_data_anchor);
+    GE_ASSERT_TRUE(captured_index < matched_captured_tensor_.size());
+    const auto matched_node = NodeAdapter::GNode2Node(matched_node_output.node);
+    GE_ASSERT_NOTNULL(matched_node);
+    const auto matched_out_data_anchor = matched_node->GetOutDataAnchor(matched_node_output.index);
+    matched_captured_tensor_[captured_index] = matched_out_data_anchor;
+    GELOGD("[MATCH][CAPTURED]Found captured tensor [%s][%s]output[%d], capture index: %zu.", matched_node->GetNamePtr(),
+           matched_node->GetTypePtr(), matched_out_data_anchor->GetIdx(), captured_index);
+    return SUCCESS;
+  }
 
   Pattern *pattern_;
-  PatternOutputs pattern_outputs_;
+  std::shared_ptr<const PatternSideIndex> side_index_;  // pattern 侧只读索引（共享，拷贝仅计数+1）
 
   std::set<NodePtr> matched_nodes_;
   std::map<NodePtr, NodePtr> pattern_node_2_matched_node_;
   std::map<size_t, NodeIo> in_idx_2_out_data_anchor_;   // match ret的input边界
   std::map<size_t, NodeIo> out_idx_2_out_data_anchor_;  // match ret的output边界
-  CapturedTensors captured_tensors_;
+  std::vector<OutDataAnchorPtr> matched_captured_tensor_;
 };
 
 MatchResult::MatchResult(const Pattern *pattern) {

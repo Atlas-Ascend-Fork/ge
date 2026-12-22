@@ -1730,8 +1730,11 @@ Status TensorFlowModelParser::GeStoi(const string &input_node_name, const string
     int32_t tmp_index = static_cast<int32_t>(std::stoi(index_str.c_str(), nullptr, 10));
     if ((tmp_index < 0) || (tmp_index > kMaxOutputAnchorIndex)) {
       REPORT_PREDEFINED_ERR_MSG(
-          "E10013", std::vector<const char *>({"parameter", "value"}),
-          std::vector<const char *>({("input_node_name(" + input_node_name + ")").c_str(), index_str.c_str()}));
+          "E10001", std::vector<const char *>({"value", "parameter", "reason"}),
+          std::vector<const char *>({index_str.c_str(), ("input_node_name(" + input_node_name + ")").c_str(),
+                                     ("The output index in the input node name must be in the range [0, " +
+                                      std::to_string(kMaxOutputAnchorIndex) + "].")
+                                         .c_str()}));
       GELOGE(INTERNAL_ERROR, "stl[stoi] input_node_name[%s] indexstr[%s] is out of range!", input_node_name.c_str(),
              index_str.c_str());
       return INTERNAL_ERROR;
@@ -1739,22 +1742,29 @@ Status TensorFlowModelParser::GeStoi(const string &input_node_name, const string
     *index = tmp_index;
   } catch (std::invalid_argument &) {
     REPORT_PREDEFINED_ERR_MSG(
-        "E10014", std::vector<const char *>({"parameter", "value"}),
-        std::vector<const char *>({("input_node_name(" + input_node_name + ")").c_str(), index_str.c_str()}));
+        "E10001", std::vector<const char *>({"value", "parameter", "reason"}),
+        std::vector<const char *>({index_str.c_str(), ("input_node_name(" + input_node_name + ")").c_str(),
+                                   "The output index in the input node name must be a decimal integer, "
+                                   "for example, node:0."}));
     GELOGE(INTERNAL_ERROR, "stl[stoi] input_node_name[%s] indexstr[%s] is invalid argument!", input_node_name.c_str(),
            index_str.c_str());
     return INTERNAL_ERROR;
   } catch (std::out_of_range &) {
     REPORT_PREDEFINED_ERR_MSG(
-        "E10013", std::vector<const char *>({"parameter", "value"}),
-        std::vector<const char *>({("input_node_name(" + input_node_name + ")").c_str(), index_str.c_str()}));
+        "E10001", std::vector<const char *>({"value", "parameter", "reason"}),
+        std::vector<const char *>({index_str.c_str(), ("input_node_name(" + input_node_name + ")").c_str(),
+                                   ("The output index in the input node name must be in the range [0, " +
+                                    std::to_string(kMaxOutputAnchorIndex) + "].")
+                                       .c_str()}));
     GELOGE(INTERNAL_ERROR, "stl[stoi] input_node_name[%s] indexstr[%s] is out of range!", input_node_name.c_str(),
            index_str.c_str());
     return INTERNAL_ERROR;
   } catch (...) {
     REPORT_PREDEFINED_ERR_MSG(
-        "E10014", std::vector<const char *>({"parameter", "value"}),
-        std::vector<const char *>({("input_node_name(" + input_node_name + ")").c_str(), index_str.c_str()}));
+        "E10001", std::vector<const char *>({"value", "parameter", "reason"}),
+        std::vector<const char *>({index_str.c_str(), ("input_node_name(" + input_node_name + ")").c_str(),
+                                   "The output index in the input node name must be a decimal integer, "
+                                   "for example, node:0."}));
     GELOGE(INTERNAL_ERROR, "stl[stoi] input_node_name[%s] indexstr[%s] is bad argument!", input_node_name.c_str(),
            index_str.c_str());
     return INTERNAL_ERROR;

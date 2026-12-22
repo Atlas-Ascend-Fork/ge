@@ -209,7 +209,8 @@ class TensorImpl {
       PtrAdd<StringHead>(string_head, data.size(), i)->addr = static_cast<int64_t>(ptr_size);
       PtrAdd<StringHead>(string_head, data.size(), i)->len = static_cast<int64_t>(data[i].size());
       if (total_size < ptr_size) {
-        REPORT_INNER_ERR_MSG("E19999", "Subtraction invalid, total_size:%zu, ptr_size:%" PRIu64, total_size, ptr_size);
+        REPORT_INNER_ERR_MSG("E19999", "Subtraction invalid, total_size:%zu bytes, ptr_size:%" PRIu64 " bytes",
+                             total_size, ptr_size);
         GELOGE(GRAPH_FAILED, "[Check][Param] Subtraction invalid, total_size: %zu bytes, ptr_size: %" PRIu64 " bytes",
                total_size, ptr_size);
         return GRAPH_FAILED;
@@ -313,7 +314,8 @@ int64_t Shape::GetShapeSize() const {
       }
 
       if (!Int64MulNotOverflow(size, i)) {
-        REPORT_INNER_ERR_MSG("E19999", "mul overflow: %" PRId64 ", %" PRId64, size, i);
+        REPORT_INNER_ERR_MSG("E19999", "mul overflow: %" PRId64 ", %" PRId64 ", the product exceeds INT64_MAX", size,
+                             i);
         GELOGE(GRAPH_FAILED,
                "[Check][Overflow] mul overflow: %" PRId64 ", %" PRId64
                ", the product exceeds "

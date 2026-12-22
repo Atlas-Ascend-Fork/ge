@@ -28,8 +28,10 @@ using ReplacementFn = std::function<GraphUniqPtr(const std::unique_ptr<MatchResu
 
 // PatternFusionPass V1/V2 共享的 match-filter-replace 主循环。
 // V1/V2 仅在钩子绑定上区分，loop 本身在此实现以避免重复。
+// patterns 以非拥有引用传入（调用方容器生命周期覆盖本调用，
+// 内部 PatternMatcherImpl 以 const Pattern* 非拥有方式消费）。
 Status RunPatternFusion(GraphPtr &graph, CustomPassContext &pass_context,
-                        const PatternMatcherConfig &match_config_template, std::vector<PatternUniqPtr> patterns,
+                        const PatternMatcherConfig &match_config_template, const std::vector<PatternUniqPtr> &patterns,
                         const MeetRequirementsFn &meet_requirements, const ReplacementFn &replacement);
 }  // namespace fusion
 }  // namespace ge

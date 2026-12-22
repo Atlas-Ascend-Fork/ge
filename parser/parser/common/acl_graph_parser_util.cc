@@ -115,7 +115,7 @@ static void GetAclParams(const std::map<ge::AscendString, ge::AscendString> &par
 static bool CheckDigitStr(std::string &str) {
   for (char c : str) {
     if (!isdigit(c)) {
-      REPORT_INNER_ERR_MSG("E19999", "param str:%s is not positive integer", str.c_str());
+      REPORT_INNER_ERR_MSG("E19999", "The value %s is not a non-negative integer.", str.c_str());
       GELOGE(domi::FAILED, "[Check][Param] Value[%s] is not a non-negative integer", str.c_str());
       return false;
     }
@@ -190,9 +190,13 @@ domi::Status AclGraphParserUtil::LoadOpsProtoLib() {
   option_tmp.emplace(std::pair<string, string>(string("ge.opsProtoLibPath"), opsproto_path));
   bool is_proto_init = manager->Initialize(option_tmp);
   if (!is_proto_init) {
-    REPORT_INNER_ERR_MSG("E19999", "OpsProtoManager init failed because ops proto path:%s is invalid.",
+    REPORT_INNER_ERR_MSG("E19999",
+                         "OpsProtoManager init failed because ops proto path:%s is invalid, expected a "
+                         "directory containing lib/<os>/<cpu>/*.so.",
                          opsproto_path.c_str());
-    GELOGE(FAILED, "[Invoke][Initialize] Load ops_proto lib failed, ops proto path:%s is invalid.",
+    GELOGE(FAILED,
+           "[Invoke][Initialize] Load ops_proto lib failed, ops proto path:%s is invalid, expected a "
+           "directory containing lib/<os>/<cpu>/*.so.",
            opsproto_path.c_str());
     return FAILED;
   }
@@ -311,9 +315,11 @@ domi::Status AclGraphParserUtil::ParseAclOutputNodes(const string &out_nodes) co
         }
         // stoi: The method may throw an exception: invalid_argument/out_of_range
         if (!CheckDigitStr(key_value_v[1])) {
-          REPORT_PREDEFINED_ERR_MSG(
-              "E10001", std::vector<const char *>({"parameter", "value", "reason"}),
-              std::vector<const char *>({"out_nodes", out_nodes.c_str(), "It is not a positive integer."}));
+          const std::string invalid_index = "\"" + key_value_v[1] + "\".";
+          const std::string reason =
+              "The output index in \"node_name:index\" must be a non-negative integer, but is " + invalid_index;
+          REPORT_PREDEFINED_ERR_MSG("E10001", std::vector<const char *>({"parameter", "value", "reason"}),
+                                    std::vector<const char *>({"out_nodes", out_nodes.c_str(), reason.c_str()}));
           GELOGE(PARAM_INVALID, "[Check][Param] This str:%s must be digit string, while the actual input is %s",
                  key_value_v[1].c_str(), out_nodes.c_str());
           return PARAM_INVALID;
@@ -350,8 +356,10 @@ domi::Status AclGraphParserUtil::ParseAclOutputNodes(const string &out_nodes) co
     return PARAM_INVALID;
   } catch (std::out_of_range &) {
     GELOGE(PARAM_INVALID, "[Check][Param] Invalid of out_nodes: %s ", out_nodes.c_str());
-    REPORT_PREDEFINED_ERR_MSG("E10013", std::vector<const char *>({"parameter", "value"}),
-                              std::vector<const char *>({"out_nodes", out_nodes.c_str()}));
+    REPORT_PREDEFINED_ERR_MSG("E10001", std::vector<const char *>({"parameter", "value", "reason"}),
+                              std::vector<const char *>({"out_nodes", out_nodes.c_str(),
+                                                         "The node index is out of the int32 range; the valid "
+                                                         "range is [0, 2147483647]."}));
     return PARAM_INVALID;
   }
   return SUCCESS;
@@ -816,9 +824,14 @@ FMK_FUNC_HOST_VISIBILITY FMK_FUNC_DEV_VISIBILITY long GetFileLength(const std::s
   }
   unsigned long long file_length = 0;
   if (mmGetFileSize(input_file.c_str(), &file_length) != EN_OK) {
+    // 此处重新获取 errno，避免沿用 RealPath 之后残留的 errno 作为失败原因
+    char_t size_err_buf[kMaxErrStrLen + 1U] = {};
+    const int32_t err_code = mmGetErrorCode();
+    const auto size_err_msg = mmGetErrorFormatMessage(err_code, &size_err_buf[0], kMaxErrStrLen);
+    const std::string size_reason = FormatErrnoReason(err_code, size_err_msg);
     REPORT_PREDEFINED_ERR_MSG("E13001", std::vector<const char *>({"file", "errmsg"}),
-                              std::vector<const char *>({input_file.c_str(), reason.c_str()}));
-    GELOGE(FAILED, "[Open][File] [%s] failed. %s", input_file.c_str(), reason.c_str());
+                              std::vector<const char *>({input_file.c_str(), size_reason.c_str()}));
+    GELOGE(FAILED, "[Open][File] [%s] failed. %s", input_file.c_str(), size_reason.c_str());
     return -1;
   }
 
@@ -917,8 +930,13 @@ FMK_FUNC_HOST_VISIBILITY FMK_FUNC_DEV_VISIBILITY bool ReadProtoFromText(const ch
   std::ifstream fs(real_path.c_str(), std::ifstream::in);
 
   if (!fs.is_open()) {
+    // 此处重新获取 errno，避免沿用 RealPath 之后残留的 errno 作为失败原因
+    char_t open_err_buf[kMaxErrStrLen + 1U] = {};
+    const int32_t err_code = mmGetErrorCode();
+    const auto open_err_msg = mmGetErrorFormatMessage(err_code, &open_err_buf[0], kMaxErrStrLen);
+    const std::string open_reason = FormatErrnoReason(err_code, open_err_msg);
     REPORT_PREDEFINED_ERR_MSG("E13001", std::vector<const char *>({"file", "errmsg"}),
-                              std::vector<const char *>({real_path.c_str(), reason.c_str()}));
+                              std::vector<const char *>({real_path.c_str(), open_reason.c_str()}));
     GELOGE(ge::FAILED, "[Open][ProtoFile] failed, real path is '%s' when original file path is '%s'.",
            real_path.c_str(), file);
     return false;
@@ -941,8 +959,10 @@ FMK_FUNC_HOST_VISIBILITY FMK_FUNC_DEV_VISIBILITY bool ReadProtoFromMem(const cha
                                                                        google::protobuf::Message *message) {
   // size 由上游 uint32_t 显式转换而来，可能已截断为负值；负值转 size_t 会抛出 length_error
   if ((data == nullptr) || (message == nullptr) || (size <= 0)) {
-    REPORT_INNER_ERR_MSG("E19999", "param data or message is nullptr or size is not positive, check invalid");
-    GELOGE(FAILED, "[Check][Param] incorrect parameter. data is nullptr || message is nullptr || size is %d", size);
+    REPORT_INNER_ERR_MSG("E19999", "Parameter check failed: data is nullptr: %d, message is nullptr: %d, size: %d",
+                         static_cast<int32_t>(data == nullptr), static_cast<int32_t>(message == nullptr), size);
+    GELOGE(FAILED, "[Check][Param] Parameter check failed: data is nullptr: %d, message is nullptr: %d, size: %d",
+           static_cast<int32_t>(data == nullptr), static_cast<int32_t>(message == nullptr), size);
     return false;
   }
   std::string str(data, static_cast<size_t>(size));

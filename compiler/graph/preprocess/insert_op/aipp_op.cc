@@ -127,10 +127,12 @@ Status GetDataDimN(const ge::NodePtr &data_node, ge::Format format, int64_t &bat
         batch = shape[NHWC_DIM_N];
         return SUCCESS;
       default:
+        const std::string param_name = data_node->GetName() + " format";
+        const std::string format_str = TypeUtils::FormatToSerialString(format);
         REPORT_PREDEFINED_ERR_MSG(
             "E10001", std::vector<const char_t *>({"parameter", "value", "reason"}),
             std::vector<const char_t *>(
-                {((data_node->GetName() + " format").c_str(), TypeUtils::FormatToSerialString(format)).c_str(),
+                {param_name.c_str(), format_str.c_str(),
                  ("Only format " + TypeUtils::FormatToSerialString(FORMAT_NCHW) + " and " +
                   TypeUtils::FormatToSerialString(FORMAT_NHWC) + " are supported when dynamic AIPP is linked.")
                      .c_str()}));

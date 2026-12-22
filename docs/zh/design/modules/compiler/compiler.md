@@ -303,7 +303,7 @@ classDiagram
     NodeMatcher <|-- NormalNodeMatcher
 ```
 
-匹配算法（`pattern_matcher.cc`）采用**回溯搜索**：
+匹配算法（`pattern_matcher.cc` +内部头`pattern_matcher_impl.h`）采用**回溯搜索**：
 
 1. 从 Pattern 图的输出节点出发，在目标图中查找类型匹配的节点
 2. 沿数据边反向遍历 Pattern 图和目标图，逐节点匹配
@@ -311,6 +311,13 @@ classDiagram
 4. 所有分支匹配成功后，校验子图边界有效性（`InnerSubgraphBoundary`）
 
 从输出节点开始匹配是因为输出节点通常比中间节点少得多——输出节点的类型和数量是 Pattern 最具区分度的部分。从输出开始匹配可以快速剪枝，避免大量无效的中间节点匹配。
+
+候选节点的来源分两种模式（两模式候选序列语义等价，由双实现UT逐次比对验证）：
+
+- **pass级索引模式**（`RunPatternFusion`生产路径）：`PassFusionIndex`在每个pass的Run入口构建一次OpType→节点列表索引，pass内全部pattern与全部`MatchNext()`共享；替换成功后经`ReplaceSubgraphWithValidatedBoundary`出参返回实际移入目标图的新节点并增量追加进索引，后续`MatchNext()`只对新节点收集候选。配合**类型预剪枝**（pattern任一输出类型在图中不存在即跳过该pattern的匹配流程）消除不命中pattern的空转扫描。
+- **全量重扫模式**（对外`PatternMatcher`类）：每次`MatchNext()`全图重建候选，保持8.5.0以来的既有行为，也是索引模式的等价性对照路径。
+
+替换链（`SubgraphRewriter::Replace` → `ReplaceSubgraph`）的实现层有三处与metadef新入口配合的收敛，语义与基线逐项一致（机制、等价性论证与数据见特性文档2.5.1）：被融合节点的剪除改为先在内存里照抄基线双重循环算出删除集与顺序（`CalcFusedNodePruneOrder`），再交给`GraphUtils::IsolateAndRemoveNodesWithoutRelink`单趟定位、按序重放；执行序继承`GraphUtils::InheritExecutionOrder`的成员判定改为「排序数组+二分」，并在没有跨边界控制边时直接跳过NoOp的建与删；替换图节点经`GraphUtils::IsOpDescLosslessCloneable`判定可无损克隆时直接移入目标图，否则回退`CopyComputeGraph`。免拷贝路径会同时清理数据锚点与控制锚点混连的跨图边，保证返回时的目标图与拷贝路径一致。
 
 ### 3.3 FusionPassExecutor：融合 Pass 的执行器
 
@@ -322,7 +329,7 @@ classDiagram
 当前自定义 Pass 不再只限于 C++ 静态注册。Python pass 也会通过 bridge 先注册到 `PassRegistry`，然后在执行期由三类 adapter 接入现有主流程：
 
 - `PythonFusionBasePassAdapter` 直接转调 Python `run(graph, context)`
-- `PythonPatternFusionPassAdapter` 复用 C++ `PatternFusionPass::Run()`，只在 `Patterns / MeetRequirements / Replacement` 三个 hook 上回调 Python
+- `PythonPatternFusionPassAdapter`重载`Run()`，直接调用V1/V2共享的`RunPatternFusion`主循环（不经`PatternFusionPassV2::Run`，因此Python pass不进C++侧的`PatternCache`），只在`Patterns / MeetRequirements / Replacement`三个hook上回调Python；`Patterns()`结果在adapter（即executor）生命周期内缓存，首次跨界回调后复用，回调失败不写缓存以保留重试语义
 - `PythonDecomposePassAdapter` 复用 C++ `DecomposePass::Run()`，只在 `MeetRequirements / Replacement` 两个 hook 上回调 Python
 
 这个设计保证了 `FusionPassExecutor`、`PassRegistry`、`PatternFusionPass` 和 `DecomposePass` 的既有执行语义不需要为 Python 另起一套平行调度框架。

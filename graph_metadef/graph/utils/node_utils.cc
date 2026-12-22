@@ -1110,8 +1110,10 @@ NodePtr NodeUtils::CreatNodeWithoutGraph(const OpDescPtr op_desc) {
   }
   auto node_ptr = shared_ptr<Node>(new (std::nothrow) Node(op_desc, nullptr));
   if (node_ptr == nullptr) {
-    REPORT_INNER_ERR_MSG("E19999", "create node failed.");
-    GELOGE(GRAPH_FAILED, "[Create][Node] node_ptr is NULL!");
+    REPORT_INNER_ERR_MSG("E19999", "Create node %s(%s) failed.", op_desc->GetName().c_str(),
+                         op_desc->GetType().c_str());
+    GELOGE(GRAPH_FAILED, "[Create][Node] Create node %s(%s) failed.", op_desc->GetName().c_str(),
+           op_desc->GetType().c_str());
     return nullptr;
   }
   return node_ptr;

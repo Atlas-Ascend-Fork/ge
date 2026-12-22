@@ -732,11 +732,16 @@ Status Om2PackageHelper::ExtractVisualJson(const void *model_data, size_t model_
                                   (om2_data.models[0]->debug->visual_json != nullptr));
   if ((deserialize_ret != 0U) || !visual_json_valid) {
     const auto report_extract_failed = [](const char *reason) {
-      (void)REPORT_PREDEFINED_ERR_MSG("E10059", std::vector<const char *>({"stage", "reason"}),
-                                      std::vector<const char *>({"ExtractVisualJson", reason}));
+      (void)REPORT_PREDEFINED_ERR_MSG(
+          "E10059", std::vector<const char *>({"stage", "reason"}),
+          std::vector<const char *>({"Extracting the visual JSON from the OM2 model", reason}));
       GELOGE(FAILED, "[OM2] Extracting the visual JSON from the OM2 model failed. Reason: %s", reason);
     };
-    report_extract_failed("Failed to extract visual JSON from OM2 archive");
+    report_extract_failed((deserialize_ret != 0U)
+                              ? "Failed to deserialize the OM2 model data, the model data may be damaged or is not a "
+                                "valid OM2 model"
+                              : "The visual JSON is missing in the OM2 model, regenerate the OM2 model with the "
+                                "matching ATC and retry");
     return FAILED;
   }
 

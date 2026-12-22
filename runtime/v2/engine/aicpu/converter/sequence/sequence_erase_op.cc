@@ -15,6 +15,7 @@
 #include "tensor_sequence.h"
 #include "resource_mgr.h"
 #include "framework/common/debug/ge_log.h"
+#include "graph/utils/type_utils.h"
 
 namespace gert {
 ge::graphStatus SequenceEraseCompute(KernelContext *context) {
@@ -90,12 +91,12 @@ ge::graphStatus SequenceEraseCompute(KernelContext *context) {
       default:
         GELOGE(ge::PARAM_INVALID,
                "Sequence Erase input index data type should be DT_INT32 "
-               "or DT_INT64, [%u] is not supported.",
-               erase_index_type);
+               "or DT_INT64, %s is not supported.",
+               ge::TypeUtils::DataTypeToSerialString(erase_index_type).c_str());
         REPORT_INNER_ERR_MSG("E39999",
                              "Sequence Erase input index data type should be DT_INT32 "
-                             "or DT_INT64, [%u] is not supported.",
-                             erase_index_type);
+                             "or DT_INT64, %s is not supported.",
+                             ge::TypeUtils::DataTypeToSerialString(erase_index_type).c_str());
         return ge::PARAM_INVALID;
     }
     output_idx++;

@@ -76,10 +76,17 @@ ge::graphStatus GetLibPath(std::string &lib_path) {
 
   lib_path = opp_path + kHostCpuLibRelativePath;
   if (GetRealPath(lib_path) != ge::GRAPH_SUCCESS) {
+    const std::string new_lib_path = lib_path;
     lib_path = opp_path + kHostCpuLibRelativePathOld;
     if (GetRealPath(lib_path) != ge::GRAPH_SUCCESS) {
-      REPORT_INNER_ERR_MSG("E19999", "GetLibPath failed, lib_path = %s", lib_path.c_str());
-      GELOGE(ge::INTERNAL_ERROR, "[Invoke][GetLibPath] failed. path = %s", lib_path.c_str());
+      REPORT_INNER_ERR_MSG("E19999",
+                           "The constant folding library libconstant_folding_ops.so is not found under "
+                           "ASCEND_OPP_PATH, checked paths: %s and %s",
+                           new_lib_path.c_str(), lib_path.c_str());
+      GELOGE(ge::INTERNAL_ERROR,
+             "[Invoke][GetLibPath] The constant folding library libconstant_folding_ops.so is not found under "
+             "ASCEND_OPP_PATH, checked paths: %s and %s",
+             new_lib_path.c_str(), lib_path.c_str());
       return ge::INTERNAL_ERROR;
     }
   }

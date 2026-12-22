@@ -599,7 +599,7 @@ void UpdateOpModuleFromStaicToDynamicAndAddPrefix(const TbeOpInfo &tbeOpInfo, st
  * @return [out] bool         the check result
  */
 bool IsOpParameterValid(const std::string &opModule, const std::string &opFuncName) {
-  TE_FUSION_CHECK(!(IsNameValid(opModule, "/.")), {
+  TE_FUSION_CHECK(!(IsNameValid(opModule, "/.@")), {
     TE_ERRLOG("Check opModule failed.");
     return false;
   });

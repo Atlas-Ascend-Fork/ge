@@ -117,10 +117,14 @@ Status LabelSwitchByIndexTaskCodeBuilder::ParseTaskRunParam(const domi::TaskDef 
   std::vector<uint64_t> mem_types;
   const auto input_data_addrs = om2::ModelUtils::GetInputAddrsValue(rts_param, op_desc, mem_types);
   if ((input_data_addrs.size() != kLabelSwitchIndexNum) || (input_size != kLabelSwitchIndexNum)) {
-    REPORT_INNER_ERR_MSG("E19999", "[OM2] Op:%s, input_data_addrs.size():%zu or input size:%zu != %u, check invalid",
-                         op_desc->GetName().c_str(), input_data_addrs.size(), input_size, STREAM_SWITCH_INPUT_NUM);
-    GELOGE(FAILED, "[OM2][Check][Param] Op:%s, input_data_addrs.size():%zu, input size:%zu != %u.",
-           op_desc->GetName().c_str(), input_data_addrs.size(), input_size, STREAM_SWITCH_INPUT_NUM);
+    REPORT_INNER_ERR_MSG("E19999",
+                         "[OM2] Op:%s, input_data_addrs.size() %zu or input size %zu is not equal to the expected "
+                         "value %zu.",
+                         op_desc->GetName().c_str(), input_data_addrs.size(), input_size, kLabelSwitchIndexNum);
+    GELOGE(FAILED,
+           "[OM2][Check][Param] Op:%s, input_data_addrs.size() %zu or input size %zu is not equal to the expected "
+           "value %zu.",
+           op_desc->GetName().c_str(), input_data_addrs.size(), input_size, kLabelSwitchIndexNum);
     return FAILED;
   }
 

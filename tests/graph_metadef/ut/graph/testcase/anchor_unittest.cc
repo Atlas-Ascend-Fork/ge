@@ -682,4 +682,35 @@ TEST_F(AnchorUt, IncCov_GetPeerAnchorsPtrWithPeers) {
   EXPECT_EQ(out_ctrl->GetPeerInControlAnchorsPtr().size(), 1);
   EXPECT_EQ(out_ctrl->GetPeerInDataAnchors().size(), 1);
 }
+
+TEST_F(AnchorUt, GetPeerInDataAnchorsPtrBuffer_MatchesByValue) {
+  ut::GraphBuilder builder = ut::GraphBuilder("graph");
+  auto src = builder.AddNode("Src", "Data", 1, 1);
+  auto dst1 = builder.AddNode("Dst1", "Data", 1, 1);
+  auto dst2 = builder.AddNode("Dst2", "Data", 1, 1);
+  auto ctrl = builder.AddNode("Ctrl", "Data", 1, 1);
+
+  auto out_anch = src->GetOutDataAnchor(0);
+  ASSERT_EQ(out_anch->LinkTo(dst1->GetInDataAnchor(0)), GRAPH_SUCCESS);
+  ASSERT_EQ(out_anch->LinkTo(dst2->GetInDataAnchor(0)), GRAPH_SUCCESS);
+  ASSERT_EQ(out_anch->LinkTo(ctrl->GetInControlAnchor()), GRAPH_SUCCESS);
+  ASSERT_EQ(out_anch->GetPeerInControlAnchors().size(), 1U);
+
+  const auto expected = out_anch->GetPeerInDataAnchorsPtr();
+  ASSERT_EQ(expected.size(), 2U);
+  std::vector<InDataAnchor *> out;
+  out_anch->GetPeerInDataAnchorsPtr(out);
+  ASSERT_EQ(out.size(), expected.size());
+  for (size_t i = 0U; i < out.size(); ++i) {
+    EXPECT_EQ(out[i], expected[i]);
+  }
+
+  // Append semantics: existing content is preserved.
+  InDataAnchor *const keep = dst1->GetInDataAnchor(0).get();
+  out.clear();
+  out.push_back(keep);
+  out_anch->GetPeerInDataAnchorsPtr(out);
+  EXPECT_EQ(out.front(), keep);
+  EXPECT_EQ(out.size(), expected.size() + 1U);
+}
 }  // namespace ge

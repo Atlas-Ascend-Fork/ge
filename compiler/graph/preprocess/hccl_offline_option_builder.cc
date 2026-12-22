@@ -39,7 +39,7 @@ Status HcclOfflineOptionBuilder::Initialize(const std::string &soc_version, cons
   if (logic_topo_config.empty() && !hccl_sub_comm_config.empty()) {
     GELOGE(FAILED, "missing parameter: cluster_config.");
     REPORT_PREDEFINED_ERR_MSG("E10058", std::vector<const char *>({"parameter"}),
-                              std::vector<const char *>({"cluster config"}));
+                              std::vector<const char *>({"cluster config (--cluster_config)"}));
     return FAILED;
   }
   // 如果soc_version为空，直接报错，因为soc_version是离线模型中必填的参数。

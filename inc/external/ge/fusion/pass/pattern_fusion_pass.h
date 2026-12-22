@@ -53,6 +53,8 @@ class PatternFusionPass : public FusionBasePass {
  protected:
   /**
    * 定义一个或多个pattern，用于表达希望匹配的图结构
+   * 注意：Patterns() 须返回与目标图无关的常量模板。框架按 pass_name 缓存其结果，
+   * 每个 GE 初始化周期内至多调用一次（GELib::Finalize 时清空缓存），之后各次 Run 直接复用缓存
    * @return 多个pattern指针
    * @since 8.5.0(2025-12)
    */
@@ -62,6 +64,8 @@ class PatternFusionPass : public FusionBasePass {
    * 该函数为匹配节点的过滤器
    *
    * 若子类不重新实现，默认返回true
+   * 注意：本回调与 Replacement() 均不得修改目标图。需要改图请使用普通图 pass，
+   * 替换所需的辅助节点放入 Replacement() 返回的替换图
    * @param match_result
    * @return
    * @since 8.5.0(2025-12)
@@ -70,6 +74,8 @@ class PatternFusionPass : public FusionBasePass {
 
   /**
    * 定义替换结构，入参中传入的match_result可以用于获取输入shape，子类可对replacement进行shape推导或checksupport
+   * 注意：框架可能直接把替换图中的节点移入目标图，因此每次调用都须返回新建的替换图，
+   * 不能重复使用同一张图或它的拷贝
    * @param match_result
    * @return
    * @since 8.5.0(2025-12)
@@ -116,6 +122,8 @@ class PatternFusionPassV2 : public FusionBasePass {
  protected:
   /**
    * 定义一个或多个pattern，用于表达希望匹配的图结构
+   * 注意：Patterns() 须返回与目标图无关的常量模板。框架按 pass_name 缓存其结果，
+   * 每个 GE 初始化周期内至多调用一次（GELib::Finalize 时清空缓存），之后各次 Run 直接复用缓存
    * @return 多个pattern指针
    * @since 9.1.0(2026-05)
    */
@@ -124,12 +132,14 @@ class PatternFusionPassV2 : public FusionBasePass {
   /**
    * 对匹配结果做条件校验，返回 true 表示允许替换。默认返回 true。
    * 相比 V1，本钩子可读取 pass_context 获取配置项 / 写入错误信息后再决策。
+   * 注意：与 V1 相同，本回调与 Replacement() 均不得修改目标图。
    * @since 9.1.0(2026-05)
    */
   virtual bool MeetRequirements(const std::unique_ptr<MatchResult> &match_result, CustomPassContext &pass_context);
 
   /**
    * 返回与 match_result 对应的替换子图。子类可向 pass_context 写入错误信息后返回 nullptr 终止替换。
+   * 注意：与 V1 相同，每次调用都须返回新建的替换图，不能重复使用同一张图或它的拷贝。
    * @since 9.1.0(2026-05)
    */
   virtual GraphUniqPtr Replacement(const std::unique_ptr<MatchResult> &match_result,

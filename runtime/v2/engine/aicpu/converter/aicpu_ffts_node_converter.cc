@@ -572,15 +572,15 @@ LowerResult LoweringFFTSAiCpuTfNode(const ge::NodePtr &node, const FFTSLowerInpu
 LowerResult LoweringFFTSAiCpuNode(const ge::NodePtr &node, const FFTSLowerInput &lower_input) {
   if ((node == nullptr) || (node->GetOpDescBarePtr() == nullptr)) {
     GELOGE(ge::PARAM_INVALID, "[Check][Op]The node or its op desc is nullptr.");
-    REPORT_INNER_ERR_MSG("E19999", "Can not find op.");
-    return {HyperStatus::ErrorStatus(static_cast<const char *>("Can not find op")), {}, {}, {}};
+    REPORT_INNER_ERR_MSG("E19999", "The node or its op desc is nullptr.");
+    return {HyperStatus::ErrorStatus(static_cast<const char *>("The node or its op desc is nullptr.")), {}, {}, {}};
   }
   auto ret = CheckFFTSLowerInput(lower_input);
   if (!ret.IsSuccess()) {
-    GELOGE(ge::PARAM_INVALID, "[Check][LowerInput]Op %s type %s lower_input is invalid.", node->GetName().c_str(),
-           ge::NodeUtils::GetNodeType(node).c_str());
-    REPORT_INNER_ERR_MSG("E19999", "Op %s type %s lower_input is invalid.", node->GetName().c_str(),
-                         ge::NodeUtils::GetNodeType(node).c_str());
+    GELOGE(ge::PARAM_INVALID, "[Check][LowerInput]Op %s type %s lower_input is invalid, reason:%s.",
+           node->GetName().c_str(), ge::NodeUtils::GetNodeType(node).c_str(), ret.GetErrorMessage());
+    REPORT_INNER_ERR_MSG("E19999", "Op %s type %s lower_input is invalid, reason:%s.", node->GetName().c_str(),
+                         ge::NodeUtils::GetNodeType(node).c_str(), ret.GetErrorMessage());
     return {ret, {}, {}, {}};
   }
   if (node->GetOpDescBarePtr()->GetOpKernelLibName() == ge::kEngineNameAiCpuTf) {

@@ -170,10 +170,41 @@ class HybridModelRtV2Executor : public HybridModelExecutor {
   Status PrepareRtInputFromGertTensor(const size_t input_index, const gert::Tensor &arg_input,
                                       ge::Allocator *const allocator, int32_t cur_device_id, size_t &copy_index,
                                       std::vector<MemBlock *> &input_mem_block);
+  // 输入合并拷贝：单次 Execute 内有效的合并计划（栈上对象）
+  struct InputMergePlan {
+    std::vector<size_t> member_indexes;  // 合并组成员输入索引（升序）
+    std::vector<size_t> member_offsets;  // 512B 对齐偏移（Byte），与连续块/缓冲区布局 1:1
+    size_t total_size = 0U;              // 组总大小（Byte）
+    bool Valid() const {
+      return member_indexes.size() >= 2U;
+    }
+  };
+
+  // 输入合并拷贝：两种输入形态（InputData blob / gert::Tensor）的统一访问入口
+  struct InputMergeSource {
+    enum class Kind { kInputData, kGertTensor };
+    Kind kind;
+    const InputData *input_data = nullptr;
+    const std::vector<gert::Tensor> *gert_inputs = nullptr;
+  };
+
+  // 输入合并拷贝：执行器级上下文（Init → 析构）
+  struct InputMergeContext {
+    enum class FallbackReason : uint32_t { kNone = 0U, kInit = 1U, kAlloc = 2U, kCopy = 3U };
+    uint64_t fusion_threshold = 0U;          // ge.exec.input_fusion_size 读取结果（Byte），未设置或为 0 表示关闭
+    std::unique_ptr<uint8_t[]> host_buffer;  // 预申请的合并缓冲区（普通 host 内存，跨轮复用）
+    size_t host_buffer_capacity =
+        0U;                 // 最坏候选容量（Byte）：Σ RoundUp(min(输入最大字节数, 阈值), 512)，超阈值输入不计入
+    bool disabled = false;  // 实例级关闭标志（Init 失败或运行期任一合并失败置位）
+    uint64_t merged_frame_count = 0U;                             // DFX：合并触发帧数
+    uint64_t fallback_count = 0U;                                 // DFX：运行期回退次数
+    FallbackReason last_fallback_reason = FallbackReason::kNone;  // DFX：最近一次回退原因
+  };
+
   Status PrepareInputDataRtInputs(const InputData &input_data, ge::Allocator *const allocator,
-                                  std::vector<MemBlock *> &input_mem_block);
+                                  std::vector<MemBlock *> &input_mem_block, const InputMergePlan &merge_plan);
   Status PrepareGertRtInputs(const std::vector<gert::Tensor> &inputs, ge::Allocator *const allocator,
-                             std::vector<MemBlock *> &input_mem_block);
+                             std::vector<MemBlock *> &input_mem_block, const InputMergePlan &merge_plan);
   Status SetPreassignedRtOutputs(const std::vector<TensorValue> &outputs);
   void BuildOutputArgs(ExecuteArgs &args) const;
   void InitGertOutputs(std::vector<gert::Tensor> &outputs);
@@ -188,6 +219,19 @@ class HybridModelRtV2Executor : public HybridModelExecutor {
   Status InitModelArgsAndLoad();
   Status AllocatorRecycle(const aclrtStream stream) const;
   Status RecycleOutputs(std::vector<gert::Tensor> &outputs, const aclrtStream stream) const;
+
+  void InitInputMergeContext(const ge::ComputeGraphPtr &root_graph);
+  bool GetInputMergeCandidate(const InputMergeSource &src, size_t input_index, const void *&addr, size_t &size) const;
+  void FillMergeViewDesc(const InputMergeSource &src, size_t input_index, gert::Tensor &view) const;
+  Status BuildInputMergePlan(const InputMergeSource &src, InputMergePlan &plan) const;
+  Status MergeHostInputsToDevice(const InputMergePlan &plan, const InputMergeSource &src,
+                                 ge::Allocator *const allocator, std::vector<ge::MemBlock *> &input_mem_block);
+  void DisableInputMerge(InputMergeContext::FallbackReason reason);
+  static const char_t *InputMergeFallbackReasonToStr(InputMergeContext::FallbackReason reason);
+  // 合并成功返回 true 且 merge_plan 有效；未成组返回 false；合并失败时置实例关闭标志并清空 merge_plan
+  bool MergeHostInputs(const InputMergeSource &src, ge::Allocator *const allocator,
+                       std::vector<ge::MemBlock *> &input_mem_block, InputMergePlan &merge_plan);
+  bool IsMergePlanMember(const InputMergePlan &merge_plan, size_t input_index, size_t &member_pos) const;
 
   class RunCtx {
     friend class HybridModelRtV2Executor;
@@ -242,6 +286,7 @@ class HybridModelRtV2Executor : public HybridModelExecutor {
   uint8_t logLevel_ = DLOG_DEBUG;
   GuardCheckInfo guard_check_info_;
   MemcpyBatchParam memcpy_batch_params_;
+  InputMergeContext merge_ctx_;
 };
 }  // namespace hybrid
 }  // namespace ge

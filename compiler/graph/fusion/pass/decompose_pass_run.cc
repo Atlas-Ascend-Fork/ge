@@ -108,7 +108,8 @@ Status RunDecomposePass(GraphPtr &graph, CustomPassContext &pass_context, const 
       GELOGW("Failed to mark pass name[%s] on replacement of node[%s][%s], origin pass tracking may be incomplete.",
              pass_name.c_str(), node->GetNamePtr(), node->GetTypePtr());
     }
-    GE_ASSERT_SUCCESS(SubgraphRewriter::Replace(*boundary, *replacement_graph),
+    // 替换图替换后即丢弃，以右值交出所有权，Replace 内部能免拷贝时直接移入其中的节点
+    GE_ASSERT_SUCCESS(SubgraphRewriter::Replace(*boundary, std::move(*replacement_graph)),
                       "Failed to replace node [%s][%s] with replacement graph", node->GetNamePtr(), node->GetTypePtr());
     if (!is_changed) {
       is_changed = true;

@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <map>
 #include <string>
+#include "common/context/local_context.h"
 #include "common/ge_common/ge_types.h"
 #include "common/opskernel/ops_kernel_info_types.h"
 #include "common/om2/codegen/om2_codegen_types.h"
@@ -35,6 +36,13 @@ inline bool IsOm2OnlineMode(const std::map<std::string, std::string> &options, c
 inline bool IsOm2OnlineMode(const bool is_execute_graph = false) {
   const auto options = GetThreadLocalContext().GetAllGraphOptions();
   return IsOm2OnlineMode(options, is_execute_graph);
+}
+
+inline bool IsOm2Mode() {
+  std::string offline_mode;
+  return IsOm2OnlineMode() || (GetLocalOmgContext().run_mode == RunMode::GEN_OM2_MODEL) ||
+         ((GetThreadLocalContext().GetOption(ir_option::OFFLINE_MODE, offline_mode) == GRAPH_SUCCESS) &&
+          (offline_mode == std::to_string(MODEL_FORMAT_OM2)));
 }
 
 struct Om2CompileInfo {

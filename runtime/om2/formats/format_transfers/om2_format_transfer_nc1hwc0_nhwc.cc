@@ -87,12 +87,16 @@ ge::Status CheckShapeRelationForNc1hwc0ToNhwc(const TransArgs &args) {
       (src_shape.at(kNc1hwc0C1) != (Ceil(dst_shape.at(kNhwcC), c0)))) {
     GELOGE(ACL_ERROR_GE_SHAPE_INVALID,
            "[Check][Shape]Failed to check relationship between "
-           "src shape %s and dst shape %s",
-           ShapeToString(src_shape).c_str(), ShapeToString(dst_shape).c_str());
+           "src shape %s and dst shape %s, cube size %" PRId64
+           ", expect src H/W/N equal to dst H/W/N, src C0 equal to cube size, "
+           "src C1 equal to ceil(dst C / cube size)",
+           ShapeToString(src_shape).c_str(), ShapeToString(dst_shape).c_str(), c0);
     REPORT_INNER_ERR_MSG("E19999",
                          "Failed to check relationship between src shape %s "
-                         "and dst shape %s",
-                         ShapeToString(src_shape).c_str(), ShapeToString(dst_shape).c_str());
+                         "and dst shape %s, cube size %" PRId64
+                         ", expect src H/W/N equal to dst H/W/N, src C0 equal to cube size, "
+                         "src C1 equal to ceil(dst C / cube size)",
+                         ShapeToString(src_shape).c_str(), ShapeToString(dst_shape).c_str(), c0);
     return ACL_ERROR_GE_SHAPE_INVALID;
   }
   return ge::SUCCESS;

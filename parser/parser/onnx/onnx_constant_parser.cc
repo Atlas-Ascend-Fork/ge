@@ -239,8 +239,16 @@ Status OnnxConstantParser::ParseConvertTensor(const ge::onnx::TensorProto &tenso
     // support weights shape [0],have no weights
     // count 为 int32，上界必须按 INT32_MAX 判断；按 INT64_MAX 判会让乘积窄化后静默截断
     if (dim < 0 || (count != 0 && (dim > static_cast<int64_t>(INT32_MAX) / count))) {
-      REPORT_INNER_ERR_MSG("E19999", "Dim size is invalid, dim is less than zero or dim size exceeds INT32_MAX.");
-      GELOGE(FAILED, "[Check][Param] Dim size is invalid, dim is less than zero or dim size exceeds INT32_MAX.");
+      REPORT_INNER_ERR_MSG("E19999",
+                           "Dim[%d] value %" PRId64
+                           " is invalid: dim must be >= 0 and dim * count(%d) must not "
+                           "exceed INT32_MAX.",
+                           i, dim, count);
+      GELOGE(FAILED,
+             "[Check][Param] Dim[%d] value %" PRId64
+             " is invalid: dim must be >= 0 and dim * count(%d) must not "
+             "exceed INT32_MAX.",
+             i, dim, count);
       return FAILED;
     }
     count *= dim;

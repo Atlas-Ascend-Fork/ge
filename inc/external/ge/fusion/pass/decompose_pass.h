@@ -49,6 +49,8 @@ class DecomposePass : public FusionBasePass {
   /**
    * 通过对匹配到的node进行条件判断，符合条件返回true
    * 该函数为匹配节点的过滤器
+   * 注意：本回调与 Replacement() 均不得修改目标图。需要改图请使用普通图 pass，
+   * 替换所需的辅助节点放入 Replacement() 返回的替换图
    * @param matched_node
    * @return
    * @since 8.5.0(2025-12)
@@ -56,6 +58,8 @@ class DecomposePass : public FusionBasePass {
   virtual bool MeetRequirements(const GNode &matched_node);
   /**
    * 定义替换结构
+   * 注意：框架可能直接把替换图中的节点移入目标图，因此每次调用都须返回新建的替换图，
+   * 不能重复使用同一张图或它的拷贝
    * @param matched_node 目标图中匹配到的真实节点，携带shape/format等信息
    * @return
    * @since 8.5.0(2025-12)
@@ -102,12 +106,14 @@ class DecomposePassV2 : public FusionBasePass {
   /**
    * 对匹配节点做条件校验，返回 true 表示允许替换。默认返回 true。
    * 相比 V1，本钩子可读取 pass_context 获取配置项 / 写入错误信息后再决策。
+   * 注意：与 V1 相同，本回调与 Replacement() 均不得修改目标图。
    * @since 9.1.0(2026-05)
    */
   virtual bool MeetRequirements(const GNode &matched_node, CustomPassContext &pass_context);
 
   /**
    * 返回与 matched_node 对应的替换子图。子类可向 pass_context 写入错误信息后返回 nullptr 终止替换。
+   * 注意：与 V1 相同，每次调用都须返回新建的替换图，不能重复使用同一张图或它的拷贝。
    * @since 9.1.0(2026-05)
    */
   virtual GraphUniqPtr Replacement(const GNode &matched_node, CustomPassContext &pass_context) = 0;

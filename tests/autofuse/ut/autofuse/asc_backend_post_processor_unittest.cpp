@@ -11264,7 +11264,7 @@ ComputeGraphPtr BuildGraph1(const std::string node_type = "") {
   return builder.GetGraph();
 }
 
-Status CreateMatMulReluAscGraph(ge::AscGraph &graph, std::shared_ptr<AscGraph> &asc_graph) {
+Status CreateMatMulReluAscGraph(ge::AscGraph &graph, std::shared_ptr<AscGraph> &asc_graph, size_t output_count) {
   const Expression M = graph.CreateSizeVar("M");
   const Expression N = graph.CreateSizeVar("N");
 
@@ -11278,6 +11278,7 @@ Status CreateMatMulReluAscGraph(ge::AscGraph &graph, std::shared_ptr<AscGraph> &
 
   af::ascir_op::MatMul matmul("matmul");
   matmul.x1 = data.y;
+  GE_ASSERT_SUCCESS(matmul.ir_attr.SetHas_relu(0));
   matmul.attr.sched.axis = {m.id, n.id};
   *matmul.y.axis = {m.id, n.id};
   *matmul.y.repeats = {M, N};
@@ -11287,6 +11288,13 @@ Status CreateMatMulReluAscGraph(ge::AscGraph &graph, std::shared_ptr<AscGraph> &
   relu.attr.sched.axis = {m.id, n.id};
   *relu.y.axis = {m.id, n.id};
   *relu.y.repeats = {M, N};
+
+  for (size_t i = 0U; i < output_count; ++i) {
+    af::ascir_op::Store store(("store" + std::to_string(i)).c_str());
+    store.x = relu.y;
+    af::ascir_op::Output output(("output" + std::to_string(i)).c_str());
+    output.x = store.y;
+  }
 
   asc_graph = std::make_shared<ge::AscGraph>(graph);
   return SUCCESS;
@@ -11407,7 +11415,7 @@ TEST_F(AscBackendPostProcessorTest, AdapterAndPass_OK) {
   EXPECT_EQ(post_processor.Do(compute_graph), SUCCESS);
 }
 
-TEST_F(AscBackendPostProcessorTest, CubeFixpipSetReluAttr_OK) {
+static void CheckCubeFixpipRelu(size_t output_count, int64_t expected_has_relu) {
   ComputeGraphPtr compute_graph = BuildGraph1("AscBackend");
   ASSERT_NE(compute_graph, nullptr);
 
@@ -11420,7 +11428,7 @@ TEST_F(AscBackendPostProcessorTest, CubeFixpipSetReluAttr_OK) {
 
   ge::AscGraph cube_graph("cube");
   std::shared_ptr<AscGraph> asc_graph;
-  ASSERT_EQ(CreateMatMulReluAscGraph(cube_graph, asc_graph), SUCCESS);
+  ASSERT_EQ(CreateMatMulReluAscGraph(cube_graph, asc_graph, output_count), SUCCESS);
   ASSERT_NE(asc_graph, nullptr);
   attr1->SetAscGraph(asc_graph, loop::FuseType::kCube);
 
@@ -11439,7 +11447,15 @@ TEST_F(AscBackendPostProcessorTest, CubeFixpipSetReluAttr_OK) {
   ASSERT_NE(matmul_ir_attr, nullptr);
   int64_t has_relu = 0;
   EXPECT_EQ(matmul_ir_attr->GetHas_relu(has_relu), SUCCESS);
-  EXPECT_EQ(has_relu, 1);
+  EXPECT_EQ(has_relu, expected_has_relu);
+}
+
+TEST_F(AscBackendPostProcessorTest, CubeFixpipSetReluAttr_OK) {
+  CheckCubeFixpipRelu(1U, 1);
+}
+
+TEST_F(AscBackendPostProcessorTest, CubeFixpipSkipSharedReluWithTwoOutputs) {
+  CheckCubeFixpipRelu(2U, 0);
 }
 
 TEST_F(AscBackendPostProcessorTest, Adaption_EmptyRepeatsAfterLoad_OK) {
@@ -15929,6 +15945,17 @@ TEST_F(AscBackendPostProcessorTest, CompleteAttrWithGraphInvalidAxisNodeValidAxi
   }
 }
 
+static void CheckScalarBroadcastInput(const std::shared_ptr<AscGraph> &graph) {
+  const auto abs = graph->FindNode("x1LocalAbs");
+  ASSERT_NE(abs, nullptr);
+  NodePtr broadcast;
+  ASSERT_EQ(asc_adapt::GetPeerOutNode(abs, broadcast, 0), SUCCESS);
+  ASSERT_EQ(broadcast->GetType(), "Broadcast");
+  NodePtr scalar;
+  ASSERT_EQ(asc_adapt::GetPeerOutNode(broadcast, scalar, 0), SUCCESS);
+  EXPECT_EQ(scalar->GetType(), "Scalar");
+}
+
 // 测试scalar节点所有轴都是无效轴，会保留一根轴
 TEST_F(AscBackendPostProcessorTest, CompleteAttrWithScalarAndAllAxisInvalid) {
   ComputeGraphPtr compute_graph = BuildGraph1("AscBackend");
@@ -15965,9 +15992,8 @@ TEST_F(AscBackendPostProcessorTest, CompleteAttrWithScalarAndAllAxisInvalid) {
   EXPECT_EQ(post_processor.Do(compute_graph), SUCCESS);
 
   EXPECT_EQ(graph_attr->axis.size(), size);
-  printf("CreatAscGraphWithScalarAndAllAxisInvalid node size %lu\n.", size);
+  ASSERT_NO_FATAL_FAILURE(CheckScalarBroadcastInput(attr1->GetAscGraph()));
   for (auto node : af::AscGraphUtils::GetComputeGraph(*(attr1->GetAscGraph()))->GetDirectNode()) {
-    printf("FallBackWithGraphInvalidAxis node %s %s\n.", node->GetName().c_str(), node->GetType().c_str());
     const auto &op_desc = node->GetOpDesc();
     auto node_attr = op_desc->GetAttrsGroup<AscNodeAttr>();
     auto output_tensor_desc = op_desc->MutableOutputDesc(0);
@@ -15983,6 +16009,54 @@ TEST_F(AscBackendPostProcessorTest, CompleteAttrWithScalarAndAllAxisInvalid) {
       EXPECT_EQ(tensor_attr->repeats.size(), size);
       EXPECT_EQ(tensor_attr->strides.size(), size);
     }
+  }
+}
+
+TEST_F(AscBackendPostProcessorTest, BroadcastBothScalarInputsOfEqOnUnitAxis) {
+  GraphBuilder builder("scalar_eq");
+  const auto backend = builder.AddNode("backend", "AscBackend", 0, 1);
+  auto attrs = GetOrCreateAutoFuseAttrs(backend->GetOpDesc());
+  ASSERT_NE(attrs, nullptr);
+  auto graph = std::make_shared<AscGraph>("scalar_eq");
+  const auto axis = graph->CreateAxis("scalar_axis", Symbol(1));
+  af::ascir_op::Scalar lhs("lhs", *graph);
+  lhs.ir_attr.SetValue("128");
+  lhs.y.dtype = DT_FLOAT;
+  af::ascir_op::Scalar rhs("rhs", *graph);
+  rhs.ir_attr.SetValue("0");
+  rhs.y.dtype = DT_FLOAT;
+  af::ascir_op::Eq eq("eq");
+  eq.x1 = lhs.y;
+  eq.x2 = rhs.y;
+  eq.y.dtype = DT_UINT8;
+  af::ascir_op::Store store("store");
+  store.x = eq.y;
+  store.y.dtype = DT_UINT8;
+  af::ascir_op::Output output("output");
+  output.x = store.y;
+  attrs->SetAscGraph(graph);
+
+  auto compute_graph = builder.GetGraph();
+  AscBackendSchedulerAdapter adapter;
+  ASSERT_EQ(adapter.DoBeforePass(compute_graph), SUCCESS);
+  // 重复执行时，已有的 Scalar -> Broadcast 之间不能再次插入 Broadcast。
+  ASSERT_EQ(adapter.DoBeforePass(compute_graph), SUCCESS);
+  ASSERT_EQ(AscGraphPass().Run(compute_graph), SUCCESS);
+  const auto eq_node = graph->FindNode("eq");
+  ASSERT_NE(eq_node, nullptr);
+  for (int32_t idx = 0; idx < 2; ++idx) {
+    NodePtr broadcast;
+    ASSERT_EQ(asc_adapt::GetPeerOutNode(eq_node, broadcast, idx), SUCCESS);
+    ASSERT_EQ(broadcast->GetType(), "Broadcast");
+    NodePtr scalar;
+    ASSERT_EQ(asc_adapt::GetPeerOutNode(broadcast, scalar, 0), SUCCESS);
+    EXPECT_EQ(scalar->GetName(), idx == 0 ? "lhs" : "rhs");
+    TensorAttrInfo info;
+    ASSERT_EQ(BackendUtils::GetNodeTensorAttrInfo(broadcast, info), SUCCESS);
+    EXPECT_EQ(info.axis, std::vector<int64_t>{axis.id});
+    ASSERT_EQ(info.repeats.size(), 1U);
+    EXPECT_TRUE(BackendUtils::IsEqOne(info.repeats[0]));
+    EXPECT_EQ(info.dtype, DT_FLOAT);
   }
 }
 

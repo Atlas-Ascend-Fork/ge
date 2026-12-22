@@ -284,12 +284,12 @@ Status TaskContext::AllocateOutput(const int32_t idx, const GeTensorDesc &tensor
              "%ld bytes.",
              node_item_->NodeName().c_str(), node_item_->NodeType().c_str(), idx, expected_size, allocated_size);
 
-      std::string reason = "The memory " + std::to_string(expected_size) + " required by the output " +
-                           std::to_string(idx) + " of the node " + node_item_->NodeName().c_str() + "(" +
+      std::string reason = "The memory " + std::to_string(expected_size) + " bytes required by output index " +
+                           std::to_string(idx) + " of node " + node_item_->NodeName().c_str() + "(" +
                            node_item_->NodeType().c_str() + ") is greater than the allocated memory " +
-                           std::to_string(allocated_size);
+                           std::to_string(allocated_size) + " bytes";
 
-      REPORT_PREDEFINED_ERR_MSG("E13025", std::vector<const char_t *>({"reason"}),
+      REPORT_PREDEFINED_ERR_MSG("E13031", std::vector<const char_t *>({"reason"}),
                                 std::vector<const char_t *>({reason.c_str()}));
       return GRAPH_PARAM_INVALID;
     }

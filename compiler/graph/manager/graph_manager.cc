@@ -1184,6 +1184,8 @@ Status GraphManager::OptimizeSubGraphWithMultiThreads(ComputeGraphPtr compute_gr
   ThreadPool executor("ge_optsbgrh", thread_num, false);
   std::vector<std::future<Status>> vector_future;
   const auto &root_subgraph_list = sub_graph_map[compute_graph];
+  std::string om_mode = "om";
+  (void)AttrUtils::GetStr(compute_graph, ATTR_NAME_OM_MODE, om_mode);
   std::string op_compile_strategy;
   (void)AttrUtils::GetStr(compute_graph, ATTR_NAME_OP_COMPILE_STRATEGY, op_compile_strategy);
   GELOGD("OptimizeSubGraphWithMultiThreads Process op_compile_strategy:%s", op_compile_strategy.c_str());
@@ -1193,6 +1195,7 @@ Status GraphManager::OptimizeSubGraphWithMultiThreads(ComputeGraphPtr compute_gr
   (void)aclrtGetDevice(&device_id);
   for (const auto &subgraph : root_subgraph_list) {
     GE_CHECK_NOTNULL(subgraph);
+    GE_ASSERT_TRUE(AttrUtils::SetStr(subgraph->GetSubGraph(), ATTR_NAME_OM_MODE, om_mode));
     if (!op_compile_strategy.empty()) {
       (void)AttrUtils::SetStr(subgraph->GetSubGraph(), ATTR_NAME_OP_COMPILE_STRATEGY, op_compile_strategy);
     }
@@ -1209,6 +1212,7 @@ Status GraphManager::OptimizeSubGraphWithMultiThreads(ComputeGraphPtr compute_gr
     auto subgraph_list = sub_graph_map[function_graph];
     for (const auto &subgraph : subgraph_list) {
       GE_CHECK_NOTNULL(subgraph);
+      GE_ASSERT_TRUE(AttrUtils::SetStr(subgraph->GetSubGraph(), ATTR_NAME_OM_MODE, om_mode));
       if (!op_compile_strategy.empty()) {
         (void)AttrUtils::SetStr(subgraph->GetSubGraph(), ATTR_NAME_OP_COMPILE_STRATEGY, op_compile_strategy);
       }
@@ -1559,6 +1563,10 @@ Status GraphManager::RunCustomPass(ConstGraphPtr const_graph) const {
   return SUCCESS;
 }
 
+bool GraphManager::SetRootGraphOmMode(const ComputeGraphPtr &root_graph) {
+  return AttrUtils::SetStr(root_graph, ATTR_NAME_OM_MODE, IsOm2Mode() ? "om2" : "om");
+}
+
 Status GraphManager::PreRun(const GraphNodePtr &graph_node, const std::vector<GeTensor> &inputs,
                             GeRootModelPtr &ge_root_model, uint64_t session_id) {
   GE_CHECK_NOTNULL(graph_node);
@@ -1588,6 +1596,7 @@ Status GraphManager::PreRun(const GraphNodePtr &graph_node, const std::vector<Ge
   GE_CHECK_NOTNULL(graph_node->GetGraph());
   ComputeGraphPtr root_graph = GraphUtilsEx::GetComputeGraph(*graph_node->GetGraph());
   GE_CHECK_NOTNULL(root_graph);
+  GE_ASSERT_TRUE(SetRootGraphOmMode(root_graph));
   graph_node->SetComputeGraph(root_graph);
   GE_CHK_STATUS_RET(BuildModel(graph_node, inputs, root_graph, ge_root_model),
                     "[Build][Model] failed, session_id:%" PRIu64 ", graph_id:%u.", session_id, graph_id);
@@ -1962,7 +1971,7 @@ Status GraphManager::SetFrozenInputAttrs(const GeRootModelPtr &ge_root_model, co
 }
 
 Status GraphManager::LoadGraph(const uint32_t graph_id, const std::map<AscendString, AscendString> &options,
-                               const aclrtStream stream) {
+                               const aclrtStream stream, bool is_specific_stream) {
   GraphNodePtr graph_node = nullptr;
   GE_ASSERT_SUCCESS(GetGraphNode(graph_id, graph_node));
   GE_ASSERT_NOTNULL(graph_node);
@@ -2013,6 +2022,14 @@ Status GraphManager::LoadGraph(const uint32_t graph_id, const std::map<AscendStr
       GE_ASSERT_NOTNULL(summary);
     }
   }
+  if (is_specific_stream) {
+    graph_node->SetIsSpecificStream(true);
+  }
+  GE_MAKE_GUARD(specific_stream_guard, ([&graph_node, is_specific_stream]() {
+                  if (is_specific_stream) {
+                    graph_node->SetIsSpecificStream(false);
+                  }
+                }));
   return InnerLoadGraph(ge_root_model, graph_node, stream);
 }
 
@@ -3146,7 +3163,7 @@ Status GraphManager::GetCompiledModel(uint32_t graph_id, ModelBufferData &model_
     REPORT_PREDEFINED_ERR_MSG("E10001", std::vector<const char *>({"parameter", "value", "reason"}),
                               std::vector<const char *>({ge::OPTION_EXEC_VARIABLE_ACC, "True",
                                                          "This interface is incompatible with the configuration where "
-                                                         "'option ge.exec.variable_acc' is set to \"True\","
+                                                         "'option ge.exec.variable_acc' is set to \"True\"."
                                                          " Please set the option to \"False\" and try again."}));
     GELOGE(UNSUPPORTED,
            "This interface is incompatible with the configuration where"
@@ -3241,12 +3258,12 @@ Status GraphManager::CheckpointHandle(const GraphId &graph_id, const ComputeGrap
     // find the variable node in graph
     while (peer_node != nullptr && peer_node->GetType() != kVariable) {
       if (peer_node->GetAllInDataAnchorsSize() != 1) {
-        REPORT_INNER_ERR_MSG("E19999",
-                             "More than one prior nodes of peer_node:%s(%s) in checkpoint Graph:%u, "
-                             "check invalid",
-                             peer_node->GetName().c_str(), peer_node->GetType().c_str(), graph_id);
-        GELOGE(FAILED, "[Check][Param] More than one prior nodes of peer_node:%s(%s) in checkpoint Graph:%u.",
-               peer_node->GetName().c_str(), peer_node->GetType().c_str(), graph_id);
+        REPORT_INNER_ERR_MSG("E19999", "node:%s(%s) has %u input data anchors, expected 1, in checkpoint Graph:%u",
+                             peer_node->GetName().c_str(), peer_node->GetType().c_str(),
+                             peer_node->GetAllInDataAnchorsSize(), graph_id);
+        GELOGE(FAILED, "[Check][Param] node:%s(%s) has %u input data anchors, expected 1, in checkpoint Graph:%u.",
+               peer_node->GetName().c_str(), peer_node->GetType().c_str(), peer_node->GetAllInDataAnchorsSize(),
+               graph_id);
         return FAILED;
       }
       auto peer_node_in = peer_node->GetAllInDataAnchors().at(0);
@@ -4666,11 +4683,11 @@ Status GraphManager::SaveVariables(const Graph &graph, const std::vector<std::st
 static Status FindVarNodeFromNetoutputIn(NodePtr &peer_node) {
   while (peer_node->GetType() != VARIABLE) {
     if (peer_node->GetAllInDataAnchorsSize() != 1) {
-      REPORT_INNER_ERR_MSG("E19999",
-                           "peer node:%s(%s) of netoutput has more than 1 input in checkpoint Graph, "
-                           "check invalid",
-                           peer_node->GetName().c_str(), peer_node->GetType().c_str());
-      GELOGE(FAILED, "[Check][Param] node:%s has more than 1 input.", peer_node->GetName().c_str());
+      REPORT_INNER_ERR_MSG("E19999", "node:%s(%s) has %u input data anchors, expected 1, in checkpoint Graph",
+                           peer_node->GetName().c_str(), peer_node->GetType().c_str(),
+                           peer_node->GetAllInDataAnchorsSize());
+      GELOGE(FAILED, "[Check][Param] node:%s has %u input data anchors, expected 1.", peer_node->GetName().c_str(),
+             peer_node->GetAllInDataAnchorsSize());
       return FAILED;
     }
     auto peer_node_in_anchor = peer_node->GetAllInDataAnchors().at(0);

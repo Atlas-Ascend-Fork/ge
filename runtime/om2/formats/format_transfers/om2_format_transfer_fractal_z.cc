@@ -99,9 +99,12 @@ ge::Status TransShapeToFzWithGroups(const int64_t n, const int64_t c, const int6
   dst_shape.push_back(cube_k);
   if (!IsShapeValid(dst_shape)) {
     GELOGE(ACL_ERROR_GE_SHAPE_INVALID, "[Check][Shape]Failed, dst shape %s", ShapeToString(dst_shape).c_str());
-    REPORT_PREDEFINED_ERR_MSG(
-        "E10001", std::vector<const char *>({"parameter", "value", "reason"}),
-        std::vector<const char *>({"shape", ShapeToString(dst_shape).c_str(), "Failed to check destination shape."}));
+    const std::string reason =
+        "The destination shape is derived from the source shape and groups. Its dims must be "
+        "non-negative and its total element count must not exceed " +
+        std::to_string(kShapeItemNumMAX) + ".";
+    REPORT_PREDEFINED_ERR_MSG("E10001", std::vector<const char *>({"parameter", "value", "reason"}),
+                              std::vector<const char *>({"shape", ShapeToString(dst_shape).c_str(), reason.c_str()}));
     return ACL_ERROR_GE_SHAPE_INVALID;
   }
   return ge::SUCCESS;

@@ -96,7 +96,7 @@ Status DumpProperties::CheckDumpStep(const std::string &dump_step) const {
       (void)REPORT_PREDEFINED_ERR_MSG(
           "E10001", std::vector<const char *>({"parameter", "value", "reason"}),
           std::vector<const char *>({ge::GetContext().GetReadableName("ge.exec.dumpStep").c_str(), dump_step.c_str(),
-                                     "In range steps, the first step must be greater than or equal to the second step. "
+                                     "In a step range, the first step must be less than the second step. "
                                      "Valid format: '0|5|10-20'."}));
       GELOGE(PARAM_INVALID,
              "[Check][Param] get dump_step value:%s, in a step range, the first step must be less than the second "

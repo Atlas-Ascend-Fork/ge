@@ -11,6 +11,7 @@
 #include "graph/load/model_manager/davinci_model.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdlib>
 #include <cstring>
 #include <numeric>
@@ -77,6 +78,7 @@ constexpr uint32_t kPriorityMax = 7U;
 constexpr uint32_t kTrueBranchStreamCount = 1U;
 constexpr uint32_t kGetDynamicDimsCount = 1U;
 constexpr uint32_t kAddrSize = static_cast<uint32_t>(sizeof(uint64_t));
+constexpr size_t kMaxErrorStringLen = 128U;
 constexpr int32_t kDecimalRadix = 10;
 constexpr int64_t kDataMemAlignSizeCompare = 64;
 constexpr uint32_t kModelL1FusionOpMByteSize = 2097152U;  // 2 * 1024 * 1024
@@ -1827,9 +1829,12 @@ Status DavinciModel::AllocateCombinedWeightMemory(const std::string &combined_we
   const std::string real_path = RealPath(combined_weight_file.c_str());
   std::ifstream ifs(real_path, std::ifstream::binary);
   if (!ifs.is_open()) {
+    std::array<char_t, kMaxErrorStringLen + 1U> err_buf = {};
+    const auto err_msg = mmGetErrorFormatMessage(mmGetErrorCode(), &err_buf[0], kMaxErrorStringLen);
+    const std::string reason = FormatErrnoReason(mmGetErrorCode(), err_msg);
     GELOGE(FAILED, "[Open][File] %s failed.", real_path.c_str());
     REPORT_PREDEFINED_ERR_MSG("E13001", std::vector<const char *>({"file", "errmsg"}),
-                              std::vector<const char *>({real_path.c_str(), "Open file failed"}));
+                              std::vector<const char *>({combined_weight_file.c_str(), reason.c_str()}));
     return FAILED;
   }
   ifs.seekg(0, std::ios::end);
@@ -5839,10 +5844,6 @@ void DavinciModel::Run() {
   GELOGI("Model Run thread start, model_id:%u.", model_id_);
   ModelUtils::SetDevice(run_dev_id);
 
-  // set graphLevelSat
-  if (isGraphLevelSat_) {
-    (void)ge::rtSetStreamTag(rt_model_stream_, model_id_);
-  }
   // DeviceReset before thread run finished!
   GE_MAKE_GUARD(reset_device, [run_dev_id]() { GE_CHK_STATUS(ModelUtils::ResetDevice(run_dev_id)); });
 
@@ -6022,6 +6023,10 @@ Status DavinciModel::ModelRunStart() {
       reusable_stream_allocator_->GetOrCreateRtStream(rt_model_stream_, runtime_model_id_, priority_, stream_flags));
   is_inner_model_stream_ = true;
   GE_CHK_ACL_RET(aclrtSetStreamFailureMode(rt_model_stream_, ACL_STOP_ON_FAILURE));
+  // set graphLevelSat before spawning Run thread to avoid racing with InitModelStream replacing rt_model_stream_
+  if (isGraphLevelSat_) {
+    (void)ge::rtSetStreamTag(rt_model_stream_, model_id_);
+  }
   error_context_ = error_message::GetErrMgrContext();
   thread_id_ = std::thread(&DavinciModel::Run, this);
 

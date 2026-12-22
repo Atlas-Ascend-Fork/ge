@@ -143,6 +143,7 @@ def matmul_add(self, inputs):
 - 一个 `@pattern` 方法只表示一个 pattern。
 - 多个拓扑要写多个 `@pattern` 方法。
 - `@pattern` 不能和 `patterns(self)` 同时使用。
+- `@pattern`描述的必须是与目标图无关的固定结构。GE在一次编译内（包括各个子图）只调用一次`@pattern` / `patterns()`并缓存结果，不要在其中读取目标图或会随时间变化的状态。
 
 ### 3.4 用 meet_requirements 做条件过滤（可选）
 
@@ -159,6 +160,8 @@ def meet_requirements(self, match_result):
 `match_result` 是这次匹配的结果。它可以拿到命中的真实节点，也可以拿到 pattern 中捕获的 Tensor。使用 `@pattern` 时，pattern 中已访问的外部输入会按输入序号自动 capture，`return` 的 pattern 输出会随后按返回顺序自动 capture；未作为 `return` 输出的中间 Tensor 不会自动 capture。
 
 如果只要拓扑匹配成功就替换，可以不写这个方法；默认返回 `True`。
+
+`meet_requirements`和`replacement`都不得修改目标图：不能增删目标图的节点、边，也不能修改匹配到的节点的属性。需要改图时请写成普通pass；替换时需要的辅助节点放进`replacement`返回的结构中。
 
 如果meet\_requirements\(\)方法需要读取编译选项或设置错误信息，可以在参数末尾声明`context`：
 
@@ -217,6 +220,8 @@ def replacement(self, inputs, match_result, context: PassContext):
 ```
 
 如果 replacement 只需要编译期上下文，也可以使用`replacement(self, inputs, context)`。第三个参数只有严格命名为`context`时才按`PassContext`处理，否则按原有语义作为`match_result`传入。未声明`context`的原有写法保持不变。
+
+`replacement`每次被调用都要返回新建的结构，不要缓存同一个图对象后重复返回。GE会把替换结构中的节点直接移入目标图，被移入过的图不能再次使用，否则本次替换会失败并打印错误日志。
 
 ## 4. 什么时候不用 @pattern
 

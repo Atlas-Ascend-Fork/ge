@@ -2988,6 +2988,35 @@ TEST_F(UtestGraphManagerTest, OptimizeSubGraphWithMultiThreads) {
   EXPECT_EQ(graph_manager.OptimizeSubGraphWithMultiThreads(compute_graph, sub_graph_map, session_id), SUCCESS);
 }
 
+TEST_F(UtestGraphManagerTest, PropagateOmModeToRootAndFunctionPartitions) {
+  GraphManager graph_manager;
+  auto root = BuildGraphPartitionCall();
+  auto function = root->GetSubgraph("case_sub");
+  ASSERT_NE(function, nullptr);
+  Graph2SubGraphInfoList partitions;
+  for (const auto &graph : {root, function}) {
+    auto info = std::make_shared<SubGraphInfo>();
+    info->SetSubGraph(std::make_shared<ComputeGraph>("partition"));
+    partitions[graph].push_back(info);
+  }
+  GraphOptionsGuard guard;
+  for (const std::string mode_attr : {"", "om2", "om"}) {
+    if (!mode_attr.empty()) {
+      GetThreadLocalContext().SetGraphOption({{ir_option::OFFLINE_MODE, mode_attr == "om2" ? "7" : "0"}});
+      ASSERT_TRUE(GraphManager::SetRootGraphOmMode(root));
+      std::string root_mode;
+      ASSERT_TRUE(AttrUtils::GetStr(root, ATTR_NAME_OM_MODE, root_mode));
+      EXPECT_EQ(root_mode, mode_attr);
+    }
+    ASSERT_EQ(graph_manager.OptimizeSubGraphWithMultiThreads(root, partitions, 0), SUCCESS);
+    for (const auto &graph : {root, function}) {
+      std::string mode;
+      ASSERT_TRUE(AttrUtils::GetStr(partitions[graph].front()->GetSubGraph(), ATTR_NAME_OM_MODE, mode));
+      EXPECT_EQ(mode, mode_attr.empty() ? "om" : mode_attr);
+    }
+  }
+}
+
 TEST_F(UtestGraphManagerTest, TestGetExcludeEngines) {
   GraphManager graph_manager;
   GraphNodePtr graph_node = MakeShared<ge::GraphNode>(0);

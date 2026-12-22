@@ -22,6 +22,7 @@
 #include "graph/attr_value.h"
 #include "graph/ge_tensor.h"
 #include "graph/utils/tensor_adapter.h"
+#include "graph/utils/type_utils.h"
 #include "base/err_msg.h"
 
 namespace ge {
@@ -154,8 +155,10 @@ class BCast {
                               *(PtrAdd<const InT>(ptr_x2, x2_size, y_index)), data_type, ret);
 
       if (ret != SUCCESS) {
-        REPORT_INNER_ERR_MSG("E19999", "BCastComputeCheck func execute failed, datatype is %d.", data_type);
-        GELOGE(ret, "BCastComputeCheck func execute failed, datatype is %d.", data_type);
+        REPORT_INNER_ERR_MSG("E19999", "Failed to execute BCastComputeCheck, data type is %s.",
+                             TypeUtils::DataTypeToSerialString(data_type).c_str());
+        GELOGE(ret, "Failed to execute BCastComputeCheck, data type is %s.",
+               TypeUtils::DataTypeToSerialString(data_type).c_str());
         return ret;
       }
       v_output.push_back(value);

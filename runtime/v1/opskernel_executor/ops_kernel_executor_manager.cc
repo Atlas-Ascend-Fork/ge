@@ -87,8 +87,10 @@ Status OpsKernelExecutorManager::InitializePlugin(PluginManager &plugin_manager,
                     "[Check][SoFile] not found any valid so file.");
   if (plugin_manager.InvokeAll<std::map<std::string, std::string> &, Status>(kExecutorPluginFuncInitialize, options_) !=
       SUCCESS) {
-    GELOGE(GE_OPS_GET_NO_VALID_SO, "[Invoke][OpsKernelInfo]PluginManager InvokeAll failed.");
-    REPORT_INNER_ERR_MSG("E19999", "PluginManager InvokeAll failed.");
+    GELOGE(GE_OPS_GET_NO_VALID_SO, "[Invoke][OpsKernelInfo]PluginManager InvokeAll failed, func:%s, plugin paths:%s.",
+           kExecutorPluginFuncInitialize.c_str(), plugin_paths.c_str());
+    REPORT_INNER_ERR_MSG("E19999", "PluginManager InvokeAll failed, func:%s, plugin paths:%s.",
+                         kExecutorPluginFuncInitialize.c_str(), plugin_paths.c_str());
     return GE_OPS_GET_NO_VALID_SO;
   }
 

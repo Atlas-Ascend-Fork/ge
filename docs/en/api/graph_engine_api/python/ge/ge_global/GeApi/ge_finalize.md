@@ -22,4 +22,6 @@ None
 
 ## Constraints
 
-If finalization fails, **RuntimeError** is thrown.
+- After [GeApi.ge\_initialize](ge_initialize.md) succeeds, explicitly call this API to release resources once all GE work, including asynchronous tasks, has finished and before the Python interpreter shuts down.
+- Call this API as part of application cleanup. Avoid relying on `__del__` to release resources during interpreter shutdown.
+- If finalization fails, **RuntimeError** is thrown.

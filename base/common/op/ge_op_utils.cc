@@ -9,6 +9,7 @@
  */
 
 #include "framework/common/op/ge_op_utils.h"
+#include <cinttypes>
 
 #include "common/fp16_t/fp16_t.h"
 #include "graph/anchor.h"
@@ -216,8 +217,8 @@ Status OpUtils::SetOutputSliceDataByDataType(void *const data, const int64_t dat
     const int64_t dim_i = input_dims[i];
     const int64_t stride_i = stride[i];
     if (dim_i == 0L) {
-      GELOGE(PARAM_INVALID, "[Check][Param]Invalid, Dim_i of size tensor is 0");
-      REPORT_INNER_ERR_MSG("E19999", "Dim_i of size tensor is 0, invalid");
+      GELOGE(PARAM_INVALID, "[Check][Param]Invalid, Dim[%zu] of size tensor is %" PRId64 ", must not be 0", i, dim_i);
+      REPORT_INNER_ERR_MSG("E19999", "Dim[%zu] of size tensor is %" PRId64 ", must not be 0", i, dim_i);
       return PARAM_INVALID;
     }
     chunk_size = chunk_size / dim_i;

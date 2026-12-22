@@ -13485,4 +13485,52 @@ TEST_F(UtestDavinciModel, InitReadsModelCoreNumFromRootGraphWhenModelHoldsSubGra
   EXPECT_NE(model.Init(), SUCCESS);
 }
 
+TEST_F(UtestDavinciModel, ModelRunStartSetsStreamTagBeforeInitModelStreamDestroysInnerStream) {
+  class StreamTagTrackStub : public RuntimeStub {
+   public:
+    explicit StreamTagTrackStub(std::thread::id expected_tid) : expected_tid_(expected_tid) {}
+    rtError_t rtGeneralCtrl(uintptr_t *ctrl, uint32_t num, uint32_t type) override {
+      if (type == static_cast<uint32_t>(RT_GNL_CTRL_TYPE_STARS_TSK_FLAG) + 1U && ctrl != nullptr && num >= 2U) {
+        on_caller_thread_.store(std::this_thread::get_id() == expected_tid_);
+        tagged_stream_.store(ValueToPtr(static_cast<uint64_t>(ctrl[0U])));
+        tag_id_.store(static_cast<uint32_t>(ctrl[1U]));
+        tag_count_.fetch_add(1U);
+      }
+      return RT_ERROR_NONE;
+    }
+    const std::thread::id expected_tid_;
+    std::atomic<bool> on_caller_thread_{false};
+    std::atomic<void *> tagged_stream_{nullptr};
+    std::atomic<uint32_t> tag_id_{0U};
+    std::atomic<uint32_t> tag_count_{0U};
+  };
+
+  const auto stub = std::make_shared<StreamTagTrackStub>(std::this_thread::get_id());
+  RuntimeStub::SetInstance(stub);
+  GE_MAKE_GUARD(reset_stub, []() { RuntimeStub::Reset(); });
+
+  DavinciModel model(0, nullptr);
+  model.SetId(7U);
+  model.isGraphLevelSat_ = true;
+  model.reusable_stream_allocator_ = ReusableStreamAllocator::Create();
+  ASSERT_NE(model.reusable_stream_allocator_, nullptr);
+
+  ASSERT_EQ(model.ModelRunStart(), SUCCESS);
+  void *const inner_stream = model.rt_model_stream_;
+  ASSERT_NE(inner_stream, nullptr);
+  EXPECT_EQ(stub->tag_count_.load(), 1U);
+  EXPECT_TRUE(stub->on_caller_thread_.load());
+  EXPECT_EQ(stub->tagged_stream_.load(), inner_stream);
+  EXPECT_EQ(stub->tag_id_.load(), 7U);
+
+  model.is_async_mode_ = true;
+  int32_t user_stream_token = 0;
+  ASSERT_EQ(model.InitModelStream(&user_stream_token), SUCCESS);
+  EXPECT_EQ(model.rt_model_stream_, &user_stream_token);
+  EXPECT_FALSE(model.is_inner_model_stream_);
+
+  EXPECT_EQ(model.ModelRunStop(), SUCCESS);
+  EXPECT_EQ(stub->tag_count_.load(), 1U);
+}
+
 }  // namespace ge

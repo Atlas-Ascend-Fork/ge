@@ -32,6 +32,7 @@
 #include "engines/manager/opskernel_manager/ops_kernel_builder_manager.h"
 #include "register/core_num_utils.h"
 #include "acl/acl_rt.h"
+#include "graph/fusion/pass/pattern_cache.h"
 
 namespace ge {
 namespace {
@@ -348,6 +349,9 @@ Status GELib::Finalize() {
     GELOGW("GELib is not initialized");
     return SUCCESS;
   }
+
+  // 释放进程级 pattern 缓存；在途编译线程持有条目的 shared_ptr 拷贝，清空表不影响它们。
+  fusion::PatternCache::GetInstance().Clear();
 
   Status final_state = SUCCESS;
   Status mid_state;

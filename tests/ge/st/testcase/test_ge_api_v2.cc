@@ -3248,4 +3248,230 @@ TEST_F(GeApiV2Test, InitializeWithPcieThroughEnvVarEnabled) {
   (void)unsetenv("OP_PCIE_THROUGH_ACCESS_HOST_MEM_CHECK_ENABLE");
   ReInitGe();
 }
+
+namespace {
+Graph BuildDynamicShapeOpGraph() {
+  const std::vector<int64_t> init_shape = {1, 28, 28, 3};
+  auto data0 = OP_CFG(DATA).InCnt(1).OutCnt(1).Attr(ATTR_NAME_INDEX, 0).TensorDesc(FORMAT_NCHW, DT_FLOAT, init_shape);
+  auto shape0 = OP_CFG(SHAPE).InCnt(1).OutCnt(1).TensorDesc(FORMAT_ND, DT_INT32, {4});
+  auto netoutput = OP_CFG(NETOUTPUT).InCnt(1).OutCnt(1).TensorDesc(FORMAT_ND, DT_INT32, {4});
+  DEF_GRAPH(g_dynamic_shape_op) {
+    CHAIN(NODE("data0", data0)->NODE("shape0", shape0)->NODE("NetOutput", netoutput));
+  };
+  return ToGeGraph(g_dynamic_shape_op);
+}
+
+void RunAutoFuseDynamicExecuteMultiShapeCase(const char *autofuse_flags) {
+  const char *old_flags_env = getenv("AUTOFUSE_FLAGS");
+  const bool had_flags = old_flags_env != nullptr;
+  const std::string old_flags = had_flags ? old_flags_env : "";
+  const char *old_opp_env = getenv("ASCEND_OPP_PATH");
+  const bool had_opp = old_opp_env != nullptr;
+  const std::string old_opp = had_opp ? old_opp_env : "";
+  GE_MAKE_GUARD(restore_env, [&]() {
+    if (had_flags) {
+      (void)setenv("AUTOFUSE_FLAGS", old_flags.c_str(), 1);
+    } else {
+      (void)unsetenv("AUTOFUSE_FLAGS");
+    }
+    if (had_opp) {
+      (void)setenv("ASCEND_OPP_PATH", old_opp.c_str(), 1);
+    } else {
+      (void)unsetenv("ASCEND_OPP_PATH");
+    }
+  });
+
+  ASSERT_EQ(setenv("AUTOFUSE_FLAGS", autofuse_flags, 1), 0);
+  ASSERT_EQ(setenv("ASCEND_OPP_PATH", (EnvPath().GetAscendInstallPath() + "/opp").c_str(), 1), 0);
+  ASSERT_EQ(GEInitializeV2(std::map<AscendString, AscendString>{}), SUCCESS);
+  GE_MAKE_GUARD(reinit_ge, []() {
+    (void)GEFinalizeV2();
+    ReInitGe();
+  });
+
+  std::map<AscendString, AscendString> session_options = {{OPTION_GRAPH_RUN_MODE, "0"}};
+  GeSession session(session_options);
+  Graph graph = gert::ShareGraph::OnlyDataGraph({1, 28, 28, 3}, {1, 28, 28, 3});
+  std::map<AscendString, AscendString> graph_options = {
+      {OPTION_EXEC_DYNAMIC_EXECUTE_MODE, "dynamic_execute"},
+      {OPTION_EXEC_DATA_INPUTS_SHAPE_RANGE, "[-1,-1,-1,-1],[-1,-1,-1,-1]"},
+      {"ge.exec.dynamicInput", "1"},
+      {"ge.shape_generalized_build_mode", "shape_precise"},
+  };
+  constexpr GraphId kGraphId = 1U;
+  ASSERT_EQ(session.AddGraph(kGraphId, graph, graph_options), SUCCESS);
+
+  const std::vector<gert::Shape> shapes = {
+      {1, 28, 28, 3}, {2, 28, 28, 3}, {13, 28, 28, 3}, {5, 30, 32, 3}, {1, 28, 28, 3},
+  };
+  for (const auto &expected_shape : shapes) {
+    const size_t elem_cnt = static_cast<size_t>(expected_shape.GetShapeSize());
+    std::vector<float> buf0(elem_cnt, 1.0F);
+    std::vector<float> buf1(elem_cnt, 0.5F);
+    std::vector<gert::Tensor> inputs(2U);
+    gert::StorageShape storage_shape;
+    storage_shape.MutableOriginShape() = expected_shape;
+    storage_shape.MutableStorageShape() = expected_shape;
+    inputs[0] = {storage_shape, gert::StorageFormat(FORMAT_NCHW, FORMAT_NCHW, {}), gert::kOnDeviceHbm, DT_FLOAT,
+                 buf0.data()};
+    inputs[1] = {storage_shape, gert::StorageFormat(FORMAT_NCHW, FORMAT_NCHW, {}), gert::kOnDeviceHbm, DT_FLOAT,
+                 buf1.data()};
+
+    auto done = std::make_shared<std::promise<std::pair<Status, gert::Shape>>>();
+    auto future = done->get_future();
+    const RunAsyncCallbackV2 callback = [done](Status status, std::vector<gert::Tensor> &outputs) {
+      gert::Shape out_shape;
+      if (!outputs.empty()) {
+        out_shape = outputs[0].GetOriginShape();
+      }
+      done->set_value({status, out_shape});
+    };
+    ASSERT_EQ(session.RunGraphAsync(kGraphId, inputs, callback), SUCCESS);
+    ASSERT_EQ(future.wait_for(std::chrono::seconds(60)), std::future_status::ready);
+    const auto res = future.get();
+    EXPECT_EQ(res.first, SUCCESS);
+    std::vector<int64_t> got_dims;
+    for (size_t i = 0U; i < res.second.GetDimNum(); ++i) {
+      got_dims.push_back(res.second.GetDim(i));
+    }
+    std::vector<int64_t> expect_dims;
+    for (size_t i = 0U; i < expected_shape.GetDimNum(); ++i) {
+      expect_dims.push_back(expected_shape.GetDim(i));
+    }
+    EXPECT_EQ(got_dims, expect_dims) << "flags=" << autofuse_flags;
+  }
+}
+
+void RunAutoFuseDynamicExecuteShapeOpCase(const char *autofuse_flags) {
+  const char *old_flags_env = getenv("AUTOFUSE_FLAGS");
+  const bool had_flags = old_flags_env != nullptr;
+  const std::string old_flags = had_flags ? old_flags_env : "";
+  const char *old_opp_env = getenv("ASCEND_OPP_PATH");
+  const bool had_opp = old_opp_env != nullptr;
+  const std::string old_opp = had_opp ? old_opp_env : "";
+  GE_MAKE_GUARD(restore_env, [&]() {
+    if (had_flags) {
+      (void)setenv("AUTOFUSE_FLAGS", old_flags.c_str(), 1);
+    } else {
+      (void)unsetenv("AUTOFUSE_FLAGS");
+    }
+    if (had_opp) {
+      (void)setenv("ASCEND_OPP_PATH", old_opp.c_str(), 1);
+    } else {
+      (void)unsetenv("ASCEND_OPP_PATH");
+    }
+  });
+
+  ASSERT_EQ(setenv("AUTOFUSE_FLAGS", autofuse_flags, 1), 0);
+  ASSERT_EQ(setenv("ASCEND_OPP_PATH", (EnvPath().GetAscendInstallPath() + "/opp").c_str(), 1), 0);
+  ASSERT_EQ(GEInitializeV2(std::map<AscendString, AscendString>{}), SUCCESS);
+  GE_MAKE_GUARD(reinit_ge, []() {
+    (void)GEFinalizeV2();
+    ReInitGe();
+  });
+
+  std::map<AscendString, AscendString> session_options = {{OPTION_GRAPH_RUN_MODE, "0"}};
+  GeSession session(session_options);
+  Graph graph = BuildDynamicShapeOpGraph();
+  std::map<AscendString, AscendString> graph_options = {
+      {OPTION_EXEC_DYNAMIC_EXECUTE_MODE, "dynamic_execute"},
+      {OPTION_EXEC_DATA_INPUTS_SHAPE_RANGE, "[-1,-1,-1,-1]"},
+      {"ge.exec.dynamicInput", "1"},
+      {"ge.shape_generalized_build_mode", "shape_precise"},
+  };
+  constexpr GraphId kGraphId = 1U;
+  ASSERT_EQ(session.AddGraph(kGraphId, graph, graph_options), SUCCESS);
+
+  const std::vector<gert::Shape> shapes = {
+      {1, 28, 28, 3},
+      {2, 28, 28, 3},
+      {5, 30, 32, 3},
+  };
+  for (const auto &expected_shape : shapes) {
+    const size_t elem_cnt = static_cast<size_t>(expected_shape.GetShapeSize());
+    std::vector<float> buf(elem_cnt, 1.0F);
+    std::vector<gert::Tensor> inputs(1U);
+    gert::StorageShape storage_shape;
+    storage_shape.MutableOriginShape() = expected_shape;
+    storage_shape.MutableStorageShape() = expected_shape;
+    inputs[0] = {storage_shape, gert::StorageFormat(FORMAT_NCHW, FORMAT_NCHW, {}), gert::kOnDeviceHbm, DT_FLOAT,
+                 buf.data()};
+
+    auto done = std::make_shared<std::promise<std::pair<Status, std::vector<int32_t>>>>();
+    auto future = done->get_future();
+    const RunAsyncCallbackV2 callback = [done](Status status, std::vector<gert::Tensor> &outputs) {
+      std::vector<int32_t> vals;
+      if (!outputs.empty() && outputs[0].GetAddr() != nullptr && outputs[0].GetOriginShape().GetShapeSize() == 4 &&
+          outputs[0].GetSize() >= 4U * sizeof(int32_t)) {
+        if (gert::TensorPlacementUtils::IsOnHost(outputs[0].GetPlacement())) {
+          const auto *data = reinterpret_cast<const int32_t *>(outputs[0].GetAddr());
+          vals.assign(data, data + 4);
+        } else {
+          vals.resize(4U, 0);
+          (void)rtMemcpy(vals.data(), vals.size() * sizeof(int32_t), outputs[0].GetAddr(),
+                         vals.size() * sizeof(int32_t), RT_MEMCPY_DEVICE_TO_HOST);
+        }
+      }
+      done->set_value({status, vals});
+    };
+    ASSERT_EQ(session.RunGraphAsync(kGraphId, inputs, callback), SUCCESS);
+    ASSERT_EQ(future.wait_for(std::chrono::seconds(60)), std::future_status::ready);
+    const auto res = future.get();
+    EXPECT_EQ(res.first, SUCCESS);
+    const std::vector<int32_t> expect_vals = {
+        static_cast<int32_t>(expected_shape.GetDim(0)),
+        static_cast<int32_t>(expected_shape.GetDim(1)),
+        static_cast<int32_t>(expected_shape.GetDim(2)),
+        static_cast<int32_t>(expected_shape.GetDim(3)),
+    };
+    EXPECT_EQ(res.second, expect_vals) << "flags=" << autofuse_flags;
+  }
+}
+}  // namespace
+
+TEST_F(GeApiV2Test, AutoFuseDynamicExecuteMultiShapeUpdatesOutputShape) {
+  // slow_test_limit=2000，独立进程首次执行包含 Guard 编译与动态多 shape 异步执行。
+  RunAutoFuseDynamicExecuteMultiShapeCase("--enable_autofuse=true;--experimental_enable_jit_executor_v2=true");
+}
+
+TEST_F(GeApiV2Test, AutoFuseDynamicExecuteShapeOpNotFoldedToStatic) {
+  // slow_test_limit=2000，独立进程首次执行包含切图前动态输入泛化与 Guard 编译。
+  RunAutoFuseDynamicExecuteShapeOpCase("--enable_autofuse=true;--experimental_enable_jit_executor_v2=true");
+}
+
+TEST_F(GeApiV2Test, AutoFuseDynamicExecuteWithSpecificStream) {
+  // slow_test_limit=2000，独立进程首次执行包含 Guard 编译及指定流模型加载。
+  ASSERT_EQ(setenv("AUTOFUSE_FLAGS", "--enable_autofuse=true;--experimental_enable_jit_executor_v2=true", 1), 0);
+  ASSERT_EQ(setenv("ASCEND_OPP_PATH", (EnvPath().GetAscendInstallPath() + "/opp").c_str(), 1), 0);
+  ASSERT_EQ(GEInitializeV2(std::map<AscendString, AscendString>{}), SUCCESS);
+  GE_MAKE_GUARD(reinit_ge, []() {
+    (void)GEFinalizeV2();
+    ReInitGe();
+  });
+  GeSession session(std::map<AscendString, AscendString>{{OPTION_GRAPH_RUN_MODE, "0"}});
+  std::map<AscendString, AscendString> graph_options = {
+      {OPTION_EXEC_DYNAMIC_EXECUTE_MODE, "dynamic_execute"},
+      {OPTION_EXEC_DATA_INPUTS_SHAPE_RANGE, "[-1,-1,-1,-1]"},
+      {"ge.exec.dynamicInput", "1"},
+      {"ge.shape_generalized_build_mode", "shape_precise"},
+      {"ge.graphLevelSat", "1"},
+  };
+  constexpr GraphId kGraphId = 1U;
+  ASSERT_EQ(session.AddGraph(kGraphId, BuildDynamicShapeOpGraph(), graph_options), SUCCESS);
+  aclrtStream stream = nullptr;
+  ASSERT_EQ(aclrtCreateStreamWithConfig(&stream, 0, 0), ACL_SUCCESS);
+  GE_MAKE_GUARD(destroy_stream, [&stream]() { (void)aclrtDestroyStream(stream); });
+  const gert::Shape shape{1, 28, 28, 3};
+  std::vector<float> data(static_cast<size_t>(shape.GetShapeSize()), 1.0F);
+  gert::StorageShape storage_shape;
+  storage_shape.MutableOriginShape() = shape;
+  storage_shape.MutableStorageShape() = shape;
+  std::vector<gert::Tensor> inputs(1U);
+  inputs[0] = {storage_shape, gert::StorageFormat(FORMAT_NCHW, FORMAT_NCHW, {}), gert::kOnDeviceHbm, DT_FLOAT,
+               data.data()};
+  std::vector<gert::Tensor> outputs;
+  ASSERT_EQ(session.RunGraphWithStreamAsync(kGraphId, stream, inputs, outputs), SUCCESS);
+  ASSERT_EQ(outputs.size(), 1U);
+  EXPECT_EQ(outputs[0].GetOriginShape(), gert::Shape{4});
+}
 }  // namespace ge

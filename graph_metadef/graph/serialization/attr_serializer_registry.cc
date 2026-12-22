@@ -76,9 +76,8 @@ void AttrSerializerRegistry::RegisterGeIrAttrSerializer(const GeIrAttrSerializer
 GeIrAttrSerializer *AttrSerializerRegistry::GetSerializer(const TypeId obj_type) {
   const std::map<TypeId, GeIrAttrSerializer *>::const_iterator iter = serializer_map_.find(obj_type);
   if (iter == serializer_map_.cend()) {
-    // print type
-    REPORT_INNER_ERR_MSG("E19999", "Serializer for type has not been registered");
-    GELOGE(FAILED, "Serializer for type[%zu] has not been registered", std::hash<const void *>{}(obj_type));
+    REPORT_INNER_ERR_MSG("E19999", "Serializer for type[%p] has not been registered", obj_type);
+    GELOGE(FAILED, "Serializer for type[%p] has not been registered", obj_type);
     return nullptr;
   }
   return iter->second;

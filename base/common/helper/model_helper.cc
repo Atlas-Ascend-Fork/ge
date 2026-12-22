@@ -261,6 +261,56 @@ size_t CountBodyModelGroups(const GeRootModelPtr &body_root) {
   }
   return count;
 }
+
+// 将模型分区类型转为可读名称, 未枚举到的类型退回为数值字符串
+std::string GetModelPartitionTypeName(const ModelPartitionType type) {
+  switch (type) {
+    case MODEL_DEF:
+      return "MODEL_DEF";
+    case WEIGHTS_DATA:
+      return "WEIGHTS_DATA";
+    case TASK_INFO:
+      return "TASK_INFO";
+    case TBE_KERNELS:
+      return "TBE_KERNELS";
+    case CUST_AICPU_KERNELS:
+      return "CUST_AICPU_KERNELS";
+    case SO_BINS:
+      return "SO_BINS";
+    case FLOW_MODEL:
+      return "FLOW_MODEL";
+    case FLOW_SUBMODEL:
+      return "FLOW_SUBMODEL";
+    case MODEL_INOUT_INFO:
+      return "MODEL_INOUT_INFO";
+    case STATIC_TASK_DESC:
+      return "STATIC_TASK_DESC";
+    case DYNAMIC_TASK_DESC:
+      return "DYNAMIC_TASK_DESC";
+    case TASK_PARAM:
+      return "TASK_PARAM";
+    case TILING_DATA:
+      return "TILING_DATA";
+    case PRE_MODEL_DESC:
+      return "PRE_MODEL_DESC";
+    case PRE_MODEL_SQE:
+      return "PRE_MODEL_SQE";
+    case PRE_KERNEL_ARGS:
+      return "PRE_KERNEL_ARGS";
+    case PRE_MODEL_DESC_EXTEND:
+      return "PRE_MODEL_DESC_EXTEND";
+    case BUNDLE_MODEL_INFO:
+      return "BUNDLE_MODEL_INFO";
+    case BUNDLE_MODEL_VAR_INFO:
+      return "BUNDLE_MODEL_VAR_INFO";
+    case CUSTOM_OPS:
+      return "CUSTOM_OPS";
+    case PYTHON_CUSTOM_OPS:
+      return "PYTHON_CUSTOM_OPS";
+    default:
+      return std::to_string(type);
+  }
+}
 }  // namespace
 
 std::string ModelHelper::output_file_name_;
@@ -1411,8 +1461,10 @@ Status ModelHelper::LoadPartInfoFromModel(const ge::ModelData &model_data, Model
   // Encrypt model need to del temp model/no encrypt model don`t need to del model
   model_data_addr = nullptr;
   GE_IF_BOOL_EXEC(om_load_helper.GetModelPartition(partition.type, partition) != SUCCESS,
-                  GELOGE(FAILED, "[Get][ModelPartition]Failed, partition type is %d", partition.type);
-                  REPORT_INNER_ERR_MSG("E19999", "[Get][ModelPartition]Failed, partition type is %d", partition.type);
+                  GELOGE(FAILED, "[Get][ModelPartition]Failed, partition type is %s",
+                         GetModelPartitionTypeName(partition.type).c_str());
+                  REPORT_INNER_ERR_MSG("E19999", "[Get][ModelPartition]Failed, partition type is %s",
+                                       GetModelPartitionTypeName(partition.type).c_str());
                   return FAILED);
 
   is_assign_model_ = true;

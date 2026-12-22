@@ -89,6 +89,7 @@ const char *const kModifyMixlistError =
     "precision_mode_v2 only can be assigned to 'mixed_float16' or "
     "'mixed_bfloat16' or 'mixed_hif8'(if available).";
 const char *const kInValidValueRange = "The current value is not within the valid range.";
+const char *const kInputFormatValidValues = "Supported values include NCHW, NHWC, ND, NCDHW and NDHWC.";
 
 // parser input_shape_range
 const size_t kSquareBracketsSize = 2;
@@ -300,8 +301,9 @@ Status CheckInputFormat(const std::string &input_format) {
     return ge::SUCCESS;
   }
   if (!ge::TypeUtilsInner::IsFormatValid(input_format.c_str())) {
-    REPORT_PREDEFINED_ERR_MSG("E10001", std::vector<const char *>({"parameter", "value", "reason"}),
-                              std::vector<const char *>({"--input_format", input_format.c_str(), kInValidValueRange}));
+    REPORT_PREDEFINED_ERR_MSG(
+        "E10001", std::vector<const char *>({"parameter", "value", "reason"}),
+        std::vector<const char *>({"--input_format", input_format.c_str(), kInputFormatValidValues}));
     GELOGE(ge::PARAM_INVALID,
            "[Check][InputFormat] --input_format[%s] is invalid, valid formats are such as NCHW, NHWC, ND, NCDHW, "
            "NDHWC, etc.",
@@ -363,9 +365,9 @@ bool CheckDynamicImagesizeInputShapeValid(std::map<std::string, std::vector<int6
   if (!input_format.empty() && !ge::TypeUtilsInner::IsFormatValid(input_format.c_str())) {
     GELOGE(ge::PARAM_INVALID, "[Check][DynamicImagesizeInputShape] input_format [%s] invalid, cannot support now.",
            input_format.c_str());
-    REPORT_PREDEFINED_ERR_MSG(
-        "E10003", std::vector<const char *>({"parameter", "value", "reason"}),
-        std::vector<const char *>({"input_format", input_format.c_str(), "This format is not supported."}));
+    const std::string reason = "This format is not supported. Only NCHW and NHWC are supported for dynamic image size.";
+    REPORT_PREDEFINED_ERR_MSG("E10003", std::vector<const char *>({"parameter", "value", "reason"}),
+                              std::vector<const char *>({"input_format", input_format.c_str(), reason.c_str()}));
     return false;
   }
   int32_t size = 0;
@@ -564,7 +566,7 @@ Status ParseInputShapeRange(const std::string &shape_range,
       return PARAM_INVALID;
     }
     if (shape_range_pair_vec[kShapeRangeVecValueIndex].empty()) {
-      REPORT_PREDEFINED_ERR_MSG("E10048", std::vector<const char *>({"shape", "reason", "sample"}),
+      REPORT_PREDEFINED_ERR_MSG("E10048", std::vector<const char *>({"shape_range", "reason", "sample"}),
                                 std::vector<const char *>({shape_range.c_str(), kEmptyError, kInputShapeRangeSample1}));
       GELOGE(PARAM_INVALID, "[Parse][Parameter]invalid shape_range: \"%s\", reason: %s, correct sample is %s.",
              shape_range.c_str(), kEmptyError, kInputShapeRangeSample1);
@@ -990,7 +992,7 @@ Status CheckCompressWeightParamValid(const std::string &enable_compress_weight,
 Status CheckSparseParamValid(const std::string &sparsity) {
   if ((sparsity != "0") && (sparsity != "1")) {
     REPORT_PREDEFINED_ERR_MSG("E10006", std::vector<const char *>({"parameter", "value"}),
-                              std::vector<const char *>({"--sparsity", sparsity.c_str()}));
+                              std::vector<const char *>({"sparsity", sparsity.c_str()}));
     GELOGE(PARAM_INVALID, "[Check][Param:sparsity]Input parameter[--sparsity]'s value:%s must be 1 or 0.",
            sparsity.c_str());
     return PARAM_INVALID;

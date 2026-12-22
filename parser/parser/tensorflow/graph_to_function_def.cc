@@ -26,6 +26,7 @@ limitations under the License.
 #include "graph_to_function_def.h"
 #include <atomic>
 #include <cstdint>
+#include <cinttypes>
 #include <iostream>
 #include "common/fmk_error_codes.h"
 #include "graph/debug/ge_attr_define.h"
@@ -105,18 +106,19 @@ domi::Status ComputeArgRange(const domi::tensorflow::NodeDef &node_def, const do
     // Same type repeated "num" times.
     domi::tensorflow::AttrValue attr_value;
     // Get attribute number_att, if the attribute does not exist, return failure
-    GE_IF_BOOL_EXEC(
-        !GraphToFunctionDef::FindAttrValue(&node_def, arg_def.number_attr(), attr_value),
-        GELOGE(domi::INTERNAL_ERROR, "In NodeDef %s Attr number_attr does not exist.", node_def.name().c_str());
-        REPORT_INNER_ERR_MSG("E19999", "Attr:number_attr does not exist in node:%s, check invalid",
-                             node_def.name().c_str());
-        return domi::INTERNAL_ERROR);
+    GE_IF_BOOL_EXEC(!GraphToFunctionDef::FindAttrValue(&node_def, arg_def.number_attr(), attr_value),
+                    GELOGE(domi::INTERNAL_ERROR, "In NodeDef %s Attr %s does not exist.", node_def.name().c_str(),
+                           arg_def.number_attr().c_str());
+                    REPORT_INNER_ERR_MSG("E19999", "Attr %s of node %s does not exist.", arg_def.number_attr().c_str(),
+                                         node_def.name().c_str());
+                    return domi::INTERNAL_ERROR);
     const int64_t number = attr_value.i();
     if ((number < 0) || (number > static_cast<int64_t>(INT32_MAX))) {
-      REPORT_INNER_ERR_MSG("E19999", "Attr:%s of node:%s value out of range, check invalid",
-                           arg_def.number_attr().c_str(), node_def.name().c_str());
-      GELOGE(PARAM_INVALID, "Attr:%s of node:%s value out of range.", arg_def.number_attr().c_str(),
-             node_def.name().c_str());
+      REPORT_INNER_ERR_MSG("E19999", "Attr:%s of node:%s value %" PRId64 " is out of range [0, %" PRId64 "]",
+                           arg_def.number_attr().c_str(), node_def.name().c_str(), number,
+                           static_cast<int64_t>(INT32_MAX));
+      GELOGE(PARAM_INVALID, "Attr:%s of node:%s value %" PRId64 " is out of range [0, %" PRId64 "].",
+             arg_def.number_attr().c_str(), node_def.name().c_str(), number, static_cast<int64_t>(INT32_MAX));
       return PARAM_INVALID;
     }
     *num = static_cast<int>(number);
@@ -124,12 +126,12 @@ domi::Status ComputeArgRange(const domi::tensorflow::NodeDef &node_def, const do
     domi::tensorflow::AttrValue attr_value;
     /// Get the attribute type_list_attr, if the attribute does not exist, return
     /// failure
-    GE_IF_BOOL_EXEC(
-        !GraphToFunctionDef::FindAttrValue(&node_def, arg_def.type_list_attr(), attr_value),
-        GELOGE(domi::INTERNAL_ERROR, "In NodeDef %s Attr type_list_attr does not exist.", node_def.name().c_str());
-        REPORT_INNER_ERR_MSG("E19999", "Attr:type_list_attr does not exist in node:%s, check invalid",
-                             node_def.name().c_str());
-        return domi::INTERNAL_ERROR);
+    GE_IF_BOOL_EXEC(!GraphToFunctionDef::FindAttrValue(&node_def, arg_def.type_list_attr(), attr_value),
+                    GELOGE(domi::INTERNAL_ERROR, "In NodeDef %s Attr %s does not exist.", node_def.name().c_str(),
+                           arg_def.type_list_attr().c_str());
+                    REPORT_INNER_ERR_MSG("E19999", "Attr %s of node %s does not exist.",
+                                         arg_def.type_list_attr().c_str(), node_def.name().c_str());
+                    return domi::INTERNAL_ERROR);
     *num = attr_value.list().type_size();
   } else if ((!arg_def.type_attr().empty()) || (arg_def.type() != DT_INVALID)) {
     *num = 1;

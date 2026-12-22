@@ -451,7 +451,9 @@ Status CpuTaskMarkStep::Init(const GroupInfo &group_info, const std::string &dum
   const auto ret = strcpy_s(mark_step_info.dump_step, sizeof(mark_step_info.dump_step), dump_step.c_str());
   if (ret != EOK) {
     REPORT_PREDEFINED_ERR_MSG("E10001", std::vector<const char *>({"parameter", "value", "reason"}),
-                              std::vector<const char *>({"dump_step", dump_step.c_str(), "Dump step is too long."}));
+                              std::vector<const char *>({"dump_step", dump_step.c_str(),
+                                                         "Dump step is too long. The length must not exceed "
+                                                         "1023 characters."}));
     GELOGE(FAILED, "[Call][strcpy_s] strcpy failed, result: %d, dump_step: %s", ret, dump_step.c_str());
     return FAILED;
   }

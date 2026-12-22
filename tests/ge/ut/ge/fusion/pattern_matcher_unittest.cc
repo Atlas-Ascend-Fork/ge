@@ -9,9 +9,15 @@
  */
 #include <gtest/gtest.h>
 #include <gmock/gmock.h>
+#include <algorithm>
+#include <atomic>
+#include <string>
+#include <thread>
+#include <vector>
 #include "common/share_graph.h"
 #include "es_ge_test_ops.h"
 #include "graph/debug/ge_attr_define.h"
+#include "graph/utils/graph_utils.h"
 #include "graph/utils/graph_utils_ex.h"
 #include "graph/utils/node_adapter.h"
 
@@ -19,6 +25,7 @@
 
 #include "ge/fusion/pattern_matcher.h"
 #include "ge/fusion/pattern.h"
+#include "graph/fusion/pattern_matcher_impl.h"
 namespace ge {
 namespace fusion {
 namespace {
@@ -99,6 +106,15 @@ std::unique_ptr<Graph> BuildPartialOutputAnchorsAsPatternOutputGraph(DataType ca
 }
 }  // namespace
 using namespace es;
+GraphPtr BuildIrAttrSharedGraph(const std::string &name) {
+  auto builder = es::EsGraphBuilder(name.c_str());
+  auto esb_graph = builder.GetCGraphBuilder();
+  auto data = EsCreateGraphInput(esb_graph, 0);
+  auto relu = EsRelu(data);
+  esb_graph->SetGraphOutput(relu, 0);
+  return builder.BuildAndReset();
+}
+
 class UtestPatternMatcher : public testing::Test {
  public:
   static void SetUpTestSuite() {
@@ -904,6 +920,472 @@ TEST_F(UtestPatternMatcher, MultiOutput_Output0MoreProducersThanOutput1_AllMatch
   }
 
   EXPECT_EQ(match_ret.size(), static_cast<size_t>(kInstanceNum));
+}
+
+// ==================== 索引增量模式与全量重扫的双实现等价性验证 ====================
+// 同图同 pattern 双实现（对外 PatternMatcher
+// 全量重扫 vs 内部 PatternMatcherImpl + PassFusionIndex 注入）逐次比对 MatchNext 序列。
+namespace {
+// 生成一次匹配的稳定签名：pattern 节点名 → 匹配目标节点名 的有序对序列。ES 构建器对同一 DSL
+// 两次构建产出的节点命名一致，签名跨 pattern 实例稳定，可用于双实现逐项比对。
+std::string MatchSignatureOf(const std::unique_ptr<MatchResult> &match, const Pattern *pattern) {
+  const auto pattern_compute_graph = GraphUtilsEx::GetComputeGraph(pattern->GetGraph());
+  std::vector<std::string> pairs;
+  for (const auto &p_node : pattern_compute_graph->GetDirectNode()) {
+    GNode matched_node;
+    if (match->GetMatchedNode(NodeAdapter::Node2GNode(p_node), matched_node) != SUCCESS) {
+      continue;
+    }
+    const auto t_node = NodeAdapter::GNode2Node(matched_node);
+    pairs.emplace_back(p_node->GetName() + "->" +
+                       ((t_node == nullptr) ? std::string("null") : std::string(t_node->GetNamePtr())));
+  }
+  std::sort(pairs.begin(), pairs.end());
+  std::string signature;
+  for (const auto &pair : pairs) {
+    signature += pair + ";";
+  }
+  return signature;
+}
+
+std::unique_ptr<Pattern> BuildMultiOutputAbsExpReluPattern(const char *graph_name) {
+  auto pattern_graph = es::EsGraphBuilder(graph_name);
+  auto esb_graph = pattern_graph.GetCGraphBuilder();
+  auto data = EsCreateGraphInput(esb_graph, 0);
+  auto abs1 = EsAbs(data);
+  auto exp = EsExp(abs1, 0, 0, 0);
+  auto relu = EsRelu(abs1);
+  esb_graph->SetGraphOutput(exp, 0);
+  esb_graph->SetGraphOutput(relu, 1);
+  auto graph = pattern_graph.BuildAndReset();
+  return std::make_unique<Pattern>(std::move(*graph));
+}
+
+std::shared_ptr<Graph> BuildMultiOutputAbsExpReluTarget(const char *graph_name) {
+  auto target_graph_builder = es::EsGraphBuilder(graph_name);
+  auto esb_target = target_graph_builder.GetCGraphBuilder();
+  for (int i = 0; i < 3; ++i) {
+    auto data_i = EsCreateGraphInput(esb_target, i);
+    auto abs_i = EsAbs(data_i);
+    auto exp_i = EsExp(abs_i, 0, 0, 0);
+    auto relu_i = EsRelu(abs_i);
+    auto add_i = EsAdd(exp_i, relu_i);
+    esb_target->SetGraphOutput(add_i, i);
+  }
+  // decoy：abs→exp 但无 relu，output0 候选多 1 个而 output1 无法配对
+  auto decoy_data = EsCreateGraphInput(esb_target, 3);
+  auto decoy_abs = EsAbs(decoy_data);
+  auto decoy_exp = EsExp(decoy_abs, 0, 0, 0);
+  esb_target->SetGraphOutput(decoy_exp, 3);
+  return std::make_shared<Graph>(*target_graph_builder.BuildAndReset());
+}
+}  // namespace
+
+/*
+ * 双输出 pattern（abs→exp 与 abs→relu 共享 abs）：
+ *                      data
+ *                       abs1
+ *                      /    \
+ *                    exp    relu
+ * 目标图含 3 个完整实例 + 1 个仅有 abs→exp 的 decoy（output0 有候选、output1 无对应实例，
+ * 触发次输出回溯失败），验证索引模式两个输出各自水位增量收集与全量重扫的候选序列一致。
+ */
+TEST_F(UtestPatternMatcher, IndexMode_EquivalentToBaseline_MultiOutput) {
+  const auto target_graph = BuildMultiOutputAbsExpReluTarget("p1_equiv_target");
+  const auto target_compute_graph = GraphUtilsEx::GetComputeGraph(*target_graph);
+
+  // 对照实现：对外 PatternMatcher（每次 MatchNext 全图重扫）
+  std::vector<std::string> baseline_seq;
+  {
+    auto pattern = BuildMultiOutputAbsExpReluPattern("p1_equiv_pattern");
+    Pattern *pattern_raw = pattern.get();
+    PatternMatcher matcher(std::move(pattern), target_graph);
+    std::unique_ptr<MatchResult> match;
+    while ((match = matcher.MatchNext()) != nullptr) {
+      baseline_seq.emplace_back(MatchSignatureOf(match, pattern_raw));
+    }
+  }
+  EXPECT_EQ(baseline_seq.size(), 3U);
+
+  // 索引实现：PassFusionIndex + PatternMatcherImpl 注入（增量水位收集）
+  std::vector<std::string> indexed_seq;
+  {
+    auto pattern = BuildMultiOutputAbsExpReluPattern("p1_equiv_pattern");
+    Pattern *pattern_raw = pattern.get();
+    PassFusionIndex fusion_index(target_compute_graph);
+    PatternMatcherImpl matcher(pattern_raw, target_compute_graph, PatternMatcherConfigBuilder().Build(), &fusion_index);
+    std::unique_ptr<MatchResult> match;
+    while ((match = matcher.MatchNext()) != nullptr) {
+      indexed_seq.emplace_back(MatchSignatureOf(match, pattern_raw));
+    }
+  }
+  EXPECT_EQ(indexed_seq, baseline_seq);
+}
+
+// 单输出链式 pattern（data→abs→relu）多实例 + 无关类型节点干扰，验证索引模式的初始候选
+// 收集与全图扫描顺序一致（匹配按图中实例顺序产出）。
+TEST_F(UtestPatternMatcher, IndexMode_EquivalentToBaseline_ChainMultiInstance) {
+  const auto build_pattern = []() {
+    auto pattern_graph = es::EsGraphBuilder("p1_chain_pattern");
+    auto esb_graph = pattern_graph.GetCGraphBuilder();
+    auto data = EsCreateGraphInput(esb_graph, 0);
+    auto abs1 = EsAbs(data);
+    auto relu = EsRelu(abs1);
+    esb_graph->SetGraphOutput(relu, 0);
+    auto graph = pattern_graph.BuildAndReset();
+    return std::make_unique<Pattern>(std::move(*graph));
+  };
+  const auto build_target = []() {
+    auto target_graph_builder = es::EsGraphBuilder("p1_chain_target");
+    auto esb_target = target_graph_builder.GetCGraphBuilder();
+    for (int i = 0; i < 4; ++i) {
+      auto data_i = EsCreateGraphInput(esb_target, i);
+      auto abs_i = EsAbs(data_i);
+      auto relu_i = EsRelu(abs_i);
+      esb_target->SetGraphOutput(relu_i, i);
+    }
+    // 干扰类型节点：存在但永不匹配
+    auto noise_data = EsCreateGraphInput(esb_target, 4);
+    auto noise_exp = EsExp(noise_data, 0, 0, 0);
+    esb_target->SetGraphOutput(noise_exp, 4);
+    return std::make_shared<Graph>(*target_graph_builder.BuildAndReset());
+  };
+  const auto target_graph = build_target();
+  const auto target_compute_graph = GraphUtilsEx::GetComputeGraph(*target_graph);
+
+  std::vector<std::string> baseline_seq;
+  {
+    auto pattern = build_pattern();
+    Pattern *pattern_raw = pattern.get();
+    PatternMatcher matcher(std::move(pattern), target_graph);
+    std::unique_ptr<MatchResult> match;
+    while ((match = matcher.MatchNext()) != nullptr) {
+      baseline_seq.emplace_back(MatchSignatureOf(match, pattern_raw));
+    }
+  }
+  EXPECT_EQ(baseline_seq.size(), 4U);
+
+  std::vector<std::string> indexed_seq;
+  {
+    auto pattern = build_pattern();
+    Pattern *pattern_raw = pattern.get();
+    PassFusionIndex fusion_index(target_compute_graph);
+    PatternMatcherImpl matcher(pattern_raw, target_compute_graph, PatternMatcherConfigBuilder().Build(), &fusion_index);
+    std::unique_ptr<MatchResult> match;
+    while ((match = matcher.MatchNext()) != nullptr) {
+      indexed_seq.emplace_back(MatchSignatureOf(match, pattern_raw));
+    }
+  }
+  EXPECT_EQ(indexed_seq, baseline_seq);
+}
+
+// pattern 侧预计算开（生产默认）vs 关（关闭后走原热路径逐次求值）
+// vs 全量重扫——三方匹配序列逐项一致（等价性对照）。
+TEST_F(UtestPatternMatcher, PrecalcMode_EquivalentToBaselineAndNoPrecalc) {
+  const auto target_graph = BuildMultiOutputAbsExpReluTarget("p2_precalc_target");
+  const auto target_compute_graph = GraphUtilsEx::GetComputeGraph(*target_graph);
+
+  // 对照：外部 PatternMatcher 全量重扫
+  std::vector<std::string> baseline_seq;
+  {
+    auto pattern = BuildMultiOutputAbsExpReluPattern("p2_precalc_pattern");
+    Pattern *pattern_raw = pattern.get();
+    PatternMatcher matcher(std::move(pattern), target_graph);
+    std::unique_ptr<MatchResult> match;
+    while ((match = matcher.MatchNext()) != nullptr) {
+      baseline_seq.emplace_back(MatchSignatureOf(match, pattern_raw));
+    }
+  }
+  EXPECT_EQ(baseline_seq.size(), 3U);
+
+  // 索引 + 预计算关闭（MatcherOptions.enable_precalc=false，走原热路径）
+  std::vector<std::string> no_precalc_seq;
+  {
+    auto pattern = BuildMultiOutputAbsExpReluPattern("p2_precalc_pattern");
+    Pattern *pattern_raw = pattern.get();
+    PassFusionIndex fusion_index(target_compute_graph);
+    PatternMatcherImpl matcher(pattern_raw, target_compute_graph, PatternMatcherConfigBuilder().Build(), &fusion_index,
+                               MatcherOptions{false});
+    std::unique_ptr<MatchResult> match;
+    while ((match = matcher.MatchNext()) != nullptr) {
+      no_precalc_seq.emplace_back(MatchSignatureOf(match, pattern_raw));
+    }
+  }
+  EXPECT_EQ(no_precalc_seq, baseline_seq);
+
+  // 索引 + 预计算开启（生产默认）
+  std::vector<std::string> precalc_seq;
+  {
+    auto pattern = BuildMultiOutputAbsExpReluPattern("p2_precalc_pattern");
+    Pattern *pattern_raw = pattern.get();
+    PassFusionIndex fusion_index(target_compute_graph);
+    PatternMatcherImpl matcher(pattern_raw, target_compute_graph, PatternMatcherConfigBuilder().Build(), &fusion_index,
+                               MatcherOptions{true});
+    std::unique_ptr<MatchResult> match;
+    while ((match = matcher.MatchNext()) != nullptr) {
+      precalc_seq.emplace_back(MatchSignatureOf(match, pattern_raw));
+    }
+  }
+  EXPECT_EQ(precalc_seq, baseline_seq);
+}
+
+namespace {
+NodePtr FindFirstNodeByType(const ComputeGraphPtr &compute_graph, const std::string &node_type) {
+  for (const auto &node : compute_graph->GetDirectNode()) {
+    if (node->GetType() == node_type) {
+      return node;
+    }
+  }
+  return nullptr;
+}
+
+size_t CountNodesWithId(const ComputeGraphPtr &compute_graph, int64_t node_id) {
+  size_t count = 0U;
+  for (const auto &node : compute_graph->GetDirectNode()) {
+    if (node->GetOpDescBarePtr()->GetId() == node_id) {
+      ++count;
+    }
+  }
+  return count;
+}
+}  // namespace
+
+// 拥有形态的 matcher 只在首次 Initialize 时排序一次：排序会把节点 id 刷成拓扑序号，
+// 把 id 改写为哨兵值后再次 MatchNext 不应覆盖哨兵值。
+TEST_F(UtestPatternMatcher, PatternGraphTopoSort_ExecutedOnceForOwnedMatcher) {
+  constexpr int64_t kSentinelId = 987654321L;
+  auto pattern = BuildMultiOutputAbsExpReluPattern("p2_sort_once_pattern");
+  const auto pattern_compute_graph = GraphUtilsEx::GetComputeGraph(pattern->GetGraph());
+  ASSERT_NE(pattern_compute_graph, nullptr);
+
+  auto target_builder = es::EsGraphBuilder("p2_sort_once_target");
+  auto esb_target = target_builder.GetCGraphBuilder();
+  auto data = EsCreateGraphInput(esb_target, 0);
+  auto abs = EsAbs(data);
+  auto exp = EsExp(abs, 0, 0, 0);
+  auto relu = EsRelu(abs);
+  auto add = EsAdd(exp, relu);
+  esb_target->SetGraphOutput(add, 0);
+  auto target_graph = target_builder.BuildAndReset();
+
+  PatternMatcher matcher(std::move(pattern), std::make_shared<Graph>(*target_graph));
+  EXPECT_NE(matcher.MatchNext(), nullptr);  // 首次 Initialize 完成排序
+
+  const auto node_count = pattern_compute_graph->GetDirectNodesSize();
+  ASSERT_GT(node_count, 0U);
+  for (const auto &node : pattern_compute_graph->GetDirectNode()) {
+    node->GetOpDescBarePtr()->SetId(kSentinelId);
+  }
+  (void)matcher.MatchNext();  // 已初始化，不再排序
+  EXPECT_EQ(CountNodesWithId(pattern_compute_graph, kSentinelId), node_count);
+}
+
+// side index 按 pattern 当前定义构建：CaptureTensor 后重新构建的索引包含最新捕获表。
+TEST_F(UtestPatternMatcher, BuildPatternSideIndex_UsesLatestCapturedTensors) {
+  auto pattern = BuildMultiOutputAbsExpReluPattern("p2_capture_invalidate_pattern");
+  const auto pattern_compute_graph = GraphUtilsEx::GetComputeGraph(pattern->GetGraph());
+  ASSERT_NE(pattern_compute_graph, nullptr);
+  const auto abs_node = FindFirstNodeByType(pattern_compute_graph, "Abs");
+  ASSERT_NE(abs_node, nullptr);
+  const auto abs_out_anchor = abs_node->GetOutDataAnchor(0);
+  ASSERT_NE(abs_out_anchor, nullptr);
+
+  auto index = BuildPatternSideIndex(*pattern);
+  ASSERT_NE(index, nullptr);
+  EXPECT_EQ(index->GetCapturedSize(), 0U);
+  EXPECT_FALSE(index->IsCapturedAnchor(abs_out_anchor));
+
+  pattern->CaptureTensor({NodeAdapter::Node2GNode(abs_node), 0});
+  index = BuildPatternSideIndex(*pattern);
+  ASSERT_NE(index, nullptr);
+  EXPECT_EQ(index->GetCapturedSize(), 1U);
+  EXPECT_TRUE(index->IsCapturedAnchor(abs_out_anchor));
+}
+
+// 匹配上下文守卫在构造 MatchResult 的瞬间设置当前 pattern 的 side index，离开作用域后恢复原上下文。
+TEST_F(UtestPatternMatcher, PatternMatchContextGuard_RestoresPreviousContext) {
+  auto pattern = BuildMultiOutputAbsExpReluPattern("p2_context_pattern");
+  auto index = BuildPatternSideIndex(*pattern);
+  ASSERT_NE(index, nullptr);
+  auto &context = GetPatternMatchContext();
+  context.pattern = nullptr;
+  context.side_index = nullptr;
+  {
+    PatternMatchContextGuard guard(pattern.get(), index);
+    EXPECT_EQ(GetPatternMatchContext().pattern, pattern.get());
+    EXPECT_EQ(GetPatternMatchContext().side_index.get(), index.get());
+  }
+  EXPECT_EQ(GetPatternMatchContext().pattern, nullptr);
+  EXPECT_EQ(GetPatternMatchContext().side_index, nullptr);
+}
+
+// side index 构建只读 pattern，可由多个线程并发执行；各线程得到独立但内容一致的索引。
+TEST_F(UtestPatternMatcher, PatternSideIndex_ConcurrentBuildIsSafe) {
+  auto pattern = BuildMultiOutputAbsExpReluPattern("p2_side_index_concurrent_pattern");
+  Pattern *pattern_raw = pattern.get();
+  constexpr int32_t kThreadNum = 8;
+  std::vector<std::shared_ptr<const PatternSideIndex>> indexes(kThreadNum);
+  std::vector<std::thread> workers;
+  std::atomic<bool> start{false};
+  for (int32_t i = 0; i < kThreadNum; ++i) {
+    workers.emplace_back([pattern_raw, &indexes, &start, i]() {
+      while (!start.load()) {
+        std::this_thread::yield();
+      }
+      indexes[i] = BuildPatternSideIndex(*pattern_raw);
+    });
+  }
+  start.store(true);
+  for (auto &worker : workers) {
+    worker.join();
+  }
+  for (const auto &index : indexes) {
+    ASSERT_NE(index, nullptr);
+    EXPECT_EQ(index->GetCapturedSize(), indexes[0]->GetCapturedSize());
+  }
+}
+
+// 多输出快路径尝试失败时直接返回，不再回退全量枚举；边界不合法的匹配不得产出结果。
+TEST_F(UtestPatternMatcher, MultiOutput_FastPathFailureReturnsNoMatch) {
+  auto pattern = BuildMultiOutputAbsExpReluPattern("p2_fast_fail_pattern");
+  auto target_builder = es::EsGraphBuilder("p2_fast_fail_target");
+  auto esb_target = target_builder.GetCGraphBuilder();
+  auto data = EsCreateGraphInput(esb_target, 0);
+  auto abs = EsAbs(data);
+  auto exp = EsExp(abs, 0, 0, 0);
+  auto relu = EsRelu(abs);
+  auto add = EsAdd(exp, relu);
+  esb_target->SetGraphOutput(add, 0);
+  // abs 的输出还额外喂给一个未声明为 pattern 输出的节点，使匹配边界不合法。
+  auto extra_abs = EsAbs(abs);
+  esb_target->SetGraphOutput(extra_abs, 1);
+  auto target_graph = target_builder.BuildAndReset();
+
+  PatternMatcher matcher(std::move(pattern), std::make_shared<Graph>(*target_graph));
+  EXPECT_EQ(matcher.MatchNext(), nullptr);
+}
+
+// 多输出快路径失败只做一次 boundary 校验，验证不再回退重复搜索。
+TEST_F(UtestPatternMatcher, MultiOutput_FastPathFailureValidatesBoundaryOnce) {
+  auto pattern = BuildMultiOutputAbsExpReluPattern("p2_fast_fail_count_pattern");
+  auto target_builder = es::EsGraphBuilder("p2_fast_fail_count_target");
+  auto esb_target = target_builder.GetCGraphBuilder();
+  auto data = EsCreateGraphInput(esb_target, 0);
+  auto abs = EsAbs(data);
+  auto exp = EsExp(abs, 0, 0, 0);
+  auto relu = EsRelu(abs);
+  auto add = EsAdd(exp, relu);
+  esb_target->SetGraphOutput(add, 0);
+  auto extra_abs = EsAbs(abs);
+  esb_target->SetGraphOutput(extra_abs, 1);
+  auto target_graph = target_builder.BuildAndReset();
+  const auto target_compute_graph = GraphUtilsEx::GetComputeGraph(*target_graph);
+  ASSERT_NE(target_compute_graph, nullptr);
+
+  std::atomic<uint64_t> validation_count{0};
+  PassFusionIndex fusion_index(target_compute_graph);
+  PatternMatcherImpl matcher(pattern.get(), target_compute_graph, PatternMatcherConfigBuilder().Build(), &fusion_index,
+                             MatcherOptions{true, &validation_count});
+  EXPECT_EQ(matcher.MatchNext(), nullptr);
+  EXPECT_EQ(validation_count.load(), 1U);
+}
+
+// NetOutput 输入未连接时 pattern 非法：匹配入口必须返回失败，不能解引用空锚点。
+TEST_F(UtestPatternMatcher, InvalidPattern_UnconnectedNetOutputInput_Miss) {
+  auto pattern_graph = es::EsGraphBuilder("invalid_unconnected_output");
+  auto esb_graph = pattern_graph.GetCGraphBuilder();
+  auto data = EsCreateGraphInput(esb_graph, 0);
+  auto relu = EsRelu(data);
+  esb_graph->SetGraphOutput(relu, 0);
+  auto graph = pattern_graph.BuildAndReset();
+  const auto pattern_compute_graph = GraphUtilsEx::GetComputeGraph(*graph);
+  ASSERT_NE(pattern_compute_graph, nullptr);
+  const auto netoutput = pattern_compute_graph->FindFirstNodeMatchType(NETOUTPUT);
+  NodePtr relu_node;
+  for (const auto &node : pattern_compute_graph->GetDirectNode()) {
+    if (strcmp(node->GetTypePtr(), "Relu") == 0) {
+      relu_node = node;
+    }
+  }
+  ASSERT_NE(netoutput, nullptr);
+  ASSERT_NE(relu_node, nullptr);
+  ASSERT_EQ(GraphUtils::RemoveEdge(relu_node->GetOutDataAnchor(0), netoutput->GetInDataAnchor(0)), GRAPH_SUCCESS);
+
+  auto pattern = std::make_unique<Pattern>(std::move(*graph));
+  gert::GertRuntimeStub runtime_stub;
+  PatternMatcher matcher(std::move(pattern), std::make_shared<Graph>(target_graph0));
+  EXPECT_EQ(matcher.MatchNext(), nullptr);
+  EXPECT_TRUE(runtime_stub.GetSlogStub().FindLogRegex(DLOG_ERROR, "unconnected NetOutput input") >= 0);
+}
+
+// 开启 IR 属性匹配时，多个 matcher 共享同一 pattern：pattern 侧 IR 恢复在匹配前完成，
+// 匹配阶段只读，两个线程均应得到正确匹配结果。
+TEST_F(UtestPatternMatcher, IrAttrMatch_ConcurrentSharedPattern) {
+  // 先确认单线程下该图在开启 IR 属性匹配时可以命中
+  {
+    auto single_pattern = std::make_unique<Pattern>(std::move(*BuildIrAttrSharedGraph("ir_attr_single_pattern")));
+    auto single_target = BuildIrAttrSharedGraph("ir_attr_single_target");
+    PatternMatcher single_matcher(std::move(single_pattern), std::make_shared<Graph>(*single_target),
+                                  PatternMatcherConfigBuilder().EnableIrAttrMatch().Build());
+    EXPECT_NE(single_matcher.MatchNext(), nullptr);
+  }
+
+  auto pattern_graph = BuildIrAttrSharedGraph("ir_attr_shared_pattern");
+  auto pattern = std::make_unique<Pattern>(std::move(*pattern_graph));
+  Pattern *pattern_raw = pattern.get();
+  // 与生产路径一致：共享前完成排序、IR 定义恢复和 side index 构建，匹配阶段只读。
+  ASSERT_EQ(SortPatternGraph(*pattern), SUCCESS);
+  ASSERT_EQ(RecoverPatternIrDefinitions(*pattern), SUCCESS);
+  const auto shared_side_index = BuildPatternSideIndex(*pattern);
+  ASSERT_NE(shared_side_index, nullptr);
+  std::atomic<int32_t> match_count{0};
+  std::vector<std::thread> workers;
+  for (int32_t i = 0; i < 2; ++i) {
+    workers.emplace_back([pattern_raw, &shared_side_index, &match_count]() {
+      auto target_graph = BuildIrAttrSharedGraph("ir_attr_shared_target");
+      const auto target_compute_graph = GraphUtilsEx::GetComputeGraph(*target_graph);
+      auto config = PatternMatcherConfigBuilder().EnableIrAttrMatch().Build();
+      PatternMatcherImpl matcher(pattern_raw, target_compute_graph, std::move(config), nullptr, MatcherOptions(),
+                                 shared_side_index);
+      if (matcher.Initialize() == SUCCESS) {
+        const auto match = matcher.MatchNext();
+        if (match != nullptr) {
+          ++match_count;
+        }
+      }
+    });
+  }
+  for (auto &worker : workers) {
+    worker.join();
+  }
+  EXPECT_EQ(match_count.load(), 2);
+}
+
+// 开启 IR 属性匹配时，次输出快路径不得把类型不同的已映射节点当作命中。
+// pattern 的次输出节点 Relu 在逆向遍历输出 0 时被映射到目标图中类型为 Sigmoid 的节点
+// （两者 IR 属性都为空），基线候选桶按类型筛选不会命中；快路径复用前需补类型校验。
+TEST_F(UtestPatternMatcher, IrAttrMatch_SecondaryOutputSkipsMappedNodeWithDifferentType) {
+  // pattern: Data -> Relu -> Add，输出 0 为 Add，输出 1 为 Relu
+  auto pattern_builder = es::EsGraphBuilder("ir_attr_secondary_output_pattern");
+  auto pattern_esb = pattern_builder.GetCGraphBuilder();
+  auto pattern_data = EsCreateGraphInput(pattern_esb, 0);
+  auto pattern_relu = EsRelu(pattern_data);
+  auto pattern_add = EsAdd(pattern_relu, pattern_data);
+  pattern_esb->SetGraphOutput(pattern_add, 0);
+  pattern_esb->SetGraphOutput(pattern_relu, 1);
+  auto pattern = std::make_unique<Pattern>(std::move(*pattern_builder.BuildAndReset()));
+
+  // target: Data -> Sigmoid -> Add，Relu 的位置替换为类型不同的 Sigmoid
+  auto target_builder = es::EsGraphBuilder("ir_attr_secondary_output_target");
+  auto target_esb = target_builder.GetCGraphBuilder();
+  auto target_data = EsCreateGraphInput(target_esb, 0);
+  auto target_sigmoid = EsSigmoid(target_data);
+  auto target_add = EsAdd(target_sigmoid, target_data);
+  target_esb->SetGraphOutput(target_add, 0);
+
+  PatternMatcher matcher(std::move(pattern), std::make_shared<Graph>(std::move(*target_builder.BuildAndReset())),
+                         PatternMatcherConfigBuilder().EnableIrAttrMatch().Build());
+  EXPECT_EQ(matcher.MatchNext(), nullptr);
 }
 }  // namespace fusion
 }  // namespace ge

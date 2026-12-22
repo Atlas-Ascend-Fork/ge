@@ -151,7 +151,7 @@ FMK_FUNC_HOST_VISIBILITY FMK_FUNC_DEV_VISIBILITY int ModelSaver::CreateDirectory
           if (errno != EEXIST) {
             char_t err_buf[kMaxErrStrLen + 1U] = {};
             const auto err_msg = mmGetErrorFormatMessage(mmGetErrorCode(), &err_buf[0], kMaxErrStrLen);
-            const std::string reason = FormatErrnoReason(mmGetErrorCode(), err_msg);
+            const std::string reason = "Failed to create directory. " + FormatErrnoReason(mmGetErrorCode(), err_msg);
             REPORT_PREDEFINED_ERR_MSG("E13004", std::vector<const char *>({"file", "errmsg"}),
                                       std::vector<const char *>({directory_path.c_str(), reason.c_str()}));
             GELOGW("Cannot create directory %s. Make sure the directory exists and writable. errmsg:%s",
@@ -167,7 +167,7 @@ FMK_FUNC_HOST_VISIBILITY FMK_FUNC_DEV_VISIBILITY int ModelSaver::CreateDirectory
     if (errno != EEXIST) {
       char_t err_buf[kMaxErrStrLen + 1U] = {};
       const auto err_msg = mmGetErrorFormatMessage(mmGetErrorCode(), &err_buf[0], kMaxErrStrLen);
-      const std::string reason = FormatErrnoReason(mmGetErrorCode(), err_msg);
+      const std::string reason = "Failed to create directory. " + FormatErrnoReason(mmGetErrorCode(), err_msg);
       REPORT_PREDEFINED_ERR_MSG("E13004", std::vector<const char *>({"file", "errmsg"}),
                                 std::vector<const char *>({directory_path.c_str(), reason.c_str()}));
       GELOGW("Cannot create directory %s. Make sure the directory exists and writable. errmsg:%s",

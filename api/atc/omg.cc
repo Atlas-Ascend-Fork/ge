@@ -15,6 +15,7 @@
 #include <iostream>
 #include <limits>
 #include <memory>
+#include <unordered_set>
 
 #include "framework/common/debug/log.h"
 #include "framework/common/output_type_map.h"
@@ -64,6 +65,61 @@ const uint32_t kSetOutputModeMixed = 0x3;
 const size_t kSoStoreIndex = 4;
 const size_t kTaskInfoIndex = 3;
 const std::set<domi::FrameworkType> kSupportTensorAsOutput = {domi::CAFFE, domi::ONNX};
+constexpr uint32_t kMaxRecursiveDepth = 20U;
+
+void FindParserSoImpl(const std::string &path, std::vector<std::string> &file_list, std::string &caffe_parser_path,
+                      std::unordered_set<std::string> &visited_dirs, const uint32_t recursive_depth) {
+  if (recursive_depth >= kMaxRecursiveDepth) {
+    GELOGW("Recursive depth has reached %u, stop traversing path %s.", recursive_depth, path.c_str());
+    return;
+  }
+  // path, Change to absolute path
+  std::string real_path = RealPath(path.c_str());
+  if (real_path.empty()) {  // plugin path does not exist
+    return;
+  }
+  struct stat stat_buf;
+  if ((stat(real_path.c_str(), &stat_buf) != 0) || (!S_ISDIR(stat_buf.st_mode))) {
+    GELOGI("The path %s is not a directory.", real_path.c_str());
+    return;
+  }
+  if (!visited_dirs.insert(real_path).second) {
+    GELOGW("The path %s has already been visited, skip to avoid symlink loop.", real_path.c_str());
+    return;
+  }
+
+  struct dirent *dent(nullptr);
+  DIR *dir = opendir(real_path.c_str());
+
+  if (dir == nullptr) {  //  plugin path does not exist
+    GELOGW("Open directory %s failed.", path.c_str());
+    return;
+  }
+
+  while ((dent = readdir(dir)) != nullptr) {
+    if ((strcmp(dent->d_name, ".") == 0) || (strcmp(dent->d_name, "..") == 0)) {
+      continue;
+    }
+    std::string name = dent->d_name;
+    std::string full_name = real_path + "/" + name;
+    const std::string so_suff = ".so";
+    const std::string caffe_parser_so_suff = "lib_caffe_parser.so";
+    if (name.size() >= so_suff.size() && name.compare(name.size() - so_suff.size(), so_suff.size(), so_suff) == 0) {
+      if (full_name.size() >= caffe_parser_so_suff.size() &&
+          full_name.compare(full_name.size() - caffe_parser_so_suff.size(), caffe_parser_so_suff.size(),
+                            caffe_parser_so_suff) == 0) {
+        caffe_parser_path = full_name;
+      } else {  // save parser so path into file_list vector
+        file_list.push_back(full_name);
+      }
+      continue;
+    }
+
+    FindParserSoImpl(full_name, file_list, caffe_parser_path, visited_dirs, recursive_depth + 1U);
+  }
+  closedir(dir);
+  return;
+}
 
 void UpdateOutputTypeNameAndIndex(std::string &node_name, std::string &index_str) {
   const auto &final_out_nodes_map = domi::GetContext().final_out_nodes_map;
@@ -236,48 +292,8 @@ static domi::Status ParseOutputFp16NodesFormat(const std::string &is_output_fp16
 }
 
 void FindParserSo(const std::string &path, std::vector<std::string> &file_list, std::string &caffe_parser_path) {
-  // path, Change to absolute path
-  std::string real_path = RealPath(path.c_str());
-  if (real_path.empty()) {  // plugin path does not exist
-    return;
-  }
-  struct stat stat_buf;
-  if ((stat(real_path.c_str(), &stat_buf) != 0) || (!S_ISDIR(stat_buf.st_mode))) {
-    GELOGI("The path %s is not a directory.", real_path.c_str());
-    return;
-  }
-
-  struct dirent *dent(nullptr);
-  DIR *dir = opendir(real_path.c_str());
-
-  if (dir == nullptr) {  //  plugin path does not exist
-    GELOGW("Open directory %s failed.", path.c_str());
-    return;
-  }
-
-  while ((dent = readdir(dir)) != nullptr) {
-    if ((strcmp(dent->d_name, ".") == 0) || (strcmp(dent->d_name, "..") == 0)) {
-      continue;
-    }
-    std::string name = dent->d_name;
-    std::string full_name = real_path + "/" + name;
-    const std::string so_suff = ".so";
-    const std::string caffe_parser_so_suff = "lib_caffe_parser.so";
-    if (name.size() >= so_suff.size() && name.compare(name.size() - so_suff.size(), so_suff.size(), so_suff) == 0) {
-      if (full_name.size() >= caffe_parser_so_suff.size() &&
-          full_name.compare(full_name.size() - caffe_parser_so_suff.size(), caffe_parser_so_suff.size(),
-                            caffe_parser_so_suff) == 0) {
-        caffe_parser_path = full_name;
-      } else {  // save parser so path into file_list vector
-        file_list.push_back(full_name);
-      }
-      continue;
-    }
-
-    FindParserSo(full_name, file_list, caffe_parser_path);
-  }
-  closedir(dir);
-  return;
+  std::unordered_set<std::string> visited_dirs;
+  FindParserSoImpl(path, file_list, caffe_parser_path, visited_dirs, 0U);
 }
 
 bool CheckDigitStr(const std::string &str) {
@@ -303,12 +319,12 @@ domi::Status StringToInt(const std::string &str, int32_t &value) {
   } catch (std::invalid_argument &) {
     GELOGE(PARAM_INVALID, "[Check][Param]Invalid digit string: %s, caught invalid_argument.", str.c_str());
     REPORT_PREDEFINED_ERR_MSG("E10014", std::vector<const char *>({"parameter", "value"}),
-                              std::vector<const char *>({"--output_type", str.c_str()}));
+                              std::vector<const char *>({"output_type", str.c_str()}));
     return PARAM_INVALID;
   } catch (std::out_of_range &) {
     GELOGE(PARAM_INVALID, "[Check][Param]Invalid digit string: %s, caught out_of_range.", str.c_str());
     REPORT_PREDEFINED_ERR_MSG("E10013", std::vector<const char *>({"parameter", "value"}),
-                              std::vector<const char *>({"--output_type", str.c_str()}));
+                              std::vector<const char *>({"output_type", str.c_str()}));
     return PARAM_INVALID;
   }
   return SUCCESS;
@@ -702,13 +718,13 @@ domi::Status ParseOutNodes(const std::string &out_nodes) {
            "node_name2:0\".",
            out_nodes.c_str());
     REPORT_PREDEFINED_ERR_MSG("E10014", std::vector<const char *>({"parameter", "value"}),
-                              std::vector<const char *>({"--out_nodes", out_nodes.c_str()}));
+                              std::vector<const char *>({"out_nodes", out_nodes.c_str()}));
     return PARAM_INVALID;
   } catch (std::out_of_range &) {
     GELOGE(PARAM_INVALID, "[Parse][Param]Invalid out_nodes: %s, node index out of range, expected [0, %d].",
            out_nodes.c_str(), std::numeric_limits<int32_t>::max());
     REPORT_PREDEFINED_ERR_MSG("E10013", std::vector<const char *>({"parameter", "value"}),
-                              std::vector<const char *>({"--out_nodes", out_nodes.c_str()}));
+                              std::vector<const char *>({"out_nodes", out_nodes.c_str()}));
     return PARAM_INVALID;
   }
   return SUCCESS;

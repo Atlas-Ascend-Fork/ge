@@ -48,6 +48,7 @@
 #include "graph/utils/attr_utils.h"
 #include "common/checker.h"
 #include "register/op_lib_register_impl.h"
+#include "mmpa/mmpa_api.h"
 
 using namespace gert;
 // ge_api.cc 中的全局 SessionManager 访问入口，用于构造会话管理器未初始化的场景
@@ -2462,5 +2463,45 @@ TEST_F(GeApiTest, ge_init_heterogeneous_resource_config_not_exist_failed) {
   GetThreadLocalContext() = old_context;
   EXPECT_NE(ret, SUCCESS);
   ReInitGe();
+}
+
+/**
+ * 用例描述：so-in-om 场景下，通过 ReleaseCustomPassRegInfo 释放自定义 Pass 注册数据后，自定义 Pass 不再执行
+ * 预置条件：
+ *   1. 通过 REGISTER_CUSTOM_PASS 注册自定义 Pass
+ * 测试步骤：
+ *   1. 构造 Session 编译一张图，确认自定义 Pass 被执行
+ *   2. 按 metadef 侧 OpImplRegistryHolderManager 的调用方式，
+ *      mmDlsym(nullptr, "ReleaseCustomPassRegInfo") 获取接口并调用
+ *   3. 重新构造 Session 再次编译该图
+ * 预期结果：
+ *   1. 第一次编译的 debug 日志包含 "Run custom pass [TestReleaseCustomPassRegInfoPass] success"
+ *   2. 接口符号可解析，调用后第二次编译的 debug 日志不再包含上述日志
+ */
+TEST_F(GeApiTest, RunGraph_CustomPass_NotRunAfterReleaseCustomPassRegInfo) {
+  REGISTER_CUSTOM_PASS("TestReleaseCustomPassRegInfoPass")
+      .CustomPassFn([](ge::GraphPtr &graph, CustomPassContext &context) -> Status { return SUCCESS; });
+  GertRuntimeStub runtime_stub;
+  const char_t *kKeyLog = "Run custom pass [TestReleaseCustomPassRegInfoPass] success";
+  const auto compile_graph = [&runtime_stub, kKeyLog]() {
+    std::map<AscendString, AscendString> options;
+    Session session(options);
+    const auto compute_graph = MakeShared<ComputeGraph>("test_graph_release_custom_pass");
+    EXPECT_EQ(session.AddGraph(1U, GraphUtilsEx::CreateGraphFromComputeGraph(compute_graph)), SUCCESS);
+    std::vector<ge::Tensor> inputs;
+    std::vector<ge::Tensor> outputs;
+    runtime_stub.GetSlogStub().Clear();
+    EXPECT_EQ(session.RunGraph(1U, inputs, outputs), FAILED);
+    return runtime_stub.GetSlogStub().FindLog(DLOG_DEBUG, kKeyLog) >= 0;
+  };
+  runtime_stub.GetSlogStub().SetLevelDebug();
+
+  ASSERT_TRUE(compile_graph());
+
+  auto release_custom_pass_func = reinterpret_cast<void (*)()>(mmDlsym(nullptr, "ReleaseCustomPassRegInfo"));
+  ASSERT_NE(release_custom_pass_func, nullptr);
+  release_custom_pass_func();
+
+  EXPECT_FALSE(compile_graph());
 }
 }  // namespace ge

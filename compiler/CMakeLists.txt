@@ -171,6 +171,7 @@ set(COMPILER_SRC_LIST
     "graph/fusion/pass/decompose_pass_run.cc"
     "graph/fusion/pass/pattern_fusion_pass.cc"
     "graph/fusion/pass/pattern_fusion_pass_v2.cc"
+    "graph/fusion/pass/pattern_cache.cc"
     "graph/fusion/pass/pattern_fusion_run.cc"
     "graph/fusion/pass/fusion_pass_executor.cc"
     "graph/fusion/pass/pass_plugin_loader.cc"

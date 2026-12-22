@@ -143,6 +143,7 @@ Notes:
 - One `@pattern` method represents one pattern.
 - Multiple topologies need multiple `@pattern` methods.
 - `@pattern` cannot be used together with `patterns(self)`.
+- The structure described by `@pattern` must be fixed and independent of the target graph. GE calls `@pattern` / `patterns()` only once within a compilation (including all subgraphs) and caches the result. Do not read the target graph or any state that changes over time in it.
 
 ### 3.4 Use meet_requirements for Condition Filtering (Optional)
 
@@ -159,6 +160,8 @@ def meet_requirements(self, match_result):
 `match_result` is the result of this match. It can get matched real nodes and captured tensors from the pattern. When using `@pattern`, visited external inputs are automatically captured by input index, and `return` pattern outputs are captured by return order; intermediate tensors not used as `return` outputs are not automatically captured.
 
 If only topology matching is sufficient, this method can be omitted; it returns `True` by default.
+
+Neither `meet_requirements` nor `replacement` may modify the target graph: do not add or remove nodes or edges in the target graph, and do not modify the attributes of matched nodes. If you need to modify the graph, write a normal pass instead; put auxiliary nodes needed for replacement into the structure returned by `replacement`.
 
 If `meet_requirements()` needs to read compilation options or set an error message, declare `context` as the last parameter:
 
@@ -217,6 +220,8 @@ def replacement(self, inputs, match_result, context: PassContext):
 ```
 
 If replacement only needs compilation context, use `replacement(self, inputs, context)`. The third parameter is treated as `PassContext` only when it is named exactly `context`; otherwise, it retains the original `match_result` semantics. Existing forms without `context` remain unchanged.
+
+Each call to `replacement` must return a newly created structure. Do not cache the same graph object and return it repeatedly. GE moves nodes in the replacement structure directly into the target graph, and a graph whose nodes have been moved cannot be used again; otherwise the replacement fails and prints an error log.
 
 ## 4. When Not to Use @pattern
 

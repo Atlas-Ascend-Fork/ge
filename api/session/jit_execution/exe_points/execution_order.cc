@@ -24,6 +24,7 @@ const std::unordered_set<std::string> kFirstEPOptions = {INPUT_SHAPE,
                                                          INPUT_HINT_SHAPE,
                                                          INPUT_HINT_VALUE,
                                                          INPUT_SHAPE_RANGE,
+                                                         OPTION_EXEC_DATA_INPUTS_SHAPE_RANGE,
                                                          INPUT_FORMAT,
                                                          ge::OPTION_INPUT_REUSE_MEM_INDEXES,
                                                          OPTION_EXEC_HOST_INPUT_INDEXES,
@@ -127,7 +128,9 @@ Status ExecutionOrder::AddNewSlice(const ComputeGraphPtr &graph, const std::vect
   std::string dump_name;
   if (user_graph_.slice_supported) {
     std::vector<NodePtr> infered_nodes;
-    GE_ASSERT_SUCCESS(JitInferUtils::InferSymbolForGraph(graph, inputs, infered_nodes));
+    const std::map<std::string, std::string> &slice_options =
+        slice_graphs_.empty() ? first_ep_options_ : middle_ep_options_;
+    GE_ASSERT_SUCCESS(JitInferUtils::InferSymbolForGraph(graph, inputs, infered_nodes, slice_options));
     if (!infered_nodes.empty()) {
       GE_ASSERT_SUCCESS(BinaryPartitioner::Partition(graph, infered_nodes, partition_result));
       GELOGI("graph[%s] partitioned, sliced_graph has %zu nodes.", partition_result.sliced_graph->GetName().c_str(),

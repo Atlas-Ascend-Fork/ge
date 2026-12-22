@@ -13,6 +13,7 @@
 #include <vector>
 #include <memory>
 #include <climits>
+#include <cinttypes>
 
 #include "framework/common/framework_types_internal.h"
 #include "graph/types.h"
@@ -38,7 +39,8 @@ Status KernelUtils::ConstructTensorDescWithData(const GeTensorDesc &out_desc, co
     std::vector<int32_t> buf(dim_size);
     for (size_t i = 0U; i < dim_size; i++) {
       if (data[i] >= INT_MAX) {
-        REPORT_INNER_ERR_MSG("E19999", "Param data:%s will overflow after multi", ToString(data).c_str());
+        REPORT_INNER_ERR_MSG("E19999", "Value of param data[%zu] is %" PRId64 ", which is out of the valid range < %d.",
+                             i, data[i], INT_MAX);
         GELOGE(PARAM_INVALID, "[Check][Param] int32 overflow, data[%zu]:%" PRId64 ", valid range: < %d", i, data[i],
                INT_MAX);
         return PARAM_INVALID;
@@ -54,7 +56,7 @@ Status KernelUtils::ConstructTensorDescWithData(const GeTensorDesc &out_desc, co
     ret = ConstructTensorDescWithData(out_desc, buf.data(), dim_size, v_output, scalar_output);
   } else {
     REPORT_INNER_ERR_MSG("E19999", "Only DT_INT32 and DT_INT64 are supported. Input data_type:%s is not supported",
-                         ToString(data).c_str());
+                         TypeUtils::DataTypeToSerialString(data_type).c_str());
     GELOGE(PARAM_INVALID, "[Check][Param] Only supports DT_INT32 and DT_INT64. data_type:%s is not supported",
            TypeUtils::DataTypeToSerialString(data_type).c_str());
     return PARAM_INVALID;

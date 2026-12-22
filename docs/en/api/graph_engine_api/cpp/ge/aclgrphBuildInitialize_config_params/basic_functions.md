@@ -67,9 +67,6 @@ The parameter description is as follows:
 - **HcclCommConfig**: Global configuration information of the HCCL communication layer.
   - **hcclCommName**: Required. Name or identifier of the global communication group.
 
-**Usage constraints:**
-When the value of [OFFLINE_MODE](../aclgrphBuildModel_config_params/basic_functions.md#offline_mode) is 7, this parameter is not supported for configuration.
-
 **Applicable products:**
 
 <!-- npu="950" id1 -->
@@ -232,9 +229,6 @@ Where:
     For example, if **device\_ip** is set in ascending order of physical connections, **rank\_id** is also recommended to be set in ascending order.
 
 - **hcclCommName**: Communication group name, used for program invocation and distinction.
-
-**Usage constraints:**
-When the value of [OFFLINE_MODE](../aclgrphBuildModel_config_params/basic_functions.md#offline_mode) is 7, this parameter is not supported for configuration.
 
 **Applicable products:**
 

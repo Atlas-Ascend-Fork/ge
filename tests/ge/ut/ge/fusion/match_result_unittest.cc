@@ -9,6 +9,9 @@
  */
 #include <gtest/gtest.h>
 #include <gmock/gmock.h>
+#include <memory>
+#include <thread>
+#include <vector>
 #include "common/share_graph.h"
 #include "es_ge_test_ops.h"
 #include "graph/debug/ge_attr_define.h"
@@ -83,6 +86,98 @@ TEST_F(UtestMatchResult, GetCapturedTensor) {
 
   NodeIo invalie_node_output;
   EXPECT_NE(match_ret[0]->GetCapturedTensor(2, invalie_node_output), SUCCESS);
+}
+
+// ==================== 回溯快照拷贝豁免（pattern 侧只读索引共享） ====================
+namespace {
+std::unique_ptr<Pattern> MakeCapturedPattern() {
+  auto pattern_graph = es::EsGraphBuilder("p2_capture_pattern");
+  auto esb_graph = pattern_graph.GetCGraphBuilder();
+  auto data = EsCreateGraphInput(esb_graph, 0);
+  auto abs1 = EsAbs(data);
+  auto exp = EsExp(abs1, 0, 0, 0);
+  auto relu = EsRelu(abs1);
+  esb_graph->SetGraphOutput(exp, 0);
+  esb_graph->SetGraphOutput(relu, 1);
+  auto graph = pattern_graph.BuildAndReset();
+  auto pattern = std::make_unique<Pattern>(std::move(*graph));
+  pattern->CaptureTensor({NodeAdapter::Node2GNode(NodeAdapter::GNode2Node(abs1->GetProducer())), 0})
+      .CaptureTensor({NodeAdapter::Node2GNode(NodeAdapter::GNode2Node(exp->GetProducer())), 0});
+  return pattern;
+}
+}  // namespace
+
+// 回溯快照拷贝豁免行为等价：拷贝后的 MatchResult 与原件逐项一致
+// （匹配节点对/捕获 tensor/子图边界/匹配节点集合），pattern 侧只读索引经共享引用而非重建。
+TEST_F(UtestMatchResult, CopySnapshot_PreservesMatchedResult) {
+  auto pattern = MakeCapturedPattern();
+  const auto target_graph =
+      GraphUtilsEx::CreateGraphFromComputeGraph(gert::ShareGraph::BuildStaticAbsReluExpAddNodeGraph());
+  PatternMatcher matcher(std::move(pattern), std::make_shared<Graph>(target_graph));
+  auto match = matcher.MatchNext();
+  ASSERT_NE(match, nullptr);
+
+  // 拷贝构造（回溯快照路径）
+  MatchResult snapshot(*match);
+
+  // 匹配节点对一致
+  const auto pattern_compute_graph = GraphUtilsEx::GetComputeGraph(match->GetPatternGraph());
+  for (const auto &p_node : pattern_compute_graph->GetDirectNode()) {
+    GNode matched_by_original;
+    GNode matched_by_copy;
+    const auto original_status = match->GetMatchedNode(NodeAdapter::Node2GNode(p_node), matched_by_original);
+    const auto copy_status = snapshot.GetMatchedNode(NodeAdapter::Node2GNode(p_node), matched_by_copy);
+    EXPECT_EQ(original_status, copy_status);
+    if (original_status == SUCCESS) {
+      AscendString original_name;
+      AscendString copy_name;
+      matched_by_original.GetName(original_name);
+      matched_by_copy.GetName(copy_name);
+      EXPECT_STREQ(original_name.GetString(), copy_name.GetString());
+    }
+  }
+  // 捕获 tensor 一致
+  for (size_t captured_idx = 0U; captured_idx < 2U; ++captured_idx) {
+    NodeIo original_output;
+    NodeIo copy_output;
+    ASSERT_EQ(match->GetCapturedTensor(captured_idx, original_output), SUCCESS);
+    ASSERT_EQ(snapshot.GetCapturedTensor(captured_idx, copy_output), SUCCESS);
+    AscendString original_type;
+    AscendString copy_type;
+    original_output.node.GetType(original_type);
+    copy_output.node.GetType(copy_type);
+    EXPECT_STREQ(original_type.GetString(), copy_type.GetString());
+    EXPECT_EQ(original_output.index, copy_output.index);
+  }
+  // 匹配节点集合与签名一致
+  EXPECT_EQ(snapshot.GetMatchedNodes().size(), match->GetMatchedNodes().size());
+  EXPECT_STREQ(snapshot.ToAscendString().GetString(), match->ToAscendString().GetString());
+}
+
+// 同一 pattern 上并发构造 MatchResult：并发触发 pattern 侧索引懒构建，构造结果行为一致
+TEST_F(UtestMatchResult, PatternSideIndex_ConcurrentBuild) {
+  auto pattern = MakeCapturedPattern();
+  const Pattern *pattern_raw = pattern.get();
+  constexpr int32_t kThreadNum = 8;
+  std::vector<std::thread> workers;
+  std::vector<std::unique_ptr<MatchResult>> results(kThreadNum);
+  for (int32_t i = 0; i < kThreadNum; ++i) {
+    workers.emplace_back([pattern_raw, &results, i]() {
+      // MatchResult(pattern*) 非拥有构造，仅触发 pattern 侧索引的并发懒建与共享
+      results[i] = std::make_unique<MatchResult>(pattern_raw);
+    });
+  }
+  for (auto &worker : workers) {
+    worker.join();
+  }
+  AscendString pattern_name;
+  pattern_raw->GetGraph().GetName(pattern_name);
+  for (const auto &result : results) {
+    ASSERT_NE(result, nullptr);
+    AscendString result_pattern_name;
+    result->GetPatternGraph().GetName(result_pattern_name);
+    EXPECT_STREQ(result_pattern_name.GetString(), pattern_name.GetString());
+  }
 }
 }  // namespace fusion
 }  // namespace ge

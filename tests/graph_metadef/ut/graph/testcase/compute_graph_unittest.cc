@@ -576,6 +576,103 @@ TEST_F(UtestComputeGraph, FuseNodeKeepTopo_success) {
   GetThreadLocalContext().SetGraphOption(options_map);
 }
 
+namespace {
+// 构造只带一个输入/输出 desc 的 Relu 算子，模拟待融合出的 fusion op
+OpDescPtr MakeFuseOp(const GeTensorDesc &tensor_desc, const std::string &name) {
+  auto op_desc = std::make_shared<OpDesc>(name, "Relu");
+  op_desc->AddInputDesc(tensor_desc.Clone());
+  op_desc->AddOutputDesc(tensor_desc.Clone());
+  return op_desc;
+}
+
+// 两个算子的全部属性按名逐一对照（类型 + 字符串/整型的值），用于新旧属性继承实现的结果比对
+void ExpectAttrsEqual(const OpDescPtr &expected, const OpDescPtr &actual) {
+  const auto expected_attrs = expected->GetAllAttrs();
+  const auto actual_attrs = actual->GetAllAttrs();
+  ASSERT_EQ(expected_attrs.size(), actual_attrs.size());
+  for (const auto &attr : expected_attrs) {
+    const auto iter = actual_attrs.find(attr.first);
+    ASSERT_NE(iter, actual_attrs.end()) << attr.first;
+    EXPECT_EQ(iter->second.GetValueType(), attr.second.GetValueType()) << attr.first;
+    if (attr.second.GetValueType() == AnyValue::VT_STRING) {
+      EXPECT_EQ(*iter->second.Get<std::string>(), *attr.second.Get<std::string>()) << attr.first;
+    } else if (attr.second.GetValueType() == AnyValue::VT_INT) {
+      EXPECT_EQ(*iter->second.Get<int64_t>(), *attr.second.Get<int64_t>()) << attr.first;
+    }
+  }
+}
+
+// 构造 Data -> Relu1 -> Relu2 链，两个 Relu 带相同的 attr_key=attr_value，返回待融合的两个 Relu
+std::vector<NodePtr> AddChainWithAttr(ut::GraphBuilder &builder, const std::string &suffix, const std::string &attr_key,
+                                      const std::string &attr_value) {
+  auto data = builder.AddNode("Data" + suffix, "Data", 0, 1);
+  auto relu1 = builder.AddNode("Relu1" + suffix, "Relu", 1, 1);
+  auto relu2 = builder.AddNode("Relu2" + suffix, "Relu", 1, 1);
+  builder.AddDataEdge(data, 0, relu1, 0);
+  builder.AddDataEdge(relu1, 0, relu2, 0);
+  (void)AttrUtils::SetStr(relu1->GetOpDesc(), attr_key, attr_value);
+  (void)AttrUtils::SetStr(relu2->GetOpDesc(), attr_key, attr_value);
+  return {relu1, relu2};
+}
+}  // namespace
+
+// GraphUtils::InheritAttrsFromOriginNodes 只做 FuseNodeKeepTopo 的属性继承部分：同样的输入下 fusion op 得到相同属性，
+// 且不向图中插入任何节点；IsSupportFuse 不通过时返回非 SUCCESS，FuseNodeKeepTopo 在同样输入下返回空 vector
+TEST_F(UtestComputeGraph, InheritAttrsFromOriginNodes_MatchesFuseNodeKeepTopo) {
+  ut::GraphBuilder builder = ut::GraphBuilder("graph");
+  auto tensor_desc = std::make_shared<GeTensorDesc>();
+  tensor_desc->SetShape(GeShape({1}));
+  tensor_desc->SetDataType(DT_FLOAT);
+  tensor_desc->SetFormat(FORMAT_CHWN);
+  auto data1 = builder.AddNode("Data1", "Data", 0, 1);
+  auto relu3 = builder.AddNode("Relu3", "Relu", 1, 1);
+  auto relu5 = builder.AddNode("Relu5", "Relu", 1, 1);
+  auto relu_other = builder.AddNode("ReluOther", "Relu", 1, 1);
+  AttrUtils::SetStr(relu3->GetOpDesc(), public_attr::USER_STREAM_LABEL, "test_stream");
+  AttrUtils::SetStr(relu5->GetOpDesc(), public_attr::USER_STREAM_LABEL, "test_stream");
+  AttrUtils::SetStr(relu_other->GetOpDesc(), public_attr::USER_STREAM_LABEL, "other_stream");
+  AttrUtils::SetStr(relu3->GetOpDesc(), "_deterministic", "1");
+  builder.AddDataEdge(data1, 0, relu3, 0);
+  builder.AddDataEdge(relu3, 0, relu5, 0);
+  builder.AddDataEdge(data1, 0, relu_other, 0);
+  auto graph = builder.GetGraph();
+  const auto op_direct = MakeFuseOp(*tensor_desc, "fuse_direct");
+  const auto op_keep = MakeFuseOp(*tensor_desc, "fuse_keep");
+  const size_t size_before = graph->GetDirectNode().size();
+
+  EXPECT_EQ(GraphUtils::InheritAttrsFromOriginNodes({relu3, relu5}, {op_direct}), GRAPH_SUCCESS);
+  EXPECT_EQ(graph->GetDirectNode().size(), size_before);
+  const auto keep_nodes = graph->FuseNodeKeepTopo({relu3, relu5}, {op_keep});
+  ASSERT_EQ(keep_nodes.size(), 1U);
+  ExpectAttrsEqual(op_keep, op_direct);
+  std::string stream_label;
+  EXPECT_TRUE(AttrUtils::GetStr(op_direct, public_attr::USER_STREAM_LABEL, stream_label));
+  EXPECT_EQ(stream_label, "test_stream");
+  std::string deterministic;
+  EXPECT_TRUE(AttrUtils::GetStr(op_direct, "_deterministic", deterministic));
+  EXPECT_EQ(deterministic, "1");
+
+  const auto op_bad = MakeFuseOp(*tensor_desc, "fuse_bad");
+  EXPECT_NE(GraphUtils::InheritAttrsFromOriginNodes({relu3, relu_other}, {op_bad}), GRAPH_SUCCESS);
+  EXPECT_TRUE(graph->FuseNodeKeepTopo({relu3, relu_other}, {op_bad}).empty());
+}
+
+// fusion op 的 OpDesc 为空时，流标签 / super kernel scope / 核数属性无处写入，继承失败，
+// FuseNodeKeepTopo 返回空 vector 且不向图中插入节点
+TEST_F(UtestComputeGraph, FuseNodeKeepTopo_failed_when_fusion_op_desc_is_null) {
+  ut::GraphBuilder builder = ut::GraphBuilder("graph");
+  const auto stream_nodes = AddChainWithAttr(builder, "Stream", public_attr::USER_STREAM_LABEL, "test_stream");
+  const auto sk_nodes = AddChainWithAttr(builder, "Sk", ATTR_NAME_SUPER_KERNEL_SCOPE, "scope1");
+  const auto core_nodes = AddChainWithAttr(builder, "Core", ge::public_attr::OP_AI_CORE_NUM, "5");
+  auto graph = builder.GetGraph();
+  const size_t node_num_before = graph->GetDirectNode().size();
+
+  EXPECT_TRUE(graph->FuseNodeKeepTopo(stream_nodes, {nullptr}).empty());
+  EXPECT_TRUE(graph->FuseNodeKeepTopo(sk_nodes, {nullptr}).empty());
+  EXPECT_TRUE(graph->FuseNodeKeepTopo(core_nodes, {nullptr}).empty());
+  EXPECT_EQ(graph->GetDirectNode().size(), node_num_before);
+}
+
 TEST_F(UtestComputeGraph, FuseNodeKeepTopo_inherit_sk_option) {
   ut::GraphBuilder builder = ut::GraphBuilder("graph");
   auto tensor_desc = std::make_shared<GeTensorDesc>();

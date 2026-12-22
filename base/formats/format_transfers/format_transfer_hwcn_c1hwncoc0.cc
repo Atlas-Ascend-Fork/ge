@@ -63,7 +63,7 @@ Status CheckArgsForHwcnToC1hwncoc0(const TransArgs &args) {
            TypeUtils::DataTypeToSerialString(args.src_data_type).c_str());
     REPORT_INNER_ERR_MSG("E19999",
                          "Failed to trans shape from HWCN to C1HWNCoC0, "
-                         "invalid data type %s",
+                         "invalid data type %s, supported data types: DT_FLOAT, DT_FLOAT16, DT_INT8",
                          TypeUtils::DataTypeToSerialString(args.src_data_type).c_str());
     return ACL_ERROR_GE_DATATYPE_INVALID;
   }

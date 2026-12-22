@@ -366,9 +366,9 @@ ge::Status FindInternalWeightBuf(const gert::GertModelData &om2_data,
                      return (slot != nullptr) && (std::string(gert::GertGetStr(slot->file_name)) == internal_file_name);
                    });
   if (data_it == constants_data.end()) {
-    REPORT_PREDEFINED_ERR_MSG(
-        "E10059", std::vector<const char *>({"stage", "reason"}),
-        std::vector<const char *>({"LoadFromOm2ModelData", "Constants data not found in ZIP archive"}));
+    const std::string reason = "Constants data file [" + internal_file_name + "] not found in ZIP archive";
+    REPORT_PREDEFINED_ERR_MSG("E10059", std::vector<const char *>({"stage", "reason"}),
+                              std::vector<const char *>({"Loading constants data from the OM2 model", reason.c_str()}));
     GELOGE(ACL_ERROR_GE_PARAM_INVALID, "[OM2][Check] Constants data [%s] not found.", internal_file_name.c_str());
     return ACL_ERROR_GE_PARAM_INVALID;
   }
@@ -394,9 +394,10 @@ ge::Status FindVarWeightBuf(const gert::GertModelData &om2_data, const gert::Ger
                      return (slot != nullptr) && (std::string(gert::GertGetStr(slot->file_name)) == var_file_name);
                    });
   if (data_it == var_weight_data.end()) {
+    const std::string reason = "Variable weight file [" + var_file_name + "] not found in ZIP archive";
     REPORT_PREDEFINED_ERR_MSG(
         "E10059", std::vector<const char *>({"stage", "reason"}),
-        std::vector<const char *>({"LoadFromOm2ModelData", "Variable weight data not found in ZIP archive."}));
+        std::vector<const char *>({"Loading variable weights from the OM2 model", reason.c_str()}));
     GELOGE(ACL_ERROR_GE_PARAM_INVALID, "[OM2][Check] Variable weight data [%s] not found.", var_file_name.c_str());
     return ACL_ERROR_GE_PARAM_INVALID;
   }
@@ -1447,11 +1448,11 @@ class Om2ModelExecutor::Impl {
       return ge::SUCCESS;
     }
     if (weight_buf == nullptr) {
+      const std::string reason = "Internal weight file [" + const_items.front().file_name +
+                                 "] not found in OM2 package, please check whether the OM2 model file is "
+                                 "complete or has been modified";
       REPORT_PREDEFINED_ERR_MSG("E10059", std::vector<const char *>({"stage", "reason"}),
-                                std::vector<const char *>({"PrepareInternalConsts",
-                                                           "Internal weight file [data/constants/constant_0] not found "
-                                                           "in OM2 package, please check whether the OM2 model file is "
-                                                           "complete or has been modified"}));
+                                std::vector<const char *>({"Preparing internal constant weights", reason.c_str()}));
       GELOGE(ACL_ERROR_GE_PARAM_INVALID,
              "[OM2][Check] Missing internal host weight buffer, the internal weight file is not found in OM2 file.");
       return ACL_ERROR_GE_PARAM_INVALID;

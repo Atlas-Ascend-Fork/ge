@@ -12,6 +12,7 @@
 
 #include <sys/syscall.h>
 #include <sys/mman.h>
+#include <algorithm>
 #include <memory>
 #include "lowering/model_converter.h"
 #include "framework/runtime/model_v2_executor.h"
@@ -171,6 +172,83 @@ bool IsInputPlacementOnDeviceHbm() {
   std::string input_placement;
   (void)ge::GetThreadLocalContext().GetOption("ge.inputPlacement", input_placement);
   return input_placement == "DeviceHbm";
+}
+
+// 输入合并拷贝：合并组内每个输入的起始地址按 512B 对齐，避免破坏对地址对齐有要求的算子
+constexpr size_t kInputMergeAlignSize = 512U;
+constexpr uint64_t kInputMergeMaxThreshold = 32U * 1024U * 1024U;
+constexpr int32_t kStrtolDecimalBase = 10;
+constexpr int64_t kInputMergeUnknownDimMin = 1;
+
+uint64_t ReadInputFusionThreshold() {
+  std::string fusion_size;
+  if (GetThreadLocalContext().GetOption(OPTION_EXEC_INPUT_FUSION_SIZE, fusion_size) != GRAPH_SUCCESS) {
+    return 0U;
+  }
+  const int64_t value = std::strtol(fusion_size.c_str(), nullptr, kStrtolDecimalBase);
+  if (value < 0) {
+    GELOGI("[InputMergeCopy] option %s is %s which is less than 0, input merge copy is off.",
+           OPTION_EXEC_INPUT_FUSION_SIZE, fusion_size.c_str());
+    return 0U;
+  }
+  if (static_cast<uint64_t>(value) > kInputMergeMaxThreshold) {
+    GELOGW("[InputMergeCopy] option %s is %s which is bigger than max %lu Byte, use max instead.",
+           OPTION_EXEC_INPUT_FUSION_SIZE, fusion_size.c_str(), kInputMergeMaxThreshold);
+    return kInputMergeMaxThreshold;
+  }
+  return static_cast<uint64_t>(value);
+}
+
+size_t RoundUpInputMergeSize(const uint64_t size) {
+  return static_cast<size_t>((size + kInputMergeAlignSize - 1U) / kInputMergeAlignSize * kInputMergeAlignSize);
+}
+
+uint64_t GetInputMaxBytes(const GeTensorDesc &desc, const uint64_t threshold) {
+  if ((desc.GetDataType() == DT_STRING) || (desc.GetDataType() == DT_STRING_REF)) {
+    return threshold;
+  }
+  const auto dims = desc.GetShape().GetDims();
+  std::vector<std::pair<int64_t, int64_t>> shape_range;
+  (void)desc.GetShapeRange(shape_range);
+  std::vector<int64_t> max_dims;
+  max_dims.reserve(dims.size());
+  for (size_t i = 0U; i < dims.size(); ++i) {
+    int64_t max_dim = dims[i];
+    if ((max_dim < 0) && (i < shape_range.size())) {
+      max_dim = shape_range[i].second;
+    }
+    if (max_dim < 0) {
+      return threshold;
+    }
+    max_dims.emplace_back(max_dim);
+  }
+  GeTensorDesc max_desc = desc;
+  max_desc.SetShape(GeShape(max_dims));
+  int64_t size = 0;
+  if ((TensorUtilsEx::GetTensorMemorySizeInBytesWithAutoPadding(max_desc, size) != GRAPH_SUCCESS) || (size < 0)) {
+    return threshold;
+  }
+  return static_cast<uint64_t>(size);
+}
+
+bool IsInputAlwaysOverThreshold(const GeTensorDesc &desc, const uint64_t threshold) {
+  const auto dims = desc.GetShape().GetDims();
+  std::vector<std::pair<int64_t, int64_t>> shape_range;
+  (void)desc.GetShapeRange(shape_range);
+  uint64_t elements = 1U;
+  for (size_t i = 0U; i < dims.size(); ++i) {
+    int64_t min_dim = dims[i];
+    if (min_dim < 0) {
+      min_dim =
+          ((i < shape_range.size()) && (shape_range[i].first > 0)) ? shape_range[i].first : kInputMergeUnknownDimMin;
+    }
+    if (ge::MulOverflow(elements, static_cast<uint64_t>(min_dim), elements) ||
+        (elements > static_cast<uint64_t>(INT64_MAX))) {
+      return true;
+    }
+  }
+  const int64_t min_bytes = GetSizeInBytes(static_cast<int64_t>(elements), desc.GetDataType());
+  return (min_bytes > 0) && (static_cast<uint64_t>(min_bytes) > threshold);
 }
 }  // namespace
 
@@ -974,14 +1052,19 @@ Status HybridModelRtV2Executor::PrepareRtInputFromGertTensor(const size_t input_
 }
 
 Status HybridModelRtV2Executor::PrepareInputDataRtInputs(const InputData &input_data, ge::Allocator *const allocator,
-                                                         std::vector<MemBlock *> &input_mem_block) {
+                                                         std::vector<MemBlock *> &input_mem_block,
+                                                         const InputMergePlan &merge_plan) {
   int32_t cur_device_id = -1;
   if (run_ctx_.enable_input_batch_cpy_) {
     ResetMemcpyBatchParams();
     GE_CHK_ACL_RET(aclrtGetDevice(&cur_device_id));
   }
   size_t copy_index = 0U;
+  size_t member_pos = 0U;
   for (size_t i = 0U; i < num_inputs_; ++i) {
+    if (IsMergePlanMember(merge_plan, i, member_pos)) {
+      continue;
+    }
     GE_ASSERT_SUCCESS(
         PrepareRtInputFromInputData(i, input_data, allocator, cur_device_id, copy_index, input_mem_block));
   }
@@ -990,14 +1073,19 @@ Status HybridModelRtV2Executor::PrepareInputDataRtInputs(const InputData &input_
 
 Status HybridModelRtV2Executor::PrepareGertRtInputs(const std::vector<gert::Tensor> &inputs,
                                                     ge::Allocator *const allocator,
-                                                    std::vector<MemBlock *> &input_mem_block) {
+                                                    std::vector<MemBlock *> &input_mem_block,
+                                                    const InputMergePlan &merge_plan) {
   int32_t cur_device_id = -1;
   if (run_ctx_.enable_input_batch_cpy_) {
     ResetMemcpyBatchParams();
     GE_CHK_ACL_RET(aclrtGetDevice(&cur_device_id));
   }
   size_t copy_index = 0U;
+  size_t member_pos = 0U;
   for (size_t i = 0U; i < num_inputs_; ++i) {
+    if (IsMergePlanMember(merge_plan, i, member_pos)) {
+      continue;
+    }
     GE_ASSERT_SUCCESS(
         PrepareRtInputFromGertTensor(i, inputs.at(i), allocator, cur_device_id, copy_index, input_mem_block));
   }
@@ -1255,7 +1343,280 @@ Status HybridModelRtV2Executor::InitIoDescriptors(const ge::ComputeGraphPtr &roo
     GE_ASSERT_NOTNULL(output_descs_.back(), "Failed to create output %zu tensor desc", i);
     output_descs_.back()->SetOriginFormat(origin_format);
   }
+  InitInputMergeContext(root_graph);
   return ge::SUCCESS;
+}
+
+void HybridModelRtV2Executor::InitInputMergeContext(const ge::ComputeGraphPtr &root_graph) {
+  auto &merge_ctx = merge_ctx_;
+  merge_ctx.fusion_threshold = ReadInputFusionThreshold();
+  if ((merge_ctx.fusion_threshold == 0U) || run_ctx_.host_exec_flag_ || (num_inputs_ < 2U)) {
+    GELOGI(
+        "[InputMergeCopy] Input merge copy is off for model %s, fusion threshold %lu Byte, host exec flag %d, "
+        "input num %zu.",
+        name_.c_str(), merge_ctx.fusion_threshold, static_cast<int32_t>(run_ctx_.host_exec_flag_), num_inputs_);
+    return;
+  }
+
+  std::vector<const GeTensorDesc *> input_descs(num_inputs_, nullptr);
+  for (const auto &node : root_graph->GetDirectNode()) {
+    if ((node->GetOpDesc() == nullptr) || !OpTypeUtils::IsDataNode(node->GetType()) ||
+        (node->GetOpDesc()->GetOutputsSize() == 0U)) {
+      continue;
+    }
+    int32_t data_index = -1;
+    (void)AttrUtils::GetInt(node->GetOpDesc(), ATTR_NAME_INDEX, data_index);
+    if ((data_index < 0) || (static_cast<size_t>(data_index) >= num_inputs_)) {
+      continue;
+    }
+    input_descs[data_index] = node->GetOpDesc()->GetOutputDescPtr(0U).get();
+  }
+  size_t capacity = 0U;
+  size_t mergeable_num = 0U;
+  size_t oversized_num = 0U;
+  for (size_t i = 0U; i < num_inputs_; ++i) {
+    if (is_host_input_[i]) {
+      continue;
+    }
+    if ((input_descs[i] != nullptr) && IsInputAlwaysOverThreshold(*input_descs[i], merge_ctx.fusion_threshold)) {
+      ++oversized_num;
+      continue;
+    }
+    ++mergeable_num;
+    const uint64_t max_bytes = (input_descs[i] == nullptr)
+                                   ? merge_ctx.fusion_threshold
+                                   : GetInputMaxBytes(*input_descs[i], merge_ctx.fusion_threshold);
+    const size_t input_capacity = RoundUpInputMergeSize(std::min(max_bytes, merge_ctx.fusion_threshold));
+    if (AddOverflow(capacity, input_capacity, capacity)) {
+      GELOGW("[InputMergeCopy] Host buffer capacity of model %s overflows, input merge copy will not be enabled.",
+             name_.c_str());
+      return;
+    }
+  }
+  if ((mergeable_num < 2U) || (capacity == 0U)) {
+    GELOGI(
+        "[InputMergeCopy] Input merge copy is off for model %s, mergeable input num %zu, oversized input num %zu, "
+        "capacity %zu Byte.",
+        name_.c_str(), mergeable_num, oversized_num, capacity);
+    return;
+  }
+  merge_ctx.host_buffer.reset(new (std::nothrow) uint8_t[capacity]);
+  if (merge_ctx.host_buffer == nullptr) {
+    GELOGW(
+        "[InputMergeCopy][New] Allocating host merge buffer of %zu Byte for model %s failed, input merge copy will "
+        "not be enabled.",
+        capacity, name_.c_str());
+    DisableInputMerge(InputMergeContext::FallbackReason::kInit);
+    return;
+  }
+  merge_ctx.host_buffer_capacity = capacity;
+  GELOGI(
+      "[InputMergeCopy] Input merge copy is enabled for model %s, fusion threshold %lu Byte, oversized input num %zu, "
+      "host buffer capacity %zu Byte.",
+      name_.c_str(), merge_ctx.fusion_threshold, oversized_num, capacity);
+}
+
+const char_t *HybridModelRtV2Executor::InputMergeFallbackReasonToStr(const InputMergeContext::FallbackReason reason) {
+  switch (reason) {
+    case InputMergeContext::FallbackReason::kInit:
+      return "init failed";
+    case InputMergeContext::FallbackReason::kAlloc:
+      return "device memory allocation failed";
+    case InputMergeContext::FallbackReason::kCopy:
+      return "input aggregation or H2D copy failed";
+    default:
+      return "none";
+  }
+}
+
+void HybridModelRtV2Executor::DisableInputMerge(const InputMergeContext::FallbackReason reason) {
+  merge_ctx_.disabled = true;
+  merge_ctx_.last_fallback_reason = reason;
+  if (reason != InputMergeContext::FallbackReason::kInit) {
+    ++merge_ctx_.fallback_count;
+  }
+  GELOGW(
+      "[InputMergeCopy] Input merge copy of model %s is disabled permanently, reason: %s, merged frame count %lu, "
+      "fallback count %lu. Inputs are copied one by one from now on; to close it explicitly, set option %s to 0 "
+      "and reload the model.",
+      name_.c_str(), InputMergeFallbackReasonToStr(reason), merge_ctx_.merged_frame_count, merge_ctx_.fallback_count,
+      OPTION_EXEC_INPUT_FUSION_SIZE);
+}
+
+bool HybridModelRtV2Executor::GetInputMergeCandidate(const InputMergeSource &src, const size_t input_index,
+                                                     const void *&addr, size_t &size) const {
+  addr = nullptr;
+  size = 0U;
+  switch (src.kind) {
+    case InputMergeSource::Kind::kInputData: {
+      if (input_index >= src.input_data->blobs.size()) {
+        return false;
+      }
+      const auto &blob = src.input_data->blobs[input_index];
+      if (blob.placement == static_cast<uint32_t>(Placement::kPlacementDevice)) {
+        return false;
+      }
+      addr = blob.data;
+      size = static_cast<size_t>(blob.length);
+      return true;
+    }
+    case InputMergeSource::Kind::kGertTensor: {
+      const auto &input = src.gert_inputs->at(input_index);
+      if (gert::TensorPlacementUtils::IsOnDevice(input.GetPlacement())) {
+        return false;
+      }
+      addr = input.GetAddr();
+      size = input.GetSize();
+      return true;
+    }
+    default:
+      return false;
+  }
+}
+
+void HybridModelRtV2Executor::FillMergeViewDesc(const InputMergeSource &src, const size_t input_index,
+                                                gert::Tensor &view) const {
+  switch (src.kind) {
+    case InputMergeSource::Kind::kInputData: {
+      DimsAsShape(src.input_data->shapes[input_index], view.MutableOriginShape());
+      DimsAsShape(src.input_data->shapes[input_index], view.MutableStorageShape());
+      break;
+    }
+    case InputMergeSource::Kind::kGertTensor: {
+      const auto &input = src.gert_inputs->at(input_index);
+      view.MutableOriginShape() = input.GetOriginShape();
+      view.MutableStorageShape() = input.GetStorageShape();
+      break;
+    }
+    default:
+      break;
+  }
+}
+
+Status HybridModelRtV2Executor::BuildInputMergePlan(const InputMergeSource &src, InputMergePlan &plan) const {
+  const auto &merge_ctx = merge_ctx_;
+  if (merge_ctx.disabled || (merge_ctx.host_buffer_capacity == 0U) || run_ctx_.host_exec_flag_) {
+    return SUCCESS;
+  }
+  for (size_t i = 0U; i < num_inputs_; ++i) {
+    const void *addr = nullptr;
+    size_t size = 0U;
+    if (IsHostModelInput(i) || !GetInputMergeCandidate(src, i, addr, size) || (addr == nullptr) || (size == 0U) ||
+        (static_cast<uint64_t>(size) > merge_ctx.fusion_threshold)) {
+      continue;
+    }
+    size_t total_size = 0U;
+    if (AddOverflow(plan.total_size, RoundUpInputMergeSize(size), total_size) ||
+        (total_size > merge_ctx.host_buffer_capacity)) {
+      GELOGD(
+          "[InputMergeCopy] Merged size %zu Byte of model %s exceeds host buffer capacity %zu Byte, inputs are "
+          "copied one by one.",
+          total_size, name_.c_str(), merge_ctx.host_buffer_capacity);
+      plan = InputMergePlan();
+      return SUCCESS;
+    }
+    plan.member_offsets.emplace_back(plan.total_size);
+    plan.member_indexes.emplace_back(i);
+    plan.total_size = total_size;
+  }
+  if (!plan.Valid()) {
+    plan = InputMergePlan();
+  }
+  return SUCCESS;
+}
+
+Status HybridModelRtV2Executor::MergeHostInputsToDevice(const InputMergePlan &plan, const InputMergeSource &src,
+                                                        ge::Allocator *const allocator,
+                                                        std::vector<ge::MemBlock *> &input_mem_block) {
+  auto *mem_block = allocator->Malloc(plan.total_size);
+  const size_t block_size = (mem_block == nullptr) ? 0U : mem_block->GetSize();
+  if ((mem_block == nullptr) || (mem_block->GetAddr() == nullptr) || (block_size < plan.total_size)) {
+    if (mem_block != nullptr) {
+      mem_block->Free();
+    }
+    GELOGW(
+        "[InputMergeCopy][Malloc] Allocating continuous device memory of %zu Byte for merged inputs of model %s "
+        "failed, block size %zu Byte.",
+        plan.total_size, name_.c_str(), block_size);
+    DisableInputMerge(InputMergeContext::FallbackReason::kAlloc);
+    return FAILED;
+  }
+  auto *device_base = static_cast<uint8_t *>(mem_block->GetAddr());
+  uint8_t *host_buffer = merge_ctx_.host_buffer.get();
+  for (size_t i = 0U; i < plan.member_indexes.size(); ++i) {
+    const void *addr = nullptr;
+    size_t size = 0U;
+    const size_t offset = plan.member_offsets[i];
+    if (!GetInputMergeCandidate(src, plan.member_indexes[i], addr, size) || (addr == nullptr) ||
+        (offset >= merge_ctx_.host_buffer_capacity) || (size > merge_ctx_.host_buffer_capacity - offset)) {
+      mem_block->Free();
+      GELOGW(
+          "[InputMergeCopy][Check] Input %zu of model %s is not a valid merge member any more, size %zu Byte, "
+          "offset %zu Byte, host buffer capacity %zu Byte.",
+          plan.member_indexes[i], name_.c_str(), size, offset, merge_ctx_.host_buffer_capacity);
+      DisableInputMerge(InputMergeContext::FallbackReason::kCopy);
+      return FAILED;
+    }
+    if (GeMemcpy(host_buffer + offset, merge_ctx_.host_buffer_capacity - offset, static_cast<const uint8_t *>(addr),
+                 size) != SUCCESS) {
+      mem_block->Free();
+      GELOGW(
+          "[InputMergeCopy][GeMemcpy] Aggregating input %zu of model %s into host buffer failed, size %zu Byte, "
+          "offset %zu Byte.",
+          plan.member_indexes[i], name_.c_str(), size, offset);
+      DisableInputMerge(InputMergeContext::FallbackReason::kCopy);
+      return FAILED;
+    }
+    std::fill(host_buffer + offset + size, host_buffer + offset + RoundUpInputMergeSize(size),
+              static_cast<uint8_t>(0U));
+  }
+  const aclError ret =
+      aclrtMemcpy(device_base, plan.total_size, host_buffer, plan.total_size, ACL_MEMCPY_HOST_TO_DEVICE);
+  if (ret != ACL_SUCCESS) {
+    mem_block->Free();
+    GELOGW("[InputMergeCopy][aclrtMemcpy] Copying merged H2D data of %zu Byte for model %s failed, ret %d.",
+           plan.total_size, name_.c_str(), static_cast<int32_t>(ret));
+    DisableInputMerge(InputMergeContext::FallbackReason::kCopy);
+    return FAILED;
+  }
+  for (size_t i = 0U; i < plan.member_indexes.size(); ++i) {
+    auto &view = inputs_holder_[plan.member_indexes[i]];
+    const size_t offset = plan.member_offsets[i];
+    const size_t slice =
+        (i + 1U < plan.member_offsets.size()) ? (plan.member_offsets[i + 1U] - offset) : (plan.total_size - offset);
+    FillMergeViewDesc(src, plan.member_indexes[i], view);
+    view.SetData(gert::TensorData(device_base + offset, nullptr, slice, gert::kOnDeviceHbm));
+    view.SetPlacement(gert::kOnDeviceHbm);
+    rt_inputs_[plan.member_indexes[i]] = &view;
+  }
+  input_mem_block.emplace_back(mem_block);
+  ++merge_ctx_.merged_frame_count;
+  GELOGD("[InputMergeCopy] Merged %zu host inputs of model %s into one H2D copy, total size %zu Byte.",
+         plan.member_indexes.size(), name_.c_str(), plan.total_size);
+  return SUCCESS;
+}
+
+bool HybridModelRtV2Executor::MergeHostInputs(const InputMergeSource &src, ge::Allocator *const allocator,
+                                              std::vector<ge::MemBlock *> &input_mem_block,
+                                              InputMergePlan &merge_plan) {
+  InputMergePlan plan;
+  if (BuildInputMergePlan(src, plan) != SUCCESS) {
+    return false;
+  }
+  if (!plan.Valid() || (MergeHostInputsToDevice(plan, src, allocator, input_mem_block) != SUCCESS)) {
+    return false;
+  }
+  merge_plan = std::move(plan);
+  return true;
+}
+
+bool HybridModelRtV2Executor::IsMergePlanMember(const InputMergePlan &merge_plan, const size_t input_index,
+                                                size_t &member_pos) const {
+  if ((member_pos < merge_plan.member_indexes.size()) && (merge_plan.member_indexes[member_pos] == input_index)) {
+    ++member_pos;
+    return true;
+  }
+  return false;
 }
 
 Status HybridModelRtV2Executor::InitModelArgsAndLoad() {
@@ -1573,7 +1934,10 @@ Status HybridModelRtV2Executor::Execute(const InputData &input_data, ExecuteArgs
   GE_MAKE_GUARD(free_mem, free_mem_block_callback);
   GE_CHECK_LE(num_inputs_, input_data.shapes.size());
 
-  GE_ASSERT_SUCCESS(PrepareInputDataRtInputs(input_data, allocator, input_mem_block));
+  InputMergePlan merge_plan;
+  const InputMergeSource merge_src{InputMergeSource::Kind::kInputData, &input_data, nullptr};
+  (void)MergeHostInputs(merge_src, allocator, input_mem_block, merge_plan);
+  GE_ASSERT_SUCCESS(PrepareInputDataRtInputs(input_data, allocator, input_mem_block, merge_plan));
   GE_ASSERT_SUCCESS(CheckInputIsOnDevice());
 
   if (!memcpy_batch_params_.dsts.empty()) {
@@ -1625,7 +1989,10 @@ Status HybridModelRtV2Executor::Execute(const std::vector<gert::Tensor> &inputs,
   GE_MAKE_GUARD(free_mem, free_mem_block_callback);
   GE_CHECK_LE(num_inputs_, inputs.size());
 
-  GE_ASSERT_SUCCESS(PrepareGertRtInputs(inputs, allocator, input_mem_block));
+  InputMergePlan merge_plan;
+  const InputMergeSource merge_src{InputMergeSource::Kind::kGertTensor, nullptr, &inputs};
+  (void)MergeHostInputs(merge_src, allocator, input_mem_block, merge_plan);
+  GE_ASSERT_SUCCESS(PrepareGertRtInputs(inputs, allocator, input_mem_block, merge_plan));
   GE_ASSERT_SUCCESS(CheckInputIsOnDevice());
 
   if (!memcpy_batch_params_.dsts.empty()) {

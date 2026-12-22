@@ -31,6 +31,71 @@ std::string GetCodeDir() {
   getcwd(current_path, MMPA_MAX_PATH);
   return current_path;
 }
+
+struct EpochMatchFixture {
+  std::shared_ptr<Graph> graph;
+  std::unique_ptr<PatternMatcher> matcher;
+  std::unique_ptr<MatchResult> match;
+};
+
+EpochMatchFixture BuildLinearEpochMatch() {
+  using namespace ge::es;
+  auto builder = EsGraphBuilder("epoch_linear_graph");
+  auto esb = builder.GetCGraphBuilder();
+  auto data = EsCreateGraphInput(esb, 0);
+  auto scalar = EsCreateScalarFloat(esb, 1.0f);
+  auto add = EsAdd(data, scalar);
+  auto relu = EsRelu(add);
+  esb->SetGraphOutput(relu, 0);
+
+  auto pattern_builder = EsGraphBuilder("epoch_linear_pattern");
+  auto pattern_esb = pattern_builder.GetCGraphBuilder();
+  auto p_data = EsCreateGraphInput(pattern_esb, 0);
+  auto p_scalar = EsCreateScalarFloat(pattern_esb, 1.0f);
+  auto p_add = EsAdd(p_data, p_scalar);
+  auto p_relu = EsRelu(p_add);
+  pattern_esb->SetGraphOutput(p_relu, 0);
+
+  EpochMatchFixture fixture;
+  fixture.graph = std::make_shared<Graph>(*builder.BuildAndReset());
+  auto pattern = std::make_unique<Pattern>(std::move(*pattern_builder.BuildAndReset()));
+  fixture.matcher = std::make_unique<PatternMatcher>(std::move(pattern), fixture.graph);
+  fixture.match = fixture.matcher->MatchNext();
+  return fixture;
+}
+
+EpochMatchFixture BuildCycleEpochMatch() {
+  using namespace ge::es;
+  auto builder = EsGraphBuilder("epoch_cycle_graph");
+  auto esb = builder.GetCGraphBuilder();
+  auto data0 = EsCreateGraphInput(esb, 0);
+  auto data1 = EsCreateGraphInput(esb, 1);
+  auto abs = EsAbs(data0);
+  auto relu = EsRelu(abs);
+  auto abs1 = EsAbs(relu);
+  auto relu1 = EsRelu(data1);
+  auto add = EsAdd(abs1, relu1);
+  GraphUtils::AddEdge(NodeAdapter::GNode2Node(abs->GetProducer())->GetOutControlAnchor(),
+                      NodeAdapter::GNode2Node(relu1->GetProducer())->GetInControlAnchor());
+  GraphUtils::AddEdge(NodeAdapter::GNode2Node(relu1->GetProducer())->GetOutControlAnchor(),
+                      NodeAdapter::GNode2Node(abs1->GetProducer())->GetInControlAnchor());
+  esb->SetGraphOutput(add, 0);
+
+  auto pattern_builder = EsGraphBuilder("epoch_cycle_pattern");
+  auto pattern_esb = pattern_builder.GetCGraphBuilder();
+  auto p_data = EsCreateGraphInput(pattern_esb, 0);
+  auto p_abs = EsAbs(p_data);
+  auto p_relu = EsRelu(p_abs);
+  auto p_abs1 = EsAbs(p_relu);
+  pattern_esb->SetGraphOutput(p_abs1, 0);
+
+  EpochMatchFixture fixture;
+  fixture.graph = std::make_shared<Graph>(*builder.BuildAndReset());
+  auto pattern = std::make_unique<Pattern>(std::move(*pattern_builder.BuildAndReset()));
+  fixture.matcher = std::make_unique<PatternMatcher>(std::move(pattern), fixture.graph);
+  fixture.match = fixture.matcher->MatchNext();
+  return fixture;
+}
 }  // namespace
 class UtestFusionUtils : public testing::Test {
  protected:
@@ -270,5 +335,22 @@ TEST_F(UtestFusionUtils, ParseFusionSwitch_GraphFusionNotObject_ReturnsEmpty) {
   EXPECT_TRUE(result.empty());
   remove("./fusion_switch_not_obj.json");
 }
+// EpochSet 是 thread_local 且不再 clear：连续对「有环图 / 无环图」交替判环，
+// 结果必须稳定，证明上一次调用的 epoch 不会残留成误判。
+TEST_F(UtestFusionUtils, WillCauseCycleIfFuse_EpochReuseAcrossCalls_NoResidual) {
+  auto linear = BuildLinearEpochMatch();
+  ASSERT_NE(linear.match, nullptr);
+  auto cycle = BuildCycleEpochMatch();
+  ASSERT_NE(cycle.match, nullptr);
+
+  // 交替调用：true / false / true / false，重复调用也稳定
+  EXPECT_TRUE(FusionUtils::WillCauseCycleIfFuse(cycle.match));
+  EXPECT_FALSE(FusionUtils::WillCauseCycleIfFuse(linear.match));
+  EXPECT_TRUE(FusionUtils::WillCauseCycleIfFuse(cycle.match));
+  EXPECT_FALSE(FusionUtils::WillCauseCycleIfFuse(linear.match));
+  EXPECT_TRUE(FusionUtils::WillCauseCycleIfFuse(cycle.match));
+  EXPECT_FALSE(FusionUtils::WillCauseCycleIfFuse(linear.match));
+}
+
 }  // namespace fusion
 }  // namespace ge

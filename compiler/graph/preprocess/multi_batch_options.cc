@@ -580,8 +580,11 @@ Status ParserDataToDynamicInfo(const std::vector<std::vector<int64_t>> &shapes,
           if (tmp_index >= dynamic_gear_info.size()) {
             REPORT_PREDEFINED_ERR_MSG("E10045", std::vector<const char *>({"name", "shape"}),
                                       std::vector<const char *>({data_name.c_str(), ToString(data_shape).c_str()}));
-            GELOGE(PARAM_INVALID, "[Check][Param] Data:%s shape:%s make dynamic dims overflow", data_name.c_str(),
-                   ToString(data_shape).c_str());
+            GELOGE(PARAM_INVALID,
+                   "[Check][Param] Data:%s shape:%s make dynamic dims overflow, dynamic dims num is %zu, dimension "
+                   "count of the gear is %zu",
+                   data_name.c_str(), ToString(data_shape).c_str(), static_cast<size_t>(dynamic_dims_num),
+                   dynamic_gear_info.size());
             return FAILED;
           }
           one_gear.push_back(dynamic_gear_info[tmp_index++]);
@@ -591,8 +594,10 @@ Status ParserDataToDynamicInfo(const std::vector<std::vector<int64_t>> &shapes,
                                   std::vector<const char *>({data_name.c_str(), ToString(data_shape).c_str()}));
         GELOGE(PARAM_INVALID,
                "[Check][Param] Dynamic dims num of data: %s shape: %s "
-               "cannot be more than one gear dynamic info size",
-               data_name.c_str(), ToString(data_shape).c_str());
+               "cannot be more than one gear dynamic info size, dynamic dims num is %zu, dimension count of the gear "
+               "is %zu",
+               data_name.c_str(), ToString(data_shape).c_str(), static_cast<size_t>(dynamic_dims_num),
+               dynamic_gear_info.size());
         return FAILED;
       }
       GELOGI("Train_Dynamic one_gear is %s.", ToString(one_gear).c_str());

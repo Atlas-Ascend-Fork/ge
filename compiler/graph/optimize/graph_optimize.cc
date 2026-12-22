@@ -399,8 +399,13 @@ Status GraphOptimize::OptimizeAfterStage1(const ComputeGraphPtr &compute_graph) 
 
 Status GraphOptimize::SetOptions(const ge::GraphManagerOptions &options) {
   if (options.framework_type >= static_cast<int32_t>(domi::FrameworkType::FRAMEWORK_RESERVED)) {
-    REPORT_PREDEFINED_ERR_MSG("E10041", std::vector<const char_t *>({"parameter"}),
-                              std::vector<const char_t *>({"options.framework_type"}));
+    const std::string framework_type_str = std::to_string(options.framework_type);
+    const std::string reason = "The value must be in the range [0, " +
+                               std::to_string(static_cast<int32_t>(domi::FrameworkType::FRAMEWORK_RESERVED)) +
+                               ") (less than FRAMEWORK_RESERVED).";
+    REPORT_PREDEFINED_ERR_MSG(
+        "E10001", std::vector<const char *>({"parameter", "value", "reason"}),
+        std::vector<const char *>({"options.framework_type", framework_type_str.c_str(), reason.c_str()}));
     GELOGE(GE_GRAPH_OPTIONS_INVALID,
            "Config options.framework_type %d is invalid, expected value in [0, %d) "
            "(less than FRAMEWORK_RESERVED).",

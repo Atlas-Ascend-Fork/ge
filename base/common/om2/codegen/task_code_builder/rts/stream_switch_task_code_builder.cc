@@ -50,11 +50,11 @@ Status StreamSwitchTaskCodeBuilder::Contribute(TaskSemanticContributeContext &co
   // data_type
   if (context.op_desc->HasAttr(ATTR_NAME_SWITCH_DATA_TYPE) &&
       !AttrUtils::GetInt(context.op_desc, ATTR_NAME_SWITCH_DATA_TYPE, build_data_.data_type)) {
-    REPORT_INNER_ERR_MSG("E19999", "Get Attr:%s in op:%s(%s) fail, attribute value not int",
+    REPORT_INNER_ERR_MSG("E19999", "Failed to get attribute %s in op %s(%s): the attribute value is not an integer.",
                          ATTR_NAME_SWITCH_DATA_TYPE.c_str(), context.op_desc->GetName().c_str(),
                          context.op_desc->GetType().c_str());
-    GELOGE(FAILED, "[Get][Attr] %s in op:%s(%s) fail, attribute value not int", ATTR_NAME_SWITCH_DATA_TYPE.c_str(),
-           context.op_desc->GetName().c_str(), context.op_desc->GetType().c_str());
+    GELOGE(FAILED, "[Get][Attr] Failed to get attribute %s in op %s(%s): the attribute value is not an integer.",
+           ATTR_NAME_SWITCH_DATA_TYPE.c_str(), context.op_desc->GetName().c_str(), context.op_desc->GetType().c_str());
     return FAILED;
   }
   GELOGI("Stream Switch Task Codegen: op[%s], cond_[%u], true stream id[%lu], stream id[%u], data type[%ld].",

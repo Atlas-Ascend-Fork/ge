@@ -102,7 +102,7 @@ Status RefInputTask::RefOneByOne(const TaskContext &context) const {
         std::string reason = "The memory " + std::to_string(expected_size) + " required by the output " +
                              std::to_string(out_index) + " of the node " + node_name_ + "(" + node_type_ +
                              ") is greater than the allocated memory " + std::to_string(output->GetSize());
-        REPORT_PREDEFINED_ERR_MSG("E13025", std::vector<const char_t *>({"reason"}),
+        REPORT_PREDEFINED_ERR_MSG("E13031", std::vector<const char_t *>({"reason"}),
                                   std::vector<const char_t *>({reason.c_str()}));
         return GRAPH_PARAM_INVALID;
       }

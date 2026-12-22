@@ -555,6 +555,8 @@ flowchart TD
 
 与 v1 的逐算子 Host 调度不同，v2 的 Hybrid 执行器将整图转换为 `ExecuteGraph` 后，运行时只需执行极简的节点循环，大幅降低了 Host 侧的调度开销。
 
+输入合并拷贝特性：在 `HybridModelRtV2Executor` 的输入准备段，把每帧多个小 host 输入（单个 ≤ `ge.exec.input_fusion_size` 阈值、候选 ≥2、排除 host 标记/空输入/host 执行模式）合并为单块连续 HBM 分配 + host 侧对号入座 + 一次同步 H2D（`ACL_MEMCPY_HOST_TO_DEVICE`），成员以 device 视图 tensor 写入 `inputs_holder_` 并由 `rt_inputs_` 指向，块生命周期复用既有 `input_mem_block` 机制。两个同步入口（`Execute(InputData)` / `Execute(gert::Tensor)`）在 Prepare 循环前完成合并并跳过成员；`ExecuteWithStreamAsync` 的两个重载不做合并，输入维持直通。host 合并缓冲区在执行器初始化期按最坏候选容量预申请（按输入描述可判定始终超过阈值的输入不计入）。执行图/lowering/kernel 零改动；动态 shape 场景默认关闭，显式配置 `ge.exec.input_fusion_size`（大于 0）后重新加载模型生效；任一合并失败当帧回退现状路径并实例级永久关闭（逃生：option 置 0 后重新加载模型）。
+
 ---
 
 ## 6. 单算子执行模式

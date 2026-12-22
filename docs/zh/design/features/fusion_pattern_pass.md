@@ -91,6 +91,20 @@ GE 会用 pattern 到真实图里搜索同构结构。可以把它理解为：
 
 此外，在 DEBUG 日志级别下，替换完成后还会对全图做一次拓扑排序兜底判环，防止局部判断漏网导致带环图流入后续 pass（`pattern_fusion_run.cc`）。
 
+### 2.3.1 匹配性能机制
+
+`RunPatternFusion`（V1/V2共享主循环）内建以下编译期性能机制，不改变匹配与替换语义：
+
+- **pass级OpType索引**（`PassFusionIndex`）：每个pass对每张图在入口构建一次OpType→节点列表索引，pass内全部pattern、全部`MatchNext()`共享；替换成功后经内部替换入口（`ReplaceSubgraphWithValidatedBoundary`）返回实际移入目标图的新节点，增量追加进索引。后续`MatchNext()`只对新节点收集候选，不再每次全图重扫。候选顺序与全量重扫完全一致，对外`PatternMatcher`类仍保持每次`MatchNext()`全图重扫的既有行为。
+- **类型预剪枝**：pattern任一输出节点的算子类型在目标图中不存在时，该pattern必然0命中，直接跳过其匹配流程（不构造matcher、不做pattern校验），融合统计照常上报（match/effect记0）。剪枝方向保守：类型存在但节点已删只会导致不剪枝（进入匹配后由有效性过滤兜底），不会误剪枝。
+- **Python pass pattern缓存**：`PythonPatternFusionPassAdapter`首次`Patterns()`跨界回调后缓存结果，executor生命周期内（root图+全部子图共1+N次Run）复用；回调失败不写缓存，下次Run重试。回调成功返回空集同样写缓存——这一点与C++ `PatternCache`的「空集不缓存」口径有意不同：本缓存只在executor生命周期内有效（一次编译内pass配置不变），空集是最终答案；进程级缓存则须允许后续注册/配置补齐。
+- **C++ pass pattern进程级缓存**：`PatternCache`以pass_name为key缓存C++ pass的`Patterns()`结果，每个GE初始化周期内至多执行一次、各次Run复用（GELib::Finalize时清空缓存；注册表名字唯一保证同名字下定义唯一；空pattern集不写缓存保留重试语义）。**`Patterns()`契约因此收紧为"每个GE初始化周期内至多调用一次"**，须返回与目标图无关的常量模板图。缓存构建在全局锁外执行，同一key的并发首次构建由该key自己的状态协调，不同key互不阻塞；`Patterns()`重入同名key时返回空集，避免自等待。条目写入缓存前完成一次pattern图拓扑排序（`TopologicalSorting()`会改写图），此后缓存中的pattern对象对各编译线程只读；排序、IR定义恢复或输出校验失败时条目不发布，`Run`返回失败，后续同名Run可重新构建。pattern侧只读索引不再内聚在pattern对象或进程级注册表中：`RunPatternFusion`在类型预剪枝之后为进入匹配的pattern每次Run构建一次（被剪枝的pattern不构建），传给该pattern的matcher并在其全部`MatchResult`间共享，匹配热路径不查全局表、不加全局锁。开启IR属性匹配时，pattern侧的IR定义恢复在缓存发布前（C++路径，`PatternFusionPass`与`PatternFusionPassV2`均按`IsEnableIrAttrMatch()`决定）或适配器缓存前（Python路径）完成一次；对外`PatternMatcher`拥有pattern时在首次`Initialize`完成。恢复完成后结构校验与匹配阶段对pattern只读。
+- **pattern侧信息预计算与回溯拷贝豁免**：matcher对不变的pattern节点预建类型判定/输入anchor序列/Data标记（热路径查表）；pattern侧只读索引（输出表/捕获表）在类型预剪枝后按pattern每次Run构建一次并在该pattern的matcher内共享，`MatchResult`回溯快照只复制匹配结果容器。
+- **多输出pattern的次输出锚点复用已映射节点**：pattern的多个输出锚点同属一个节点时（如LayerNorm的`y`/`mean`/`variance`），`MatchRemainingOutputs`对次输出锚点不再从候选序列头部重新枚举——所属pattern节点已有映射时直接以该目标节点为唯一候选尝试，否则除该节点外的候选必然在首个锚点对的一致性检查上失败，总成本随候选数平方增长；快路径尝试失败时直接返回，不再回退全量枚举，避免重复搜索同一棵子树。只有已映射节点被移出目标图时才回退全量枚举，保留原有无效候选语义。候选枚举由O(候选数²)降回O(候选数)，匹配结果与回退枚举一致。
+- **注定失败的回溯尝试不再付快照**：`MatchBranchByOutTensor`把首个锚点对的只读一致性检查提到`MatchResult`深拷贝之前，检查失败的尝试零拷贝返回。
+- **boundary复用**：完整匹配的边界校验产物（含节点集BFS收集）在matcher校验、pass标记与替换链间复用，`IsSupportFuse`属性检查由外层`CanFuse`一次完成（对外`SubgraphRewriter::Replace`直调路径的兜底检查不变）。
+- **判环BFS常数优化**：`WillCauseCycleIfFuse`的邻接遍历改用`Node::GetOutNodesPtr`的缓冲区重载（调用方复用buffer），消除每访问节点一次临时`vector`堆分配；判重改为连续内存、线性探测的epoch表（只递增epoch，不`clear`、不反复rehash）；匹配集合S较小，用vector线性查找替代每次构造`unordered_set`。判环语义与遍历域完全不变（单节点集合特判、数据+控制出边、跳过S内部边、回到S即成环）。
+
 ### 2.4 用 Replacement 生成替换图
 
 `Replacement` 返回另一张小图，用来替换匹配到的真实子图。
@@ -109,6 +123,8 @@ b ----- GEMM ---- replacement 输出
 c ----/
 ```
 
+**契约：`MeetRequirements`与`Replacement`回调不得修改目标图**（增删目标图的节点或边、修改匹配节点的属性等；构造并返回自己的替换图不受限）。框架的边界复用、以及`CanFuse`之外不再重复`IsSupportFuse`检查，均以此为前提；回调若改图，全图重扫路径会被下一次重扫掩盖；新框架按增量索引收集候选，不再保证这一点。DEBUG日志级别下框架在回调后做兜底校验（比对目标图节点数、对边界节点集重跑融合属性检查），release下零开销。`MatchResult`虽未提供改图接口，但`GetMatchedNodes()` / `GetCapturedTensor()`可以解出真实节点，类型层面不禁止改图，因此本条是契约约定而非强制约束。
+
 ### 2.5 替换和重连
 
 GE 会删除被匹配到的旧子图，插入 replacement，然后按 pattern 声明的输入输出边界，把外部消费者重新接到 replacement 上。
@@ -118,6 +134,17 @@ GE 会删除被匹配到的旧子图，插入 replacement，然后按 pattern �
 多轮替换时，后缀始终使用最初被替换的原始节点的名字：GE会把原始边界名记录在替换节点的`_replacement_origin_start`和`_replacement_origin_end`属性上，后续再替换该节点时直接沿用，不会把上一轮生成的节点名再次拼入。
 
 这里最重要的是“边界”。边界写错时，即使 pattern 能匹配，也可能无法安全替换。
+
+### 2.5.1 替换性能机制
+
+替换链（`SubgraphRewriter::Replace` → `ReplaceSubgraph`）内建以下性能机制，且不改变替换结果（节点集、边集、属性、`OpDesc` id序列、节点表相对顺序、图输出、返回值与日志均保持不变）：
+
+- **被融合节点批量剪除（单趟定位、找齐即停）**：`PruneUnusedNodes`原来每轮全量扫描被融合子图、逐节点读图取出数据边数，命中后调`RemoveNodeWithoutRelink`，而后者内部要对节点表做一次从头开始的O(N) `find`，|S| 个节点就是 |S| 次查找。改为先在内存里按同样的双重循环算出删除集与删除顺序（`CalcFusedNodePruneOrder`，只把「读图取出数据边数」换成「读内存里的边计数」，全程不访问也不修改图），再交给`GraphUtils::IsolateAndRemoveNodesWithoutRelink`单趟遍历节点表缓存各待删节点的迭代器——**遍历到最靠后的待删节点即停**，遍历量既不超过全表、也不超过逐节点`find`中最靠后那一次，被融合节点彼此相邻时其余节点在同一趟里顺带定位；之后按相同顺序逐节点重放「隔离/删输入输出节点记录/递归删子图/从节点表擦除/清owner graph /日志」六步。出数据边按「锚点-对端锚点」的边实例计数，与`Node::GetOutDataNodesSize`同口径，重复边与自环都按实际条数登记；自环节点出度永不归零，因此永不进入删除集。**保持隔离/擦除交错**，故`IsolateNode`的NoOp优化分支新增节点的id与在节点表中的位置都不变，无需任何运行期护栏。新接口不修改`RemoveNodeWithoutRelink`（104处调用方）与`RemoveNodesWithoutRelink`的既有语义。
+- **执行序继承的成员判定收敛**：`GraphUtils::InheritExecutionOrder`的`node_filter`原来对每条控制边都在`old_nodes`上做`std::find`，且比较时构造`shared_from_this()`临时智能指针。`old_nodes`的成员判定只做「是否在集合内」，不参与任何遍历与输出顺序，故改为「按裸指针排序的数组+二分」。索引推迟到filter首次被调用时才建——`old_node`没有任何控制邻居时filter根本不会被调用，纯数据边的图不付任何索引成本。
+- 两处的定位容器都选用「排序数组+二分」而非哈希容器：定位结果与平台和堆地址无关（跨平台一致性约束），且在 |S| 很小时比哈希容器少一次分配、构建成本更低。
+- **执行序继承无跨边界控制边时不建NoOp**：`GraphUtils::InheritExecutionOrder`原来无论被融合节点有没有控制邻居，都先在目标图里加一个`NoOp`入节点和一个`NoOp`出节点，再按`node_filter`决定哪些控制边要转接到NoOp上，最后把没用上的NoOp删掉。纯数据边的图上这两个节点纯属空转（两次`AddNode` +两次`RemoveNode`，各自都是对节点表的O(N)操作）。现在在加NoOp之前先用一个与`node_filter`同判据的只读探测扫一遍被融合节点的控制锚点对端：入侧、出侧都没有「通过filter」的控制邻居就直接返回成功。探测只看控制锚点，首个命中即返回，与`NodeUtils::GetIn/OutControlNodes`的判据严格一致；任一侧有跨边界控制边时仍走原路径，NoOp的id与节点表位置都不变，因此结果不变。
+- **属性继承去临时节点**：`InheritedOriginAttrAndOpName`为了取得5个继承属性（user stream label、super kernel scope/options、AI/vector core num、deterministic、deterministic level），原来要造一个空`OpDesc`，调`FuseNodeKeepTopo`把临时节点真的插进目标图，读回属性后再把节点删掉。这几步继承都是纯计算，只读被融合节点的属性、只写fusion op的属性，不依赖临时节点已在图中，因此把`FuseNodeKeepTopo`的继承部分抽成`GraphUtils::InheritAttrsFromOriginNodes`直接算进`OpDesc`，替换链不再插入/删除临时节点。`IsSupportFuse`校验与失败语义原样保留（不通过即返回非SUCCESS，整个替换失败）。
+- **替换图所有权移交**：`RunPatternFusion`持有的替换图是`Replacement`回调刚构造、替换后即丢弃的`GraphUniqPtr`，而替换入口原来仍对它做一次`CopyComputeGraph`（逐节点protobuf序列化往返）。现在内部入口`ReplaceSubgraphWithValidatedBoundary`与对外右值重载`SubgraphRewriter::Replace(SubgraphBoundary, Graph &&)`都改为接管替换图：先用`GraphUtils::IsOpDescLosslessCloneable`逐节点判定「直接沿用源节点」与「使用`CopyOpDesc`克隆体」是否等价（排除`CopyOpDesc`会丢失的值域/切片推导函数、tiling信息、算子库与引擎名、子图实例、无序列化器的属性、required attr、TensorDesc的`expand_dims_rule`），全部节点可无损克隆且替换图不带子图时直接把源节点移入目标图，任一不满足即整体回退到全量拷贝。左值重载保持拷贝不变（调用方返回后可能继续使用自己的图）。**`Replacement`每次须返回独占的新图**，移交带一条防护：替换图的每路输出必须由替换图内的节点产生——同一张替换图被再次传入时（如回调返回缓存模板的浅拷贝），其非IO节点在上一次替换中已移入目标图、与替换图NetOutput之间的边也已断开，输出因此没有生产者，框架据此在改动目标图之前返回失败并给出明确原因（此前替换图带输入节点时，这种情况只是被随后的拓扑排序校验以「可能成环」顺带拒绝，报错难以定位；不带输入节点时拓扑排序仍然成功，会在重连边界时空指针崩溃）；该校验对左值、右值入口都生效。
 
 ## 3. Pattern 的边界规则
 
