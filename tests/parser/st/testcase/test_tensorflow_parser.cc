@@ -5924,13 +5924,15 @@ TEST_F(STestTensorflowParser, RawTensorContentCopiesRequiredBytes) {
 /**
  * 用例描述：异常或零元素 TensorFlow 原始内容经解析适配器转换后，权重数据为空。
  * 预置条件：使用 parser ST 的系统接口桩，调用真实解析适配器、自动映射及 Tensor 转换实现。
- * 测试步骤：解析内容不足、大 shape 配合短内容、字节数溢出及零元素 Tensor 的 Const。
+ * 测试步骤：解析字符串长度表或正文截断、固定宽度数据不足、字节数溢出及零元素 Tensor 的 Const。
  * 预期结果：保持原有解析返回行为，生成权重的 shape 与模型一致，但数据长度为零。
  */
 TEST_F(STestTensorflowParser, RawTensorContentSkipsInvalidOrEmptyCopy) {
   const auto overflow_count =
       static_cast<int64_t>(std::numeric_limits<size_t>::max() / sizeof(std::complex<double>) + 2U);
   const std::vector<std::tuple<domi::tensorflow::DataType, int64_t, size_t>> cases = {
+      {domi::tensorflow::DT_STRING, 4096, 1U},
+      {domi::tensorflow::DT_STRING, 2, 3U},
       {domi::tensorflow::DT_FLOAT, 4, 1U},
       {domi::tensorflow::DT_FLOAT, 1000000, 1U},
       {domi::tensorflow::DT_COMPLEX128, overflow_count, sizeof(std::complex<double>)},
