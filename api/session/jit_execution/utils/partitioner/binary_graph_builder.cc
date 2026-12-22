@@ -10,6 +10,8 @@
 
 #include "binary_graph_builder.h"
 
+#include <map>
+
 #include "graph/utils/graph_utils.h"
 #include "framework/common/debug/ge_log.h"
 #include "graph/debug/ge_op_types.h"
@@ -273,7 +275,7 @@ Status BinaryGraphBuilder::RemoveOutputNode(const BinaryGraphIOLinkage &io_link,
 }
 
 Status BinaryGraphBuilder::MergeSameInputNode(BinaryGraphIOLinkage &io_link) const {
-  std::unordered_map<int64_t, std::vector<int64_t>> out_2_in_map;
+  std::map<int64_t, std::vector<int64_t>> out_2_in_map;
   (void)std::for_each(io_link.out_idx_2_in_idxs.begin(), io_link.out_idx_2_in_idxs.end(),
                       [&out_2_in_map](const std::pair<int64_t, int64_t> &idx_pair) {
                         out_2_in_map[idx_pair.first].push_back(idx_pair.second);
