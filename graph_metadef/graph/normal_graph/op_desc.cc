@@ -16,6 +16,7 @@
 #include "graph/normal_graph/op_desc_impl.h"
 #include "graph/ge_context.h"
 #include "graph/utils/attr_utils.h"
+#include "graph/utils/type_utils.h"
 #include "graph/utils/ge_ir_utils.h"
 #include "graph/utils/op_desc_utils.h"
 #include "graph/utils/transformer_utils.h"
@@ -45,6 +46,15 @@ void AddDynamicNameIndex(const std::map<std::string, uint32_t> &dynamic_names_in
 }  // namespace
 
 namespace ge {
+
+namespace {
+std::string GeTensorDescToString(const GeTensorDesc &desc) {
+  const std::string shape = desc.GetShape().ToString();
+  const std::string dtype = TypeUtils::DataTypeToSerialString(desc.GetDataType());
+  const std::string format = TypeUtils::FormatToSerialString(desc.GetFormat());
+  return "shape:" + shape + ", data type:" + dtype + ", format:" + format;
+}
+}  // namespace
 TensorType::TensorType(DataType dt) {
   tensor_type_impl_ = ComGraphMakeShared<TensorTypeImpl>();
   if (tensor_type_impl_ != nullptr) {
@@ -551,12 +561,15 @@ bool OpDescImpl::OpDescGenTensorDescsAreEqual(const OpDescImpl &r_op_desc) const
     const auto &r_in_ge_tensor_desc = r_op_desc.GetInputDesc(i);
     // Determine the connection relationship by GeTensorDesc
     if (!(in_ge_tensor_desc == r_in_ge_tensor_desc)) {
+      const std::string cur_desc = GeTensorDescToString(in_ge_tensor_desc);
+      const std::string ref_desc = GeTensorDescToString(r_in_ge_tensor_desc);
       REPORT_INNER_ERR_MSG("E19999",
-                           "r_op_desc inputdesc(index:%u) not equal to %s inputdesc(index:%u), "
+                           "r_op_desc inputdesc(index:%u) not equal to %s inputdesc(index:%u): %s versus %s, "
                            "verify failed.",
-                           i, this->GetName().c_str(), i);
-      GELOGE(GRAPH_FAILED, "[Check][Param] Link info of OpDesc's inputs desc verify failed, OpDesc name: %s.",
-             this->GetName().c_str());
+                           i, this->GetName().c_str(), i, cur_desc.c_str(), ref_desc.c_str());
+      GELOGE(GRAPH_FAILED,
+             "[Check][Param] Link info of OpDesc's inputs desc verify failed, index:%u, OpDesc name: %s, %s versus %s.",
+             i, this->GetName().c_str(), cur_desc.c_str(), ref_desc.c_str());
       return false;
     }
   }
@@ -565,12 +578,16 @@ bool OpDescImpl::OpDescGenTensorDescsAreEqual(const OpDescImpl &r_op_desc) const
     const auto &out_ge_tensor_desc = this->GetOutputDesc(i);
     const auto &r_out_ge_tensor_desc = r_op_desc.GetOutputDesc(i);
     if (!(out_ge_tensor_desc == r_out_ge_tensor_desc)) {
+      const std::string cur_desc = GeTensorDescToString(out_ge_tensor_desc);
+      const std::string ref_desc = GeTensorDescToString(r_out_ge_tensor_desc);
       REPORT_INNER_ERR_MSG("E19999",
-                           "r_op_desc outputdesc(index:%u) not equal to %s outputdesc(index:%u), "
+                           "r_op_desc outputdesc(index:%u) not equal to %s outputdesc(index:%u): %s versus %s, "
                            "verify failed.",
-                           i, this->GetName().c_str(), i);
-      GELOGE(GRAPH_FAILED, "[Check][Param] Link info of OpDesc's outputs desc verify failed, OpDesc name: %s.",
-             this->GetName().c_str());
+                           i, this->GetName().c_str(), i, cur_desc.c_str(), ref_desc.c_str());
+      GELOGE(
+          GRAPH_FAILED,
+          "[Check][Param] Link info of OpDesc's outputs desc verify failed, index:%u, OpDesc name: %s, %s versus %s.",
+          i, this->GetName().c_str(), cur_desc.c_str(), ref_desc.c_str());
       return false;
     }
   }

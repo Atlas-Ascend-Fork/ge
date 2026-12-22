@@ -36,7 +36,7 @@ constexpr const char_t *kFuseTypeExtern = "extern";
 bool CheckDstFuseTypes(const NodePtr &node) {
   std::vector<std::string> dst_fuse_types;
   for (const auto &dst_node : node->GetOutDataNodes()) {
-    // NetOutput 只有输入 anchor，没有输出 anchor，GetOutDataAnchor(0) 会 ReportInterErrMessage(E18888)，
+    // NetOutput 只有输入 anchor，没有输出 anchor，GetOutDataAnchor(0) 会 ReportInterErrMessage(E19999)，
     // 该错误会被落在 slog 中。常量直连输出时直接按 extern 处理，不拆分。
     if (dst_node->GetType() == ge::NETOUTPUT) {
       dst_fuse_types.emplace_back(kFuseTypeExtern);

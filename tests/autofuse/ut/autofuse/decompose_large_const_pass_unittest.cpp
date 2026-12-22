@@ -221,7 +221,7 @@ TEST_F(DecomposeLargeConstPassTest, test_decompose_const_direct_net_output_no_er
   EXPECT_TRUE(graph->FindFirstNodeMatchType(TILE) == nullptr);
   EXPECT_TRUE(graph->FindFirstNodeMatchType(FILL) == nullptr);
   // 确认用例构造的图是常量直连 NetOutput。注意：es 图构建器生成的 NetOutput 带有输出 anchor，
-  // 与实际编译流程中无输出 anchor 的 NetOutput 不同，本用例不用于复现 E18888。
+  // 与实际编译流程中无输出 anchor 的 NetOutput 不同，本用例不用于复现 E19999。
   const auto out_data_nodes = const_node->GetOutDataNodes();
   ASSERT_EQ(out_data_nodes.size(), 1U);
   EXPECT_EQ(out_data_nodes.at(0)->GetType(), NETOUTPUT);

@@ -59,6 +59,7 @@ add_executable(graph_engine_test
     "${AIR_CODE_DIR}/tests/ge/ut/ge/test_tools_task_info.cc"
     "${AIR_CODE_DIR}/tests/ge/st/testcase/test_main.cc"
     "${AIR_CODE_DIR}/tests/ge/ut/ge/common/om2_log_coverage_unittest.cc"
+    "${AIR_CODE_DIR}/tests/ge/ut/ge/common/error_report_log_coverage_unittest.cc"
     "${AIR_CODE_DIR}/tests/ge/st/testcase/test_ref_data.cc"
     "${AIR_CODE_DIR}/tests/ge/st/testcase/test_profiling_start_node.cc"
     "${AIR_CODE_DIR}/tests/ge/st/testcase/test_iterator_flow_ctrl.cc"

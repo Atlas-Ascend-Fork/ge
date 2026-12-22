@@ -539,7 +539,7 @@ GE_FUNC_DEV_VISIBILITY GE_FUNC_HOST_VISIBILITY graphStatus GraphUtils::IsolateAn
             [](const auto &lhs, const auto &rhs) { return lhs.first < rhs.first; });
   for (const auto &node : ordered_nodes) {
     if (node == nullptr) {
-      REPORT_INNER_ERR_MSG("E18888", "param node is nullptr, graph:%s.", compute_graph->GetName().c_str());
+      REPORT_INNER_ERR_MSG("E19999", "param node is nullptr, graph:%s.", compute_graph->GetName().c_str());
       GELOGE(GRAPH_FAILED, "[Check][Param] The node ptr should not be null.");
       return GRAPH_FAILED;
     }

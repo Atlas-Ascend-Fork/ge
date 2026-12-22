@@ -17,6 +17,23 @@
 #include "graph/utils/attr_utils.h"
 
 namespace ge {
+
+std::string DescribeAttrValue(const OpDescPtr &op_desc, const std::string &attr_name) {
+  std::string str_val;
+  float32_t float_val = 0.0F;
+  bool bool_val = false;
+  if (AttrUtils::GetStr(op_desc, attr_name, str_val)) {
+    return "a string (" + str_val + ")";
+  }
+  if (AttrUtils::GetFloat(op_desc, attr_name, float_val)) {
+    return "a float (" + std::to_string(float_val) + ")";
+  }
+  if (AttrUtils::GetBool(op_desc, attr_name, bool_val)) {
+    return std::string("a bool (") + (bool_val ? "true" : "false") + ")";
+  }
+  return "a list or an unsupported type";
+}
+
 Status StreamSwitchTaskCodeBuilder::Contribute(TaskSemanticContributeContext &context) {
   FillTaskSemanticHeader(context, header_);
   GE_ASSERT_NOTNULL(context.runtime);
@@ -50,11 +67,14 @@ Status StreamSwitchTaskCodeBuilder::Contribute(TaskSemanticContributeContext &co
   // data_type
   if (context.op_desc->HasAttr(ATTR_NAME_SWITCH_DATA_TYPE) &&
       !AttrUtils::GetInt(context.op_desc, ATTR_NAME_SWITCH_DATA_TYPE, build_data_.data_type)) {
-    REPORT_INNER_ERR_MSG("E19999", "Failed to get attribute %s in op %s(%s): the attribute value is not an integer.",
+    const std::string actual_value = DescribeAttrValue(context.op_desc, ATTR_NAME_SWITCH_DATA_TYPE);
+    REPORT_INNER_ERR_MSG("E19999",
+                         "Failed to get attribute %s in op %s(%s): the attribute value is %s, not an integer.",
                          ATTR_NAME_SWITCH_DATA_TYPE.c_str(), context.op_desc->GetName().c_str(),
-                         context.op_desc->GetType().c_str());
-    GELOGE(FAILED, "[Get][Attr] Failed to get attribute %s in op %s(%s): the attribute value is not an integer.",
-           ATTR_NAME_SWITCH_DATA_TYPE.c_str(), context.op_desc->GetName().c_str(), context.op_desc->GetType().c_str());
+                         context.op_desc->GetType().c_str(), actual_value.c_str());
+    GELOGE(FAILED, "[Get][Attr] Failed to get attribute %s in op %s(%s): the attribute value is %s, not an integer.",
+           ATTR_NAME_SWITCH_DATA_TYPE.c_str(), context.op_desc->GetName().c_str(), context.op_desc->GetType().c_str(),
+           actual_value.c_str());
     return FAILED;
   }
   GELOGI("Stream Switch Task Codegen: op[%s], cond_[%u], true stream id[%lu], stream id[%u], data type[%ld].",
