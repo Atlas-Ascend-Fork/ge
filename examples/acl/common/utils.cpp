@@ -238,6 +238,11 @@ Result Utils::MemcpyFilesToDeviceBuffer(const std::vector<std::string> &fileName
       aclRet = aclrtMalloc(picDevBuffer, picDataSize * batchSize, ACL_MEM_MALLOC_HUGE_FIRST);
       if (aclRet != ACL_SUCCESS) {
         ERROR_LOG("malloc device memory failed");
+        if (!isDevice) {
+          (void)aclrtFreeHost(picData);
+        } else {
+          (void)aclrtFree(picData);
+        }
         return FAILED;
       }
     }
@@ -246,7 +251,17 @@ Result Utils::MemcpyFilesToDeviceBuffer(const std::vector<std::string> &fileName
                          memcpyKind);
     if (aclRet != ACL_SUCCESS) {
       ERROR_LOG("memcpy input data to device failed");
+      if (!isDevice) {
+        (void)aclrtFreeHost(picData);
+      } else {
+        (void)aclrtFree(picData);
+      }
       return FAILED;
+    }
+    if (!isDevice) {
+      (void)aclrtFreeHost(picData);
+    } else {
+      (void)aclrtFree(picData);
     }
     inputBuffSize += picDataSize;
   }

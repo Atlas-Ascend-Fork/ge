@@ -437,3 +437,75 @@ TEST_F(UTEST_tbe_op_store_adapter, set_tbe_op_slice_info_query_failed) {
   Status ret = tbe_adapter_ptr->SetTbeOpSliceInfo(node, op_kernel_info);
   EXPECT_EQ(ret, fe::SUCCESS);
 }
+
+TEST_F(UTEST_tbe_op_store_adapter, LimitedNodesCheck_FuncNotRegistered) {
+  TbeOpStoreAdapterPtr tbe_adapter_ptr = std::make_shared<TbeOpStoreAdapter>(AI_CORE_NAME);
+  tbe_adapter_ptr->Initialize(std::map<std::string, std::string>());
+  te::TbeOpInfo op_info("test", "test", "Add", AI_CORE_NAME);
+  tbe_adapter_ptr->DynamicShapeRangeCheck = nullptr;
+
+  bool is_support = false;
+  std::vector<size_t> upper_limited_input_indexs;
+  std::vector<size_t> lower_limited_input_indexs;
+  Status status =
+      tbe_adapter_ptr->LimitedNodesCheck(is_support, op_info, upper_limited_input_indexs, lower_limited_input_indexs);
+  EXPECT_EQ(status, fe::SUCCESS);
+  EXPECT_TRUE(is_support);
+}
+
+TEST_F(UTEST_tbe_op_store_adapter, IsGeneralizeFuncRegistered_FuncNotRegistered) {
+  TbeOpStoreAdapterPtr tbe_adapter_ptr = std::make_shared<TbeOpStoreAdapter>(AI_CORE_NAME);
+  tbe_adapter_ptr->Initialize(std::map<std::string, std::string>());
+  te::TbeOpInfo op_info("test", "test", "Add", AI_CORE_NAME);
+  tbe_adapter_ptr->CheckIsTbeGeneralizeFuncRegistered = nullptr;
+
+  bool is_registered = true;
+  Status status = tbe_adapter_ptr->IsGeneralizeFuncRegistered(is_registered, op_info);
+  EXPECT_EQ(status, fe::SUCCESS);
+  EXPECT_FALSE(is_registered);
+}
+
+TEST_F(UTEST_tbe_op_store_adapter, GetOpUniqueKeys_FuncNotRegistered) {
+  TbeOpStoreAdapterPtr tbe_adapter_ptr = std::make_shared<TbeOpStoreAdapter>(AI_CORE_NAME);
+  tbe_adapter_ptr->Initialize(std::map<std::string, std::string>());
+  tbe_adapter_ptr->GetOpUniqueKeyFunc = nullptr;
+
+  std::vector<std::string> op_unique_keys;
+  Status status = tbe_adapter_ptr->GetOpUniqueKeys(nullptr, nullptr, op_unique_keys);
+  EXPECT_EQ(status, fe::FAILED);
+}
+
+TEST_F(UTEST_tbe_op_store_adapter, TaskFusion_FuncNotRegistered) {
+  TbeOpStoreAdapterPtr tbe_adapter_ptr = std::make_shared<TbeOpStoreAdapter>(AI_CORE_NAME);
+  tbe_adapter_ptr->Initialize(std::map<std::string, std::string>());
+  tbe_adapter_ptr->TaskFusionFunc = nullptr;
+
+  ScopeNodeIdMap fusion_nodes_map;
+  CompileResultMap compile_ret_map;
+  Status status = tbe_adapter_ptr->TaskFusion(fusion_nodes_map, compile_ret_map);
+  EXPECT_EQ(status, fe::FAILED);
+}
+
+TEST_F(UTEST_tbe_op_store_adapter, SetTaskFusionTask_FuncNotRegistered) {
+  TbeOpStoreAdapterPtr tbe_adapter_ptr = std::make_shared<TbeOpStoreAdapter>(AI_CORE_NAME);
+  tbe_adapter_ptr->Initialize(std::map<std::string, std::string>());
+  tbe_adapter_ptr->TaskFusionFunc = nullptr;
+
+  std::vector<ge::Node *> nodes;
+  TbeOpStoreAdapter::CompileTaskPara task_para;
+  Status status = tbe_adapter_ptr->SetTaskFusionTask(0UL, 0L, nodes, task_para);
+  EXPECT_EQ(status, fe::FAILED);
+}
+
+TEST_F(UTEST_tbe_op_store_adapter, GeneralizeNode_FuncNotRegistered) {
+  TbeOpStoreAdapterPtr tbe_adapter_ptr = std::make_shared<TbeOpStoreAdapter>(AI_CORE_NAME);
+  tbe_adapter_ptr->Initialize(std::map<std::string, std::string>());
+  tbe_adapter_ptr->TeGeneralize = nullptr;
+
+  ComputeGraphPtr graph = std::make_shared<ComputeGraph>("test_graph");
+  OpDescPtr op_desc = std::make_shared<OpDesc>("test_op", "Add");
+  NodePtr node = graph->AddNode(op_desc);
+  te::TbeOpInfo op_info("test", "test", "Add", AI_CORE_NAME);
+  Status status = tbe_adapter_ptr->GeneralizeNode(node, op_info, te::DEFAULT_TBE_OP_INFO);
+  EXPECT_EQ(status, fe::SUCCESS);
+}

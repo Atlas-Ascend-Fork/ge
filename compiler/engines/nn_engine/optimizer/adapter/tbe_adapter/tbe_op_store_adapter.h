@@ -131,6 +131,8 @@ class TbeOpStoreAdapter : public OpStoreAdapter {
   std::string engine_name_;
   bool init_flag{false};
   bool support_parallel_compile{false};
+  // legacy opp package(impl/ops_legacy) exists, load libop_compile_adapter.so, otherwise load libasc_op_compile.so
+  bool is_legacy_tbe_impl_{false};
   PluginManagerPtr plugin_manager_ptr{nullptr};
   OpsKernelInfoStorePtr fe_ops_kernel_info_store_ptr_;
 

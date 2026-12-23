@@ -82,6 +82,10 @@ if("ge-compiler" IN_LIST BUILD_COMPONENT)
                 LIBRARY DESTINATION ${ARCH_LINUX_PATH}/lib64 COMPONENT ge-compiler
                 ARCHIVE DESTINATION ${ARCH_LINUX_PATH}/lib64 COMPONENT ge-compiler
         )
+        install(TARGETS asc_op_compile
+                LIBRARY DESTINATION ${ARCH_LINUX_PATH}/lib64 COMPONENT ge-compiler
+                ARCHIVE DESTINATION ${ARCH_LINUX_PATH}/lib64 COMPONENT ge-compiler
+        )
         install(TARGETS fmk_onnx_parser_stub fmk_parser_stub atc_stub_ge_compiler fwk_stub_ge_runner fwk_stub_ge_runner_v2
                         stub_acl_op_compiler
                 LIBRARY DESTINATION ${ARCH_LINUX_PATH}/devlib/linux/${TARGET_ARCH} COMPONENT ge-compiler

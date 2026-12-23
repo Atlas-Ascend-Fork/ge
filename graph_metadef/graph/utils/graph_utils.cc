@@ -539,7 +539,7 @@ GE_FUNC_DEV_VISIBILITY GE_FUNC_HOST_VISIBILITY graphStatus GraphUtils::IsolateAn
             [](const auto &lhs, const auto &rhs) { return lhs.first < rhs.first; });
   for (const auto &node : ordered_nodes) {
     if (node == nullptr) {
-      REPORT_INNER_ERR_MSG("E18888", "param node is nullptr, graph:%s.", compute_graph->GetName().c_str());
+      REPORT_INNER_ERR_MSG("E19999", "param node is nullptr, graph:%s.", compute_graph->GetName().c_str());
       GELOGE(GRAPH_FAILED, "[Check][Param] The node ptr should not be null.");
       return GRAPH_FAILED;
     }
@@ -3897,7 +3897,7 @@ void GraphUtils::BuildGraphInfoFromNodes(const Container &nodes, GraphInfo &grap
   std::map<OutDataAnchorPtr, size_t> data_input_index_map;
   for (const auto &node : ordered_nodes) {
     // graph nodes
-    (void)graph_info.nodes_.emplace(node);
+    graph_info.nodes_.emplace_back(node);
     // in data
     BuildInDataEdgesFromNode(node, nodes, data_input_index_map, graph_info);
     // out data
@@ -3906,7 +3906,7 @@ void GraphUtils::BuildGraphInfoFromNodes(const Container &nodes, GraphInfo &grap
       peer_data_anchors.clear();
       const auto &peer_in_anchors = out_data_anchor->GetPeerInDataAnchors();
       (void)std::copy_if(peer_in_anchors.begin(), peer_in_anchors.end(), std::back_inserter(peer_data_anchors),
-                         [nodes](const InDataAnchorPtr &peer_in_anchor) {
+                         [&nodes](const InDataAnchorPtr &peer_in_anchor) {
                            return nodes.count(peer_in_anchor->GetOwnerNode()) == 0UL;
                          });
       if (!peer_data_anchors.empty()) {

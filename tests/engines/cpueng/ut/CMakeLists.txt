@@ -60,6 +60,7 @@ set(engine_common_src_files
     ${engine_common_src_path}/error_code/error_code.cc
     ${engine_common_src_path}/engine/base_engine.cc
     ${AIR_CODE_DIR}/compiler/engines/cpu_engine/cpu_engine/common/util/cpu_engine_util.cc
+    ${AIR_CODE_DIR}/compiler/engines/cpu_engine/cpu_engine/common/util/aicpu_nodedef_wire_builder.cc
     ${engine_common_src_path}/config/ops_parallel_rule_json_file.cpp
     ${PROTO_HDRS}
     ${PROTO_CONTEXT_HDRS}

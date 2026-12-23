@@ -18,6 +18,7 @@
 #include "util/constant.h"
 #include "proto/aicpu/cpu_node_def.pb.h"
 #include "cpu_engine_util.h"
+#include "aicpu_nodedef_wire_builder.h"
 
 using namespace std;
 using namespace ge;
@@ -192,15 +193,10 @@ Status KernelInfo::CompileOp(ge::NodePtr &node) {
   AICPU_CHECK_RES_WITH_LOG(CheckAndSetUnknowType(op_desc_ptr, all_op_info),
                            "Call CheckAndSetUnknowType function failed. op[%s].", node->GetName().c_str())
 
-  aicpuops::NodeDef node_def;
-  Status status = BuildAicpuNodeDef(op_desc_ptr, node_def);
+  Status status = BuildAndInsertAicpuNodeDef(op_desc_ptr);
   if (status != SUCCESS) {
     AICPU_REPORT_INNER_ERR_MSG("BuildAicpuNodeDef failed, op[%s].", node->GetName().c_str());
     return ErrorCode::CREATE_NODEDEF_FAILED;
-  }
-  status = InsertAicpuNodeDefAttrToOp(op_desc_ptr, node_def, kCustomizedOpDef);
-  if (status != SUCCESS) {
-    return status;
   }
   return SUCCESS;
 }

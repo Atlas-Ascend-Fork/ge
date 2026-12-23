@@ -2739,8 +2739,7 @@ GraphId GraphManager::AllocGraphId() {
 
 GraphId GraphManager::ReserveOrAllocGraphId(GraphId preferred_id) {
   const std::lock_guard<std::mutex> lock(id_alloc_mutex_);
-  if (preferred_id != INVALID_GRAPH_ID && reserved_graph_ids_.count(preferred_id) == 0U &&
-      !HasGraphNode(preferred_id)) {
+  if (reserved_graph_ids_.count(preferred_id) == 0U && !HasGraphNode(preferred_id)) {
     (void)reserved_graph_ids_.insert(preferred_id);
     return preferred_id;
   }

@@ -1004,7 +1004,7 @@ class GraphUtils {
     ~GraphInfo() = default;
 
    private:
-    std::set<ge::NodePtr> nodes_;
+    std::vector<ge::NodePtr> nodes_;
     std::map<uint32_t, std::pair<ge::OutDataAnchorPtr, std::list<ge::InDataAnchorPtr>>> data_inputs_;
     std::map<uint32_t, std::pair<ge::OutDataAnchorPtr, std::list<ge::InDataAnchorPtr>>> data_outputs_;
     std::list<std::pair<ge::OutControlAnchorPtr, ge::InControlAnchorPtr>> ctrl_inputs_;

@@ -148,7 +148,7 @@ V1 adopts a "two-layer binding" strategy, rather than migrating all Python inter
 
 - Version release strategy
 - The main wheel is responsible for Python code, discovery logic, and runtime selection logic
-- `cp37-cp314` provides pre-compiled `pybind11` native sub-wheels
+- `cp37-cp314` provides pre-compiled `pybind11` native sub-wheels; the matrix builder only accepts interpreters whose `sys.implementation.name` is `cpython`, so PyPy does not enter the matrix under a CPython tag
 - When no pre-compiled version is matched, runtime fallback codegen serves as the final fallback
 
 That is, V1 is not "full pybind migration", but "graph interfaces continue with the existing ctypes/C wrapper, pass bridge adopts pybind11".

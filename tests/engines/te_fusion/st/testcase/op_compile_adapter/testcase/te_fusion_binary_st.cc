@@ -188,51 +188,6 @@ TEST(TeFusionBinarySTest, fuzzycompile_binary_path_version) {
   EXPECT_EQ(binCustomOppVersion, oppVersion);
 }
 
-static void BinaryTeFusionCreateSingleNodeGraph(ComputeGraphPtr graph, std::vector<ge::Node *> &teGraphNode,
-                                                bool isCustom) {
-  OpDescPtr relu_op = std::make_shared<OpDesc>("matmul", "Activation");
-  OpDescPtr data = std::make_shared<OpDesc>("DATA0", "Data");
-
-  vector<int64_t> dims = {1, 2, 3, 4};
-  GeShape shape(dims);
-
-  GeTensorDesc in_desc1(shape);
-  in_desc1.SetFormat(FORMAT_NCHW);
-  in_desc1.SetDataType(DT_FLOAT16);
-  relu_op->AddInputDesc("x", in_desc1);
-  data->AddOutputDesc("x", in_desc1);
-
-  GeTensorDesc out_desc1(shape);
-  out_desc1.SetFormat(FORMAT_HWCN);
-  out_desc1.SetDataType(DT_FLOAT16);
-  relu_op->AddOutputDesc("y", out_desc1);
-
-  vector<vector<int64_t>> sliceShapeAll;  // for SetSgtTensorSliceShape
-  vector<int64_t> sliceShape = {1};
-  sliceShapeAll.push_back(sliceShape);
-
-  (void)ge::AttrUtils::SetListListInt(relu_op->MutableInputDesc(0), "_sgt_slice_shape", sliceShapeAll);
-  (void)ge::AttrUtils::SetListListInt(relu_op->MutableInputDesc(0), "_sgt_ori_slice_shape", sliceShapeAll);
-
-  GeTensorDesc in_desc3(shape);
-  in_desc3.SetFormat(FORMAT_NCHW);
-  in_desc3.SetDataType(DT_FLOAT16);
-  data->AddInputDesc("z", in_desc3);
-
-  NodePtr relu_node = graph->AddNode(relu_op);
-  NodePtr data_node = graph->AddNode(data);
-  GraphUtils::AddEdge(data_node->GetOutDataAnchor(0), relu_node->GetInDataAnchor(0));
-  ge::AttrUtils::SetInt(relu_node->GetOpDesc(), "_ascendc_sp_sub_id", 1);
-
-  ge::AttrUtils::SetBool(relu_node->GetOpDesc(), "_is_custom_op", isCustom);
-  if (isCustom) {
-    ge::AttrUtils::SetInt(relu_node->GetOpDesc(), "_fe_imply_type", 2);
-  } else {
-    ge::AttrUtils::SetInt(relu_node->GetOpDesc(), "_fe_imply_type", 6);
-  }
-  teGraphNode.push_back(relu_node.get());
-}
-
 static void BinaryTeFusionCreateSingleNodeGraph2(ComputeGraphPtr graph, std::vector<ge::Node *> &teGraphNode) {
   OpDescPtr relu_op = std::make_shared<OpDesc>("fill", "Fill");
   OpDescPtr data = std::make_shared<OpDesc>("DATA0", "Data");
@@ -265,91 +220,6 @@ static void BinaryTeFusionCreateSingleNodeGraph2(ComputeGraphPtr graph, std::vec
   GraphUtils::AddEdge(data_node->GetOutDataAnchor(0), relu_node->GetInDataAnchor(0));
   ge::AttrUtils::SetInt(relu_node->GetOpDesc(), "_fe_imply_type", 6);
   teGraphNode.push_back(relu_node.get());
-}
-
-static void BinaryTeFusionCreateSingleNodeGraphV2(ComputeGraphPtr graph, std::vector<ge::Node *> &teGraphNode,
-                                                  bool isCustom, int switchCase) {
-  OpDescPtr relu_op = std::make_shared<OpDesc>("matmul", "Activation");
-  OpDescPtr data = std::make_shared<OpDesc>("DATA0", "Data");
-
-  vector<int64_t> dims;
-  if (switchCase == 0) {
-    dims = {-1, -1, -1, -1};
-  } else if (switchCase == 1) {
-    dims = {16, -1, 16, 16};
-  }
-  GeShape shape(dims);
-
-  GeTensorDesc in_desc1(shape);
-  in_desc1.SetFormat(FORMAT_NCHW);
-  in_desc1.SetDataType(DT_FLOAT16);
-  relu_op->AddInputDesc("x", in_desc1);
-  data->AddOutputDesc("x", in_desc1);
-
-  GeTensorDesc out_desc1(shape);
-  out_desc1.SetFormat(FORMAT_HWCN);
-  out_desc1.SetDataType(DT_FLOAT16);
-  relu_op->AddOutputDesc("y", out_desc1);
-
-  vector<vector<int64_t>> sliceShapeAll;  // for SetSgtTensorSliceShape
-  vector<int64_t> sliceShape = {1};
-  sliceShapeAll.push_back(sliceShape);
-
-  (void)ge::AttrUtils::SetListListInt(relu_op->MutableInputDesc(0), "_sgt_slice_shape", sliceShapeAll);
-  (void)ge::AttrUtils::SetListListInt(relu_op->MutableInputDesc(0), "_sgt_ori_slice_shape", sliceShapeAll);
-
-  GeTensorDesc in_desc3(shape);
-  in_desc3.SetFormat(FORMAT_NCHW);
-  in_desc3.SetDataType(DT_FLOAT16);
-  data->AddInputDesc("z", in_desc3);
-
-  NodePtr relu_node = graph->AddNode(relu_op);
-  NodePtr data_node = graph->AddNode(data);
-  GraphUtils::AddEdge(data_node->GetOutDataAnchor(0), relu_node->GetInDataAnchor(0));
-
-  ge::AttrUtils::SetBool(relu_node->GetOpDesc(), "_is_custom_op", isCustom);
-  if (isCustom) {
-    ge::AttrUtils::SetInt(relu_node->GetOpDesc(), "_fe_imply_type", 2);
-  } else {
-    ge::AttrUtils::SetInt(relu_node->GetOpDesc(), "_fe_imply_type", 6);
-  }
-  ge::AttrUtils::SetBool(relu_node->GetOpDesc(), "op_jit_compile", false);
-  teGraphNode.push_back(relu_node.get());
-}
-
-void BinaryAddOpParamToTbeOpInfo(std::vector<int64_t> shape, std::string dtype, std::string format, std::string name,
-                                 std::vector<std::pair<int64_t, int64_t>> &range, bool isInput, TbeOpInfo &op_info) {
-  TbeOpParam opParam;
-  std::vector<TbeOpTensor> tensors;
-  TbeOpTensor tensor(name, shape, dtype, format);
-  tensor.SetShapeRange(range);
-  tensor.SetOriginShape(shape);
-  tensor.SetOriginShapeRange(range);
-  tensor.SetOriginFormat(format);
-
-  tensors.push_back(tensor);
-  opParam.SetTensors(tensors);
-  if (name == "input12") {
-    opParam.SetValueDepend(VALUE_DEPEND_OPTIONAL);
-  }
-
-  if (isInput) {
-    op_info.AddInput(opParam);
-  } else {
-    op_info.AddOutput(opParam);
-  }
-}
-
-void BinaryAddAttrToTbeOpInfo(TbeOpInfo &opInfo) {
-  TbeAttrValue attr_v_int8("axis", (int8_t)1);
-
-  std::vector<int64_t> list_int64_v;
-  list_int64_v.push_back(1);
-  list_int64_v.push_back(2);
-  TbeAttrValue attr_v_list_int64("axis1", list_int64_v);
-
-  opInfo.AddAttrValue(attr_v_int8);
-  opInfo.AddAttrValue(attr_v_list_int64);
 }
 
 bool GeneralizeOps_stub(const OpBuildTaskPtr &opTask, GeneralizedResult &generalizedResult) {
@@ -404,6 +274,7 @@ void GetBinaryPath_stub(te::fusion::BinaryManager *This, const OpBuildTaskPtr &o
   return;
 }
 
+#ifndef ASC_OP_COMPILE  // asc_op_compile does not support this scenario
 TEST(TeFusionBinarySTest, fuzzycompile_binary_reuse_singleop_success) {
   bool res = false;
   uint64_t graphId = 100;
@@ -469,7 +340,9 @@ TEST(TeFusionBinarySTest, fuzzycompile_binary_reuse_singleop_success) {
   EXPECT_EQ(jsonPath, jsonFilePath);
   GlobalMockObject::verify();
 }
+#endif  // ASC_OP_COMPILE
 
+#ifndef ASC_OP_COMPILE  // asc_op_compile does not support fusion binary reuse
 TEST(TeFusionBinarySTest, fuzzycompile_binary_reuse_fusionop_success) {
   bool res = false;
   uint64_t graphId = 100;
@@ -541,6 +414,7 @@ TEST(TeFusionBinarySTest, fuzzycompile_binary_reuse_fusionop_success) {
   EXPECT_EQ(jsonPath.empty(), true);
   GlobalMockObject::verify();
 }
+#endif  // ASC_OP_COMPILE
 
 TEST(TeFusionBinarySTest, fuzzycompile_binary_condition_fail) {
   bool res = false;
@@ -1068,61 +942,6 @@ TEST(TeFusionBinarySTest, fuzzycompile_binary_opparams_fail) {
   GlobalMockObject::verify();
 }
 
-class ReuseTask {
- public:
-  ComputeGraphPtr owner_graph;
-  shared_ptr<OpBuildTask> task;
-  ge::Node *node;
-
-  ReuseTask() : owner_graph(std::make_shared<ComputeGraph>("te")) {
-    uint64_t graphId = 100;
-    uint64_t taskId = static_cast<uint64_t>(rand());
-    uint64_t sgtThreadIndex = 300;
-
-    std::vector<ge::Node *> teGraphNode;
-    BinaryTeFusionCreateSingleNodeGraph(owner_graph, teGraphNode, false);
-
-    std::string opName = teGraphNode[0]->GetName();
-    std::shared_ptr<ge::OpDesc> opDescPtr = std::make_shared<ge::OpDesc>(teGraphNode[0]->GetName(), "");
-
-    auto task = std::make_shared<te::fusion::OpBuildTask>(te::fusion::OpBuildTask{
-        graphId, taskId, sgtThreadIndex, teGraphNode, opDescPtr, te::fusion::OP_TASK_STATUS::OP_TASK_PENDING});
-    task->buildType = FUZZILY_BUILD;
-
-    TbeOpInfo opInfo("fill", "", "Fill", "AIcoreEngine");  // name as \stub\binary_stub\json file name
-    std::shared_ptr<TbeOpInfo> pTbeOp(new (std::nothrow) TbeOpInfo(opInfo));
-    ge::NodePtr nodePtr = std::make_shared<ge::Node>(opDescPtr, owner_graph);
-    pTbeOp->SetNode(nodePtr);
-    TbeOpInfoCache::Instance().UpdateTbeOpInfo(opName, pTbeOp);
-
-    this->task = task;
-    this->node = teGraphNode[0];
-  }
-};
-
-void DoTestDeterministicReuse(char *deterministicInBin, char *deterministicInOpParam, bool expectReuse) {
-  ReuseTask task;
-
-  std::string stubPath = GetCodeDir() + "/tests/engines/nn_engine/st/testcase/op_compile_adapter/stub/";
-  if (te::fusion::RealPath(stubPath).empty()) {
-    stubPath = "../../../../../../../../../llt/atc/opcompiler/te_fusion/ut/stub/";
-  }
-
-  json allBinJson;
-  TeFileUtils::GetJsonValueFromJsonFile(stubPath + "binary_stub/fill.json", allBinJson);
-
-  json binJson = allBinJson["binList"];
-
-  GeneralizedResult generalizedResult;
-  TeFileUtils::GetJsonValueFromJsonFile(stubPath + "binary_stub/fill_opParams.json", generalizedResult.dynamicJson);
-
-  binJson[0]["deterministic"] = string(deterministicInBin);
-  generalizedResult.dynamicJson["deterministic"] = string(deterministicInOpParam);
-
-  bool resultIsMatch = BinaryManager::Instance().MatchOpParams(task.task, binJson, generalizedResult);
-  ASSERT_EQ(resultIsMatch, expectReuse);
-}
-
 TEST(TeFusionBinarySTest, deterministicReuse_WhenCacheTrue_OptionTrue_WillReuse) {
   DoTestDeterministicReuse("true", "true", true);
 }
@@ -1407,35 +1226,6 @@ void AddTensorToOpDescV3(bool isInput, std::string name, vector<int64_t> shape, 
     opDescPtr->AddOutputDesc(name, tensorDesc);
   }
 }
-void AddOpParamToTbeOpInfoV3(std::vector<int64_t> shape, std::string dtype, std::string format, std::string name,
-                             std::vector<std::pair<int64_t, int64_t>> &range, bool isInput, TbeOpInfo &op_info) {
-  TbeOpParam opParam;
-  std::vector<TbeOpTensor> tensors;
-  TbeOpTensor tensor(name, shape, dtype, format);
-  tensor.SetShapeRange(range);
-  tensor.SetOriginShape(shape);
-  tensor.SetOriginShapeRange(range);
-  tensor.SetOriginFormat(format);
-
-  tensors.push_back(tensor);
-  opParam.SetTensors(tensors);
-  if (name == "input0") {
-    opParam.SetValueDepend(VALUE_DEPEND_OPTIONAL);
-    opParam.SetType(TT_OPT);
-  }
-
-  if (name == "input1") {
-    opParam.SetValueDepend(VALUE_DEPEND_REQUIRED);
-    opParam.SetType(TT_REQ);
-  }
-
-  if (isInput) {
-    op_info.AddInput(opParam);
-  } else {
-    op_info.AddOutput(opParam);
-  }
-}
-
 TEST(TeFusionBinarySTest, fuzzycompile_binary_fusionopattrs_fail) {
   bool res = false;
   uint64_t graphId = 100;
@@ -1691,6 +1481,7 @@ TEST(TeFusionBinarySTest, fuzzycompile_binary_fileinvalid_fail) {
   printf("fuzzycompile_binary_fileinvalid_fail jsonFilePath=%s.\r\n", jsonFilePath.c_str());
 }
 
+#ifndef ASC_OP_COMPILE  // asc_op_compile does not support this scenario
 TEST(TeFusionBinarySTest, fuzzycompile_binary_reuse_singleop_om_success) {
   bool res = false;
   uint64_t graphId = 100;
@@ -1754,7 +1545,9 @@ TEST(TeFusionBinarySTest, fuzzycompile_binary_reuse_singleop_om_success) {
   //    EXPECT_NE(jsonPath, jsonFilePath);
   GlobalMockObject::verify();
 }
+#endif  // ASC_OP_COMPILE
 
+#ifndef ASC_OP_COMPILE  // asc_op_compile does not support fusion binary reuse
 TEST(TeFusionBinarySTest, fuzzycompile_binary_reuse_fusionop_om_success) {
   bool res = false;
   uint64_t graphId = 100;
@@ -1824,6 +1617,7 @@ TEST(TeFusionBinarySTest, fuzzycompile_binary_reuse_fusionop_om_success) {
   EXPECT_EQ(jsonPath.empty(), true);
   GlobalMockObject::verify();
 }
+#endif  // ASC_OP_COMPILE
 
 TEST(TeFusionBinarySTest, fuzzycompile_binary_om_key_id_fail) {
   bool res = false;
@@ -1966,6 +1760,7 @@ TEST(TeFusionBinarySTest, deleteOfile) {
   DeleteOfile(fileName);
 }
 
+#ifndef ASC_OP_COMPILE  // asc_op_compile does not support this scenario
 TEST(TeFusionBinarySTest, BinaryGeneralizeFusionOps_001) {
   std::vector<std::pair<int64_t, int64_t>> range;
   ge::OpDescPtr opDescPtr1 = std::make_shared<ge::OpDesc>("Conv2D", "Conv2D");
@@ -2121,6 +1916,7 @@ TEST(TeFusionBinarySTest, BinaryGeneralizeFusionOps_001) {
   bool res = te::fusion::ShapeGeneralization::GeneralizeOps(opTaskPtr, generalizedResult);
   EXPECT_EQ(res, true);
 }
+#endif  // ASC_OP_COMPILE
 
 TEST(TeFusionBinarySTest, BinaryGeneralizeWithRegisterFuncFusionOp_01) {
   nlohmann::json binaryInfo;
@@ -2385,6 +2181,7 @@ TEST(TeFusionBinarySTest, test_fuzzy_om_compile_singleop_success) {
   EXPECT_EQ(res, OP_BUILD_SUCC);
 }
 
+#ifndef ASC_OP_COMPILE  // asc_op_compile does not support this scenario
 TEST(TeFusionBinarySTest, test_fuzzy_om_compile_fusionop_success) {
   bool res = false;
   uint64_t graphId = 100;
@@ -2481,6 +2278,7 @@ TEST(TeFusionBinarySTest, test_fuzzy_om_compile_fusionop_success) {
   printf("res is %d.", res);
   EXPECT_EQ(res, OP_BUILD_SUCC);
 }
+#endif  // ASC_OP_COMPILE
 
 TEST(TeFusionBinarySTest, test_check_git_compile_success) {
   std::string opType = "Fill";
@@ -2825,21 +2623,6 @@ TEST(TeFusionBinarySTest, test_MatchStaticKeyWithOptionalInputNull) {
   bres =
       te::fusion::BinaryManager::Instance().MatchStaticKeyWithOptionalInputNull(task, binListJson1, generalizedResult);
   EXPECT_EQ(bres, false);
-}
-
-bool GetBinaryInfoConfigPath_Stub(te::fusion::BinaryInfoBase *This, const string &configPath,
-                                  std::string &configRealPath, bool isSuperKernel) {
-  printf("GetBinaryInfoConfigPath_Stub \r\n");
-
-  std::string currentFilePath =
-      GetCodeDir() + "/tests/engines/nn_engine/st/testcase/op_compile_adapter/stub/binary_stub/binary_info_config.json";
-  if (te::fusion::RealPath(currentFilePath).empty()) {
-    printf("GetBinaryInfoConfigPath_Stub is empty");
-    currentFilePath =
-        "../../../../../../../../../llt/atc/opcompiler/te_fusion/st/stub/binary_stub/binary_info_config.json";
-  }
-  configRealPath = currentFilePath;
-  return true;
 }
 
 TEST(TeFusionBinarySTest, test_ParseBinaryInfo) {

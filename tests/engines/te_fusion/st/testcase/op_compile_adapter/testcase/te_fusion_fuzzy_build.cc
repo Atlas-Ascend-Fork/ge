@@ -74,6 +74,7 @@ bool GenerateOFileSha256HashValue_stub(te::fusion::PythonApiCall *This, const ch
   return true;
 }
 
+#ifndef ASC_OP_COMPILE  // asc_op_compile does not support this scenario
 TEST(FuzzyBuildSTest, GeneralizeFuncNotRegister) {
   bool res = false;
   TbeOpInfo op_info("fill", "", "Fill", "AIcoreEngine");
@@ -83,7 +84,9 @@ TEST(FuzzyBuildSTest, GeneralizeFuncNotRegister) {
   EXPECT_EQ(res, true);
   EXPECT_EQ(hasRegisteredFunc, false);
 }
+#endif  // ASC_OP_COMPILE
 
+#ifndef ASC_OP_COMPILE  // asc_op_compile does not support this scenario
 TEST(FuzzyBuildSTest, GeneralizeFuncRegister) {
   bool res = false;
   TbeOpInfo op_info("add", "", "Add", "AIcoreEngine");
@@ -93,7 +96,9 @@ TEST(FuzzyBuildSTest, GeneralizeFuncRegister) {
   EXPECT_EQ(res, true);
   EXPECT_EQ(hasRegisteredFunc, true);
 }
+#endif  // ASC_OP_COMPILE
 
+#ifndef ASC_OP_COMPILE  // asc_op_compile does not support this scenario
 TEST(FuzzyBuildSTest, GeneralizeFuncRegisterWithErrorPyAPI) {
   bool res = false;
   TbeOpInfo op_info("crop", "", "Crop", "AIcoreEngine");
@@ -102,6 +107,7 @@ TEST(FuzzyBuildSTest, GeneralizeFuncRegisterWithErrorPyAPI) {
   res = CheckIsTbeGeneralizeFuncRegistered(op_info, hasRegisteredFunc);
   EXPECT_EQ(res, false);
 }
+#endif  // ASC_OP_COMPILE
 
 void CompareGeneralizeShape(pair<vector<int64_t>, vector<int64_t>> &shapeGeneralize,
                             ge::GeTensorDescPtr &tenosrDescPtr) {
@@ -230,6 +236,7 @@ void CompareGeneralizeRes(
   }
 }
 
+#ifndef ASC_OP_COMPILE  // asc_op_compile does not support this scenario
 TEST(FuzzyBuildSTest, GeneralizeFuncReturnNone) {
   bool res = false;
   ComputeGraphPtr owner_graph = std::make_shared<ComputeGraph>("te");
@@ -350,7 +357,9 @@ TEST(FuzzyBuildSTest, GeneralizeFuncReturnNone) {
 
   CompareGeneralizeRes(shapeGeneralizeRes, rangeGeneralizeRes, nodePtr2);
 }
+#endif  // ASC_OP_COMPILE
 
+#ifndef ASC_OP_COMPILE  // asc_op_compile does not support this scenario
 TEST(FuzzyBuildSTest, GeneralizeFuncReturnSuccess) {
   bool res = false;
   std::vector<std::pair<int64_t, int64_t>> range;
@@ -419,6 +428,7 @@ TEST(FuzzyBuildSTest, GeneralizeFuncReturnSuccess) {
 
   CompareGeneralizeRes(shapeGeneralizeRes, rangeGeneralizeRes, nodeAdd);
 }
+#endif  // ASC_OP_COMPILE
 
 bool SpreadSupportInfoInputs_stub(te::fusion::TeFusionManager *This, nlohmann::json &supportInfoJson,
                                   nlohmann::json &inputsJson) {
@@ -458,6 +468,7 @@ bool SetFuzzBuildAttrFromJsonForInputs_stub(te::fusion::TeFusionManager *This, c
   return true;
 }
 
+#ifndef ASC_OP_COMPILE  // asc_op_compile does not support this scenario
 TEST(FuzzyBuildSTest, GeneralizeTbeOpInfoReturnSuccess) {
   bool res = false;
   std::vector<std::pair<int64_t, int64_t>> range;
@@ -520,7 +531,9 @@ TEST(FuzzyBuildSTest, GeneralizeTbeOpInfoReturnSuccess) {
 
   CompareGeneralizeRes(shapeGeneralizeRes, rangeGeneralizeRes, nodeAdd);
 }
+#endif  // ASC_OP_COMPILE
 
+#ifndef ASC_OP_COMPILE  // asc_op_compile does not support this scenario
 TEST(FuzzyBuildSTest, GeneralizeTbeOpInfoReturnSuccess_001) {
   bool res = false;
   std::vector<std::pair<int64_t, int64_t>> range;
@@ -583,7 +596,9 @@ TEST(FuzzyBuildSTest, GeneralizeTbeOpInfoReturnSuccess_001) {
 
   CompareGeneralizeRes(shapeGeneralizeRes, rangeGeneralizeRes, nodeAdd);
 }
+#endif  // ASC_OP_COMPILE
 
+#ifndef ASC_OP_COMPILE  // asc_op_compile does not support this scenario
 TEST(FuzzyBuildSTest, GeneralizeNodeReturnSuccess) {
   bool res = false;
   std::vector<std::pair<int64_t, int64_t>> range;
@@ -638,7 +653,9 @@ TEST(FuzzyBuildSTest, GeneralizeNodeReturnSuccess) {
 
   CompareGeneralizeRes(shapeGeneralizeRes, rangeGeneralizeRes, nodeAdd);
 }
+#endif  // ASC_OP_COMPILE
 
+#ifndef ASC_OP_COMPILE  // asc_op_compile does not support this scenario
 TEST(FuzzyBuildSTest, GeneralizeWithInvalidGeneralizeType) {
   bool res = false;
   std::vector<std::pair<int64_t, int64_t>> range;
@@ -669,7 +686,9 @@ TEST(FuzzyBuildSTest, GeneralizeWithInvalidGeneralizeType) {
   res = TeGeneralize(op_info, GENERALIZE_TYPE_MAX, nodeAdd);
   EXPECT_EQ(res, false);
 }
+#endif  // ASC_OP_COMPILE
 
+#ifndef ASC_OP_COMPILE  // asc_op_compile does not support this scenario
 TEST(FuzzyBuildSTest, GeneralizeFuncReturnNotList) {
   bool res = false;
   std::vector<std::pair<int64_t, int64_t>> range;
@@ -702,6 +721,7 @@ TEST(FuzzyBuildSTest, GeneralizeFuncReturnNotList) {
   res = TeGeneralize(op_info, REGISTER_FUNC, nodeMul);
   EXPECT_EQ(res, false);
 }
+#endif  // ASC_OP_COMPILE
 
 TEST(FuzzyBuildSTest, TaskFirstCompileSuccess) {
   bool res = false;
@@ -780,64 +800,6 @@ TEST(FuzzyBuildSTest, TaskFirstCompileSuccess) {
 
   te::fusion::TeFileUtils::DeleteFile(cacheJsonFilePath);
   te::fusion::TeFileUtils::DeleteFile(cacheOFilePath);
-}
-
-static void TeFusionCreateSingleNodeGraph(ComputeGraphPtr graph, std::vector<ge::Node *> &teGraphNode) {
-  OpDescPtr relu_op = std::make_shared<OpDesc>("matmul", "Activation");
-  OpDescPtr data = std::make_shared<OpDesc>("DATA0", "Data");
-
-  vector<int64_t> dims = {1, 2, 3, 4};
-  GeShape shape(dims);
-
-  GeTensorDesc in_desc1(shape);
-  in_desc1.SetFormat(FORMAT_NCHW);
-  in_desc1.SetDataType(DT_FLOAT16);
-  relu_op->AddInputDesc("x", in_desc1);
-  data->AddOutputDesc("x", in_desc1);
-
-  GeTensorDesc out_desc1(shape);
-  out_desc1.SetFormat(FORMAT_HWCN);
-  out_desc1.SetDataType(DT_FLOAT16);
-  relu_op->AddOutputDesc("y", out_desc1);
-
-  vector<vector<int64_t>> sliceShapeAll;  // for SetSgtTensorSliceShape
-  vector<int64_t> sliceShape = {1};
-  sliceShapeAll.push_back(sliceShape);
-  (void)ge::AttrUtils::SetListListInt(relu_op->MutableInputDesc(0), "_sgt_slice_shape", sliceShapeAll);
-  (void)ge::AttrUtils::SetListListInt(relu_op->MutableInputDesc(0), "_sgt_ori_slice_shape", sliceShapeAll);
-
-  GeTensorDesc in_desc3(shape);
-  in_desc3.SetFormat(FORMAT_NCHW);
-  in_desc3.SetDataType(DT_FLOAT16);
-  data->AddInputDesc("z", in_desc3);
-
-  NodePtr relu_node = graph->AddNode(relu_op);
-  NodePtr data_node = graph->AddNode(data);
-  GraphUtils::AddEdge(data_node->GetOutDataAnchor(0), relu_node->GetInDataAnchor(0));
-
-  ge::AttrUtils::SetBool(relu_node->GetOpDesc(), "_is_custom_op", false);
-
-  teGraphNode.push_back(relu_node.get());
-}
-
-static bool FindOpKernelMap(OpBuildTaskPtr &opTask) {
-  auto opIter = te::fusion::TeFusionManager::GetInstance()->opKernelMap_.find(opTask->kernel);
-  if (opIter == te::fusion::TeFusionManager::GetInstance()->opKernelMap_.end()) {
-    printf("Task not in OpKernelMap. \r\n");
-    return false;
-  }
-
-  auto &match = opIter->second;
-  std::vector<OpBuildTaskPtr> &vecOpBuildTask = match.second;
-  if (std::find(vecOpBuildTask.begin(), vecOpBuildTask.end(), opTask) == vecOpBuildTask.end()) {
-    printf("Task not in OpKernelMap vecOpBuildTask. \r\n");
-    return false;
-  }
-  return true;
-}
-
-static bool FindOpKernelBuildingMap(OpBuildTaskPtr &opTask, bool isBuilding) {
-  return true;
 }
 
 TEST(FuzzyBuildSTest, CacheFuzzyCompileSuccessSt) {
@@ -928,6 +890,7 @@ TEST(FuzzyBuildSTest, CacheFuzzyCompileSuccessSt) {
   // has files, so finally cache file has no compile info str and key
 }
 
+#ifndef ASC_OP_COMPILE  // asc_op_compile does not support this scenario
 TEST(FuzzyBuildSTest, FuncTeGeneralizeTest) {
   bool res = false;
   ComputeGraphPtr owner_graph = std::make_shared<ComputeGraph>("te");
@@ -948,26 +911,7 @@ TEST(FuzzyBuildSTest, FuncTeGeneralizeTest) {
   res = te::fusion::BinaryManager::Instance().TeGeneralize(op_info, REGISTER_FUNC, nodePtr);
   EXPECT_EQ(res, true);
 }
-
-// 1127 temp for fuzzy call operater accurate build, writec compile info to json
-void WriteCompileInfoTojson(std::string dstRealPath) {
-  json compileInfo;
-  compileInfo["compileInfo"] = "tempcompileinfo";
-  std::ofstream ofstream(dstRealPath, std::ios::out);
-  try {
-    if (!ofstream.is_open()) {
-      std::cout << "Open file failed, file is already opened. /r/n" << std::endl;
-      return;
-    }
-
-    ofstream << compileInfo.dump(4);
-    ofstream.close();
-  } catch (const std::exception &e) {
-    std::cout << "Failed to write file. /r/n" << std::endl;
-    ofstream.close();
-    return;
-  }
-}
+#endif  // ASC_OP_COMPILE
 
 TEST(FuzzyBuildSTest, DynamicShapeAccurateBuildReuseFuzzyCacheMatchSt) {
   bool res = false;
@@ -1319,6 +1263,7 @@ TEST(FuzzyBuildSTest, TempFuzzyBuildFindCacheSt) {
   te::fusion::TeFileUtils::DeleteFile(dstPath);
 }
 
+#ifndef ASC_OP_COMPILE  // asc_op_compile does not support this scenario
 TEST(FuzzyBuildSTest, SetShapeAndValueToTensor_001) {
   nlohmann::json singleGeneralizeRes;
   std::vector<std::pair<int64_t, int64_t>> valueRange = {{1, -1}, {10, 100}};
@@ -1331,6 +1276,7 @@ TEST(FuzzyBuildSTest, SetShapeAndValueToTensor_001) {
 
   te::fusion::BinaryManager::Instance().SetShapeAndValueToTensor(singleGeneralizeRes, tenosrDescPtr);
 }
+#endif  // ASC_OP_COMPILE
 
 TEST(FuzzyBuildSTest, fusion_util_DirPath) {
   std::string res = DirPath("");
@@ -1550,6 +1496,7 @@ TEST(FuzzyBuildSTest, OutputsDescToJsonProcess_002) {
   TeJsonAssemble::GetOutputSuffix(anchor, allNodes, suffix, ref_count);
 }
 
+#ifndef ASC_OP_COMPILE  // asc_op_compile does not support this scenario
 TEST(FuzzyBuildSTest, OutputsDescToJsonProcess_003) {
   bool res = false;
   std::vector<std::pair<int64_t, int64_t>> range;
@@ -1628,7 +1575,9 @@ TEST(FuzzyBuildSTest, OutputsDescToJsonProcess_003) {
   TeJsonAssemble::OutputsDescToJsonProcess(json_str, allNodes1, outputJsonPara, idx, nodeData0->GetOutDataAnchor(0), 1,
                                            nodes);
 }
+#endif  // ASC_OP_COMPILE
 
+#ifndef ASC_OP_COMPILE  // asc_op_compile does not support this scenario
 TEST(FuzzyBuildSTest, FuzzyBuildSecondaryGeneralization_001) {
   bool res = false;
   uint64_t graphId = 100;
@@ -1731,7 +1680,9 @@ TEST(FuzzyBuildSTest, FuzzyBuildSecondaryGeneralization_001) {
     }
   }
 }
+#endif  // ASC_OP_COMPILE
 
+#ifndef ASC_OP_COMPILE  // asc_op_compile does not support this scenario
 TEST(FuzzyBuildSTest, ParseGeneralizedResultFromTbe_failed) {
   nlohmann::json generalizedRes;
   nlohmann::json generalizedInfo;
@@ -1744,7 +1695,9 @@ TEST(FuzzyBuildSTest, ParseGeneralizedResultFromTbe_failed) {
   res = te::fusion::BinaryManager::Instance().ParseGeneralizedResultFromTbe(generalizedRes, "matmul", generalizedInfo);
   EXPECT_EQ(res, false);
 }
+#endif  // ASC_OP_COMPILE
 
+#ifndef ASC_OP_COMPILE  // asc_op_compile does not support this scenario
 TEST(FuzzyBuildSTest, SetShapeAndValueToTensor_failed) {
   nlohmann::json singleGeneralizeRes;
   nlohmann::json jsonNull;
@@ -1752,10 +1705,13 @@ TEST(FuzzyBuildSTest, SetShapeAndValueToTensor_failed) {
   singleGeneralizeRes["ori_shape"] = jsonNull;
   te::fusion::BinaryManager::Instance().SetShapeAndValueToTensor(singleGeneralizeRes, tenosrDescPtr);
 }
+#endif  // ASC_OP_COMPILE
 
+#ifndef ASC_OP_COMPILE  // asc_op_compile does not support this scenario
 TEST(FuzzyBuildSTest, GeneralizeWitLimitedRule) {
   std::vector<int64_t> shape = {3, 16, 16};
   std::string format = "NHWC";
   std::vector<std::pair<int64_t, int64_t>> newShapeRange;
   te::fusion::BinaryManager::Instance().GeneralizeWitLimitedRule(shape, format, newShapeRange);
 }
+#endif  // ASC_OP_COMPILE

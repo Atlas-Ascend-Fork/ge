@@ -99,6 +99,49 @@ TEST_F(UserGraphsManagerlUT, AddGraph_RemoveGraph_Success) {
   EXPECT_EQ(user_graph_manager.Finalize(), SUCCESS);
   EXPECT_EQ(graph_manager.Finalize(), SUCCESS);
 }
+
+TEST_F(UserGraphsManagerlUT, AddGraph_Uint32MaxKeepsUserGraphId) {
+  ModelExecutor model_executor;
+  model_executor.Initialize({}, 0);
+  GraphManager graph_manager;
+  ASSERT_EQ(graph_manager.Initialize({}, &model_executor), SUCCESS);
+  UserGraphsManager user_graph_manager(graph_manager);
+
+  // ID 空闲时不应重映射 UINT32_MAX，否则底层日志会显示内部图 ID 0。
+  constexpr uint32_t user_graph_id = 0xFFFFFFFFU;
+  Graph graph = *GraphUtilsEx::ExecuteGraph2Graph(std::make_shared<ExecuteGraph>("execute_at_uint32_max"));
+  ASSERT_EQ(user_graph_manager.AddGraph(user_graph_id, graph, {}), SUCCESS);
+  uint32_t inner_graph_id = 0U;
+  ASSERT_EQ(user_graph_manager.GetInnerGraphId(user_graph_id, inner_graph_id), SUCCESS);
+  EXPECT_EQ(inner_graph_id, user_graph_id);
+  EXPECT_TRUE(graph_manager.HasGraphNode(user_graph_id));
+
+  ASSERT_EQ(user_graph_manager.AddGraph(user_graph_id, graph, {}), SUCCESS);
+  ASSERT_EQ(user_graph_manager.GetInnerGraphId(user_graph_id, inner_graph_id), SUCCESS);
+  EXPECT_EQ(inner_graph_id, user_graph_id);
+  bool is_execute_graph = false;
+  ASSERT_EQ(user_graph_manager.IsExecuteGraph(user_graph_id, is_execute_graph), SUCCESS);
+  EXPECT_TRUE(is_execute_graph);
+
+  GraphNodePtr graph_node;
+  ASSERT_EQ(graph_manager.GetGraphNode(user_graph_id, graph_node), SUCCESS);
+  ASSERT_NE(graph_node, nullptr);
+  graph_node->SetBuildFlag(true);
+  graph_node->SetLoadFlag(true);
+  EXPECT_TRUE(user_graph_manager.GetBuildFlag(user_graph_id));
+  EXPECT_TRUE(user_graph_manager.GetLoadFlag(user_graph_id));
+  ASSERT_EQ(user_graph_manager.RemoveGraph(user_graph_id), SUCCESS);
+
+  Graph readded_graph = *GraphUtilsEx::ExecuteGraph2Graph(std::make_shared<ExecuteGraph>("readded_at_uint32_max"));
+  ASSERT_EQ(user_graph_manager.AddGraph(user_graph_id, readded_graph, {}), SUCCESS);
+  ASSERT_EQ(user_graph_manager.GetInnerGraphId(user_graph_id, inner_graph_id), SUCCESS);
+  EXPECT_EQ(inner_graph_id, user_graph_id);
+  EXPECT_EQ(user_graph_manager.RemoveGraph(user_graph_id), SUCCESS);
+
+  EXPECT_EQ(user_graph_manager.Finalize(), SUCCESS);
+  EXPECT_EQ(graph_manager.Finalize(), SUCCESS);
+}
+
 TEST_F(UserGraphsManagerlUT, AddGraph_Twice_Success) {
   ModelExecutor model_executor;
   model_executor.Initialize({}, 0);

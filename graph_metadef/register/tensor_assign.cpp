@@ -362,6 +362,51 @@ void TensorAssign::SetGeTensorWeightData(const TensorProto &tensor, const int64_
   }
 }
 
+static void SetStringWeightData(const int64_t count, const std::string &tensor_content, const GeTensorPtr &weight) {
+  if (ge::TypeUtilsInner::CheckUint64MulOverflow(static_cast<uint64_t>(count),
+                                                 static_cast<uint32_t>(sizeof(ge::StringHead)))) {
+    GELOGE(ge::FAILED, "count multiply StringHead is overflow uint64, count: %" PRIu64, static_cast<uint64_t>(count));
+    return;
+  }
+  if (static_cast<uint64_t>(count) > tensor_content.size()) {
+    GELOGE(FAILED, "String tensor length table is truncated, count:%" PRId64 ", content size:%zu.", count,
+           tensor_content.size());
+    return;
+  }
+  std::string weight_content;
+  if (count > 0) {
+    // each byte of top count bytes is each string length
+    weight_content = tensor_content.substr(static_cast<uint64_t>(count));
+  }
+  const size_t total_size = weight_content.size() + static_cast<size_t>(count) * (sizeof(ge::StringHead) + 1U);
+  std::vector<uint8_t> addr(total_size);
+  ge::StringHead *const string_head = ge::PtrToPtr<uint8_t, ge::StringHead>(addr.data());
+  auto raw_data =
+      ge::PtrAdd<uint8_t>(addr.data(), total_size + 1U, static_cast<size_t>(count) * sizeof(ge::StringHead));
+  uint64_t ptr_size = static_cast<uint64_t>(count) * sizeof(ge::StringHead);
+  size_t str_start_index = 0U;
+  for (int64_t i = 0; i < count; ++i) {
+    const size_t str_len = static_cast<size_t>(tensor_content.at(static_cast<size_t>(i)));
+    const size_t remaining = weight_content.size() - str_start_index;
+    if (str_len > remaining) {
+      GELOGE(FAILED, "String tensor data is truncated, index:%" PRId64 ", length:%zu, remaining:%zu.", i, str_len,
+             remaining);
+      return;
+    }
+    ge::PtrAdd<ge::StringHead>(string_head, static_cast<size_t>(count) + 1U, static_cast<size_t>(i))->addr =
+        static_cast<int64_t>(ptr_size);
+    const string &str = weight_content.substr(str_start_index, str_len);
+    str_start_index += str_len;
+    ge::PtrAdd<ge::StringHead>(string_head, static_cast<size_t>(count) + 1U, static_cast<size_t>(i))->len =
+        static_cast<int64_t>(str.size());
+    CHECK_FALSE_EXEC(memcpy_s(raw_data, str.size() + 1U, str.c_str(), str.size() + 1U) == EOK,
+                     GELOGW("[SetWeight][Copy] memcpy failed"));
+    raw_data = ge::PtrAdd<uint8_t>(raw_data, total_size + 1U, str.size() + 1U);
+    ptr_size += static_cast<uint64_t>(str.size()) + 1U;
+  }
+  (void)weight->SetData(ge::PtrToPtr<uint8_t, const uint8_t>(addr.data()), total_size);
+}
+
 void TensorAssign::SetWeightData(const tensorflow::DataType data_type, const int64_t count,
                                  const std::string &tensor_content, GeTensorPtr &weight) {
   if (weight == nullptr) {
@@ -370,37 +415,7 @@ void TensorAssign::SetWeightData(const tensorflow::DataType data_type, const int
   }
   GELOGD("Set data from tensor_content, count = %ld, data_type = %s.", count, DataType_Name(data_type).c_str());
   if (CheckStringVal(data_type)) {
-    if (ge::TypeUtilsInner::CheckUint64MulOverflow(static_cast<uint64_t>(count),
-                                                   static_cast<uint32_t>(sizeof(ge::StringHead)))) {
-      GELOGE(ge::FAILED, "count multiply StringHead is overflow uint64, count: %" PRIu64, static_cast<uint64_t>(count));
-      return;
-    }
-    std::string weight_content;
-    if (count > 0) {
-      // each byte of top count bytes is each string length
-      weight_content = tensor_content.substr(static_cast<uint64_t>(count));
-    }
-    const size_t total_size = weight_content.size() + static_cast<size_t>(count) * (sizeof(ge::StringHead) + 1U);
-    std::vector<uint8_t> addr(total_size);
-    ge::StringHead *const string_head = ge::PtrToPtr<uint8_t, ge::StringHead>(addr.data());
-    auto raw_data =
-        ge::PtrAdd<uint8_t>(addr.data(), total_size + 1U, static_cast<size_t>(count) * sizeof(ge::StringHead));
-    uint64_t ptr_size = static_cast<uint64_t>(count) * sizeof(ge::StringHead);
-    size_t str_start_index = 0U;
-    for (int64_t i = 0; i < count; ++i) {
-      ge::PtrAdd<ge::StringHead>(string_head, static_cast<size_t>(count) + 1U, static_cast<size_t>(i))->addr =
-          static_cast<int64_t>(ptr_size);
-      const size_t str_len = static_cast<size_t>(tensor_content.at(static_cast<size_t>(i)));
-      const string &str = weight_content.substr(str_start_index, str_len);
-      str_start_index += str_len;
-      ge::PtrAdd<ge::StringHead>(string_head, static_cast<size_t>(count) + 1U, static_cast<size_t>(i))->len =
-          static_cast<int64_t>(str.size());
-      CHECK_FALSE_EXEC(memcpy_s(raw_data, str.size() + 1U, str.c_str(), str.size() + 1U) == EOK,
-                       GELOGW("[SetWeight][Copy] memcpy failed"));
-      raw_data = ge::PtrAdd<uint8_t>(raw_data, total_size + 1U, str.size() + 1U);
-      ptr_size += static_cast<uint64_t>(str.size()) + 1U;
-    }
-    (void)weight->SetData(ge::PtrToPtr<uint8_t, const uint8_t>(addr.data()), total_size);
+    SetStringWeightData(count, tensor_content, weight);
     return;
   }
 

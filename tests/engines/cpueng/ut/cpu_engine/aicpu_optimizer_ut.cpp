@@ -735,16 +735,16 @@ TEST(AicpuGraphOptimizer, GetCustKernelSoPath_From_ASCEND_CUSTOM_OPP_PATH) {
   ASSERT_EQ(dir, "/home/op_impl/custom/cpu/aicpu_kernel/custom_impl/");
 }
 
-TEST(AicpuGraphOptimizer, InsertAicpuNodeDefAttrToOp_Deterministic) {
+TEST(AicpuGraphOptimizer, InsertAicpuNodeDefToOp_Deterministic) {
   OpDescPtr op_desc_ptr = make_shared<OpDesc>("Add", "Add");
   aicpuops::NodeDef node_def;
   BuildAicpuNodeDef(op_desc_ptr, node_def);
-  auto ret = InsertAicpuNodeDefAttrToOp(op_desc_ptr, node_def, kCustomizedOpDef);
+  auto ret = InsertAicpuNodeDefToOp(op_desc_ptr, node_def, kCustomizedOpDef);
   ASSERT_EQ(ret, SUCCESS);
   ge::Buffer buffer_1;
   ge::AttrUtils::GetBytes(op_desc_ptr, kCustomizedOpDef, buffer_1);
   std::string str1(reinterpret_cast<const char *>(buffer_1.GetData()), buffer_1.GetSize());
-  ret = InsertAicpuNodeDefAttrToOp(op_desc_ptr, node_def, kCustomizedOpDef);
+  ret = InsertAicpuNodeDefToOp(op_desc_ptr, node_def, kCustomizedOpDef);
   ASSERT_EQ(ret, SUCCESS);
   ge::Buffer buffer_2;
   ge::AttrUtils::GetBytes(op_desc_ptr, kCustomizedOpDef, buffer_2);

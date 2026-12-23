@@ -373,14 +373,14 @@ run_llt_with_cov()
   if [ "X$ENABLE_FE_LLT" = "Xon" ]
   then
     cd "${BASEPATH}/build/tests/engines/nn_engine/depends/te_fusion/"
-    ln -sf libte_fusion_stub.so libte_fusion.so
+    ln -sf libte_fusion_stub.so libasc_op_compile.so
     cd "${BASEPATH}"
     if [ "X$ENABLE_UT" = "Xon" ]
     then
       echo "---------------- Begin to run fe ut ----------------"
       cd "${BASEPATH}/build/tests/engines/nn_engine/"
       mk_dir ./ut/plugin/opskernel/fe_config/
-      ln -sf ../depends/te_fusion/libte_fusion_stub.so ./ut/libte_fusion.so
+      ln -sf ../depends/te_fusion/libte_fusion_stub.so ./ut/libasc_op_compile.so
       ln -sf ../../../depends/graph_tuner/libgraph_tuner_stub.so ./ut/plugin/opskernel/libgraph_tuner.so
       cp "${BASEPATH}/compiler/engines/nn_engine/optimizer/fe_config/fe.ini" "${BASEPATH}/build/tests/engines/nn_engine/ut/plugin/opskernel/fe_config"
       cd "${BASEPATH}/../"
@@ -427,7 +427,7 @@ run_llt_with_cov()
       echo "---------------- Begin to run fe st ----------------"
       cd "${BASEPATH}/build/tests/engines/nn_engine/"
       mk_dir ./st/plugin/opskernel/fe_config/
-      ln -sf ../depends/te_fusion/libte_fusion_stub.so ./st/libte_fusion.so
+      ln -sf ../depends/te_fusion/libte_fusion_stub.so ./st/libasc_op_compile.so
       ln -sf ../../../depends/graph_tuner/libgraph_tuner_stub.so ./st/plugin/opskernel/libgraph_tuner.so
       cp "${BASEPATH}/compiler/engines/nn_engine/optimizer/fe_config/fe.ini" "${BASEPATH}/build/tests/engines/nn_engine/st/plugin/opskernel/fe_config"
       cd "${BASEPATH}/../"
@@ -501,6 +501,13 @@ run_llt_with_cov()
       cd "${BASEPATH}/../"
       ./$AIRDIR/build/tests/engines/te_fusion/ut/tefusion_ut
       echo "---------------- Finish tefusion ut ----------------"
+      echo "---------------- Begin to run asc_op_compile ut ----------------"
+      ./$AIRDIR/build/tests/engines/te_fusion/ut/asc_op_compile_ut
+      if [ $? -ne 0 ]; then
+        echo "!!! ASC OP COMPILE UT FAILED, PLEASE CHECK YOUR CHANGES !!!"
+        exit 1
+      fi
+      echo "---------------- Finish asc_op_compile ut ----------------"
       if [ "X$ENABLE_LLT_COV" = "Xon" ]
       then
         echo "---------------- Begin to generate coverage of tefusion ut ----------------"
@@ -510,6 +517,8 @@ run_llt_with_cov()
         lcov -r cov_tefusion_ut/tmp.info '*/output/*' '*/build/opensrc/*' '*/build/proto/*' '*/third_party/*' '*/test/*' '/usr/local/*' '/usr/include/*' ${LCOV_IGNORE_ERRORS:+--ignore-errors ${LCOV_IGNORE_ERRORS},unused} ${LCOV_PARALLEL_PARAMS} ${LCOV_PARALLEL_IGNORE} ${LCOV_RC_PARAM} -o cov_tefusion_ut/coverage.info
         cd "${BASEPATH}/cov_tefusion_ut/"
         genhtml coverage.info ${GENHTML_IGNORE_ERRORS}
+        cd "${BASEPATH}"
+        tar -czf coverage_ut_tefusion_html.tar.gz cov_tefusion_ut/
         echo "---------------- Finish generating coverage of tefusion ut ----------------"
       fi
     fi
@@ -533,6 +542,8 @@ run_llt_with_cov()
         lcov -r cov_tefusion_st/tmp.info '*/output/*' '*/build/opensrc/*' '*/build/proto/*' '*/third_party/*' '*/test/*' '/usr/local/*' '/usr/include/*' ${LCOV_IGNORE_ERRORS:+--ignore-errors ${LCOV_IGNORE_ERRORS},unused} ${LCOV_PARALLEL_PARAMS} ${LCOV_PARALLEL_IGNORE} ${LCOV_RC_PARAM} -o cov_tefusion_st/coverage.info
         cd "${BASEPATH}/cov_tefusion_st/"
         genhtml coverage.info ${GENHTML_IGNORE_ERRORS}
+        cd "${BASEPATH}"
+        tar -czf coverage_st_tefusion_html.tar.gz cov_tefusion_st/
       fi
     fi
   fi

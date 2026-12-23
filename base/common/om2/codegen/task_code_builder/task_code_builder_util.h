@@ -79,6 +79,9 @@ class TaskCodeBuilderUtil {
   // 3) tiling sink 依赖算子返回 0xFFFFFFFF 占位值(表示运行时由 Tiling 结果决定)
   static uint32_t GetProfilingBlockDim(const OpDescPtr &op_desc, const domi::TaskDef &task_def);
 };
+
+// 以“类型 (取值)”的形式描述属性的实际取值，取值不是标量时返回 "a list or an unsupported type"
+std::string DescribeAttrValue(const OpDescPtr &op_desc, const std::string &attr_name);
 }  // namespace ge
 
 #endif  // AIR_CXX_BASE_COMMON_OM2_CODEGEN_TASK_CODE_BUILDER_TASK_CODE_BUILDER_UTIL_H_

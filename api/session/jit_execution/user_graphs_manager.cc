@@ -57,9 +57,11 @@ bool UserGraphsManager::TryResolveDirectGraph(uint32_t user_graph_id, uint32_t &
   if (ids_to_user_graph_ctrl_.find(user_graph_id) != ids_to_user_graph_ctrl_.end()) {
     return false;
   }
-  const uint32_t fallback_id = (inner_to_user_graph_id_.count(user_graph_id) > 0U) ? INVALID_GRAPH_ID : user_graph_id;
-  if (!EnableAutoFuse() || (fallback_id != INVALID_GRAPH_ID && graph_manager_.HasGraphNode(fallback_id))) {
-    inner_graph_id = fallback_id;
+  if (inner_to_user_graph_id_.count(user_graph_id) > 0U) {
+    return false;
+  }
+  if (!EnableAutoFuse() || graph_manager_.HasGraphNode(user_graph_id)) {
+    inner_graph_id = user_graph_id;
     return true;
   }
   return false;
@@ -67,8 +69,7 @@ bool UserGraphsManager::TryResolveDirectGraph(uint32_t user_graph_id, uint32_t &
 
 Status UserGraphsManager::IsExecuteGraph(uint32_t user_graph_id, bool &is_execute_graph) const {
   uint32_t inner_graph_id = INVALID_GRAPH_ID;
-  if (!TryResolveDirectGraph(user_graph_id, inner_graph_id) || inner_graph_id == INVALID_GRAPH_ID ||
-      !graph_manager_.HasGraphNode(inner_graph_id)) {
+  if (!TryResolveDirectGraph(user_graph_id, inner_graph_id) || !graph_manager_.HasGraphNode(inner_graph_id)) {
     is_execute_graph = false;
     return SUCCESS;
   }
@@ -103,7 +104,8 @@ Status UserGraphsManager::AddGraph(uint32_t user_graph_id, const Graph &graph,
                                    const std::map<std::string, std::string> &options) {
   const bool is_execute_graph = GraphUtilsEx::IsExecuteGraph(graph);
   if (is_execute_graph || !EnableAutoFuse()) {
-    uint32_t existing_inner_id = INVALID_GRAPH_ID;
+    uint32_t existing_inner_id = 0U;
+    bool has_existing = false;
     {
       const std::lock_guard<std::mutex> locker(user_graph_ctrl_mutex_);
       GE_CHK_BOOL_RET_STATUS(ids_to_user_graph_ctrl_.find(user_graph_id) == ids_to_user_graph_ctrl_.end(),
@@ -111,9 +113,10 @@ Status UserGraphsManager::AddGraph(uint32_t user_graph_id, const Graph &graph,
       const auto iter = user_to_inner_graph_id_.find(user_graph_id);
       if (iter != user_to_inner_graph_id_.end()) {
         existing_inner_id = iter->second;
+        has_existing = true;
       }
     }
-    if (existing_inner_id != INVALID_GRAPH_ID) {
+    if (has_existing) {
       return graph_manager_.AddGraph(existing_inner_id, graph, options, domi::GetContext());
     }
     const uint32_t inner_graph_id = graph_manager_.ReserveOrAllocGraphId(user_graph_id);
@@ -204,6 +207,9 @@ Status UserGraphsManager::BuildGraph(uint32_t user_graph_id, const std::vector<G
   if (TryResolveDirectGraph(user_graph_id, inner_graph_id)) {
     GeRootModelPtr ge_root_model;
     return graph_manager_.BuildGraph(inner_graph_id, inputs, ge_root_model, session_id, true);
+  }
+  if (!EnableAutoFuse()) {
+    return GE_GRAPH_GRAPH_NOT_EXIST;
   }
   (void)inputs;
   return SUCCESS;
@@ -392,7 +398,8 @@ Status UserGraphsManager::RemoveGraph(uint32_t user_graph_id) {
   std::shared_ptr<UserGraphControl> user_graph_control;
   uint32_t direct_inner_id = INVALID_GRAPH_ID;
   bool found_direct = false;
-  uint32_t fallback_id = INVALID_GRAPH_ID;
+  uint32_t fallback_id = 0U;
+  bool has_fallback = false;
   {
     const std::lock_guard<std::mutex> locker(user_graph_ctrl_mutex_);
     const auto direct_iter = user_to_inner_graph_id_.find(user_graph_id);
@@ -408,6 +415,7 @@ Status UserGraphsManager::RemoveGraph(uint32_t user_graph_id) {
         (void)ids_to_user_graph_ctrl_.erase(iter);
       } else if (inner_to_user_graph_id_.count(user_graph_id) == 0U) {
         fallback_id = user_graph_id;
+        has_fallback = true;
       }
     }
   }
@@ -420,20 +428,20 @@ Status UserGraphsManager::RemoveGraph(uint32_t user_graph_id) {
     GELOGI("Remove graph %u success.", user_graph_id);
     return SUCCESS;
   }
-  if (fallback_id != INVALID_GRAPH_ID && graph_manager_.HasGraphNode(fallback_id)) {
+  if (has_fallback && graph_manager_.HasGraphNode(fallback_id)) {
     return graph_manager_.RemoveGraph(fallback_id);
   }
   if (EnableAutoFuse()) {
     GELOGE(PARAM_INVALID, "Failed to remove graph %u which does not exist.", user_graph_id);
     return FAILED;
   }
-  return graph_manager_.RemoveGraph(fallback_id);
+  return has_fallback ? graph_manager_.RemoveGraph(fallback_id) : GE_GRAPH_GRAPH_NOT_EXIST;
 }
 
 bool UserGraphsManager::GetLoadFlag(uint32_t user_graph_id) {
   uint32_t inner_graph_id = INVALID_GRAPH_ID;
   if (TryResolveDirectGraph(user_graph_id, inner_graph_id)) {
-    return inner_graph_id != INVALID_GRAPH_ID && graph_manager_.GetLoadFlag(inner_graph_id);
+    return graph_manager_.GetLoadFlag(inner_graph_id);
   }
   std::lock_guard<std::mutex> locker(user_graph_ctrl_mutex_);
   const auto iter = ids_to_user_graph_ctrl_.find(user_graph_id);
@@ -443,7 +451,7 @@ bool UserGraphsManager::GetLoadFlag(uint32_t user_graph_id) {
 bool UserGraphsManager::GetBuildFlag(uint32_t user_graph_id) {
   uint32_t inner_graph_id = INVALID_GRAPH_ID;
   if (TryResolveDirectGraph(user_graph_id, inner_graph_id)) {
-    return inner_graph_id != INVALID_GRAPH_ID && graph_manager_.GetBuildFlag(inner_graph_id);
+    return graph_manager_.GetBuildFlag(inner_graph_id);
   }
   std::lock_guard<std::mutex> locker(user_graph_ctrl_mutex_);
   const auto iter = ids_to_user_graph_ctrl_.find(user_graph_id);

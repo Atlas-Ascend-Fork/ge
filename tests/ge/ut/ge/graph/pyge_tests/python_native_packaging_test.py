@@ -86,6 +86,23 @@ class NativeWheelAbiTest(unittest.TestCase):
         for name in self.manifest["artifacts"].values():
             (artifact / name).write_bytes(b"test artifact")
 
+    def test_python_tag_accepts_cpython(self):
+        completed = subprocess.CompletedProcess(
+            ["python"], 0, "cpython\ncp311\n/usr/bin/python3.11\n"
+        )
+        with mock.patch.object(matrix_builder, "_run", return_value=completed):
+            self.assertEqual(
+                matrix_builder._python_tag("python3.11"),
+                ("cp311", "/usr/bin/python3.11"),
+            )
+
+    def test_python_tag_rejects_pypy(self):
+        completed = subprocess.CompletedProcess(
+            ["pypy"], 0, "pypy\ncp311\n/usr/bin/pypy3.11\n"
+        )
+        with mock.patch.object(matrix_builder, "_run", return_value=completed):
+            self.assertIsNone(matrix_builder._python_tag("pypy3.11"))
+
     def write_manifest(self):
         (Path(self.args.artifact_dir) / "manifest.json").write_text(
             json.dumps(self.manifest)

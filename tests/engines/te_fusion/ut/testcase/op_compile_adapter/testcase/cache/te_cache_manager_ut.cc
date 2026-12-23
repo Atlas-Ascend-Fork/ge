@@ -8,6 +8,7 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 #include <filesystem>
+#include <fstream>
 #include <gtest/gtest.h>
 #include "mockcpp/mockcpp.hpp"
 #include "ge_common/ge_common_api_types.h"
@@ -328,6 +329,290 @@ TEST(TeCacheManagerUTest, compile_cache_03) {
   CompileResultPtr com_ret1 = TeCacheManager::Instance().MatchCompileCache(cache_kernel_name1, false);
   EXPECT_EQ(com_ret1, nullptr);
   GlobalMockObject::reset();
+}
+
+// ==================== 补充覆盖用例 ====================
+ge::OpKernelBinPtr MakeTestKernelBin() {
+  std::vector<char> data = {'a', 'b', 'c', 'd'};
+  return std::make_shared<ge::OpKernelBin>("kernel", std::move(data));
+}
+
+CompileResultPtr MakeTestCompileResult() {
+  CompileResultPtr result = std::make_shared<CompileResult>();
+  result->jsonInfo = std::make_shared<nlohmann::json>();
+  result->kernelBin = MakeTestKernelBin();
+  return result;
+}
+
+bool Sha256ReturnFalse(te::fusion::PythonApiCall *, const char *, const size_t, std::string &) {
+  return false;
+}
+
+bool Sha256ReturnEmpty(te::fusion::PythonApiCall *, const char *, const size_t, std::string &res) {
+  res = "";
+  return true;
+}
+
+bool Sha256ReturnBinValue(te::fusion::PythonApiCall *, const char *, const size_t, std::string &res) {
+  res = "bin_sha256";
+  return true;
+}
+
+TEST(TeCacheManagerUTest, verify_bin_sha256_null_result) {
+  EXPECT_FALSE(TeCacheManager::VerifyBinFileSha256(nullptr));
+}
+
+TEST(TeCacheManagerUTest, verify_bin_sha256_null_json_info) {
+  CompileResultPtr result = std::make_shared<CompileResult>();
+  result->kernelBin = MakeTestKernelBin();
+  EXPECT_FALSE(TeCacheManager::VerifyBinFileSha256(result));
+}
+
+TEST(TeCacheManagerUTest, verify_bin_sha256_null_kernel_bin) {
+  CompileResultPtr result = std::make_shared<CompileResult>();
+  result->jsonInfo = std::make_shared<nlohmann::json>();
+  EXPECT_FALSE(TeCacheManager::VerifyBinFileSha256(result));
+}
+
+TEST(TeCacheManagerUTest, verify_bin_sha256_no_sha256_key) {
+  CompileResultPtr result = MakeTestCompileResult();
+  EXPECT_FALSE(TeCacheManager::VerifyBinFileSha256(result));
+}
+
+TEST(TeCacheManagerUTest, verify_bin_sha256_generate_fail) {
+  MOCKER_CPP(&te::fusion::PythonApiCall::GetBinFileSha256Value,
+             bool (te::fusion::PythonApiCall::*)(const char *, const size_t, std::string &) const)
+      .stubs()
+      .will(invoke(Sha256ReturnFalse));
+  CompileResultPtr result = MakeTestCompileResult();
+  (*result->jsonInfo)["sha256"] = "any";
+  EXPECT_FALSE(TeCacheManager::VerifyBinFileSha256(result));
+  GlobalMockObject::reset();
+}
+
+TEST(TeCacheManagerUTest, verify_bin_sha256_empty_json_sha256) {
+  MOCKER_CPP(&te::fusion::PythonApiCall::GetBinFileSha256Value,
+             bool (te::fusion::PythonApiCall::*)(const char *, const size_t, std::string &) const)
+      .stubs()
+      .will(invoke(Sha256ReturnBinValue));
+  CompileResultPtr result = MakeTestCompileResult();
+  (*result->jsonInfo)["sha256"] = "";
+  EXPECT_FALSE(TeCacheManager::VerifyBinFileSha256(result));
+  GlobalMockObject::reset();
+}
+
+TEST(TeCacheManagerUTest, verify_bin_sha256_empty_bin_sha256) {
+  MOCKER_CPP(&te::fusion::PythonApiCall::GetBinFileSha256Value,
+             bool (te::fusion::PythonApiCall::*)(const char *, const size_t, std::string &) const)
+      .stubs()
+      .will(invoke(Sha256ReturnEmpty));
+  CompileResultPtr result = MakeTestCompileResult();
+  (*result->jsonInfo)["sha256"] = "json_sha256";
+  EXPECT_FALSE(TeCacheManager::VerifyBinFileSha256(result));
+  GlobalMockObject::reset();
+}
+
+TEST(TeCacheManagerUTest, verify_bin_sha256_mismatch) {
+  MOCKER_CPP(&te::fusion::PythonApiCall::GetBinFileSha256Value,
+             bool (te::fusion::PythonApiCall::*)(const char *, const size_t, std::string &) const)
+      .stubs()
+      .will(invoke(Sha256ReturnBinValue));
+  CompileResultPtr result = MakeTestCompileResult();
+  (*result->jsonInfo)["sha256"] = "json_sha256";
+  EXPECT_FALSE(TeCacheManager::VerifyBinFileSha256(result));
+  GlobalMockObject::reset();
+}
+
+TEST(TeCacheManagerUTest, verify_bin_sha256_match) {
+  MOCKER_CPP(&te::fusion::PythonApiCall::GetBinFileSha256Value,
+             bool (te::fusion::PythonApiCall::*)(const char *, const size_t, std::string &) const)
+      .stubs()
+      .will(invoke(Sha256ReturnBinValue));
+  CompileResultPtr result = MakeTestCompileResult();
+  (*result->jsonInfo)["sha256"] = "bin_sha256";
+  EXPECT_TRUE(TeCacheManager::VerifyBinFileSha256(result));
+  GlobalMockObject::reset();
+}
+
+TEST(TeCacheManagerUTest, compile_cache_map_empty_and_null) {
+  TeCacheManager &mgr = TeCacheManager::Instance();
+  EXPECT_EQ(mgr.GetCompileResultFromCacheMap(""), nullptr);
+  CompileResultPtr result = std::make_shared<CompileResult>();
+  mgr.SetCompileResultIntoCacheMap("", result);
+  mgr.SetCompileResultIntoCacheMap("k", nullptr);
+  mgr.compile_ret_cache_map_.clear();
+  EXPECT_EQ(mgr.GetCompileResultFromCacheMap("missing"), nullptr);
+  mgr.SetCompileResultIntoCacheMap("k", result);
+  EXPECT_EQ(mgr.GetCompileResultFromCacheMap("k"), result);
+  mgr.compile_ret_cache_map_.clear();
+}
+
+TEST(TeCacheManagerUTest, precompile_cache_map_empty_and_null) {
+  TeCacheManager &mgr = TeCacheManager::Instance();
+  EXPECT_EQ(mgr.GetPreCompileResultFromCacheMap(""), nullptr);
+  PreCompileResultPtr pre = std::make_shared<PreCompileResult>("pattern");
+  mgr.SetPreCompileResultIntoCacheMap("", pre);
+  mgr.SetPreCompileResultIntoCacheMap("k", nullptr);
+  mgr.precompile_ret_cache_map_.clear();
+  EXPECT_EQ(mgr.GetPreCompileResultFromCacheMap("missing"), nullptr);
+  mgr.SetPreCompileResultIntoCacheMap("k", pre);
+  EXPECT_EQ(mgr.GetPreCompileResultFromCacheMap("k"), pre);
+  mgr.precompile_ret_cache_map_.clear();
+}
+
+TEST(TeCacheManagerUTest, op_args_cache_all_cases) {
+  TeCacheManager &mgr = TeCacheManager::Instance();
+  mgr.op_args_cache_map_.clear();
+  mgr.SetOpArgsCache("k1", "v1");
+  mgr.SetOpArgsCache("k1", "v1_updated");
+  std::string out;
+  EXPECT_TRUE(mgr.GetOpArgsCache("k1", out));
+  EXPECT_EQ(out, "v1_updated");
+  EXPECT_FALSE(mgr.GetOpArgsCache("missing", out));
+  mgr.SetOpArgsCache("session1_k2", "v2");
+  mgr.ClearOpArgsCache("session1");
+  EXPECT_FALSE(mgr.GetOpArgsCache("session1_k2", out));
+  EXPECT_TRUE(mgr.GetOpArgsCache("k1", out));
+  mgr.op_args_cache_map_.clear();
+}
+
+TEST(TeCacheManagerUTest, clear_op_args_cache_empty_session) {
+  TeCacheManager &mgr = TeCacheManager::Instance();
+  mgr.op_args_cache_map_.clear();
+  mgr.SetOpArgsCache("a", "1");
+  mgr.SetOpArgsCache("b", "2");
+  mgr.ClearOpArgsCache("");
+  std::string out;
+  EXPECT_FALSE(mgr.GetOpArgsCache("a", out));
+  EXPECT_FALSE(mgr.GetOpArgsCache("b", out));
+  mgr.op_args_cache_map_.clear();
+}
+
+TEST(TeCacheManagerUTest, match_compile_cache_disabled_and_empty) {
+  TeCacheManager &mgr = TeCacheManager::Instance();
+  CompileCacheMode saved = mgr.cache_mode_;
+  mgr.cache_mode_ = CompileCacheMode::Disable;
+  EXPECT_EQ(mgr.MatchCompileCache("k", false), nullptr);
+  mgr.cache_mode_ = CompileCacheMode::Enable;
+  mgr.compile_ret_cache_map_.clear();
+  EXPECT_EQ(mgr.MatchCompileCache("", false), nullptr);
+  mgr.cache_mode_ = saved;
+}
+
+TEST(TeCacheManagerUTest, match_compile_cache_spk_mode) {
+  TeCacheManager &mgr = TeCacheManager::Instance();
+  CompileCacheMode saved = mgr.cache_mode_;
+  mgr.cache_mode_ = CompileCacheMode::Enable;
+  mgr.compile_ret_cache_map_.clear();
+  EXPECT_EQ(mgr.MatchCompileCache("no_such_kernel", true), nullptr);
+  mgr.cache_mode_ = saved;
+}
+
+TEST(TeCacheManagerUTest, set_compile_result_disabled_and_null) {
+  TeCacheManager &mgr = TeCacheManager::Instance();
+  CompileCacheMode saved = mgr.cache_mode_;
+  mgr.cache_mode_ = CompileCacheMode::Disable;
+  EXPECT_TRUE(mgr.SetCompileResult(nullptr));
+  mgr.cache_mode_ = CompileCacheMode::Enable;
+  EXPECT_FALSE(mgr.SetCompileResult(nullptr));
+  mgr.cache_mode_ = saved;
+}
+
+TEST(TeCacheManagerUTest, match_precompile_cache_disabled) {
+  TeCacheManager &mgr = TeCacheManager::Instance();
+  CompileCacheMode saved = mgr.cache_mode_;
+  mgr.cache_mode_ = CompileCacheMode::Disable;
+  EXPECT_EQ(mgr.MatchPreCompileCache("k"), nullptr);
+  mgr.cache_mode_ = saved;
+}
+
+TEST(TeCacheManagerUTest, set_precompile_result_edge_cases) {
+  TeCacheManager &mgr = TeCacheManager::Instance();
+  CompileCacheMode saved = mgr.cache_mode_;
+  mgr.cache_mode_ = CompileCacheMode::Disable;
+  EXPECT_TRUE(mgr.SetPreCompileResult("k", nullptr));
+  mgr.cache_mode_ = CompileCacheMode::Enable;
+  EXPECT_TRUE(mgr.SetPreCompileResult("", nullptr));
+  EXPECT_FALSE(mgr.SetPreCompileResult("k", nullptr));
+  PreCompileResultPtr empty_pattern = std::make_shared<PreCompileResult>("");
+  EXPECT_FALSE(mgr.SetPreCompileResult("k", empty_pattern));
+  mgr.cache_mode_ = saved;
+}
+
+TEST(TeCacheManagerUTest, finalize_clears_maps) {
+  TeCacheManager &mgr = TeCacheManager::Instance();
+  CompileResultPtr result = std::make_shared<CompileResult>();
+  mgr.SetCompileResultIntoCacheMap("k", result);
+  PreCompileResultPtr pre = std::make_shared<PreCompileResult>("p");
+  mgr.SetPreCompileResultIntoCacheMap("k", pre);
+  mgr.Finalize();
+  EXPECT_EQ(mgr.GetCompileResultFromCacheMap("k"), nullptr);
+  EXPECT_EQ(mgr.GetPreCompileResultFromCacheMap("k"), nullptr);
+}
+
+TEST(TeCacheManagerUTest, match_compile_cache_json_not_exist) {
+  TeCacheManager &mgr = TeCacheManager::Instance();
+  CompileCacheMode saved = mgr.cache_mode_;
+  mgr.cache_mode_ = CompileCacheMode::Enable;
+  mgr.compile_ret_cache_map_.clear();
+  EXPECT_EQ(mgr.MatchCompileCache("zzz_no_such_kernel_ut", false), nullptr);
+  mgr.cache_mode_ = saved;
+}
+
+TEST(TeCacheManagerUTest, match_precompile_cache_json_no_pattern) {
+  TeCacheManager &mgr = TeCacheManager::Instance();
+  CompileCacheMode saved = mgr.cache_mode_;
+  mgr.cache_mode_ = CompileCacheMode::Enable;
+  mgr.precompile_ret_cache_map_.clear();
+  std::string jsonFile = mgr.cache_dir_path_ + "/zzz_no_pattern_ut.json";
+  {
+    std::ofstream ofs(jsonFile);
+    ofs << "{}";
+  }
+  EXPECT_EQ(mgr.MatchPreCompileCache("zzz_no_pattern_ut"), nullptr);
+  std::remove(jsonFile.c_str());
+  mgr.cache_mode_ = saved;
+}
+
+TEST(TeCacheManagerUTest, match_precompile_cache_json_invalid) {
+  TeCacheManager &mgr = TeCacheManager::Instance();
+  CompileCacheMode saved = mgr.cache_mode_;
+  mgr.cache_mode_ = CompileCacheMode::Enable;
+  mgr.precompile_ret_cache_map_.clear();
+  std::string jsonFile = mgr.cache_dir_path_ + "/zzz_bad_json_ut.json";
+  {
+    std::ofstream ofs(jsonFile);
+    ofs << "{bad json}";
+  }
+  EXPECT_EQ(mgr.MatchPreCompileCache("zzz_bad_json_ut"), nullptr);
+  std::remove(jsonFile.c_str());
+  mgr.cache_mode_ = saved;
+}
+
+TEST(TeCacheManagerUTest, match_compile_cache_json_invalid) {
+  TeCacheManager &mgr = TeCacheManager::Instance();
+  CompileCacheMode saved = mgr.cache_mode_;
+  mgr.cache_mode_ = CompileCacheMode::Enable;
+  mgr.compile_ret_cache_map_.clear();
+  std::string jsonFile = mgr.cache_dir_path_ + "/zzz_bad_compile_ut.json";
+  {
+    std::ofstream ofs(jsonFile);
+    ofs << "{bad json}";
+  }
+  EXPECT_EQ(mgr.MatchCompileCache("zzz_bad_compile_ut", false), nullptr);
+  std::remove(jsonFile.c_str());
+  mgr.cache_mode_ = saved;
+}
+
+TEST(TeCacheManagerUTest, set_compile_result_invalid_kernel_name) {
+  TeCacheManager &mgr = TeCacheManager::Instance();
+  CompileCacheMode saved = mgr.cache_mode_;
+  mgr.cache_mode_ = CompileCacheMode::Enable;
+  auto compileResult = std::make_shared<CompileResult>();
+  compileResult->jsonPath = "";
+  compileResult->binPath = "";
+  EXPECT_FALSE(mgr.SetCompileResult(compileResult));
+  mgr.cache_mode_ = saved;
 }
 }  // namespace fusion
 }  // namespace te

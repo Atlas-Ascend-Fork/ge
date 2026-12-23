@@ -206,7 +206,7 @@ ge::Status CpuKernelBuilder::GenerateMemCopyTask(uint64_t data_info_size, const 
   AICPU_CHECK_RES_WITH_LOG(BuildAicpuNodeDef(op_desc_ptr, node_def), "Call BuildAicpuNodeDef function failed, op[%s].",
                            node->GetName().c_str())
 
-  auto state = InsertAicpuNodeDefAttrToOp(op_desc_ptr, node_def, kCustomizedOpDef);
+  auto state = InsertAicpuNodeDefToOp(op_desc_ptr, node_def, kCustomizedOpDef);
   if (state != ge::SUCCESS) {
     return state;
   }

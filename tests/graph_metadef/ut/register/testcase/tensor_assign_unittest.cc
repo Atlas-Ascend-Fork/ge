@@ -243,8 +243,11 @@ TEST_F(ConvertTensorUtest, SetWeightBool) {
 }
 TEST_F(ConvertTensorUtest, SetWeightString) {
   tensor_.set_dtype(domi::tensorflow::DT_STRING);
+  tensor_.set_tensor_content(std::string(1U, '\0'));
   ret_ = ge::AutoMappingUtil::ConvertTensor(tensor_, weight_);
-  EXPECT_EQ(ret_, domi::SUCCESS);
+  ASSERT_EQ(ret_, domi::SUCCESS);
+  ASSERT_NE(weight_, nullptr);
+  EXPECT_EQ(weight_->GetData().GetSize(), sizeof(StringHead) + 1U);
 }
 TEST_F(ConvertTensorUtest, SetWeightHalf) {
   tensor_.set_dtype(domi::tensorflow::DT_HALF);
@@ -272,7 +275,7 @@ TEST_F(ConvertTensorUtest, SetWeightDataString) {
   for (int i = 0; i < count; ++i) {
     tensor_data_size += sizeof(StringHead) + s[i].size() + 1;
   }
-  EXPECT_EQ(weight->GetData().GetSize(), tensor_data_size);
+  ASSERT_EQ(weight->GetData().GetSize(), tensor_data_size);
   std::string tensor_data[count];
   int start_index = count * sizeof(StringHead);
   for (int i = 0; i < count; ++i) {
@@ -289,6 +292,20 @@ TEST_F(ConvertTensorUtest, SetWeightDataStringOverflow) {
   const int64_t count = std::numeric_limits<uint64_t>::max() / sizeof(StringHead) + 1;
   TensorAssign::SetWeightData(domi::tensorflow::DT_STRING, count, tensor_content, weight);
   EXPECT_EQ(weight->GetData().size(), 0);
+}
+
+TEST_F(ConvertTensorUtest, TruncatedStringContentPreservesExistingWeightData) {
+  auto weight = std::make_shared<GeTensor>();
+  const std::vector<uint8_t> original = {1, 2, 3, 4};
+  ASSERT_EQ(weight->SetData(original), GRAPH_SUCCESS);
+  // Two strings with a truncated length table, first string or second string.
+  const std::vector<std::string> contents = {std::string(1U, '\0'), "\2\1a", "\1\2ab"};
+  for (const auto &content : contents) {
+    SCOPED_TRACE(::testing::PrintToString(content));
+    ASSERT_NO_THROW(TensorAssign::SetWeightData(domi::tensorflow::DT_STRING_REF, 2, content, weight));
+    ASSERT_EQ(weight->GetData().GetSize(), original.size());
+    EXPECT_EQ(std::vector<uint8_t>(weight->GetData().data(), weight->GetData().data() + original.size()), original);
+  }
 }
 
 TEST_F(ConvertTensorUtest, GetStringVal) {

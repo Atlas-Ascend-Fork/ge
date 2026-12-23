@@ -9,6 +9,9 @@
  */
 
 #include "ut_configuration_fixture.h"
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
 
 TEST_F(configuration_ut, OpCustomizeDtype_001) {
   Configuration config(fe::AI_CORE_NAME);
@@ -1317,4 +1320,136 @@ TEST_F(configuration_ut, test_get_opp_latest_path) {
   EXPECT_EQ(ret, FAILED);
   std::string path_env = "/home/jenkins/Ascend/ascend-toolkit/latest";
   MM_SYS_SET_ENV(MM_ENV_ASCEND_HOME_PATH, path_env.c_str(), 1, err);
+}
+
+namespace {
+constexpr char kLegacyBuildcfgImport[] = "from tbe.common.buildcfg";
+
+class ScopedCustomOppEnv {
+ public:
+  explicit ScopedCustomOppEnv(const char *value) : name_("ASCEND_CUSTOM_OPP_PATH") {
+    const char *saved = std::getenv(name_.c_str());
+    if (saved != nullptr) {
+      has_saved_ = true;
+      saved_ = saved;
+    }
+    if (value == nullptr) {
+      (void)unsetenv(name_.c_str());
+    } else {
+      (void)setenv(name_.c_str(), value, 1);
+    }
+  }
+  ~ScopedCustomOppEnv() {
+    if (has_saved_) {
+      (void)setenv(name_.c_str(), saved_.c_str(), 1);
+    } else {
+      (void)unsetenv(name_.c_str());
+    }
+  }
+
+ private:
+  std::string name_;
+  std::string saved_;
+  bool has_saved_{false};
+};
+
+class ScopedTempDir {
+ public:
+  ScopedTempDir() {
+    char tmpl[] = "/tmp/fe_configuration_ut_XXXXXX";
+    char *created = mkdtemp(tmpl);
+    root_ = (created == nullptr) ? "" : created;
+  }
+  ~ScopedTempDir() {
+    if (!root_.empty()) {
+      std::error_code error;
+      (void)std::filesystem::remove_all(root_, error);
+    }
+  }
+  const std::string &Path() const {
+    return root_;
+  }
+
+ private:
+  std::string root_;
+};
+
+void WriteTestFile(const std::string &file_path, const std::string &content) {
+  std::error_code error;
+  std::filesystem::create_directories(std::filesystem::path(file_path).parent_path(), error);
+  std::ofstream ofs(file_path);
+  ofs << content;
+}
+}  // namespace
+
+TEST_F(configuration_ut, HasLegacyTbeBuildcfgImport_EmptyOppAndEnv) {
+  ScopedCustomOppEnv env(nullptr);
+  Configuration config(AI_CORE_NAME);
+  config.ascend_ops_path_ = "";
+  EXPECT_FALSE(config.HasLegacyTbeBuildcfgImport());
+}
+
+TEST_F(configuration_ut, HasLegacyTbeBuildcfgImport_VendorImplMatch) {
+  ScopedCustomOppEnv env(nullptr);
+  ScopedTempDir temp_dir;
+  ASSERT_FALSE(temp_dir.Path().empty());
+  const std::string opp_path = temp_dir.Path() + "/";
+  WriteTestFile(opp_path + "vendors/config.ini", "load_priority=vendor_a\n");
+  WriteTestFile(opp_path + "vendors/vendor_a/op_impl/ai_core/tbe/vendor_a_impl/op.py",
+                "import tbe\n" + std::string(kLegacyBuildcfgImport) + "\n");
+
+  Configuration config(AI_CORE_NAME);
+  config.ascend_ops_path_ = opp_path;
+  EXPECT_TRUE(config.HasLegacyTbeBuildcfgImport());
+}
+
+TEST_F(configuration_ut, HasLegacyTbeBuildcfgImport_VendorDynamicImplMatch) {
+  ScopedCustomOppEnv env(nullptr);
+  ScopedTempDir temp_dir;
+  ASSERT_FALSE(temp_dir.Path().empty());
+  const std::string opp_path = temp_dir.Path() + "/";
+  const std::string impl_dir = opp_path + "vendors/vendor_a/op_impl/ai_core/tbe/vendor_a_impl";
+  WriteTestFile(opp_path + "vendors/config.ini", "load_priority=missing_vendor,vendor_a\n");
+  WriteTestFile(impl_dir + "/readme.txt", kLegacyBuildcfgImport);
+  (void)std::filesystem::create_directories(impl_dir + "/not_regular.py");
+  WriteTestFile(impl_dir + "/no_target.py", "print('no target')\n");
+  WriteTestFile(impl_dir + "/dynamic/dynamic_op.py", std::string(kLegacyBuildcfgImport) + "\n");
+
+  Configuration config(AI_CORE_NAME);
+  config.ascend_ops_path_ = opp_path;
+  EXPECT_TRUE(config.HasLegacyTbeBuildcfgImport());
+}
+
+TEST_F(configuration_ut, HasLegacyTbeBuildcfgImport_VendorNoMatch) {
+  ScopedCustomOppEnv env(nullptr);
+  ScopedTempDir temp_dir;
+  ASSERT_FALSE(temp_dir.Path().empty());
+  const std::string opp_path = temp_dir.Path() + "/";
+  const std::string impl_dir = opp_path + "vendors/vendor_a/op_impl/ai_core/tbe/vendor_a_impl";
+  WriteTestFile(opp_path + "vendors/config.ini", "load_priority=vendor_a\n");
+  WriteTestFile(impl_dir + "/no_target.py", "print('no target')\n");
+
+  Configuration config(AI_CORE_NAME);
+  config.ascend_ops_path_ = opp_path;
+  EXPECT_FALSE(config.HasLegacyTbeBuildcfgImport());
+}
+
+TEST_F(configuration_ut, HasLegacyTbeBuildcfgImport_CustomEnvMatch) {
+  ScopedTempDir temp_dir;
+  ASSERT_FALSE(temp_dir.Path().empty());
+  const std::string package_path = temp_dir.Path() + "/custom_pkg";
+  WriteTestFile(package_path + "/op_impl/ai_core/tbe/custom_pkg_impl/dynamic/op.py",
+                std::string(kLegacyBuildcfgImport) + "\n");
+  ScopedCustomOppEnv env((package_path + "///").c_str());
+
+  Configuration config(AI_CORE_NAME);
+  config.ascend_ops_path_ = "";
+  EXPECT_TRUE(config.HasLegacyTbeBuildcfgImport());
+}
+
+TEST_F(configuration_ut, HasLegacyTbeBuildcfgImport_CustomEnvNoMatch) {
+  ScopedCustomOppEnv env("////:/nonexistent_custom_opp_missing");
+  Configuration config(AI_CORE_NAME);
+  config.ascend_ops_path_ = "";
+  EXPECT_FALSE(config.HasLegacyTbeBuildcfgImport());
 }

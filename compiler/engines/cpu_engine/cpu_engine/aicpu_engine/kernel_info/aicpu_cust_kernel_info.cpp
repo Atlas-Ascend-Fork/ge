@@ -55,7 +55,7 @@ ge::Status AicpuCustKernelInfo::CompileOp(ge::NodePtr &node) {
   // Packaging updates kernelSo and the custom flag after the base NodeDef was built.
   aicpuops::NodeDef node_def;
   AICPU_CHECK_RES(BuildAicpuNodeDef(op_desc, node_def))
-  return InsertAicpuNodeDefAttrToOp(op_desc, node_def, kCustomizedOpDef);
+  return InsertAicpuNodeDefToOp(op_desc, node_def, kCustomizedOpDef);
 }
 
 bool AicpuCustKernelInfo::ReadOpInfoFromJsonFile() {

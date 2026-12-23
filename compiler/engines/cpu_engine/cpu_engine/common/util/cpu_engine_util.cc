@@ -419,8 +419,8 @@ ge::Status GetAicpuFftsPlusInfo(const ge::OpDescPtr &op_desc_ptr, FftsPlusInfo &
   return ge::SUCCESS;
 }
 
-ge::Status InsertAicpuNodeDefAttrToOp(const ge::OpDescPtr &op_desc_ptr, aicpuops::NodeDef &node_def,
-                                      const std::string &attr_name) {
+ge::Status InsertAicpuNodeDefToOp(const ge::OpDescPtr &op_desc_ptr, aicpuops::NodeDef &node_def,
+                                  const std::string &attr_name) {
   ge::Buffer buffer(node_def.ByteSizeLong());
   google::protobuf::io::ArrayOutputStream array_stream(buffer.GetData(), static_cast<int32_t>(buffer.GetSize()));
   google::protobuf::io::CodedOutputStream output_stream(&array_stream);
@@ -542,12 +542,12 @@ ge::Status BuildFftsPlusAicpuNodeDef(const ge::OpDescPtr &op_desc_ptr, FftsPlusI
       return CREATE_NODEDEF_FAILED;
     }
   }
-  state = InsertAicpuNodeDefAttrToOp(op_desc_ptr, node_def, kCustomizedOpDef);
+  state = InsertAicpuNodeDefToOp(op_desc_ptr, node_def, kCustomizedOpDef);
   if (state != ge::SUCCESS) {
     return state;
   }
   if (ffts_info.slice_instance_num > kAicpuManualSliceNum) {
-    state = InsertAicpuNodeDefAttrToOp(op_desc_ptr, tail_node_def, kCustomizedTailOpDef);
+    state = InsertAicpuNodeDefToOp(op_desc_ptr, tail_node_def, kCustomizedTailOpDef);
     if (state != ge::SUCCESS) {
       return state;
     }
