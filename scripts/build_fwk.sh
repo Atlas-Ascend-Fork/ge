@@ -367,7 +367,6 @@ generate_inc_coverage() {
 
   git diff --src-prefix=${BASEPATH}/ --dst-prefix=${BASEPATH}/ HEAD^ > ${BASEPATH}/cov/diff/inc_change_diff.txt
   addlcov --diff ${BASEPATH}/cov/coverage.info ${BASEPATH}/cov/diff/inc_change_diff.txt -o ${BASEPATH}/cov/diff/inc_coverage.info
-  genhtml --prefix ${BASEPATH} -o ${BASEPATH}/cov/diff/html ${BASEPATH}/cov/diff/inc_coverage.info --legend -t CHG --no-branch-coverage --no-function-coverage
 }
 
 g++ -v
@@ -535,24 +534,23 @@ if [[ "X$ENABLE_GE_UT" = "Xon" ]] || [[ "X$ENABLE_RT2_UT" = "Xon" ]] || [[ "X$EN
       LCOV_PARALLEL_IGNORE=$(get_lcov_parallel_ignore_errors)
       LCOV_RC_PARAM=$(get_lcov_unexecuted_blocks_param)
 
+      # 采集阶段即排除非业务目录：tmp.info 只含业务文件，后续过滤与统计只处理小文件
+      LCOV_EXCLUDES=('*/output/*' "*/${BUILD_RELATIVE_PATH}/opensrc/*" "*/${BUILD_RELATIVE_PATH}/proto/*" '*/op_impl/*' "*/${BUILD_RELATIVE_PATH}/grpc_*" '*/third_party/*' '*/op_impl/*' '*/tests/*' '/usr/local/*' '/usr/include/*' '*/metadef/*' "${ASCEND_INSTALL_PATH}/*" "${CANN_3RD_LIB_PATH}/*")
+      lcov_excludes=()
+      for e in "${LCOV_EXCLUDES[@]}"; do lcov_excludes+=(--exclude "$e"); done
       lcov -c "${COV_DIRS_PARAMS[@]}" -o cov/tmp.info \
-           ${LCOV_PARALLEL_IGNORE} \
+           "${lcov_excludes[@]}" \
+           ${LCOV_PARALLEL_IGNORE} --ignore-errors unused \
            ${LCOV_PARALLEL_PARAMS} \
            ${LCOV_RC_PARAM}
       if [ ! -s "cov/tmp.info" ] || ! grep -q "SF:" "cov/tmp.info"; then
         echo "No valid cpp coverage data found; skip filtering."
         touch cov/coverage.info  # 生成空文件占位，避免后续流程报错
       else
-lcov -r cov/tmp.info '*/output/*' "*/${BUILD_RELATIVE_PATH}/opensrc/*" "*/${BUILD_RELATIVE_PATH}/proto/*" \
-                            '*/op_impl/*' "*/${BUILD_RELATIVE_PATH}/grpc_*" '*/third_party/*' '*/op_impl/*' '*/tests/*' \
-                            '/usr/local/*' '/usr/include/*' '*/metadef/*' \
-                            "${ASCEND_INSTALL_PATH}/*" "${CANN_3RD_LIB_PATH}/*" \
-                            -o cov/coverage.info \
-                            ${LCOV_PARALLEL_IGNORE} --ignore-errors unused \
-                            ${LCOV_PARALLEL_PARAMS} \
-                            ${LCOV_RC_PARAM}
-        GENHTML_IGNORE_ERRORS=$(get_genhtml_ignore_errors)
-        genhtml cov/coverage.info -o cov/html ${GENHTML_IGNORE_ERRORS}
+        lcov -r cov/tmp.info "${LCOV_EXCLUDES[@]}" -o cov/coverage.info \
+                             ${LCOV_PARALLEL_IGNORE} --ignore-errors unused \
+                             ${LCOV_PARALLEL_PARAMS} \
+                             ${LCOV_RC_PARAM}
 
         if [[ "X$ENABLE_ICOV" = "Xon" ]]; then
           generate_inc_coverage
@@ -614,7 +612,8 @@ if [[ "X$ENABLE_GE_ST" = "Xon" ]] || [[ "X$ENABLE_GE_COMMON_ST" = "Xon" ]] || [[
     if [[ "X$ENABLE_GE_ST" = "Xon" ]];then
       cp "${BUILD_PATH}"/compiler/plugin/nnengine/*engine*.so "${BUILD_PATH}/compiler/plugin/opskernel/"
       echo "Run tests with leaks check"
-      ctest --verbose -j ${THREAD_NUM} -L '^st$' -L '^st_ge$' --test-dir "${BUILD_PATH}" --no-tests=error \
+      # 隔离用例并行执行、主测试串行；并发度限制为 4 以控制 ASAN 内存峰值
+      ctest --verbose -j 4 -L '^st$' -L '^st_ge$' --test-dir "${BUILD_PATH}" --no-tests=error \
             --output-log "${BUILD_PATH}/ctest_st_ge.log"
       if [[ "$?" -ne 0 ]]; then
         echo "!!! ST FAILED, PLEASE CHECK YOUR CHANGES !!!"
@@ -666,29 +665,43 @@ if [[ "X$ENABLE_GE_ST" = "Xon" ]] || [[ "X$ENABLE_GE_COMMON_ST" = "Xon" ]] || [[
     fi
 
     if [[ "X$ENABLE_RT2_ST" = "Xon" ]]; then
-      echo "Run tests with leaks check"
-      export LD_PRELOAD=${USE_ASAN}
-      export ASAN_OPTIONS=detect_container_overflow=0
-      ctest --verbose -j ${THREAD_NUM} -L '^st$' -L '^st_rt2$' --test-dir ${BUILD_PATH} --no-tests=error \
-            --output-log ${BUILD_PATH}/ctest_st_rt2.log
-      if [[ "$?" -ne 0 ]]; then
-          echo "!!! ST FAILED, PLEASE CHECK YOUR CHANGES !!!"
+      # st_rt2（ASAN）与 st_om2 并行执行：两者各自后台运行并把输出落盘，结束后按 rt2、om2 顺序输出到日志
+      mk_dir "${BUILD_PATH}/compiler/plugin/opskernel/"
+      find "${BUILD_PATH}/compiler/plugin/nnengine" -type f -name "*engine*.so" -print0 2>/dev/null \
+        | xargs -0 -r -I {} cp -rf {} "${BUILD_PATH}/compiler/plugin/opskernel"
+      rt2_parallel=2
+      om2_parallel=2
+      rt2_stdout="${BUILD_PATH}/ctest_st_rt2.stdout.log"
+      om2_stdout="${BUILD_PATH}/ctest_st_om2.stdout.log"
+      echo "Run RT2 ST (leaks check) and OM2 ST (leaks check) in parallel (rt2 -j ${rt2_parallel}, om2 -j ${om2_parallel})"
+      (
+        export LD_PRELOAD=${USE_ASAN}
+        export ASAN_OPTIONS=detect_container_overflow=0
+        ctest --verbose -j ${rt2_parallel} -L '^st$' -L '^st_rt2$' --test-dir "${BUILD_PATH}" --no-tests=error \
+              --output-log "${BUILD_PATH}/ctest_st_rt2.log"
+      ) > "${rt2_stdout}" 2>&1 &
+      pid_rt2=$!
+      (
+        unset LD_PRELOAD
+        unset ASAN_OPTIONS
+        ctest --verbose -j ${om2_parallel} -L '^st$' -L '^st_om2$' --test-dir "${BUILD_PATH}" --no-tests=error \
+              --output-log "${BUILD_PATH}/ctest_st_om2.log"
+      ) > "${om2_stdout}" 2>&1 &
+      pid_om2=$!
+      ret_rt2=0
+      ret_om2=0
+      wait "${pid_rt2}" || ret_rt2=$?
+      wait "${pid_om2}" || ret_om2=$?
+      echo "================ RT2 ST output ================"
+      cat "${rt2_stdout}"
+      echo "================ OM2 ST output ================"
+      cat "${om2_stdout}"
+      if [[ "${ret_rt2}" -ne 0 ]]; then
+          echo "!!! RT2 ST FAILED, PLEASE CHECK YOUR CHANGES !!!"
           echo -e "\033[31mcheck log: ${BUILD_PATH}/ctest_st_rt2.log\033[0m"
           exit 1;
       fi
-      unset LD_PRELOAD
-      unset ASAN_OPTIONS
-      #execute om2 st testcase with memory leak detection by default
-      cp -rf "${BUILD_PATH}/tests/ge/st/testcase/st_run_data" "${BUILD_PATH}/"
-      cp -rf "${BUILD_PATH}/tests/depends/graph_tuner/libgraphtuner_executor.so" "${BUILD_PATH}/tests/ge/st/testcase/"
-      mk_dir "${BUILD_PATH}/compiler/plugin/nnengine"
-      mk_dir "${BUILD_PATH}/compiler/plugin/opskernel/"
-      find "${BUILD_PATH}/compiler/engines" -type f -name "*engine*.so" -print0 2>/dev/null | xargs -0 -r -I {} cp -rf {} "${BUILD_PATH}/compiler/plugin/nnengine"
-      find "${BUILD_PATH}/compiler/plugin/nnengine" -type f -name "*engine*.so" -print0 2>/dev/null | xargs -0 -r -I {} cp -rf {} "${BUILD_PATH}/compiler/plugin/opskernel"
-      echo "Run OM2 tests with leaks check"
-      ctest --verbose -j ${THREAD_NUM} -L '^st$' -L '^st_om2$' --test-dir "${BUILD_PATH}" --no-tests=error \
-            --output-log "${BUILD_PATH}/ctest_st_om2.log"
-      if [[ "$?" -ne 0 ]]; then
+      if [[ "${ret_om2}" -ne 0 ]]; then
           echo "!!! OM2 ST FAILED, PLEASE CHECK YOUR CHANGES !!!"
           echo -e "\033[31mcheck log: ${BUILD_PATH}/ctest_st_om2.log\033[0m"
           exit 1;
@@ -792,25 +805,23 @@ if [[ "X$ENABLE_GE_ST" = "Xon" ]] || [[ "X$ENABLE_GE_COMMON_ST" = "Xon" ]] || [[
       LCOV_PARALLEL_IGNORE=$(get_lcov_parallel_ignore_errors)
       LCOV_RC_PARAM=$(get_lcov_unexecuted_blocks_param)
 
+      # 采集阶段即排除非业务目录：tmp.info 只含业务文件，后续过滤与统计只处理小文件
+      LCOV_EXCLUDES=('*/deployer/proto/*' '*/output/*' '*/inc/*' '*/op_impl/*' "*/${BUILD_RELATIVE_PATH}/opensrc/*" "*/${BUILD_RELATIVE_PATH}/proto/*" "*/${BUILD_RELATIVE_PATH}/grpc_*" '*/third_party/*' '*/tests/*' '/usr/local/*' '/usr/include/*' '*/metadef/*' "${ASCEND_INSTALL_PATH}/*" "${CANN_3RD_LIB_PATH}/*")
+      lcov_excludes=()
+      for e in "${LCOV_EXCLUDES[@]}"; do lcov_excludes+=(--exclude "$e"); done
       lcov -c "${COV_DIRS_PARAMS[@]}" -o cov/tmp.info \
-           ${LCOV_PARALLEL_IGNORE} \
+           "${lcov_excludes[@]}" \
+           ${LCOV_PARALLEL_IGNORE} --ignore-errors unused \
            ${LCOV_PARALLEL_PARAMS} \
            ${LCOV_RC_PARAM}
       if [ ! -s "cov/tmp.info" ] || ! grep -q "SF:" "cov/tmp.info"; then
         echo "No valid cpp coverage data found; skip filtering."
         touch cov/coverage.info  # 生成空文件占位，避免后续流程报错
       else
-        lcov -r cov/tmp.info '*/deployer/proto/*' '*/output/*' '*/inc/*' '*/op_impl/*' \
-                             "*/${BUILD_RELATIVE_PATH}/opensrc/*" "*/${BUILD_RELATIVE_PATH}/proto/*" \
-                             "*/${BUILD_RELATIVE_PATH}/grpc_*" '*/third_party/*' '*/tests/*' '/usr/local/*' \
-                             '/usr/include/*' '*/metadef/*' \
-                             "${ASCEND_INSTALL_PATH}/*" "${CANN_3RD_LIB_PATH}/*" \
-                             -o cov/coverage.info \
+        lcov -r cov/tmp.info "${LCOV_EXCLUDES[@]}" -o cov/coverage.info \
                              ${LCOV_PARALLEL_IGNORE} --ignore-errors unused \
                              ${LCOV_PARALLEL_PARAMS} \
                              ${LCOV_RC_PARAM}
-        GENHTML_IGNORE_ERRORS=$(get_genhtml_ignore_errors)
-        genhtml cov/coverage.info -o cov/html ${GENHTML_IGNORE_ERRORS}
 
         if [[ "X$ENABLE_ICOV" = "Xon" ]]; then
           generate_inc_coverage

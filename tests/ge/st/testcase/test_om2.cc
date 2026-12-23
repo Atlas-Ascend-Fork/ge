@@ -1278,7 +1278,7 @@ void BuildFakeOm2RuntimeSo(const std::string &work_dir, std::string &so_path) {
   WriteTextFile(PathUtils::Join({runtime_dir, "CMakeLists.txt"}), MakeFakeOm2CMakeLists());
 
   RunCommandOrAssert("cmake -S " + runtime_dir + " -B " + build_dir);
-  RunCommandOrAssert("cmake --build " + build_dir + " -j1");
+  RunCommandOrAssert("cmake --build " + build_dir + " -j4");
   ASSERT_EQ(mmAccess2(so_path.c_str(), M_F_OK), EOK);
 }
 
@@ -1452,7 +1452,7 @@ void CreateFakeOm2FileWithStreamDesc(const std::string &work_dir, const std::str
   WriteTextFile(PathUtils::Join({runtime_dir, "CMakeLists.txt"}), MakeFakeOm2CMakeLists());
 
   RunCommandOrAssert("cmake -S " + runtime_dir + " -B " + build_dir);
-  RunCommandOrAssert("cmake --build " + build_dir + " -j1");
+  RunCommandOrAssert("cmake --build " + build_dir + " -j4");
   ASSERT_EQ(mmAccess2(so_path.c_str(), M_F_OK), EOK);
 
   WriteBinaryFile(constant_path, {1U, 2U, 3U, 4U, 5U, 6U, 7U, 8U, 9U, 10U, 11U, 12U, 13U, 14U, 15U, 16U});
@@ -2146,6 +2146,21 @@ static const std::string &SuiteOm2File(const std::string &key) {
 static const GeRootModelPtr &SuiteOm2Model(const std::string &key) {
   return SuiteOm2Models().at(key);
 }
+
+static bool &SuiteOm2Prepared() {
+  static bool prepared = false;
+  return prepared;
+}
+
+// 套件产物由 Om2St 及其子类（Om2VarSt / Om2CallbackSt）在整个进程内复用，进程结束前统一释放
+class Om2SuiteCleanupEnv : public ::testing::Environment {
+ public:
+  void TearDown() override {
+    SuiteOm2Files().clear();
+    SuiteOm2Models().clear();
+    EnvPath().RemoveRfCaseTmpPath("Om2StSuite");
+  }
+};
 
 }  // namespace
 
@@ -3028,6 +3043,11 @@ static GeRootModelPtr PrepareHcclOnlineOm2(const std::string &output_file) {
 }
 
 void Om2St::SetUpTestSuite() {
+  // Om2St / Om2VarSt / Om2CallbackSt 共用同一批产物，整个进程只预构建一次
+  if (SuiteOm2Prepared()) {
+    return;
+  }
+  ::testing::AddGlobalTestEnvironment(new Om2SuiteCleanupEnv());
   setenv("ASCEND_WORK_PATH", SuiteWorkDir().c_str(), 1);
   const auto ascend_install_path = EnvPath().GetAscendInstallPath();
   setenv("ASCEND_HOME_PATH", ascend_install_path.c_str(), 1);
@@ -3068,13 +3088,12 @@ void Om2St::SetUpTestSuite() {
   PrepareSuiteOm2("trans_dst", "trans_dst.om2", PrepareTransDstOm2);
   // 变量产物已序列化落盘，预构建期设置的 VarManager 会话状态不再需要，统一销毁
   VarManagerPool::Instance().Destroy();
+  SuiteOm2Prepared() = true;
   GELOGI("Om2St::SetUpTestSuite: %zu om2 artifacts pre-built in %s", SuiteOm2Files().size(), SuiteWorkDir().c_str());
 }
 
 void Om2St::TearDownTestSuite() {
-  SuiteOm2Files().clear();
-  SuiteOm2Models().clear();
-  EnvPath().RemoveRfCaseTmpPath("Om2StSuite");
+  // 产物保留给后续子类套件复用，由 Om2SuiteCleanupEnv 在所有用例结束后释放
   unsetenv("ASCEND_WORK_PATH");
   unsetenv("ASCEND_HOME_PATH");
   unsetenv("ASAN_OPTIONS");

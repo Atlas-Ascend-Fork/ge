@@ -121,6 +121,9 @@ class AtcCommonSTest : public AtcTest {
     char retmsg[1024];
     (void)gert::SuperSystem(command.c_str(), retmsg, sizeof(retmsg));
     std::string fmk_path = retmsg;
+    // 测试桩为当前进程准备的 OPP 包（桩 .so 按进程隔离）同步到 ATC 使用的包目录；本任务单进程执行
+    std::string sync_cmd = "cp -rf " + gert::GetProcOppBasePath() + "opp/. " + gert::GetTempOppBasePath() + "opp/";
+    (void)system(sync_cmd.c_str());
 
     std::string cmd = "mkdir -p " + base_path + "/tests/ge/opp/built-in/framework/tensorflow/";
     system(cmd.c_str());

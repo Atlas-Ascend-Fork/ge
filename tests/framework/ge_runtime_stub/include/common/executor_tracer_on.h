@@ -19,11 +19,11 @@ class ExecutorTracerOn {
     dlog_setlevel(GE_MODULE_NAME, DLOG_INFO, old_event_level_);
   }
   ~ExecutorTracerOn() {
-    dlog_setlevel(GE_MODULE_NAME, old_event_level_, old_event_level_);
+    dlog_setlevel(GE_MODULE_NAME, old_log_level_, old_event_level_);
   }
 
  private:
-  int old_log_level_;
-  int old_event_level_;
+  int old_log_level_{DLOG_ERROR};
+  int old_event_level_{0};
 };
 #endif  // AIR_CXX_TESTS_FRAMEWORK_GE_RUNTIME_STUB_INCLUDE_COMMON_GRAPH_EXECUTOR_TRACER_H_

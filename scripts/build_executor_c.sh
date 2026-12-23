@@ -170,8 +170,6 @@ generate_inc_coverage() {
 
   git diff --src-prefix=${BASEPATH}/ --dst-prefix=${BASEPATH}/ HEAD^ > ${BASEPATH}/cov/diff/inc_change_diff.txt
   addlcov --diff ${BASEPATH}/cov/coverage.info ${BASEPATH}/cov/diff/inc_change_diff.txt -o ${BASEPATH}/cov/diff/inc_coverage.info
-  GENHTML_IGNORE_ERRORS=$(get_genhtml_ignore_errors)
-  genhtml --prefix ${BASEPATH} -o ${BASEPATH}/cov/diff/html ${BASEPATH}/cov/diff/inc_coverage.info --legend -t CHG --no-branch-coverage --no-function-coverage ${GENHTML_IGNORE_ERRORS}
 }
 
 g++ -v
@@ -239,7 +237,6 @@ if [[ "X$ENABLE_GE_C_LLT" = "Xon" ]]; then
         lcov -c -d ${BUILD_PATH}/tests/test_c/ut/testcase/executor --ignore-errors ${LCOV_IGNORE_ERRORS} ${LCOV_RC_PARAM} -o cov_executor_c_ut/tmp.info
         lcov -r cov_executor_c_ut/tmp.info '*/output/*' '*/${BUILD_RELATIVE_PATH}/opensrc/*' '*/gtest_shared/*' '*/third_party/*' '*/tests/test_c/*' '/usr/local/*' '/usr/include/*' '*/metadef/*' '*/parser/*' '*/c_base/*' ${LCOV_IGNORE_ERRORS:+--ignore-errors ${LCOV_IGNORE_ERRORS},unused} -o cov_executor_c_ut/coverage.info
         cd ${BASEPATH}/cov_executor_c_ut
-        genhtml coverage.info ${GENHTML_IGNORE_ERRORS}
       fi
 
       if [[ "X$ENABLE_GE_C_ST" = "Xon" ]]; then
@@ -248,7 +245,6 @@ if [[ "X$ENABLE_GE_C_LLT" = "Xon" ]]; then
         lcov -c -d ${BUILD_PATH}/tests/test_c/ut/testcase/executor --ignore-errors ${LCOV_IGNORE_ERRORS} ${LCOV_RC_PARAM} -o cov_executor_c_st/tmp.info
         lcov -r cov_executor_c_st/tmp.info '*/output/*' '*/${BUILD_RELATIVE_PATH}/opensrc/*' '*/gtest_shared/*' '*/third_party/*' '*/tests/test_c/*' '/usr/local/*' '/usr/include/*' '*/metadef/*' '*/parser/*' '*/c_base/*' ${LCOV_IGNORE_ERRORS:+--ignore-errors ${LCOV_IGNORE_ERRORS},unused} -o cov_executor_c_st/coverage.info
         cd ${BASEPATH}/cov_executor_c_st
-        genhtml coverage.info ${GENHTML_IGNORE_ERRORS}
       fi
     fi
 fi

@@ -88,7 +88,7 @@ usage() {
   echo "        =autofuse_e2e       Build autofuse_e2e st"
   echo "    -h, --help     Print usage"
   echo "    -c, --cov      Build ut/st with coverage tag"
-  echo "                   Please ensure that the environment has correctly installed lcov, gcov, and genhtml."
+  echo "                   Please ensure that the environment has correctly installed lcov and gcov."
   echo "                   and the version matched gcc/g++."
   echo "    -v, --verbose  Show detailed build commands during the build process"
   echo "    -j<N>          Set the number of threads used for building Parser, default 8"
@@ -861,7 +861,6 @@ run_ut_acl() {
     lcov_remove_params="--ignore-errors mismatch,unused,negative"
     lcov_parallel_ignore=$(get_lcov_parallel_ignore_errors)
     lcov_rc_param=$(get_lcov_unexecuted_blocks_param)
-    genhtml_ignore_errors=$(get_genhtml_ignore_errors)
   fi
 
   # 获取 lcov 并行参数（仅在 >= 2.3 时生效）
@@ -876,7 +875,6 @@ run_ut_acl() {
       ${lcov_remove_params} ${lcov_parallel_params} ${lcov_parallel_ignore} ${lcov_rc_param} \
       -o cov/coverage.info
   cd ${BASEPATH}/cov
-  genhtml coverage.info -o cov/html ${genhtml_ignore_errors}
 }
 
 main() {

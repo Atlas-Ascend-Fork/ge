@@ -53,7 +53,7 @@ class SlogStubImpl : public ge::SlogStub {
     const int FMT_BUFF_SIZE = 2048;
     char fmt_buff[FMT_BUFF_SIZE] = {0};
     if (Format(fmt_buff, sizeof(fmt_buff), module_id, level, fmt, args) > 0) {
-      if (console_print_) {
+      if (console_print_ && (level >= GetConsoleLevel())) {
         printf("%s \n", fmt_buff);
       }
       std::lock_guard<std::mutex> lock(logs_mutex_);

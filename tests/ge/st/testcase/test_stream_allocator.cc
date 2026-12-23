@@ -1204,15 +1204,28 @@ void MockGenerateTask() {
 }  // namespace
 
 namespace ge {
+
+// cmo/hcom 节点的算子库为 RTSLib / ops_kernel_info_hccl，夹具自行注册，不依赖其他套件留下的注册
+void MockRtsAndHcclGenerateTask() {
+  const auto no_task_func = [](const ge::Node &, RunContext &, std::vector<domi::TaskDef> &) -> Status {
+    return SUCCESS;
+  };
+  MockForGenerateTask("RTSLib", no_task_func);
+  MockForGenerateTask("ops_kernel_info_hccl", no_task_func);
+}
+
 class STEST_stream_allocator : public testing::Test {
  protected:
   void SetUp() {
     MockGenerateTask();
+    MockRtsAndHcclGenerateTask();
   }
 
   void TearDown() {
     OpsKernelBuilderRegistry::GetInstance().Unregister("AiCoreLib");
     OpsKernelBuilderRegistry::GetInstance().Unregister("VectorEngine");
+    OpsKernelBuilderRegistry::GetInstance().Unregister("RTSLib");
+    OpsKernelBuilderRegistry::GetInstance().Unregister("ops_kernel_info_hccl");
   }
 };
 

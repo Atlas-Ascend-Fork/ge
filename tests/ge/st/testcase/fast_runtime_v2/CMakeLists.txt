@@ -94,5 +94,4 @@ add_test(NAME st_fast_runtime2_test COMMAND st_fast_runtime2_test --gtest_output
 set_tests_properties(st_fast_runtime2_test PROPERTIES
         LABELS "st;st_rt2;st_fast_runtime2_test"
         WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
-        RUN_SERIAL TRUE
         TIMEOUT 7200)

@@ -74,6 +74,14 @@ void DlogInner(int module_id, int level, const char *fmt, ...) {
   dav_log(module_id, fmt);
 }
 
+int dlog_getlevel(int module_id, int *enable_event) {
+  auto *stub = ge::SlogStub::GetInstance();
+  if (enable_event != nullptr) {
+    *enable_event = stub->GetEventLevel();
+  }
+  return stub->GetLevel();
+}
+
 int dlog_setlevel(int module_id, int level, int enable_event) {
   auto log_level = getenv("ASCEND_GLOBAL_LOG_LEVEL");
   // 设置环境变量时忽略用例代码里的设置
@@ -82,10 +90,6 @@ int dlog_setlevel(int module_id, int level, int enable_event) {
     ge::SlogStub::GetInstance()->SetEventLevel(enable_event);
   }
   return 0;
-}
-
-int dlog_getlevel(int module_id, int *enable_event) {
-  return ge::SlogStub::GetInstance()->GetLevel();
 }
 
 int CheckLogLevel(int moduleId, int log_level_check) {
@@ -154,7 +158,7 @@ void DlogFlush() {}
 
 void DlogVaList(int module_id, int level, const char *fmt, va_list valist) {
   auto log_level = dlog_getlevel(module_id, nullptr);
-  if (log_level > level) {
+  if ((log_level > level) || (level < ge::SlogStub::GetInstance()->GetConsoleLevel())) {
     return;
   }
   const int FMT_BUFF_SIZE = 1024;

@@ -94,7 +94,8 @@ class FftsPlusTest : public testing::Test {
     OpTilingRegistryInterf_V2::RegisteredOpInterf().erase(RELU);
     char runtime2_env[MMPA_MAX_PATH] = {'1'};
     mmSetEnv("ENABLE_RUNTIME_V2", &(runtime2_env[0U]), static_cast<uint32_t>(MMPA_MAX_PATH));
-    ge::MemManager::Instance().Finalize();
+    // 完整走 GE 收尾，使执行器与内存管理器的释放顺序保持一致
+    GEFinalize();
   }
 };
 

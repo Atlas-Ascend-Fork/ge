@@ -41,5 +41,4 @@ add_test(NAME st_hybrid_model_async_exec_test COMMAND hybrid_model_async_exec_te
 set_tests_properties(st_hybrid_model_async_exec_test PROPERTIES
         LABELS "st;st_rt2;st_hybrid_model_async_exec_test"
         WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
-        RUN_SERIAL TRUE
         TIMEOUT 7200)
