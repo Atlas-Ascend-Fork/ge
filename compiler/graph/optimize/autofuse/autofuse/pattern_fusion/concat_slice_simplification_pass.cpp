@@ -24,10 +24,6 @@ namespace ge {
 namespace {
 constexpr auto kOpTypeSlice = "Slice";
 constexpr auto kOpTypeSliceD = "SliceD";
-constexpr auto kOpTypeConcat = "Concat";
-constexpr auto kOpTypeConcatD = "ConcatD";
-constexpr auto kOpTypeConcatV2 = "ConcatV2";
-constexpr auto kOpTypeConcatV2D = "ConcatV2D";
 constexpr auto kAttrNameN = "N";
 
 bool IsSlice(const NodePtr &node) {
@@ -37,9 +33,7 @@ bool IsSlice(const NodePtr &node) {
 bool IsFromConcat(const NodePtr &node) {
   const auto src_node = NodeUtils::GetInDataNodeByIndex(*node, 0);
   GE_WARN_ASSERT(src_node != nullptr);
-  const auto &src_op_type = src_node->GetType();
-  static const std::set<std::string> kConcatOpTypes{kOpTypeConcat, kOpTypeConcatD, kOpTypeConcatV2, kOpTypeConcatV2D};
-  return kConcatOpTypes.find(src_op_type) != kConcatOpTypes.end();
+  return AutofuseUtils::IsConcatOpType(src_node->GetType());
 }
 
 bool HasAnyControlEdges(const NodePtr &node) {

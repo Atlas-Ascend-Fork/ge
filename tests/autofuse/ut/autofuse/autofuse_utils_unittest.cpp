@@ -316,6 +316,15 @@ static Status SetAttrsGroup(const NodePtr &node) {
 }
 };  // namespace
 
+TEST_F(AutofuseUtilsTest, IsConcatOpTypeMatchesOnlyRegisteredConcatNames) {
+  for (const auto *type : {"Concat", "ConcatD", "ConcatV2", "ConcatV2D"}) {
+    EXPECT_TRUE(AutofuseUtils::IsConcatOpType(type)) << type;
+  }
+  for (const auto *type : {"", "ConcatOffset", "Pack", "Tile", "Abs"}) {
+    EXPECT_FALSE(AutofuseUtils::IsConcatOpType(type)) << type;
+  }
+}
+
 // node是AscBackendNode的场景
 TEST_F(AutofuseUtilsTest, ConvertAscBackendNodeToAscGraphNode_ok1) {
   auto data1 = OP_CFG("Data")

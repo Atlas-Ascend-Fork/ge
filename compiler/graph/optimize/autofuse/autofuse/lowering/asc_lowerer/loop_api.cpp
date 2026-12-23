@@ -901,6 +901,22 @@ LoopVar Axpy(const LoopVar &x1, const LoopVar &x2, float32_t alpha) {
                                                ASCIR_INFERDTYPE_2_OP_INFERDTYPE(Axpy)));
 }
 
+// Lowering 时检查所有直接消费者。即使其中一路接 Concat，其他消费者也必须满足原有尾维限制。
+// 后续融合策略只检查当前候选片段的类型，不能代替这里的全量检查。
+static bool IsConsumedOnlyByConcat(const OutDataAnchor &dst) {
+  const auto peers = dst.GetPeerInDataAnchorsPtr();
+  if (peers.empty()) {
+    return false;
+  }
+  for (const auto *in_anchor : peers) {
+    const auto &peer = in_anchor->GetOwnerNodeBarePtr();
+    if (peer == nullptr || !AutofuseUtils::IsConcatOpType(peer->GetType())) {
+      return false;
+    }
+  }
+  return true;
+}
+
 LoopVar StoreStridedSlice(const OutDataAnchorPtr &dst, const InDataAnchorPtr &src, const std::vector<Expression> &start,
                           const std::vector<Expression> &stride, const std::vector<Expression> &input_dims,
                           string &not_lowering_reason) {
@@ -935,7 +951,8 @@ LoopVar StoreStridedSlice(const OutDataAnchorPtr &dst, const InDataAnchorPtr &sr
   GE_ASSERT_NOTNULL(backend_spec);
   if (!output_dims.empty() && !backend_spec->slice_split_spec.slice_fuse_with_end_dim_1) {
     auto index = output_dims.size() - 1;
-    if (SymbolicUtils::StaticCheckEq(output_dims[index], Symbol(1)) == TriBool::kTrue) {
+    if (SymbolicUtils::StaticCheckEq(output_dims[index], Symbol(1)) == TriBool::kTrue &&
+        !IsConsumedOnlyByConcat(*dst)) {
       not_lowering_reason = "output end dim is 1, not lowering";
       return LoopVar(nullptr);
     }
