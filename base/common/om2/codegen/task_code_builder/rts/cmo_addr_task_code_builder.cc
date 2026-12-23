@@ -225,28 +225,16 @@ Status CmoAddrTaskCodeBuilder::RenderDispatchFunc(std::vector<DeclNode *> &items
   ExprRef dev_addr_off = ast_.Call("GET_ADDR", {args_info.Arrow("dev_addr"), align_offset});
   ExprRef host_addr_off = ast_.Call("GET_ADDR", {args_info.Arrow("host_addr"), align_offset});
   (void)body.emplace_back(ast_.VarDecl(iow_addr));
+  const auto arg_addr = op.Arrow("dispatch_info").Attr("cmo_addr").Attr("args_info")[ast_.Var("", "_i")].Attr("addr");
   (void)body.emplace_back(ast_.For(
       ast_.VarDecl("uint32_t", "_i", ast_.UInt(0U)),
       ast_.Var("", "_i") < op.Arrow("dispatch_info").Attr("cmo_addr").Attr("args_info_num"),
       ast_.PostInc(ast_.Var("", "_i")),
       {iow_addr.PushBack(ast_.ReinterpretCast(
-          "uint64_t", ast_.Call("ResolveOpAddr", {op.Arrow("dispatch_info")
-                                                      .Attr("cmo_addr")
-                                                      .Attr("args_info")[ast_.Var("", "_i")]
-                                                      .Attr("addr")
-                                                      .Attr("mem_src"),
-                                                  op.Arrow("dispatch_info")
-                                                      .Attr("cmo_addr")
-                                                      .Attr("args_info")[ast_.Var("", "_i")]
-                                                      .Attr("addr")
-                                                      .Attr("index"),
-                                                  op.Arrow("dispatch_info")
-                                                      .Attr("cmo_addr")
-                                                      .Attr("args_info")[ast_.Var("", "_i")]
-                                                      .Attr("addr")
-                                                      .Attr("offset"),
-                                                  ctx.Attr("total_dev_mem_ptr"), ctx.Attr("session_scope_mem_ptr"),
-                                                  ctx.Attr("constants"), ctx.Attr("var_addrs")})))}));
+          "uint64_t",
+          ast_.Call("ResolveOpAddr", {arg_addr.Attr("mem_src"), arg_addr.Attr("index"), arg_addr.Attr("offset"),
+                                      ctx.Attr("total_dev_mem_ptr"), ctx.Attr("session_scope_mem_ptr"),
+                                      ctx.Attr("constants"), ctx.Attr("var_addrs"), ctx.Attr("ts_mem_ptrs")})))}));
   GE_ASSERT_SUCCESS(RenderKernelLaunch(body, op, ctx, dev_addr_off, host_addr_off));
   GE_ASSERT_SUCCESS(RenderArgsWriteback(body, op, ctx, iow_addr, args_table_idx));
 

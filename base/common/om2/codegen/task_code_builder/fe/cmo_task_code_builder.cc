@@ -74,14 +74,14 @@ Status CmoTaskCodeBuilder::RenderDistHelper(std::vector<DeclNode *> &items) {
   auto ctx = ast_.Var("const DispatchOpContext &", "ctx");
   auto d = op.Arrow("dispatch_info").Attr("cmo");
   body.push_back(ast_.VarDecl(ast_.Var("rtCmoTaskInfo_t", "cmo_info"), d.Attr("task_info")));
+  const auto arg_addr = d.Attr("args_info")[ast_.UInt(0)].Attr("addr");
   body.push_back(ast_.Assign(
       ast_.Var("", "cmo_info").Attr("sourceAddr"),
-      ast_.ReinterpretCast("uint64_t",
-                           ast_.Call("ResolveOpAddr", {d.Attr("args_info")[ast_.UInt(0)].Attr("addr").Attr("mem_src"),
-                                                       d.Attr("args_info")[ast_.UInt(0)].Attr("addr").Attr("index"),
-                                                       d.Attr("args_info")[ast_.UInt(0)].Attr("addr").Attr("offset"),
-                                                       ctx.Attr("total_dev_mem_ptr"), ctx.Attr("session_scope_mem_ptr"),
-                                                       ctx.Attr("constants"), ctx.Attr("var_addrs")}))));
+      ast_.ReinterpretCast(
+          "uint64_t",
+          ast_.Call("ResolveOpAddr", {arg_addr.Attr("mem_src"), arg_addr.Attr("index"), arg_addr.Attr("offset"),
+                                      ctx.Attr("total_dev_mem_ptr"), ctx.Attr("session_scope_mem_ptr"),
+                                      ctx.Attr("constants"), ctx.Attr("var_addrs"), ctx.Attr("ts_mem_ptrs")}))));
   body.push_back(ChkStatus(ast_.Call("KernelCmoTaskDistribute", {
                                                                     ast_.Var("", "cmo_info"),
                                                                     ctx.Attr("stream_list")[d.Attr("stream_id")],

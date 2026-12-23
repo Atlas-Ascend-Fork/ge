@@ -456,7 +456,10 @@ Arg TaskCodeBuilderUtil::RenderOpArgDesc(AstBuildContext &ast, const std::vector
 
 OpArgDesc TaskCodeBuilderUtil::ConvertAddrDesc(const AddrSemantic &addr) {
   OpArgDesc arg;
-  if (addr.memory_type == (kSessionScopeMemoryMask | RT_MEMORY_HBM)) {
+  if (addr.ts_index.has_value()) {
+    arg.mem_src = MEM_SRC_TS;
+    arg.index = *addr.ts_index;
+  } else if (addr.memory_type == (kSessionScopeMemoryMask | RT_MEMORY_HBM)) {
     arg.mem_src = MEM_SRC_SESSION;
   } else if (addr.const_index.has_value()) {
     arg.mem_src = MEM_SRC_CONST;

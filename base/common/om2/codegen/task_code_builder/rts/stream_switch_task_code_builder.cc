@@ -89,25 +89,24 @@ Status StreamSwitchTaskCodeBuilder::Contribute(TaskSemanticContributeContext &co
   return SUCCESS;
 }
 
+ExprRef StreamSwitchTaskCodeBuilder::BuildInputAddrResolveCall(const ExprRef &input_addrs, const VarRef &ctx,
+                                                               const uint32_t index) const {
+  const auto addr = input_addrs[index].Attr("addr");
+  return ast_.Call("ResolveOpAddr", {addr.Attr("mem_src"), addr.Attr("index"), addr.Attr("offset"),
+                                     ctx.Attr("total_dev_mem_ptr"), ctx.Attr("session_scope_mem_ptr"),
+                                     ctx.Attr("constants"), ctx.Attr("var_addrs"), ctx.Attr("ts_mem_ptrs")});
+}
+
 Status StreamSwitchTaskCodeBuilder::RenderDistHelper(std::vector<DeclNode *> &items) {
   std::vector<BodyItem> dispatch_body;
   auto op = ast_.Var("const TaskDispatchInfo *", "op");
   auto ctx = ast_.Var("const DispatchOpContext &", "ctx");
   dispatch_body.push_back(ChkRt(RtSetTaskTag(op.Arrow("op_name"))));
+  const auto input_addrs = op.Arrow("dispatch_info").Attr("stream_switch").Attr("args_info");
   dispatch_body.push_back(ChkRt(AclrtSwitchStream(
-      ast_.Call("ResolveOpAddr",
-                {op.Arrow("dispatch_info").Attr("stream_switch").Attr("args_info")[0].Attr("addr").Attr("mem_src"),
-                 op.Arrow("dispatch_info").Attr("stream_switch").Attr("args_info")[0].Attr("addr").Attr("index"),
-                 op.Arrow("dispatch_info").Attr("stream_switch").Attr("args_info")[0].Attr("addr").Attr("offset"),
-                 ctx.Attr("total_dev_mem_ptr"), ctx.Attr("session_scope_mem_ptr"), ctx.Attr("constants"),
-                 ctx.Attr("var_addrs")}),
+      BuildInputAddrResolveCall(input_addrs, ctx, 0U),
       ast_.StaticCast("aclrtCondition", op.Arrow("dispatch_info").Attr("stream_switch").Attr("cond")),
-      ast_.Call("ResolveOpAddr",
-                {op.Arrow("dispatch_info").Attr("stream_switch").Attr("args_info")[1].Attr("addr").Attr("mem_src"),
-                 op.Arrow("dispatch_info").Attr("stream_switch").Attr("args_info")[1].Attr("addr").Attr("index"),
-                 op.Arrow("dispatch_info").Attr("stream_switch").Attr("args_info")[1].Attr("addr").Attr("offset"),
-                 ctx.Attr("total_dev_mem_ptr"), ctx.Attr("session_scope_mem_ptr"), ctx.Attr("constants"),
-                 ctx.Attr("var_addrs")}),
+      BuildInputAddrResolveCall(input_addrs, ctx, 1U),
       ast_.StaticCast("aclrtCompareDataType", op.Arrow("dispatch_info").Attr("stream_switch").Attr("data_type")),
       ctx.Attr("stream_list")[op.Arrow("dispatch_info").Attr("stream_switch").Attr("true_stream_id")],
       ctx.Attr("stream_list")[op.Arrow("dispatch_info").Attr("stream_switch").Attr("stream_id")])));

@@ -57,6 +57,7 @@ class Om2ModelClassGeneratorBase : public CodeGeneratorBase {
   VarRef is_external_events_;
   VarRef is_external_labels_;
   VarRef main_follow_stream_mapping_;
+  VarRef ts_mem_ptrs_;
 };
 }  // namespace ge
 

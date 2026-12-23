@@ -167,7 +167,8 @@ Status LoadAndRunFileCodeGenerator::BuildLoadBody(std::vector<BodyItem> &body, c
                                       create_args_handler,
                                       destroy_args_handler,
                                       custom_tasks_arg,
-                                      ast_.Call("PtrToValue", {step_id_dev_addr_})});
+                                      ast_.Call("PtrToValue", {step_id_dev_addr_}),
+                                      ts_mem_ptrs_.Data()});
 
   auto ctx_var = ast_.Var("DispatchOpContext", "ctx");
   auto loop_var = ast_.Var("uint32_t", "_op_idx");

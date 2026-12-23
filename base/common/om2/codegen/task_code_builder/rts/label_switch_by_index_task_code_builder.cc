@@ -75,7 +75,7 @@ Status LabelSwitchByIndexTaskCodeBuilder::RenderDistHelper(std::vector<DeclNode 
                  op.Arrow("dispatch_info").Attr("label_switch").Attr("args_info")[0].Attr("addr").Attr("index"),
                  op.Arrow("dispatch_info").Attr("label_switch").Attr("args_info")[0].Attr("addr").Attr("offset"),
                  ctx.Attr("total_dev_mem_ptr"), ctx.Attr("session_scope_mem_ptr"), ctx.Attr("constants"),
-                 ctx.Attr("var_addrs")}),
+                 ctx.Attr("var_addrs"), ctx.Attr("ts_mem_ptrs")}),
       op.Arrow("dispatch_info").Attr("label_switch").Attr("branch_max"),
       ctx.Attr("label_switch_label_list")[op.Arrow("dispatch_info").Attr("label_switch").Attr("op_idx")],
       ctx.Attr("stream_list")[op.Arrow("dispatch_info").Attr("label_switch").Attr("stream_id")])));

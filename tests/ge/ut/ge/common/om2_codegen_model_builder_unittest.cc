@@ -57,6 +57,7 @@
 #include "tests/ge/st/stubs/utils/taskdef_builder.h"
 
 namespace ge {
+constexpr int64_t kTsMemoryType = 0x40;  // RT_MEMORY_TS
 namespace {
 AstBuildContext &GetOm2CodegenModelBuilderUtAst() {
   static AstContext ast_ctx;
@@ -1210,6 +1211,17 @@ class Om2CodegenModelBuilderUt : public testing::Test {};
 TEST_F(Om2CodegenModelBuilderUt, BuildRuntimeSemantic_Aicore_Ok) {
   GeRootModelPtr ge_root_model = CreateGeRootModelWithAicoreOp();
   ASSERT_NE(ge_root_model, nullptr);
+  for (const auto &node : ge_root_model->GetRootGraph()->GetDirectNode()) {
+    if (node->GetType() == "Add") {
+      const auto &op_desc = node->GetOpDesc();
+      const auto input_count = op_desc->GetInputsSize();
+      ASSERT_TRUE(AttrUtils::SetListInt(op_desc, ATTR_NAME_INPUT_MEM_TYPE_LIST,
+                                        std::vector<int64_t>(input_count, kTsMemoryType)));
+      for (size_t i = 0U; i < input_count; ++i) {
+        TensorUtils::SetSize(*(op_desc->MutableInputDesc(static_cast<uint32_t>(i))), 512U);
+      }
+    }
+  }
   Om2CodegenModel doc;
   ASSERT_EQ(BuildCodegenModel(ge_root_model, doc), SUCCESS);
 
@@ -1222,6 +1234,7 @@ TEST_F(Om2CodegenModelBuilderUt, BuildRuntimeSemantic_Aicore_Ok) {
   EXPECT_EQ(doc.runtime.label_num, 0U);
   ASSERT_EQ(doc.runtime.stream_flag_values.size(), 1U);
   EXPECT_EQ(doc.runtime.stream_flag_values[0], "RT_STREAM_PERSISTENT");
+  EXPECT_EQ(doc.runtime.ts_block_sizes, std::vector<uint64_t>({512U}));
 }
 
 TEST_F(Om2CodegenModelBuilderUt, BuildRuntimeSemantic_WithNotifyEventLabel_Ok) {
@@ -2344,11 +2357,27 @@ TEST_F(Om2CodegenModelBuilderUt, BuildCodegenModel_TfAicpuOp_Ok) {
   ASSERT_EQ(BuildCodegenModel(ge_root_model, doc), SUCCESS);
 }
 
+GeModelPtr CreateGeModelWithTsMemcpyAndLabelSwitch();
+
 TEST_F(Om2CodegenModelBuilderUt, BuildCodegenModel_MemcpyAsync_Ok) {
   GeModelPtr ge_model = CreateGeModelWithMemcpyAsyncTask();
   ASSERT_NE(ge_model, nullptr);
   Om2CodegenModel doc;
   ASSERT_EQ(BuildCodegenModel(ge_model, doc), SUCCESS);
+
+  GeModelPtr ts_model = CreateGeModelWithTsMemcpyAndLabelSwitch();
+  ASSERT_NE(ts_model, nullptr);
+  Om2CodegenModel ts_doc;
+  ASSERT_EQ(BuildCodegenModel(ts_model, ts_doc), SUCCESS);
+  EXPECT_EQ(ts_doc.runtime.ts_block_sizes, std::vector<uint64_t>({128U}));
+
+  const auto model_def = ts_model->GetModelTaskDefPtr();
+  ASSERT_EQ(model_def->task_size(), 2);
+  model_def->mutable_task()->SwapElements(0, 1);
+  model_def->mutable_task(1)->mutable_memcpy_async()->set_dst_max(1024U);
+  Om2CodegenModel later_doc;
+  ASSERT_EQ(BuildCodegenModel(ts_model, later_doc), SUCCESS);
+  EXPECT_EQ(later_doc.runtime.ts_block_sizes, std::vector<uint64_t>({64U}));
 }
 
 TEST_F(Om2CodegenModelBuilderUt, BuildCodegenModel_SimpleTasksWithStub_Ok) {
@@ -3084,4 +3113,105 @@ TEST_F(Om2CodegenModelBuilderUt, CreateTaskCodeBuilders_HcclFollowStreamCounts_M
   EXPECT_EQ(doc.runtime.hccl_follow_stream_counts, expected_counts);
   EXPECT_EQ(doc.runtime.hccl_follow_stream_counts.count(2U), 0U);
 }
+
+static OpDescPtr CreateTsDataOpDesc(const GeTensorDesc &tensor_desc) {
+  auto data_desc = std::make_shared<OpDesc>("data", DATA);
+  (void)data_desc->AddInputDesc(tensor_desc);
+  (void)data_desc->AddOutputDesc(tensor_desc);
+  data_desc->SetOutputOffset({1024});
+  return data_desc;
+}
+
+static OpDescPtr CreateTsMemcpyOpDesc(const GeTensorDesc &tensor_desc) {
+  auto memcpy_desc = std::make_shared<OpDesc>("memcpy", MEMCPYASYNC);
+  (void)memcpy_desc->AddInputDesc(tensor_desc);
+  (void)memcpy_desc->AddOutputDesc(tensor_desc);
+  memcpy_desc->SetInputOffset({1024});
+  memcpy_desc->SetOutputOffset({2048});
+  (void)AttrUtils::SetListInt(memcpy_desc, ATTR_NAME_OUTPUT_MEM_TYPE_LIST, {kTsMemoryType});
+  return memcpy_desc;
+}
+
+static OpDescPtr CreateTsLabelSwitchOpDesc(const GeTensorDesc &tensor_desc) {
+  auto label_switch_desc = std::make_shared<OpDesc>("label_switch", LABELSWITCHBYINDEX);
+  (void)label_switch_desc->AddInputDesc(tensor_desc);
+  label_switch_desc->SetInputOffset({2048});
+  (void)AttrUtils::SetListInt(label_switch_desc, ATTR_NAME_INPUT_MEM_TYPE_LIST, {kTsMemoryType});
+  (void)AttrUtils::SetListInt(label_switch_desc, ATTR_NAME_LABEL_SWITCH_LIST, {0});
+  return label_switch_desc;
+}
+
+static bool AddTsMemcpyAndLabelSwitchNodes(const ComputeGraphPtr &graph, const OpDescPtr &data_desc,
+                                           const OpDescPtr &memcpy_desc, const OpDescPtr &label_switch_desc) {
+  const auto data = graph->AddNode(data_desc);
+  const auto memcpy_async = graph->AddNode(memcpy_desc);
+  const auto label_switch = graph->AddNode(label_switch_desc);
+  if ((data == nullptr) || (memcpy_async == nullptr) || (label_switch == nullptr)) {
+    return false;
+  }
+  GraphUtils::AddEdge(data->GetOutDataAnchor(0), memcpy_async->GetInDataAnchor(0));
+  GraphUtils::AddEdge(memcpy_async->GetOutDataAnchor(0), label_switch->GetInDataAnchor(0));
+  graph->TopologicalSorting();
+  graph->SetGraphUnknownFlag(false);
+  return true;
+}
+
+static bool SetTsMemcpyAndLabelSwitchTasks(const std::shared_ptr<domi::ModelTaskDef> &model_def,
+                                           const OpDesc &memcpy_desc, const OpDesc &label_switch_desc) {
+  auto *memcpy_task = model_def->add_task();
+  auto *label_switch_task = model_def->add_task();
+  if ((memcpy_task == nullptr) || (label_switch_task == nullptr)) {
+    return false;
+  }
+  memcpy_task->set_type(static_cast<uint32_t>(ModelTaskType::MODEL_TASK_MEMCPY_ASYNC));
+  memcpy_task->set_stream_id(0U);
+  auto *memcpy_async_def = memcpy_task->mutable_memcpy_async();
+  memcpy_async_def->set_op_index(memcpy_desc.GetId());
+  memcpy_async_def->set_src(1024);
+  memcpy_async_def->set_dst(2048);
+  memcpy_async_def->set_dst_max(100U);
+  memcpy_async_def->set_count(4U);
+  memcpy_async_def->set_kind(1U);
+
+  label_switch_task->set_type(static_cast<uint32_t>(ModelTaskType::MODEL_TASK_STREAM_LABEL_SWITCH_BY_INDEX));
+  label_switch_task->set_stream_id(0U);
+  auto *label_switch_def = label_switch_task->mutable_label_switch_by_index();
+  label_switch_def->set_op_index(label_switch_desc.GetId());
+  label_switch_def->set_label_max(1U);
+  return true;
+}
+
+static void SetTsModelRuntimeAttrs(const GeModelPtr &ge_model) {
+  (void)AttrUtils::SetInt(ge_model, ATTR_MODEL_MEMORY_SIZE, 4096);
+  (void)AttrUtils::SetInt(ge_model, ATTR_MODEL_WEIGHT_SIZE, 0);
+  (void)AttrUtils::SetInt(ge_model, ATTR_MODEL_STREAM_NUM, 1);
+  (void)AttrUtils::SetInt(ge_model, ATTR_MODEL_LABEL_NUM, 1);
+}
+
+// 条件节点使用 TS 内存的图：Data -> MemcpyAsync（输出为 TS 类型）-> LabelSwitchByIndex（输入为 TS 类型）
+GeModelPtr CreateGeModelWithTsMemcpyAndLabelSwitch() {
+  auto graph = std::make_shared<ComputeGraph>("g1");
+  GeTensorDesc tensor_desc(GeShape({1}), FORMAT_ND, DT_INT32);
+  TensorUtils::SetSize(tensor_desc, 4U);
+  const auto data_desc = CreateTsDataOpDesc(tensor_desc);
+  const auto memcpy_desc = CreateTsMemcpyOpDesc(tensor_desc);
+  const auto label_switch_desc = CreateTsLabelSwitchOpDesc(tensor_desc);
+  if (!AddTsMemcpyAndLabelSwitchNodes(graph, data_desc, memcpy_desc, label_switch_desc)) {
+    return nullptr;
+  }
+
+  auto ge_model = MakeShared<GeModel>();
+  const auto model_def = MakeShared<domi::ModelTaskDef>();
+  if ((ge_model == nullptr) || (model_def == nullptr)) {
+    return nullptr;
+  }
+  ge_model->SetGraph(graph);
+  ge_model->SetModelTaskDef(model_def);
+  if (!SetTsMemcpyAndLabelSwitchTasks(model_def, *memcpy_desc, *label_switch_desc)) {
+    return nullptr;
+  }
+  SetTsModelRuntimeAttrs(ge_model);
+  return ge_model;
+}
+
 }  // namespace ge

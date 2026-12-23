@@ -776,7 +776,7 @@ std::vector<BodyItem> CustomTaskCodeBuilder::HandleInputOutputArg(const VarRef &
                                ast_.Call("ResolveOpAddr", {a.Attr("addr").Attr("mem_src"), a.Attr("addr").Attr("index"),
                                                            a.Attr("addr").Attr("offset"), ctx.Attr("total_dev_mem_ptr"),
                                                            ctx.Attr("session_scope_mem_ptr"), ctx.Attr("constants"),
-                                                           ctx.Attr("var_addrs")}))),
+                                                           ctx.Attr("var_addrs"), ctx.Attr("ts_mem_ptrs")}))),
       ast_.Var("", "io_tensors")
           .PushBack(ast_.Call(
               "BuildTensor",

@@ -161,6 +161,10 @@ Status ProgramGenerator::GenerateResourcesSource(Om2CodePrinter &code_printer) {
       resources_handler.BuildReleaseResourcesMethod(codegen_model_),
       resources_handler.BuildGetStreamListMethod(),
   };
+  if (!codegen_model_.runtime.ts_block_sizes.empty()) {
+    // TS 内存块大小表放在资源文件的最前面。不含 TS 内存块的模型不生成，因为空的常量数组不合法。
+    resources_items.insert(resources_items.begin(), resources_handler.BuildTsMemBlockSizesDecl(codegen_model_.runtime));
+  }
   if (codegen_model_.runtime.has_label_switch) {
     resources_items.push_back(ast_.StablePart(StablePartId::kCreateLabelListForLabelSwitch));
   }

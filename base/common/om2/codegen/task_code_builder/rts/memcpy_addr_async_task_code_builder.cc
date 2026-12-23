@@ -234,17 +234,15 @@ Status MemcpyAddrAsyncTaskCodeBuilder::RenderDispatchFunc(std::vector<DeclNode *
 std::vector<BodyItem> MemcpyAddrAsyncTaskCodeBuilder::RenderIoAddrResolveLoop(const VarRef &ctx,
                                                                               const ExprRef &memcpy_addr) const {
   auto iow_addr = ast_.Var("std::vector<uint64_t>", "iow_addr");
+  const auto arg_addr = memcpy_addr.Attr("args_info")[ast_.Var("", "_i")].Attr("addr");
   return {
-      ast_.For(
-          ast_.VarDecl("uint32_t", "_i", ast_.UInt(0U)), ast_.Var("", "_i") < memcpy_addr.Attr("args_info_num"),
-          ast_.PostInc(ast_.Var("", "_i")),
-          std::initializer_list<BodyItem>{iow_addr.PushBack(ast_.ReinterpretCast(
-              "uint64_t", ast_.Call("ResolveOpAddr",
-                                    {memcpy_addr.Attr("args_info")[ast_.Var("", "_i")].Attr("addr").Attr("mem_src"),
-                                     memcpy_addr.Attr("args_info")[ast_.Var("", "_i")].Attr("addr").Attr("index"),
-                                     memcpy_addr.Attr("args_info")[ast_.Var("", "_i")].Attr("addr").Attr("offset"),
-                                     ctx.Attr("total_dev_mem_ptr"), ctx.Attr("session_scope_mem_ptr"),
-                                     ctx.Attr("constants"), ctx.Attr("var_addrs")})))}),
+      ast_.For(ast_.VarDecl("uint32_t", "_i", ast_.UInt(0U)), ast_.Var("", "_i") < memcpy_addr.Attr("args_info_num"),
+               ast_.PostInc(ast_.Var("", "_i")),
+               std::initializer_list<BodyItem>{iow_addr.PushBack(ast_.ReinterpretCast(
+                   "uint64_t", ast_.Call("ResolveOpAddr",
+                                         {arg_addr.Attr("mem_src"), arg_addr.Attr("index"), arg_addr.Attr("offset"),
+                                          ctx.Attr("total_dev_mem_ptr"), ctx.Attr("session_scope_mem_ptr"),
+                                          ctx.Attr("constants"), ctx.Attr("var_addrs"), ctx.Attr("ts_mem_ptrs")})))}),
   };
 }
 

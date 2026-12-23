@@ -1047,6 +1047,7 @@ Status Om2CodegenModelBuilder::BuildTaskSemantics(const GeModelPtr &model,
   const size_t task_size = static_cast<size_t>(model_task_def->task_size());
   uint64_t next_args_table_index = 0UL;
   uint64_t next_host_args_offset = 0UL;
+  std::unordered_map<int64_t, uint32_t> ts_offset_to_block_index;
   for (size_t i = 0U; i < task_size; ++i) {
     next_host_args_offset = codegen_model.args_table.task_indexes_to_args_semantic.at(i)[0].offset;
     const auto &task_def = model_task_def->task(static_cast<int32_t>(i));
@@ -1083,7 +1084,9 @@ Status Om2CodegenModelBuilder::BuildTaskSemantics(const GeModelPtr &model,
                                           &next_host_args_offset,
                                           &codegen_model.aicpu_task_count,
                                           &codegen_model.args_table,
-                                          static_cast<uint32_t>(i)};
+                                          static_cast<uint32_t>(i),
+                                          &ts_offset_to_block_index,
+                                          &codegen_model.runtime.ts_block_sizes};
     GE_ASSERT_SUCCESS(task_builder->Contribute(context));
   }
   return SUCCESS;

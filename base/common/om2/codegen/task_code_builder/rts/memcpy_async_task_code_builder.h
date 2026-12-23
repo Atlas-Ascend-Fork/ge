@@ -46,6 +46,8 @@ class MemcpyAsyncTaskCodeBuilder : public TaskCodeBuilder {
   MemcpyAsyncBuildData build_data_;
   void ResolveInternalIndex(TaskSemanticContributeContext &context);
   void CheckIoRefresh(const TaskSemanticContributeContext &context);
+  // 判断算子第一个输出的内存类型是否为 TS，与 OM1 的 MemcpyAsyncTaskInfo 一致
+  bool IsTsOutput(const OpDescPtr &op_desc) const;
   void SetupIoAddrRefresh(TaskSemanticContributeContext &context);
   DeclNode *RenderMemcpyAsyncDistribute() const;
   BodyItem RenderIoRefreshDispatch(const VarRef &op, const VarRef &ctx) const;

@@ -1820,6 +1820,8 @@ GeRootModelPtr CreateGeRootModelWithSeparatelyCleanAicoreOp() {
   return ge_root_model;
 }
 
+GeRootModelPtr AddTsMemcpyTaskToAicoreModel(const GeRootModelPtr &ge_root_model);
+
 // -----------------------------------------------------------------------
 // Helper: 在现有 AiCore 模型上添加 CMO task_def
 // -----------------------------------------------------------------------
@@ -1846,6 +1848,55 @@ GeRootModelPtr CreateGeRootModelWithCmoTask(uint32_t cmo_type = 1U, uint32_t op_
   cmo->set_source_addr(0U);
   cmo->set_strider_outer(0);
   cmo->set_strider_inner(0);
+  return AddTsMemcpyTaskToAicoreModel(ge_root_model);
+}
+
+// -----------------------------------------------------------------------
+// Helper: 在现有 AiCore 模型上添加输出为 TS 类型的 MemcpyAsync task_def
+// -----------------------------------------------------------------------
+constexpr int64_t kTsMemoryType = 0x40;  // RT_MEMORY_TS
+
+GeRootModelPtr AddTsMemcpyTaskToAicoreModel(const GeRootModelPtr &ge_root_model) {
+  GE_ASSERT_NOTNULL(ge_root_model);
+  auto &compute_graph = ge_root_model->GetRootGraph();
+  const auto ge_model = ge_root_model->GetSubgraphInstanceNameToModel().begin()->second;
+  GE_ASSERT_NOTNULL(ge_model);
+  auto *model_task_def = ge_model->GetModelTaskDefPtr().get();
+  GE_ASSERT_NOTNULL(model_task_def);
+
+  GeTensorDesc tensor_desc(GeShape({1}), FORMAT_ND, DT_INT32);
+  TensorUtils::SetSize(tensor_desc, 4U);
+  int64_t logic_mem_base = 0;
+  (void)AttrUtils::GetInt(ge_model, MODEL_ATTR_TASK_GEN_BASE_ADDR, logic_mem_base);
+  constexpr int64_t src_offset = 1024;
+  constexpr int64_t dst_offset = 1536;
+  const auto memcpy_desc = std::make_shared<OpDesc>("memcpy_ts", MEMCPYASYNC);
+  (void)memcpy_desc->AddInputDesc(tensor_desc);
+  (void)memcpy_desc->AddOutputDesc(tensor_desc);
+  memcpy_desc->SetInputOffset({src_offset});
+  memcpy_desc->SetOutputOffset({dst_offset});
+  (void)AttrUtils::SetListInt(memcpy_desc, ATTR_NAME_OUTPUT_MEM_TYPE_LIST, {kTsMemoryType});
+  const auto memcpy_node = compute_graph->AddNode(memcpy_desc);
+  GE_ASSERT_NOTNULL(memcpy_node);
+  for (const auto &node : compute_graph->GetDirectNode()) {
+    if ((node != memcpy_node) && (node->GetType() == DATA)) {
+      // 代码生成要求拷贝算子的输入在图中有上游节点，这里连接到任一输入节点
+      GE_ASSERT_SUCCESS(GraphUtils::AddEdge(node->GetOutDataAnchor(0), memcpy_node->GetInDataAnchor(0)));
+      break;
+    }
+  }
+
+  auto *task_def = model_task_def->add_task();
+  GE_ASSERT_NOTNULL(task_def);
+  task_def->set_type(static_cast<uint32_t>(ModelTaskType::MODEL_TASK_MEMCPY_ASYNC));
+  task_def->set_stream_id(0U);
+  auto *memcpy_async = task_def->mutable_memcpy_async();
+  memcpy_async->set_op_index(memcpy_desc->GetId());
+  memcpy_async->set_src(logic_mem_base + src_offset);
+  memcpy_async->set_dst(logic_mem_base + dst_offset);
+  memcpy_async->set_dst_max(4U);
+  memcpy_async->set_count(4U);
+  memcpy_async->set_kind(1U);
   return ge_root_model;
 }
 
@@ -4356,6 +4407,17 @@ TEST_F(Om2St, ConvertOm2Model_Ok_GenOm2WithCmoTask) {
       "fake_test/manifest.json",
   };
   ExpectOm2ArchiveFiles(archive, expect_files);
+
+  // 输出为 TS 类型的 MemcpyAsync：TS 内存块的大小记录在常量表 kTsMemBlockSizes 中，
+  // 模型 SO 在加载时按表申请 TS 内存，卸载时释放
+  size_t resources_size = 0U;
+  const auto resources_buf =
+      archive.ExtractToMem("fake_test/data/model_0/runtime/csrc/g1_resources.cpp", resources_size);
+  ASSERT_NE(resources_buf, nullptr);
+  const std::string resources(reinterpret_cast<const char *>(resources_buf.get()), resources_size);
+  EXPECT_NE(resources.find("kTsMemBlockSizes[] = {64"), std::string::npos);
+  EXPECT_NE(resources.find("RT_MEMORY_TS, 0)"), std::string::npos);
+  EXPECT_NE(resources.find("aclrtFree(ts_mem_ptrs_[i])"), std::string::npos);
   GELOGI("Om2St: CMO task packaging succeeded.");
 }
 

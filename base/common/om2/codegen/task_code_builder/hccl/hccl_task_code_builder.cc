@@ -560,10 +560,10 @@ std::vector<BodyItem> HcclTaskCodeBuilder::RenderIoAddrResolve(ExprRef hccl, con
   auto v_a = ast_.Var("const auto &", "a");
   auto v_iow = ast_.Var("", "iow_addrs");
   auto resolve_addr = ast_.ReinterpretCast(
-      "uint64_t",
-      ast_.Call("ResolveOpAddr", {v_a.Attr("addr").Attr("mem_src"), v_a.Attr("addr").Attr("index"),
-                                  v_a.Attr("addr").Attr("offset"), ctx.Attr("total_dev_mem_ptr"),
-                                  ctx.Attr("session_scope_mem_ptr"), ctx.Attr("constants"), ctx.Attr("var_addrs")}));
+      "uint64_t", ast_.Call("ResolveOpAddr", {v_a.Attr("addr").Attr("mem_src"), v_a.Attr("addr").Attr("index"),
+                                              v_a.Attr("addr").Attr("offset"), ctx.Attr("total_dev_mem_ptr"),
+                                              ctx.Attr("session_scope_mem_ptr"), ctx.Attr("constants"),
+                                              ctx.Attr("var_addrs"), ctx.Attr("ts_mem_ptrs")}));
   std::initializer_list<BodyItem> loop_body = {
       ast_.VarDecl(v_a, hccl.Attr("args_info")[ast_.Var("", "i")]),
       ast_.Switch(v_a.Attr("type"),
