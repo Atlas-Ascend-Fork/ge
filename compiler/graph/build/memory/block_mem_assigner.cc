@@ -526,6 +526,18 @@ Status BlockMemAssigner::GetRealStreamIdForParentNode(const NodePtr &node, const
  * 只有一个binary_assigner对象会调用该函数，其他开启多线程创建的assigner对象并没有调用这个接口
  */
 Status BlockMemAssigner::PreparationForAssign(MemAssistInfo &mem_assist_info) {
+  std::string ge_disable_reuse_mem;
+  (void)ge::GetContext().GetOption(OPTION_EXEC_DISABLE_REUSED_MEMORY, ge_disable_reuse_mem);
+
+  std::string memory_optimization_policy;
+  ge::GetContext().GetOption(MEMORY_OPTIMIZATION_POLICY, memory_optimization_policy);
+  bool memory_priority_mode = false;
+  if (memory_optimization_policy == kMemoryPriority) {
+    memory_priority_mode = true;
+  }
+  GEEVENT("Reuse memory %s, memory_priority_mode is %s.", ge_disable_reuse_mem == "1" ? "close" : "open",
+          memory_priority_mode ? "true" : "false");
+
   for (const NodePtr &n : mem_assist_info.compute_graph->GetAllNodes()) {
     OptimizeStreamIdForMemoryReuse(n);
   }
@@ -2681,8 +2693,6 @@ Status BlockMemAssigner::AssignMemoryWithReuse(std::vector<int64_t> &ranges) {
   // init global flags
   std::string ge_disable_reuse_mem;
   (void)ge::GetContext().GetOption(OPTION_EXEC_DISABLE_REUSED_MEMORY, ge_disable_reuse_mem);
-  GEEVENT("Reuse memory %s, memory_priority_mode is %s.", ge_disable_reuse_mem == "1" ? "close" : "open",
-          memory_priority_mode_ ? "true" : "false");
   is_ge_reuse_mem_ = (ge_disable_reuse_mem != "1");
 
   const char_t *op_no_reuse_mem = nullptr;
