@@ -45,6 +45,7 @@ int32_t GertModelLoad(const GertModelLoadConfig *config, GertModelHandle *model_
 | output | GertModelLoadOutput * | 预留 | 当前必须传 `nullptr`，pbody 会校验拒绝非空 |
 
 - **返回值说明**：`int32_t`，`0` 表示成功；非 `0` 为失败码。失败后不得执行模型；当前实现可能在任务下沉失败前已写入实例句柄，此时应调用 `GertModelUnload` 清理非空句柄。
+- **RTS 接口不支持的降级**：pbody 调用 `rtKernelFusionStart`、`rtKernelFusionEnd`、`aclrtCtxGetFloatOverflowAddr` 时，若 RTS 打桩返回 `ACL_ERROR_RT_FEATURE_NOT_SUPPORT`，仅输出 WARN 日志并继续：融合起止任务跳过（算子逐个下发），溢出地址保持 `nullptr`；其他错误码仍按失败处理。已生成的旧模型 SO 不含该降级逻辑，需重新编译模型。
 
 - **参数结构体 GertModelLoadConfig**：
 

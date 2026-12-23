@@ -1774,6 +1774,19 @@ TEST_F(Om2CodegenUt, StablePartProvider_Om2LogMacros_Ok) {
                             });
 }
 
+TEST_F(Om2CodegenUt, StablePartProvider_NotSupportTolerantMacros_Ok) {
+  std::string output;
+  ASSERT_EQ(ResolveStablePart(StablePartId::kInterfaceMacros, output), SUCCESS);
+  ExpectContainsAll(output, {
+                                "#define OM2_CHK_RT_IGNORE_NOT_SUPPORT(expr, ...)",
+                                "if (_rt_err == ACL_ERROR_RT_FEATURE_NOT_SUPPORT)",
+                                "} else if (_rt_err != RT_ERROR_NONE)",
+                                "#define OM2_CHK_STATUS_IGNORE_NOT_SUPPORT(expr, ...)",
+                                "if (_chk_status == ACL_ERROR_RT_FEATURE_NOT_SUPPORT)",
+                                "} else if (_chk_status != ACL_SUCCESS)",
+                            });
+}
+
 TEST_F(Om2CodegenUt, Om2CodePrinter_GetFileName_DefaultNames) {
   const std::string model_name = "test_model";
   Om2CodePrinter printer(model_name);

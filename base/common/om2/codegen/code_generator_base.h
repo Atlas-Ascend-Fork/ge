@@ -28,6 +28,12 @@ class CodeGeneratorBase {
   ExprRef ChkRt(Arg expr) const {
     return ast_.Call("OM2_CHK_RT", {expr});
   }
+  ExprRef ChkRtIgnoreNotSupport(Arg expr) const {
+    return ast_.Call("OM2_CHK_RT_IGNORE_NOT_SUPPORT", {expr});
+  }
+  ExprRef ChkStatusIgnoreNotSupport(Arg expr) const {
+    return ast_.Call("OM2_CHK_STATUS_IGNORE_NOT_SUPPORT", {expr});
+  }
   ExprRef ChkNotNull(Arg expr) const {
     return ast_.Call("OM2_CHK_NOTNULL", {expr});
   }

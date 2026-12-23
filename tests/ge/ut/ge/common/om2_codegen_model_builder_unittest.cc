@@ -1682,6 +1682,31 @@ TEST_F(Om2CodegenModelBuilderUt, BuildTaskSemantics_SimpleTasksAndStub_Ok) {
   ASSERT_NE(end_graph_builder, nullptr);
 }
 
+TEST_F(Om2CodegenModelBuilderUt, RenderDistHelper_FusionTask_ToleratesNotSupport) {
+  GeRootModelPtr ge_root_model = CreateGeRootModelWithSimpleTasksAndStub();
+  ASSERT_NE(ge_root_model, nullptr);
+  Om2CodegenModel doc;
+  std::vector<TaskCodeBuilderPtr> task_builders;
+  ASSERT_EQ(BuildCodegenModel(ge_root_model, doc, &task_builders), SUCCESS);
+  ASSERT_EQ(task_builders.size(), 4U);
+
+  std::vector<DeclNode *> start_items;
+  ASSERT_EQ(task_builders[1]->RenderDistHelper(start_items), SUCCESS);
+  std::stringstream start_code;
+  EmitCodeFromNodes(start_items, start_code);
+  EXPECT_NE(start_code.str().find("OM2_CHK_RT_IGNORE_NOT_SUPPORT(rtKernelFusionStart("), std::string::npos)
+      << start_code.str();
+  EXPECT_EQ(start_code.str().find("OM2_CHK_RT(rtKernelFusionStart"), std::string::npos);
+
+  std::vector<DeclNode *> end_items;
+  ASSERT_EQ(task_builders[2]->RenderDistHelper(end_items), SUCCESS);
+  std::stringstream end_code;
+  EmitCodeFromNodes(end_items, end_code);
+  EXPECT_NE(end_code.str().find("OM2_CHK_RT_IGNORE_NOT_SUPPORT(rtKernelFusionEnd("), std::string::npos)
+      << end_code.str();
+  EXPECT_EQ(end_code.str().find("OM2_CHK_RT(rtKernelFusionEnd"), std::string::npos);
+}
+
 TEST_F(Om2CodegenModelBuilderUt, BuildTaskSemantics_NeverTimeoutKernel_UsesZero) {
   GeRootModelPtr ge_root_model = CreateGeRootModelWithAicoreOp();
   ASSERT_NE(ge_root_model, nullptr);

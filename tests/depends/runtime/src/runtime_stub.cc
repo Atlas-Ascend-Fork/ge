@@ -669,10 +669,14 @@ void rtStubTearDown() {
   DEL_STUB_RETURN_VALUE(rtSetDeviceV2, rtError_t);
   DEL_STUB_RETURN_VALUE(rtDeviceReset, rtError_t);
   DEL_STUB_RETURN_VALUE(rtGetDeviceInfo, rtError_t);
+  DEL_STUB_RETURN_VALUE(rtKernelFusionStart, rtError_t);
+  DEL_STUB_RETURN_VALUE(rtKernelFusionEnd, rtError_t);
 }
 
 ADD_STUB_RETURN_VALUE(rtStreamWaitEvent, rtError_t);
 ADD_STUB_RETURN_VALUE(rtEventRecord, rtError_t);
+ADD_STUB_RETURN_VALUE(rtKernelFusionStart, rtError_t);
+ADD_STUB_RETURN_VALUE(rtKernelFusionEnd, rtError_t);
 
 ADD_STUB_RETURN_VALUE(rtGetDevice, rtError_t);
 ADD_STUB_RETURN_VALUE(rtGetDeviceInfo, rtError_t);
@@ -1079,7 +1083,7 @@ rtError_t rtMemAdvise(void *ptr, uint64_t size, uint32_t advise) {
 /// @param [in] stream   stream for fusion kernels
 /// @return RT_ERROR_NONE for ok, errno for failed
 rtError_t rtKernelFusionStart(rtStream_t stream) {
-  return RT_ERROR_NONE;
+  return GET_STUB_RETURN_VALUE(rtKernelFusionStart, rtError_t, RT_ERROR_NONE);
 }
 
 /// @ingroup rt_kernel
@@ -1087,7 +1091,7 @@ rtError_t rtKernelFusionStart(rtStream_t stream) {
 /// @param [in] stream   stream for fusion kernels
 /// @return RT_ERROR_NONE for ok, errno for failed
 rtError_t rtKernelFusionEnd(rtStream_t stream) {
-  return RT_ERROR_NONE;
+  return GET_STUB_RETURN_VALUE(rtKernelFusionEnd, rtError_t, RT_ERROR_NONE);
 }
 rtError_t rtMemGetInfo(size_t *free, size_t *total) {
   *free = 64UL * 1024UL * 1024UL;

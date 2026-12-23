@@ -44,6 +44,8 @@
 #include "framework/common/gert_model_data_utils.h"
 #include "graph/ge_local_context.h"
 #include "common/helper/om2/om2_utils.h"
+#include "depends/ascendcl/src/ascendcl_stub.h"
+#include "depends/runtime/src/runtime_stub.h"
 
 namespace ge {
 namespace {
@@ -1910,7 +1912,8 @@ aclError Om2Model::InitResources(int32_t priority, uint64_t reuse_zero_copy, con
   OM2_CHK_STATUS(aclmdlRISetName(model_handle_, "g1"));
 
   // 2. 获取overflow地址
-  OM2_CHK_STATUS(aclrtCtxGetFloatOverflowAddr(&overflow_addr_));
+  overflow_addr_ = nullptr;
+  OM2_CHK_STATUS_IGNORE_NOT_SUPPORT(aclrtCtxGetFloatOverflowAddr(&overflow_addr_));
 
   // 3. 创建其他资源
   // 创建下沉Stream并绑定模型
@@ -2162,6 +2165,32 @@ do {                                       \
               static_cast<int32_t>(_rt_err)); \
     Om2LogExtra(__VA_ARGS__);             \
     return ACL_ERROR_FAILURE;              \
+  }                                        \
+} while (false)
+
+#define OM2_CHK_RT_IGNORE_NOT_SUPPORT(expr, ...) \
+do {                                       \
+  const rtError_t _rt_err = (expr);        \
+  if (_rt_err == ACL_ERROR_RT_FEATURE_NOT_SUPPORT) { \
+    OM2_LOGW("call [" #expr "] not supported, rt ret:%d, ignore.", \
+              static_cast<int32_t>(_rt_err)); \
+  } else if (_rt_err != RT_ERROR_NONE) {  \
+    OM2_LOGE("call [" #expr "] failed, rt ret:%d.", \
+              static_cast<int32_t>(_rt_err)); \
+    Om2LogExtra(__VA_ARGS__);             \
+    return ACL_ERROR_FAILURE;              \
+  }                                        \
+} while (false)
+
+#define OM2_CHK_STATUS_IGNORE_NOT_SUPPORT(expr, ...) \
+do {                                       \
+  const aclError _chk_status = (expr);     \
+  if (_chk_status == ACL_ERROR_RT_FEATURE_NOT_SUPPORT) { \
+    OM2_LOGW("call [" #expr "] not supported, ret:%d, ignore.", _chk_status); \
+  } else if (_chk_status != ACL_SUCCESS) { \
+    OM2_LOGE("call [" #expr "] failed, ret:%d.", _chk_status); \
+    Om2LogExtra(__VA_ARGS__);             \
+    return _chk_status;                    \
   }                                        \
 } while (false)
 
@@ -8676,4 +8705,97 @@ TEST_F(ProgramGeneratorUt, GenerateProgramFiles_CustomKernelArgsRefreshCallback_
   CheckArgsRefreshCallbackResources(outputs);
 }
 
+namespace {
+#define OM2_LOGW(...) \
+  do {                \
+  } while (false)
+#define OM2_LOGE(...) \
+  do {                \
+  } while (false)
+void Om2LogExtra() {}
+#define OM2_CHK_RT_IGNORE_NOT_SUPPORT(expr, ...)                                                     \
+  do {                                                                                               \
+    const rtError_t _rt_err = (expr);                                                                \
+    if (_rt_err == ACL_ERROR_RT_FEATURE_NOT_SUPPORT) {                                               \
+      OM2_LOGW("call [" #expr "] not supported, rt ret:%d, ignore.", static_cast<int32_t>(_rt_err)); \
+    } else if (_rt_err != RT_ERROR_NONE) {                                                           \
+      OM2_LOGE("call [" #expr "] failed, rt ret:%d.", static_cast<int32_t>(_rt_err));                \
+      Om2LogExtra(__VA_ARGS__);                                                                      \
+      return ACL_ERROR_FAILURE;                                                                      \
+    }                                                                                                \
+  } while (false)
+#define OM2_CHK_STATUS_IGNORE_NOT_SUPPORT(expr, ...)                            \
+  do {                                                                          \
+    const aclError _chk_status = (expr);                                        \
+    if (_chk_status == ACL_ERROR_RT_FEATURE_NOT_SUPPORT) {                      \
+      OM2_LOGW("call [" #expr "] not supported, ret:%d, ignore.", _chk_status); \
+    } else if (_chk_status != ACL_SUCCESS) {                                    \
+      OM2_LOGE("call [" #expr "] failed, ret:%d.", _chk_status);                \
+      Om2LogExtra(__VA_ARGS__);                                                 \
+      return _chk_status;                                                       \
+    }                                                                           \
+  } while (false)
+
+aclError GetOverflowAddrTolerantly(void **overflow_addr) {
+  OM2_CHK_STATUS_IGNORE_NOT_SUPPORT(aclrtCtxGetFloatOverflowAddr(overflow_addr));
+  return ACL_SUCCESS;
+}
+
+aclError FusionStartTolerantly() {
+  OM2_CHK_RT_IGNORE_NOT_SUPPORT(rtKernelFusionStart(nullptr));
+  return ACL_SUCCESS;
+}
+
+class OverflowAddrStub : public AclRuntimeStub {
+ public:
+  aclError ret = ACL_SUCCESS;
+  aclError aclrtCtxGetFloatOverflowAddr(void **overflow_addr) override final {
+    if (ret == ACL_SUCCESS) {
+      *overflow_addr = reinterpret_cast<void *>(0x1);
+    }
+    return ret;
+  }
+};
+}  // namespace
+
+TEST_F(ProgramGeneratorUt, ChkStatusIgnoreNotSupport_NotSupported_Continues) {
+  const auto stub = std::make_shared<OverflowAddrStub>();
+  stub->ret = ACL_ERROR_RT_FEATURE_NOT_SUPPORT;
+  AclRuntimeStub::SetInstance(stub);
+  void *overflow_addr = nullptr;
+  EXPECT_EQ(GetOverflowAddrTolerantly(&overflow_addr), ACL_SUCCESS);
+  EXPECT_EQ(overflow_addr, nullptr);
+  AclRuntimeStub::Reset();
+}
+
+TEST_F(ProgramGeneratorUt, ChkStatusIgnoreNotSupport_OtherError_Returns) {
+  const auto stub = std::make_shared<OverflowAddrStub>();
+  stub->ret = ACL_ERROR_FAILURE;
+  AclRuntimeStub::SetInstance(stub);
+  void *overflow_addr = nullptr;
+  EXPECT_EQ(GetOverflowAddrTolerantly(&overflow_addr), ACL_ERROR_FAILURE);
+  EXPECT_EQ(overflow_addr, nullptr);
+  AclRuntimeStub::Reset();
+}
+
+TEST_F(ProgramGeneratorUt, ChkStatusIgnoreNotSupport_Success_Continues) {
+  const auto stub = std::make_shared<OverflowAddrStub>();
+  AclRuntimeStub::SetInstance(stub);
+  void *overflow_addr = nullptr;
+  EXPECT_EQ(GetOverflowAddrTolerantly(&overflow_addr), ACL_SUCCESS);
+  EXPECT_EQ(overflow_addr, reinterpret_cast<void *>(0x1));
+  AclRuntimeStub::Reset();
+}
+
+TEST_F(ProgramGeneratorUt, ChkRtIgnoreNotSupport_NotSupported_Continues) {
+  RTS_STUB_RETURN_VALUE(rtKernelFusionStart, rtError_t, ACL_ERROR_RT_FEATURE_NOT_SUPPORT);
+  EXPECT_EQ(FusionStartTolerantly(), ACL_SUCCESS);
+  rtStubTearDown();
+}
+
+TEST_F(ProgramGeneratorUt, ChkRtIgnoreNotSupport_OtherError_Returns) {
+  RTS_STUB_RETURN_VALUE(rtKernelFusionStart, rtError_t, -1);
+  EXPECT_EQ(FusionStartTolerantly(), ACL_ERROR_FAILURE);
+  rtStubTearDown();
+}
 }  // namespace ge

@@ -1249,7 +1249,8 @@ aclError Om2Model::InitResources(const GertModelExternalResources &external_reso
   OM2_CHK_STATUS(aclmdlRISetName(model_handle_, "g1"));
 
   // 2. 获取overflow地址
-  OM2_CHK_STATUS(aclrtCtxGetFloatOverflowAddr(&overflow_addr_));
+  overflow_addr_ = nullptr;
+  OM2_CHK_STATUS_IGNORE_NOT_SUPPORT(aclrtCtxGetFloatOverflowAddr(&overflow_addr_));
 
   // 3. 创建其他资源
   // 创建下沉Stream并绑定模型

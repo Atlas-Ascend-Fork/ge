@@ -28,7 +28,7 @@ Status FusionStartTaskCodeBuilder::RenderDistHelper(std::vector<DeclNode *> &ite
   std::vector<BodyItem> body;
   auto op = ast_.Var("const TaskDispatchInfo *", "op");
   auto ctx = ast_.Var("const DispatchOpContext &", "ctx");
-  body.push_back(ChkRt(
+  body.push_back(ChkRtIgnoreNotSupport(
       RtKernelFusionStart(ctx.Attr("stream_list")[op.Arrow("dispatch_info").Attr("fusion_start").Attr("stream_id")])));
   GE_ASSERT_SUCCESS(TaskCodeBuilderUtil::RenderDispatchFunc(ast_, kDispatchFuncName, body, items));
   return SUCCESS;

@@ -370,7 +370,8 @@ void ResourcesFileCodeGenerator::BuildInitModelHandle(std::vector<BodyItem> &bod
 void ResourcesFileCodeGenerator::BuildInitOverflowAddr(std::vector<BodyItem> &body) {
   (void)body.emplace_back(ast_.BlankLine());
   (void)body.emplace_back(ast_.Comment("2. 获取overflow地址"));
-  (void)body.emplace_back(ChkStatus(AclrtCtxGetFloatOverflowAddr(overflow_addr_.Addr())));
+  (void)body.emplace_back(ast_.Assign(overflow_addr_, nullptr));
+  (void)body.emplace_back(ChkStatusIgnoreNotSupport(AclrtCtxGetFloatOverflowAddr(overflow_addr_.Addr())));
 }
 
 DeclNode *ResourcesFileCodeGenerator::BuildTsMemBlockSizesDecl(const RuntimeResourceSemantic &runtime) const {
