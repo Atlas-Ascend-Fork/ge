@@ -61,7 +61,6 @@ constexpr uint32_t kKernelArgSlotSize = sizeof(uint64_t);
 constexpr const char_t *kCustomOmcAppendWs = "_custom_omc_append_ws";
 constexpr const char_t *kAppendWs = "_append_ws";
 constexpr const char_t *kAnnotatedArgsTaskPlanBytes = "_custom_annotated_args_task_plan_bytes";
-constexpr const char_t *kCustomLaunchPrefix = "_custom_launch_";
 constexpr const char_t *kDefaultCustomKernelMagic = "RT_DEV_BINARY_MAGIC_ELF_AIVEC";
 constexpr size_t kWorkspaceAlignment = 512U;
 
@@ -602,7 +601,7 @@ Status SetArgsOffset(const size_t slot_count, domi::KernelContext *const kernel_
 }
 
 std::string MakeCustomLaunchPrefix(const size_t launch_index) {
-  return std::string(kCustomLaunchPrefix) + std::to_string(launch_index) + "_";
+  return ATTR_NAME_CUSTOM_LAUNCH_PREFIX + std::to_string(launch_index) + "_";
 }
 
 Status SetKernelBinAttrs(const char *const kernel_name, const uint8_t *const kernel_bin_data,

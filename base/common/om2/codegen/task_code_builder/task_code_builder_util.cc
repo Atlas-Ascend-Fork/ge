@@ -351,7 +351,7 @@ Arg TaskCodeBuilderUtil::BuildWorkspaceDataField(AstBuildContext &ast, const OpA
 Arg TaskCodeBuilderUtil::BuildCustomValueDataField(AstBuildContext &ast, const OpArgDesc &arg_desc) {
   return ast.DesignatedInit(
       std::vector<std::pair<std::string, Arg>>{
-          {"custom_value", static_cast<int64_t>(arg_desc.custom_value)},
+          {"custom_value", Arg(std::to_string(arg_desc.custom_value) + "ULL")},
       },
       true);
 }

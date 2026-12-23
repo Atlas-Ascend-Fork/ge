@@ -8,11 +8,13 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 
+#include <functional>
 #include <regex>
 #include "om2_codegen_utils.h"
 #include "common/ge_common/debug/ge_log.h"
 #include "common/ge_common/ge_types.h"
 #include "common/om2/codegen/om2_codegen_types.h"
+#include "graph/utils/attr_utils.h"
 #include "graph/utils/op_type_utils.h"
 #include "graph/op_desc.h"
 #include "graph/debug/ge_attr_define.h"
@@ -48,12 +50,32 @@ const std::unordered_set<ModelTaskType> kSupportedTaskTypes = {
     ModelTaskType::MODEL_TASK_HCCL,
 };
 }  // namespace
+std::string Om2CodegenUtils::MakeAnnotatedCustomFuncHandleKey(const std::string &op_type,
+                                                              const std::string &kernel_name) {
+  return "__custom_op__|" + std::to_string(op_type.size()) + ":" + op_type + "|" + std::to_string(kernel_name.size()) +
+         ":" + kernel_name;
+}
+
 std::string Om2CodegenUtils::GetKernelNameWithExtension(const std::string &kernel_name) {
   const auto pos = kernel_name.find("__kernel");
   if (pos != std::string::npos) {
     return kernel_name.substr(0, pos) + ".o";
   }
   return kernel_name + ".o";
+}
+
+std::string Om2CodegenUtils::GetKernelNameWithExtension(const std::string &kernel_name, const uint8_t *bin_data,
+                                                        const size_t bin_size) {
+  const auto pos = kernel_name.find("__kernel");
+  if (pos == std::string::npos) {
+    return kernel_name + ".o";
+  }
+  if ((bin_data == nullptr) || (bin_size == 0U)) {
+    return kernel_name.substr(0, pos) + ".o";
+  }
+  const std::string bin(reinterpret_cast<const char *>(bin_data), bin_size);
+  const size_t hash_id = std::hash<std::string>{}(bin);
+  return kernel_name.substr(0, pos) + "_" + std::to_string(hash_id) + ".o";
 }
 
 std::string Om2CodegenUtils::GetOpName(const OpDescPtr &op_desc) {
@@ -95,13 +117,42 @@ bool Om2CodegenUtils::IsSupportedTask(ModelTaskType model_task_type) {
   return kSupportedTaskTypes.count(model_task_type) > 0;
 }
 
+// 从节点属性解析自定义算子任务的有效刷新策略
+// 属性缺失或 kUnspecified 视为算子未申报刷新，取 kNone；非法枚举值报错
+Status Om2CodegenUtils::ResolveArgsRefreshStrategy(const OpDescPtr &op_desc, ArgsRefreshStrategy &strategy) {
+  GE_CHECK_NOTNULL(op_desc);
+  int64_t mode = 0;
+  if (!AttrUtils::GetInt(op_desc, ATTR_NAME_CUSTOM_TASK_ARGS_MODE, mode)) {
+    strategy = ArgsRefreshStrategy::kNone;
+    return SUCCESS;
+  }
+  switch (static_cast<CustomTaskArgsMode>(mode)) {
+    case CustomTaskArgsMode::kUpdateCallback:
+      strategy = ArgsRefreshStrategy::kUpdateCallback;
+      return SUCCESS;
+    case CustomTaskArgsMode::kAnnotatedArgs:
+      strategy = ArgsRefreshStrategy::kAnnotatedArgs;
+      return SUCCESS;
+    case CustomTaskArgsMode::kNone:
+    case CustomTaskArgsMode::kUnspecified:
+      strategy = ArgsRefreshStrategy::kNone;
+      return SUCCESS;
+    default:
+      GELOGE(PARAM_INVALID, "[OM2] Custom op %s has invalid %s value %" PRId64 ".", op_desc->GetNamePtr(),
+             ATTR_NAME_CUSTOM_TASK_ARGS_MODE.c_str(), mode);
+      return PARAM_INVALID;
+  }
+}
+
+// 要注意 MODEL_TASK_CUSTOM_KERNEL 场景下是不准确的 因为 Annotated 场景才需要注册 binary 而 None/Callback 不需要
 bool Om2CodegenUtils::RequireBinaryKernel(const ModelTaskType model_task_type) {
   return model_task_type == ModelTaskType::MODEL_TASK_KERNEL ||
          model_task_type == ModelTaskType::MODEL_TASK_ALL_KERNEL ||
          model_task_type == ModelTaskType::MODEL_TASK_VECTOR_KERNEL ||
          model_task_type == ModelTaskType::MODEL_TASK_VECTOR_ALL_KERNEL ||
          model_task_type == ModelTaskType::MODEL_TASK_PREPROCESS_KERNEL ||
-         model_task_type == ModelTaskType::MODEL_TASK_KERNEL_EX;
+         model_task_type == ModelTaskType::MODEL_TASK_KERNEL_EX ||
+         model_task_type == ModelTaskType::MODEL_TASK_CUSTOM_KERNEL;
 }
 
 bool Om2CodegenUtils::IsAllKernel(const ModelTaskType task_type) {

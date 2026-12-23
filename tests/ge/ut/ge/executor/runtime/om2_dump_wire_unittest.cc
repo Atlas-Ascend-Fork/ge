@@ -543,7 +543,7 @@ TEST_F(Om2DumpWireTest, CustomDump_ShouldSubmitIoAndOwnDeviceMem_WhenPrePostPerM
   for (const std::string mode : {"input", "output", "all"}) {
     Configure(mode);
     task.task_type = static_cast<uint32_t>(ModelTaskType::MODEL_TASK_CUSTOM_KERNEL);
-    task.is_raw_address = true;
+    task.is_raw_address = false;
     runtime->custom.clear();
     {
       ModelDumpManager manager(42U);
@@ -570,18 +570,83 @@ TEST_F(Om2DumpWireTest, CustomDump_ShouldSubmitIoAndOwnDeviceMem_WhenPrePostPerM
         if (is_input) {
           const DumpTransInputInfo *io = nullptr;
           ASSERT_EQ(read->GetInput(0, io), DumpTransStatus::kOk);
-          CheckTensor(*io, kDevTensorAddr, DumpTransAddressType::kTraditional);
+          CheckTensor(*io, kDevInputAddr, DumpTransAddressType::kTraditional);
         } else {
           const DumpTransOutputInfo *io = nullptr;
           ASSERT_EQ(read->GetOutput(0, io), DumpTransStatus::kOk);
-          CheckTensor(*io, kDevTensorAddr, DumpTransAddressType::kTraditional);
+          CheckTensor(*io, kDevOutputAddr, DumpTransAddressType::kTraditional);
           CheckCustomOutputDefaults(*io);
         }
       }
       const auto releases = memory->releases;
+      const auto live_before = memory->live;
       ASSERT_EQ(manager.PreprocessOm2TaskInfo(task), SUCCESS);
       ASSERT_EQ(manager.PostprocessOm2TaskInfo(task), SUCCESS);
-      EXPECT_EQ(memory->releases - releases, mode == "all" ? 4U : 2U);
+      EXPECT_EQ(memory->releases, releases);
+      for (const auto &entry : live_before) {
+        EXPECT_EQ(memory->live.count(entry.first), 1U);
+      }
+      EXPECT_EQ(runtime->custom.size(), mode == "all" ? 4U : 2U);
+    }
+    EXPECT_TRUE(memory->live.empty());
+  }
+}
+
+TEST_F(Om2DumpWireTest, CustomDump_ShouldUseRawAddress_WhenRawAddressEnabled) {
+  Configure("input");
+  task.task_type = static_cast<uint32_t>(ModelTaskType::MODEL_TASK_CUSTOM_KERNEL);
+  task.is_raw_address = true;
+  runtime->custom.clear();
+  {
+    ModelDumpManager manager(42U);
+    ASSERT_EQ(manager.SetModelDumpInfo(model), SUCCESS);
+    ASSERT_EQ(manager.PreprocessOm2TaskInfo(task), SUCCESS);
+    ASSERT_EQ(runtime->custom.size(), 1U);
+    DumpTransportInfo decoded;
+    Decode(runtime->custom[0], decoded);
+    const DumpTransTaskInfo *read = nullptr;
+    ASSERT_EQ(decoded.GetTask(0, read), DumpTransStatus::kOk);
+    const DumpTransInputInfo *io = nullptr;
+    ASSERT_EQ(read->GetInput(0, io), DumpTransStatus::kOk);
+    CheckTensor(*io, kDevTensorAddr, DumpTransAddressType::kRaw);
+  }
+  EXPECT_TRUE(memory->live.empty());
+}
+
+// 可刷新 I/O 经 args_base + entry.offset 寻址：两轮 I/O 地址变化后 payload 仍写入参数槽地址，而非 Load 期固化地址
+TEST_F(Om2DumpWireTest, CustomDump_ShouldUseArgsSlotAddress_WhenIoAddrChanges) {
+  for (const std::string mode : {"input", "output"}) {
+    Configure(mode);
+    task.task_type = static_cast<uint32_t>(ModelTaskType::MODEL_TASK_CUSTOM_KERNEL);
+    task.is_raw_address = false;
+    runtime->custom.clear();
+    {
+      ModelDumpManager manager(42U);
+      ASSERT_EQ(manager.SetModelDumpInfo(model), SUCCESS);
+      ASSERT_EQ(manager.PreprocessOm2TaskInfo(task), SUCCESS);
+      ASSERT_EQ(manager.PostprocessOm2TaskInfo(task), SUCCESS);
+
+      // 模拟运行期换绑：tensor 实际地址变化，但 args_base 与 slot offset 不变
+      tensor.SetData(gert::TensorData{reinterpret_cast<void *>(kDevTensorAddr + 0x1000U), nullptr});
+      tensor.SetSize(128U);
+      ASSERT_EQ(manager.PreprocessOm2TaskInfo(task), SUCCESS);
+      ASSERT_EQ(manager.PostprocessOm2TaskInfo(task), SUCCESS);
+      ASSERT_EQ(runtime->custom.size(), 2U);
+      for (const auto &submission : runtime->custom) {
+        DumpTransportInfo decoded;
+        Decode(submission, decoded);
+        const DumpTransTaskInfo *read = nullptr;
+        ASSERT_EQ(decoded.GetTask(0, read), DumpTransStatus::kOk);
+        if (mode == "input") {
+          const DumpTransInputInfo *io = nullptr;
+          ASSERT_EQ(read->GetInput(0, io), DumpTransStatus::kOk);
+          CheckTensor(*io, kDevInputAddr, DumpTransAddressType::kTraditional);
+        } else {
+          const DumpTransOutputInfo *io = nullptr;
+          ASSERT_EQ(read->GetOutput(0, io), DumpTransStatus::kOk);
+          CheckTensor(*io, kDevOutputAddr, DumpTransAddressType::kTraditional);
+        }
+      }
     }
     EXPECT_TRUE(memory->live.empty());
   }

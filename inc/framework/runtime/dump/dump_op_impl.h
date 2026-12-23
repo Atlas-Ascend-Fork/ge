@@ -11,9 +11,9 @@
 #ifndef GE_FRAMEWORK_RUNTIME_DUMP_DUMP_OP_IMPL_H_
 #define GE_FRAMEWORK_RUNTIME_DUMP_DUMP_OP_IMPL_H_
 
-#include <map>
 #include <memory>
 #include <string>
+#include <vector>
 #include "framework/common/ge_types.h"
 #include "framework/runtime/dump/model_dump_c_api.h"
 #include "framework/runtime/dump/dump_transport_info.h"
@@ -58,25 +58,26 @@ using DumpOpPtr = std::unique_ptr<DumpOp>;
 
 class DumpOpImpl {
  public:
-  DumpOpPtr &GetInputDumpOp(const std::string &op_name) {
-    return GetDumpOp(op_name, true);
+  DumpOp *GetInputDumpOp(const std::string &op_name) {
+    (void)op_name;
+    return AddDumpOp();
   }
 
-  DumpOpPtr &GetOutputDumpOp(const std::string &op_name) {
-    return GetDumpOp(op_name, false);
+  DumpOp *GetOutputDumpOp(const std::string &op_name) {
+    (void)op_name;
+    return AddDumpOp();
+  }
+
+  void Clear() {
+    custom_dump_ops_.clear();
   }
 
  private:
-  DumpOpPtr &GetDumpOp(const std::string &op_name, bool is_input) {
-    auto &item = custom_dump_ops_[op_name];
-    auto &dump_op = is_input ? item.first : item.second;
-    if (dump_op == nullptr) {
-      dump_op.reset(new DumpOp());
-    }
-    dump_op->GetDumpTransportInfo().Clear();
-    return dump_op;
+  DumpOp *AddDumpOp() {
+    custom_dump_ops_.emplace_back(std::make_unique<DumpOp>());
+    return custom_dump_ops_.back().get();
   }
-  std::map<std::string, std::pair<DumpOpPtr, DumpOpPtr>> custom_dump_ops_;
+  std::vector<DumpOpPtr> custom_dump_ops_;
 };
 
 }  // namespace dump

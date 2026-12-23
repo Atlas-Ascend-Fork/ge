@@ -15,6 +15,7 @@
 #include "om2/model_api/om2_model_api.h"
 #include "framework/om2/model_data/gert_model_data.h"
 #include "framework/om2/model_data/om2_package_contants.h"
+#include "graph/custom_op/args_refresh.h"
 
 namespace {
 
@@ -91,6 +92,28 @@ TEST(Om2AbiEnumCompatibility, ExecConstFileTypeIsAppended) {
   static_assert(static_cast<int>(gert::GertFileType::kManifest) == 10, "kManifest value changed");
   static_assert(static_cast<int>(gert::GertFileType::kExecConst) == 11, "kExecConst value changed");
   EXPECT_EQ(static_cast<int>(gert::GertFileType::kExecConst), 11);
+}
+
+// 以 int64 序列化在 ATTR_NAME_CUSTOM_TASK_ARGS_MODE 节点属性中并随模型产物持久化，
+// 数值为 OM 兼容性保持稳定（见 args_refresh.h 头部约定），只允许尾部追加、不允许重排。
+TEST(Om2AbiEnumCompatibility, CustomTaskArgsModeValuesAreFrozen) {
+  using Mode = ge::CustomTaskArgsMode;
+  static_assert(std::is_same<std::underlying_type<Mode>::type, int64_t>::value,
+                "CustomTaskArgsMode underlying type changed");
+  EXPECT_EQ(static_cast<int64_t>(Mode::kUnspecified), 0);
+  EXPECT_EQ(static_cast<int64_t>(Mode::kNone), 1);
+  EXPECT_EQ(static_cast<int64_t>(Mode::kAnnotatedArgs), 2);
+  EXPECT_EQ(static_cast<int64_t>(Mode::kUpdateCallback), 3);
+}
+
+// pbody 生成代码中的私有枚举 CustomArgsRefreshStrategy 数值锁定与ge::ArgsRefreshStrategy 一致
+// kOpDefs 任务表项直接持久化本枚举值（custom_task_code_builder.cc）；
+// 改动任一侧数值前必须同步另一侧，并更新 program_generator UT 黄金串。
+TEST(Om2AbiEnumCompatibility, ArgsRefreshStrategyValuesAreFrozen) {
+  using Strategy = ge::ArgsRefreshStrategy;
+  EXPECT_EQ(static_cast<uint64_t>(Strategy::kNone), 0U);
+  EXPECT_EQ(static_cast<uint64_t>(Strategy::kAnnotatedArgs), 1U);
+  EXPECT_EQ(static_cast<uint64_t>(Strategy::kUpdateCallback), 2U);
 }
 
 }  // namespace

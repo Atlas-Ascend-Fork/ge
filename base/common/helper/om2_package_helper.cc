@@ -462,7 +462,7 @@ Status SerializeCustomOpToBinary(const std::string &op_type, PortableOp *seriali
 
 void CollectTbeKernels(const GeModelPtr &ge_model,
                        std::vector<std::unique_ptr<gert::GertModelDataFile>> &kernel_binaries,
-                       std::unordered_set<std::string> &added_kernels) {
+                       std::unordered_set<std::string> &added_kernel_files) {
   const auto &graph = ge_model->GetGraph();
   const auto &tbe_kernel_store = ge_model->GetTBEKernelStore();
   for (const auto &node : graph->GetNodes(graph->GetGraphUnknownFlag())) {
@@ -472,13 +472,17 @@ void CollectTbeKernels(const GeModelPtr &ge_model,
       kernel_name = *kernel_name_ptr;
     }
     auto kernel_bin = tbe_kernel_store.FindKernel(kernel_name);
-    if ((kernel_bin != nullptr) && (added_kernels.count(kernel_name) == 0)) {
-      gert::GertModelDataFile kb;
-      kb.file_name = gert::GertMakeStr(Om2CodegenUtils::GetKernelNameWithExtension(kernel_name));
-      kb.data = ge::ReadonlyByteBuffer(kernel_bin->GetBinData(), ge::ConditionalDeleter{false});
-      kb.data_size = kernel_bin->GetBinDataSize();
-      kernel_binaries.push_back(std::make_unique<gert::GertModelDataFile>(std::move(kb)));
-      (void)added_kernels.insert(kernel_name);
+    if (kernel_bin != nullptr) {
+      const std::string file_name = Om2CodegenUtils::GetKernelNameWithExtension(kernel_name, kernel_bin->GetBinData(),
+                                                                                kernel_bin->GetBinDataSize());
+      if (added_kernel_files.count(file_name) == 0) {
+        gert::GertModelDataFile kb;
+        kb.file_name = gert::GertMakeStr(file_name);
+        kb.data = ge::ReadonlyByteBuffer(kernel_bin->GetBinData(), ge::ConditionalDeleter{false});
+        kb.data_size = kernel_bin->GetBinDataSize();
+        kernel_binaries.push_back(std::make_unique<gert::GertModelDataFile>(std::move(kb)));
+        (void)added_kernel_files.insert(file_name);
+      }
     }
 
     std::string atomic_kernel_name;
@@ -488,13 +492,46 @@ void CollectTbeKernels(const GeModelPtr &ge_model,
     }
     if (!atomic_kernel_name.empty()) {
       const auto atomic_kernel_bin = tbe_kernel_store.FindKernel(atomic_kernel_name);
-      if ((atomic_kernel_bin != nullptr) && (added_kernels.count(atomic_kernel_name) == 0)) {
-        gert::GertModelDataFile kb;
-        kb.file_name = gert::GertMakeStr(Om2CodegenUtils::GetKernelNameWithExtension(atomic_kernel_name));
-        kb.data = ge::ReadonlyByteBuffer(atomic_kernel_bin->GetBinData(), ge::ConditionalDeleter{false});
-        kb.data_size = atomic_kernel_bin->GetBinDataSize();
-        kernel_binaries.push_back(std::make_unique<gert::GertModelDataFile>(std::move(kb)));
-        (void)added_kernels.insert(atomic_kernel_name);
+      if (atomic_kernel_bin != nullptr) {
+        const std::string file_name = Om2CodegenUtils::GetKernelNameWithExtension(
+            atomic_kernel_name, atomic_kernel_bin->GetBinData(), atomic_kernel_bin->GetBinDataSize());
+        if (added_kernel_files.count(file_name) == 0) {
+          gert::GertModelDataFile kb;
+          kb.file_name = gert::GertMakeStr(file_name);
+          kb.data = ge::ReadonlyByteBuffer(atomic_kernel_bin->GetBinData(), ge::ConditionalDeleter{false});
+          kb.data_size = atomic_kernel_bin->GetBinDataSize();
+          kernel_binaries.push_back(std::make_unique<gert::GertModelDataFile>(std::move(kb)));
+          (void)added_kernel_files.insert(file_name);
+        }
+      }
+    }
+
+    // 声明式（Annotated）自定义算子 multi-launch
+    // 前端 EmitAnnotatedArgsLaunchTasks 按ATTR_NAME_CUSTOM_LAUNCH_PREFIX + "<i>_" 前缀写节点属性
+    // 文件命名与 BuildKernelRegistryForAnnotatedCustom/BuildKernelRegistryForAicore 注册记录的 file_name 同源
+    // （含 `__kernel` 的普通/atomic/Annotated kernel 均使用带内容 hash 的 GetKernelNameWithExtension）；
+    // kernel 同名不同内容在 ModelBuilder::AddTBEKernelToStore 中按 last-writer-wins 覆盖 store
+    // 此场景下会在 launch_idx 中多次循环，但 FindKernel 的结果都是最后一次覆盖写后的 kernel_bin，
+    // 且按最终归档文件名去重，不会重复收集。
+    for (size_t launch_idx = 0U;; ++launch_idx) {
+      const std::string prefix = ATTR_NAME_CUSTOM_LAUNCH_PREFIX + std::to_string(launch_idx) + "_";
+      std::string launch_kernel_name;
+      if (!AttrUtils::GetStr(node->GetOpDesc(), prefix + ATTR_NAME_TBE_KERNEL_NAME, launch_kernel_name) ||
+          launch_kernel_name.empty()) {
+        break;
+      }
+      const auto launch_kernel_bin = tbe_kernel_store.FindKernel(launch_kernel_name);
+      if (launch_kernel_bin != nullptr) {
+        const std::string file_name = Om2CodegenUtils::GetKernelNameWithExtension(
+            launch_kernel_name, launch_kernel_bin->GetBinData(), launch_kernel_bin->GetBinDataSize());
+        if (added_kernel_files.count(file_name) == 0) {
+          gert::GertModelDataFile kb;
+          kb.file_name = gert::GertMakeStr(file_name);
+          kb.data = ge::ReadonlyByteBuffer(launch_kernel_bin->GetBinData(), ge::ConditionalDeleter{false});
+          kb.data_size = launch_kernel_bin->GetBinDataSize();
+          kernel_binaries.push_back(std::make_unique<gert::GertModelDataFile>(std::move(kb)));
+          (void)added_kernel_files.insert(file_name);
+        }
       }
     }
   }
@@ -502,7 +539,7 @@ void CollectTbeKernels(const GeModelPtr &ge_model,
 
 void CollectCustAicpuKernels(const GeModelPtr &ge_model,
                              std::vector<std::unique_ptr<gert::GertModelDataFile>> &kernel_binaries,
-                             std::unordered_set<std::string> &added_kernels) {
+                             std::unordered_set<std::string> &added_kernel_files) {
   const auto &graph = ge_model->GetGraph();
   const auto &cust_aicpu_kernel_store = ge_model->GetCustAICPUKernelStore();
   if (cust_aicpu_kernel_store.DataSize() > 0U) {
@@ -513,15 +550,18 @@ void CollectCustAicpuKernels(const GeModelPtr &ge_model,
       GE_IF_BOOL_EXEC(cust_aicpu_kernel == nullptr, continue);
       std::string kernel_name = cust_aicpu_kernel->GetName();
       auto kernel_bin = cust_aicpu_kernel_store.FindKernel(kernel_name);
-      if ((kernel_bin != nullptr) && (added_kernels.count(kernel_name) == 0)) {
+      if (kernel_bin != nullptr) {
         const size_t hash_id = std::hash<std::string>{}(
             std::string(reinterpret_cast<const char *>(kernel_bin->GetBinData()), kernel_bin->GetBinDataSize()));
-        gert::GertModelDataFile kb;
-        kb.file_name = gert::GertMakeStr(std::to_string(hash_id) + "_CustAicpuKernel.o");
-        kb.data = ge::ReadonlyByteBuffer(kernel_bin->GetBinData(), ge::ConditionalDeleter{false});
-        kb.data_size = kernel_bin->GetBinDataSize();
-        kernel_binaries.push_back(std::make_unique<gert::GertModelDataFile>(std::move(kb)));
-        (void)added_kernels.insert(cust_aicpu_kernel->GetName());
+        const std::string file_name = std::to_string(hash_id) + "_CustAicpuKernel.o";
+        if (added_kernel_files.count(file_name) == 0) {
+          gert::GertModelDataFile kb;
+          kb.file_name = gert::GertMakeStr(file_name);
+          kb.data = ge::ReadonlyByteBuffer(kernel_bin->GetBinData(), ge::ConditionalDeleter{false});
+          kb.data_size = kernel_bin->GetBinDataSize();
+          kernel_binaries.push_back(std::make_unique<gert::GertModelDataFile>(std::move(kb)));
+          (void)added_kernel_files.insert(file_name);
+        }
       }
     }
   }
@@ -879,10 +919,10 @@ Status Om2PackageHelper::BuildKernelBinaries(const GeModelPtr &ge_model, gert::G
   const auto &graph = ge_model->GetGraph();
   GE_ASSERT_NOTNULL(graph);
   auto &kernel_binaries = model_data.kernels->binaries;
-  std::unordered_set<std::string> added_kernels;
+  std::unordered_set<std::string> added_kernel_files;
 
-  CollectTbeKernels(ge_model, kernel_binaries, added_kernels);
-  CollectCustAicpuKernels(ge_model, kernel_binaries, added_kernels);
+  CollectTbeKernels(ge_model, kernel_binaries, added_kernel_files);
+  CollectCustAicpuKernels(ge_model, kernel_binaries, added_kernel_files);
   GELOGI("[OM2] Successfully built kernel binaries, count=%zu", kernel_binaries.size());
   return SUCCESS;
 }
@@ -1022,9 +1062,8 @@ Status Om2PackageHelper::BuildManifest(gert::GertModelData &model_data, const Ge
 }
 
 namespace {
-// OM2 构建期拦截暂不支持的 Custom Op 能力（Python 离线序列化、AnnotatedArgs 声明式模式、
-// 未实现 PortableOp、eager 辅流申报、HCCL Custom 路由）。只读扫描节点与模型属性，
-// 不重跑用户资源申报回调，不试执行 Execute 探测能力。
+// OM2 构建期拦截暂不支持的 Custom Op 能力（Python 离线序列化、eager 辅流申报、HCCL Custom 路由）。
+// 只读扫描节点与模型属性，不重跑用户资源申报回调，不试执行 Execute 探测能力。
 Status CheckCustomNodeCapabilities(const OpDescPtr &op_desc, std::vector<std::string> &custom_node_names) {
   // 仅检查最终路由到 custom store 的节点
   if (op_desc->GetOpKernelLibName() != kCustomOpKernelLibName) {
@@ -1037,15 +1076,6 @@ Status CheckCustomNodeCapabilities(const OpDescPtr &op_desc, std::vector<std::st
                    "[OM2][CapabilityCheck] HCCL custom op is not supported, node:%s, op_type:%s, engine:%s, lib:%s.",
                    op_desc->GetNamePtr(), op_desc->GetTypePtr(), engine_name.c_str(),
                    op_desc->GetOpKernelLibName().c_str());
-  // AnnotatedArgs 声明式模式暂不支持，按编译期写入的策略属性直判
-  int64_t args_mode = 0;
-  if (AttrUtils::GetInt(op_desc, ATTR_NAME_CUSTOM_TASK_ARGS_MODE, args_mode)) {
-    GE_CHK_BOOL_EXEC(static_cast<CustomTaskArgsMode>(args_mode) != CustomTaskArgsMode::kAnnotatedArgs,
-                     return UNSUPPORTED,
-                     "[OM2][CapabilityCheck] AnnotatedArgs custom op is not supported, node:%s, op_type:%s, "
-                     "args_mode:%" PRId64 ".",
-                     op_desc->GetNamePtr(), op_desc->GetTypePtr(), args_mode);
-  }
   // Python 运行实现暂不支持：生产实现中仅 PythonCustomOpAdapter 继承
   // CustomOpCapabilityProvider，provider 命中即识别为 Python 路径
   const AscendString op_type(op_desc->GetTypePtr());
@@ -1057,15 +1087,6 @@ Status CheckCustomNodeCapabilities(const OpDescPtr &op_desc, std::vector<std::st
   GE_CHK_BOOL_EXEC(dynamic_cast<const CustomOpCapabilityProvider *>(runtime_impl) == nullptr, return UNSUPPORTED,
                    "[OM2][CapabilityCheck] python custom op offline restore and execute is not supported, "
                    "node:%s, op_type:%s.",
-                   op_desc->GetNamePtr(), op_desc->GetTypePtr());
-  // OM2 离线打包要求自定义算子实现 PortableOp：生成 SO 的自定义算子辅助代码按 has_custom_kernel
-  // （custom_ops binaries 非空）门控发射，而 binaries 仅收录 PortableOp 算子。非 Portable 算子无法
-  // 序列化，纯非 Portable 模型（含 Callback 地址刷新形态）的生成代码会引用未发射符号、SO 编译因
-  // 未声明字符失败，故在构建期拦截为明确报错。与 CollectSerializableCustomOps 同一查询口径
-  // （单参重载扫全部注册优先级），保证"通过门禁即可被收集序列化"。
-  GE_CHK_BOOL_EXEC(CustomOpFactory::GetCustomOpCommonCapability<PortableOp>(op_type) != nullptr, return UNSUPPORTED,
-                   "[OM2][CapabilityCheck] custom op must implement PortableOp to be serialized into om2 "
-                   "custom op binaries, node:%s, op_type:%s.",
                    op_desc->GetNamePtr(), op_desc->GetTypePtr());
   return SUCCESS;
 }

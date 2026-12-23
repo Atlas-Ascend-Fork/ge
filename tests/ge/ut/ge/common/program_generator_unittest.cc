@@ -1463,10 +1463,16 @@ GeRootModelPtr CreateGeRootModelWithHcclOnlyOp() {
 ProgramGenerator CreateProgramGenerator(GeRootModelPtr &ge_root_model, bool has_custom_kernel = false) {
   static AstContext ast_ctx;
   static AstBuildContext ast(ast_ctx);
+  // 旧 bool 形参语义为 eager∪portable 混合支持段开关：映射为 needs 的三个任务/状态位同时置位，
+  // 使各消费条件（支撑段 = eager∪portable；Callback 专属 = callback∧reserved）与旧行为逐一等价
+  CustomCodegenNeeds custom_needs;
+  custom_needs.has_eager_task = has_custom_kernel;
+  custom_needs.has_callback_task = has_custom_kernel;
+  custom_needs.has_portable_state = has_custom_kernel;
   const auto &name_to_ge_model = ge_root_model->GetSubgraphInstanceNameToModel();
   if (name_to_ge_model.empty()) {
     ADD_FAILURE() << "[OM2] No subgraphs found in ge_root_model";
-    return ProgramGenerator(ast, {}, Om2CodegenModel(), has_custom_kernel);
+    return ProgramGenerator(ast, {}, Om2CodegenModel(), custom_needs);
   }
   const auto &ge_model = name_to_ge_model.begin()->second;
   SyncKernelNameFromOpDesc(ge_model);
@@ -1474,17 +1480,17 @@ ProgramGenerator CreateProgramGenerator(GeRootModelPtr &ge_root_model, bool has_
   Om2CodegenModel codegen_model;
   if (Om2CodegenModelBuilder::CreateTaskCodeBuilders(ge_model, ast, task_code_builders, codegen_model) != SUCCESS) {
     ADD_FAILURE() << "[OM2] Failed to create task code handlers";
-    return ProgramGenerator(ast, {}, Om2CodegenModel(), has_custom_kernel);
+    return ProgramGenerator(ast, {}, Om2CodegenModel(), custom_needs);
   }
   Om2CodegenModelBuilder builder;
   std::vector<gert::GertModelDataConstMeta> const_metas;
   std::vector<VarSlotMeta> var_metas;
   if (builder.Build(ge_model, task_code_builders, codegen_model, const_metas, var_metas) != SUCCESS) {
     ADD_FAILURE() << "[OM2] Failed to build om2 codegen model";
-    return ProgramGenerator(ast, {}, Om2CodegenModel(), has_custom_kernel);
+    return ProgramGenerator(ast, {}, Om2CodegenModel(), custom_needs);
   }
   codegen_model.artifact_name = codegen_model.model_name;
-  return ProgramGenerator(ast, task_code_builders, std::move(codegen_model), has_custom_kernel);
+  return ProgramGenerator(ast, task_code_builders, std::move(codegen_model), custom_needs);
 }
 
 const std::map<GeneratedFileIndex, std::string> kGeneratedFileNames = {
@@ -2590,10 +2596,11 @@ struct CustomIrInstanceInfo {
   uint32_t instance_num;    // 实例化个数（可选输入未传时为 0，动态输入为实际个数）
 };
 
-// 自定义算子参数刷新策略（SO 私有 2 值枚举，非 ge::ArgsRefreshStrategy 的 3 值版本）
+// 自定义算子参数刷新策略（SO 私有枚举，数值与 ge::ArgsRefreshStrategy 一致）
 enum class CustomArgsRefreshStrategy : uint32_t {
-  None = 0,     // 沿用原路由，不生成任何刷新接线
-  Callback,     // 算子实现 ArgsUpdater，由框架逐轮回调刷新私有参数
+  None = 0,      // 不刷新
+  Annotated = 1, // 声明式：GE 直接 kernel launch，参数走普通刷新表，运行期零回调
+  Callback = 2,  // 回调式：算子实现 ArgsUpdater，由框架逐轮回调刷新私有参数
 };
 
 // 运行期 Tensor 地址来源。构建期已消解 allocation_id，运行期只需按来源取基址再加 offset。
@@ -2630,6 +2637,9 @@ struct CustomDispatchInfo {
   uint32_t task_index;                               // kOpDefs 下标，不可用 args_idx 替代
   const TensorRefreshInfo *tensor_refresh_infos;     // 与运行期 io_tensors 下标严格对应
   uint32_t tensor_refresh_infos_num;                 // 数组长度
+  // ── Annotated 直接下发（尾部追加，designated initializer 保证既有字段不受影响）──
+  uint32_t func_idx;    // 模型函数句柄表下标，仅 Annotated 任务有效；不可与 args_idx/task_index 混用
+  uint32_t block_dim;   // kernel 下发规模，仅 Annotated 任务有效
 };
 
 struct DsaDispatchInfo {
@@ -5714,29 +5724,29 @@ const TaskDispatchInfo kOpDefs[] = {{
   .dispatch_info = {
     .aicore = {
       .args_info = (const OpArgInfo[]){
-        {.type = OP_ARG_LEVEL1_DESC, .addr = {.mem_src = 0, .index = 0, .offset = 0}, .data = {.custom_value = 24}},
-        {.type = OP_ARG_LEVEL1_DESC, .addr = {.mem_src = 0, .index = 0, .offset = 0}, .data = {.custom_value = 80}},
-        {.type = OP_ARG_LEVEL1_DESC, .addr = {.mem_src = 0, .index = 0, .offset = 0}, .data = {.custom_value = 136}},
-        {.type = OP_ARG_SHAPE_INFO, .addr = {.mem_src = 0, .index = 0, .offset = 0}, .data = {.custom_value = 48}},
-        {.type = OP_ARG_SHAPE_INFO, .addr = {.mem_src = 0, .index = 0, .offset = 0}, .data = {.custom_value = 4294967300}},
-        {.type = OP_ARG_SHAPE_INFO, .addr = {.mem_src = 0, .index = 0, .offset = 0}, .data = {.custom_value = 1}},
-        {.type = OP_ARG_SHAPE_INFO, .addr = {.mem_src = 0, .index = 0, .offset = 0}, .data = {.custom_value = 1}},
-        {.type = OP_ARG_SHAPE_INFO, .addr = {.mem_src = 0, .index = 0, .offset = 0}, .data = {.custom_value = 224}},
-        {.type = OP_ARG_SHAPE_INFO, .addr = {.mem_src = 0, .index = 0, .offset = 0}, .data = {.custom_value = 224}},
+        {.type = OP_ARG_LEVEL1_DESC, .addr = {.mem_src = 0, .index = 0, .offset = 0}, .data = {.custom_value = 24ULL}},
+        {.type = OP_ARG_LEVEL1_DESC, .addr = {.mem_src = 0, .index = 0, .offset = 0}, .data = {.custom_value = 80ULL}},
+        {.type = OP_ARG_LEVEL1_DESC, .addr = {.mem_src = 0, .index = 0, .offset = 0}, .data = {.custom_value = 136ULL}},
+        {.type = OP_ARG_SHAPE_INFO, .addr = {.mem_src = 0, .index = 0, .offset = 0}, .data = {.custom_value = 48ULL}},
+        {.type = OP_ARG_SHAPE_INFO, .addr = {.mem_src = 0, .index = 0, .offset = 0}, .data = {.custom_value = 4294967300ULL}},
+        {.type = OP_ARG_SHAPE_INFO, .addr = {.mem_src = 0, .index = 0, .offset = 0}, .data = {.custom_value = 1ULL}},
+        {.type = OP_ARG_SHAPE_INFO, .addr = {.mem_src = 0, .index = 0, .offset = 0}, .data = {.custom_value = 1ULL}},
+        {.type = OP_ARG_SHAPE_INFO, .addr = {.mem_src = 0, .index = 0, .offset = 0}, .data = {.custom_value = 224ULL}},
+        {.type = OP_ARG_SHAPE_INFO, .addr = {.mem_src = 0, .index = 0, .offset = 0}, .data = {.custom_value = 224ULL}},
         {.type = OP_ARG_INPUT, .addr = {.mem_src = 0, .index = 0, .offset = 1024}, .data = {.tensor = {.size = 200704, .data_type = 0, .format = 0, .shape = {1, 1, 224, 224, 0, 0, 0, 0}, .shape_dims = 4, .args_offset = 72U}}},
-        {.type = OP_ARG_SHAPE_INFO, .addr = {.mem_src = 0, .index = 0, .offset = 0}, .data = {.custom_value = 48}},
-        {.type = OP_ARG_SHAPE_INFO, .addr = {.mem_src = 0, .index = 0, .offset = 0}, .data = {.custom_value = 4294967300}},
-        {.type = OP_ARG_SHAPE_INFO, .addr = {.mem_src = 0, .index = 0, .offset = 0}, .data = {.custom_value = 1}},
-        {.type = OP_ARG_SHAPE_INFO, .addr = {.mem_src = 0, .index = 0, .offset = 0}, .data = {.custom_value = 1}},
-        {.type = OP_ARG_SHAPE_INFO, .addr = {.mem_src = 0, .index = 0, .offset = 0}, .data = {.custom_value = 224}},
-        {.type = OP_ARG_SHAPE_INFO, .addr = {.mem_src = 0, .index = 0, .offset = 0}, .data = {.custom_value = 224}},
+        {.type = OP_ARG_SHAPE_INFO, .addr = {.mem_src = 0, .index = 0, .offset = 0}, .data = {.custom_value = 48ULL}},
+        {.type = OP_ARG_SHAPE_INFO, .addr = {.mem_src = 0, .index = 0, .offset = 0}, .data = {.custom_value = 4294967300ULL}},
+        {.type = OP_ARG_SHAPE_INFO, .addr = {.mem_src = 0, .index = 0, .offset = 0}, .data = {.custom_value = 1ULL}},
+        {.type = OP_ARG_SHAPE_INFO, .addr = {.mem_src = 0, .index = 0, .offset = 0}, .data = {.custom_value = 1ULL}},
+        {.type = OP_ARG_SHAPE_INFO, .addr = {.mem_src = 0, .index = 0, .offset = 0}, .data = {.custom_value = 224ULL}},
+        {.type = OP_ARG_SHAPE_INFO, .addr = {.mem_src = 0, .index = 0, .offset = 0}, .data = {.custom_value = 224ULL}},
         {.type = OP_ARG_INPUT, .addr = {.mem_src = 0, .index = 0, .offset = 1024}, .data = {.tensor = {.size = 200704, .data_type = 0, .format = 0, .shape = {1, 1, 224, 224, 0, 0, 0, 0}, .shape_dims = 4, .args_offset = 128U}}},
-        {.type = OP_ARG_SHAPE_INFO, .addr = {.mem_src = 0, .index = 0, .offset = 0}, .data = {.custom_value = 48}},
-        {.type = OP_ARG_SHAPE_INFO, .addr = {.mem_src = 0, .index = 0, .offset = 0}, .data = {.custom_value = 4294967300}},
-        {.type = OP_ARG_SHAPE_INFO, .addr = {.mem_src = 0, .index = 0, .offset = 0}, .data = {.custom_value = 1}},
-        {.type = OP_ARG_SHAPE_INFO, .addr = {.mem_src = 0, .index = 0, .offset = 0}, .data = {.custom_value = 1}},
-        {.type = OP_ARG_SHAPE_INFO, .addr = {.mem_src = 0, .index = 0, .offset = 0}, .data = {.custom_value = 224}},
-        {.type = OP_ARG_SHAPE_INFO, .addr = {.mem_src = 0, .index = 0, .offset = 0}, .data = {.custom_value = 224}},
+        {.type = OP_ARG_SHAPE_INFO, .addr = {.mem_src = 0, .index = 0, .offset = 0}, .data = {.custom_value = 48ULL}},
+        {.type = OP_ARG_SHAPE_INFO, .addr = {.mem_src = 0, .index = 0, .offset = 0}, .data = {.custom_value = 4294967300ULL}},
+        {.type = OP_ARG_SHAPE_INFO, .addr = {.mem_src = 0, .index = 0, .offset = 0}, .data = {.custom_value = 1ULL}},
+        {.type = OP_ARG_SHAPE_INFO, .addr = {.mem_src = 0, .index = 0, .offset = 0}, .data = {.custom_value = 1ULL}},
+        {.type = OP_ARG_SHAPE_INFO, .addr = {.mem_src = 0, .index = 0, .offset = 0}, .data = {.custom_value = 224ULL}},
+        {.type = OP_ARG_SHAPE_INFO, .addr = {.mem_src = 0, .index = 0, .offset = 0}, .data = {.custom_value = 224ULL}},
         {.type = OP_ARG_OUTPUT, .addr = {.mem_src = 0, .index = 0, .offset = 1024}, .data = {.tensor = {.size = 200704, .data_type = 0, .format = 0, .shape = {1, 1, 224, 224, 0, 0, 0, 0}, .shape_dims = 4, .args_offset = 184U}}},
       },
       .args_info_num = 24,
@@ -8664,8 +8674,10 @@ void CheckArgsRefreshCallbackLoadAndRun(std::map<GeneratedFileIndex, std::string
   EXPECT_LT(load_run.find("Om2ArgsHandlerHandle args_handler;"),
             load_run.find("CustKernelContextHolder context_holder;"));
   // kOpDefs 中的策略与来源描述。策略按既有惯例以 StaticCast 发射（同 dispatch_type），
-  // 数值 1 即 CustomArgsRefreshStrategy::Callback。
-  EXPECT_NE(load_run.find(".args_refresh_strategy = static_cast<CustomArgsRefreshStrategy>(1)"), std::string::npos);
+  // 数值 2 即 CustomArgsRefreshStrategy::Callback。
+  EXPECT_NE(load_run.find(".args_refresh_strategy = static_cast<CustomArgsRefreshStrategy>(2)"), std::string::npos);
+  // Callback 不直发 kernel，kOpDefs 中 func_idx 用全 F 占位，避免与 0 号有效句柄混淆
+  EXPECT_NE(load_run.find(".func_idx = 0xFFFFFFFFU"), std::string::npos);
   EXPECT_NE(load_run.find("static_cast<TensorRefreshSource>("), std::string::npos);
   EXPECT_NE(load_run.find("TensorRefreshSource::"), std::string::npos);
   // Run 与 RunAsync 均须在 CopyArgsToDevice 之前插入逐轮更新，故该调用应出现两次

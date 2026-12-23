@@ -30,12 +30,13 @@
 #include "common/om2/codegen/ast/ast_context.h"
 #include "common/om2/codegen/task_code_builder/fe/fusion_end_task_code_builder.h"
 #include "common/om2/codegen/task_code_builder/fe/fusion_start_task_code_builder.h"
-#include "common/om2/codegen/task_code_builder/hccl/hccl_task_code_builder.h"
 #define private public
 #define protected public
+#include "common/om2/codegen/task_code_builder/fe/custom_task_code_builder.h"
 #include "common/om2/codegen/task_code_builder/fe/kernel_task_code_builder.h"
 #undef private
 #undef protected
+#include "common/om2/codegen/task_code_builder/hccl/hccl_task_code_builder.h"
 #include "common/om2/codegen/task_code_builder/rts/end_graph_task_code_builder.h"
 #include "common/om2/codegen/task_code_builder/rts/memcpy_async_task_code_builder.h"
 #include "common/om2/codegen/task_code_builder/rts/stream_switch_task_code_builder.h"
@@ -49,6 +50,7 @@
 #include "ge_runtime_stub/include/faker/hccl_taskdef_faker.h"
 #include "ge_runtime_stub/include/faker/ge_model_builder.h"
 #include "graph/debug/ge_attr_define.h"
+#include "graph/op_kernel_bin.h"
 #include "graph/ge_local_context.h"
 #include "graph/utils/attr_utils.h"
 #include "graph/utils/graph_utils.h"
@@ -1162,7 +1164,10 @@ Status BuildCodegenModelWithTaskGenerators(const GeRootModelPtr &ge_root_model,
 
 // 构造带一个 MODEL_TASK_CUSTOM_KERNEL 任务的模型，args_format 可指定，
 // 用于验证 OM2 出图路径对 AddrType::CUSTOM_DATA_BLOCK 的显式拒绝
-GeRootModelPtr CreateGeRootModelWithCustomOpArgsFormat(const std::string &args_format) {
+GeRootModelPtr CreateGeRootModelWithCustomOpArgsFormat(const std::string &args_format,
+                                                       const std::vector<int64_t> &workspace = {},
+                                                       const std::vector<int64_t> &workspace_bytes = {},
+                                                       const bool annotated = false) {
   auto graph = gert::ShareGraph::BuildCustomOpGraph();
   if (graph == nullptr) {
     return nullptr;
@@ -1189,6 +1194,14 @@ GeRootModelPtr CreateGeRootModelWithCustomOpArgsFormat(const std::string &args_f
     } else {
       op_desc->SetInputOffset(std::vector<int64_t>(op_desc->GetInputsSize(), 1024));
       op_desc->SetOutputOffset(std::vector<int64_t>(op_desc->GetOutputsSize(), 1024));
+      if (!workspace.empty()) {
+        op_desc->SetWorkspace(workspace);
+        op_desc->SetWorkspaceBytes(workspace_bytes);
+      }
+      if (annotated) {
+        (void)AttrUtils::SetInt(op_desc, ATTR_NAME_CUSTOM_TASK_ARGS_MODE,
+                                static_cast<int64_t>(CustomTaskArgsMode::kAnnotatedArgs));
+      }
     }
   }
   const auto &subgraph_models = ge_root_model->GetSubgraphInstanceNameToModel();
@@ -1585,6 +1598,48 @@ TEST_F(Om2CodegenModelBuilderUt, BuildKernelRegistry_Aicore_Ok) {
   EXPECT_EQ(binary.file_name, "te_Add_12345_AicoreKernel.o");
   EXPECT_EQ(binary.magic, "ACL_RT_BINARY_MAGIC_ELF_VECTOR_CORE");
   EXPECT_EQ(binary.func_handle_index, 0U);
+}
+
+TEST_F(Om2CodegenModelBuilderUt, BuildKernelRegistry_AicoreAndAtomicWithKernelSuffix_UsesHashFileName) {
+  auto ge_root_model = CreateGeRootModelWithAicoreOp();
+  ASSERT_NE(ge_root_model, nullptr);
+  const auto &subgraph_models = ge_root_model->GetSubgraphInstanceNameToModel();
+  ASSERT_FALSE(subgraph_models.empty());
+  const auto ge_model = subgraph_models.begin()->second;
+  ASSERT_NE(ge_model, nullptr);
+  const std::string kernel_name = "foo__kernel0";
+  const std::string atomic_kernel_name = "bar__kernel0";
+  const std::vector<uint8_t> bin_data{1U, 2U, 3U};
+  const std::vector<uint8_t> atomic_bin_data{4U, 5U, 6U};
+  ge_model->GetTBEKernelStore().AddKernel(
+      std::make_shared<OpKernelBin>(kernel_name, std::vector<char>(bin_data.begin(), bin_data.end())));
+  ge_model->GetTBEKernelStore().AddKernel(std::make_shared<OpKernelBin>(
+      atomic_kernel_name, std::vector<char>(atomic_bin_data.begin(), atomic_bin_data.end())));
+  ASSERT_TRUE(ge_model->GetTBEKernelStore().Build());
+  for (const auto &node : ge_model->GetGraph()->GetDirectNode()) {
+    const auto op_desc = node->GetOpDesc();
+    if ((op_desc == nullptr) || (op_desc->GetType() != "Add")) {
+      continue;
+    }
+    ASSERT_TRUE(AttrUtils::SetStr(op_desc, "_kernelname", kernel_name));
+    ASSERT_TRUE(AttrUtils::SetStr(op_desc, ATOMIC_ATTR_TBE_KERNEL_NAME, atomic_kernel_name));
+    ASSERT_TRUE(AttrUtils::SetStr(op_desc, kAtomicPrefix + TVM_ATTR_NAME_MAGIC, "RT_DEV_BINARY_MAGIC_ELF_AIVEC"));
+  }
+  Om2CodegenModel doc;
+  ASSERT_EQ(BuildCodegenModel(ge_root_model, doc), SUCCESS);
+  ASSERT_EQ(doc.kernel_registry.binaries.size(), 2U);
+  const auto kernel_it =
+      std::find_if(doc.kernel_registry.binaries.begin(), doc.kernel_registry.binaries.end(),
+                   [&kernel_name](const KernelBinaryRecord &record) { return record.kernel_name == kernel_name; });
+  ASSERT_NE(kernel_it, doc.kernel_registry.binaries.end());
+  EXPECT_EQ(kernel_it->file_name,
+            Om2CodegenUtils::GetKernelNameWithExtension(kernel_name, bin_data.data(), bin_data.size()));
+  const auto atomic_it = std::find_if(
+      doc.kernel_registry.binaries.begin(), doc.kernel_registry.binaries.end(),
+      [&atomic_kernel_name](const KernelBinaryRecord &record) { return record.kernel_name == atomic_kernel_name; });
+  ASSERT_NE(atomic_it, doc.kernel_registry.binaries.end());
+  EXPECT_EQ(atomic_it->file_name, Om2CodegenUtils::GetKernelNameWithExtension(
+                                      atomic_kernel_name, atomic_bin_data.data(), atomic_bin_data.size()));
 }
 
 TEST_F(Om2CodegenModelBuilderUt, BuildKernelRegistryAndLaunch_AicoreAtomic_Ok) {
@@ -3067,6 +3122,225 @@ TEST_F(Om2CodegenModelBuilderUt, BuildTaskSemantics_CustomTaskRejectsCustomData)
   EXPECT_NE(BuildCodegenModel(ge_root_model, doc), SUCCESS);
 }
 
+// ws* 语义为全部 workspace：OM2 参数大小与槽位均按实际 workspace 数计算，而非共享解析器的 16 槽预留
+TEST_F(Om2CodegenModelBuilderUt, BuildTaskSemantics_AnnotatedCustomTaskWsWildcard_Ok) {
+  auto graph = gert::ShareGraph::BuildCustomOpGraph();
+  ASSERT_NE(graph, nullptr);
+  gert::GeModelBuilder builder(graph);
+  auto ge_root_model =
+      builder
+          .AddTaskDef(
+              "custom_op",
+              gert::CustomTaskDefFaker("custom_op_stub").ArgsFormat("{i_instance0*}{i_instance1*}{o_instance0*}{ws*}"))
+          .FakeTbeBin({"custom_op"})
+          .BuildGeRootModel();
+  ASSERT_NE(ge_root_model, nullptr);
+  auto &compute_graph = ge_root_model->GetRootGraph();
+  compute_graph->SetGraphUnknownFlag(false);
+  for (const auto &node : compute_graph->GetDirectNode()) {
+    auto op_desc = node->GetOpDesc();
+    ASSERT_NE(op_desc, nullptr);
+    if (op_desc->GetType() == DATA) {
+      op_desc->SetOutputOffset({1024});
+    } else if (op_desc->GetType() == NETOUTPUT) {
+      op_desc->SetInputOffset({3072});
+    } else {
+      op_desc->SetInputOffset(std::vector<int64_t>(op_desc->GetInputsSize(), 1024));
+      op_desc->SetOutputOffset(std::vector<int64_t>(op_desc->GetOutputsSize(), 1024));
+      op_desc->SetWorkspace({0, 64});
+      op_desc->SetWorkspaceBytes({64, 64});
+      ASSERT_TRUE(AttrUtils::SetInt(op_desc, ATTR_NAME_CUSTOM_TASK_ARGS_MODE,
+                                    static_cast<int64_t>(CustomTaskArgsMode::kAnnotatedArgs)));
+    }
+  }
+  const auto &subgraph_models = ge_root_model->GetSubgraphInstanceNameToModel();
+  ASSERT_FALSE(subgraph_models.empty());
+  const auto ge_model = subgraph_models.begin()->second;
+  std::vector<uint8_t> weights_value(512, 1U);
+  ge_model->SetWeight(Buffer::CopyFrom(weights_value.data(), weights_value.size()));
+  (void)AttrUtils::SetInt(ge_model, ATTR_MODEL_MEMORY_SIZE, 2048);
+  (void)AttrUtils::SetInt(ge_model, ATTR_MODEL_WEIGHT_SIZE, weights_value.size());
+  (void)AttrUtils::SetInt(ge_model, ATTR_MODEL_STREAM_NUM, 1);
+
+  Om2CodegenModel doc;
+  ASSERT_EQ(BuildCodegenModel(ge_root_model, doc), SUCCESS);
+  ASSERT_EQ(doc.args_table.entries.size(), 1U);
+  // 2 输入 + 1 输出 + 2 个实际 workspace = 5 槽
+  EXPECT_EQ(doc.args_table.entries[0].args_size, 5U * 8U);
+}
+
+static ComputeGraphPtr BuildCustomOpGraphWithVariableInput() {
+  auto graph = gert::ShareGraph::BuildCustomOpGraph();
+  if (graph == nullptr) {
+    return nullptr;
+  }
+  auto var_desc = std::make_shared<OpDesc>("var_input", VARIABLE);
+  GeTensorDesc var_tensor_desc(GeShape({4}), FORMAT_ND, DT_FLOAT);
+  (void)var_desc->AddOutputDesc(var_tensor_desc);
+  var_desc->SetOutputOffset({1024});
+  if (graph->AddNode(var_desc) == nullptr) {
+    return nullptr;
+  }
+  graph->TopologicalSorting();
+  return graph;
+}
+
+static bool ConfigureVariableInputAnnotatedCustomOp(const GeRootModelPtr &ge_root_model) {
+  auto &compute_graph = ge_root_model->GetRootGraph();
+  compute_graph->SetGraphUnknownFlag(false);
+  for (const auto &node : compute_graph->GetDirectNode()) {
+    auto op_desc = node->GetOpDesc();
+    if (op_desc == nullptr) {
+      return false;
+    }
+    if (op_desc->GetType() == DATA) {
+      op_desc->SetOutputOffset({1024});
+    } else if (op_desc->GetType() == NETOUTPUT) {
+      op_desc->SetInputOffset({3072});
+    } else if (op_desc->GetType() == VARIABLE) {
+      continue;
+    } else {
+      op_desc->SetInputOffset(std::vector<int64_t>(op_desc->GetInputsSize(), 1024));
+      op_desc->SetOutputOffset(std::vector<int64_t>(op_desc->GetOutputsSize(), 512));
+      if (!AttrUtils::SetInt(op_desc, ATTR_NAME_CUSTOM_TASK_ARGS_MODE,
+                             static_cast<int64_t>(CustomTaskArgsMode::kAnnotatedArgs))) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+static GeRootModelPtr CreateGeRootModelWithVariableInputAnnotatedCustomOp() {
+  auto graph = BuildCustomOpGraphWithVariableInput();
+  if (graph == nullptr) {
+    return nullptr;
+  }
+  gert::GeModelBuilder builder(graph);
+  auto ge_root_model =
+      builder
+          .AddTaskDef(
+              "custom_op",
+              gert::CustomTaskDefFaker("custom_op_stub").ArgsFormat("{i_instance0*}{i_instance1*}{o_instance0*}"))
+          .FakeTbeBin({"custom_op"})
+          .BuildGeRootModel();
+  if ((ge_root_model == nullptr) || !ConfigureVariableInputAnnotatedCustomOp(ge_root_model)) {
+    return nullptr;
+  }
+  const auto &subgraph_models = ge_root_model->GetSubgraphInstanceNameToModel();
+  if (subgraph_models.empty() || (subgraph_models.begin()->second == nullptr)) {
+    return nullptr;
+  }
+  const auto ge_model = subgraph_models.begin()->second;
+  std::vector<uint8_t> weights_value(512, 1U);
+  ge_model->SetWeight(Buffer::CopyFrom(weights_value.data(), weights_value.size()));
+  (void)AttrUtils::SetInt(ge_model, ATTR_MODEL_MEMORY_SIZE, 2048);
+  (void)AttrUtils::SetInt(ge_model, ATTR_MODEL_WEIGHT_SIZE, weights_value.size());
+  (void)AttrUtils::SetInt(ge_model, ATTR_MODEL_STREAM_NUM, 1);
+  return ge_root_model;
+}
+
+// 变量输入的 Annotated custom op：ordered_args 必须保留输入方向，不能退化成无法区分方向的 VAR_TENSOR
+TEST_F(Om2CodegenModelBuilderUt, BuildTaskSemantics_AnnotatedCustomTaskVariableInputKeepsDirection) {
+  auto ge_root_model = CreateGeRootModelWithVariableInputAnnotatedCustomOp();
+  ASSERT_NE(ge_root_model, nullptr);
+
+  Om2CodegenModel doc;
+  std::vector<TaskCodeBuilderPtr> task_builders;
+  ASSERT_EQ(BuildCodegenModel(ge_root_model, doc, &task_builders), SUCCESS);
+  ASSERT_EQ(task_builders.size(), 1U);
+  auto *const custom_builder = dynamic_cast<CustomTaskCodeBuilder *>(task_builders[0].get());
+  ASSERT_NE(custom_builder, nullptr);
+  const auto &ordered_args = custom_builder->build_data_.ordered_args;
+  ASSERT_EQ(ordered_args.size(), 3U);
+  EXPECT_EQ(ordered_args[0].type, OP_ARG_INPUT);
+  EXPECT_EQ(ordered_args[0].mem_src, MEM_SRC_VAR);
+  EXPECT_TRUE(ordered_args[0].has_tensor_info);
+  EXPECT_EQ(ordered_args[1].type, OP_ARG_INPUT);
+  EXPECT_EQ(ordered_args[1].mem_src, MEM_SRC_VAR);
+  EXPECT_EQ(ordered_args[2].type, OP_ARG_OUTPUT);
+  EXPECT_EQ(ordered_args[2].mem_src, static_cast<uint32_t>(MEM_SRC_DEVICE));
+}
+
+// kernel_name 含 __kernel 时，不同内容不能再映射到同名 .o，避免归档与 bin_info_map_ 覆盖
+TEST_F(Om2CodegenModelBuilderUt, GetKernelNameWithExtension_ShouldUseContentHash_WhenKernelSuffixCollides) {
+  const std::string bin0 = "kernel_bin_0";
+  const std::string bin1 = "kernel_bin_1";
+  const auto name0 = Om2CodegenUtils::GetKernelNameWithExtension(
+      "foo__kernel0", reinterpret_cast<const uint8_t *>(bin0.data()), bin0.size());
+  const auto name1 = Om2CodegenUtils::GetKernelNameWithExtension(
+      "foo__kernel1", reinterpret_cast<const uint8_t *>(bin1.data()), bin1.size());
+  EXPECT_NE(name0, name1);
+  EXPECT_EQ(name0.rfind("foo_", 0U), 0U);
+  EXPECT_EQ(name1.rfind("foo_", 0U), 0U);
+  EXPECT_EQ(Om2CodegenUtils::GetKernelNameWithExtension("foo__kernel0", reinterpret_cast<const uint8_t *>(bin0.data()),
+                                                        bin0.size()),
+            name0);
+  EXPECT_EQ(Om2CodegenUtils::GetKernelNameWithExtension("plain_kernel"), "plain_kernel.o");
+  EXPECT_EQ(Om2CodegenUtils::GetKernelNameWithExtension("foo__kernel0", nullptr, bin0.size()), "foo.o");
+  EXPECT_EQ(
+      Om2CodegenUtils::GetKernelNameWithExtension("foo__kernel0", reinterpret_cast<const uint8_t *>(bin0.data()), 0U),
+      "foo.o");
+  EXPECT_EQ(Om2CodegenUtils::GetKernelNameWithExtension("plain_kernel", reinterpret_cast<const uint8_t *>(bin0.data()),
+                                                        bin0.size()),
+            "plain_kernel.o");
+}
+
+TEST_F(Om2CodegenModelBuilderUt, ResolveArgsRefreshStrategy_ShouldResolveAndRejectInvalidModes_WhenArgsModeAttrVaries) {
+  auto op_desc = std::make_shared<OpDesc>("custom_op", "CustomOp");
+  ArgsRefreshStrategy strategy = ArgsRefreshStrategy::kAnnotatedArgs;
+  ASSERT_EQ(Om2CodegenUtils::ResolveArgsRefreshStrategy(op_desc, strategy), SUCCESS);
+  EXPECT_EQ(strategy, ArgsRefreshStrategy::kNone);
+
+  const auto check_mode = [&op_desc](const CustomTaskArgsMode mode, const ArgsRefreshStrategy expected) {
+    (void)AttrUtils::SetInt(op_desc, ATTR_NAME_CUSTOM_TASK_ARGS_MODE, static_cast<int64_t>(mode));
+    ArgsRefreshStrategy actual = ArgsRefreshStrategy::kUpdateCallback;
+    EXPECT_EQ(Om2CodegenUtils::ResolveArgsRefreshStrategy(op_desc, actual), SUCCESS);
+    EXPECT_EQ(actual, expected);
+  };
+  check_mode(CustomTaskArgsMode::kNone, ArgsRefreshStrategy::kNone);
+  check_mode(CustomTaskArgsMode::kUnspecified, ArgsRefreshStrategy::kNone);
+  check_mode(CustomTaskArgsMode::kAnnotatedArgs, ArgsRefreshStrategy::kAnnotatedArgs);
+  check_mode(CustomTaskArgsMode::kUpdateCallback, ArgsRefreshStrategy::kUpdateCallback);
+
+  (void)AttrUtils::SetInt(op_desc, ATTR_NAME_CUSTOM_TASK_ARGS_MODE, 99);
+  ArgsRefreshStrategy invalid = ArgsRefreshStrategy::kNone;
+  EXPECT_EQ(Om2CodegenUtils::ResolveArgsRefreshStrategy(op_desc, invalid), PARAM_INVALID);
+}
+
+// 纯 Annotated 模型：覆盖 RenderDistHelper 纯声明式分支与 RenderDispatchCustomKernelAnnotated
+// 全量代码生成，同时覆盖 workspace/占位/立即数槽的展开与装配路径
+TEST_F(Om2CodegenModelBuilderUt, RenderDistHelper_ShouldRenderAnnotatedDispatch_WhenArgsFormatContainsAllSlotKinds) {
+  auto ge_root_model =
+      CreateGeRootModelWithCustomOpArgsFormat("{i_instance0*}{i_instance1*}{o_instance0*}{ws0}{}{#5}", {0}, {64}, true);
+  ASSERT_NE(ge_root_model, nullptr);
+  Om2CodegenModel doc;
+  std::vector<TaskCodeBuilderPtr> task_builders;
+  ASSERT_EQ(BuildCodegenModel(ge_root_model, doc, &task_builders), SUCCESS);
+  ASSERT_EQ(task_builders.size(), 1U);
+  auto *const custom_builder = dynamic_cast<CustomTaskCodeBuilder *>(task_builders[0].get());
+  ASSERT_NE(custom_builder, nullptr);
+  // 2 输入 + 1 输出 + 1 workspace + 1 占位 + 1 立即数 = 6 槽
+  ASSERT_EQ(doc.args_table.entries.size(), 1U);
+  EXPECT_EQ(doc.args_table.entries[0].args_size, 6U * 8U);
+
+  CustomCodegenNeeds needs;
+  needs.has_annotated_task = true;
+  custom_builder->SetCustomCodegenNeeds(needs);
+  std::vector<DeclNode *> items;
+  EXPECT_EQ(custom_builder->RenderDistHelper(items), SUCCESS);
+  EXPECT_FALSE(items.empty());
+}
+
+// Annotated 模型不支持地址类型的显式拒绝：覆盖 BuildAnnotatedSlotAddrs 的 default 分支
+TEST_F(Om2CodegenModelBuilderUt,
+       BuildTaskSemantics_ShouldRejectAnnotatedCustomTask_WhenArgsFormatContainsUnsupportedSlotType) {
+  auto ge_root_model = CreateGeRootModelWithCustomOpArgsFormat("{i_instance0*}{o_instance0*}{t}", {}, {}, true);
+  ASSERT_NE(ge_root_model, nullptr);
+  Om2CodegenModel doc;
+  EXPECT_NE(BuildCodegenModel(ge_root_model, doc), SUCCESS);
+}
+
 TEST_F(Om2CodegenModelBuilderUt, CreateTaskCodeBuilders_HcclTask_OnlineModeOk) {
   GeRootModelPtr ge_root_model = CreateGeRootModelWithAicoreOp();
   ASSERT_NE(ge_root_model, nullptr);
@@ -3239,4 +3513,16 @@ GeModelPtr CreateGeModelWithTsMemcpyAndLabelSwitch() {
   return ge_model;
 }
 
+// Annotated 自定义算子专用 func_handle key：长度前缀保证字段边界无歧义，特殊前缀避免与其他类别旧 key 冲突
+TEST_F(Om2CodegenModelBuilderUt, MakeAnnotatedCustomFuncHandleKey_ShouldNotCollide_WhenFieldBoundariesVary) {
+  const auto annotated_a_bc = Om2CodegenUtils::MakeAnnotatedCustomFuncHandleKey("A", "bc");
+  const auto annotated_ab_c = Om2CodegenUtils::MakeAnnotatedCustomFuncHandleKey("Ab", "c");
+  EXPECT_EQ(annotated_a_bc, "__custom_op__|1:A|2:bc");
+  EXPECT_EQ(annotated_ab_c, "__custom_op__|2:Ab|1:c");
+  EXPECT_NE(annotated_a_bc, annotated_ab_c);
+  EXPECT_EQ(annotated_a_bc, Om2CodegenUtils::MakeAnnotatedCustomFuncHandleKey("A", "bc"));
+  EXPECT_NE(annotated_a_bc, "Abc");
+  EXPECT_NE(annotated_a_bc, "TfSessionTask");
+  EXPECT_EQ(Om2CodegenUtils::MakeAnnotatedCustomFuncHandleKey("A|B", "c"), "__custom_op__|3:A|B|1:c");
+}
 }  // namespace ge

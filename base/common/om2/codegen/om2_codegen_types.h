@@ -523,6 +523,14 @@ struct TaskSemanticContributeContext {
   std::vector<uint64_t> *ts_block_sizes{nullptr};
 };
 
+// 模型级自定义算子相关代码段 codegen 控制
+struct CustomCodegenNeeds {
+  bool has_eager_task{false};      // 存在 None/Callback 下发形态任务（加载期回调算子 Execute 录制）；
+  bool has_callback_task{false};   // 存在 Callback 任务（独占持久状态/Handler/reserved 段专属内容）
+  bool has_annotated_task{false};  // 存在 Annotated 直接下发任务（不依赖 Eager 支撑段与 Factory）
+  bool has_portable_state{false};  // 存在 Portable 序列化状态（custom_ops binaries 非空；恢复需经 Factory）
+};
+
 struct MakefileParams {
   std::string cxx;
   std::string cppflags;

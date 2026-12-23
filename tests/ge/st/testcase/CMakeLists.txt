@@ -192,6 +192,7 @@ set_source_files_properties(test_om2_custom_kernel.cc PROPERTIES
 )
 add_executable(st_om2_test
     "${AIR_CODE_DIR}/tests/ge/st/testcase/test_om2.cc"
+    "${AIR_CODE_DIR}/tests/ge/st/testcase/test_om2_custom_op.cc"
     "${AIR_CODE_DIR}/tests/ge/st/testcase/test_om2_dynamic_ge_generator.cc"
     "${AIR_CODE_DIR}/tests/ge/st/testcase/test_om2_dynamic_graph_generator.cc"
     "${AIR_CODE_DIR}/tests/ge/st/testcase/test_om2_dynamic_constants.cc"

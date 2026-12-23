@@ -15,6 +15,7 @@
 #include "common/opskernel/ops_kernel_info_types.h"
 #include "ge_common/ge_common_api_types.h"
 #include "graph/op_desc.h"
+#include "graph/custom_op/args_refresh.h"
 #include "framework/common/taskdown_common.h"
 #include "fwk_adpt_struct.h"
 #include "common/ge_rts_decl.h"
@@ -28,9 +29,13 @@ const std::map<int32_t, int32_t> kTopicTypeToRtsFlagMap{
 
 class Om2CodegenUtils {
  public:
+  static std::string MakeAnnotatedCustomFuncHandleKey(const std::string &op_type, const std::string &kernel_name);
   static std::string GetKernelNameWithExtension(const std::string &kernel_name);
+  static std::string GetKernelNameWithExtension(const std::string &kernel_name, const uint8_t *bin_data,
+                                                size_t bin_size);
   static std::string GetOpName(const OpDescPtr &op_desc);
   static Status GetMagic(const OpDescPtr &op_desc, std::string &magic, bool is_atomic = false);
+  static Status ResolveArgsRefreshStrategy(const OpDescPtr &op_desc, ArgsRefreshStrategy &strategy);
   static bool IsSupportedTask(ModelTaskType model_task_type);
   static bool IsAllKernel(const ModelTaskType task_type);
   static bool IsAICoreKernel(const ge::ccKernelType kernel_type);

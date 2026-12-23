@@ -34,8 +34,9 @@ class LoadAndRunFileCodeGenerator : public Om2ModelClassGeneratorBase {
   FunctionDef *BuildAssembleLaunchConfig() const;
   DeclNode *BuildOpDefTable(const Om2CodegenModel &codegen_model,
                             const std::vector<TaskCodeBuilderPtr> &task_code_builders) const;
-  void SetHasCustomKernel(bool value) {
-    has_custom_kernel_ = value;
+  // 模型级自定义算子生成需求（与 ProgramGenerator 同源，om2_codegen.cc 一次汇总）
+  void SetCustomCodegenNeeds(const CustomCodegenNeeds &needs) {
+    custom_needs_ = needs;
   }
   // 模型是否含 Custom Task Callback 任务。决定 Run/RunAsync 是否插入 UpdateCustomOpHostArgs 调用。
   void SetHasReservedArgsTable(bool value) {
@@ -61,7 +62,7 @@ class LoadAndRunFileCodeGenerator : public Om2ModelClassGeneratorBase {
   Status BuildCommonHelperFunctions(std::vector<DeclNode *> &items) const;
   Status BuildDispatchOp(std::vector<DeclNode *> &items,
                          const std::map<uint32_t, std::string> &type_to_func_name) const;
-  bool has_custom_kernel_ = false;
+  CustomCodegenNeeds custom_needs_;
   bool has_reserved_args_table_ = false;
 };
 }  // namespace ge
