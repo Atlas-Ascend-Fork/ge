@@ -10,6 +10,7 @@
 
 #include "cache/te_cache_space_manager.h"
 #include <climits>
+#include <new>
 #include <fstream>
 #include <fcntl.h>
 #include <dirent.h>
@@ -157,7 +158,7 @@ bool TeCacheSpaceManager::GetCacheInitFileCfg(const std::string &cacheFileRealPa
 void TeCacheSpaceManager::GetNewVersionString(char *tmpLineData, const uint32_t dataLength,
                                               std::map<std::string, std::string> &contentToUpdate,
                                               std::string &strFileData) const {
-  char *tmpBuffer = new char[EACH_LINE_MAX_SIZE];
+  char *tmpBuffer = new (std::nothrow) char[EACH_LINE_MAX_SIZE];
   if (tmpBuffer == nullptr) {
     TE_WARNLOGF("New buffer failed, unable to cache compile results.");
     return;
@@ -250,7 +251,7 @@ void TeCacheSpaceManager::UpdateOpCacheIniFile(std::string cacheFileRealPath, co
   }
 
   std::string strFileData = "";
-  char *tmpLineData = new char[EACH_LINE_MAX_SIZE];
+  char *tmpLineData = new (std::nothrow) char[EACH_LINE_MAX_SIZE];
   if (tmpLineData == nullptr) {
     TE_WARNLOGF("New buffer failed, unable to cache compile results.");
     inFileStream.close();
