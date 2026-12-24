@@ -10,14 +10,11 @@
 
 #include "aicpu_nodedef_wire_builder.h"
 
-#include <cstdlib>
-#include <cstring>
 #include <string>
 #include <securec.h>
 
 #include "aicpu_param_format.h"
 #include "graph/debug/ge_attr_define.h"
-#include "graph/ge_local_context.h"
 #include "util/constant.h"
 #include "util/util.h"
 #include "util/aicpu_log.h"
@@ -320,52 +317,23 @@ ge::Status InsertAicpuNodeDefWireToOp(const ge::OpDescPtr &op_desc_ptr, const Tr
 }
 
 namespace {
-bool GetAicpuParamFormatFromEnv(ge::AicpuParamFormat &format) {
-  constexpr char kFormatEnv[] = "AICPU_PARAM_TLV";
-  const char *value = std::getenv(kFormatEnv);
-  if (value == nullptr) {
-    return false;
-  }
-  if (std::strcmp(value, "tlv") == 0) {
-    format = ge::AicpuParamFormat::kTlv;
-  } else if (std::strcmp(value, "pb") == 0) {
-    format = ge::AicpuParamFormat::kProtobuf;
-  } else {
-    AICPUE_LOGI("Ignoring unsupported [%s] value [%s].", kFormatEnv, value);
-    return false;
-  }
-  AICPUE_LOGI("Using [%s]=[%s] for AiCPU NodeDef format.", kFormatEnv, value);
-  return true;
-}
+const std::string kOm2Mode = "om2";
 
-ge::AicpuParamFormat GetAicpuParamFormatFromOptions() {
-  static const std::string kOfflineModeOption = "ge.offlineMode";
-  static const std::string kModelFormatOption = "ge.modelFormat";
-  static const std::string kModelFormatTlv = "7";
-  auto &context = ge::GetThreadLocalContext();
-  std::string value;
-  if (context.GetOption(kOfflineModeOption, value) != ge::GRAPH_SUCCESS &&
-      context.GetOption(kModelFormatOption, value) != ge::GRAPH_SUCCESS) {
-    AICPUE_LOGI("Neither [%s] nor [%s] is set. Using PB for AiCPU NodeDef.", kOfflineModeOption.c_str(),
-                kModelFormatOption.c_str());
+ge::AicpuParamFormat GetAicpuParamFormat(const ge::ComputeGraphPtr &graph) {
+  std::string om_mode;
+  if ((graph == nullptr) || !ge::AttrUtils::GetStr(*graph, ge::ATTR_NAME_OM_MODE, om_mode)) {
+    AICPUE_LOGI("Graph attribute [%s] is not set. Using PB for AiCPU NodeDef.", ge::ATTR_NAME_OM_MODE.c_str());
     return ge::AicpuParamFormat::kProtobuf;
   }
-  const bool use_tlv = value == kModelFormatTlv;
-  AICPUE_LOGI("AiCPU NodeDef context option value [%s]. Using %s.", value.c_str(), use_tlv ? "TLV" : "PB");
+  const bool use_tlv = om_mode == kOm2Mode;
+  AICPUE_LOGI("AiCPU NodeDef graph attribute [%s]=[%s]. Using %s.", ge::ATTR_NAME_OM_MODE.c_str(), om_mode.c_str(),
+              use_tlv ? "TLV" : "PB");
   return use_tlv ? ge::AicpuParamFormat::kTlv : ge::AicpuParamFormat::kProtobuf;
-}
-
-ge::AicpuParamFormat GetAicpuParamFormatFromContext() {
-  auto format = ge::AicpuParamFormat::kProtobuf;
-  if (GetAicpuParamFormatFromEnv(format)) {
-    return format;
-  }
-  return GetAicpuParamFormatFromOptions();
 }
 }  // namespace
 
-ge::Status BuildAndInsertAicpuNodeDef(const ge::OpDescPtr &op_desc_ptr) {
-  const auto format = GetAicpuParamFormatFromContext();
+ge::Status BuildAndInsertAicpuNodeDef(const ge::OpDescPtr &op_desc_ptr, const ge::ComputeGraphPtr &graph) {
+  const auto format = GetAicpuParamFormat(graph);
   if (format == ge::AicpuParamFormat::kTlv) {
     AICPUE_LOGI("Building AiCPU NodeDef as TLV, op[%s].", op_desc_ptr->GetNamePtr());
     TransNodeDef node_def;

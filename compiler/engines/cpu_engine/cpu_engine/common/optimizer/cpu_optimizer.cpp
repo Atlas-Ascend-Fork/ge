@@ -220,7 +220,7 @@ ge::Status CpuOptimizer::BuildAndSetFusedAicpuNodeDef(const ge::NodePtr &node, c
     return ge::SUCCESS;
   }
 
-  return BuildAndInsertAicpuNodeDef(op_desc_ptr);
+  return BuildAndInsertAicpuNodeDef(op_desc_ptr, node->GetOwnerComputeGraph());
 }
 
 ge::Status CpuOptimizer::OptimizeFusedGraph(ge::ComputeGraph &graph,

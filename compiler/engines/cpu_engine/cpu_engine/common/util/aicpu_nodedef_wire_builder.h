@@ -26,9 +26,9 @@ ge::Status InsertAicpuNodeDefWireToOp(const ge::OpDescPtr &op_desc_ptr,
                                       const ge::aicpu_trans::AicpuTransNodeDefInfo &node_def,
                                       const std::string &attr_name);
 
-// ---- 统一分发入口：按编译上下文格式选择 TLV/PB 构造并写入对应属性 ----
+// ---- 统一分发入口：按所属图的 OM 模式选择 TLV/PB 构造并写入对应属性 ----
 // 对应既有调用形态 BuildAicpuNodeDef + InsertAicpuNodeDefToOp(kCustomizedOpDef) 的替换
-ge::Status BuildAndInsertAicpuNodeDef(const ge::OpDescPtr &op_desc_ptr);
+ge::Status BuildAndInsertAicpuNodeDef(const ge::OpDescPtr &op_desc_ptr, const ge::ComputeGraphPtr &graph);
 
 }  // namespace aicpu
 

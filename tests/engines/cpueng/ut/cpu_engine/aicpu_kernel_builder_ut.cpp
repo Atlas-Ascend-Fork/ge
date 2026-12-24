@@ -10,7 +10,6 @@
 
 #include <gtest/gtest.h>
 #include <algorithm>
-#include <cstdlib>
 #include <securec.h>
 
 #include "aicpu_engine/engine/aicpu_engine.h"
@@ -20,6 +19,7 @@
 
 #include "common/sgt_slice_type.h"
 #include "ge/ge_api_types.h"
+#include "graph/debug/ge_attr_define.h"
 #include "graph/ge_context.h"
 #include "graph/ge_local_context.h"
 #include "graph/utils/op_desc_utils_ex.h"
@@ -30,11 +30,6 @@
 using namespace aicpu;
 using namespace ge;
 using namespace std;
-
-namespace {
-// need fix when update libgraph.so in blue zone
-const std::string ATTR_NAME_TENSOR_NO_TILING_MEM_TYPE = "_tensor_no_tiling_mem_type";
-}  // namespace
 
 TEST(AicpuKernelBuilder, Initialize_SUCCESS) {
   map<string, string> options;
@@ -454,52 +449,28 @@ TEST(AicpuKernelBuilder, Initialize_Split_FAIL) {
 }
 
 namespace {
-class AicpuNodeDefTlvTest : public testing::Test {
- protected:
-  void SetUp() override {
-    graph_options_ = GetThreadLocalContext().GetAllGraphOptions();
-    const char *value = std::getenv("AICPU_PARAM_TLV");
-    had_env_ = value != nullptr;
-    if (had_env_) {
-      env_value_ = value;
-    }
-  }
+class AicpuNodeDefTlvTest : public testing::Test {};
 
-  void TearDown() override {
-    GetThreadLocalContext().SetGraphOption(graph_options_);
-    EXPECT_EQ(had_env_ ? setenv("AICPU_PARAM_TLV", env_value_.c_str(), 1) : unsetenv("AICPU_PARAM_TLV"), 0);
-  }
-
- private:
-  std::map<std::string, std::string> graph_options_;
-  bool had_env_ = false;
-  std::string env_value_;
-};
-
-TEST_F(AicpuNodeDefTlvTest, SelectsEncodingByEnvironmentAndOptionPriority) {
+TEST_F(AicpuNodeDefTlvTest, SelectsEncodingByOwnerGraphOmMode) {
   struct TestCase {
     const char *name;
-    const char *env;
-    std::map<std::string, std::string> options;
+    const char *om_mode;
     bool tlv;
   };
   const TestCase cases[] = {
-      {"default", nullptr, {}, false},
-      {"online", nullptr, {{"ge.modelFormat", "7"}}, true},
-      {"offline", nullptr, {{"ge.offlineMode", "7"}}, true},
-      {"offline priority", nullptr, {{"ge.offlineMode", "0"}, {"ge.modelFormat", "7"}}, false},
-      {"other option value", nullptr, {{"ge.modelFormat", "invalid"}}, false},
-      {"env tlv priority", "tlv", {{"ge.offlineMode", "0"}}, true},
-      {"env pb priority", "pb", {{"ge.offlineMode", "7"}}, false},
-      {"invalid env fallback", "invalid", {{"ge.modelFormat", "7"}}, true},
-      {"empty env fallback", "", {{"ge.offlineMode", "7"}}, true},
+      {"default", nullptr, false},   {"om", "om", false},  {"om2", "om2", true},
+      {"unknown", "invalid", false}, {"empty", "", false},
   };
   for (const auto &item : cases) {
     SCOPED_TRACE(item.name);
-    ASSERT_EQ(item.env == nullptr ? unsetenv("AICPU_PARAM_TLV") : setenv("AICPU_PARAM_TLV", item.env, 1), 0);
-    GetThreadLocalContext().SetGraphOption(item.options);
+    auto graph = std::make_shared<ComputeGraph>("partition_graph");
+    if (item.om_mode != nullptr) {
+      ASSERT_TRUE(AttrUtils::SetStr(*graph, ge::ATTR_NAME_OM_MODE, item.om_mode));
+    }
     const auto op = std::make_shared<OpDesc>("add", "Add");
-    ASSERT_EQ(BuildAndInsertAicpuNodeDef(op), SUCCESS);
+    const auto graph_node = graph->AddNode(op);
+    ASSERT_NE(graph_node, nullptr);
+    ASSERT_EQ(BuildAndInsertAicpuNodeDef(op, graph_node->GetOwnerComputeGraph()), SUCCESS);
     Buffer payload;
     ASSERT_TRUE(AttrUtils::GetZeroCopyBytes(op, kCustomizedOpDef, payload));
     EXPECT_EQ(IsAicpuTlvPayload(payload.GetData(), payload.GetSize(), kAicpuNodeDefWireMagic), item.tlv);
@@ -515,15 +486,26 @@ TEST_F(AicpuNodeDefTlvTest, SelectsEncodingByEnvironmentAndOptionPriority) {
   }
 }
 
+TEST_F(AicpuNodeDefTlvTest, UsesPbWhenOwnerGraphIsMissing) {
+  const auto op = std::make_shared<OpDesc>("add", "Add");
+  ASSERT_EQ(BuildAndInsertAicpuNodeDef(op, nullptr), SUCCESS);
+  Buffer payload;
+  ASSERT_TRUE(AttrUtils::GetZeroCopyBytes(op, kCustomizedOpDef, payload));
+  EXPECT_FALSE(IsAicpuTlvPayload(payload.GetData(), payload.GetSize(), kAicpuNodeDefWireMagic));
+}
+
 void BuildMetadataPayload(const OpDescPtr &op, const char *encoding, Buffer &payload) {
-  ASSERT_EQ(setenv("AICPU_PARAM_TLV", encoding, 1), 0);
   const GeTensorDesc tensor(GeShape({2, 3}), FORMAT_ND, DT_INT32);
   ASSERT_EQ(op->AddInputDesc("x", tensor), GRAPH_SUCCESS);
   ASSERT_EQ(op->AddOutputDesc("y", tensor), GRAPH_SUCCESS);
   ASSERT_TRUE(AttrUtils::SetBool(op, "exclusive", false));
   ASSERT_TRUE(AttrUtils::SetListInt(op, "axes", {0, -1}));
   ASSERT_TRUE(AttrUtils::SetStr(op, "opKernelLib", kAicpuKernelInfoChoice));
-  ASSERT_EQ(BuildAndInsertAicpuNodeDef(op), SUCCESS);
+  auto graph = std::make_shared<ComputeGraph>("partition_graph");
+  ASSERT_TRUE(AttrUtils::SetStr(*graph, ge::ATTR_NAME_OM_MODE, std::string(encoding) == "tlv" ? "om2" : "om"));
+  const auto node = graph->AddNode(op);
+  ASSERT_NE(node, nullptr);
+  ASSERT_EQ(BuildAndInsertAicpuNodeDef(op, node->GetOwnerComputeGraph()), SUCCESS);
   ASSERT_TRUE(AttrUtils::GetZeroCopyBytes(op, kCustomizedOpDef, payload));
 }
 
@@ -581,8 +563,7 @@ TEST_F(AicpuNodeDefTlvTest, PacksPayloadVerbatim) {
     ASSERT_TRUE(AttrUtils::SetInt(op, "_unknown_shape_type", DEPEND_IN_SHAPE));
     const auto node = graph->AddNode(op);
     ASSERT_NE(node, nullptr);
-    // The task packer must not reselect a format when the option changes.
-    ASSERT_EQ(setenv("AICPU_PARAM_TLV", tlv ? "pb" : "tlv", 1), 0);
+    // The task packer must not reselect a format after the NodeDef payload is built.
     CpuKernelBuilder builder;
     const RunContext run_context{};
     std::vector<domi::TaskDef> tasks;
@@ -602,8 +583,11 @@ TEST_F(AicpuNodeDefTlvTest, PacksPayloadVerbatim) {
 }
 
 void BuildAndDecodeTlvAttrs(const OpDescPtr &op, aicpu_trans::AicpuNodeDefTransport &decoded) {
-  ASSERT_EQ(setenv("AICPU_PARAM_TLV", "tlv", 1), 0);
-  ASSERT_EQ(BuildAndInsertAicpuNodeDef(op), SUCCESS);
+  auto graph = std::make_shared<ComputeGraph>("partition_graph");
+  ASSERT_TRUE(AttrUtils::SetStr(*graph, ge::ATTR_NAME_OM_MODE, "om2"));
+  const auto node = graph->AddNode(op);
+  ASSERT_NE(node, nullptr);
+  ASSERT_EQ(BuildAndInsertAicpuNodeDef(op, node->GetOwnerComputeGraph()), SUCCESS);
   Buffer payload;
   ASSERT_TRUE(AttrUtils::GetZeroCopyBytes(op, kCustomizedOpDef, payload));
   ASSERT_EQ(decoded.Deserialize(payload.GetData(), payload.GetSize()), aicpu_trans::AicpuTransStatus::kOk);
@@ -629,7 +613,7 @@ TEST_F(AicpuNodeDefTlvTest, EncodesScalarAndTensorAttrs) {
   EXPECT_FLOAT_EQ(attr->GetF(), 1.25F);
   ASSERT_EQ(node.FindAttr("empty", attr), Status::kOk);
   EXPECT_TRUE(attr->HasS());
-  EXPECT_TRUE(attr->GetS().empty());
+  EXPECT_TRUE(attr->GetString().empty());
   ASSERT_EQ(node.FindAttr("dtype", attr), Status::kOk);
   EXPECT_EQ(attr->GetType(), DT_INT32);
   ASSERT_EQ(node.FindAttr("tensor", attr), Status::kOk);
@@ -679,7 +663,6 @@ TEST_F(AicpuNodeDefTlvTest, HandlesUnconvertibleValues) {
 }
 
 TEST_F(AicpuNodeDefTlvTest, PreservesMissingOptionalInputOnlyWhenPlaceholderIsEnabled) {
-  ASSERT_EQ(setenv("AICPU_PARAM_TLV", "tlv", 1), 0);
   for (const bool placeholder : {false, true}) {
     SCOPED_TRACE(placeholder);
     const auto op = std::make_shared<OpDesc>("optional_add", "Add");
@@ -690,36 +673,43 @@ TEST_F(AicpuNodeDefTlvTest, PreservesMissingOptionalInputOnlyWhenPlaceholderIsEn
     ASSERT_EQ(op->AddOutputDesc("y", input), GRAPH_SUCCESS);
     ASSERT_TRUE(AttrUtils::SetBool(op, kOptionalInputPlaceholder, placeholder));
     ASSERT_TRUE(AttrUtils::SetInt(op, "_unknown_shape_type", DEPEND_IN_SHAPE));
-    ASSERT_EQ(BuildAndInsertAicpuNodeDef(op), SUCCESS);
+    auto graph = std::make_shared<ComputeGraph>("partition_graph");
+    ASSERT_TRUE(AttrUtils::SetStr(*graph, ge::ATTR_NAME_OM_MODE, "om2"));
+    const auto node = graph->AddNode(op);
+    ASSERT_NE(node, nullptr);
+    ASSERT_EQ(BuildAndInsertAicpuNodeDef(op, node->GetOwnerComputeGraph()), SUCCESS);
     Buffer bytes;
     ASSERT_TRUE(AttrUtils::GetZeroCopyBytes(op, kCustomizedOpDef, bytes));
     using Status = aicpu_trans::AicpuTransStatus;
     aicpu_trans::AicpuNodeDefTransport decoded;
     ASSERT_EQ(decoded.Deserialize(bytes.GetData(), bytes.GetSize()), Status::kOk);
-    const auto &node = decoded.GetNodeDef();
-    ASSERT_EQ(node.GetInputCount(), placeholder ? 2U : 1U);
+    const auto &node_def = decoded.GetNodeDef();
+    ASSERT_EQ(node_def.GetInputCount(), placeholder ? 2U : 1U);
     const aicpu_trans::AicpuTransTensorInfo *tensor = nullptr;
     if (placeholder) {
-      ASSERT_EQ(node.GetInput(0, tensor), Status::kOk);
+      ASSERT_EQ(node_def.GetInput(0, tensor), Status::kOk);
       EXPECT_TRUE(tensor->HasTensorShape());
       EXPECT_TRUE(tensor->GetTensorShape().GetDims().empty());
     }
-    ASSERT_EQ(node.GetInput(placeholder ? 1U : 0U, tensor), Status::kOk);
+    ASSERT_EQ(node_def.GetInput(placeholder ? 1U : 0U, tensor), Status::kOk);
     EXPECT_EQ(tensor->GetName(), "x");
     EXPECT_TRUE(tensor->GetTensorShape().GetUnknownRank());
     EXPECT_EQ(tensor->GetTensorShape().GetDims(), (std::vector<int64_t>{-1, 2}));
-    ASSERT_EQ(node.GetOutput(0, tensor), Status::kOk);
+    ASSERT_EQ(node_def.GetOutput(0, tensor), Status::kOk);
     EXPECT_TRUE(tensor->GetTensorShape().GetUnknownRank());
   }
 }
 
 TEST_F(AicpuNodeDefTlvTest, RejectsNullOutputDescriptorBeforePublishingPayload) {
-  ASSERT_EQ(setenv("AICPU_PARAM_TLV", "tlv", 1), 0);
   const auto op = std::make_shared<OpDesc>("null_output", "Add");
   ASSERT_EQ(op->AddOutputDesc("y", GeTensorDesc(GeShape({2}), FORMAT_ND, DT_INT32)), GRAPH_SUCCESS);
   auto original = op->impl_->outputs_desc_.at(0);
   op->impl_->outputs_desc_.at(0).reset();
-  const auto ret = BuildAndInsertAicpuNodeDef(op);
+  auto graph = std::make_shared<ComputeGraph>("partition_graph");
+  ASSERT_TRUE(AttrUtils::SetStr(*graph, ge::ATTR_NAME_OM_MODE, "om2"));
+  const auto node = graph->AddNode(op);
+  ASSERT_NE(node, nullptr);
+  const auto ret = BuildAndInsertAicpuNodeDef(op, node->GetOwnerComputeGraph());
   op->impl_->outputs_desc_.at(0) = original;
   EXPECT_NE(ret, SUCCESS);
   Buffer payload;
