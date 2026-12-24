@@ -27,11 +27,22 @@ function LOG_DO() {
     "$@"
 }
 
-# 第三方库 Boost 安装时 b2 会逐文件打印 "common.copy <file>"（实测每个 UT/ST job 约 3.2 万行），
-# 对门禁排障没有价值：完整输出仍写入日志文件，只在步骤日志中剔除这类行。
+# 步骤日志只保留排障需要的内容。下面几类刷屏行对排障没有价值：完整输出仍写入日志文件，
+# 只是不在步骤日志中重复展示。每项为 "说明@@正则"，正则使用 grep -E 语法并从行首匹配。
+LOG_FOLD_RULES=(
+    "Boost 安装拷贝明细(common.copy)@@^common\.copy "
+    "GE 运行时 DEBUG/INFO 日志@@^([0-9]+: )?\[(DEBUG|INFO)\] GE\("
+    "废弃头文件 #pragma message 警告@@^[^ ]+:[0-9]+:[0-9]+: note: '#pragma message: Warning: |^ *[0-9]+ \| *\"Warning: "
+)
+
 # grep 无输出时返回 1，用 || true 避免改变被包裹命令的退出码
-function FOLD_BOOST_COPY_LOG() {
-    LC_ALL=C grep -a --line-buffered -v -E '^common\.copy ' || true
+function FOLD_STEP_LOG() {
+    local args=()
+    local rule
+    for rule in "${LOG_FOLD_RULES[@]}"; do
+        args+=(-e "${rule##*@@}")
+    done
+    LC_ALL=C grep -a --line-buffered -v -E "${args[@]}" || true
 }
 
 function LOG_DO_TEE() {
@@ -42,10 +53,15 @@ function LOG_DO_TEE() {
     echo -e "${BPurple}[Command]${Color_Off} ${date_time} ${Purple}$*${Color_Off}"
     local old_pipefail=$(set -o | grep pipefail | awk '{print $2}')
     set -o pipefail
-    "$@" 2>&1 | tee "$log_file" | FOLD_BOOST_COPY_LOG
+    "$@" 2>&1 | tee "$log_file" | FOLD_STEP_LOG
     local ret=$?
-    local fold=$(LC_ALL=C grep -a -c '^common\.copy ' "$log_file" 2>/dev/null || true)
-    [ "${fold:-0}" -gt 0 ] && echo "[LOG Fold] 已在步骤日志中折叠 ${fold} 行 Boost 安装拷贝明细(common.copy)，完整输出见 ${log_file##*/}"
+    local rule name count folded=""
+    for rule in "${LOG_FOLD_RULES[@]}"; do
+        name="${rule%%@@*}"
+        count=$(LC_ALL=C grep -a -c -E -e "${rule##*@@}" "$log_file" 2>/dev/null || true)
+        [ "${count:-0}" -gt 0 ] && folded="${folded}，${name} ${count} 行"
+    done
+    [ -n "$folded" ] && echo "[LOG Fold] 已在步骤日志中折叠（完整输出见 ${log_file##*/}）${folded}"
     [ "$old_pipefail" = "off" ] && set +o pipefail
     return $ret
 }
@@ -172,16 +188,13 @@ function check_slow_tests() {
     echo "[check_slow_tests] Found ${#modified_tests[@]} modified TEST_F cases"
 
     declare -A test_times
-    while IFS= read -r line; do
-        if [[ "$line" =~ \[.*OK.*\].*\(.*ms\) ]]; then
-            local test_name time_ms
-            test_name=$(echo "$line" | sed 's/.*\[       OK \] //' | sed 's/ (.*//')
-            time_ms=$(echo "$line" | grep -oE '\([0-9]+ ms\)' | grep -oE '[0-9]+')
-            if [ -n "$test_name" ] && [ -n "$time_ms" ]; then
-                test_times["$test_name"]="$time_ms"
-            fi
-        fi
-    done < <(grep '\[       OK \]' "$log_file" 2>/dev/null)
+    while read -r test_name time_ms; do
+        [ -n "$test_name" ] && test_times["$test_name"]="${time_ms:-}"
+    done < <(awk '
+        index($0, "[       OK ]") && match($0, /\([0-9]+ ms\)/) {
+            s = $0; sub(/.*\[       OK \] /, "", s); sub(/ \(.*/, "", s)
+            print s, substr($0, RSTART + 1, RLENGTH - 5)
+        }' "$log_file" 2>/dev/null)
 
     echo ""
     echo "=========================================="

@@ -1066,15 +1066,20 @@ graphStatus LowerStridedSlice(const NodePtr &node) {
   GE_ASSERT_TRUE(AttrUtils::GetInt(node->GetOpDesc(), "new_axis_mask", mask_attr.new_axis_mask));
   GE_ASSERT_TRUE(AttrUtils::GetInt(node->GetOpDesc(), "shrink_axis_mask", mask_attr.shrink_axis_mask));
 
-  auto stride_list_end_index = stride_list.size() - 1;
-  LOWERING_WARN_RECORD_REASON(stride_list[stride_list_end_index] == 1, node,
-                              "The end stride is %ld, it must be equal to one.", stride_list[stride_list_end_index]);
+  // begin 可以比 strides 长。未显式指定的维度按步长 1 处理，尾维检查和索引构造使用同一规则。
+  const auto stride_at = [&stride_list](size_t i) -> int64_t { return i < stride_list.size() ? stride_list[i] : 1; };
+  // ellipsis 和 new_axis 会改变索引与输入轴的对应关系，沿用最后一个显式步长的检查。
+  const auto last_stride = (mask_attr.ellipsis_mask == 0 && mask_attr.new_axis_mask == 0)
+                               ? stride_at(x_dims.size() - 1U)
+                               : stride_list.back();
+  LOWERING_WARN_RECORD_REASON(last_stride == 1, node, "The end stride is %ld, it must be equal to one.", last_stride);
 
   for (size_t i = 0; i < begin_list.size(); ++i) {
-    LOWERING_WARN_RECORD_REASON(stride_list[i] >= 0, node,
-                                "The value stride is %ld, it must be greater than or equal to zero.", stride_list[i]);
+    const auto stride = stride_at(i);
+    LOWERING_WARN_RECORD_REASON(stride >= 0, node, "The value stride is %ld, it must be greater than or equal to zero.",
+                                stride);
     index_input.start_indexes.push_back(begin_list[i] >= 0 ? Symbol(begin_list[i]) : Symbol(begin_list[i]) + x_dims[i]);
-    index_input.strides_indexes.push_back(Symbol(stride_list[i]));
+    index_input.strides_indexes.push_back(Symbol(stride));
   }
   LOWERING_WARN_RECORD_REASON(InferShapeStridedSlice(x_dims, mask_attr, index_input) == GRAPH_SUCCESS, node,
                               "Failed to InferShapeStridedSlice, please see stridedslice.cpp log");

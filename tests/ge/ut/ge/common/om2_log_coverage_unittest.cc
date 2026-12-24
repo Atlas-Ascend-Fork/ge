@@ -79,7 +79,8 @@ TEST(Om2LogCoverageUt, GetMagicRejectsUnsupportedMagic) {
   EXPECT_EQ(ge::Om2CodegenUtils::GetMagic(op_desc, magic), ge::PARAM_INVALID);
 }
 
-TEST(Om2LogCoverageUt, MemcpyAsyncRejectsTsOutputMemoryType) {
+TEST(Om2LogCoverageUt, MemcpyAsyncParsesTsOutputMemoryType) {
+  constexpr int64_t kHbmMemoryType = 0x1;  // RT_MEMORY_HBM
   ge::AstContext ast_ctx;
   ge::AstBuildContext ast(ast_ctx);
   auto builder = std::make_shared<ge::MemcpyAsyncTaskCodeBuilder>(ast);
@@ -97,7 +98,17 @@ TEST(Om2LogCoverageUt, MemcpyAsyncRejectsTsOutputMemoryType) {
   (void)ge::AttrUtils::SetListInt(op_desc, ge::ATTR_NAME_OUTPUT_MEM_TYPE_LIST, {kTsMemoryType});
 
   ge::om2::TaskRunParam task_run_param;
-  EXPECT_EQ(builder->ParseTaskRunParam(task_def, rts_param, op_desc, task_run_param), ge::FAILED);
+  EXPECT_EQ(builder->ParseTaskRunParam(task_def, rts_param, op_desc, task_run_param), ge::SUCCESS);
+  ASSERT_EQ(task_run_param.parsed_output_addrs.size(), 1U);
+  EXPECT_EQ(task_run_param.parsed_output_addrs[0U].memory_type, static_cast<uint64_t>(kTsMemoryType));
+
+  // 张量级属性与算子级属性不一致时，以张量级属性为准
+  (void)op_desc->AddOutputDesc(ge::GeTensorDesc(ge::GeShape({1}), ge::FORMAT_ND, ge::DT_FLOAT));
+  ASSERT_TRUE(ge::AttrUtils::SetInt(op_desc->MutableOutputDesc(0U), ge::ATTR_NAME_TENSOR_MEM_TYPE, kHbmMemoryType));
+  ge::om2::TaskRunParam tensor_task_run_param;
+  EXPECT_EQ(builder->ParseTaskRunParam(task_def, rts_param, op_desc, tensor_task_run_param), ge::SUCCESS);
+  ASSERT_EQ(tensor_task_run_param.parsed_output_addrs.size(), 1U);
+  EXPECT_NE(tensor_task_run_param.parsed_output_addrs[0U].memory_type, static_cast<uint64_t>(kTsMemoryType));
 }
 
 TEST(Om2LogCoverageUt, DeserializeAippRejectsInvalidDimInfo) {

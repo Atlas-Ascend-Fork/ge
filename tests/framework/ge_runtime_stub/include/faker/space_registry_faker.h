@@ -19,6 +19,8 @@ namespace gert {
 using OpTypesToImplMap = std::map<OpImplRegisterV2::OpType, OpImplKernelRegistry::OpImplFunctionsV2>;
 int SuperSystem(const char *cmd, char *retmsg, int msg_len);
 std::string GetTempOppBasePath();
+// 当前进程独占的 OPP 包根目录（以 / 结尾），桩 .so 等文件按进程隔离
+std::string GetProcOppBasePath();
 void DestroyTempOppPath();
 std::vector<std::string> CreateSceneInfo();
 void CreateVersionInfo();

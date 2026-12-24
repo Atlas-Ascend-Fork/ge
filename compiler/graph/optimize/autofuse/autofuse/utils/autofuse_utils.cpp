@@ -826,6 +826,10 @@ bool AutofuseUtils::IsUbScalar(const std::vector<ge::Expression> &repeats) {
   });
 }
 
+bool AutofuseUtils::IsConcatOpType(const std::string &node_type) {
+  return node_type == "Concat" || node_type == "ConcatD" || node_type == "ConcatV2" || node_type == "ConcatV2D";
+}
+
 bool AutofuseUtils::IsSplitType(const std::string &node_type) {
   return std::find(SPLIT_TYPES.begin(), SPLIT_TYPES.end(), node_type) != SPLIT_TYPES.end();
 }

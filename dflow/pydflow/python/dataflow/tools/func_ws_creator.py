@@ -152,8 +152,7 @@ class FuncWsCreator:
 
     def _gen_func_code(self):
         f_path = os.path.join(self.ws_dir, self.src_dir)
-        if not os.path.exists(f_path):
-            os.makedirs(f_path)
+        os.makedirs(f_path, exist_ok=True)
         f_path = os.path.join(f_path, self.cpp_name)
         with open(f_path, "w") as f:
             clz_name = self.clz_name
@@ -169,8 +168,7 @@ class FuncWsCreator:
             )
         log.info("create cpp file %s end", f_path)
         f_path = os.path.join(self.ws_dir, self.py_src_dir)
-        if not os.path.exists(f_path):
-            os.makedirs(f_path)
+        os.makedirs(f_path, exist_ok=True)
         if not self._has_func_object():
             f_path = os.path.join(f_path, self.py_name)
             with open(f_path, "w") as f:

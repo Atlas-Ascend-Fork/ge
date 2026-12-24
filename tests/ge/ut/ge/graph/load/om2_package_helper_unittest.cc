@@ -14,6 +14,7 @@
 #include "framework/common/zip_archive_writer.h"
 #include "common/om2/codegen/om2_codegen.h"
 #include "common/om2/codegen/om2_codegen_types.h"
+#include "common/om2/codegen/om2_codegen_utils.h"
 #include "framework/om2/model_data/gert_model_data.h"
 #include "framework/common/gert_model_data_utils.h"
 #include "framework/common/om2_feature_list.h"
@@ -176,10 +177,16 @@ void ExpectVisualJsonCanLoad(const Archive &archive, const std::string &expected
   ASSERT_FALSE(pb_json["graph"][0]["op"].empty());
 }
 
-class TestPortableCustomOp : public PortableOp, public EagerExecuteOp {
+// Callback 变体等用例复用：CheckEagerCapabilityInterfaces 要求 kUpdateCallback 策略必须实现
+// ArgsUpdater，故桩类一并实现（对 kNone/Portable 用例无副作用）
+class TestPortableCustomOp : public PortableOp, public EagerExecuteOp, public ArgsUpdater {
  public:
   graphStatus Execute(gert::EagerOpExecutionContext *ctx) override {
     return SUCCESS;
+  }
+
+  graphStatus UpdateHostArgs(gert::UpdateArgsContext *ctx) override {
+    return GRAPH_SUCCESS;
   }
 
   graphStatus Serialize(std::vector<uint8_t> &buffer) override {
@@ -206,23 +213,8 @@ class TestCapabilityProviderCustomOp : public EagerExecuteOp, public CustomOpCap
   }
 };
 
-// 非 Portable 拦截对照：仅实现 EagerExecuteOp + ArgsUpdater、不继承 PortableOp（kernel 由算子 so
-// 自管形态），无法序列化进 custom_ops binaries。OM2 离线打包要求全部 custom store 自定义算子
-// 实现 PortableOp，须在构建期被 CapabilityCheck 拒绝（Callback 与 kNone 模式同判）
-class TestNonPortableCustomOp : public EagerExecuteOp, public ArgsUpdater {
- public:
-  graphStatus Execute(gert::EagerOpExecutionContext *ctx) override {
-    return SUCCESS;
-  }
-
-  graphStatus UpdateHostArgs(gert::UpdateArgsContext *ctx) override {
-    return GRAPH_SUCCESS;
-  }
-};
-
 // Python 门禁放行对照：继承 FrameworkHostedOp（不继承 provider）的 C++ 宿主实现，不得被 Python 门禁拒绝。
-// 同时实现 PortableOp 且 Serialize 非空：非 Portable 形态已由 CapabilityCheck 拒绝
-// （见 BuildOm2ModelData_NonPortableCustomOp_Rejected），不在本对照的验证范围
+// 同时实现 PortableOp 且 Serialize 非空，可正常进 custom_ops binaries 序列化链。
 class TestFrameworkHostedCustomOp : public EagerExecuteOp, public PortableOp, public FrameworkHostedOp {
  public:
   graphStatus Execute(gert::EagerOpExecutionContext *ctx) override {
@@ -2109,6 +2101,160 @@ TEST_F(Om2PackageHelperUt, BuildKernelBinaries_WithAtomicKernel_Ok) {
             0);
 }
 
+TEST_F(Om2PackageHelperUt, BuildKernelBinaries_ShouldCollectMultiLaunchKernels_WhenAnnotatedLaunchAttrsProvided) {
+  auto ge_model = std::make_shared<GeModel>();
+  const std::string launch0_kernel = "annotated_launch0_kernel";
+  const std::string launch1_kernel = "annotated_launch1_kernel";
+  const std::string missing_kernel = "annotated_missing_kernel";
+  const char launch0_data[] = "fake_launch0_bin";
+  const char launch1_data[] = "fake_launch1_bin";
+  ge_model->GetTBEKernelStore().AddKernel(std::make_shared<ge::OpKernelBin>(
+      launch0_kernel, std::vector<char>(launch0_data, launch0_data + strlen(launch0_data))));
+  ge_model->GetTBEKernelStore().AddKernel(std::make_shared<ge::OpKernelBin>(
+      launch1_kernel, std::vector<char>(launch1_data, launch1_data + strlen(launch1_data))));
+  ASSERT_TRUE(ge_model->GetTBEKernelStore().Build());
+
+  auto graph = std::make_shared<ComputeGraph>("g1");
+  GeTensorDesc tensor_desc(GeShape({1, 1}), FORMAT_ND, DT_FLOAT);
+  auto custom_desc = std::make_shared<OpDesc>("custom_op", "CustomOp");
+  (void)custom_desc->AddInputDesc(tensor_desc);
+  (void)custom_desc->AddOutputDesc(tensor_desc);
+  const auto launch_attr = [](const size_t index) {
+    return ATTR_NAME_CUSTOM_LAUNCH_PREFIX + std::to_string(index) + "_" + ATTR_NAME_TBE_KERNEL_NAME;
+  };
+  (void)AttrUtils::SetStr(custom_desc, launch_attr(0U), launch0_kernel);
+  (void)AttrUtils::SetStr(custom_desc, launch_attr(1U), launch1_kernel);
+  // 同一 kernel 重复出现：已收集，跳过
+  (void)AttrUtils::SetStr(custom_desc, launch_attr(2U), launch0_kernel);
+  // kernel store 中不存在：查找失败，跳过
+  (void)AttrUtils::SetStr(custom_desc, launch_attr(3U), missing_kernel);
+  // 空 kernel 名：GetStr 命中但 empty，终止循环
+  (void)AttrUtils::SetStr(custom_desc, launch_attr(4U), "");
+  auto custom_node = graph->AddNode(custom_desc);
+  ASSERT_NE(custom_node, nullptr);
+  graph->SetGraphUnknownFlag(false);
+  ge_model->SetGraph(graph);
+
+  gert::GertModelData model_data;
+  gert::InitGertModelData(model_data);
+  ASSERT_EQ(Om2PackageHelper::BuildKernelBinaries(ge_model, model_data), SUCCESS);
+  ASSERT_EQ(model_data.kernels->binaries.size(), 2U);
+  EXPECT_EQ(std::string(gert::GertGetStr(model_data.kernels->binaries[0]->file_name)), launch0_kernel + ".o");
+  EXPECT_EQ(std::string(gert::GertGetStr(model_data.kernels->binaries[1]->file_name)), launch1_kernel + ".o");
+}
+
+TEST_F(Om2PackageHelperUt, BuildKernelBinaries_ShouldHashFileName_WhenNormalAndAtomicKernelContainKernelSuffix) {
+  auto ge_model = std::make_shared<GeModel>();
+  const std::string normal_kernel = "normal__kernel0";
+  const std::string atomic_kernel = "atomic__kernel0";
+  const char normal_data[] = "normal_bin";
+  const char atomic_data[] = "atomic_bin";
+  ge_model->GetTBEKernelStore().AddKernel(std::make_shared<ge::OpKernelBin>(
+      normal_kernel, std::vector<char>(normal_data, normal_data + strlen(normal_data))));
+  ge_model->GetTBEKernelStore().AddKernel(std::make_shared<ge::OpKernelBin>(
+      atomic_kernel, std::vector<char>(atomic_data, atomic_data + strlen(atomic_data))));
+  ASSERT_TRUE(ge_model->GetTBEKernelStore().Build());
+
+  auto graph = std::make_shared<ComputeGraph>("g1");
+  GeTensorDesc tensor_desc(GeShape({1, 1}), FORMAT_ND, DT_FLOAT);
+  auto add_desc = std::make_shared<OpDesc>("add1", "Add");
+  (void)add_desc->AddInputDesc(tensor_desc);
+  (void)add_desc->AddInputDesc(tensor_desc);
+  (void)add_desc->AddOutputDesc(tensor_desc);
+  (void)AttrUtils::SetStr(add_desc, "_kernelname", normal_kernel);
+  (void)AttrUtils::SetStr(add_desc, ATOMIC_ATTR_TBE_KERNEL_NAME, atomic_kernel);
+  ASSERT_NE(graph->AddNode(add_desc), nullptr);
+  graph->SetGraphUnknownFlag(false);
+  ge_model->SetGraph(graph);
+
+  gert::GertModelData model_data;
+  gert::InitGertModelData(model_data);
+  ASSERT_EQ(Om2PackageHelper::BuildKernelBinaries(ge_model, model_data), SUCCESS);
+  ASSERT_EQ(model_data.kernels->binaries.size(), 2U);
+  const std::string expected_normal = Om2CodegenUtils::GetKernelNameWithExtension(
+      normal_kernel, reinterpret_cast<const uint8_t *>(normal_data), strlen(normal_data));
+  const std::string expected_atomic = Om2CodegenUtils::GetKernelNameWithExtension(
+      atomic_kernel, reinterpret_cast<const uint8_t *>(atomic_data), strlen(atomic_data));
+  EXPECT_EQ(std::string(gert::GertGetStr(model_data.kernels->binaries[0]->file_name)), expected_normal);
+  EXPECT_EQ(std::string(gert::GertGetStr(model_data.kernels->binaries[1]->file_name)), expected_atomic);
+}
+
+TEST_F(Om2PackageHelperUt, BuildKernelBinaries_ShouldHashFileName_WhenAnnotatedLaunchKernelContainsKernelSuffix) {
+  auto ge_model = std::make_shared<GeModel>();
+  const std::string launch0_kernel = "foo__kernel0";
+  const std::string launch1_kernel = "foo__kernel1";
+  const char launch0_data[] = "launch0_bin";
+  const char launch1_data[] = "launch1_bin";
+  ge_model->GetTBEKernelStore().AddKernel(std::make_shared<ge::OpKernelBin>(
+      launch0_kernel, std::vector<char>(launch0_data, launch0_data + strlen(launch0_data))));
+  ge_model->GetTBEKernelStore().AddKernel(std::make_shared<ge::OpKernelBin>(
+      launch1_kernel, std::vector<char>(launch1_data, launch1_data + strlen(launch1_data))));
+  ASSERT_TRUE(ge_model->GetTBEKernelStore().Build());
+
+  auto graph = std::make_shared<ComputeGraph>("g1");
+  GeTensorDesc tensor_desc(GeShape({1, 1}), FORMAT_ND, DT_FLOAT);
+  auto custom_desc = std::make_shared<OpDesc>("custom_op", "CustomOp");
+  (void)custom_desc->AddInputDesc(tensor_desc);
+  (void)custom_desc->AddOutputDesc(tensor_desc);
+  const auto launch_attr = [](const size_t index) {
+    return ATTR_NAME_CUSTOM_LAUNCH_PREFIX + std::to_string(index) + "_" + ATTR_NAME_TBE_KERNEL_NAME;
+  };
+  (void)AttrUtils::SetStr(custom_desc, launch_attr(0U), launch0_kernel);
+  (void)AttrUtils::SetStr(custom_desc, launch_attr(1U), launch1_kernel);
+  ASSERT_NE(graph->AddNode(custom_desc), nullptr);
+  graph->SetGraphUnknownFlag(false);
+  ge_model->SetGraph(graph);
+
+  gert::GertModelData model_data;
+  gert::InitGertModelData(model_data);
+  ASSERT_EQ(Om2PackageHelper::BuildKernelBinaries(ge_model, model_data), SUCCESS);
+  ASSERT_EQ(model_data.kernels->binaries.size(), 2U);
+  const std::string file0 = gert::GertGetStr(model_data.kernels->binaries[0]->file_name);
+  const std::string file1 = gert::GertGetStr(model_data.kernels->binaries[1]->file_name);
+  EXPECT_EQ(file0.rfind("foo_", 0U), 0U);
+  EXPECT_EQ(file1.rfind("foo_", 0U), 0U);
+  EXPECT_NE(file0, file1);
+  EXPECT_EQ(file0.rfind(".o"), file0.size() - 2U);
+  EXPECT_EQ(file1.rfind(".o"), file1.size() - 2U);
+}
+
+TEST_F(Om2PackageHelperUt, BuildKernelBinaries_ShouldShareHashedFileName_WhenNormalAndAnnotatedUseSameKernelSuffix) {
+  const std::string kernel_name = "foo__kernel0";
+  const char bin_data[] = "shared_bin";
+  for (const bool normal_first : {true, false}) {
+    auto ge_model = std::make_shared<GeModel>();
+    ge_model->GetTBEKernelStore().AddKernel(
+        std::make_shared<ge::OpKernelBin>(kernel_name, std::vector<char>(bin_data, bin_data + strlen(bin_data))));
+    ASSERT_TRUE(ge_model->GetTBEKernelStore().Build());
+
+    auto graph = std::make_shared<ComputeGraph>("g1");
+    GeTensorDesc tensor_desc(GeShape({1, 1}), FORMAT_ND, DT_FLOAT);
+    auto add_desc = std::make_shared<OpDesc>("add1", "Add");
+    (void)add_desc->AddInputDesc(tensor_desc);
+    (void)add_desc->AddOutputDesc(tensor_desc);
+    (void)AttrUtils::SetStr(add_desc, "_kernelname", kernel_name);
+    auto custom_desc = std::make_shared<OpDesc>("custom_op", "CustomOp");
+    (void)custom_desc->AddInputDesc(tensor_desc);
+    (void)custom_desc->AddOutputDesc(tensor_desc);
+    (void)AttrUtils::SetStr(custom_desc, ATTR_NAME_CUSTOM_LAUNCH_PREFIX + "0_" + ATTR_NAME_TBE_KERNEL_NAME,
+                            kernel_name);
+    ASSERT_NE(graph->AddNode(normal_first ? add_desc : custom_desc), nullptr);
+    ASSERT_NE(graph->AddNode(normal_first ? custom_desc : add_desc), nullptr);
+    graph->SetGraphUnknownFlag(false);
+    ge_model->SetGraph(graph);
+
+    gert::GertModelData model_data;
+    gert::InitGertModelData(model_data);
+    ASSERT_EQ(Om2PackageHelper::BuildKernelBinaries(ge_model, model_data), SUCCESS);
+    const std::string expected_file = Om2CodegenUtils::GetKernelNameWithExtension(
+        kernel_name, reinterpret_cast<const uint8_t *>(bin_data), strlen(bin_data));
+    ASSERT_EQ(model_data.kernels->binaries.size(), 1U);
+    EXPECT_EQ(std::string(gert::GertGetStr(model_data.kernels->binaries[0]->file_name)), expected_file);
+    EXPECT_EQ(model_data.kernels->binaries[0]->data_size, strlen(bin_data));
+    EXPECT_EQ(memcmp(model_data.kernels->binaries[0]->data.get(), bin_data, strlen(bin_data)), 0);
+  }
+}
+
 TEST_F(Om2PackageHelperUt, BuildKernelBinaries_WithAtomicKernel_Success) {
   auto ge_model = std::make_shared<GeModel>();
   const char atomic_kernel_data[] = "fake_atomic_tbe_kernel_bin";
@@ -2928,64 +3074,10 @@ TEST_F(Om2PackageHelperUt, StaticBuildPreservesExistingOutputAndOriginalWeightSl
   EXPECT_EQ(data.manifest->model_num, 2U);
 }
 
-// ===== OM2 Custom Op 暂不支持能力门禁（Python/AnnotatedArgs/Callback 非 PortableOp/辅流申报/HCCL Custom 路由）=====
-// 拒绝路径均在 BuildCustomKernelBinaries/Serialize/codegen 之前失败，无成功产物、无动态编译开销
-
-TEST_F(Om2PackageHelperUt, BuildOm2ModelData_AnnotatedArgsModeNode_Rejected) {
-  auto root = CreateCapabilityCheckRootModel("TestPortableOp");
-  ASSERT_NE(root, nullptr);
-  const auto op_desc = FindCustomOpDesc(root, "TestPortableOp");
-  ASSERT_NE(op_desc, nullptr);
-  // AnnotatedArgs 声明式模式：编译期策略属性直判，显式 kAnnotatedArgs 拒绝
-  (void)AttrUtils::SetInt(op_desc, ATTR_NAME_CUSTOM_TASK_ARGS_MODE,
-                          static_cast<int64_t>(CustomTaskArgsMode::kAnnotatedArgs));
-  const auto model = root->GetSubgraphInstanceNameToModel().begin()->second;
-  gert::GertModelData data;
-  EXPECT_EQ(Om2PackageHelper().BuildOm2ModelData(model, data, root), UNSUPPORTED);
-}
-
-TEST_F(Om2PackageHelperUt, BuildOm2ModelData_CallbackModeNonPortableOp_Rejected) {
-  // Callback 地址刷新算子未实现 PortableOp：无法序列化进 custom_ops binaries，
-  // has_custom_kernel（按 binaries 非空推导）与 has_reserved_args_table 分歧，生成 SO 会因
-  // 未声明符号编译失败，须在构建期被 CapabilityCheck 拒绝（先于 binaries 构建与 codegen）
-  const AscendString kOpType("TestNonPortableCustomOp");
-  ASSERT_EQ(CustomOpFactory::RegisterCustomOpCreator(
-                kOpType, []() -> std::unique_ptr<BaseCustomOp> { return std::make_unique<TestNonPortableCustomOp>(); }),
-            GRAPH_SUCCESS);
-  auto root = CreateCapabilityCheckRootModel("TestNonPortableCustomOp");
-  ASSERT_NE(root, nullptr);
-  const auto op_desc = FindCustomOpDesc(root, "TestNonPortableCustomOp");
-  ASSERT_NE(op_desc, nullptr);
-  (void)AttrUtils::SetInt(op_desc, ATTR_NAME_CUSTOM_TASK_ARGS_MODE,
-                          static_cast<int64_t>(CustomTaskArgsMode::kUpdateCallback));
-  const auto model = root->GetSubgraphInstanceNameToModel().begin()->second;
-  gert::GertModelData data;
-  gert::GertRuntimeStub stub;
-  EXPECT_EQ(Om2PackageHelper().BuildOm2ModelData(model, data, root), UNSUPPORTED);
-  // 按日志特征区分拒绝原因：该报错仅由 PortableOp 能力校验产生
-  EXPECT_NE(stub.GetSlogStub().FindLog(DLOG_ERROR, "must implement PortableOp"), -1);
-  CustomOpFactory::RemoveCustomOps({kOpType});
-}
-
-TEST_F(Om2PackageHelperUt, BuildOm2ModelData_NonPortableCustomOp_Rejected) {
-  // 全面门禁：非 Callback（显式 kNone）的非 PortableOp 自定义算子同样拒绝——纯非 Portable 模型的
-  // 自定义算子辅助代码（按 has_custom_kernel 门控）缺失，生成 SO 会因未声明符号编译失败，与刷新策略无关
-  const AscendString kOpType("TestNonPortableCustomOp");
-  ASSERT_EQ(CustomOpFactory::RegisterCustomOpCreator(
-                kOpType, []() -> std::unique_ptr<BaseCustomOp> { return std::make_unique<TestNonPortableCustomOp>(); }),
-            GRAPH_SUCCESS);
-  auto root = CreateCapabilityCheckRootModel("TestNonPortableCustomOp");
-  ASSERT_NE(root, nullptr);
-  const auto op_desc = FindCustomOpDesc(root, "TestNonPortableCustomOp");
-  ASSERT_NE(op_desc, nullptr);
-  (void)AttrUtils::SetInt(op_desc, ATTR_NAME_CUSTOM_TASK_ARGS_MODE, static_cast<int64_t>(CustomTaskArgsMode::kNone));
-  const auto model = root->GetSubgraphInstanceNameToModel().begin()->second;
-  gert::GertModelData data;
-  gert::GertRuntimeStub stub;
-  EXPECT_EQ(Om2PackageHelper().BuildOm2ModelData(model, data, root), UNSUPPORTED);
-  EXPECT_NE(stub.GetSlogStub().FindLog(DLOG_ERROR, "must implement PortableOp"), -1);
-  CustomOpFactory::RemoveCustomOps({kOpType});
-}
+// ===== OM2 Custom Op 暂不支持能力门禁（Python 运行实现/eager 辅流申报/HCCL Custom 路由）=====
+// 拒绝路径均在 BuildCustomKernelBinaries/Serialize/codegen 之前失败，无成功产物、无动态编译开销。
+// PortableOp 门禁已移除：codegen 辅助代码发射由任务形态（CustomCodegenNeeds）驱动，
+// binaries 为空时反序列化为 no-op 遍历，非 Portable 模型无"引用未发射符号"问题
 
 TEST_F(Om2PackageHelperUt, BuildOm2ModelData_HcclCustomRouting_Rejected) {
   // HCCL Custom Op：按最终路由（custom store + DNN_HCCL）判断，先于实例解析命中，算子类型无需注册

@@ -45,6 +45,7 @@ int32_t GertModelLoad(const GertModelLoadConfig *config, GertModelHandle *model_
 | output | GertModelLoadOutput * | Reserved | Currently must be `nullptr`; pbody validates and rejects non-null values |
 
 - **Return value**: `int32_t`; `0` indicates success, and nonzero values are failure codes. Do not execute the model after failure. The current implementation may write the instance handle before task sinking fails; call `GertModelUnload` to clean up a non-null handle in this case.
+- **Degradation when RTS interfaces are unsupported**: When pbody calls `rtKernelFusionStart`, `rtKernelFusionEnd`, or `aclrtCtxGetFloatOverflowAddr` and the RTS stub returns `ACL_ERROR_RT_FEATURE_NOT_SUPPORT`, pbody only logs a WARN and continues: fusion start/end tasks are skipped (operators are dispatched one by one), and the overflow address remains `nullptr`. Other error codes are still treated as failures. Existing generated model SOs do not contain this degradation logic and must be recompiled.
 
 - **Parameter structure GertModelLoadConfig**:
 

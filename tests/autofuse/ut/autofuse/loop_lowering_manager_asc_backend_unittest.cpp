@@ -158,11 +158,29 @@ class LoopLoweringToAscBackendUT : public testing::Test {
     dlog_setlevel(GE_MODULE_NAME, DLOG_INFO, 0);
     es_graph_ = std::unique_ptr<es::Graph>(new es::Graph("graph"));
     RegisterAllOpCreator();
+    auto &lowering_config = AutoFuseConfig::MutableLoweringConfig();
+    origin_lowering_split_ = lowering_config.experimental_lowering_split;
+    origin_lowering_slice_ = lowering_config.experimental_lowering_slice;
+    origin_lowering_transpose_ = lowering_config.experimental_lowering_transpose;
+    origin_lowering_gather_ = lowering_config.experimental_lowering_gather;
+    lowering_config.experimental_lowering_split = true;
+    lowering_config.experimental_lowering_slice = true;
+    lowering_config.experimental_lowering_transpose = true;
+    lowering_config.experimental_lowering_gather = true;
   }
   void TearDown() override {
+    auto &lowering_config = AutoFuseConfig::MutableLoweringConfig();
+    lowering_config.experimental_lowering_split = origin_lowering_split_;
+    lowering_config.experimental_lowering_slice = origin_lowering_slice_;
+    lowering_config.experimental_lowering_transpose = origin_lowering_transpose_;
+    lowering_config.experimental_lowering_gather = origin_lowering_gather_;
     dlog_setlevel(GE_MODULE_NAME, DLOG_ERROR, 0);
   }
   std::unique_ptr<es::Graph> es_graph_;
+  bool origin_lowering_split_{false};
+  bool origin_lowering_slice_{false};
+  bool origin_lowering_transpose_{false};
+  bool origin_lowering_gather_{false};
 };
 
 class LoopLoweringToAscBackendUTV1 : public testing::Test {
@@ -792,7 +810,7 @@ TEST_F(LoopLoweringToAscBackendUT, LoweringDim1Concat) {
     data0.SetSymbolShape({"s0", "2", "s2"});
     auto data1 = es_graph_->CreateInput(1, "data1", nullptr);
     data1.SetSymbolShape({"s0", "3", "s2"});
-    auto concat = es::ConcatD({data0, data1}, 0);
+    auto concat = es::ConcatD({data0, data1}, 1);
     concat.SetSymbolShape({"s0", "5", "s2"});
     es_graph_->SetOutput(concat, 0);
   }();
@@ -836,7 +854,7 @@ TEST_F(LoopLoweringToAscBackendUT, LoweringDimEndConcat) {
     data0.SetSymbolShape({"s0", "s1", "2"});
     auto data1 = es_graph_->CreateInput(1, "data1", nullptr);
     data1.SetSymbolShape({"s0", "s1", "3"});
-    auto concat = es::ConcatD({data0, data1}, 0);
+    auto concat = es::ConcatD({data0, data1}, 2);
     concat.SetSymbolShape({"s0", "s1", "5"});
     es_graph_->SetOutput(concat, 0);
   }();
@@ -874,6 +892,44 @@ tmp6 = ascir.Output(Output_0, [tmp5])
 )");
 }
 
+// 前置维为 1，两个 Pointwise 分支在末轴拼接。检查下沉后两路连接及拼接输出形状。
+TEST_F(LoopLoweringToAscBackendUT, PointwiseConcatLeadingUnitDimension) {
+  auto x = es_graph_->CreateInput(0, "x", nullptr);
+  auto y = es_graph_->CreateInput(1, "y", nullptr);
+  x.SetSymbolShape({"1", "2", "3", "4"});
+  y.SetSymbolShape({"1", "2", "3", "6"});
+  auto left = es::Abs(x);
+  auto right = es::Abs(y);
+  left.SetSymbolShape({"1", "2", "3", "4"});
+  right.SetSymbolShape({"1", "2", "3", "6"});
+  auto concat = es::ConcatD({left, right}, 3);
+  concat.SetSymbolShape({"1", "2", "3", "10"});
+  es_graph_->SetOutput(concat, 0);
+  auto graph = es_graph_->Build();
+  auto cg = GraphUtilsEx::GetComputeGraph(*graph);
+  ASSERT_EQ(LoweringManager::LoweringGraph(cg), GRAPH_SUCCESS);
+  ASSERT_EQ(LoweringManager::FusedLoopToAscBackendOp(cg), GRAPH_SUCCESS);
+  size_t count = 0U;
+  for (const auto &node : cg->GetAllNodes()) {
+    auto attr = node->GetOpDesc()->GetAttrsGroup<AutoFuseAttrs>();
+    if (attr == nullptr || attr->GetFuseType() != loop::FuseType::kConcat) {
+      continue;
+    }
+    ++count;
+    ASSERT_NE(attr->GetAscGraph(), nullptr);
+    EXPECT_NE(ReadableAscGraph(*attr->GetAscGraph()).find("repeats = [1, 2, 3, 10]"), std::string::npos);
+    ASSERT_EQ(node->GetAllInDataAnchorsSize(), 2U);
+    for (const auto &input : node->GetAllInDataAnchorsPtr()) {
+      ASSERT_NE(input->GetPeerOutAnchor(), nullptr);
+      auto peer = input->GetPeerOutAnchor()->GetOwnerNode();
+      auto peer_attr = peer->GetOpDesc()->GetAttrsGroup<AutoFuseAttrs>();
+      ASSERT_NE(peer_attr, nullptr);
+      EXPECT_EQ(peer_attr->GetFuseType(), loop::FuseType::kPointwise);
+    }
+  }
+  EXPECT_EQ(count, 1U);
+}
+
 TEST_F(LoopLoweringToAscBackendUT, RealizedBeforeConcat) {
   [this]() {
     auto data0 = es_graph_->CreateInput(0, "data0", nullptr);
@@ -884,7 +940,7 @@ TEST_F(LoopLoweringToAscBackendUT, RealizedBeforeConcat) {
     data1.SetSymbolShape({"s0", "s1", "3"});
     data1 = es::Abs(data1);
     data1.SetSymbolShape({"s0", "s1", "3"});
-    auto concat = es::ConcatD({data0, data1}, 0);
+    auto concat = es::ConcatD({data0, data1}, 2);
     concat.SetSymbolShape({"s0", "s1", "5"});
     es_graph_->SetOutput(concat, 0);
   }();
@@ -1869,6 +1925,49 @@ tmp3 = ascir.Output(Output_0, [tmp2])
 )");
 }
 
+/*
+ * strides 列表只写了显式指定的维度：对第 0 维隔行取，最后一维没有写出来，步长按 1 处理。
+ * 这种切片的最后一个维度仍然是连续的，应当正常 Lowering。
+ */
+TEST_F(LoopLoweringToAscBackendUT, TestStridedSliceLoweringStrideOnLeadingAxisSuccess) {
+  [this]() {
+    auto data0 = es_graph_->CreateInput(0, "data0", nullptr);
+    data0.SetSymbolShape({"8", "3"});
+    auto begin = CreateConst(*es_graph_, ge::DT_INT32, {1}, std::vector<int32_t>{0});
+    auto end = CreateConst(*es_graph_, ge::DT_INT32, {1}, std::vector<int32_t>{8});
+    auto stride = CreateConst(*es_graph_, ge::DT_INT32, {1}, std::vector<int32_t>{2});
+    auto abs = es::Abs(data0);
+    abs.SetSymbolShape({"8", "3"});
+    auto slice = es::StridedSlice(abs, begin, end, stride);
+    slice.SetSymbolShape({"4", "3"});
+    es_graph_->SetOutput(slice, 0);
+  }();
+
+  auto graph = es_graph_->Build();
+  auto cg = GraphUtilsEx::GetComputeGraph(*graph);
+  ASSERT_EQ(LoweringManager::LoweringGraph(cg), GRAPH_SUCCESS);
+
+  auto slice = cg->FindNode("StridedSlice_4");
+  ASSERT_NE(slice, nullptr);
+  loop::KernelBox asc_kernel = ge::loop::GetKernelBox(slice->GetOutDataAnchor(0));
+  auto asc_graph = asc_kernel.Realize<loop::AscOverrides>("graph");
+  ASSERT_EQ(LoweringManager::FusedLoopToAscBackendOp(cg), GRAPH_SUCCESS);
+  // 切片被 Lowering：得到了 AscGraph，里面有 Data、Load、Store、Output 四个节点
+  ASSERT_NE(asc_graph, nullptr);
+  auto load_node = asc_graph->Graph().FindNode("graph/Load_0");
+  auto store_node = asc_graph->Graph().FindNode("graph/Store_0");
+  auto output_node = asc_graph->Graph().FindNode("graph/Output_0");
+  ASSERT_NE(load_node, nullptr);
+  ASSERT_NE(store_node, nullptr);
+  ASSERT_NE(output_node, nullptr);
+  // Data 节点的读取步长：第 0 维隔行取，步长是 2 * 3 = 6；第 1 维连续，步长是 1
+  auto data_node = std::dynamic_pointer_cast<AscNode>(asc_graph->Graph().FindNode("graph/Data_0"));
+  ASSERT_NE(data_node, nullptr);
+  ASSERT_EQ(data_node->outputs[0].attr.strides.size(), 2U);
+  EXPECT_EQ(data_node->outputs[0].attr.strides.at(0), Symbol(6));
+  EXPECT_EQ(data_node->outputs[0].attr.strides.at(1), Symbol(1));
+}
+
 TEST_F(LoopLoweringToAscBackendUT, TestStridedSliceLoweringDynamicSuccess) {
   [this]() {
     auto data0 = es_graph_->CreateInput(0, "data0", nullptr);
@@ -2157,6 +2256,128 @@ TEST_F(LoopLoweringToAscBackendUT, TestStridedSliceDLoweringOutputEndDimIsOne) {
   auto asc_graph = asc_kernel.Realize<loop::AscOverrides>("graph");
   ASSERT_EQ(LoweringManager::FusedLoopToAscBackendOp(cg), GRAPH_SUCCESS);
   ASSERT_EQ(asc_graph, nullptr);
+}
+
+TEST_F(LoopLoweringToAscBackendUT, TestStridedSliceDLoweringOutputEndDimIsOneConsumedByConcat) {
+  [this]() {
+    auto data0 = es_graph_->CreateInput(0, "data0", nullptr);
+    data0.SetSymbolShape({"192", "64", "33"});
+    std::vector<int64_t> begin = {0, 0, 1};
+    std::vector<int64_t> end = {60, 60, 2};
+    std::vector<int64_t> stride = {2, 1, 1};
+    auto slice = es::StridedSliceD(data0, begin, end, stride);
+    slice.SetSymbolShape({"30", "60", "1"});
+    auto data1 = es_graph_->CreateInput(1, "data1", nullptr);
+    data1.SetSymbolShape({"30", "60", "8"});
+    auto concat = es::ConcatD({slice, data1}, 2);
+    concat.SetSymbolShape({"30", "60", "9"});
+    es_graph_->SetOutput(concat, 0);
+  }();
+
+  auto graph = es_graph_->Build();
+  auto cg = GraphUtilsEx::GetComputeGraph(*graph);
+  ASSERT_EQ(LoweringManager::LoweringGraph(cg), GRAPH_SUCCESS);
+
+  auto slice_node = cg->FindNode("StridedSliceD_0");
+  ASSERT_NE(slice_node, nullptr);
+  loop::KernelBox asc_kernel = ge::loop::GetKernelBox(slice_node->GetOutDataAnchor(0));
+  auto asc_graph = asc_kernel.Realize<loop::AscOverrides>("graph");
+  ASSERT_EQ(LoweringManager::FusedLoopToAscBackendOp(cg), GRAPH_SUCCESS);
+  ASSERT_NE(asc_graph, nullptr);
+}
+
+TEST_F(LoopLoweringToAscBackendUT, TestStridedSliceDLoweringOutputEndDimIsOneWithNonConcatConsumer) {
+  [this]() {
+    auto data0 = es_graph_->CreateInput(0, "data0", nullptr);
+    data0.SetSymbolShape({"192", "64", "33"});
+    std::vector<int64_t> begin = {0, 0, 1};
+    std::vector<int64_t> end = {60, 60, 2};
+    std::vector<int64_t> stride = {2, 1, 1};
+    auto slice = es::StridedSliceD(data0, begin, end, stride);
+    slice.SetSymbolShape({"30", "60", "1"});
+    auto data1 = es_graph_->CreateInput(1, "data1", nullptr);
+    data1.SetSymbolShape({"30", "60", "8"});
+    auto concat = es::ConcatD({slice, data1}, 2);
+    concat.SetSymbolShape({"30", "60", "9"});
+    auto abs_out = es::Abs(slice);
+    abs_out.SetSymbolShape({"30", "60", "1"});
+    es_graph_->SetOutput(concat, 0);
+    es_graph_->SetOutput(abs_out, 1);
+  }();
+
+  auto graph = es_graph_->Build();
+  auto cg = GraphUtilsEx::GetComputeGraph(*graph);
+  ASSERT_EQ(LoweringManager::LoweringGraph(cg), GRAPH_SUCCESS);
+
+  auto slice_node = cg->FindNode("StridedSliceD_0");
+  ASSERT_NE(slice_node, nullptr);
+  loop::KernelBox asc_kernel = ge::loop::GetKernelBox(slice_node->GetOutDataAnchor(0));
+  auto asc_graph = asc_kernel.Realize<loop::AscOverrides>("graph");
+  ASSERT_EQ(LoweringManager::FusedLoopToAscBackendOp(cg), GRAPH_SUCCESS);
+  ASSERT_EQ(asc_graph, nullptr);
+}
+
+// 未被使用的输出不能因为没有非 Concat 消费者而放开尾维限制。
+TEST_F(LoopLoweringToAscBackendUT, SingleColumnSliceWithoutConsumers) {
+  auto data = es_graph_->CreateInput(0, "data", nullptr);
+  data.SetSymbolShape({"8", "16"});
+  std::vector<int64_t> begin = {0, 0};
+  std::vector<int64_t> end = {8, 1};
+  std::vector<int64_t> strides = {2, 1};
+  auto slice = es::StridedSliceD(data, begin, end, strides);
+  slice.SetSymbolShape({"4", "1"});
+  es_graph_->SetOutput(data, 0);
+  auto graph = es_graph_->Build();
+  auto cg = GraphUtilsEx::GetComputeGraph(*graph);
+  auto node = cg->FindNode("StridedSliceD_0");
+  ASSERT_NE(node, nullptr);
+  ASSERT_TRUE(node->GetOutDataAnchor(0)->GetPeerInDataAnchorsPtr().empty());
+  ASSERT_EQ(LoweringManager::LoweringGraph(cg), GRAPH_SUCCESS);
+  auto kernel = loop::GetKernelBox(node->GetOutDataAnchor(0));
+  EXPECT_EQ(kernel.Realize<loop::AscOverrides>("graph"), nullptr);
+}
+
+// 只显式给出第一维的步长，未指定的尾维连续。此处故意没有 Concat 消费者。
+TEST_F(LoopLoweringToAscBackendUT, StridedSliceOmittedTrailingStrideWithoutConcat) {
+  auto data = es_graph_->CreateInput(0, "data", nullptr);
+  data.SetSymbolShape({"8", "16"});
+  std::vector<int64_t> begin = {0};
+  std::vector<int64_t> end = {8};
+  std::vector<int64_t> stride = {2};
+  auto slice = es::StridedSliceD(data, begin, end, stride);
+  slice.SetSymbolShape({"4", "16"});
+  es_graph_->SetOutput(slice, 0);
+  auto graph = es_graph_->Build();
+  auto cg = GraphUtilsEx::GetComputeGraph(*graph);
+  ASSERT_EQ(LoweringManager::LoweringGraph(cg), GRAPH_SUCCESS);
+  const auto node = cg->FindNode("StridedSliceD_0");
+  ASSERT_NE(node, nullptr);
+  auto kernel = ge::loop::GetKernelBox(node->GetOutDataAnchor(0));
+  EXPECT_NE(kernel.Realize<loop::AscOverrides>("graph"), nullptr);
+  EXPECT_EQ(LoweringManager::FusedLoopToAscBackendOp(cg), GRAPH_SUCCESS);
+}
+
+// begin 覆盖两维但 strides 只写了第一维，缺失的尾维步长按 1 处理，不能越界读 strides。
+TEST_F(LoopLoweringToAscBackendUT, StridedSliceOmittedTrailingStrideWithExplicitBeginDims) {
+  auto data = es_graph_->CreateInput(0, "data", nullptr);
+  data.SetSymbolShape({"8", "16"});
+  std::vector<int64_t> begin = {0, 0};
+  std::vector<int64_t> end = {8, 16};
+  std::vector<int64_t> stride = {2};
+  auto slice = es::StridedSliceD(data, begin, end, stride);
+  slice.SetSymbolShape({"4", "16"});
+  es_graph_->SetOutput(slice, 0);
+  auto graph = es_graph_->Build();
+  auto cg = GraphUtilsEx::GetComputeGraph(*graph);
+  ASSERT_EQ(LoweringManager::LoweringGraph(cg), GRAPH_SUCCESS);
+  const auto node = cg->FindNode("StridedSliceD_0");
+  ASSERT_NE(node, nullptr);
+  auto kernel = ge::loop::GetKernelBox(node->GetOutDataAnchor(0));
+  const auto asc_graph = kernel.Realize<loop::AscOverrides>("graph");
+  ASSERT_NE(asc_graph, nullptr);
+  // 输入每行 16 个元素，隔行读取的步长为 32，省略的尾维步长应为 1。
+  EXPECT_NE(ReadableAscGraph(asc_graph->Graph()).find("repeats = [4, 16], strides = [32, 1]"), std::string::npos);
+  EXPECT_EQ(LoweringManager::FusedLoopToAscBackendOp(cg), GRAPH_SUCCESS);
 }
 
 TEST_F(LoopLoweringToAscBackendUT, TestStridedSliceDEndStrideIsNotOne) {

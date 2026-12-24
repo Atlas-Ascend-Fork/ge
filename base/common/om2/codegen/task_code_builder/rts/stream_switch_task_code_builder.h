@@ -41,6 +41,9 @@ class StreamSwitchTaskCodeBuilder : public TaskCodeBuilder {
   Status RenderOpDefTableFields(std::vector<std::pair<std::string, Arg>> &fields) override;
 
  private:
+  // 生成解析第 index 个输入的运行期地址的调用 ResolveOpAddr(...)
+  ExprRef BuildInputAddrResolveCall(const ExprRef &input_addrs, const VarRef &ctx, const uint32_t index) const;
+
   StreamSwitchBuildData build_data_;
   std::vector<AddrSemantic> input_addr_nodes_;
   OpDescPtr op_desc_;

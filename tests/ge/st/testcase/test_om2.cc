@@ -1278,7 +1278,7 @@ void BuildFakeOm2RuntimeSo(const std::string &work_dir, std::string &so_path) {
   WriteTextFile(PathUtils::Join({runtime_dir, "CMakeLists.txt"}), MakeFakeOm2CMakeLists());
 
   RunCommandOrAssert("cmake -S " + runtime_dir + " -B " + build_dir);
-  RunCommandOrAssert("cmake --build " + build_dir + " -j1");
+  RunCommandOrAssert("cmake --build " + build_dir + " -j4");
   ASSERT_EQ(mmAccess2(so_path.c_str(), M_F_OK), EOK);
 }
 
@@ -1452,7 +1452,7 @@ void CreateFakeOm2FileWithStreamDesc(const std::string &work_dir, const std::str
   WriteTextFile(PathUtils::Join({runtime_dir, "CMakeLists.txt"}), MakeFakeOm2CMakeLists());
 
   RunCommandOrAssert("cmake -S " + runtime_dir + " -B " + build_dir);
-  RunCommandOrAssert("cmake --build " + build_dir + " -j1");
+  RunCommandOrAssert("cmake --build " + build_dir + " -j4");
   ASSERT_EQ(mmAccess2(so_path.c_str(), M_F_OK), EOK);
 
   WriteBinaryFile(constant_path, {1U, 2U, 3U, 4U, 5U, 6U, 7U, 8U, 9U, 10U, 11U, 12U, 13U, 14U, 15U, 16U});
@@ -1820,6 +1820,8 @@ GeRootModelPtr CreateGeRootModelWithSeparatelyCleanAicoreOp() {
   return ge_root_model;
 }
 
+GeRootModelPtr AddTsMemcpyTaskToAicoreModel(const GeRootModelPtr &ge_root_model);
+
 // -----------------------------------------------------------------------
 // Helper: 在现有 AiCore 模型上添加 CMO task_def
 // -----------------------------------------------------------------------
@@ -1846,6 +1848,55 @@ GeRootModelPtr CreateGeRootModelWithCmoTask(uint32_t cmo_type = 1U, uint32_t op_
   cmo->set_source_addr(0U);
   cmo->set_strider_outer(0);
   cmo->set_strider_inner(0);
+  return AddTsMemcpyTaskToAicoreModel(ge_root_model);
+}
+
+// -----------------------------------------------------------------------
+// Helper: 在现有 AiCore 模型上添加输出为 TS 类型的 MemcpyAsync task_def
+// -----------------------------------------------------------------------
+constexpr int64_t kTsMemoryType = 0x40;  // RT_MEMORY_TS
+
+GeRootModelPtr AddTsMemcpyTaskToAicoreModel(const GeRootModelPtr &ge_root_model) {
+  GE_ASSERT_NOTNULL(ge_root_model);
+  auto &compute_graph = ge_root_model->GetRootGraph();
+  const auto ge_model = ge_root_model->GetSubgraphInstanceNameToModel().begin()->second;
+  GE_ASSERT_NOTNULL(ge_model);
+  auto *model_task_def = ge_model->GetModelTaskDefPtr().get();
+  GE_ASSERT_NOTNULL(model_task_def);
+
+  GeTensorDesc tensor_desc(GeShape({1}), FORMAT_ND, DT_INT32);
+  TensorUtils::SetSize(tensor_desc, 4U);
+  int64_t logic_mem_base = 0;
+  (void)AttrUtils::GetInt(ge_model, MODEL_ATTR_TASK_GEN_BASE_ADDR, logic_mem_base);
+  constexpr int64_t src_offset = 1024;
+  constexpr int64_t dst_offset = 1536;
+  const auto memcpy_desc = std::make_shared<OpDesc>("memcpy_ts", MEMCPYASYNC);
+  (void)memcpy_desc->AddInputDesc(tensor_desc);
+  (void)memcpy_desc->AddOutputDesc(tensor_desc);
+  memcpy_desc->SetInputOffset({src_offset});
+  memcpy_desc->SetOutputOffset({dst_offset});
+  (void)AttrUtils::SetListInt(memcpy_desc, ATTR_NAME_OUTPUT_MEM_TYPE_LIST, {kTsMemoryType});
+  const auto memcpy_node = compute_graph->AddNode(memcpy_desc);
+  GE_ASSERT_NOTNULL(memcpy_node);
+  for (const auto &node : compute_graph->GetDirectNode()) {
+    if ((node != memcpy_node) && (node->GetType() == DATA)) {
+      // 代码生成要求拷贝算子的输入在图中有上游节点，这里连接到任一输入节点
+      GE_ASSERT_SUCCESS(GraphUtils::AddEdge(node->GetOutDataAnchor(0), memcpy_node->GetInDataAnchor(0)));
+      break;
+    }
+  }
+
+  auto *task_def = model_task_def->add_task();
+  GE_ASSERT_NOTNULL(task_def);
+  task_def->set_type(static_cast<uint32_t>(ModelTaskType::MODEL_TASK_MEMCPY_ASYNC));
+  task_def->set_stream_id(0U);
+  auto *memcpy_async = task_def->mutable_memcpy_async();
+  memcpy_async->set_op_index(memcpy_desc->GetId());
+  memcpy_async->set_src(logic_mem_base + src_offset);
+  memcpy_async->set_dst(logic_mem_base + dst_offset);
+  memcpy_async->set_dst_max(4U);
+  memcpy_async->set_count(4U);
+  memcpy_async->set_kind(1U);
   return ge_root_model;
 }
 
@@ -1943,20 +1994,6 @@ class TestCapabilityProviderCustomOp : public EagerExecuteOp, public CustomOpCap
 
   graphStatus Execute(gert::EagerOpExecutionContext *ctx) override {
     return SUCCESS;
-  }
-};
-
-// 非 Portable 拦截对照：仅实现 EagerExecuteOp + ArgsUpdater、不继承 PortableOp（kernel 由算子 so
-// 自管形态），无法序列化进 custom_ops binaries。OM2 离线打包要求全部 custom store 自定义算子
-// 实现 PortableOp，须在构建期被 CapabilityCheck 拒绝（Callback 与 kNone 模式同判）
-class TestNonPortableCustomOp : public EagerExecuteOp, public ArgsUpdater {
- public:
-  graphStatus Execute(gert::EagerOpExecutionContext *ctx) override {
-    return SUCCESS;
-  }
-
-  graphStatus UpdateHostArgs(gert::UpdateArgsContext *ctx) override {
-    return GRAPH_SUCCESS;
   }
 };
 
@@ -2109,6 +2146,21 @@ static const std::string &SuiteOm2File(const std::string &key) {
 static const GeRootModelPtr &SuiteOm2Model(const std::string &key) {
   return SuiteOm2Models().at(key);
 }
+
+static bool &SuiteOm2Prepared() {
+  static bool prepared = false;
+  return prepared;
+}
+
+// 套件产物由 Om2St 及其子类（Om2VarSt / Om2CallbackSt）在整个进程内复用，进程结束前统一释放
+class Om2SuiteCleanupEnv : public ::testing::Environment {
+ public:
+  void TearDown() override {
+    SuiteOm2Files().clear();
+    SuiteOm2Models().clear();
+    EnvPath().RemoveRfCaseTmpPath("Om2StSuite");
+  }
+};
 
 }  // namespace
 
@@ -2991,6 +3043,11 @@ static GeRootModelPtr PrepareHcclOnlineOm2(const std::string &output_file) {
 }
 
 void Om2St::SetUpTestSuite() {
+  // Om2St / Om2VarSt / Om2CallbackSt 共用同一批产物，整个进程只预构建一次
+  if (SuiteOm2Prepared()) {
+    return;
+  }
+  ::testing::AddGlobalTestEnvironment(new Om2SuiteCleanupEnv());
   setenv("ASCEND_WORK_PATH", SuiteWorkDir().c_str(), 1);
   const auto ascend_install_path = EnvPath().GetAscendInstallPath();
   setenv("ASCEND_HOME_PATH", ascend_install_path.c_str(), 1);
@@ -3031,13 +3088,12 @@ void Om2St::SetUpTestSuite() {
   PrepareSuiteOm2("trans_dst", "trans_dst.om2", PrepareTransDstOm2);
   // 变量产物已序列化落盘，预构建期设置的 VarManager 会话状态不再需要，统一销毁
   VarManagerPool::Instance().Destroy();
+  SuiteOm2Prepared() = true;
   GELOGI("Om2St::SetUpTestSuite: %zu om2 artifacts pre-built in %s", SuiteOm2Files().size(), SuiteWorkDir().c_str());
 }
 
 void Om2St::TearDownTestSuite() {
-  SuiteOm2Files().clear();
-  SuiteOm2Models().clear();
-  EnvPath().RemoveRfCaseTmpPath("Om2StSuite");
+  // 产物保留给后续子类套件复用，由 Om2SuiteCleanupEnv 在所有用例结束后释放
   unsetenv("ASCEND_WORK_PATH");
   unsetenv("ASCEND_HOME_PATH");
   unsetenv("ASAN_OPTIONS");
@@ -4356,6 +4412,17 @@ TEST_F(Om2St, ConvertOm2Model_Ok_GenOm2WithCmoTask) {
       "fake_test/manifest.json",
   };
   ExpectOm2ArchiveFiles(archive, expect_files);
+
+  // 输出为 TS 类型的 MemcpyAsync：TS 内存块的大小记录在常量表 kTsMemBlockSizes 中，
+  // 模型 SO 在加载时按表申请 TS 内存，卸载时释放
+  size_t resources_size = 0U;
+  const auto resources_buf =
+      archive.ExtractToMem("fake_test/data/model_0/runtime/csrc/g1_resources.cpp", resources_size);
+  ASSERT_NE(resources_buf, nullptr);
+  const std::string resources(reinterpret_cast<const char *>(resources_buf.get()), resources_size);
+  EXPECT_NE(resources.find("kTsMemBlockSizes[] = {64"), std::string::npos);
+  EXPECT_NE(resources.find("RT_MEMORY_TS, 0)"), std::string::npos);
+  EXPECT_NE(resources.find("aclrtFree(ts_mem_ptrs_[i])"), std::string::npos);
   GELOGI("Om2St: CMO task packaging succeeded.");
 }
 
@@ -5481,21 +5548,9 @@ TEST_F(Om2St, ConvertOm2Model_Ok_GenOm2WithCustomOp) {
   EXPECT_TRUE(has_custom_kernel_bin) << "OM2 archive should contain custom op kernel binary";
 }
 
-// ===== OM2 Custom Op 能力门禁（Python/AnnotatedArgs/辅流申报/HCCL Custom 路由）=====
-// 构建期拒绝位于 Serialize/codegen 之前，无产物落盘
-
-TEST_F(Om2St, BuildOm2ModelData_AnnotatedArgsModeNode_Rejected) {
-  auto root = CreateGeRootModelWithCustomOp();
-  ASSERT_NE(root, nullptr);
-  const auto op_desc = FindCustomOpDesc(root, "TestPortableOp");
-  ASSERT_NE(op_desc, nullptr);
-  // AnnotatedArgs 声明式模式：编译期策略属性直判，显式 kAnnotatedArgs 拒绝（先于实例解析命中，无需注册实现）
-  (void)AttrUtils::SetInt(op_desc, ATTR_NAME_CUSTOM_TASK_ARGS_MODE,
-                          static_cast<int64_t>(CustomTaskArgsMode::kAnnotatedArgs));
-  const auto model = root->GetSubgraphInstanceNameToModel().begin()->second;
-  gert::GertModelData data;
-  EXPECT_EQ(Om2PackageHelper().BuildOm2ModelData(model, data, root), UNSUPPORTED);
-}
+// ===== OM2 Custom Op 能力门禁（Python 运行实现/辅流申报/HCCL Custom 路由）=====
+// 构建期拒绝位于 Serialize/codegen 之前，无产物落盘。
+// AnnotatedArgs 声明式模式已支持：正向端到端见 test_om2_custom_op.cc
 
 TEST_F(Om2St, BuildOm2ModelData_HcclCustomRouting_Rejected) {
   auto root = CreateGeRootModelWithCustomOp();
@@ -5544,35 +5599,6 @@ TEST_F(Om2St, BuildOm2ModelData_EagerCustomOpStreamDeclared_Rejected) {
   (void)AttrUtils::SetInt(model, ATTR_MODEL_EAGER_CUSTOM_OP_STREAM_NUM, 2);
   gert::GertModelData data;
   EXPECT_EQ(Om2PackageHelper().BuildOm2ModelData(model, data, root), UNSUPPORTED);
-  CustomOpFactory::RemoveCustomOps({kOpType});
-}
-
-/**
- * 用例描述：自定义算子未实现 PortableOp 时，打包在 CapabilityCheck 被拒绝（Callback 模式代表场景）。
- * 预置条件：注册非 PortableOp 的自定义算子，构建 kUpdateCallback 自定义算子模型。
- * 测试步骤：调用 BuildOm2ModelData 走完整打包链路。
- * 预期结果：返回 UNSUPPORTED，报错日志命中 PortableOp 能力校验特征（先于 binaries 构建与 codegen，不进入 g++ 编译）。
- */
-TEST_F(Om2St, BuildOm2ModelData_CallbackNonPortableOp_Rejected) {
-  // OM2 离线打包要求全部 custom store 自定义算子实现 PortableOp：非 Portable 算子无法序列化进
-  // binaries，纯非 Portable 模型（含 Callback 地址刷新形态）的自定义算子辅助代码（按 has_custom_kernel
-  // 门控）缺失，生成 SO 会因未声明符号编译失败，故在构建期拦截为明确报错
-  const AscendString kOpType("TestNonPortableCustomOp");
-  ASSERT_EQ(CustomOpFactory::RegisterCustomOpCreator(
-                kOpType, []() -> std::unique_ptr<BaseCustomOp> { return std::make_unique<TestNonPortableCustomOp>(); }),
-            GRAPH_SUCCESS);
-  auto root = CreateGeRootModelWithCustomOp("TestNonPortableCustomOp");
-  ASSERT_NE(root, nullptr);
-  const auto op_desc = FindCustomOpDesc(root, "TestNonPortableCustomOp");
-  ASSERT_NE(op_desc, nullptr);
-  (void)AttrUtils::SetInt(op_desc, ATTR_NAME_CUSTOM_TASK_ARGS_MODE,
-                          static_cast<int64_t>(CustomTaskArgsMode::kUpdateCallback));
-  const auto model = root->GetSubgraphInstanceNameToModel().begin()->second;
-  gert::GertModelData data;
-  gert::GertRuntimeStub stub;
-  EXPECT_EQ(Om2PackageHelper().BuildOm2ModelData(model, data, root), UNSUPPORTED);
-  // 按日志特征区分拒绝原因：该报错仅由 PortableOp 能力校验产生
-  EXPECT_NE(stub.GetSlogStub().FindLog(DLOG_ERROR, "must implement PortableOp"), -1);
   CustomOpFactory::RemoveCustomOps({kOpType});
 }
 

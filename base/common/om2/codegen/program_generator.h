@@ -29,11 +29,11 @@ namespace ge {
 class ProgramGenerator {
  public:
   ProgramGenerator(AstBuildContext &ast, const std::vector<TaskCodeBuilderPtr> &task_code_builders,
-                   Om2CodegenModel codegen_model, bool has_custom_kernel = false)
+                   Om2CodegenModel codegen_model, const CustomCodegenNeeds &custom_needs = CustomCodegenNeeds())
       : ast_(ast),
         task_code_builder_list_(task_code_builders),
         codegen_model_(std::move(codegen_model)),
-        has_custom_kernel_(has_custom_kernel) {}
+        custom_needs_(custom_needs) {}
   Status GenerateProgram(Om2CodePrinter &code_printer);
 
  private:
@@ -54,7 +54,7 @@ class ProgramGenerator {
   std::vector<TaskCodeBuilderPtr> task_code_builder_list_;
   uint64_t args_table_index_ = 0U;
   Om2CodegenModel codegen_model_;
-  bool has_custom_kernel_ = false;
+  CustomCodegenNeeds custom_needs_;  // 模型级自定义算子 codegen 策略
   // 磁盘 Makefile 的 SRC_FILES 是硬编码的，须与实际产物集合一致
   // （内存编译路径由 CreateCompileCppFiles 按 .cpp 后缀自动派生，无需感知）
   bool has_var_mgr_file_ = false;

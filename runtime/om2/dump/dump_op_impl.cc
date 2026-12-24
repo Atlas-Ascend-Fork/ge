@@ -8,6 +8,8 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 
+#include <array>
+#include <limits>
 #include <set>
 #include "framework/runtime/dump/dump_op_impl.h"
 #include "framework/runtime/dump/dump_config.h"
@@ -175,9 +177,14 @@ Status DumpOp::FillTlvInputTensors(DumpTransTaskInfo *task, const GertModelTaskD
     DumpTransInputInfo *input_tensor = &task->AddInput();
     const auto &tensor = *entry.tensor;
 
-    // 对齐 v1：直接写 args + offset 地址给 AICPU，不解引用
+    // 对齐 v1/DataDumpImpl：非 raw 场景写 args_base + offset 参数槽地址给 AICPU，由 AICPU 在 dump 执行时取当前地址
     uint64_t device_address = reinterpret_cast<uint64_t>(tensor.GetAddr());
     auto addr_type = DumpTransAddressType::kTraditional;
+    if (task_desc.is_raw_address != 0U) {
+      addr_type = DumpTransAddressType::kRaw;
+    } else if ((task_desc.args_base != 0U) && (entry.offset != std::numeric_limits<uint64_t>::max())) {
+      device_address = static_cast<uint64_t>(task_desc.args_base) + entry.offset;
+    }
 
     GELOGD("BuildTaskInputs: task_id=%u, input[%zu], device_address=0x%lx, size=%lu", task_desc.task_id, i,
            device_address, tensor.GetSize());
@@ -237,9 +244,14 @@ Status DumpOp::FillTlvOutputTensors(DumpTransTaskInfo *task, const GertModelTask
     DumpTransOutputInfo *output_tensor = &task->AddOutput();
     const auto &tensor = *entry.tensor;
 
-    // 对齐 v1：直接写 args + offset 地址给 AICPU，不解引用
+    // 对齐 v1/DataDumpImpl：非 raw 场景写 args_base + offset 参数槽地址给 AICPU，由 AICPU 在 dump 执行时取当前地址
     uint64_t device_address = reinterpret_cast<uint64_t>(tensor.GetAddr());
     auto addr_type = DumpTransAddressType::kTraditional;
+    if (task_desc.is_raw_address != 0U) {
+      addr_type = DumpTransAddressType::kRaw;
+    } else if ((task_desc.args_base != 0U) && (entry.offset != std::numeric_limits<uint64_t>::max())) {
+      device_address = static_cast<uint64_t>(task_desc.args_base) + entry.offset;
+    }
 
     GELOGD("BuildTaskOutputs: task_id=%u, input[%zu], device_address=0x%lx, size=%lu", task_desc.task_id, i,
            device_address, tensor.GetSize());

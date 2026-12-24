@@ -21,6 +21,17 @@
 namespace ge {
 constexpr uint64_t ioAddrArgSize = 16;
 
+bool MemcpyAsyncTaskCodeBuilder::IsTsOutput(const OpDescPtr &op_desc) const {
+  std::vector<int64_t> memory_type_list;
+  (void)AttrUtils::GetListInt(op_desc, ATTR_NAME_OUTPUT_MEM_TYPE_LIST, memory_type_list);
+  const GeTensorDescPtr tensor_desc = op_desc->MutableOutputDesc(0U);
+  if (tensor_desc == nullptr) {
+    return (!memory_type_list.empty()) && (memory_type_list[0U] == static_cast<int64_t>(RT_MEMORY_TS));
+  }
+  // 与读取端使用同一个判断函数，保证写入端和读取端对内存类型的判断一致
+  return Om2ModelUtils::GetTensorMemType(tensor_desc, memory_type_list, 0U) == RT_MEMORY_TS;
+}
+
 Status MemcpyAsyncTaskCodeBuilder::Contribute(TaskSemanticContributeContext &context) {
   FillTaskSemanticHeader(context, header_);
   GE_ASSERT_NOTNULL(context.runtime);
@@ -40,6 +51,10 @@ Status MemcpyAsyncTaskCodeBuilder::Contribute(TaskSemanticContributeContext &con
   build_data_.dst_max = memcpy_async.dst_max();
   build_data_.count = memcpy_async.count();
   build_data_.kind = memcpy_async.kind();
+  if (IsTsOutput(context.op_desc)) {
+    GE_ASSERT_SUCCESS(
+        Om2ModelUtils::ResolveTsAddr(context, output_addr_node_.mem_offset, build_data_.dst_max, output_addr_node_));
+  }
 
   if (build_data_.io_refresh) {
     SetupIoAddrRefresh(context);
@@ -130,17 +145,17 @@ DeclNode *MemcpyAsyncTaskCodeBuilder::RenderMemcpyAsyncDistribute() const {
 BodyItem MemcpyAsyncTaskCodeBuilder::RenderIoRefreshDispatch(const VarRef &op, const VarRef &ctx) const {
   const auto td = op.Arrow("dispatch_info").Attr("memcpy_async");
 
+  const auto src_addr = td.Attr("args_info")[0U].Attr("addr");
+  const auto dst_addr = td.Attr("args_info")[1U].Attr("addr");
   // ResolveOpAddr for src / dst
   auto resolve_src =
-      ast_.Call("ResolveOpAddr", {td.Attr("args_info")[0U].Attr("addr").Attr("mem_src"),
-                                  td.Attr("args_info")[0U].Attr("addr").Attr("index"),
-                                  td.Attr("args_info")[0U].Attr("addr").Attr("offset"), ctx.Attr("total_dev_mem_ptr"),
-                                  ctx.Attr("session_scope_mem_ptr"), ctx.Attr("constants"), ctx.Attr("var_addrs")});
+      ast_.Call("ResolveOpAddr", {src_addr.Attr("mem_src"), src_addr.Attr("index"), src_addr.Attr("offset"),
+                                  ctx.Attr("total_dev_mem_ptr"), ctx.Attr("session_scope_mem_ptr"),
+                                  ctx.Attr("constants"), ctx.Attr("var_addrs"), ctx.Attr("ts_mem_ptrs")});
   auto resolve_dst =
-      ast_.Call("ResolveOpAddr", {td.Attr("args_info")[1U].Attr("addr").Attr("mem_src"),
-                                  td.Attr("args_info")[1U].Attr("addr").Attr("index"),
-                                  td.Attr("args_info")[1U].Attr("addr").Attr("offset"), ctx.Attr("total_dev_mem_ptr"),
-                                  ctx.Attr("session_scope_mem_ptr"), ctx.Attr("constants"), ctx.Attr("var_addrs")});
+      ast_.Call("ResolveOpAddr", {dst_addr.Attr("mem_src"), dst_addr.Attr("index"), dst_addr.Attr("offset"),
+                                  ctx.Attr("total_dev_mem_ptr"), ctx.Attr("session_scope_mem_ptr"),
+                                  ctx.Attr("constants"), ctx.Attr("var_addrs"), ctx.Attr("ts_mem_ptrs")});
 
   auto args_table_key = ast_.Var("auto", "args_table_key");
   auto iow_addr = ast_.Var("std::vector<uint64_t>", "iow_addr");
@@ -173,16 +188,16 @@ BodyItem MemcpyAsyncTaskCodeBuilder::RenderIoRefreshDispatch(const VarRef &op, c
 BodyItem MemcpyAsyncTaskCodeBuilder::RenderDirectDispatch(const VarRef &op, const VarRef &ctx) const {
   const auto td = op.Arrow("dispatch_info").Attr("memcpy_async");
 
+  const auto src_addr = td.Attr("args_info")[0].Attr("addr");
+  const auto dst_addr = td.Attr("args_info")[1].Attr("addr");
   auto resolve_src =
-      ast_.Call("ResolveOpAddr", {td.Attr("args_info")[0].Attr("addr").Attr("mem_src"),
-                                  td.Attr("args_info")[0].Attr("addr").Attr("index"),
-                                  td.Attr("args_info")[0].Attr("addr").Attr("offset"), ctx.Attr("total_dev_mem_ptr"),
-                                  ctx.Attr("session_scope_mem_ptr"), ctx.Attr("constants"), ctx.Attr("var_addrs")});
+      ast_.Call("ResolveOpAddr", {src_addr.Attr("mem_src"), src_addr.Attr("index"), src_addr.Attr("offset"),
+                                  ctx.Attr("total_dev_mem_ptr"), ctx.Attr("session_scope_mem_ptr"),
+                                  ctx.Attr("constants"), ctx.Attr("var_addrs"), ctx.Attr("ts_mem_ptrs")});
   auto resolve_dst =
-      ast_.Call("ResolveOpAddr", {td.Attr("args_info")[1].Attr("addr").Attr("mem_src"),
-                                  td.Attr("args_info")[1].Attr("addr").Attr("index"),
-                                  td.Attr("args_info")[1].Attr("addr").Attr("offset"), ctx.Attr("total_dev_mem_ptr"),
-                                  ctx.Attr("session_scope_mem_ptr"), ctx.Attr("constants"), ctx.Attr("var_addrs")});
+      ast_.Call("ResolveOpAddr", {dst_addr.Attr("mem_src"), dst_addr.Attr("index"), dst_addr.Attr("offset"),
+                                  ctx.Attr("total_dev_mem_ptr"), ctx.Attr("session_scope_mem_ptr"),
+                                  ctx.Attr("constants"), ctx.Attr("var_addrs"), ctx.Attr("ts_mem_ptrs")});
 
   return ChkStatus(ast_.Call("KernelMemcpyAsyncDistribute", {
                                                                 op.Arrow("op_name"),
@@ -248,13 +263,9 @@ Status MemcpyAsyncTaskCodeBuilder::ParseTaskRunParam(const domi::TaskDef &task_d
   }
   task_run_param.parsed_input_addrs.push_back({PtrToValue(src), logical_src_mem_type_, true, {0}});
 
-  // dst_ needs different address for different chips
-  std::vector<int64_t> memory_type_list;
-  (void)AttrUtils::GetListInt(op_desc_, ATTR_NAME_OUTPUT_MEM_TYPE_LIST, memory_type_list);
-  if ((!memory_type_list.empty()) && (memory_type_list[0U] == static_cast<int64_t>(RT_MEMORY_TS))) {
-    GELOGE(FAILED, "[OM2] Op:%s unsupported output_memory_type:%" PRId64 ", expected not RT_MEMORY_TS",
-           op_desc_->GetName().c_str(), memory_type_list[0U]);
-    return FAILED;
+  // TS 类型的输出位于 TS 内存中，运行期按 TS 内存块解析地址；这里解析出的特征内存地址只用于编译期登记
+  if (IsTsOutput(op_desc_)) {
+    logical_dst_mem_type_ = RT_MEMORY_TS;
   }
   task_run_param.parsed_output_addrs.push_back({PtrToValue(dst), logical_dst_mem_type_, true, {0}});
 

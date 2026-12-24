@@ -12,6 +12,7 @@
 #include "common/om2/codegen/task_code_builder/task_code_builder_util.h"
 
 #include <cinttypes>
+#include <limits>
 
 #include "common/om2/codegen/task_code_builder_factory.h"
 #include "common/om2/codegen/om2_model_utils.h"
@@ -234,17 +235,15 @@ Status MemcpyAddrAsyncTaskCodeBuilder::RenderDispatchFunc(std::vector<DeclNode *
 std::vector<BodyItem> MemcpyAddrAsyncTaskCodeBuilder::RenderIoAddrResolveLoop(const VarRef &ctx,
                                                                               const ExprRef &memcpy_addr) const {
   auto iow_addr = ast_.Var("std::vector<uint64_t>", "iow_addr");
+  const auto arg_addr = memcpy_addr.Attr("args_info")[ast_.Var("", "_i")].Attr("addr");
   return {
-      ast_.For(
-          ast_.VarDecl("uint32_t", "_i", ast_.UInt(0U)), ast_.Var("", "_i") < memcpy_addr.Attr("args_info_num"),
-          ast_.PostInc(ast_.Var("", "_i")),
-          std::initializer_list<BodyItem>{iow_addr.PushBack(ast_.ReinterpretCast(
-              "uint64_t", ast_.Call("ResolveOpAddr",
-                                    {memcpy_addr.Attr("args_info")[ast_.Var("", "_i")].Attr("addr").Attr("mem_src"),
-                                     memcpy_addr.Attr("args_info")[ast_.Var("", "_i")].Attr("addr").Attr("index"),
-                                     memcpy_addr.Attr("args_info")[ast_.Var("", "_i")].Attr("addr").Attr("offset"),
-                                     ctx.Attr("total_dev_mem_ptr"), ctx.Attr("session_scope_mem_ptr"),
-                                     ctx.Attr("constants"), ctx.Attr("var_addrs")})))}),
+      ast_.For(ast_.VarDecl("uint32_t", "_i", ast_.UInt(0U)), ast_.Var("", "_i") < memcpy_addr.Attr("args_info_num"),
+               ast_.PostInc(ast_.Var("", "_i")),
+               std::initializer_list<BodyItem>{iow_addr.PushBack(ast_.ReinterpretCast(
+                   "uint64_t", ast_.Call("ResolveOpAddr",
+                                         {arg_addr.Attr("mem_src"), arg_addr.Attr("index"), arg_addr.Attr("offset"),
+                                          ctx.Attr("total_dev_mem_ptr"), ctx.Attr("session_scope_mem_ptr"),
+                                          ctx.Attr("constants"), ctx.Attr("var_addrs"), ctx.Attr("ts_mem_ptrs")})))}),
   };
 }
 
@@ -271,8 +270,14 @@ Status MemcpyAddrAsyncTaskCodeBuilder::RenderOpDefTableFields(std::vector<std::p
   std::vector<Arg> cv_entries;
   cv_entries.reserve(build_data_.custom_value_args.size());
   for (const auto &entry : build_data_.custom_value_args) {
-    cv_entries.push_back(ast_.InitList({static_cast<int64_t>(entry.offset), static_cast<int64_t>(entry.custom_value),
-                                        static_cast<uint32_t>(entry.size)}));
+    const auto to_u64_literal = [](const uint64_t value) {
+      if (value > static_cast<uint64_t>(std::numeric_limits<int64_t>::max())) {
+        return Arg(std::to_string(value) + "ULL");
+      }
+      return Arg(value);
+    };
+    cv_entries.push_back(ast_.InitList(
+        {to_u64_literal(entry.offset), to_u64_literal(entry.custom_value), static_cast<uint32_t>(entry.size)}));
   }
   auto cv_init =
       cv_entries.empty() ? Arg(nullptr) : ast_.CCast("const CustomValueEntry[]", ast_.InitList(cv_entries, true));

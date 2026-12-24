@@ -19,6 +19,7 @@
 #include "graph/symbolizer/symbolic_utils.h"
 #include "register/shape_inference.h"
 #include "utils/auto_fuse_config.h"
+#include "utils/autofuse_utils.h"
 #include "lowering/asc_lowerer/loop_common.h"
 #include "common/autofuse_backend_spec_api.h"
 #include "base/err_msg.h"
@@ -26,8 +27,6 @@
 
 namespace ge {
 const string CONCAT = "Concat";
-const string CONCATD = "ConcatD";
-const string CONCATV2D = "ConcatV2D";
 const string CONCATV2 = "ConcatV2";
 
 namespace {
@@ -107,8 +106,7 @@ uint32_t PeerOutNodeFuseParaCal(const NodePtr &concat_node, const NodePtr &peer_
   (void)concat_node;
   int64_t concat_dimvalue = 0;
   uint32_t peerout_node_concatnum = 1;
-  if ((CONCATV2 == peer_out_node->GetType()) || (CONCATV2D == peer_out_node->GetType()) ||
-      (peer_out_node->GetType() == CONCAT) || (peer_out_node->GetType() == CONCATD)) {
+  if (AutofuseUtils::IsConcatOpType(peer_out_node->GetType())) {
     auto nodeout_anchorsize = peer_out_node->GetOutDataAnchor(0)->GetPeerInDataAnchors().size();
     auto concat_dim_can_get_flag = GetConcatNodeConcatDim(peer_out_node, concat_dimvalue);
     GELOGD("fuse concat node info:original concat dim is %d, fuse concat dim is %d", original_concatdim,
@@ -314,8 +312,7 @@ graphStatus FlattenConcatPass::Run(const ComputeGraphPtr &graph) const {
   GELOGD("ConcatProBeforeAutoFuse:main func begin");
 
   for (auto &node : graph->GetDirectNode()) {
-    if ((node->GetType() == CONCATV2) || (node->GetType() == CONCATV2D) || (node->GetType() == CONCAT) ||
-        (node->GetType() == CONCATD)) {
+    if (AutofuseUtils::IsConcatOpType(node->GetType())) {
       GELOGD("concat node info:node name is %s, indata anchors size is %d", node->GetName().c_str(),
              node->GetAllInDataAnchorsSize());
 

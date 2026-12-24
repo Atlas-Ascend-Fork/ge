@@ -8,6 +8,9 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 
+#include <cstdlib>
+#include <unistd.h>
+
 #include "common/path_utils.h"
 #include "base/registry/op_impl_space_registry_v2.h"
 #include "faker/space_registry_faker.h"
@@ -93,31 +96,48 @@ std::string GetTempOppBasePath() {
   return model_path;
 }
 
+// 当前进程独占的 OPP 包根目录：桩 .so 等文件按进程隔离，并发执行的测试进程互不覆盖、互不删除
+std::string GetProcOppBasePath() {
+  // 进程退出时清理本进程的临时目录
+  static const bool cleanup_registered = (std::atexit([]() { DestroyTempOppPath(); }) == 0);
+  (void)cleanup_registered;
+  return GetTempOppBasePath() + "opp_proc_" + std::to_string(getpid()) + "/";
+}
+
 void DestroyTempOppPath() {
-  std::string model_path = GetTempOppBasePath();
-  std::string command = "rm -rf " + model_path + "opp/";
+  std::string command = "rm -rf " + GetProcOppBasePath();
   std::cout << "DestroyTempOppPath:" << command << std::endl;
   GELOGD("command: %s", command.c_str());
   system(command.c_str());
 }
 
-std::vector<std::string> CreateSceneInfo() {
-  std::string model_path = GetTempOppBasePath();
-  GELOGD("Current model path is:%s", model_path.c_str());
+void WriteSceneInfo(const std::string &scene_info_path) {
+  system(("mkdir -p " + scene_info_path.substr(0U, scene_info_path.rfind('/') + 1U)).c_str());
+  // 先写临时文件再 mv，并发进程读取时不会看到半写状态
+  const std::string tmp_path = scene_info_path + ".tmp." + std::to_string(getpid());
+  system(
+      ("printf 'os=linux\narch=" + GetCurArch() + "\n' > " + tmp_path + " && mv -f " + tmp_path + " " + scene_info_path)
+          .c_str());
+}
 
+std::vector<std::string> CreateSceneInfo() {
+  // GE 的 PluginManager::GetCurEnvPackageOsAndCpuType 固定从 <包根>/opp/scene.info 读取 os/cpu，
+  // 测试用例也通过该路径改写 scene.info，因此 scene.info 保持在共享包根目录下
+  const std::string scene_info_path = GetTempOppBasePath() + "opp/scene.info";
+  WriteSceneInfo(scene_info_path);
+  // OPP 包（桩 .so、version.info 等）放在当前进程独占的目录，通过 ASCEND_OPP_PATH 提供给 GE
+  const std::string model_path = GetProcOppBasePath();
+  GELOGD("Current model path is:%s", model_path.c_str());
   std::string opp_path = model_path + "opp/";
   system(("mkdir -p " + opp_path).c_str());
   mmSetEnv(kEnvName, opp_path.c_str(), 1);
-  std::string scene_info_path = opp_path + "scene.info";
-  system(("touch " + scene_info_path).c_str());
-  system(("echo 'os=linux' > " + scene_info_path).c_str());
-  system(("echo 'arch=" + GetCurArch() + "' >> " + scene_info_path).c_str());
+  WriteSceneInfo(opp_path + "scene.info");
 
   return {scene_info_path, opp_path, model_path};
 }
 
 void CreateVersionInfo() {
-  std::string model_path = GetTempOppBasePath();
+  std::string model_path = GetProcOppBasePath();
   GELOGD("Current model path is:%s", model_path.c_str());
 
   std::string opp_path = model_path + "opp/";
@@ -129,7 +149,7 @@ void CreateVersionInfo() {
 }
 
 void DestroyVersionInfo() {
-  std::string model_path = GetTempOppBasePath();
+  std::string model_path = GetProcOppBasePath();
   GELOGD("Current model path is:%s", model_path.c_str());
 
   std::string opp_path = model_path + "opp/";

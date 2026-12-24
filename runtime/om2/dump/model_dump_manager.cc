@@ -168,7 +168,7 @@ Status ModelDumpManager::PreprocessOm2TaskInfo(const GertModelTaskDesc &task_inf
       GELOGI("[OM2 Dump] op %s is not in data dump config, skip custom/hccl op input dump.", op_name);
       return SUCCESS;
     }
-    auto &dump_op = dump_op_impl_->GetInputDumpOp(task_info.op_name);
+    auto *const dump_op = dump_op_impl_->GetInputDumpOp(task_info.op_name);
     GE_CHK_STATUS_RET(data_dump_impl_->BuildDumpTransportBasicInfo(model_info_, dump_op->GetDumpTransportInfo()));
     const char *cur_model_name = (model_info_.model_name != nullptr) ? model_info_.model_name : "";
     const char *cur_root_graph_name = (model_info_.root_graph_name != nullptr) ? model_info_.root_graph_name : "";
@@ -229,7 +229,7 @@ Status ModelDumpManager::PostprocessOm2TaskInfo(const GertModelTaskDesc &task_in
       GELOGI("[OM2 Dump] op %s is not in data dump config, skip custom/hccl op output dump.", op_name);
       return SUCCESS;
     }
-    auto &dump_op = dump_op_impl_->GetOutputDumpOp(task_info.op_name);
+    auto *const dump_op = dump_op_impl_->GetOutputDumpOp(task_info.op_name);
     GE_CHK_STATUS_RET(data_dump_impl_->BuildDumpTransportBasicInfo(model_info_, dump_op->GetDumpTransportInfo()));
     const char *cur_model_name = (model_info_.model_name != nullptr) ? model_info_.model_name : "";
     const char *cur_root_graph_name = (model_info_.root_graph_name != nullptr) ? model_info_.root_graph_name : "";
@@ -294,6 +294,9 @@ bool ModelDumpManager::GetOpDescInfo(const OpDescInfoId &op_id, OpDescInfo &op_i
 void ModelDumpManager::Clear() {
   GELOGD("Clear: model_id=%u", model_id_);
 
+  if (dump_op_impl_ != nullptr) {
+    dump_op_impl_->Clear();
+  }
   if (data_dump_impl_ != nullptr) {
     data_dump_impl_->Clear();
   }

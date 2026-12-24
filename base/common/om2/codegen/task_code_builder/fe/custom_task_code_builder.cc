@@ -9,6 +9,7 @@
  */
 
 #include "custom_task_code_builder.h"
+#include "common/om2/codegen/om2_codegen_utils.h"
 #include "common/om2/codegen/om2_model_utils.h"
 #include "common/om2/codegen/task_code_builder_factory.h"
 #include "common/om2/codegen/task_code_builder/task_code_builder_util.h"
@@ -20,6 +21,7 @@
 #include "graph/utils/attr_utils.h"
 #include "graph/ge_tensor.h"
 #include "graph/args_format_desc.h"
+#include "graph/custom_op_factory.h"
 #include "graph/debug/ge_attr_define.h"
 #include "base/attr/attrs_to_buffer.h"
 #include "framework/common/debug/ge_log.h"
@@ -28,12 +30,6 @@
 namespace ge {
 namespace {
 constexpr uint64_t kAddressLen = sizeof(uint64_t);
-
-// 生成代码内部 CustomArgsRefreshStrategy 的枚举值。该枚举是 SO 私有的 2 值版本，
-// 与 ge::ArgsRefreshStrategy（3 值，含 kAnnotatedArgs）不是同一类型，故此处按数值映射，
-// 必须与 stable_part_provider.cc 中 kOpDefStructs 的字符串模板定义保持一致。
-constexpr int64_t kStrategyNone = 0;
-constexpr int64_t kStrategyCallback = 1;
 
 // 与 gert::bg::AppendAttrTensor 保持一致：tensor 类型属性需要展开为 Tensor 内存布局后再序列化
 bool AppendTensorAttr(const ge::AnyValue &attr, std::vector<std::vector<uint8_t>> &attrs) {
@@ -131,7 +127,7 @@ Arg RenderAttrsArray(AstBuildContext &ast, const std::vector<uint8_t> &attrs) {
   for (const auto value : attrs) {
     elements.push_back(Arg(value));
   }
-  return Arg(ast.CCast("const uint8_t[]", ast.InitList(elements, true)));
+  return Arg(ast.CCast("const uint8_t[]", ast.InitList(elements, false)));
 }
 
 // B3 产出的来源描述落为只读静态数组。数组顺序与运行期 io_tensors 下标严格对应，
@@ -151,6 +147,35 @@ Arg RenderTensorRefreshInfoArray(AstBuildContext &ast, const std::vector<TensorR
   }
   return Arg(ast.CCast("const TensorRefreshInfo[]", ast.InitList(entries, true)));
 }
+
+// 构建期接口存在性校验：
+// 1. eager 下发路径（None/Callback）强依赖 EagerExecuteOp
+// 2. Callback 还强依赖ArgsUpdater（逐轮刷新回调入口）
+// 3. 声明式（kAnnotatedArgs）不校验是因为 engine 侧已经保证实现没问题了
+Status CheckEagerCapabilityInterfaces(const OpDescPtr &op_desc, ArgsRefreshStrategy strategy) {
+  if (strategy == ArgsRefreshStrategy::kAnnotatedArgs) {
+    return SUCCESS;
+  }
+  const AscendString op_type(op_desc->GetTypePtr());
+  OpEngine op_engine = OpEngine::kCustom;
+  (void)CustomOpFactory::GetOpEngine(op_type, OpBackend::kDevice, op_engine);
+  auto *const custom_op = CustomOpFactory::CreateOrGetCustomOp(op_type, OpBackend::kDevice, op_engine);
+  if (custom_op == nullptr) {
+    // 构建进程内未注册算子实例（如缓存恢复流程未经过前端回调），无法校验，由加载期兜底
+    GELOGW("[OM2] Custom op %s(%s) instance is unavailable at build time, skip capability interface check.",
+           op_desc->GetNamePtr(), op_desc->GetTypePtr());
+    return SUCCESS;
+  }
+  GE_ASSERT_TRUE(CustomOpCast<EagerExecuteOp>(custom_op) != nullptr,
+                 "[OM2] Custom op %s(%s) is dispatched by eager path but did not implement EagerExecuteOp.",
+                 op_desc->GetNamePtr(), op_desc->GetTypePtr());
+  if (strategy == ArgsRefreshStrategy::kUpdateCallback) {
+    GE_ASSERT_TRUE(CustomOpCast<ArgsUpdater>(custom_op) != nullptr,
+                   "[OM2] Custom op %s(%s) declared update callback mode but did not implement ArgsUpdater.",
+                   op_desc->GetNamePtr(), op_desc->GetTypePtr());
+  }
+  return SUCCESS;
+}
 }  // namespace
 
 int64_t CustomTaskCodeBuilder::ParseOpIndex(const domi::TaskDef &task_def) {
@@ -159,39 +184,57 @@ int64_t CustomTaskCodeBuilder::ParseOpIndex(const domi::TaskDef &task_def) {
   return static_cast<int64_t>(context.op_index());
 }
 
-Status CustomTaskCodeBuilder::ResolveArgsRefreshStrategy(const OpDescPtr &op_desc,
-                                                         ArgsRefreshStrategy &strategy) const {
-  // OM2 无历史包袱：策略仅由 ATTR_NAME_CUSTOM_TASK_ARGS_MODE 显式声明，不按 args_format 推导。
-  // 属性缺失或 kUnspecified 视为算子未申报刷新，取 kNone。
-  int64_t mode = 0;
-  if (!AttrUtils::GetInt(op_desc, ATTR_NAME_CUSTOM_TASK_ARGS_MODE, mode)) {
-    strategy = ArgsRefreshStrategy::kNone;
-    return SUCCESS;
+Status CustomTaskCodeBuilder::ParseAnnotatedArgsFormat(const OpDescPtr &op_desc, const domi::TaskDef &task_def,
+                                                       const size_t workspace_num, om2::TaskRunParam &task_run_param) {
+  const domi::KernelDef &kernel_def = task_def.kernel();
+  const auto &args_format_str = kernel_def.context().args_format();
+  GE_ASSERT_TRUE(!args_format_str.empty(), "[OM2] Annotated custom op %s(%s) requires non-empty args_format.",
+                 op_desc->GetNamePtr(), op_desc->GetTypePtr());
+  GE_ASSERT_TRUE(!kernel_def.kernel_name().empty(), "[OM2] Annotated custom op %s(%s) kernel_name is empty.",
+                 op_desc->GetNamePtr(), op_desc->GetTypePtr());
+  GE_ASSERT_TRUE(kernel_def.block_dim() > 0U, "[OM2] Annotated custom op %s(%s) block_dim is zero.",
+                 op_desc->GetNamePtr(), op_desc->GetTypePtr());
+  GE_ASSERT_SUCCESS(ArgsFormatDesc::Parse(op_desc, args_format_str, annotated_arg_descs_),
+                    "[OM2] Annotated custom op %s(%s) args format [%s] parsed failed.", op_desc->GetNamePtr(),
+                    op_desc->GetTypePtr(), args_format_str.c_str());
+  size_t args_size = 0UL;
+  for (const auto &arg_desc : annotated_arg_descs_) {
+    // 准入与 OM1 Annotated 边界一致：变长自定义数据块（OM2 出图路径无加载期 blob 上传能力）与
+    // 旧式 IR 索引槽均在生成产物前显式失败，不产出静默含未初始化槽的模型
+    GE_ASSERT_TRUE(arg_desc.addr_type != AddrType::CUSTOM_DATA_BLOCK,
+                   "[OM2] Annotated custom op %s(%s) uses variable-length custom data, which is not supported in the "
+                   "OM2 codegen path.",
+                   op_desc->GetNamePtr(), op_desc->GetTypePtr());
+    GE_ASSERT_TRUE((arg_desc.addr_type != AddrType::INPUT) && (arg_desc.addr_type != AddrType::OUTPUT),
+                   "[OM2] Annotated custom op %s(%s) uses legacy IR-index addr_type %d, which is unsupported.",
+                   op_desc->GetNamePtr(), op_desc->GetTypePtr(), static_cast<int32_t>(arg_desc.addr_type));
+    if ((arg_desc.addr_type == AddrType::WORKSPACE) && (arg_desc.ir_idx < 0)) {
+      // ws* 表示全部 workspace（个数未知）：共享 GetArgSize 按 kMaxWorkspaceNum(16) 预留，
+      // OM2 槽位仅按实际 workspace 展开，这里按实际个数计大小以保证 args_size/槽位/刷新偏移一致
+      args_size += workspace_num * static_cast<size_t>(kAddressLen);
+      continue;
+    }
+    GE_ASSERT_SUCCESS(ArgsFormatDesc::GetArgSize(op_desc, arg_desc, args_size));
   }
-  switch (static_cast<CustomTaskArgsMode>(mode)) {
-    case CustomTaskArgsMode::kUpdateCallback:
-      strategy = ArgsRefreshStrategy::kUpdateCallback;
-      return SUCCESS;
-    case CustomTaskArgsMode::kAnnotatedArgs:
-      strategy = ArgsRefreshStrategy::kAnnotatedArgs;
-      return SUCCESS;
-    case CustomTaskArgsMode::kNone:
-    case CustomTaskArgsMode::kUnspecified:
-      strategy = ArgsRefreshStrategy::kNone;
-      return SUCCESS;
-    default:
-      GELOGE(PARAM_INVALID, "[OM2] Custom op %s has invalid %s value %" PRId64 ".", op_desc->GetNamePtr(),
-             ATTR_NAME_CUSTOM_TASK_ARGS_MODE.c_str(), mode);
-      return PARAM_INVALID;
-  }
+  GE_ASSERT_TRUE(args_size > 0UL, "[OM2] Annotated custom op %s(%s) args size is zero.", op_desc->GetNamePtr(),
+                 op_desc->GetTypePtr());
+  annotated_args_size_ = Om2ModelUtils::ArgsSizeAlign8(static_cast<uint64_t>(args_size));
+  // 按格式精确长度申报普通参数区（对照 Callback 的 reserved 申报，两种机制互斥、不重复占位）
+  task_run_param.args_descs.push_back(
+      {static_cast<int64_t>(annotated_args_size_), om2::ArgsPlacement::kArgsPlacementHbm});
+  GELOGI("[OM2] Annotated custom op parsed: %zu slots of %s(%s), args_size=%zu (aligned %" PRIu64 "), format [%s].",
+         annotated_arg_descs_.size(), op_desc->GetNamePtr(), op_desc->GetTypePtr(), args_size, annotated_args_size_,
+         args_format_str.c_str());
+  return SUCCESS;
 }
 
 Status CustomTaskCodeBuilder::ParseTaskRunParam(const domi::TaskDef &task_def, const om2::RuntimeParam &rts_param,
                                                 OpDescPtr op_desc, om2::TaskRunParam &task_run_param) {
-  (void)task_def;
   GE_CHECK_NOTNULL(op_desc);
   op_desc_ = op_desc;
-  GE_ASSERT_SUCCESS(ResolveArgsRefreshStrategy(op_desc, build_data_.args_refresh_strategy));
+  GE_ASSERT_SUCCESS(Om2CodegenUtils::ResolveArgsRefreshStrategy(op_desc, build_data_.args_refresh_strategy));
+  // 这里提前校验一下 None 和 Callback 类型对相应接口实现 否则将会编译成功却在加载阶段报错
+  GE_ASSERT_SUCCESS(CheckEagerCapabilityInterfaces(op_desc, build_data_.args_refresh_strategy));
 
   // 用 *DataAddrsValue 而非 *AddrsValue：后者经 GetInputOutputDescAddrs 追加 desc 地址，与 Contribute 期
   // Resolve*Addrs 产出的 ordered_args 条目数不一致，会使 B3 的下标对应关系错位。
@@ -210,6 +253,10 @@ Status CustomTaskCodeBuilder::ParseTaskRunParam(const domi::TaskDef &task_def, c
                  "[OM2] Custom op %s output addr/mem_type size mismatch.", op_desc->GetNamePtr());
   GE_ASSERT_TRUE(workspace_addrs.size() == workspace_mem_types.size(),
                  "[OM2] Custom op %s workspace addr/mem_type size mismatch.", op_desc->GetNamePtr());
+
+  if (build_data_.args_refresh_strategy == ArgsRefreshStrategy::kAnnotatedArgs) {
+    GE_ASSERT_SUCCESS(ParseAnnotatedArgsFormat(op_desc, task_def, workspace_addrs.size(), task_run_param));
+  }
 
   // support_refresh 统一填 true（与既有各 builder 一致）：此处只表示"不否决"，最终值由分类器经
   // ConstructTaskInitParams 覆盖。填 false 会使分类器把地址降级为 fixed addr 并申请固定设备内存。
@@ -244,34 +291,117 @@ Status CustomTaskCodeBuilder::Init(const domi::TaskDef &task_def,
                                    const om2::IowAddrs &iow_addrs) {
   (void)task_def;
   (void)args;
-  if (build_data_.args_refresh_strategy != ArgsRefreshStrategy::kUpdateCallback) {
-    return SUCCESS;
+  if (build_data_.args_refresh_strategy == ArgsRefreshStrategy::kAnnotatedArgs) {
+    return BuildAnnotatedSlotAddrs(logical_mem_allocations, iow_addrs);
+  } else if (build_data_.args_refresh_strategy == ArgsRefreshStrategy::kUpdateCallback) {
+    // 仅 input + output 进入刷新描述：workspace 不产生 io_tensor，也不参与算子私有参数刷新。
+    // 排列顺序与 Contribute 期 ordered_args 的前两段严格一致（全部输入、然后全部输出）。
+    callback_io_addrs_.clear();
+    callback_io_refreshable_.clear();
+    callback_io_addrs_.reserve(iow_addrs.input_logic_addrs.size() + iow_addrs.output_logic_addrs.size());
+    callback_io_refreshable_.reserve(callback_io_addrs_.capacity());
+    for (const auto &addr : iow_addrs.input_logic_addrs) {
+      callback_io_addrs_.push_back(addr.logic_addr);
+      callback_io_refreshable_.push_back(addr.support_refresh ? 1U : 0U);
+    }
+    for (const auto &addr : iow_addrs.output_logic_addrs) {
+      callback_io_addrs_.push_back(addr.logic_addr);
+      callback_io_refreshable_.push_back(addr.support_refresh ? 1U : 0U);
+    }
+    if (callback_io_addrs_.empty()) {
+      return SUCCESS;
+    }
+    // 复用既有 ArgsIoAddrsUpdater 完成 allocation 匹配，避免重写 match_id 的两处易漏语义
+    // （不可刷新时 id 重定向到末位 ABSOLUTE、type 仍取 id_addr_matched）。
+    // 必须用 refreshable_flags 重载：mem_types 重载经 IsSuppoprtAddrRefreshable 只看 MemoryAppType，
+    // 无法体现 FM 门控（GetRefreshTypeByLogicalAddr 在 is_fm_refresh_enable_ 为假时返回 0）。
+    GE_CHECK_NOTNULL(op_desc_);
+    const om2::ArgsIoAddrsUpdater::OpInfo op_info{op_desc_->GetName(), op_desc_->GetType()};
+    GE_ASSERT_SUCCESS(
+        args_io_addrs_updater_.Init(logical_mem_allocations, callback_io_addrs_, callback_io_refreshable_, op_info));
   }
-  // 仅 input + output 进入刷新描述：workspace 不产生 io_tensor，也不参与算子私有参数刷新。
-  // 排列顺序与 Contribute 期 ordered_args 的前两段严格一致（全部输入、然后全部输出）。
-  callback_io_addrs_.clear();
-  callback_io_refreshable_.clear();
-  callback_io_addrs_.reserve(iow_addrs.input_logic_addrs.size() + iow_addrs.output_logic_addrs.size());
-  callback_io_refreshable_.reserve(callback_io_addrs_.capacity());
-  for (const auto &addr : iow_addrs.input_logic_addrs) {
-    callback_io_addrs_.push_back(addr.logic_addr);
-    callback_io_refreshable_.push_back(addr.support_refresh ? 1U : 0U);
-  }
-  for (const auto &addr : iow_addrs.output_logic_addrs) {
-    callback_io_addrs_.push_back(addr.logic_addr);
-    callback_io_refreshable_.push_back(addr.support_refresh ? 1U : 0U);
-  }
-  if (callback_io_addrs_.empty()) {
-    return SUCCESS;
-  }
-  // 复用既有 ArgsIoAddrsUpdater 完成 allocation 匹配，避免重写 match_id 的两处易漏语义
-  // （不可刷新时 id 重定向到末位 ABSOLUTE、type 仍取 id_addr_matched）。
-  // 必须用 refreshable_flags 重载：mem_types 重载经 IsSuppoprtAddrRefreshable 只看 MemoryAppType，
-  // 无法体现 FM 门控（GetRefreshTypeByLogicalAddr 在 is_fm_refresh_enable_ 为假时返回 0）。
+  return SUCCESS;
+}
+
+Status CustomTaskCodeBuilder::BuildAnnotatedSlotAddrs(std::vector<om2::MemAllocation> &logical_mem_allocations,
+                                                      const om2::IowAddrs &iow_addrs) {
   GE_CHECK_NOTNULL(op_desc_);
+  annotated_slot_addrs_.clear();
+  annotated_slot_refreshable_.clear();
+  // 语义与 OM1 AssembleIoByArgsFormat 对齐：按声明槽序展开，地址槽取分类后的最终逻辑地址与刷新属性，
+  // 标量槽保留 64bit 原值、占位槽写 0（二者 refreshable=0，经 ABSOLUTE 语义终身不重定位）。
+  const auto append_slot = [this](const om2::AddrDesc &addr) {
+    annotated_slot_addrs_.push_back(addr.logic_addr);
+    annotated_slot_refreshable_.push_back(addr.support_refresh ? 1U : 0U);
+  };
+  for (const auto &arg_desc : annotated_arg_descs_) {
+    switch (arg_desc.addr_type) {
+      case AddrType::INPUT_INSTANCE: {
+        const auto index = static_cast<size_t>(arg_desc.ir_idx);
+        GE_ASSERT_TRUE((arg_desc.ir_idx >= 0) && (index < iow_addrs.input_logic_addrs.size()),
+                       "[OM2] Annotated custom op %s INPUT_INSTANCE index %d out of range (%zu).",
+                       op_desc_->GetNamePtr(), arg_desc.ir_idx, iow_addrs.input_logic_addrs.size());
+        append_slot(iow_addrs.input_logic_addrs[index]);
+        break;
+      }
+      case AddrType::OUTPUT_INSTANCE: {
+        const auto index = static_cast<size_t>(arg_desc.ir_idx);
+        GE_ASSERT_TRUE((arg_desc.ir_idx >= 0) && (index < iow_addrs.output_logic_addrs.size()),
+                       "[OM2] Annotated custom op %s OUTPUT_INSTANCE index %d out of range (%zu).",
+                       op_desc_->GetNamePtr(), arg_desc.ir_idx, iow_addrs.output_logic_addrs.size());
+        append_slot(iow_addrs.output_logic_addrs[index]);
+        break;
+      }
+      case AddrType::WORKSPACE: {
+        if (arg_desc.ir_idx < 0) {
+          // 负索引：按既有语义展开全部 workspace，各占一个槽
+          for (const auto &addr : iow_addrs.workspace_logic_addrs) {
+            append_slot(addr);
+          }
+          break;
+        }
+        const auto index = static_cast<size_t>(arg_desc.ir_idx);
+        GE_ASSERT_TRUE(index < iow_addrs.workspace_logic_addrs.size(),
+                       "[OM2] Annotated custom op %s WORKSPACE index %d out of range (%zu).", op_desc_->GetNamePtr(),
+                       arg_desc.ir_idx, iow_addrs.workspace_logic_addrs.size());
+        append_slot(iow_addrs.workspace_logic_addrs[index]);
+        break;
+      }
+      case AddrType::CUSTOM_VALUE: {
+        // reserved 位于 ArgDesc 非 8 字节对齐偏移，禁止直接解引用（与 OM1 同口径 memcpy 读取）
+        uint64_t value = 0UL;
+        GE_ASSERT_EOK(memcpy_s(&value, sizeof(value), arg_desc.reserved, sizeof(value)));
+        annotated_slot_addrs_.push_back(value);
+        annotated_slot_refreshable_.push_back(0U);
+        break;
+      }
+      case AddrType::PLACEHOLDER: {
+        annotated_slot_addrs_.push_back(0UL);
+        annotated_slot_refreshable_.push_back(0U);
+        break;
+      }
+      default: {
+        GELOGE(FAILED, "[OM2] Annotated custom op %s unsupported addr_type %d.", op_desc_->GetNamePtr(),
+               static_cast<int32_t>(arg_desc.addr_type));
+        return FAILED;
+      }
+    }
+  }
+  GE_ASSERT_TRUE(annotated_slot_addrs_.size() * kAddressLen == annotated_args_size_,
+                 "[OM2] Annotated custom op %s slot count %zu does not match args size %" PRIu64 ".",
+                 op_desc_->GetNamePtr(), annotated_slot_addrs_.size(), annotated_args_size_);
   const om2::ArgsIoAddrsUpdater::OpInfo op_info{op_desc_->GetName(), op_desc_->GetType()};
-  GE_ASSERT_SUCCESS(
-      args_io_addrs_updater_.Init(logical_mem_allocations, callback_io_addrs_, callback_io_refreshable_, op_info));
+  GE_ASSERT_SUCCESS(args_io_addrs_updater_.Init(logical_mem_allocations, annotated_slot_addrs_,
+                                                annotated_slot_refreshable_, op_info));
+  return SUCCESS;
+}
+
+Status CustomTaskCodeBuilder::GetTaskArgsRefreshInfos(std::vector<om2::TaskArgsRefreshInfo> &infos) {
+  // 仅 Annotated 接入普通刷新表：槽偏移自 task args 起点按 8 字节顺序排布，基础偏移为 0；
+  // None/Callback 返回空（Callback 走 TensorRefreshInfo + reserved 段机制，不入公共表）。
+  if (build_data_.args_refresh_strategy == ArgsRefreshStrategy::kAnnotatedArgs) {
+    args_io_addrs_updater_.GenArgsRefreshInfos(infos, 0UL, om2::ArgsPlacement::kArgsPlacementHbm);
+  }
   return SUCCESS;
 }
 
@@ -376,6 +506,10 @@ Status CustomTaskCodeBuilder::Contribute(TaskSemanticContributeContext &context)
   build_data_.semantic.op_impl_mode = TaskCodeBuilderUtil::GetOpImplMode(context.op_desc);
   build_data_.task_index = context.task_index;
 
+  if (build_data_.args_refresh_strategy == ArgsRefreshStrategy::kAnnotatedArgs) {
+    return ContributeAnnotatedArgs(context);
+  }
+
   GE_ASSERT_SUCCESS(Om2ModelUtils::ResolveWorkspaceAddrs(context, build_data_.semantic.workspace_addrs));
   GE_ASSERT_SUCCESS(Om2ModelUtils::ResolveInputAddrs(context, build_data_.semantic.input_addrs));
   GE_ASSERT_SUCCESS(Om2ModelUtils::ResolveOutputAddrs(context, true, build_data_.semantic.output_addrs));
@@ -413,17 +547,23 @@ Status CustomTaskCodeBuilder::Contribute(TaskSemanticContributeContext &context)
 
   // construct build_data_.ordered_args
   uint64_t current_args_offset = 0U;
-  auto append_args = [this, &current_args_offset](const std::vector<AddrSemantic> &addrs) {
+  auto append_args = [this, &current_args_offset](const std::vector<AddrSemantic> &addrs,
+                                                  const OpArgType var_direction) {
     for (const auto &addr : addrs) {
       OpArgDesc arg = TaskCodeBuilderUtil::ConvertAddrDesc(addr);
+      // 变量地址在 ConvertAddrDesc 中统一转为 OP_ARG_VAR_TENSOR，会丢失输入/输出方向；
+      // 按当前槽位所属方向恢复 type，保留 mem_src=MEM_SRC_VAR 供 ResolveOpAddr 取址
+      if (arg.type == OP_ARG_VAR_TENSOR) {
+        arg.type = static_cast<int32_t>(var_direction);
+      }
       arg.args_offset = current_args_offset;
       current_args_offset += kAddressLen;
       build_data_.ordered_args.push_back(std::move(arg));
     }
   };
-  append_args(build_data_.semantic.input_addrs);
-  append_args(build_data_.semantic.output_addrs);
-  append_args(build_data_.semantic.workspace_addrs);
+  append_args(build_data_.semantic.input_addrs, OP_ARG_INPUT);
+  append_args(build_data_.semantic.output_addrs, OP_ARG_OUTPUT);
+  append_args(build_data_.semantic.workspace_addrs, OP_ARG_WORKSPACE);
 
   // B3 来源转换：必须在 ordered_args 构建完成后执行，二者按同一下标空间对齐。
   GE_ASSERT_SUCCESS(BuildTensorRefreshInfos(context));
@@ -431,11 +571,156 @@ Status CustomTaskCodeBuilder::Contribute(TaskSemanticContributeContext &context)
   return SUCCESS;
 }
 
+Status CustomTaskCodeBuilder::ContributeAnnotatedArgs(TaskSemanticContributeContext &context) {
+  GE_ASSERT_SUCCESS(Om2ModelUtils::ResolveWorkspaceAddrs(context, build_data_.semantic.workspace_addrs));
+  GE_ASSERT_SUCCESS(Om2ModelUtils::ResolveInputAddrs(context, build_data_.semantic.input_addrs));
+  GE_ASSERT_SUCCESS(Om2ModelUtils::ResolveOutputAddrs(context, true, build_data_.semantic.output_addrs));
+  AssignTaskLocalIoNames();
+  // IR 实例信息与序列化属性保留生成：dump/profiling 上报与诊断消费（下发路径不构建 Eager context）
+  GE_ASSERT_SUCCESS(BuildCustomKernelIrInfo(context.op_desc));
+
+  dispatch_type_ = OpDispatchType::DISPATCH_CUSTOM_KERNEL;
+
+  // 参数表条目按 Parse 期的精确长度登记；host args 区偏移沿公共 next_host_args_offset 推进
+  GE_ASSERT_TRUE(annotated_args_size_ > 0UL, "[OM2] Annotated custom op %s args size not parsed.",
+                 header_.op_name.c_str());
+  InitArgsTableEntry(context, annotated_args_size_);
+  if (build_data_.semantic.args_table_entry.has_value()) {
+    ++(*context.next_args_table_index);
+    *context.next_host_args_offset +=
+        Om2ModelUtils::ArgsSizeAlign8(static_cast<size_t>(build_data_.semantic.args_table_entry->args_size));
+  }
+
+  // ordered_args 严格按声明槽序生成（保留重排/重复/子集语义）：地址槽按实例下标引用已解析的
+  // AddrSemantic（与 BuildAnnotatedSlotAddrs 同源同序），标量/占位槽经 AddrValueKind 走公共转换，
+  // 槽偏移按 8 字节步进——加载期据此写初值，运行期由公共刷新表覆盖可刷新槽。
+  uint64_t current_args_offset = 0U;
+  const auto append_addr_arg = [this, &current_args_offset](const AddrSemantic &addr, const OpArgType var_direction) {
+    OpArgDesc arg = TaskCodeBuilderUtil::ConvertAddrDesc(addr);
+    // 变量地址在 ConvertAddrDesc 中统一转为 OP_ARG_VAR_TENSOR，会丢失输入/输出方向；
+    // 按当前槽位所属方向恢复 type，保留 mem_src=MEM_SRC_VAR 供 ResolveOpAddr 取址
+    if (arg.type == OP_ARG_VAR_TENSOR) {
+      arg.type = static_cast<int32_t>(var_direction);
+    }
+    arg.args_offset = current_args_offset;
+    current_args_offset += kAddressLen;
+    build_data_.ordered_args.push_back(std::move(arg));
+  };
+  for (const auto &arg_desc : annotated_arg_descs_) {
+    switch (arg_desc.addr_type) {
+      case AddrType::INPUT_INSTANCE: {
+        const auto index = static_cast<size_t>(arg_desc.ir_idx);
+        GE_ASSERT_TRUE((arg_desc.ir_idx >= 0) && (index < build_data_.semantic.input_addrs.size()),
+                       "[OM2] Annotated custom op %s INPUT_INSTANCE index %d out of range (%zu).",
+                       header_.op_name.c_str(), arg_desc.ir_idx, build_data_.semantic.input_addrs.size());
+        append_addr_arg(build_data_.semantic.input_addrs[index], OP_ARG_INPUT);
+        break;
+      }
+      case AddrType::OUTPUT_INSTANCE: {
+        const auto index = static_cast<size_t>(arg_desc.ir_idx);
+        GE_ASSERT_TRUE((arg_desc.ir_idx >= 0) && (index < build_data_.semantic.output_addrs.size()),
+                       "[OM2] Annotated custom op %s OUTPUT_INSTANCE index %d out of range (%zu).",
+                       header_.op_name.c_str(), arg_desc.ir_idx, build_data_.semantic.output_addrs.size());
+        append_addr_arg(build_data_.semantic.output_addrs[index], OP_ARG_OUTPUT);
+        break;
+      }
+      case AddrType::WORKSPACE: {
+        if (arg_desc.ir_idx < 0) {
+          for (const auto &ws_addr : build_data_.semantic.workspace_addrs) {
+            append_addr_arg(ws_addr, OP_ARG_WORKSPACE);
+          }
+          break;
+        }
+        const auto index = static_cast<size_t>(arg_desc.ir_idx);
+        GE_ASSERT_TRUE(index < build_data_.semantic.workspace_addrs.size(),
+                       "[OM2] Annotated custom op %s WORKSPACE index %d out of range (%zu).", header_.op_name.c_str(),
+                       arg_desc.ir_idx, build_data_.semantic.workspace_addrs.size());
+        append_addr_arg(build_data_.semantic.workspace_addrs[index], OP_ARG_WORKSPACE);
+        break;
+      }
+      case AddrType::CUSTOM_VALUE: {
+        // reserved 非 8 字节对齐，按 memcpy 读取；立即数为绝对值，不参与地址重定位
+        uint64_t value = 0UL;
+        GE_ASSERT_EOK(memcpy_s(&value, sizeof(value), arg_desc.reserved, sizeof(value)));
+        AddrSemantic value_semantic{};
+        value_semantic.kind = AddrValueKind::kCustomValue;
+        value_semantic.custom_value = value;
+        append_addr_arg(value_semantic, OP_ARG_CUSTOM_VALUE);
+        break;
+      }
+      case AddrType::PLACEHOLDER: {
+        AddrSemantic placeholder_semantic{};
+        placeholder_semantic.kind = AddrValueKind::kPlaceholder;
+        append_addr_arg(placeholder_semantic, OP_ARG_PLACEHOLDER);
+        break;
+      }
+      default: {
+        GELOGE(FAILED, "[OM2] Annotated custom op %s unsupported addr_type %d at contribute stage.",
+               header_.op_name.c_str(), static_cast<int32_t>(arg_desc.addr_type));
+        return FAILED;
+      }
+    }
+  }
+  GE_ASSERT_TRUE(current_args_offset == annotated_args_size_,
+                 "[OM2] Annotated custom op %s ordered args size %" PRIu64 " != parsed args size %" PRIu64 ".",
+                 header_.op_name.c_str(), current_args_offset, annotated_args_size_);
+
+  GE_ASSERT_SUCCESS(BuildAnnotatedLaunchSemantic(context));
+  GELOGI("[OM2] Annotated custom op %s contributed: slots=%zu, args_size=%" PRIu64 ", func_idx=%u, block_dim=%u.",
+         header_.op_name.c_str(), build_data_.ordered_args.size(), annotated_args_size_,
+         build_data_.semantic.launch.func_handle_index, build_data_.semantic.launch.block_dim);
+  return SUCCESS;
+}
+
+Status CustomTaskCodeBuilder::BuildAnnotatedLaunchSemantic(const TaskSemanticContributeContext &context) {
+  auto &launch = build_data_.semantic.launch;
+  const domi::KernelDef &kernel_def = context.task_def.kernel();
+  const std::string kernel_name = kernel_def.kernel_name();
+  GE_ASSERT_TRUE(!kernel_name.empty(), "[OM2] Annotated custom op %s kernel_name is empty at contribute stage.",
+                 header_.op_name.c_str());
+  GE_ASSERT_TRUE(kernel_def.block_dim() > 0U, "[OM2] Annotated custom op %s block_dim is zero at contribute stage.",
+                 header_.op_name.c_str());
+  launch.block_dim = kernel_def.block_dim();
+  launch.prof_block_dim = kernel_def.block_dim();
+  launch.stream_id = header_.stream_id;
+  // launch config 沿 LaunchConfigSemantic 默认值（AIC 引擎、schedule_mode 0、time_out -1、不预取、
+  // 不额外申请本地内存），与 OM1 Annotated 直接下发的默认配置一致；不从 binary magic 推断引擎。
+  GE_ASSERT_NOTNULL(context.func_handle_indices);
+  // 与 BuildKernelRegistryForAnnotatedCustom 的写入 key 同源（Annotated 自定义算子专用 key），禁止缺省 0 兜底
+  const std::string func_handle_key = Om2CodegenUtils::MakeAnnotatedCustomFuncHandleKey(header_.op_type, kernel_name);
+  const auto func_handle_it = context.func_handle_indices->find(func_handle_key);
+  GE_ASSERT_TRUE(func_handle_it != context.func_handle_indices->end(),
+                 "[OM2] Annotated custom op %s func handle key %s not found in kernel registry.",
+                 header_.op_name.c_str(), func_handle_key.c_str());
+  launch.func_handle_index = func_handle_it->second;
+  return SUCCESS;
+}
+
 Status CustomTaskCodeBuilder::RenderDistHelper(std::vector<DeclNode *> &items) {
   auto op = ast_.Var("const TaskDispatchInfo *", "op");
   auto ctx = ast_.Var("const DispatchOpContext &", "ctx");
-  GE_ASSERT_SUCCESS(RenderDispatchCustomKernel(op, ctx, items));
-  return SUCCESS;
+  const CustomCodegenNeeds &needs = custom_needs_;
+  // 模型级自定义算子 codegen 策略应该在编排时被设置 这里仅做兜底检查
+  GE_ASSERT_TRUE(needs.has_eager_task || needs.has_callback_task || needs.has_annotated_task,
+                 "[OM2] Custom codegen needs are not set before RenderDistHelper of %s.", header_.op_name.c_str());
+  // 混合模型：两种下发形态各生成独立子函数，统一入口按任务策略字段运行期分流
+  if (needs.has_eager_task && needs.has_annotated_task) {
+    GE_ASSERT_SUCCESS(RenderDispatchCustomKernel(op, ctx, items, "DispatchCustomKernelEager"));
+    GE_ASSERT_SUCCESS(RenderDispatchCustomKernelAnnotated(op, ctx, items, "DispatchCustomKernelAnnotated"));
+    std::vector<BodyItem> wrapper_body;
+    wrapper_body.push_back(ast_.If(op.Arrow("dispatch_info").Attr("custom").Attr("args_refresh_strategy") ==
+                                       ast_.Var("", "CustomArgsRefreshStrategy::Annotated"),
+                                   {ast_.Return(ast_.Call("DispatchCustomKernelAnnotated", {Arg(op), Arg(ctx)}))},
+                                   {ast_.Return(ast_.Call("DispatchCustomKernelEager", {Arg(op), Arg(ctx)}))}));
+    GE_ASSERT_SUCCESS(TaskCodeBuilderUtil::RenderDispatchFunc(ast_, kDispatchFuncName, wrapper_body, items));
+    return SUCCESS;
+  }
+  // 纯声明式模型：不生成 Eager helper（不引入 Factory/Context 符号依赖）
+  if (needs.has_annotated_task) {
+    return RenderDispatchCustomKernelAnnotated(op, ctx, items, kDispatchFuncName);
+  }
+  // None/Callback 均走 eager 下发形态（has_callback_task 是 has_eager_task 的子集）
+  return RenderDispatchCustomKernel(op, ctx, items, kDispatchFuncName);
 }
 
 Status CustomTaskCodeBuilder::RenderOpDefTableFields(std::vector<std::pair<std::string, Arg>> &fields) {
@@ -462,13 +747,15 @@ Status CustomTaskCodeBuilder::RenderOpDefTableFields(std::vector<std::pair<std::
       // Callback 地址刷新：尾部追加，与 CustomDispatchInfo 字符串模板同步（两处漏改任一处会静默
       // 产生缺字段的初始化列表）。非 Callback 任务策略为 None、数组为空指针、长度为 0。
       {"args_refresh_strategy",
-       ast_.StaticCast("CustomArgsRefreshStrategy",
-                       static_cast<int64_t>(build_data_.args_refresh_strategy == ArgsRefreshStrategy::kUpdateCallback
-                                                ? kStrategyCallback
-                                                : kStrategyNone))},
+       ast_.StaticCast("CustomArgsRefreshStrategy", static_cast<int64_t>(build_data_.args_refresh_strategy))},
       {"task_index", static_cast<int64_t>(build_data_.task_index)},
       {"tensor_refresh_infos", RenderTensorRefreshInfoArray(ast_, build_data_.tensor_refresh_infos)},
       {"tensor_refresh_infos_num", static_cast<int64_t>(build_data_.tensor_refresh_infos.size())},
+      // 声明式自定义算子追加；None/Callback 不直发 kernel，func_idx 用全 F 占位避免误用 0 号句柄
+      {"func_idx", (build_data_.args_refresh_strategy == ArgsRefreshStrategy::kAnnotatedArgs)
+                       ? Arg(static_cast<uint32_t>(build_data_.semantic.launch.func_handle_index))
+                       : Arg("0xFFFFFFFFU")},
+      {"block_dim", static_cast<uint32_t>(build_data_.semantic.launch.block_dim)},
   };
   auto custom_dispatch = ast_.DesignatedInit({{"custom", ast_.DesignatedInit(custom_fields)}});
   (void)fields.emplace_back("dispatch_info", custom_dispatch);
@@ -554,7 +841,7 @@ void CustomTaskCodeBuilder::InitArgsTableEntry(const TaskSemanticContributeConte
 }
 
 Status CustomTaskCodeBuilder::RenderDispatchCustomKernel(const VarRef &op, const VarRef &ctx,
-                                                         std::vector<DeclNode *> &items) const {
+                                                         std::vector<DeclNode *> &items, const char *func_name) const {
   std::vector<BodyItem> body;
   auto setup = RenderDispatchSetup(op, ctx);
   (void)body.insert(body.end(), setup.begin(), setup.end());
@@ -563,7 +850,160 @@ Status CustomTaskCodeBuilder::RenderDispatchCustomKernel(const VarRef &op, const
   (void)body.insert(body.end(), distribution.begin(), distribution.end());
   auto launch_callback = HandleExecuteCallback(op, ctx);
   (void)body.insert(body.end(), launch_callback.begin(), launch_callback.end());
-  return TaskCodeBuilderUtil::RenderDispatchFunc(ast_, "DispatchCustomKernel", body, items);
+  return TaskCodeBuilderUtil::RenderDispatchFunc(ast_, func_name, body, items);
+}
+
+Status CustomTaskCodeBuilder::RenderDispatchCustomKernelAnnotated(const VarRef &op, const VarRef &ctx,
+                                                                  std::vector<DeclNode *> &items,
+                                                                  const char *func_name) const {
+  auto custom = op.Arrow("dispatch_info").Attr("custom");
+  auto stream = ctx.Attr("stream_list")[custom.Attr("stream_id")];
+  auto args_info = ast_.Var("ArgsInfo *", "args_info");
+  auto host_args = ast_.Var("uint8_t *", "host_args");
+  auto a = ast_.Var("const auto &", "a");
+  auto cfg_holder = ast_.Var("LaunchKernelCfgHolder", "cfg_holder");
+  auto kernel_params = ast_.Var("GertModelLaunchKernelV2Params", "kernel_params");
+
+  std::vector<BodyItem> body;
+  // launch 配置整体取 LaunchKernelConfig 缺省值（AIC 引擎、schedule_mode 0、time_out -1、不预取、
+  // 不额外申请本地内存），与 OM1 Annotated 直接下发的默认配置一致；不从 binary magic 推断引擎。
+  body.push_back(ast_.VarDecl(cfg_holder));
+  body.push_back(ast_.VarDecl(ast_.Var("LaunchKernelConfig", "launch_config"), ast_.InitList({})));
+  body.push_back(
+      ChkStatus(ast_.Call("AssembleLaunchConfig", {ast_.Var("", "cfg_holder"), ast_.Var("", "launch_config")})));
+  body.push_back(ast_.VarDecl(args_info, ctx.Attr("args_table").Attr("GetArgsInfo")(custom.Attr("args_idx"))));
+  body.push_back(ChkNotNull(args_info));
+  // 初值写入目标：普通参数区 host 镜像（加载期解析逻辑地址写入，运行期由公共刷新表覆写可刷新槽，
+  // Run 前 CopyArgsToDevice 整表上传；launch 绑定的是 dev_addr 指针，首刷在首轮执行前生效）
+  body.push_back(ast_.VarDecl(host_args, ast_.ReinterpretCast("uint8_t *", args_info.Arrow("host_addr"))));
+  body.push_back(ast_.Call("OM2_CHK_NOTNULL", {ast_.Var("", "host_args")}));
+  // 上报向量与 io_tensors：dump/profiling 上报口径与 Eager 路径一致（复用 HandleInputOutputArg）
+  body.push_back(ast_.VarDecl(ast_.Var("std::vector<gert::Tensor>", "io_tensors")));
+  // 预留容量保证循环中 push_back 不扩容，避免 report_inputs/outputs 记录的元素指针失效
+  body.push_back(ast_.Call("", {ast_.Var("", "io_tensors").Attr("reserve")(custom.Attr("args_info_num"))}));
+  body.push_back(ast_.VarDecl(ast_.Var("std::vector<GertModelTaskIoEntry>", "report_inputs")));
+  body.push_back(ast_.VarDecl(ast_.Var("std::vector<GertModelTaskIoEntry>", "report_outputs")));
+  body.push_back(ast_.VarDecl(ast_.Var("std::vector<uint64_t>", "report_workspace_addrs")));
+  body.push_back(ast_.VarDecl(ast_.Var("std::vector<uint64_t>", "report_workspace_sizes")));
+
+  // 按声明槽序写初值：地址槽 ResolveOpAddr，标量槽保留原值，占位槽写 0；未知槽型响亮失败。
+  // 槽偏移按声明槽序按 8 字节步进计算：OpArgInfo.data 是 union，非张量槽不会填充 tensor.args_offset，不能按槽型分支取值
+  body.push_back(ast_.For(
+      ast_.VarDecl("uint32_t", "j", ast_.UInt(0)), ast_.Var("", "j") < custom.Attr("args_info_num"),
+      ast_.PostInc(ast_.Var("", "j")),
+      std::initializer_list<BodyItem>{
+          ast_.VarDecl(a, custom.Attr("args_info")[ast_.Var("", "j")]),
+          ast_.VarDecl(ast_.Var("uint64_t", "_addr"), ast_.UInt(0)),
+          ast_.Switch(
+              ast_.Var("", "a").Attr("type"),
+              std::vector<BodyItem>{
+                  ast_.Case(ast_.Var("", "OP_ARG_INPUT")),
+                  ast_.Case(ast_.Var("", "OP_ARG_OUTPUT")),
+                  ast_.Case(ast_.Var("", "OP_ARG_CONST_TENSOR")),
+                  ast_.Case(ast_.Var("", "OP_ARG_VAR_TENSOR")),
+                  ast_.Block(HandleInputOutputArg(a, ctx, false)),
+                  ast_.Case(ast_.Var("", "OP_ARG_WORKSPACE")),
+                  ast_.Block({
+                      ast_.Assign(
+                          ast_.Var("", "_addr"),
+                          ast_.ReinterpretCast(
+                              "uint64_t",
+                              ast_.Call("ResolveOpAddr", {a.Attr("addr").Attr("mem_src"), a.Attr("addr").Attr("index"),
+                                                          a.Attr("addr").Attr("offset"), ctx.Attr("total_dev_mem_ptr"),
+                                                          ctx.Attr("session_scope_mem_ptr"), ctx.Attr("constants"),
+                                                          ctx.Attr("var_addrs"), ctx.Attr("ts_mem_ptrs")}))),
+                      ast_.Var("", "report_workspace_addrs").PushBack(ast_.Var("", "_addr")),
+                      ast_.Var("", "report_workspace_sizes").PushBack(a.Attr("data").Attr("tensor").Attr("size")),
+                      ast_.Break(),
+                  }),
+                  ast_.Case(ast_.Var("", "OP_ARG_CUSTOM_VALUE")),
+                  ast_.Block({
+                      ast_.Assign(ast_.Var("", "_addr"), a.Attr("data").Attr("custom_value")),
+                      ast_.Break(),
+                  }),
+                  ast_.Case(ast_.Var("", "OP_ARG_PLACEHOLDER")),
+                  ast_.Case(ast_.Var("", "OP_ARG_OPTIONAL_EMPTY")),
+                  ast_.Block({
+                      ast_.Break(),  // _addr 初值 0 即占位语义
+                  }),
+                  ast_.Case(Arg(nullptr)),
+                  ast_.Block({
+                      ast_.Call("OM2_LOGE", {ast_.Str("DispatchCustomKernel(Annotated): unsupported "
+                                                      "arg type %u for op %s."),
+                                             a.Attr("type"), op.Arrow("op_name")}),
+                      ast_.Return("ACL_ERROR_FAILURE"),
+                  }),
+              }),
+          ChkStatus(MemcpyS(ast_.Var("", "host_args") + ast_.Var("", "static_cast<uint64_t>(j) * sizeof(uint64_t)"),
+                            ast_.Sizeof(ast_.Var("", "_addr")), ast_.Var("", "_addr").Addr(),
+                            ast_.Sizeof(ast_.Var("", "_addr")))),
+      }));
+
+  // 直接下发：不回调用户 Execute、不创建 Callback 状态/Handler；有 launch 回调走回调（复用
+  // 既有 ACL_RT_LAUNCH_KERNEL_V2 kind），无回调直接 aclrtLaunchKernelV2
+  body.push_back(ast_.BlankLine());
+  body.push_back(ast_.Comment("direct kernel launch (refreshed via common args table, no user callback)"));
+  body.push_back(ast_.VarDecl(ast_.Var("GertModelTaskDesc", "task_info")));
+  body.push_back(ChkStatus(
+      ast_.Call("AssembleOm2TaskInfo", {ast_.Var("", "task_info").Addr(),
+                                        op.Arrow("op_name"),
+                                        custom.Attr("op_type"),
+                                        ast_.UInt(0U),
+                                        custom.Attr("stream_id"),
+                                        custom.Attr("block_dim"),
+                                        ast_.UInt(0U),
+                                        ast_.ReinterpretCast("uintptr_t", ast_.Var("", "args_info").Arrow("dev_addr")),
+                                        ast_.Var("", "args_info").Arrow("size"),
+                                        ast_.Var("", "report_inputs").Data(),
+                                        ast_.StaticCast("uint64_t", ast_.Var("", "report_inputs").Size()),
+                                        ast_.Var("", "report_outputs").Data(),
+                                        ast_.StaticCast("uint32_t", ast_.Var("", "report_outputs").Size()),
+                                        ast_.Var("", "report_workspace_addrs").Data(),
+                                        ast_.Var("", "report_workspace_sizes").Data(),
+                                        ast_.StaticCast("uint32_t", ast_.Var("", "report_workspace_addrs").Size()),
+                                        custom.Attr("task_type"),
+                                        stream,
+                                        ast_.UInt(0U),
+                                        ast_.UInt(0U),
+                                        Arg(nullptr),
+                                        ast_.ULong(0U),
+                                        ast_.ULong(0U),
+                                        ast_.ULong(0U),
+                                        ast_.ULong(0U),
+                                        custom.Attr("op_impl_mode"),
+                                        custom.Attr("prof_ge_task_type"),
+                                        custom.Attr("block_dim")})));
+  body.push_back(ChkStatus(ast_.Call(
+      "aclrtStreamGetId", {ast_.Var("", "task_info").Attr("stream"),
+                           ast_.ReinterpretCast("int32_t *", ast_.Var("", "task_info").Attr("stream_id").Addr())})));
+  body.push_back(ast_.Assign(ast_.Var("", "task_info").Attr("task_raw_info"), Arg(nullptr)));
+  body.push_back(ast_.VarDecl(kernel_params, ast_.InitList({})));
+  body.push_back(ast_.Assign(kernel_params.Attr("func_handle"), ctx.Attr("func_handles")[custom.Attr("func_idx")]));
+  body.push_back(ast_.Assign(kernel_params.Attr("block_dim"), custom.Attr("block_dim")));
+  body.push_back(ast_.Assign(kernel_params.Attr("args_data"), ast_.Var("", "args_info").Arrow("dev_addr")));
+  body.push_back(ast_.Assign(kernel_params.Attr("args_size"), ast_.Var("", "args_info").Arrow("size")));
+  body.push_back(ast_.Assign(kernel_params.Attr("config"), ast_.Var("", "cfg_holder").Attr("cfg").Addr()));
+  body.push_back(ast_.Assign(kernel_params.Attr("stream"), stream));
+  body.push_back(
+      ast_.If(ctx.Attr("launch_func") == "nullptr",
+              {
+                  ast_.Call("OM2_LOGI", {ast_.Str("DispatchCustomKernel(Annotated): launch kernel directly.")}),
+                  ChkStatus(AclrtLaunchKernelV2(kernel_params.Attr("func_handle"), kernel_params.Attr("block_dim"),
+                                                kernel_params.Attr("args_data"), kernel_params.Attr("args_size"),
+                                                kernel_params.Attr("config"), kernel_params.Attr("stream"))),
+                  ast_.Return("ACL_SUCCESS"),
+              }));
+  body.push_back(ast_.VarDecl(ast_.Var("GertModelTaskLaunchParams", "launch_params"), ast_.InitList({})));
+  body.push_back(ast_.Assign(ast_.Var("", "launch_params").Attr("launch_kernel_v2_params"), kernel_params));
+  body.push_back(ast_.VarDecl(ast_.Var("GertModelTaskLaunchInfo", "launch_info"),
+                              ast_.DesignatedInit({{"launch_type", ast_.Var("", "ACL_RT_LAUNCH_KERNEL_V2")},
+                                                   {"task_info", ast_.Var("", "task_info").Addr()},
+                                                   {"launch_params", ast_.Var("", "launch_params").Addr()}})));
+  body.push_back(ast_.Call("OM2_LOGI", {ast_.Str("DispatchCustomKernel(Annotated): launch kernel by callback.")}));
+  body.push_back(
+      ChkStatus(ast_.Call("ctx.launch_func", {ctx.Attr("instance_handle"), ast_.Var("", "launch_info").Addr()})));
+  body.push_back(ast_.Return("ACL_SUCCESS"));
+  return TaskCodeBuilderUtil::RenderDispatchFunc(ast_, func_name, body, items);
 }
 
 std::vector<BodyItem> CustomTaskCodeBuilder::RenderDispatchSetup(const VarRef &op, const VarRef &ctx) const {
@@ -613,41 +1053,61 @@ BodyItem CustomTaskCodeBuilder::RenderDispatchLoop(const VarRef &op, const VarRe
 std::vector<BodyItem> CustomTaskCodeBuilder::RenderDistribution(const VarRef &op, const VarRef &ctx) const {
   auto custom = op.Arrow("dispatch_info").Attr("custom");
   auto stream = ctx.Attr("stream_list")[custom.Attr("stream_id")];
-  auto allocator = ast_.Var("auto", "allocator");
   auto eager_context_holder = ast_.Var("auto", "eager_context_holder");
   auto eager_context = ast_.Var("auto", "eager_context");
   auto custom_op_ptr = ast_.Var("auto", "custom_op_ptr");
   auto eager_execute_op_ptr = ast_.Var("auto", "eager_execute_op_ptr");
 
-  const bool is_callback = (build_data_.args_refresh_strategy == ArgsRefreshStrategy::kUpdateCallback);
+  const bool support_callback = custom_needs_.has_callback_task;
   std::vector<BodyItem> items;
   items.push_back(ast_.BlankLine());
   items.push_back(ast_.Comment("construct EagerOpExecutionContext"));
 
   // workspace 容器与 args handler 的所有权在调用方。非 Callback 任务用分发函数内的栈上局部量，
   // 生命周期覆盖本次 Execute；Callback 任务改由 CustomTaskState 持久持有，供运行期逐轮刷新复用。
+  // 策略按任务粒度运行期判定（desc.args_refresh_strategy），不能取首个任务实例的编译期策略。
   Arg allocator_arg;
   Arg ws_blocks_arg;
   Arg handler_arg;
-  if (is_callback) {
-    // Handler 必须先于 BuildKernelContextHolder 创建：它是 context 的 kArgsHandler 附加输出槽内容。
+  Arg is_callback_cond;
+  if (support_callback) {
+    is_callback_cond = Arg(custom.Attr("args_refresh_strategy") == ast_.Var("", "CustomArgsRefreshStrategy::Callback"));
+    items.push_back(ast_.VarDecl(ast_.Var("std::vector<gert::GertMemBlock *>", "workspace_blocks")));
+    items.push_back(ast_.VarDecl(ast_.Var("std::unique_ptr<SinkOnlyAllocator>", "local_allocator")));
+    items.push_back(ast_.VarDecl(ast_.Var("std::unique_ptr<CustomTaskState>", "task_state")));
+    items.push_back(ast_.VarDecl(ast_.Var("SinkOnlyAllocator *", "allocator"), nullptr));
+    items.push_back(ast_.VarDecl(ast_.Var("std::vector<gert::GertMemBlock *> *", "workspace_blocks_ptr"),
+                                 ast_.Var("", "&workspace_blocks")));
     items.push_back(ast_.VarDecl(ast_.Var("void *", "args_handler_raw"), nullptr));
-    items.push_back(ast_.Call("OM2_CHK_NOTNULL", {ctx.Attr("create_args_handler")}));
-    items.push_back(
-        ChkStatus(ast_.Var("", "ctx.create_args_handler(&ctx.args_table, AllocateOm2ArgsBuffer, &args_handler_raw)")));
-    items.push_back(ast_.Call("OM2_CHK_NOTNULL", {ast_.Var("", "args_handler_raw")}));
-    items.push_back(ast_.VarDecl(ast_.Var("auto", "task_state"), ast_.Call("std::make_unique<CustomTaskState>", {})));
-    items.push_back(ast_.Var("",
-                             "task_state->allocator = std::make_unique<SinkOnlyAllocator>("
-                             "ctx.dev_dynamic_mem_ptrs)"));
-    // Deleter 按值缓存 destroy 回调，故不依赖 callbacks_ 存活；失败提前返回时由 unique_ptr 自动销毁 Handler
-    items.push_back(ast_.Var("",
-                             "task_state->args_handler = Om2ArgsHandlerHandle(args_handler_raw, "
-                             "Om2ArgsHandlerDeleter{ctx.destroy_args_handler})"));
-    allocator_arg = Arg(ast_.Var("", "task_state->allocator.get()"));
-    ws_blocks_arg = Arg(ast_.Var("", "&task_state->workspace_blocks"));
+    items.push_back(ast_.If(
+        is_callback_cond,
+        {
+            // Handler 必须先于 BuildKernelContextHolder 创建：它是 context 的 kArgsHandler 附加输出槽内容。
+            ast_.Call("OM2_CHK_NOTNULL", {ctx.Attr("create_args_handler")}),
+            ChkStatus(
+                ast_.Var("", "ctx.create_args_handler(&ctx.args_table, AllocateOm2ArgsBuffer, &args_handler_raw)")),
+            ast_.Call("OM2_CHK_NOTNULL", {ast_.Var("", "args_handler_raw")}),
+            ast_.Assign(ast_.Var("", "task_state"), ast_.Call("std::make_unique<CustomTaskState>", {})),
+            ast_.Var("",
+                     "task_state->allocator = std::make_unique<SinkOnlyAllocator>("
+                     "ctx.dev_dynamic_mem_ptrs)"),
+            // Deleter 按值缓存 destroy 回调，故不依赖 callbacks_ 存活；失败提前返回时由 unique_ptr 自动销毁 Handler
+            ast_.Var("",
+                     "task_state->args_handler = Om2ArgsHandlerHandle(args_handler_raw, "
+                     "Om2ArgsHandlerDeleter{ctx.destroy_args_handler})"),
+            ast_.Assign(ast_.Var("", "allocator"), ast_.Var("", "task_state->allocator.get()")),
+            ast_.Assign(ast_.Var("", "workspace_blocks_ptr"), ast_.Var("", "&task_state->workspace_blocks")),
+        },
+        {
+            ast_.Assign(ast_.Var("", "local_allocator"),
+                        ast_.Call("std::make_unique<SinkOnlyAllocator>", {ctx.Attr("dev_dynamic_mem_ptrs")})),
+            ast_.Assign(ast_.Var("", "allocator"), ast_.Var("", "local_allocator.get()")),
+        }));
+    allocator_arg = Arg(ast_.Var("", "allocator"));
+    ws_blocks_arg = Arg(ast_.Var("", "workspace_blocks_ptr"));
     handler_arg = Arg(ast_.Var("", "args_handler_raw"));
   } else {
+    auto allocator = ast_.Var("auto", "allocator");
     items.push_back(ast_.VarDecl(ast_.Var("std::vector<gert::GertMemBlock *>", "workspace_blocks")));
     items.push_back(
         ast_.VarDecl(allocator, ast_.Call("std::make_unique<SinkOnlyAllocator>", {ctx.Attr("dev_dynamic_mem_ptrs")})));
@@ -675,24 +1135,26 @@ std::vector<BodyItem> CustomTaskCodeBuilder::RenderDistribution(const VarRef &op
                                                   eager_context.Arrow("GetNodeType()")}),
                            ast_.Return("ACL_ERROR_FAILURE")}));
 
-  if (is_callback) {
+  if (support_callback) {
     items.push_back(ast_.BlankLine());
     items.push_back(ast_.Comment("persist per-task state for runtime args refresh"));
     // 加载期二次能力校验：编译期属性只保证 ArgsUpdater（GetArgsRefreshStrategy 不校验 EagerExecuteOp），
     // 此处再确认算子确实实现了 ArgsUpdater，否则运行期逐轮刷新无从回调。
-    items.push_back(ast_.Var("", "task_state->args_updater = dynamic_cast<ge::ArgsUpdater *>(custom_op_ptr)"));
-    items.push_back(ast_.Call("OM2_CHK_NOTNULL", {ast_.Var("", "task_state->args_updater")}));
     // move 转移 buffer 所有权，已有 Tensor 元素地址保持有效，故 context 中指向 io_tensors 元素的
     // 指针、以及 report_inputs/report_outputs 里的 GertModelTaskIoEntry 在 move 后仍然有效。
-    items.push_back(ast_.Var("", "task_state->context_holder = std::move(eager_context_holder)"));
-    items.push_back(ast_.Var("", "task_state->io_tensors = std::move(io_tensors)"));
-    items.push_back(ast_.Call("OM2_CHK_NOTNULL", {ctx.Attr("custom_tasks")}));
-    items.push_back(ast_.VarDecl(ast_.Var("const uint32_t", "task_index"),
-                                 op.Arrow("dispatch_info").Attr("custom").Attr("task_index")));
-    items.push_back(ast_.Call("OM2_CHK_TRUE", {ast_.Var("", "task_index < ctx.custom_tasks->size()")}));
-    items.push_back(ast_.Var("",
-                             "(*ctx.custom_tasks)[task_index] = CustomTaskStatePtr(task_state.release(), "
-                             "CustomTaskStateDeleter{DestroyCustomTaskState})"));
+    items.push_back(ast_.If(
+        is_callback_cond, {
+                              ast_.Var("", "task_state->args_updater = dynamic_cast<ge::ArgsUpdater *>(custom_op_ptr)"),
+                              ast_.Call("OM2_CHK_NOTNULL", {ast_.Var("", "task_state->args_updater")}),
+                              ast_.Var("", "task_state->context_holder = std::move(eager_context_holder)"),
+                              ast_.Var("", "task_state->io_tensors = std::move(io_tensors)"),
+                              ast_.Call("OM2_CHK_NOTNULL", {ctx.Attr("custom_tasks")}),
+                              ast_.VarDecl(ast_.Var("const uint32_t", "task_index"), custom.Attr("task_index")),
+                              ast_.Call("OM2_CHK_TRUE", {ast_.Var("", "task_index < ctx.custom_tasks->size()")}),
+                              ast_.Var("",
+                                       "(*ctx.custom_tasks)[task_index] = CustomTaskStatePtr(task_state.release(), "
+                                       "CustomTaskStateDeleter{DestroyCustomTaskState})"),
+                          }));
   }
 
   items.push_back(ast_.BlankLine());
@@ -768,15 +1230,16 @@ std::vector<BodyItem> CustomTaskCodeBuilder::HandleExecuteCallback(const VarRef 
   };
 }
 
-std::vector<BodyItem> CustomTaskCodeBuilder::HandleInputOutputArg(const VarRef &a, const VarRef &ctx) const {
-  return {
+std::vector<BodyItem> CustomTaskCodeBuilder::HandleInputOutputArg(const VarRef &a, const VarRef &ctx,
+                                                                  const bool need_eager_tensors) const {
+  std::vector<BodyItem> body = {
       ast_.Assign(
           ast_.Var("", "_addr"),
           ast_.ReinterpretCast("uint64_t",
                                ast_.Call("ResolveOpAddr", {a.Attr("addr").Attr("mem_src"), a.Attr("addr").Attr("index"),
                                                            a.Attr("addr").Attr("offset"), ctx.Attr("total_dev_mem_ptr"),
                                                            ctx.Attr("session_scope_mem_ptr"), ctx.Attr("constants"),
-                                                           ctx.Attr("var_addrs")}))),
+                                                           ctx.Attr("var_addrs"), ctx.Attr("ts_mem_ptrs")}))),
       ast_.Var("", "io_tensors")
           .PushBack(ast_.Call(
               "BuildTensor",
@@ -787,17 +1250,30 @@ std::vector<BodyItem> CustomTaskCodeBuilder::HandleInputOutputArg(const VarRef &
           ast_.Var("GertModelTaskIoEntry", "_entry"),
           ast_.InitList({ast_.Var("", "sizeof(GertModelTaskIoEntry)"), ast_.Var("", "io_tensors").Attr("back")().Addr(),
                          a.Attr("data").Attr("tensor").Attr("args_offset")})),
-      ast_.If(a.Attr("type") == ast_.Var("", "OP_ARG_INPUT") || a.Attr("type") == ast_.Var("", "OP_ARG_CONST_TENSOR"),
-              {
-                  ast_.Var("", "report_inputs").PushBack(ast_.Var("", "_entry")),
-                  ast_.Var("", "input_tensors").PushBack(ast_.Var("", "io_tensors").Attr("back")().Addr()),
-              },
-              {
-                  ast_.Var("", "report_outputs").PushBack(ast_.Var("", "_entry")),
-                  ast_.Var("", "output_tensors").PushBack(ast_.Var("", "io_tensors").Attr("back")().Addr()),
-              }),
-      ast_.Break(),
   };
+  const auto report_input = ast_.Var("", "report_inputs").PushBack(ast_.Var("", "_entry"));
+  const auto report_output = ast_.Var("", "report_outputs").PushBack(ast_.Var("", "_entry"));
+  const auto is_input_arg =
+      a.Attr("type") == ast_.Var("", "OP_ARG_INPUT") || a.Attr("type") == ast_.Var("", "OP_ARG_CONST_TENSOR");
+  const auto is_output_arg = a.Attr("type") == ast_.Var("", "OP_ARG_OUTPUT");
+  const auto warn_unknown_arg =
+      ast_.Call("OM2_LOGW",
+                {ast_.Str("DispatchCustomKernel: unexpected arg type %d without input/output direction, skip report."),
+                 a.Attr("type")});
+  if (need_eager_tensors) {
+    body.push_back(ast_.If(
+        is_input_arg,
+        {report_input, ast_.Var("", "input_tensors").PushBack(ast_.Var("", "io_tensors").Attr("back")().Addr())},
+        {ast_.If(
+            is_output_arg,
+            {report_output, ast_.Var("", "output_tensors").PushBack(ast_.Var("", "io_tensors").Attr("back")().Addr())},
+            {warn_unknown_arg})}));
+  } else {
+    body.push_back(
+        ast_.If(is_input_arg, {report_input}, {ast_.If(is_output_arg, {report_output}, {warn_unknown_arg})}));
+  }
+  body.push_back(ast_.Break());
+  return body;
 }
 
 REGISTER_TASK_CODE_BUILDER(MODEL_TASK_CUSTOM_KERNEL, CustomTaskCodeBuilder);

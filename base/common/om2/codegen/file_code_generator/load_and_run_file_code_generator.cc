@@ -18,6 +18,7 @@
 #include <unordered_set>
 
 #include "common/om2/codegen/task_code_builder/task_code_builder.h"
+#include "common/om2/codegen/task_code_builder/fe/custom_task_code_builder.h"
 #include "graph/debug/ge_attr_define.h"
 #include "common/om2/codegen/om2_codegen_utils.h"
 
@@ -63,8 +64,14 @@ std::vector<DeclNode *> LoadAndRunFileCodeGenerator::BuildAnonymousNamespaceItem
   GE_ASSERT_SUCCESS(const_cast<LoadAndRunFileCodeGenerator *>(this)->BuildCommonHelperFunctions(items));
   for (const auto &task_code_builder : task_code_builders) {
     GE_ASSERT_NOTNULL(task_code_builder);
+    // 类型去重: 每种类型的 task build 只渲染一次
     if (!helper_types.insert(std::type_index(typeid(*task_code_builder))).second) {
       continue;
+    }
+    // 自定义算子内部还可细分为 Eager/Annotated 两个形态，这里将所有自定义算子的汇总信息注入供渲染
+    auto *const custom_builder = dynamic_cast<CustomTaskCodeBuilder *>(task_code_builder.get());
+    if (custom_builder != nullptr) {
+      custom_builder->SetCustomCodegenNeeds(custom_needs_);
     }
     GE_ASSERT_SUCCESS(task_code_builder->RenderDistHelper(items));
     const auto it = GetDispatchFuncNameMap().find(task_code_builder->GetFuncName());
@@ -109,7 +116,8 @@ MethodDef *LoadAndRunFileCodeGenerator::BuildRefreshFeatureMapMethod(const Om2Co
 Status LoadAndRunFileCodeGenerator::BuildLoadBody(std::vector<BodyItem> &body, const Om2CodegenModel &codegen_model,
                                                   const std::vector<TaskCodeBuilderPtr> &task_code_builders) {
   body.push_back(ast_.Call("OM2_LOGI", {ast_.Str("Load begin")}));
-  if (has_custom_kernel_) {
+  // Portable 场景下反序列化自定义算子 kernel_bin
+  if (custom_needs_.has_portable_state) {
     body.push_back(ChkStatus(ast_.Call("DeserializeCustKernelBinaries", {ast_.Var("", "bin_info_map_")})));
   }
   if (codegen_model.args_table.has_reserved_args_table) {
@@ -167,7 +175,8 @@ Status LoadAndRunFileCodeGenerator::BuildLoadBody(std::vector<BodyItem> &body, c
                                       create_args_handler,
                                       destroy_args_handler,
                                       custom_tasks_arg,
-                                      ast_.Call("PtrToValue", {step_id_dev_addr_})});
+                                      ast_.Call("PtrToValue", {step_id_dev_addr_}),
+                                      ts_mem_ptrs_.Data()});
 
   auto ctx_var = ast_.Var("DispatchOpContext", "ctx");
   auto loop_var = ast_.Var("uint32_t", "_op_idx");

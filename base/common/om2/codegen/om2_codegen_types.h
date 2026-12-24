@@ -158,6 +158,8 @@ struct RuntimeResourceSemantic {
   std::map<uint32_t, uint32_t> hccl_follow_stream_counts;
   std::vector<std::string> stream_flag_values;
   std::vector<std::string> bind_flag_values;
+  // TS 内存块的大小（已按 64 字节对齐），下标即 TS 内存块下标；为空表示模型不含 TS 张量
+  std::vector<uint64_t> ts_block_sizes;
 };
 
 struct ModelIoEntry {
@@ -336,6 +338,7 @@ struct AddrSemantic {
   std::optional<std::vector<int64_t>> shape_info;
   std::optional<uint64_t> level1_target_offset;
   uint64_t memory_type{RT_MEMORY_HBM};
+  std::optional<uint32_t> ts_index;  // TS 内存块下标，仅 TS 类型的张量有值
   std::optional<Om2TensorInfo> tensor_info;
 };
 
@@ -431,6 +434,7 @@ enum OpArgMemSrcType : uint32_t {
   MEM_SRC_SESSION = 1U,
   MEM_SRC_CONST = 2U,
   MEM_SRC_VAR = 3U,
+  MEM_SRC_TS = 4U,
 };
 
 // OpArgType 枚举 - 与 generated code 中的 OpArgType 保持一致
@@ -513,6 +517,18 @@ struct TaskSemanticContributeContext {
   uint32_t *aicpu_task_count{nullptr};
   const ArgsTableSemantic *args_table{nullptr};  // 只读，供 Custom Task 查询 reserved 段与 allocation 映射
   uint32_t task_index{0U};                       // kOpDefs 稳定下标，运行期按同下标读只读描述
+  // TS 张量登记表：以张量在特征内存中的逻辑偏移为 key，value 为 TS 内存块下标。
+  // 生产端（MemcpyAsync 的 TS 输出）和消费端（条件节点的 TS 输入）共用同一张表，保证解析到同一块内存。
+  std::unordered_map<int64_t, uint32_t> *ts_offset_to_block_index{nullptr};
+  std::vector<uint64_t> *ts_block_sizes{nullptr};
+};
+
+// 模型级自定义算子相关代码段 codegen 控制
+struct CustomCodegenNeeds {
+  bool has_eager_task{false};      // 存在 None/Callback 下发形态任务（加载期回调算子 Execute 录制）；
+  bool has_callback_task{false};   // 存在 Callback 任务（独占持久状态/Handler/reserved 段专属内容）
+  bool has_annotated_task{false};  // 存在 Annotated 直接下发任务（不依赖 Eager 支撑段与 Factory）
+  bool has_portable_state{false};  // 存在 Portable 序列化状态（custom_ops binaries 非空；恢复需经 Factory）
 };
 
 struct MakefileParams {

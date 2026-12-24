@@ -58,13 +58,15 @@ MethodDef *ResourcesFileCodeGenerator::BuildOm2ModelConstructor(const Om2Codegen
        callbacks},
       "",
       {ast_.MemberInit("constants_", constants), ast_.MemberInit("var_context_", var_context),
-       ast_.MemberInit("total_dev_mem_ptr_", work_ptr), ast_.MemberInit("owns_total_dev_mem_", false),
-       ast_.MemberInit("session_id_", session_id), ast_.MemberInit("model_id_", model_id),
-       ast_.MemberInit("instance_handle_", instance_handle), ast_.MemberInit("callbacks_", ast_.Deref(callbacks)),
-       ast_.MemberInit("kernel_id_", 0), ast_.MemberInit("session_scope_mem_ptr_", nullptr),
-       ast_.MemberInit("is_external_rt_model_", false), ast_.MemberInit("is_external_streams_", false),
-       ast_.MemberInit("is_external_notifies_", false), ast_.MemberInit("is_external_events_", false),
-       ast_.MemberInit("is_external_labels_", false)},
+       ast_.MemberInit("model_handle_", nullptr), ast_.MemberInit("total_dev_mem_ptr_", work_ptr),
+       ast_.MemberInit("owns_total_dev_mem_", false), ast_.MemberInit("session_id_", session_id),
+       ast_.MemberInit("model_id_", model_id), ast_.MemberInit("instance_handle_", instance_handle),
+       ast_.MemberInit("callbacks_", ast_.Deref(callbacks)), ast_.MemberInit("kernel_id_", 0),
+       ast_.MemberInit("session_scope_mem_ptr_", nullptr), ast_.MemberInit("is_external_rt_model_", false),
+       ast_.MemberInit("is_external_streams_", false), ast_.MemberInit("is_external_notifies_", false),
+       ast_.MemberInit("is_external_events_", false), ast_.MemberInit("is_external_labels_", false),
+       // 流绑定标记必须有初始值：InitResources 在绑定流之前失败时，ReleaseResources 会读取它
+       ast_.MemberInit("is_stream_list_bind_", false)},
       body);
 }
 
@@ -80,9 +82,6 @@ MethodDef *ResourcesFileCodeGenerator::BuildInitResourcesMethod(
     const Om2CodegenModel &codegen_model, const std::vector<TaskCodeBuilderPtr> &task_code_builders) {
   const auto priority = ast_.Var("int32_t", "priority");
   const auto reuse_zero_copy = ast_.Var("uint64_t", "reuse_zero_copy");
-  const auto required_work_size = ast_.Var("size_t", "required_work_size");
-  const auto model_work_size = ast_.Var("size_t", "kModelWorkSize");
-  const auto model_zero_copy_size = ast_.Var("size_t", "kModelZeroCopySize");
   auto external_resources = ast_.Var("const GertModelExternalResources &", "external_resources");
 
   const auto var_slot_num = ast_.Var("const uint32_t", "var_slot_num");
@@ -106,41 +105,15 @@ MethodDef *ResourcesFileCodeGenerator::BuildInitResourcesMethod(
                  ast_.Return("ACL_ERROR_FAILURE")}));
     (void)body.emplace_back(ast_.BlankLine());
   }
-  body.insert(
-      body.end(),
-      {
-          ast_.Call("OM2_LOGI", {ast_.Str("model_id=%u, InitResources: work_ptr=%p, work_size=%zu, zero_copy_size=%zu"),
-                                 model_id_, total_dev_mem_ptr_, model_work_size, model_zero_copy_size}),
-          ast_.VarDecl(required_work_size, model_work_size),
-          ast_.If(reuse_zero_copy != 0U, {ast_.Assign(required_work_size, model_work_size - model_zero_copy_size)}),
-          ast_.If(total_dev_mem_ptr_ != nullptr,
-                  {ast_.Call("OM2_LOGI", {ast_.Str("model_id=%u, InitResources: use external work_ptr=%p"), model_id_,
-                                          total_dev_mem_ptr_})}),
-          ast_.If((total_dev_mem_ptr_ == nullptr) && (required_work_size != 0U),
-                  {ast_.Call("OM2_LOGI", {ast_.Str("model_id=%u, InitResources: prepare work_ptr allocation, "
-                                                   "work_size=%zu, zero_copy_size=%zu, malloc_size=%zu"),
-                                          model_id_, model_work_size, model_zero_copy_size, required_work_size}),
-                   ChkStatus(AclrtMallocHelper(total_dev_mem_ptr_.Addr(), required_work_size, "RT_MEMORY_HBM", 0U)),
-                   ast_.Assign(owns_total_dev_mem_, true)}),
-          ast_.BlankLine(),
-          ast_.Comment("1. 创建 model"),
-          ast_.If(external_resources.Attr("external_rt_model") != nullptr,
-                  {ast_.Assign(model_handle_, external_resources.Attr("external_rt_model")),
-                   ast_.Assign(is_external_rt_model_, true)},
-                  {ChkStatus(AclmdlRIBuildBegin(model_handle_.Addr(), 0))}),
-          ChkStatus(AclmdlRISetName(model_handle_, ast_.Str(codegen_model.model_name))),
-          ast_.BlankLine(),
-          ast_.Comment("2. 获取overflow地址"),
-          ChkStatus(AclrtCtxGetFloatOverflowAddr(overflow_addr_.Addr())),
-          ast_.BlankLine(),
-          ChkStatus(AclrtMallocHelper(step_id_dev_addr_.Addr(), ast_.Sizeof("uint64_t"), "RT_MEMORY_HBM", 0U)),
-          ChkStatus(AclrtMemset(step_id_dev_addr_, ast_.Sizeof("uint64_t"), 0, ast_.Sizeof("uint64_t"))),
-          ast_.Call("OM2_LOGI", {ast_.Str("model_id=%u, InitResources: stepId mem allocated, addr=%p"), model_id_,
-                                 step_id_dev_addr_}),
-          ast_.BlankLine(),
-          ast_.Comment("3. 创建其他资源"),
-      });
+  BuildInitWorkMemory(body, reuse_zero_copy);
+  BuildInitStepIdMemory(body);
   const auto &runtime = codegen_model.runtime;
+  BuildInitSessionScopeMemory(body, runtime);
+  BuildInitTsMemory(body, runtime);
+  BuildInitModelHandle(body, external_resources, codegen_model.model_name);
+  BuildInitOverflowAddr(body);
+  (void)body.emplace_back(ast_.BlankLine());
+  (void)body.emplace_back(ast_.Comment("3. 创建其他资源"));
   BuildInitStreamResources(body, runtime, external_resources, priority);
   BuildInitHcclFollowStreamResources(body, runtime, priority);
   BuildInitNotifyResources(body, runtime, external_resources);
@@ -150,7 +123,6 @@ MethodDef *ResourcesFileCodeGenerator::BuildInitResourcesMethod(
     GE_ASSERT_NOTNULL(task_code_builder);
     GE_ASSERT_SUCCESS(task_code_builder->RenderInitResource(body));
   }
-  BuildInitSessionScopeMemory(body, runtime);
   // Init() 申请 Host/Device 参数主块（含 reserved 段），失败必须阻断加载，否则后续会用未分配的
   // device args 继续下沉任务。生成 OM2_CHK_STATUS(args_table_.Init())，失败即返回错误码。
   (void)body.emplace_back(ChkStatus(args_table_.Attr("Init")()));
@@ -322,6 +294,40 @@ void ResourcesFileCodeGenerator::BuildInitLabelResources(std::vector<BodyItem> &
   (void)body.emplace_back(ast_.If(ext_label_num != ast_.UInt(0U), ext_items, create_items));
 }
 
+void ResourcesFileCodeGenerator::BuildInitWorkMemory(std::vector<BodyItem> &body, const VarRef &reuse_zero_copy) {
+  const auto required_work_size = ast_.Var("size_t", "required_work_size");
+  const auto model_work_size = ast_.Var("size_t", "kModelWorkSize");
+  const auto model_zero_copy_size = ast_.Var("size_t", "kModelZeroCopySize");
+  (void)body.emplace_back(
+      ast_.Call("OM2_LOGI", {ast_.Str("model_id=%u, InitResources: work_ptr=%p, work_size=%zu, zero_copy_size=%zu"),
+                             model_id_, total_dev_mem_ptr_, model_work_size, model_zero_copy_size}));
+  (void)body.emplace_back(ast_.VarDecl(required_work_size, model_work_size));
+  (void)body.emplace_back(
+      ast_.If(reuse_zero_copy != 0U, {ast_.Assign(required_work_size, model_work_size - model_zero_copy_size)}));
+  (void)body.emplace_back(ast_.If(
+      total_dev_mem_ptr_ != nullptr,
+      {ast_.Call("OM2_LOGI",
+                 {ast_.Str("model_id=%u, InitResources: use external work_ptr=%p"), model_id_, total_dev_mem_ptr_})}));
+  (void)body.emplace_back(
+      ast_.If((total_dev_mem_ptr_ == nullptr) && (required_work_size != 0U),
+              {ast_.Call("OM2_LOGI", {ast_.Str("model_id=%u, InitResources: prepare work_ptr allocation, "
+                                               "work_size=%zu, zero_copy_size=%zu, malloc_size=%zu"),
+                                      model_id_, model_work_size, model_zero_copy_size, required_work_size}),
+               ChkStatus(AclrtMallocHelper(total_dev_mem_ptr_.Addr(), required_work_size, "RT_MEMORY_HBM", 0U)),
+               ast_.Assign(owns_total_dev_mem_, true)}));
+}
+
+void ResourcesFileCodeGenerator::BuildInitStepIdMemory(std::vector<BodyItem> &body) {
+  (void)body.emplace_back(ast_.BlankLine());
+  (void)body.emplace_back(ast_.Comment("Allocate stepId memory"));
+  (void)body.emplace_back(
+      ChkStatus(AclrtMallocHelper(step_id_dev_addr_.Addr(), ast_.Sizeof("uint64_t"), "RT_MEMORY_HBM", 0U)));
+  (void)body.emplace_back(
+      ChkStatus(AclrtMemset(step_id_dev_addr_, ast_.Sizeof("uint64_t"), 0, ast_.Sizeof("uint64_t"))));
+  (void)body.emplace_back(ast_.Call("OM2_LOGI", {ast_.Str("model_id=%u, InitResources: stepId mem allocated, addr=%p"),
+                                                 model_id_, step_id_dev_addr_}));
+}
+
 void ResourcesFileCodeGenerator::BuildInitSessionScopeMemory(std::vector<BodyItem> &body,
                                                              const RuntimeResourceSemantic &runtime) {
   const uint64_t ss_key = kSessionScopeMemoryMask | RT_MEMORY_HBM;
@@ -329,58 +335,92 @@ void ResourcesFileCodeGenerator::BuildInitSessionScopeMemory(std::vector<BodyIte
   if (ss_it == runtime.memory_infos.end() || ss_it->second.memory_size <= 0) {
     return;
   }
+  (void)body.emplace_back(ast_.BlankLine());
   (void)body.emplace_back(ast_.Comment("Allocate session scope memory"));
   (void)body.emplace_back(ChkStatus(AclrtMalloc(
       session_scope_mem_ptr_.Addr(), static_cast<int64_t>(ss_it->second.memory_size), "ACL_MEM_MALLOC_HUGE_FIRST")));
 }
 
+void ResourcesFileCodeGenerator::BuildInitTsMemory(std::vector<BodyItem> &body,
+                                                   const RuntimeResourceSemantic &runtime) {
+  if (runtime.ts_block_sizes.empty()) {
+    return;
+  }
+  auto block_size = ast_.Var("uint64_t", "size");
+  auto ts_mem = ast_.Var("void *", "ts_mem");
+  (void)body.emplace_back(ast_.BlankLine());
+  (void)body.emplace_back(ast_.Comment("Allocate TS memory blocks, block sizes come from kTsMemBlockSizes"));
+  (void)body.emplace_back(ast_.RangeFor(
+      block_size, ast_.Var("", "kTsMemBlockSizes"),
+      {ast_.VarDecl(ts_mem, nullptr), ChkStatus(AclrtMallocHelper(ts_mem.Addr(), block_size, "RT_MEMORY_TS", 0U)),
+       ts_mem_ptrs_.PushBack(ts_mem)}));
+}
+
+void ResourcesFileCodeGenerator::BuildInitModelHandle(std::vector<BodyItem> &body, const VarRef &external_resources,
+                                                      const std::string &model_name) {
+  (void)body.emplace_back(ast_.BlankLine());
+  (void)body.emplace_back(ast_.Comment("1. 创建 model"));
+  (void)body.emplace_back(ast_.If(external_resources.Attr("external_rt_model") != nullptr,
+                                  {ast_.Assign(model_handle_, external_resources.Attr("external_rt_model")),
+                                   ast_.Assign(is_external_rt_model_, true)},
+                                  {ChkStatus(AclmdlRIBuildBegin(model_handle_.Addr(), 0))}));
+  (void)body.emplace_back(ChkStatus(AclmdlRISetName(model_handle_, ast_.Str(model_name))));
+}
+
+void ResourcesFileCodeGenerator::BuildInitOverflowAddr(std::vector<BodyItem> &body) {
+  (void)body.emplace_back(ast_.BlankLine());
+  (void)body.emplace_back(ast_.Comment("2. 获取overflow地址"));
+  (void)body.emplace_back(ast_.Assign(overflow_addr_, nullptr));
+  (void)body.emplace_back(ChkStatusIgnoreNotSupport(AclrtCtxGetFloatOverflowAddr(overflow_addr_.Addr())));
+}
+
+DeclNode *ResourcesFileCodeGenerator::BuildTsMemBlockSizesDecl(const RuntimeResourceSemantic &runtime) const {
+  std::vector<Arg> block_sizes;
+  for (const auto block_size : runtime.ts_block_sizes) {
+    (void)block_sizes.push_back(Arg(ast_.ULong(block_size)));
+  }
+  return ast_.Field("constexpr uint64_t", "kTsMemBlockSizes[]", ast_.InitList(block_sizes));
+}
+
+void ResourcesFileCodeGenerator::BuildReleaseTsMemory(std::vector<BodyItem> &body,
+                                                      const RuntimeResourceSemantic &runtime) {
+  if (runtime.ts_block_sizes.empty()) {
+    return;
+  }
+  auto i = ast_.Var("size_t", "i");
+  (void)body.emplace_back(ast_.For(ast_.VarDecl(i, 0), i < ts_mem_ptrs_.Size(), ast_.PostInc(i),
+                                   {ast_.If(ts_mem_ptrs_[i] != nullptr, {ChkStatus(AclrtFree(ts_mem_ptrs_[i]))})}));
+}
+
 MethodDef *ResourcesFileCodeGenerator::BuildReleaseResourcesMethod(const Om2CodegenModel &codegen_model) {
-  std::vector<BodyItem> body;
-  (void)body.emplace_back(ast_.Call("OM2_LOGI", {ast_.Str("ReleaseResources begin")}));
+  std::vector<BodyItem> body = {
+      ast_.Call("OM2_LOGI", {ast_.Str("ReleaseResources begin")}),
+  };
   const auto &runtime = codegen_model.runtime;
   if (runtime.has_hccl) {
     BuildReleaseResourcesMethodForHccl(body);
   }
   if (runtime.label_num > 0U) {
     auto label = ast_.Var("auto", "label");
-    (void)body.emplace_back(ast_.If(!is_external_labels_,
-                                    {ast_.RangeFor(label, label_list_,
-                                                   {
-                                                       ast_.If(label != nullptr, {ChkStatus(AclrtDestroyLabel(label))}),
-                                                   })},
-                                    {}, false));
+    auto destroy_label = ast_.If(label != nullptr, {ChkStatus(AclrtDestroyLabel(label))});
+    (void)body.emplace_back(ast_.If(!is_external_labels_, {ast_.RangeFor(label, label_list_, {destroy_label})}));
   }
   if (runtime.event_num > 0U) {
     auto event = ast_.Var("auto", "event");
-    (void)body.emplace_back(ast_.If(!is_external_events_,
-                                    {ast_.RangeFor(event, event_list_,
-                                                   {
-                                                       ChkStatus(AclrtDestroyEvent(event)),
-                                                   })},
-                                    {}, false));
+    auto destroy_event = ast_.If(event != nullptr, {ChkStatus(AclrtDestroyEvent(event))});
+    (void)body.emplace_back(ast_.If(!is_external_events_, {ast_.RangeFor(event, event_list_, {destroy_event})}));
   }
   if (runtime.notify_num > 0U) {
     auto notify = ast_.Var("auto", "notify");
-    (void)body.emplace_back(ast_.If(!is_external_notifies_,
-                                    {ast_.RangeFor(notify, notify_list_,
-                                                   {
-                                                       ChkStatus(AclrtDestroyNotify(notify)),
-                                                   })},
-                                    {}, false));
+    auto destroy_notify = ast_.If(notify != nullptr, {ChkStatus(AclrtDestroyNotify(notify))});
+    (void)body.emplace_back(ast_.If(!is_external_notifies_, {ast_.RangeFor(notify, notify_list_, {destroy_notify})}));
   }
   if (runtime.stream_num > 0U) {
     auto stream = ast_.Var("auto", "stream");
-    (void)body.emplace_back(
-        ast_.If(is_stream_list_bind_, {ast_.RangeFor(stream, stream_list_,
-                                                     {
-                                                         ChkStatus(AclmdlRIUnbindStream(model_handle_, stream)),
-                                                     })}));
-    (void)body.emplace_back(ast_.If(!is_external_streams_,
-                                    {ast_.RangeFor(stream, stream_list_,
-                                                   {
-                                                       ChkStatus(AclrtDestroyStream(stream)),
-                                                   })},
-                                    {}, false));
+    auto unbind_stream = ChkStatus(AclmdlRIUnbindStream(model_handle_, stream));
+    (void)body.emplace_back(ast_.If(is_stream_list_bind_, {ast_.RangeFor(stream, stream_list_, {unbind_stream})}));
+    auto destroy_stream = ast_.If(stream != nullptr, {ChkStatus(AclrtDestroyStream(stream))});
+    (void)body.emplace_back(ast_.If(!is_external_streams_, {ast_.RangeFor(stream, stream_list_, {destroy_stream})}));
   }
   if (runtime.kernel_bin_num > 0U) {
     auto i = ast_.Var("size_t", "i");
@@ -399,7 +439,10 @@ MethodDef *ResourcesFileCodeGenerator::BuildReleaseResourcesMethod(const Om2Code
   }
   BuildReleaseResourcesMethodForControlTask(body, runtime);
   auto i = ast_.Var("int", "i");
-  (void)body.emplace_back(ast_.If(!is_external_rt_model_, {ChkStatus(AclmdlRIDestroy(model_handle_))}, {}, false));
+  // 句柄创建之前 InitResources 可能已经失败，此时句柄为空，不能销毁
+  (void)body.emplace_back(ast_.If((!is_external_rt_model_) && (model_handle_ != nullptr),
+                                  {ChkStatus(AclmdlRIDestroy(model_handle_)), ast_.Assign(model_handle_, nullptr)}, {},
+                                  false));
   if (codegen_model.args_table.has_reserved_args_table) {
     // U2：设备已结束对参数的引用（RI 模型已销毁），此时清理 Callback 任务状态。
     // 逐元素逆序析构 CustomTaskState：context_holder 先销毁（解除 Tensor 与 Handler 槽位引用），
@@ -409,6 +452,8 @@ MethodDef *ResourcesFileCodeGenerator::BuildReleaseResourcesMethod(const Om2Code
     (void)body.emplace_back(ast_.Comment("U2: release custom task states after device stops referencing args"));
     (void)body.emplace_back(ast_.Var("", "custom_tasks_.clear()"));
   }
+  // 释放顺序与申请顺序相反：TS 内存晚于会话内存申请，因此先释放
+  BuildReleaseTsMemory(body, runtime);
   (void)body.emplace_back(ast_.If(session_scope_mem_ptr_ != nullptr, {
                                                                          ChkStatus(AclrtFree(session_scope_mem_ptr_)),
                                                                      }));

@@ -37,7 +37,7 @@ class DefaultSlogStub : public SlogStub {
   }
 
   void Log(int module_id, int level, const char *fmt, va_list args) override {
-    if ((!log_init) || (level < GetLevel())) {
+    if ((!log_init) || (level < GetLevel()) || (level < GetConsoleLevel())) {
       return;
     }
     char fmt_buff[1536] = {0};
@@ -48,6 +48,10 @@ class DefaultSlogStub : public SlogStub {
 };
 
 SlogStub::SlogStub() {
+  auto console_level = getenv("ASCEND_SLOG_CONSOLE_LEVEL");
+  if (console_level != nullptr) {
+    console_level_ = atoi(console_level);
+  }
   log_init = true;
 }
 

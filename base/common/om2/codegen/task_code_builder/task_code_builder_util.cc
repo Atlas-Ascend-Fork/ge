@@ -351,7 +351,7 @@ Arg TaskCodeBuilderUtil::BuildWorkspaceDataField(AstBuildContext &ast, const OpA
 Arg TaskCodeBuilderUtil::BuildCustomValueDataField(AstBuildContext &ast, const OpArgDesc &arg_desc) {
   return ast.DesignatedInit(
       std::vector<std::pair<std::string, Arg>>{
-          {"custom_value", static_cast<int64_t>(arg_desc.custom_value)},
+          {"custom_value", Arg(std::to_string(arg_desc.custom_value) + "ULL")},
       },
       true);
 }
@@ -456,7 +456,10 @@ Arg TaskCodeBuilderUtil::RenderOpArgDesc(AstBuildContext &ast, const std::vector
 
 OpArgDesc TaskCodeBuilderUtil::ConvertAddrDesc(const AddrSemantic &addr) {
   OpArgDesc arg;
-  if (addr.memory_type == (kSessionScopeMemoryMask | RT_MEMORY_HBM)) {
+  if (addr.ts_index.has_value()) {
+    arg.mem_src = MEM_SRC_TS;
+    arg.index = *addr.ts_index;
+  } else if (addr.memory_type == (kSessionScopeMemoryMask | RT_MEMORY_HBM)) {
     arg.mem_src = MEM_SRC_SESSION;
   } else if (addr.const_index.has_value()) {
     arg.mem_src = MEM_SRC_CONST;

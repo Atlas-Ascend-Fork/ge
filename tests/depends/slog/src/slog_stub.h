@@ -53,6 +53,10 @@ class SlogStub {
     return log_level_;
   }
 
+  int GetConsoleLevel() const {
+    return console_level_;
+  }
+
   int GetGeLevel() const {
     return ge_log_level_;
   }
@@ -74,6 +78,8 @@ class SlogStub {
 
  private:
   int log_level_ = DLOG_ERROR;
+  // 低于该级别的日志仍按 log_level_ 捕获，只是不回显到控制台
+  int console_level_ = DLOG_DEBUG;
   int event_log_level_ = 0;
   int ge_log_level_ = DLOG_ERROR;
   std::map<int, std::string> level_str = {{DLOG_DEBUG, "[DEBUG]"}, {DLOG_INFO, "[INFO]"},   {DLOG_WARN, "[WARNING]"},

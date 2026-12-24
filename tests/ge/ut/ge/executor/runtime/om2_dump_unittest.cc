@@ -2434,5 +2434,24 @@ TEST_F(ProfilingImplTest, ReportRunInfoPostprocessImpl_TaskTimeDisabled_ReturnsS
   EXPECT_EQ(ret, SUCCESS);
 }
 
+// 每次 Preprocess/Postprocess 均创建独立 DumpOp，避免同 op_name 多 launch 复用对象时释放前一条任务的设备 payload
+TEST(DumpOpImplTest, EachCallCreatesIndependentDumpOpForSameOpName) {
+  DumpOpImpl dump_op_impl;
+  auto *const input0 = dump_op_impl.GetInputDumpOp("same_op");
+  auto *const input1 = dump_op_impl.GetInputDumpOp("same_op");
+  auto *const output0 = dump_op_impl.GetOutputDumpOp("same_op");
+  auto *const output1 = dump_op_impl.GetOutputDumpOp("same_op");
+  ASSERT_NE(input0, nullptr);
+  ASSERT_NE(input1, nullptr);
+  ASSERT_NE(output0, nullptr);
+  ASSERT_NE(output1, nullptr);
+  EXPECT_NE(input0, input1);
+  EXPECT_NE(output0, output1);
+  EXPECT_NE(input0, output0);
+  EXPECT_NE(input1, output1);
+  dump_op_impl.Clear();
+  EXPECT_NE(dump_op_impl.GetInputDumpOp("same_op"), nullptr);
+}
+
 }  // namespace dump
 }  // namespace ge

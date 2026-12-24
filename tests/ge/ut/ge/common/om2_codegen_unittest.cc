@@ -8,6 +8,8 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 
+#include <limits>
+
 #include "common/om2/codegen/emitter/cpp_emitter.h"
 #include "common/om2/codegen/ast/ast_context.h"
 #include "common/om2/codegen/ast/ast_build_context.h"
@@ -1774,6 +1776,19 @@ TEST_F(Om2CodegenUt, StablePartProvider_Om2LogMacros_Ok) {
                             });
 }
 
+TEST_F(Om2CodegenUt, StablePartProvider_NotSupportTolerantMacros_Ok) {
+  std::string output;
+  ASSERT_EQ(ResolveStablePart(StablePartId::kInterfaceMacros, output), SUCCESS);
+  ExpectContainsAll(output, {
+                                "#define OM2_CHK_RT_IGNORE_NOT_SUPPORT(expr, ...)",
+                                "if (_rt_err == ACL_ERROR_RT_FEATURE_NOT_SUPPORT)",
+                                "} else if (_rt_err != RT_ERROR_NONE)",
+                                "#define OM2_CHK_STATUS_IGNORE_NOT_SUPPORT(expr, ...)",
+                                "if (_chk_status == ACL_ERROR_RT_FEATURE_NOT_SUPPORT)",
+                                "} else if (_chk_status != ACL_SUCCESS)",
+                            });
+}
+
 TEST_F(Om2CodegenUt, Om2CodePrinter_GetFileName_DefaultNames) {
   const std::string model_name = "test_model";
   Om2CodePrinter printer(model_name);
@@ -2277,6 +2292,28 @@ TEST_F(Om2CodegenUt, TaskCodeBuilderUtil_BuildCustomValueDataField_Normal) {
   ASSERT_NE(arg_expr, nullptr);
   auto output = EmitNode(*arg_expr);
   ExpectContainsAll(output, {"custom_value", "99"});
+}
+
+TEST_F(Om2CodegenUt, TaskCodeBuilderUtil_BuildCustomValueDataField_UnsignedHighBit) {
+  AstContext ctx;
+  AstBuildContext ast(ctx);
+
+  OpArgDesc desc;
+  desc.custom_value = 0x8000000000000000ULL;
+  auto arg = TaskCodeBuilderUtil::BuildCustomValueDataField(ast, desc);
+  auto *arg_expr = arg.Resolve(ctx);
+  ASSERT_NE(arg_expr, nullptr);
+  auto output = EmitNode(*arg_expr);
+  EXPECT_NE(output.find("9223372036854775808ULL"), std::string::npos) << output;
+  EXPECT_EQ(output.find('-'), std::string::npos) << output;
+
+  desc.custom_value = std::numeric_limits<uint64_t>::max();
+  arg = TaskCodeBuilderUtil::BuildCustomValueDataField(ast, desc);
+  arg_expr = arg.Resolve(ctx);
+  ASSERT_NE(arg_expr, nullptr);
+  output = EmitNode(*arg_expr);
+  EXPECT_NE(output.find("18446744073709551615ULL"), std::string::npos) << output;
+  EXPECT_EQ(output.find('-'), std::string::npos) << output;
 }
 
 TEST_F(Om2CodegenUt, TaskCodeBuilderUtil_BuildTilingDataField_WithRawData) {
@@ -3110,6 +3147,27 @@ TEST_F(Om2CodegenUt, ArgsManagerFileCodeGenerator_CopyArgsToDevice_CoverBranches
                                            "OM2_CHK_STATUS(aclrtMemcpy(dev_args_[i], args_sizes_[i], "
                                            "host_args_[i].data(), args_sizes_[i], ACL_MEMCPY_HOST_TO_DEVICE));\n"});
   EXPECT_EQ(without_va2pa_output.find("rtDevVA2PA"), std::string::npos);
+}
+
+TEST_F(Om2CodegenUt, ArgsManagerFileCodeGenerator_HighBitOffsets_UsesUnsignedLiteral) {
+  AstContext ctx;
+  AstBuildContext ast(ctx);
+  ArgsManagerFileCodeGenerator generator(ast);
+
+  Om2CodegenModel model;
+  model.args_table.entries.push_back({0U, 16U, 0U});
+  model.args_table.model_args_semantic.push_back({om2::ArgsPlacement::kArgsPlacementHbm, 16U, {}});
+  model.args_table.allocation_base_offsets = {0x8000000000000000ULL, 128U};
+  om2::ModelArgsRefreshInfoSemantic refresh_info;
+  refresh_info.base_args_offset = std::numeric_limits<uint64_t>::max();
+  refresh_info.offset = 0x8000000000000000ULL;
+  refresh_info.placement = om2::ArgsPlacement::kArgsPlacementHbm;
+  model.args_table.allocation_ids_to_model_args_refresh_infos_addr_all_semantic = {{refresh_info}};
+
+  auto *const method = generator.BuildInitMethod(model);
+  ASSERT_NE(method, nullptr);
+  const auto output = EmitNode(*method);
+  ExpectContainsAll(output, {"9223372036854775808ULL", "18446744073709551615ULL"});
 }
 
 TEST_F(Om2CodegenUt, LoadAndRunFileCodeGenerator_PhaseModelExecute_CoverBranches) {

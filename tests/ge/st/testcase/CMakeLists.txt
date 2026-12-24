@@ -192,6 +192,7 @@ set_source_files_properties(test_om2_custom_kernel.cc PROPERTIES
 )
 add_executable(st_om2_test
     "${AIR_CODE_DIR}/tests/ge/st/testcase/test_om2.cc"
+    "${AIR_CODE_DIR}/tests/ge/st/testcase/test_om2_custom_op.cc"
     "${AIR_CODE_DIR}/tests/ge/st/testcase/test_om2_dynamic_ge_generator.cc"
     "${AIR_CODE_DIR}/tests/ge/st/testcase/test_om2_dynamic_graph_generator.cc"
     "${AIR_CODE_DIR}/tests/ge/st/testcase/test_om2_dynamic_constants.cc"
@@ -587,7 +588,7 @@ foreach(case_name IN LISTS copy_graph_tests)
     add_test(NAME ${case_name} COMMAND graph_engine_test --gtest_filter=${case_name}
              --gtest_output=xml:${CMAKE_INSTALL_PREFIX}/report/st/${case_name}.xml)
     set_tests_properties(${case_name} PROPERTIES LABELS "st;st_ge;st_graph_engine_test"
-                         WORKING_DIRECTORY "${CMAKE_BINARY_DIR}" RUN_SERIAL TRUE TIMEOUT 120)
+                         WORKING_DIRECTORY "${CMAKE_BINARY_DIR}" TIMEOUT 120)
 endforeach()
 # Generate a persistent JIT cache through the public API, then validate OM loading and Guard restoration.
 set(compile_cache_st_dir "${CMAKE_CURRENT_BINARY_DIR}/ge_session_compile_cache_st")
@@ -596,7 +597,7 @@ add_test(NAME GeSessionCompileCacheST COMMAND ${CMAKE_COMMAND} -E env
          $<TARGET_FILE:graph_engine_test> --gtest_filter=GeSessionCompileCacheST.*
          --gtest_output=xml:${CMAKE_INSTALL_PREFIX}/report/st/GeSessionCompileCacheST.xml)
 set_tests_properties(GeSessionCompileCacheST PROPERTIES LABELS "st;st_ge;st_graph_engine_test"
-                     WORKING_DIRECTORY "${CMAKE_BINARY_DIR}" RUN_SERIAL TRUE TIMEOUT 180)
+                     WORKING_DIRECTORY "${CMAKE_BINARY_DIR}" TIMEOUT 180)
 
 foreach(af_enabled IN ITEMS true false)
     set(case_name GeSessionGraphIdST.AutoFuse_${af_enabled})
@@ -605,20 +606,38 @@ foreach(af_enabled IN ITEMS true false)
              $<TARGET_FILE:graph_engine_test> --gtest_filter=GeSessionGraphIdST.*
              --gtest_output=xml:${CMAKE_INSTALL_PREFIX}/report/st/${case_name}.xml)
     set_tests_properties(${case_name} PROPERTIES LABELS "st;st_ge;st_graph_engine_test"
-                         WORKING_DIRECTORY "${CMAKE_BINARY_DIR}" RUN_SERIAL TRUE TIMEOUT 180)
+                         WORKING_DIRECTORY "${CMAKE_BINARY_DIR}" TIMEOUT 180)
 endforeach()
 add_test(NAME GeSessionHybridGraphST COMMAND ${CMAKE_COMMAND} -E env
          "AUTOFUSE_FLAGS=--enable_autofuse=false;--experimental_enable_jit_executor_v2=false"
          $<TARGET_FILE:graph_engine_test> --gtest_filter=GeSessionHybridGraphST.*
          --gtest_output=xml:${CMAKE_INSTALL_PREFIX}/report/st/GeSessionHybridGraphST.xml)
 set_tests_properties(GeSessionHybridGraphST PROPERTIES LABELS "st;st_ge;st_graph_engine_test"
-                     WORKING_DIRECTORY "${CMAKE_BINARY_DIR}" RUN_SERIAL TRUE TIMEOUT 180)
-add_test(NAME st_graph_engine_test COMMAND graph_engine_test --gtest_filter=-${copy_graph_filter}:GeSessionCompileCacheST.*:GeSessionGraphIdST.*:GeSessionHybridGraphST.* --gtest_output=xml:${CMAKE_INSTALL_PREFIX}/report/st/graph_engine_test.xml)
-set_tests_properties(st_graph_engine_test PROPERTIES
-        LABELS "st;st_ge;st_graph_engine_test"
-        WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
-        RUN_SERIAL TRUE
-        TIMEOUT 7200)
+                     WORKING_DIRECTORY "${CMAKE_BINARY_DIR}" TIMEOUT 180)
+# graph_engine_test 按 suite 拆成 4 组并行执行：各组用例集合互斥，并集等于除隔离用例外的全部用例；
+# 第 4 组为兜底组（承接未列出的 suite），前 3 组按用例耗时均衡划分。
+# 同组内保持原有 suite 相对顺序；存在执行顺序依赖的 suite（如 ConcatNotaskPassTest 与 PackNotaskPassTest）放在同一组
+set(_ge_isolated_excl "${copy_graph_filter}:GeSessionCompileCacheST.*:GeSessionGraphIdST.*:GeSessionHybridGraphST.*")
+set(_ge_shard0_suites "STEST_stream_allocator.*:FmMemoryRefreshTest.*:ConcatNotaskPassTest.*:PackNotaskPassTest.*")
+set(_ge_shard1_suites "DavinciModelTest.*:CustomTaskInfoModeTest.*:GeExecutorTest.*")
+set(_ge_shard2_suites "DynamicGraphTest.*:GeApiV2Test.*:GeApiTest.*:FftsPlusTest.*")
+# 该用例的 profiling 落盘依赖其他套件先执行（用例源码中已标注），放入前置套件顺序与整体一致的组
+set(_ge_order_dep_case "GeApiTest.ExecuteGraphWithStreamAsync_Ok_StaticGraphEnableGeProfiling")
+set(_ge_shard_filters
+    "${_ge_shard0_suites}-${_ge_isolated_excl}"
+    "${_ge_shard1_suites}:${_ge_order_dep_case}-${_ge_isolated_excl}"
+    "${_ge_shard2_suites}-${_ge_isolated_excl}:${_ge_order_dep_case}"
+    "-${_ge_isolated_excl}:${_ge_shard0_suites}:${_ge_shard1_suites}:${_ge_shard2_suites}")
+set(_ge_shard_idx 0)
+foreach(_flt IN LISTS _ge_shard_filters)
+    add_test(NAME st_graph_engine_test_shard${_ge_shard_idx} COMMAND graph_engine_test --gtest_filter=${_flt}
+             --gtest_output=xml:${CMAKE_INSTALL_PREFIX}/report/st/graph_engine_test_shard${_ge_shard_idx}.xml)
+    set_tests_properties(st_graph_engine_test_shard${_ge_shard_idx} PROPERTIES
+            LABELS "st;st_ge;st_graph_engine_test"
+            WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
+            TIMEOUT 7200)
+    math(EXPR _ge_shard_idx "${_ge_shard_idx} + 1")
+endforeach()
 # 这些套件与 graph_engine_test 中的同名套件来自同一批源文件（两边用例数相同）。graph_engine_test 的
 # 运行环境更完整：会加载内置的 Python 融合 pass，并多链接 davinci_executor、custom_op_runtime。
 # 这些套件只在 ST_Test_ge_common 任务（graph_engine_test）中执行，这里不再重复运行。
@@ -634,11 +653,19 @@ set_tests_properties(st_ge_common_atc PROPERTIES
         WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
         RUN_SERIAL TRUE
         TIMEOUT 7200)
-add_test(NAME st_om2_test COMMAND st_om2_test --gtest_output=xml:${CMAKE_INSTALL_PREFIX}/report/st/st_om2_test.xml)
-set_tests_properties(st_om2_test PROPERTIES
+# st_om2_test 按 suite 拆成 2 组并行执行：Om2St 及其子类共用套件级预构建产物，须放在同一组
+set(_om2_static_filter "Om2St.*:Om2VarSt.*:Om2CallbackSt.*:Om2BundleSt.*")
+add_test(NAME st_om2_test_static COMMAND st_om2_test --gtest_filter=${_om2_static_filter}
+        --gtest_output=xml:${CMAKE_INSTALL_PREFIX}/report/st/st_om2_test_static.xml)
+set_tests_properties(st_om2_test_static PROPERTIES
         LABELS "st;st_om2;st_om2_test"
         WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
-        RUN_SERIAL TRUE
+        TIMEOUT 7200)
+add_test(NAME st_om2_test_dynamic COMMAND st_om2_test --gtest_filter=-${_om2_static_filter}
+        --gtest_output=xml:${CMAKE_INSTALL_PREFIX}/report/st/st_om2_test_dynamic.xml)
+set_tests_properties(st_om2_test_dynamic PROPERTIES
+        LABELS "st;st_om2;st_om2_test"
+        WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
         TIMEOUT 7200)
 add_test(NAME st_graph_engine_compile_test COMMAND graph_engine_compile_test --gtest_output=xml:${CMAKE_INSTALL_PREFIX}/report/st/graph_engine_compile_test.xml)
 set_tests_properties(st_graph_engine_compile_test PROPERTIES

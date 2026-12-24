@@ -161,6 +161,10 @@ Status ProgramGenerator::GenerateResourcesSource(Om2CodePrinter &code_printer) {
       resources_handler.BuildReleaseResourcesMethod(codegen_model_),
       resources_handler.BuildGetStreamListMethod(),
   };
+  if (!codegen_model_.runtime.ts_block_sizes.empty()) {
+    // TS 内存块大小表放在资源文件的最前面。不含 TS 内存块的模型不生成，因为空的常量数组不合法。
+    resources_items.insert(resources_items.begin(), resources_handler.BuildTsMemBlockSizesDecl(codegen_model_.runtime));
+  }
   if (codegen_model_.runtime.has_label_switch) {
     resources_items.push_back(ast_.StablePart(StablePartId::kCreateLabelListForLabelSwitch));
   }
@@ -248,7 +252,7 @@ Status ProgramGenerator::GenerateKernelRegSource(Om2CodePrinter &code_printer) {
 
 Status ProgramGenerator::GenerateLoadAndRunSource(Om2CodePrinter &code_printer) {
   LoadAndRunFileCodeGenerator load_and_run_handler(ast_);
-  load_and_run_handler.SetHasCustomKernel(has_custom_kernel_);
+  load_and_run_handler.SetCustomCodegenNeeds(custom_needs_);
   load_and_run_handler.SetHasReservedArgsTable(codegen_model_.args_table.has_reserved_args_table);
   auto anonymous_items = load_and_run_handler.BuildAnonymousNamespaceItems(codegen_model_, task_code_builder_list_);
   // 插入顺序与最终排列相反（均插在 begin）：目标排列为
@@ -256,13 +260,17 @@ Status ProgramGenerator::GenerateLoadAndRunSource(Om2CodePrinter &code_printer) 
   // 故须按 AllocBuffer → StateTypes → Helpers 的顺序插入。StateTypes 必须落在 kCustomTaskHelpers
   // 之后：CustomTaskState 按值持有 CustKernelContextHolder 并持 unique_ptr<SinkOnlyAllocator>。
   const bool has_reserved = codegen_model_.args_table.has_reserved_args_table;
-  if (has_custom_kernel_ && has_reserved) {
+  // Eager 支撑段及其配套（include/Factory 段/链接库）的生成条件
+  const bool needs_custom_base = custom_needs_.has_eager_task || custom_needs_.has_portable_state;
+  // 回调式自定义算子配套（持久状态类型/参数分配桥/update_args_context/逐轮更新方法）
+  const bool needs_custom_callback = custom_needs_.has_callback_task;
+  if (needs_custom_callback && has_reserved) {
     (void)anonymous_items.insert(anonymous_items.begin(), ast_.StablePart(StablePartId::kAllocateOm2ArgsBuffer,
                                                                           StablePartPlacement::kNamespace));
     (void)anonymous_items.insert(anonymous_items.begin(),
                                  ast_.StablePart(StablePartId::kCustomTaskStateTypes, StablePartPlacement::kNamespace));
   }
-  if (has_custom_kernel_) {
+  if (needs_custom_base) {
     (void)anonymous_items.insert(anonymous_items.begin(),
                                  ast_.StablePart(StablePartId::kCustomTaskHelpers, StablePartPlacement::kNamespace));
   }
@@ -271,17 +279,17 @@ Status ProgramGenerator::GenerateLoadAndRunSource(Om2CodePrinter &code_printer) 
   anonymous_items.push_back(load_and_run_handler.BuildOpDefTable(codegen_model_, task_code_builder_list_));
   std::vector<DeclNode *> body_items = {ast_.Include(codegen_model_.artifact_name + "_internal.h"),
                                         ast_.Include("mmpa/mmpa_api.h"), ast_.Include("securec.h")};
-  if (has_custom_kernel_) {
+  if (needs_custom_base) {
     (void)body_items.emplace_back(ast_.Include("graph/custom_op.h"));
     (void)body_items.emplace_back(ast_.Include("exe_graph/runtime/gert_mem_allocator.h"));
   }
   (void)body_items.emplace_back(ast_.Space());
-  if (has_custom_kernel_) {
+  if (needs_custom_base) {
     (void)body_items.emplace_back(ast_.Namespace(
         "ge", {ast_.StablePart(StablePartId::kCreateClassCustomOpFactory, StablePartPlacement::kNamespace)}));
     (void)body_items.emplace_back(ast_.Space());
   }
-  if (has_custom_kernel_ && has_reserved) {
+  if (needs_custom_callback && has_reserved) {
     (void)body_items.emplace_back(ast_.Include("exe_graph/runtime/update_args_context.h"));
     (void)body_items.emplace_back(ast_.Space());
   }
@@ -293,9 +301,7 @@ Status ProgramGenerator::GenerateLoadAndRunSource(Om2CodePrinter &code_printer) 
       load_and_run_handler.BuildRunAsyncMethod(codegen_model_),
       load_and_run_handler.BuildRunMethod(codegen_model_),
   };
-  if (has_custom_kernel_ && has_reserved) {
-    // X2+X3 逐轮更新。放在匿名命名空间之后：它是 Om2Model 成员定义，须处于 namespace om2，
-    // 但同编译单元内仍可访问匿名命名空间里的 kOpDefs 与 CustomTaskState。
+  if (needs_custom_callback && has_reserved) {
     om2_method_items.push_back(ast_.StablePart(StablePartId::kUpdateCustomOpHostArgs, StablePartPlacement::kNamespace));
   }
   (void)body_items.emplace_back(ast_.Namespace("om2", om2_method_items));

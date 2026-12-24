@@ -134,11 +134,3 @@ get_lcov_unexecuted_blocks_param() {
         echo "--rc geninfo_unexecuted_blocks=1"
     fi
 }
-
-get_genhtml_ignore_errors() {
-    local major=$(get_lcov_major_version)
-
-    if [ "$major" -ge 2 ] 2>/dev/null; then
-        echo "--ignore-errors inconsistent,corrupt"
-    fi
-}

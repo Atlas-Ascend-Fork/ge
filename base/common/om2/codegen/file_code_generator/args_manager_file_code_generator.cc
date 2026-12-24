@@ -10,6 +10,8 @@
 
 #include "common/om2/codegen/file_code_generator/args_manager_file_code_generator.h"
 
+#include <limits>
+
 namespace ge {
 ArgsManagerFileCodeGenerator::ArgsManagerFileCodeGenerator(AstBuildContext &ast)
     : CodeGeneratorBase(ast),
@@ -65,7 +67,11 @@ std::vector<BodyItem> ArgsManagerFileCodeGenerator::BuildInitMethodBody(
   std::vector<Arg> active_base_init_offsets_items;
   active_base_init_offsets_items.reserve(codegen_model.args_table.allocation_base_offsets.size());
   for (const auto offset : codegen_model.args_table.allocation_base_offsets) {
-    active_base_init_offsets_items.push_back(ast_.ULong(offset));
+    if (offset > static_cast<uint64_t>(std::numeric_limits<int64_t>::max())) {
+      active_base_init_offsets_items.push_back(Arg(std::to_string(offset) + "ULL"));
+    } else {
+      active_base_init_offsets_items.push_back(ast_.ULong(offset));
+    }
   }
   // 含 Callback 任务时主 args 块按"普通区 + reserved 段"整块申请。args_sizes_ 语义保持
   // "普通区长度"不变，reserved 段容量只经 reserved_segments_[i].total_size 表达。
@@ -172,7 +178,14 @@ void ArgsManagerFileCodeGenerator::BuildInitAllocationItems(
     std::vector<Arg> temp_items;
     temp_items.reserve(entry.size());
     for (const auto &entry2 : entry) {
-      temp_items.push_back({entry2.base_args_offset, entry2.offset, static_cast<int32_t>(entry2.placement)});
+      const auto to_u64_literal = [](const uint64_t value) {
+        if (value > static_cast<uint64_t>(std::numeric_limits<int64_t>::max())) {
+          return Arg(std::to_string(value) + "ULL");
+        }
+        return Arg(value);
+      };
+      temp_items.push_back({to_u64_literal(entry2.base_args_offset), to_u64_literal(entry2.offset),
+                            static_cast<int32_t>(entry2.placement)});
     }
     allocation_ids_to_model_args_refresh_infos_items.push_back(temp_items);
   }

@@ -186,6 +186,8 @@ class AutofuseUtils {
 
   static bool IsUbScalar(const std::vector<ge::Expression> &repeats);
 
+  static bool IsConcatOpType(const std::string &node_type);
+
   static bool IsSplitType(const std::string &node_type);
 
   static Status DelOneNodeInGraph(const ComputeGraphPtr &graph, const NodePtr &node);

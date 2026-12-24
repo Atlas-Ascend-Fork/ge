@@ -40,6 +40,13 @@ class Om2ModelUtils {
   static uint32_t ArgsSizeAlign8(uint32_t args_size);
   static uint64_t ArgsSizeAlign8(uint64_t args_size);
 
+  // 把张量登记为 TS 内存块并填充地址语义：同一逻辑偏移只登记一次，内存块大小以第一次登记的为准
+  static Status ResolveTsAddr(const TaskSemanticContributeContext &context, int64_t mem_offset, uint64_t size,
+                              AddrSemantic &addr);
+  // 判断张量的内存类型：张量级属性优先，其次才是算子级的内存类型列表
+  static uint64_t GetTensorMemType(const GeTensorDescPtr &tensor_desc, const std::vector<int64_t> &mem_types,
+                                   size_t index);
+
  private:
   struct WorkspaceMemAttrs {
     vector_bit_t reuse_flag;

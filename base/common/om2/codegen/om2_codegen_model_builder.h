@@ -83,8 +83,12 @@ class Om2CodegenModelBuilder {
   std::vector<om2::MemInfo> GetAllMemoryTypeSize(const GeModelPtr &model) const;
   static void ReportUnsupportedTask(TaskCodeBuilderPtr &task_builder, const domi::TaskDef *const task_def,
                                     std::unordered_map<int64_t, OpDescPtr> &op_desc_by_index, ModelTaskType task_type);
-  static Status BuildKernelRegistryForAicore(Om2CodegenModel &codegen_model, const OpDescPtr &op_desc,
-                                             ModelTaskType task_type);
+  static Status BuildKernelRegistryForAicore(const GeModelPtr &model, Om2CodegenModel &codegen_model,
+                                             const OpDescPtr &op_desc, ModelTaskType task_type);
+  // Annotated（声明式）自定义任务：按 TaskDef.kernel_name 从 kernel store 取最终 binary，
+  // 建立 bin_id/file_name/magic/func_idx 注册记录；None/Callback 策略直接跳过（走 eager 下发，不注册）。
+  static Status BuildKernelRegistryForAnnotatedCustom(const GeModelPtr &model, Om2CodegenModel &codegen_model,
+                                                      const OpDescPtr &op_desc, const domi::TaskDef &task_def);
   static Status BuildKernelRegistryForAicpu(Om2CodegenModel &codegen_model, const domi::TaskDef &task_def,
                                             const std::string &op_type, const std::string &kernel_name,
                                             const std::string &aicpu_kernel_sign);

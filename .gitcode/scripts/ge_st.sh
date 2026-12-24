@@ -15,6 +15,10 @@
 
 source "${WORKSPACE}/common.sh"
 
+# UT/ST 链接的 slog stub 以此变量控制日志回显到控制台的最低级别（0=DEBUG 1=INFO 2=WARNING 3=ERROR）；
+# 低于该级别的日志仍被 stub 捕获供用例断言，GE 代码看到的日志级别不受影响。
+export ASCEND_SLOG_CONSOLE_LEVEL="${ASCEND_SLOG_CONSOLE_LEVEL:-2}"
+
 function executSt(){
     # Build ge
     cd ${WORKSPACE}/tests || exit

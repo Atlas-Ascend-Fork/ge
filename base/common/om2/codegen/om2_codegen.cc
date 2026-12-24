@@ -14,6 +14,7 @@
 #include "common/om2/codegen/ast/ast_context.h"
 #include "common/om2/codegen/om2_codegen_model_builder.h"
 #include "common/om2/codegen/om2_codegen_utils.h"
+#include "common/om2/codegen/task_code_builder/fe/custom_task_code_builder.h"
 #include "common/om2/codegen/var_fixup_table_builder.h"
 #include "program_generator.h"
 #include "om2_code_printer.h"
@@ -24,6 +25,35 @@
 #include "graph/manager/graph_var_manager.h"
 
 namespace ge {
+namespace {
+
+// 汇总模型级自定义算子代码生成策略
+// Program LoadAndRun CustomTask 三处都需要此策略进行精细化代码生成
+CustomCodegenNeeds CollectCustomCodegenNeeds(const gert::GertModelData &model_data,
+                                             const std::vector<TaskCodeBuilderPtr> &task_code_builders) {
+  CustomCodegenNeeds needs;
+  needs.has_portable_state = !model_data.custom_ops->binaries.empty();
+  for (const auto &task_code_builder : task_code_builders) {
+    if (task_code_builder == nullptr) {
+      continue;
+    }
+    auto *const custom_builder = dynamic_cast<CustomTaskCodeBuilder *>(task_code_builder.get());
+    if (custom_builder == nullptr) {
+      continue;
+    }
+    const auto strategy = custom_builder->GetArgsRefreshStrategy();
+    if (strategy == ArgsRefreshStrategy::kAnnotatedArgs) {
+      needs.has_annotated_task = true;
+    } else {
+      needs.has_eager_task = true;
+      if (strategy == ArgsRefreshStrategy::kUpdateCallback) {
+        needs.has_callback_task = true;
+      }
+    }
+  }
+  return needs;
+}
+}  // namespace
 
 Status Om2Codegen::Om2CodegenAndCompile(const ge::GeModelPtr &ge_model, const gert::GertModelData &model_data,
                                         gert::GertModelDataModel &unit,
@@ -31,7 +61,6 @@ Status Om2Codegen::Om2CodegenAndCompile(const ge::GeModelPtr &ge_model, const ge
                                         const size_t model_index) const {
   auto &artifacts = unit.runtime->source_artifacts;
   auto &const_metas = unit.constants_config->consts;
-  bool has_custom_kernel = !model_data.custom_ops->binaries.empty();
 
   artifacts.clear();
   const_metas.clear();
@@ -46,6 +75,8 @@ Status Om2Codegen::Om2CodegenAndCompile(const ge::GeModelPtr &ge_model, const ge
   // 它是 BuildVarInputs → BuildVarFixupTable 之间的纯中间量，无任何生成器消费，也不落盘。
   std::vector<VarSlotMeta> tmp_var_metas;
   GE_ASSERT_SUCCESS(builder.Build(ge_model, task_code_builders, codegen_model, tmp_const_metas, tmp_var_metas));
+  // 自定义算子 codegen 策略收集
+  const auto custom_needs = CollectCustomCodegenNeeds(model_data, task_code_builders);
   const auto artifact_name = Om2Utils::EscapeArtifactName(ge_model->GetName());
   codegen_model.artifact_name = artifact_name;
   // 固化表必须在源码生成之前构建：Codegen 要固化变量元数据与权重数据块内偏移。
@@ -77,7 +108,7 @@ Status Om2Codegen::Om2CodegenAndCompile(const ge::GeModelPtr &ge_model, const ge
     // CompileGeneratedCppToSo（含外部编译器子进程，秒级窗口）期间双份驻留。
     std::vector<uint8_t>().swap(codegen_model.var_fixup.weight_data);
   }
-  ProgramGenerator generator(ast, task_code_builders, std::move(codegen_model), has_custom_kernel);
+  ProgramGenerator generator(ast, task_code_builders, std::move(codegen_model), custom_needs);
 
   Om2CodePrinter code_printer(artifact_name);
   GE_ASSERT_SUCCESS(generator.GenerateProgram(code_printer));

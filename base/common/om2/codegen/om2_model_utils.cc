@@ -28,6 +28,9 @@ namespace ge {
 constexpr int32_t kSessionNoReuse = 1;
 constexpr uint32_t kAlign8B = 8U;
 constexpr const char *kConstVarPrefix = "const_";
+// TS 内存块的对齐方式和连续性告警阈值与 OM1 的 TsMemMall 保持一致
+constexpr uint64_t kTsMemAlignment = 64U;
+constexpr uint64_t kTsBlockContinuousLimit = 2U * 1024U * 1024U;
 
 Status ResolveConstIndex(const std::string &var_name, size_t &const_index) {
   const std::string prefix(kConstVarPrefix);
@@ -111,23 +114,60 @@ bool Om2ModelUtils::ValidateMemRange(const ConstOpDescPtr &op_desc, const uint64
   return true;
 }
 
+uint64_t Om2ModelUtils::GetTensorMemType(const GeTensorDescPtr &tensor_desc, const std::vector<int64_t> &mem_types,
+                                         size_t index) {
+  int64_t tensor_mem_type = -1;
+  if (AttrUtils::GetInt(tensor_desc, ATTR_NAME_TENSOR_MEM_TYPE, tensor_mem_type)) {
+    return static_cast<uint64_t>(tensor_mem_type);
+  }
+  return (mem_types.size() > index) ? static_cast<uint64_t>(mem_types[index])
+                                    : static_cast<uint64_t>(RT_MEMORY_DEFAULT);
+}
+
 Status Om2ModelUtils::GetValidatedTensorMemType(const GeTensorDescPtr &tensor_desc,
                                                 const std::vector<int64_t> &mem_types, size_t index,
                                                 uint64_t &memory_type) {
-  int64_t tensor_mem_type = -1;
-  const bool tensor_has_mem_type = AttrUtils::GetInt(tensor_desc, ATTR_NAME_TENSOR_MEM_TYPE, tensor_mem_type);
-  memory_type = RT_MEMORY_DEFAULT;
-  if (tensor_has_mem_type) {
-    memory_type = static_cast<uint64_t>(tensor_mem_type);
-  } else if (mem_types.size() > index) {
-    memory_type = static_cast<uint64_t>(mem_types[static_cast<size_t>(index)]);
-  }
-
+  memory_type = GetTensorMemType(tensor_desc, mem_types, index);
   if (memory_type != RT_MEMORY_HBM && memory_type != RT_MEMORY_DEFAULT) {
     REPORT_INNER_ERR_MSG("E19999", "Workspace mem type[%" PRIu64 "] is invalid, must be RT_MEMORY_HBM.", memory_type);
     GELOGE(FAILED, "[OM2] Workspace mem type[%" PRIu64 "] is invalid, must be RT_MEMORY_HBM.", memory_type);
     return FAILED;
   }
+  return SUCCESS;
+}
+
+Status Om2ModelUtils::ResolveTsAddr(const TaskSemanticContributeContext &context, const int64_t mem_offset,
+                                    const uint64_t size, AddrSemantic &addr) {
+  GE_ASSERT_NOTNULL(context.op_desc);
+  GE_ASSERT_NOTNULL(context.ts_offset_to_block_index);
+  GE_ASSERT_NOTNULL(context.ts_block_sizes);
+  // 处理步骤与 OM1 的 TsMemMall::Acquire 一致。区别是这里只登记内存块，真正的内存申请由生成的代码完成
+  GE_ASSERT_TRUE(size > 0U, "[OM2][Check][Param] Op:%s, TS memory block size must be positive, offset:%" PRId64 ".",
+                 context.op_desc->GetNamePtr(), mem_offset);
+  GE_ASSERT_SUCCESS(CheckUint64AddOverflow(size, kTsMemAlignment - 1U));
+  const uint64_t aligned_size = (size + kTsMemAlignment - 1U) & ~(kTsMemAlignment - 1U);
+  if (aligned_size > kTsBlockContinuousLimit) {
+    GELOGW("[OM2] Op:%s, TS memory block size:%" PRIu64 " exceeds 2MB, the memory may not be physically continuous.",
+           context.op_desc->GetNamePtr(), aligned_size);
+  }
+  const auto registered = context.ts_offset_to_block_index->find(mem_offset);
+  uint32_t ts_index = 0U;
+  if (registered == context.ts_offset_to_block_index->cend()) {
+    ts_index = static_cast<uint32_t>(context.ts_block_sizes->size());
+    (*context.ts_offset_to_block_index)[mem_offset] = ts_index;
+    context.ts_block_sizes->push_back(aligned_size);
+  } else {
+    ts_index = registered->second;
+    // 容量以第一次登记为准。拷贝任务登记的是拷贝上限，读取端登记的是张量大小，后登记的大小超过已登记容量
+    // 说明拷贝任务晚于读取端登记，运行时存在越界写风险，这里只告警，不修改容量
+    if (aligned_size > (*context.ts_block_sizes)[ts_index]) {
+      GELOGW("[OM2] Op:%s, TS memory block of offset %" PRId64 " registered with size %" PRIu64
+             ", but a larger size %" PRIu64 " is requested later, the registered size is kept.",
+             context.op_desc->GetNamePtr(), mem_offset, (*context.ts_block_sizes)[ts_index], aligned_size);
+    }
+  }
+  addr.memory_type = RT_MEMORY_TS;
+  addr.ts_index = ts_index;
   return SUCCESS;
 }
 
@@ -201,18 +241,33 @@ Status Om2ModelUtils::ConstructAddrSemanticForCommon(const TaskSemanticContribut
                                                      AddrSemantic &input_addr, const GeTensorDescPtr &tensor_desc,
                                                      const size_t &input_offset_index,
                                                      const std::vector<int64_t> &input_offsets, size_t index) {
-  uint64_t memory_type = RT_MEMORY_DEFAULT;
   std::vector<int64_t> v_memory_type;
   (void)AttrUtils::GetListInt(context.op_desc, ATTR_NAME_INPUT_MEM_TYPE_LIST, v_memory_type);
-  GE_ASSERT_SUCCESS(GetValidatedTensorMemType(tensor_desc, v_memory_type, index, memory_type));
   GE_ASSERT_TRUE(input_offset_index < input_offsets.size(), "[OM2] Input offset index %zu out of range, op=%s",
                  input_offset_index, context.op_desc->GetName().c_str());
   const int64_t input_offset = input_offsets[input_offset_index];
   GE_IF_BOOL_EXEC(!ValidateMemRange(context.op_desc, context.runtime->total_mem_size, input_offset, 0), return FAILED);
-  input_addr.mem_offset = input_offset;
-  if (context.model_io->io_offsets.find(input_offset) != context.model_io->io_offsets.end()) {
-    input_addr.memory_app = om2::MemoryAppType::kMemoryTypeModelIo;
-    input_addr.compile_state_io_addr_offset = input_offset;
+  const uint64_t tensor_mem_type = GetTensorMemType(tensor_desc, v_memory_type, index);
+  // 按 OM1 的 RefreshAddressByMemType 的结构，根据内存类型决定地址来源
+  switch (tensor_mem_type) {
+    case RT_MEMORY_TS:
+      return ResolveTsAddr(context, input_offset, input_addr.byte_size, input_addr);
+    case RT_MEMORY_HBM:
+    case RT_MEMORY_DEFAULT:
+      input_addr.mem_offset = input_offset;
+      if (context.model_io->io_offsets.find(input_offset) != context.model_io->io_offsets.end()) {
+        input_addr.memory_app = om2::MemoryAppType::kMemoryTypeModelIo;
+        input_addr.compile_state_io_addr_offset = input_offset;
+      }
+      break;
+    default:
+      REPORT_INNER_ERR_MSG("E19999", "Op:%s, mem type[%" PRIu64 "] is not supported.", context.op_desc->GetNamePtr(),
+                           tensor_mem_type);
+      GELOGE(FAILED,
+             "[OM2][Check][Param] Op:%s, mem type[%" PRIu64
+             "] is not supported, must be RT_MEMORY_HBM, RT_MEMORY_DEFAULT or RT_MEMORY_TS.",
+             context.op_desc->GetNamePtr(), tensor_mem_type);
+      return FAILED;
   }
 
   GE_ASSERT_SUCCESS(ResolveInputVarName(*context.op_id_to_input_edges, context.op_desc, context.op_index, index,

@@ -481,7 +481,7 @@ inline uint64_t PtrToU64(const void *ptr) {
 
 inline void *ResolveOpAddr(uint32_t mem_src, uint32_t index, uint64_t offset,
                           void *total_dev_mem_ptr, void *session_scope_mem_ptr,
-                          void **constants, void **var_addrs) {
+                          void **constants, void **var_addrs, void **ts_mem_ptrs) {
   void *base_ptr;
   switch (mem_src) {
     case 1U:  // MEM_SRC_SESSION
@@ -491,6 +491,8 @@ inline void *ResolveOpAddr(uint32_t mem_src, uint32_t index, uint64_t offset,
       return constants[index];
     case 3U:  // MEM_SRC_VAR
       return GET_ADDR(var_addrs[index], offset);
+    case 4U:  // MEM_SRC_TS
+      return ts_mem_ptrs[index];
     default:  // MEM_SRC_DEVICE (0)
       base_ptr = total_dev_mem_ptr;
       break;
@@ -908,7 +910,7 @@ enum OpArgType : int32_t {
 struct OpArgInfo {
   int32_t type;                      // 参数类型（OpArgType，switch 条件）
   struct {                           // 地址解析（INPUT/OUTPUT/WORKSPACE/CONST_TENSOR/VAR_TENSOR）
-    uint32_t mem_src;                // 内存来源（0=设备，1=session，2=常量，3=变量）
+    uint32_t mem_src;                // 内存来源（0=设备，1=session，2=常量，3=变量，4=TS）
     uint32_t index;                  // 常量/变量数组索引
     uint64_t offset;                 // 内存偏移量
   } addr;
@@ -1188,6 +1190,7 @@ class Om2Model {
     void *overflow_addr_;
     std::vector<void *> dev_dynamic_mem_ptrs_;
     void *session_scope_mem_ptr_;
+    std::vector<void *> ts_mem_ptrs_;
     int32_t priority_;
     bool is_external_rt_model_;
     bool is_external_streams_;
@@ -1246,7 +1249,8 @@ aclError Om2Model::InitResources(const GertModelExternalResources &external_reso
   OM2_CHK_STATUS(aclmdlRISetName(model_handle_, "g1"));
 
   // 2. 获取overflow地址
-  OM2_CHK_STATUS(aclrtCtxGetFloatOverflowAddr(&overflow_addr_));
+  overflow_addr_ = nullptr;
+  OM2_CHK_STATUS_IGNORE_NOT_SUPPORT(aclrtCtxGetFloatOverflowAddr(&overflow_addr_));
 
   // 3. 创建其他资源
   // 创建下沉Stream并绑定模型

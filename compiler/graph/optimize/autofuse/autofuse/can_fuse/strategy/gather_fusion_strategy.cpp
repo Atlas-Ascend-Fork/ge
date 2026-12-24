@@ -24,9 +24,19 @@ bool GatherFusionStrategy::CanFuse(const NodePtr &node1, const NodePtr &node2) {
   const auto attr2 = BackendUtils::GetNodeAutoFuseAttr(node2);
   GE_ASSERT_NOTNULL(attr2);
 
+  // 1. 融合片段中 Gather 可能不与 Concat 直接相连，需在检查输入视图前按片段类型过滤。
+  //    Gather 与 Concat 不融合，不区分垂直/水平，也不再读取 enable_gather_concat_fusion。
+  if ((attr1->HasFuseType(loop::FuseType::kGather) && attr2->HasFuseType(loop::FuseType::kConcat)) ||
+      (attr2->HasFuseType(loop::FuseType::kGather) && attr1->HasFuseType(loop::FuseType::kConcat))) {
+    GELOGI("node1 %s(%s) and node2 %s(%s) cannot fuse, the reason is [%s][Gather cannot fuse with Concat]",
+           node1->GetNamePtr(), node1->GetType().c_str(), node2->GetNamePtr(), node2->GetType().c_str(),
+           ge::NotFuseReasonCode(ge::NotFuseReason::kGatherCanNotFuseWithConcat));
+    return false;
+  }
+
   const auto backend_spec = ge::GetAutofuseBackendSpec();
   GE_ASSERT_NOTNULL(backend_spec);
-  // 1.gather不能前融合，只处理垂直融合; gather不能和gather融合，不区分垂直融合还是水平融合
+  // 2. gather不能前融合，只处理垂直融合; gather不能和gather融合，不区分垂直融合还是水平融合
   if (attr2->HasFuseType(loop::FuseType::kGather)) {
     if (!IsForwardFuseGather(node1, node2) &&
         CheckGatherWithView(node1, node2, backend_spec->gather_spec.enable_gather_broadcast_fusion)) {
@@ -38,19 +48,13 @@ bool GatherFusionStrategy::CanFuse(const NodePtr &node1, const NodePtr &node2) {
     return false;
   }
 
-  // 2.gather和reduce融合,需要根据平台信息判断
+  // 3. gather和reduce融合,需要根据平台信息判断
   if (attr1->HasFuseType(loop::FuseType::kGather) && attr2->HasFuseType(loop::FuseType::kReduction)) {
     return CheckGatherReduceFuse(node1, node2, backend_spec->gather_spec.enable_reduce_gather_fusion,
                                  backend_spec->gather_spec.enable_gather_broadcast_fusion);
   }
 
-  // 3.gather和concat融合,需要根据平台信息判断
-  if (attr1->HasFuseType(loop::FuseType::kGather) && attr2->HasFuseType(loop::FuseType::kConcat)) {
-    return CheckGatherConcatFuse(node1, node2, backend_spec->gather_spec.enable_gather_concat_fusion,
-                                 backend_spec->gather_spec.enable_gather_broadcast_fusion);
-  }
-
-  // 4.gather只能和elementwise垂直融合
+  // 4. gather只能和elementwise垂直融合
   if (attr1->HasFuseType(loop::FuseType::kGather) && BackendUtils::IsOnlyPointwise(node2)) {
     return CheckGatherElemwiseFuse(node1, node2, backend_spec->gather_spec.enable_gather_broadcast_fusion);
   }
@@ -114,26 +118,6 @@ bool GatherFusionStrategy::CheckGatherFuseAxis(const NodePtr &node1, const NodeP
         node1->GetNamePtr(), node1->GetType().c_str(), node2->GetNamePtr(), node2->GetType().c_str(),
         ge::NotFuseReasonCode(ge::NotFuseReason::kGatherNodeAxisSizeNotEqual), graph_attr1->axis.size(),
         graph_attr2->axis.size());
-    return false;
-  }
-  return true;
-}
-
-bool GatherFusionStrategy::CheckGatherConcatFuse(const NodePtr &node1, const NodePtr &node2,
-                                                 const bool enable_gather_concat, const bool enable_gather_broadcast) {
-  if (!BackendUtils::IsVertical(node1, node2) || !enable_gather_concat) {
-    GELOGI("node1 %s(%s) and node2 %s(%s) cannot fuse, the reason is [%s][Gather cannot fuse with Concat]",
-           node1->GetNamePtr(), node1->GetType().c_str(), node2->GetNamePtr(), node2->GetType().c_str(),
-           ge::NotFuseReasonCode(ge::NotFuseReason::kGatherCanNotFuseWithConcat));
-    return false;
-  }
-
-  if (!CheckGatherWithView(node1, node2, enable_gather_broadcast)) {
-    GELOGI(
-        "node1 %s(%s) and node2 %s(%s) cannot fuse, the reason is [%s][In gather fusion occasion, node1 is "
-        "Gather, node2 is Concat and node2 input has view op]",
-        node1->GetNamePtr(), node1->GetType().c_str(), node2->GetNamePtr(), node2->GetType().c_str(),
-        ge::NotFuseReasonCode(ge::NotFuseReason::kGatherNextNodeIsConcatAndInputHasViewOp));
     return false;
   }
   return true;

@@ -845,6 +845,8 @@ Status Om2CodegenModelBuilder::BuildKernelRegistry(const GeModelPtr &model,
   GE_ASSERT_NOTNULL(model_task_def);
 
   const size_t task_size = static_cast<size_t>(model_task_def->task_size());
+  GE_ASSERT_TRUE(task_size <= task_builders.size(), "[OM2] Task size %zu is invalid for task builder size=%zu",
+                 task_size, task_builders.size());
   bool need_registry_tf_session_task = false;
   for (size_t i = 0U; i < task_size; ++i) {
     const auto &task_def = model_task_def->task(static_cast<int32_t>(i));
@@ -852,8 +854,6 @@ Status Om2CodegenModelBuilder::BuildKernelRegistry(const GeModelPtr &model,
     if (!Om2CodegenUtils::RequireBinaryKernel(task_type)) {
       continue;
     }
-    GE_ASSERT_TRUE(i < task_builders.size(), "[OM2] Task builder index %zu is out of range, size=%zu", i,
-                   task_builders.size());
     const auto &task_builder = task_builders[i];
     GE_ASSERT_NOTNULL(task_builder, "[OM2] Task builder from type %d and task index %zu has not been created.",
                       task_def.type(), i);
@@ -866,6 +866,11 @@ Status Om2CodegenModelBuilder::BuildKernelRegistry(const GeModelPtr &model,
                    op_index);
     const auto &op_desc = op_desc_it->second;
     GE_ASSERT_NOTNULL(op_desc);
+
+    if (task_type == ModelTaskType::MODEL_TASK_CUSTOM_KERNEL) {
+      GE_ASSERT_SUCCESS(BuildKernelRegistryForAnnotatedCustom(model, codegen_model, op_desc, task_def));
+      continue;
+    }
 
     if (task_type == ModelTaskType::MODEL_TASK_KERNEL_EX) {
       const std::string op_type = op_desc->GetType();
@@ -886,7 +891,7 @@ Status Om2CodegenModelBuilder::BuildKernelRegistry(const GeModelPtr &model,
 
     std::string kernel_name;
     if (is_aicore) {
-      GE_ASSERT_SUCCESS(BuildKernelRegistryForAicore(codegen_model, op_desc, task_type));
+      GE_ASSERT_SUCCESS(BuildKernelRegistryForAicore(model, codegen_model, op_desc, task_type));
       continue;
     }
 
@@ -926,8 +931,9 @@ Status Om2CodegenModelBuilder::BuildKernelRegistry(const GeModelPtr &model,
   return SUCCESS;
 }
 
-Status Om2CodegenModelBuilder::BuildKernelRegistryForAicore(Om2CodegenModel &codegen_model, const OpDescPtr &op_desc,
-                                                            ModelTaskType task_type) {
+Status Om2CodegenModelBuilder::BuildKernelRegistryForAicore(const GeModelPtr &model, Om2CodegenModel &codegen_model,
+                                                            const OpDescPtr &op_desc, ModelTaskType task_type) {
+  GE_ASSERT_NOTNULL(model);
   const auto kernel_name_ptr = AttrUtils::GetStr(op_desc, "_kernelname");
   GE_ASSERT_NOTNULL(kernel_name_ptr, "[OM2] Failed to get kernel_name from op_desc, op=%s", op_desc->GetName().c_str());
   const std::string kernel_name = *kernel_name_ptr;
@@ -944,8 +950,9 @@ Status Om2CodegenModelBuilder::BuildKernelRegistryForAicore(Om2CodegenModel &cod
     aicore_sign = kernel_name + "#" + std::to_string(tiling_key);
     kind = KernelBinaryKind::kAllKernel;
   }
-  const auto RegisterKernel = [&codegen_model, &op_desc, &kind](const std::string &sign, const std::string &name,
-                                                                uint64_t tiling_key, bool is_atomic) -> Status {
+  const auto RegisterKernel = [&model, &codegen_model, &op_desc, &kind](const std::string &sign,
+                                                                        const std::string &name, uint64_t tiling_key,
+                                                                        bool is_atomic) -> Status {
     if (codegen_model.kernel_registry.func_handle_indices.find(sign) !=
         codegen_model.kernel_registry.func_handle_indices.end()) {
       return SUCCESS;
@@ -953,13 +960,16 @@ Status Om2CodegenModelBuilder::BuildKernelRegistryForAicore(Om2CodegenModel &cod
     std::string magic;
     GE_CHK_STATUS(Om2CodegenUtils::GetMagic(op_desc, magic, is_atomic));
     const std::string bin_id = BuildAicoreKernelBinId(codegen_model, op_desc, is_atomic);
+    const auto kernel_bin = model->GetTBEKernelStore().FindKernel(name);
+    const std::string file_name =
+        Om2CodegenUtils::GetKernelNameWithExtension(name, (kernel_bin != nullptr) ? kernel_bin->GetBinData() : nullptr,
+                                                    (kernel_bin != nullptr) ? kernel_bin->GetBinDataSize() : 0U);
     const uint32_t func_handle_index = static_cast<uint32_t>(codegen_model.kernel_registry.func_handle_indices.size());
     GELOGI("[OM2] RegisterKernel: bin_id=%s, op=%s, sign=%s, func_idx=%u, tiling_key=%lu", bin_id.c_str(),
            op_desc->GetNamePtr(), sign.c_str(), func_handle_index, tiling_key);
     codegen_model.kernel_registry.binaries.push_back(
-        KernelBinaryRecord{kind, bin_id, name, Om2CodegenUtils::GetKernelNameWithExtension(name), "", "", "", magic,
-                           tiling_key, func_handle_index});
-    codegen_model.kernel_registry.func_handle_indices.emplace(sign, func_handle_index);
+        KernelBinaryRecord{kind, bin_id, name, file_name, "", "", "", magic, tiling_key, func_handle_index});
+    (void)codegen_model.kernel_registry.func_handle_indices.emplace(sign, func_handle_index);
     return SUCCESS;
   };
   GE_CHK_STATUS(RegisterKernel(aicore_sign, kernel_name, tiling_key, false));
@@ -972,6 +982,57 @@ Status Om2CodegenModelBuilder::BuildKernelRegistryForAicore(Om2CodegenModel &cod
   if (!atomic_kernel_name.empty()) {
     GE_CHK_STATUS(RegisterKernel(atomic_kernel_name + "_atomic", atomic_kernel_name, 0U, true));
   }
+  return SUCCESS;
+}
+
+Status Om2CodegenModelBuilder::BuildKernelRegistryForAnnotatedCustom(const GeModelPtr &model,
+                                                                     Om2CodegenModel &codegen_model,
+                                                                     const OpDescPtr &op_desc,
+                                                                     const domi::TaskDef &task_def) {
+  GE_ASSERT_NOTNULL(model);
+  ArgsRefreshStrategy strategy = ArgsRefreshStrategy::kNone;
+  GE_ASSERT_SUCCESS(Om2CodegenUtils::ResolveArgsRefreshStrategy(op_desc, strategy));
+  if (strategy != ArgsRefreshStrategy::kAnnotatedArgs) {
+    // None/Callback 走 eager 下发（加载期回调算子 Execute），无需注册 device binary
+    return SUCCESS;
+  }
+  const std::string kernel_name = task_def.kernel().kernel_name();
+  GE_ASSERT_TRUE(!kernel_name.empty(), "[OM2] Annotated custom op %s(%s) kernel_name is empty.", op_desc->GetNamePtr(),
+                 op_desc->GetTypePtr());
+  // binary 字节与包归档收集同源（kernel store 的最终保留字节），确保注册与归档引用一致；
+  // 多 launch 场景前端已按 ATTR_NAME_KERNEL_NAMES_PREFIX 前缀收集入 store。
+  // 同名不同内容在 ModelBuilder::AddTBEKernelToStore 中按 last-writer-wins 覆盖 store，
+  // 这里和 om1 保持一致，直接使用 store 中最终保留的 bin，不再做额外校验
+  const auto kernel_bin = model->GetTBEKernelStore().FindKernel(kernel_name);
+  // 函数索引 key 与 Contribute 期查询一致（Annotated 自定义算子专用 key），写入/查询同源；
+  // 同 key 多任务（同类型算子多节点、同节点同入口多 launch）复用同一注册槽位。
+  const std::string func_handle_key =
+      Om2CodegenUtils::MakeAnnotatedCustomFuncHandleKey(op_desc->GetType(), kernel_name);
+  if (codegen_model.kernel_registry.func_handle_indices.find(func_handle_key) !=
+      codegen_model.kernel_registry.func_handle_indices.end()) {
+    return SUCCESS;
+  }
+  GE_ASSERT_NOTNULL(kernel_bin, "[OM2] Annotated custom op %s(%s) kernel binary [%s] is missing in kernel store.",
+                    op_desc->GetNamePtr(), op_desc->GetTypePtr(), kernel_name.c_str());
+  const std::string bin_bytes(reinterpret_cast<const char *>(kernel_bin->GetBinData()), kernel_bin->GetBinDataSize());
+  const size_t hash_id = std::hash<std::string>{}(bin_bytes);
+  const std::string bin_id = std::to_string(hash_id) + "_AicoreKernel";
+  // magic 缺失时按 OM1 GetCustomKernelBinaryMagic 缺省口径回退 AIVEC；显式值经 GetMagic 白名单校验，未知值失败
+  std::string magic = "ACL_RT_BINARY_MAGIC_ELF_VECTOR_CORE";
+  const std::string *magic_ptr = AttrUtils::GetStr(op_desc, TVM_ATTR_NAME_MAGIC);
+  if ((magic_ptr != nullptr) && !magic_ptr->empty()) {
+    GE_ASSERT_SUCCESS(Om2CodegenUtils::GetMagic(op_desc, magic));
+  }
+  const uint32_t func_handle_index = static_cast<uint32_t>(codegen_model.kernel_registry.func_handle_indices.size());
+  GELOGI("[OM2] RegisterAnnotatedCustom: bin_id=%s, op=%s(%s), kernel=%s, sign=%s, func_idx=%u", bin_id.c_str(),
+         op_desc->GetNamePtr(), op_desc->GetTypePtr(), kernel_name.c_str(), func_handle_key.c_str(), func_handle_index);
+
+  // 注册 kernel bin 与 func_handle：文件命名按二进制内容区分被 `__kernel` 截断的同名前缀入口
+  const std::string file_name =
+      Om2CodegenUtils::GetKernelNameWithExtension(kernel_name, kernel_bin->GetBinData(), kernel_bin->GetBinDataSize());
+  codegen_model.kernel_registry.binaries.push_back(KernelBinaryRecord{
+      KernelBinaryKind::kAicore, bin_id, kernel_name, file_name, "", "", "", magic, 0U, func_handle_index});
+  (void)codegen_model.kernel_registry.func_handle_indices.emplace(func_handle_key, func_handle_index);
   return SUCCESS;
 }
 
@@ -1047,6 +1108,7 @@ Status Om2CodegenModelBuilder::BuildTaskSemantics(const GeModelPtr &model,
   const size_t task_size = static_cast<size_t>(model_task_def->task_size());
   uint64_t next_args_table_index = 0UL;
   uint64_t next_host_args_offset = 0UL;
+  std::unordered_map<int64_t, uint32_t> ts_offset_to_block_index;
   for (size_t i = 0U; i < task_size; ++i) {
     next_host_args_offset = codegen_model.args_table.task_indexes_to_args_semantic.at(i)[0].offset;
     const auto &task_def = model_task_def->task(static_cast<int32_t>(i));
@@ -1083,7 +1145,9 @@ Status Om2CodegenModelBuilder::BuildTaskSemantics(const GeModelPtr &model,
                                           &next_host_args_offset,
                                           &codegen_model.aicpu_task_count,
                                           &codegen_model.args_table,
-                                          static_cast<uint32_t>(i)};
+                                          static_cast<uint32_t>(i),
+                                          &ts_offset_to_block_index,
+                                          &codegen_model.runtime.ts_block_sizes};
     GE_ASSERT_SUCCESS(task_builder->Contribute(context));
   }
   return SUCCESS;

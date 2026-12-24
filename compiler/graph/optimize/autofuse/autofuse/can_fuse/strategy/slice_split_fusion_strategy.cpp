@@ -235,15 +235,17 @@ bool SliceSplitFusionStrategy::CanFuse(const NodePtr &node1, const NodePtr &node
     }
     const auto backend_spec = ge::GetAutofuseBackendSpec();
     GE_ASSERT_NOTNULL(backend_spec);
+    const bool has_concat = attr2->HasFuseType(loop::FuseType::kConcat);
+    // 策略层只判断当前候选对侧片段是否含 Concat；原始 Slice 输出的全部直接消费者由 Lowering 阶段检查。
+    // Concat 输入的尾维和视图由后续轴映射检查。
     if (!backend_spec->slice_split_spec.slice_fuse_with_end_dim_1 &&
         (attr1->GetFuseType() == loop::FuseType::kSliceSplit) && !attr2->HasFuseType(loop::FuseType::kSliceSplit) &&
-        CheckIfSliceEndDimIsOne(node1)) {
+        !has_concat && CheckIfSliceEndDimIsOne(node1)) {
       return false;
     }
-    // 判断sub_graph_links前序的load节点是否含有slice类型，不是slice load，则后续有view也不影响融合判断；
     std::set prev_load_types = {LoadViewType::ViewLoadSlice};
     std::set post_load_types = {LoadViewType::ViewLoadBroadcast, LoadViewType::ViewLoadTranspose};
-    if (attr1->HasFuseType(loop::FuseType::kSliceSplit) &&
+    if (attr1->HasFuseType(loop::FuseType::kSliceSplit) && !has_concat &&
         CheckIfSubGraphLinksHaveSpecifiedLoadTypePairs(node1, node2, prev_load_types, post_load_types)) {
       GELOGI(
           "node1 %s(%s) and node2 %s(%s) cannot fuse, the reason is [%s][This fusion introduces slice node with view "

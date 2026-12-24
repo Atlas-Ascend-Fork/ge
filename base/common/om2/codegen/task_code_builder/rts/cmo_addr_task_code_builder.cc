@@ -13,6 +13,7 @@
 #include "common/om2/codegen/task_args_manager/om2_model_args_utils.h"
 
 #include <cinttypes>
+#include <limits>
 
 #include "common/om2/codegen/task_code_builder_factory.h"
 #include "common/om2/codegen/om2_model_utils.h"
@@ -225,28 +226,16 @@ Status CmoAddrTaskCodeBuilder::RenderDispatchFunc(std::vector<DeclNode *> &items
   ExprRef dev_addr_off = ast_.Call("GET_ADDR", {args_info.Arrow("dev_addr"), align_offset});
   ExprRef host_addr_off = ast_.Call("GET_ADDR", {args_info.Arrow("host_addr"), align_offset});
   (void)body.emplace_back(ast_.VarDecl(iow_addr));
+  const auto arg_addr = op.Arrow("dispatch_info").Attr("cmo_addr").Attr("args_info")[ast_.Var("", "_i")].Attr("addr");
   (void)body.emplace_back(ast_.For(
       ast_.VarDecl("uint32_t", "_i", ast_.UInt(0U)),
       ast_.Var("", "_i") < op.Arrow("dispatch_info").Attr("cmo_addr").Attr("args_info_num"),
       ast_.PostInc(ast_.Var("", "_i")),
       {iow_addr.PushBack(ast_.ReinterpretCast(
-          "uint64_t", ast_.Call("ResolveOpAddr", {op.Arrow("dispatch_info")
-                                                      .Attr("cmo_addr")
-                                                      .Attr("args_info")[ast_.Var("", "_i")]
-                                                      .Attr("addr")
-                                                      .Attr("mem_src"),
-                                                  op.Arrow("dispatch_info")
-                                                      .Attr("cmo_addr")
-                                                      .Attr("args_info")[ast_.Var("", "_i")]
-                                                      .Attr("addr")
-                                                      .Attr("index"),
-                                                  op.Arrow("dispatch_info")
-                                                      .Attr("cmo_addr")
-                                                      .Attr("args_info")[ast_.Var("", "_i")]
-                                                      .Attr("addr")
-                                                      .Attr("offset"),
-                                                  ctx.Attr("total_dev_mem_ptr"), ctx.Attr("session_scope_mem_ptr"),
-                                                  ctx.Attr("constants"), ctx.Attr("var_addrs")})))}));
+          "uint64_t",
+          ast_.Call("ResolveOpAddr", {arg_addr.Attr("mem_src"), arg_addr.Attr("index"), arg_addr.Attr("offset"),
+                                      ctx.Attr("total_dev_mem_ptr"), ctx.Attr("session_scope_mem_ptr"),
+                                      ctx.Attr("constants"), ctx.Attr("var_addrs"), ctx.Attr("ts_mem_ptrs")})))}));
   GE_ASSERT_SUCCESS(RenderKernelLaunch(body, op, ctx, dev_addr_off, host_addr_off));
   GE_ASSERT_SUCCESS(RenderArgsWriteback(body, op, ctx, iow_addr, args_table_idx));
 
@@ -277,8 +266,14 @@ Status CmoAddrTaskCodeBuilder::RenderOpDefTableFields(std::vector<std::pair<std:
   std::vector<Arg> cv_entries;
   cv_entries.reserve(build_data_.custom_value_args.size());
   for (const auto &entry : build_data_.custom_value_args) {
-    cv_entries.push_back(ast_.InitList({static_cast<int64_t>(entry.offset), static_cast<int64_t>(entry.custom_value),
-                                        static_cast<uint32_t>(entry.size)}));
+    const auto to_u64_literal = [](const uint64_t value) {
+      if (value > static_cast<uint64_t>(std::numeric_limits<int64_t>::max())) {
+        return Arg(std::to_string(value) + "ULL");
+      }
+      return Arg(value);
+    };
+    cv_entries.push_back(ast_.InitList(
+        {to_u64_literal(entry.offset), to_u64_literal(entry.custom_value), static_cast<uint32_t>(entry.size)}));
   }
   auto cv_init =
       cv_entries.empty() ? Arg(nullptr) : ast_.CCast("const CustomValueEntry[]", ast_.InitList(cv_entries, true));
