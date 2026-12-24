@@ -640,6 +640,26 @@ void SetupConv2DContext(InferContextBuilder &builder, const Conv2DAttrValues &at
   AttrUtils::SetBool(desc, "enable_hf32", false);
 }
 
+TEST_F(SymbolicShapeInferCoverageST, Conv2DSamePaddingIndependentSpatialAxes) {
+  const auto infer = GetInferFunc("Conv2D");
+  ASSERT_NE(infer, nullptr);
+  for (const auto &dims : std::vector<std::pair<int64_t, int64_t>>{{6, 4}, {4, 6}, {6, 6}, {4, 4}}) {
+    SCOPED_TRACE(::testing::Message() << "height=" << dims.first << ", width=" << dims.second);
+    Conv2DAttrValues attrs;
+    attrs.strides = {1, 1, 3, 3};
+    InferContextBuilder builder("Conv2D", "conv2d_same_axes");
+    SetupConv2DContext(builder, attrs, FORMAT_NCHW, FORMAT_NCHW);
+    AttrUtils::SetStr(builder.GetOrCreateOpDesc(), "padding", "SAME");
+    builder.Input(gert::SymbolShape({Symbol(1), Symbol(1), Symbol(dims.first), Symbol(dims.second)}))
+        .Input(gert::SymbolShape({Symbol(1), Symbol(1), Symbol(3), Symbol(3)}))
+        .Outputs(2U);
+    auto *context = builder.Build();
+    ASSERT_EQ(infer(context), GRAPH_SUCCESS);
+    EXPECT_EQ(*context->GetOutputSymbolShape(0),
+              gert::SymbolShape({Symbol(1), Symbol(1), Symbol((dims.first + 2) / 3), Symbol((dims.second + 2) / 3)}));
+  }
+}
+
 // x 的 origin format 既非 NCHW 也非 NHWC（conv2d.cc:113）
 
 // x 的 origin format 既非 NCHW 也非 NHWC，符号推导返回参数非法

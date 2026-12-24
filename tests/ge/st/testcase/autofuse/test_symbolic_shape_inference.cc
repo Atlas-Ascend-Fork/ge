@@ -6503,7 +6503,7 @@ TEST_F(SymbolicShapeInferenceST, test_conv2d_padding_same) {
             "Rational(1 , 2))))");
   EXPECT_EQ(std::string(conv2d_symbol_shape.GetDim(3).Str().get()), "s7");
   const std::vector<SymbolCheckInfo> guard_infos = shape_env_attr->GetAllSymbolCheckInfos();
-  ASSERT_EQ(guard_infos.size(), 15);
+  ASSERT_EQ(guard_infos.size(), 16);
   const std::set<std::string> expect_guard = {"ExpectNe(0, s7)",
                                               "ExpectNe(0, s1)",
                                               "ExpectNe(((2 * Floor(((-2 + s4) * Rational(1 , 2)))) + Mod((-2 + s4), 2)"
@@ -6517,6 +6517,7 @@ TEST_F(SymbolicShapeInferenceST, test_conv2d_padding_same) {
                                               "ExpectEq((Floor((s3 / (s6))) * s6), s3)",
                                               "ExpectLt(2, s5)",
                                               "ExpectLe(Mod(s1, 2), 0)",
+                                              "ExpectLe(Mod(s2, 2), 0)",
                                               "ExpectLt(2, s4)",
                                               "ExpectNe(0, s6)",
                                               "ExpectNe(0, s4)",
