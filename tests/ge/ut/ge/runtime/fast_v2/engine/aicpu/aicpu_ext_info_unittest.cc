@@ -245,4 +245,51 @@ TEST_F(AicpuExtInfoUT, test_FillWorkSpace) {
             ge::GRAPH_SUCCESS);
 }
 
+TEST_F(AicpuExtInfoUT, test_update_shape_rejects_rank_exceeding_max_dims) {
+  auto ext_data = GetFakeExtInfo();
+  auto host_addr = std::unique_ptr<uint8_t[]>(new (std::nothrow) uint8_t[ext_data.size()]);
+  ASSERT_NE(host_addr, nullptr);
+  AicpuExtInfoHandler ext_handle("Expand", 2U, 1U, ge::DEPEND_COMPUTE);
+  ASSERT_EQ(ext_handle.Parse(ext_data, host_addr.get(), nullptr), ge::SUCCESS);
+  const std::vector<uint8_t> before(host_addr.get(), host_addr.get() + ext_data.size());
+
+  const Shape shape_rank9({1, 1, 1, 1, 1, 1, 1, 1, 9});
+  EXPECT_EQ(ext_handle.UpdateInputShape(0U, shape_rank9), ACL_ERROR_GE_PARAM_INVALID);
+  EXPECT_EQ(ext_handle.UpdateOutputShape(0U, shape_rank9), ACL_ERROR_GE_PARAM_INVALID);
+  EXPECT_EQ(std::memcmp(before.data(), host_addr.get(), ext_data.size()), 0);
+
+  const Shape shape_rank8({1, 2, 3, 4, 5, 6, 7, 8});
+  EXPECT_EQ(ext_handle.UpdateInputShape(0U, shape_rank8), ge::SUCCESS);
+  EXPECT_EQ(ext_handle.UpdateOutputShape(0U, shape_rank8), ge::SUCCESS);
+}
+
+TEST_F(AicpuExtInfoUT, test_update_ext_shape_propagates_rank_exceeding_max_dims) {
+  auto ext_data = GetFakeExtInfo();
+  auto host_addr = std::unique_ptr<uint8_t[]>(new (std::nothrow) uint8_t[ext_data.size()]);
+  ASSERT_NE(host_addr, nullptr);
+  AicpuExtInfoHandler ext_handle("Expand", 2U, 1U, ge::DEPEND_COMPUTE);
+  ASSERT_EQ(ext_handle.Parse(ext_data, host_addr.get(), nullptr), ge::SUCCESS);
+
+  StorageShape shape_rank1({1}, {1});
+  StorageShape shape_rank9({1, 1, 1, 1, 1, 1, 1, 1, 9}, {1, 1, 1, 1, 1, 1, 1, 1, 9});
+  const auto input_num = 2U;
+  const auto output_num = 1U;
+  rtStream_t stream = nullptr;
+
+  auto update_shape_context = BuildKernelRunContext(7, 1);
+  update_shape_context.value_holder[0].Set(&ext_handle, nullptr);
+  update_shape_context.value_holder[1].Set(reinterpret_cast<void *>(input_num), nullptr);
+  update_shape_context.value_holder[2].Set(reinterpret_cast<void *>(output_num), nullptr);
+  update_shape_context.value_holder[3].Set(stream, nullptr);
+  update_shape_context.value_holder[4].Set(&shape_rank9, nullptr);
+  update_shape_context.value_holder[5].Set(&shape_rank1, nullptr);
+  update_shape_context.value_holder[6].Set(&shape_rank1, nullptr);
+  EXPECT_NE(registry.FindKernelFuncs("UpdateExtShape")->run_func(update_shape_context), ge::GRAPH_SUCCESS);
+
+  update_shape_context.value_holder[4].Set(&shape_rank1, nullptr);
+  update_shape_context.value_holder[5].Set(&shape_rank1, nullptr);
+  update_shape_context.value_holder[6].Set(&shape_rank9, nullptr);
+  EXPECT_NE(registry.FindKernelFuncs("UpdateExtShape")->run_func(update_shape_context), ge::GRAPH_SUCCESS);
+}
+
 }  // namespace gert
