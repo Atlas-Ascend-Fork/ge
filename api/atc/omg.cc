@@ -12,6 +12,7 @@
 
 #include "base/err_msg.h"
 
+#include <cctype>
 #include <iostream>
 #include <limits>
 #include <memory>
@@ -298,7 +299,7 @@ void FindParserSo(const std::string &path, std::vector<std::string> &file_list, 
 
 bool CheckDigitStr(const std::string &str) {
   for (char c : str) {
-    if (!isdigit(c)) {
+    if (std::isdigit(static_cast<unsigned char>(c)) == 0) {
       GELOGE(FAILED, "[Check][Param]value[%s] is not positive integer", str.c_str());
       return false;
     }

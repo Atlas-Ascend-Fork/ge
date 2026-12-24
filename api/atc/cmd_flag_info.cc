@@ -14,6 +14,7 @@
 
 #include <iostream>
 #include <algorithm>
+#include <cctype>
 #include <memory>
 #include <regex>
 #include <set>
@@ -242,7 +243,8 @@ GfStatus StringToBool(const std::string &value, bool &out) {
   const std::set<std::string> true_values = {"1", "t", "true", "y", "yes"};
   const std::set<std::string> false_values = {"0", "f", "false", "n", "no"};
   std::string val = value;
-  std::transform(value.begin(), value.end(), val.begin(), ::tolower);
+  std::transform(value.begin(), value.end(), val.begin(),
+                 [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
   if (val.empty() || (true_values.count(val) > 0U)) {
     out = true;
     return GF_SUCCESS;
@@ -255,7 +257,7 @@ GfStatus StringToBool(const std::string &value, bool &out) {
 }
 
 GfStatus StringToInt32(const std::string &value, int32_t &out) {
-  if (std::any_of(value.begin(), value.end(), [](const char &v) { return !std::isdigit(v); })) {
+  if (std::any_of(value.begin(), value.end(), [](unsigned char v) { return std::isdigit(v) == 0; })) {
     return GF_FAILED;
   }
   try {

@@ -9,6 +9,7 @@
  */
 
 #include "acl_string_utils.h"
+#include <cctype>
 
 namespace acl {
 void StringUtils::Split(const std::string &str, const char_t delim, std::vector<std::string> &elems) {
@@ -53,7 +54,7 @@ bool StringUtils::IsDigit(const std::string &str) {
   }
 
   for (const char_t &c : str) {
-    if (isdigit(static_cast<int32_t>(c)) == 0) {
+    if (std::isdigit(static_cast<unsigned char>(c)) == 0) {
       return false;
     }
   }
