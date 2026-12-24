@@ -403,6 +403,50 @@ ComputeGraphPtr GetPhonySplitComputeGraph() {
   return compute_graph;
 }
 
+ComputeGraphPtr GetPhonySplitSameConsumerComputeGraph() {
+  DEF_GRAPH(test1) {
+    auto add_up = OP_CFG("Add").InCnt(2).OutCnt(1).TensorDesc(FORMAT_ND, DT_FLOAT16, {1, 4, 2, 8, 8});
+    auto add_down = OP_CFG("Add").InCnt(2).OutCnt(1).TensorDesc(FORMAT_ND, DT_FLOAT16, {1, 2, 2, 4, 8});
+    auto phony_split = OP_CFG("PhonySplit")
+                           .InCnt(1)
+                           .OutCnt(4)
+                           .TensorDesc(FORMAT_ND, DT_FLOAT16, {1, 2, 2, 4, 8})
+                           .Attr("split_dim", std::vector<int64_t>{1, 3})
+                           .Attr("num_split", std::vector<int64_t>{2, 2});
+
+    CHAIN(NODE("add_up", add_up)->EDGE(0, 0)->NODE("phony_split", phony_split));
+    CHAIN(NODE("phony_split", phony_split)->EDGE(1, 0)->NODE("add_down", add_down));
+    CHAIN(NODE("phony_split", phony_split)->EDGE(2, 1)->NODE("add_down", add_down));
+    CHAIN(NODE("add_down", add_down)->NODE("netoutput", "NetOutput"));
+  };
+
+  auto graph = ToGeGraph(test1);
+  return GraphUtilsEx::GetComputeGraph(graph);
+}
+
+ComputeGraphPtr GetPhonyConcatSameOutputNodeComputeGraph() {
+  DEF_GRAPH(test1) {
+    auto add = OP_CFG("Add").InCnt(1).OutCnt(1).TensorDesc(FORMAT_ND, DT_FLOAT16, {1, 4, 2, 8, 8});
+    auto src1 = OP_CFG("Split").InCnt(1).OutCnt(2).TensorDesc(FORMAT_ND, DT_FLOAT16, {1, 2, 2, 4, 8});
+    auto src2 = OP_CFG("Split").InCnt(1).OutCnt(2).TensorDesc(FORMAT_ND, DT_FLOAT16, {1, 2, 2, 4, 8});
+    auto phony_concat = OP_CFG("PhonyConcat")
+                            .InCnt(4)
+                            .OutCnt(1)
+                            .TensorDesc(FORMAT_ND, DT_FLOAT16, {1, 2, 2, 4, 8})
+                            .Attr("concat_dim", std::vector<int64_t>{3, 1})
+                            .Attr("N", std::vector<int64_t>{2, 2});
+
+    CHAIN(NODE("src1", src1)->EDGE(0, 0)->NODE("phony_concat", phony_concat));
+    CHAIN(NODE("src1", src1)->EDGE(1, 1)->NODE("phony_concat", phony_concat));
+    CHAIN(NODE("src2", src2)->EDGE(0, 2)->NODE("phony_concat", phony_concat));
+    CHAIN(NODE("src2", src2)->EDGE(1, 3)->NODE("phony_concat", phony_concat));
+    CHAIN(NODE("phony_concat", phony_concat)->NODE("add", add)->NODE("netoutput", "NetOutput"));
+  };
+
+  auto graph = ToGeGraph(test1);
+  return GraphUtilsEx::GetComputeGraph(graph);
+}
+
 TEST_F(UtestGeLocalOpsKernelBuilder, PhonyConcatCalcOffset) {
   auto p = std::make_shared<GeLocalOpsKernelBuilder>();
 
@@ -601,6 +645,38 @@ TEST_F(UtestGeLocalOpsKernelBuilder, PhonySplitCalcOffsetNotKeepOffset) {
   if (outputs_offset.size() == 1) {
     EXPECT_EQ(outputs_offset[0], 0);
   }
+}
+
+TEST_F(UtestGeLocalOpsKernelBuilder, PhonySplitCalcOffsetSameConsumer) {
+  auto p = std::make_shared<GeLocalOpsKernelBuilder>();
+
+  auto compute_graph = GetPhonySplitSameConsumerComputeGraph();
+  auto node_phony_split = compute_graph->FindNode("phony_split");
+  auto node_add_down = compute_graph->FindNode("add_down");
+  EXPECT_EQ(p->CalcOpRunningParam(*node_phony_split), SUCCESS);
+
+  std::vector<int64_t> inputs_offset;
+  EXPECT_EQ(ge::AttrUtils::GetListInt(node_add_down->GetOpDesc(), "_input_offset_list_for_continuous", inputs_offset),
+            true);
+  EXPECT_EQ(inputs_offset, std::vector<int64_t>({64, 512}));
+}
+
+TEST_F(UtestGeLocalOpsKernelBuilder, PhonyConcatCalcOffsetSameOutputNode) {
+  auto p = std::make_shared<GeLocalOpsKernelBuilder>();
+
+  auto compute_graph = GetPhonyConcatSameOutputNodeComputeGraph();
+  auto node_phony_concat = compute_graph->FindNode("phony_concat");
+  auto node_src1 = compute_graph->FindNode("src1");
+  auto node_src2 = compute_graph->FindNode("src2");
+  EXPECT_EQ(p->CalcOpRunningParam(*node_phony_concat), SUCCESS);
+
+  std::vector<int64_t> outputs_offset;
+  EXPECT_EQ(ge::AttrUtils::GetListInt(node_src1->GetOpDesc(), "_output_offset_list_for_continuous", outputs_offset),
+            true);
+  EXPECT_EQ(outputs_offset, std::vector<int64_t>({0, 64}));
+  EXPECT_EQ(ge::AttrUtils::GetListInt(node_src2->GetOpDesc(), "_output_offset_list_for_continuous", outputs_offset),
+            true);
+  EXPECT_EQ(outputs_offset, std::vector<int64_t>({512, 576}));
 }
 
 TEST_F(UtestGeLocalOpsKernelBuilder, PhonyConcatSplitInDynamicGraph) {

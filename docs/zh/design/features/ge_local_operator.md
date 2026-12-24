@@ -124,6 +124,8 @@ graph TB
 
 计算过程采用分层 slice_id 方式：将算子索引逐层分解为各轴上的位置索引，然后按轴从内到外累加偏移量。支持负数轴索引（自动转换为正数），并进行严格的合法性校验：输入形状一致性检查、32 字节对齐检查、轴属性与张量维度匹配检查等。
 
+偏移量通过`_output_offset_list_for_continuous`（上游节点，下标对应其输出anchor）和`_input_offset_list_for_continuous`（下游节点，下标对应其输入anchor）属性传递给内存规划器。写入时先读取已有列表、再按下标增量更新，因此同一上游节点的多个输出接入同一个PhonyConcat，或同一个下游节点的多个输入接入同一个PhonySplit的不同输出时，各anchor的偏移量互不覆盖。
+
 **GenerateTask——生成任务**
 
 `GenerateTask` 的逻辑相对简单：

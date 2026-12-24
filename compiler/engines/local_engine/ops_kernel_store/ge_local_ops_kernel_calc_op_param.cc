@@ -249,7 +249,12 @@ graphStatus GeLocalOpsKernelBuilderCalcOpParam::CalcPhonyConcatNodeOffset(const 
     GE_CHECK_NOTNULL(peer_op_desc);
     auto out_anchor_idx = peer_out_data_anchor->GetIdx();
 
-    std::vector<int64_t> outputs_offset(peer_op_desc->GetOutputsSize(), 0);
+    std::vector<int64_t> outputs_offset;
+    const bool has_offsets =
+        AttrUtils::GetListInt(peer_op_desc, ATTR_NAME_OUTPUT_OFFSET_LIST_FOR_CONTINUOUS, outputs_offset);
+    if (!has_offsets || outputs_offset.size() != peer_op_desc->GetOutputsSize()) {
+      outputs_offset.assign(peer_op_desc->GetOutputsSize(), 0);
+    }
     int64_t mem_offset = 0;
 
     // !keep_offset，则不计算offset，统一设为起始地址，由用户自定义行为
@@ -340,8 +345,12 @@ graphStatus GeLocalOpsKernelBuilderCalcOpParam::CalcPhonySplitNodeOffset(const N
       GE_CHECK_NOTNULL(peer_in_data_anchor);
       auto peer_op_desc = peer_in_data_anchor->GetOwnerNode()->GetOpDesc();
       GE_CHECK_NOTNULL(peer_op_desc);
-      size_t in_size = peer_op_desc->GetInputsSize();
-      std::vector<int64_t> inputs_offset(in_size, 0);
+      std::vector<int64_t> inputs_offset;
+      const bool has_offsets =
+          AttrUtils::GetListInt(peer_op_desc, ATTR_NAME_INPUT_OFFSET_LIST_FOR_CONTINUOUS, inputs_offset);
+      if (!has_offsets || inputs_offset.size() != peer_op_desc->GetInputsSize()) {
+        inputs_offset.assign(peer_op_desc->GetInputsSize(), 0);
+      }
 
       auto in_anchor_idx = peer_in_data_anchor->GetIdx();
       int64_t mem_offset = 0;
