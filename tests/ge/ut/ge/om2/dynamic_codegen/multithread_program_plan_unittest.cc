@@ -106,7 +106,7 @@ ProgramBlock BranchControlledFreeProgram() {
   const auto second = AppendDispatchCandidate(program, 8U);
   program.regions[0U].steps = {KernelStep(0U), first, second, KernelStep(15U)};
   program.kernels[0U].kernel_type = "AllocMemHbm";
-  program.kernels[0U].outputs = {{8U, "tensor_data", Om2ValueType::kGertTensorDataPtr}};
+  program.kernels[0U].outputs = {{8U, Om2ValueType::kGertTensorDataPtr}};
   program.kernels[15U].kernel_type = "FreeMemory";
   program.kernels[15U].inputs = program.kernels[0U].outputs;
   program.regions[0U].step_control_dependencies = {{1U, 3U}};
@@ -132,7 +132,7 @@ ProgramBlock DeviceOrderDispatchProgram() {
     program.kernels[first].kernel_type = "CheckOutputShapesEmpty";
     for (const uint32_t allocation : {first + 1U, first + 4U}) {
       program.kernels[allocation].kernel_type = allocation == 9U ? "AllocBatchHbm" : "AllocMemHbm";
-      program.kernels[allocation].outputs = {{100U + allocation, "workspace", Om2ValueType::kGertTensorDataVectorPtr}};
+      program.kernels[allocation].outputs = {{100U + allocation, Om2ValueType::kGertTensorDataVectorPtr}};
       program.kernels[allocation + 1U].kernel_type = "LaunchKernelV2";
       auto &free = program.kernels[allocation + 2U];
       free.kernel_type = "FreeBatchHbmHoldAddr";
@@ -742,7 +742,7 @@ void ConfigureIneligibleBranchFree(const char *type, ProgramBlock &program, std:
   } else if (scenario == "NoInputs") {
     free.inputs.clear();
   } else if (scenario == "UnknownProducer") {
-    free.inputs.push_back({9U, "external", Om2ValueType::kGertTensorDataPtr});
+    free.inputs.push_back({9U, Om2ValueType::kGertTensorDataPtr});
   } else if (scenario == "LateProducer") {
     program.kernels[0U].outputs.clear();
     free.outputs = free.inputs;
@@ -851,11 +851,12 @@ TEST(MultithreadProgramPlanTest, KeepsControlDependencyFromCustomLaunchPredecess
   ASSERT_TRUE(BuildMultiThreadProgramPlan(program, types, 3U, plan));
   ASSERT_EQ(plan.branch_dispatches.size(), 2U);
   // The dependency between the two dispatches is still relaxed. The one from the custom kernel is kept.
-  EXPECT_EQ(plan.relaxed_device_order_branch_edges, 1U);
   const auto *const launch = FindRootLaunchUnit(plan);
   const auto *const dispatch = FindDispatchUnitOnSelectorLane(plan, 1U);
   ASSERT_NE(launch, nullptr);
   ASSERT_NE(dispatch, nullptr);
+  EXPECT_TRUE(std::none_of(dispatch->waits.begin(), dispatch->waits.end(),
+                           [](const WorkerProgressRequirement &entry) { return entry.worker_index == 0U; }));
   const auto wait = std::find_if(dispatch->waits.begin(), dispatch->waits.end(),
                                  [](const WorkerProgressRequirement &entry) { return entry.worker_index == 1U; });
   ASSERT_NE(wait, dispatch->waits.end());
@@ -872,7 +873,6 @@ TEST(MultithreadProgramPlanTest, KeepsControlDependencyFromBranchWithCustomMemor
     MultiThreadProgramPlan plan;
     ASSERT_TRUE(BuildMultiThreadProgramPlan(program, DeviceOrderDispatchTypes(), 3U, plan));
     ASSERT_EQ(plan.branch_dispatches.size(), 2U);
-    EXPECT_EQ(plan.relaxed_device_order_branch_edges, 1U);
     const auto *const dispatch = FindDispatchUnitOnSelectorLane(plan, 1U);
     ASSERT_NE(dispatch, nullptr);
     const auto worker = custom_kernel == 2U ? 0U : 1U;
@@ -881,6 +881,12 @@ TEST(MultithreadProgramPlanTest, KeepsControlDependencyFromBranchWithCustomMemor
                      [worker](const WorkerProgressRequirement &entry) { return entry.worker_index == worker; });
     ASSERT_NE(wait, dispatch->waits.cend());
     EXPECT_EQ(wait->progress, plan.branch_dispatches[0U].exit_progress[worker]);
+    const auto *const root_launch = FindRootLaunchUnit(plan);
+    ASSERT_NE(root_launch, nullptr);
+    EXPECT_TRUE(std::none_of(dispatch->waits.begin(), dispatch->waits.end(),
+                             [root_launch](const WorkerProgressRequirement &entry) {
+                               return entry.worker_index == 1U && entry.progress >= root_launch->progress;
+                             }));
   }
 }
 
@@ -895,7 +901,6 @@ TEST(MultithreadProgramPlanTest, KeepsControlDependenciesWhenABranchHoldsACustom
   MultiThreadProgramPlan plan;
   ASSERT_TRUE(BuildMultiThreadProgramPlan(program, types, 3U, plan));
   ASSERT_EQ(plan.branch_dispatches.size(), 2U);
-  EXPECT_EQ(plan.relaxed_device_order_branch_edges, 0U);
   const auto *const launch = FindRootLaunchUnit(plan);
   const auto *const dispatch = FindDispatchUnitOnSelectorLane(plan, 1U);
   ASSERT_NE(launch, nullptr);
@@ -930,7 +935,6 @@ TEST(MultithreadProgramPlanTest, RelaxesDeviceOrderWithoutRemovingDataWaits) {
     SCOPED_TRACE(threads);
     ASSERT_TRUE(BuildMultiThreadProgramPlan(program, types, threads, plan));
     ASSERT_EQ(plan.branch_dispatches.size(), 2U);
-    EXPECT_EQ(plan.relaxed_device_order_branch_edges, 2U);
     const auto &first = plan.branch_dispatches[0U];
     const auto &second = plan.branch_dispatches[1U];
     const auto &selector = plan.workers[2U].units.back();
@@ -945,10 +949,9 @@ TEST(MultithreadProgramPlanTest, RelaxesDeviceOrderWithoutRemovingDataWaits) {
 
   // A root LAUNCH can also be a genuine producer for the selector and condition.
   program.regions[0U].steps[3U].if_info.selector_chain_index = 79U;
-  program.kernels[16U].outputs = {{79U, "selector", Om2ValueType::kUInt32T}};
+  program.kernels[16U].outputs = {{79U, Om2ValueType::kUInt32T}};
   dependencies.push_back({2U, 8U});
   ASSERT_TRUE(BuildMultiThreadProgramPlan(program, types, 3U, plan));
-  EXPECT_EQ(plan.relaxed_device_order_branch_edges, 2U);
   const auto &selector = plan.workers[2U].units.back();
   ASSERT_EQ(selector.waits.size(), 2U);
   EXPECT_EQ(selector.waits[0U].worker_index, 0U);
@@ -987,7 +990,6 @@ TEST(MultithreadProgramPlanTest, PreservesDeviceOrderForIneligibleSuccessorBranc
     MultiThreadProgramPlan plan;
     ASSERT_TRUE(BuildMultiThreadProgramPlan(program, DeviceOrderDispatchTypes(), threads, plan));
     ASSERT_EQ(plan.branch_dispatches.size(), 2U);
-    EXPECT_EQ(plan.relaxed_device_order_branch_edges, 0U);
     const auto &selector = plan.workers[threads - 1U].units.back();
     ASSERT_EQ(selector.waits.size(), threads - 1U);
     EXPECT_EQ(selector.waits[0U].worker_index, 0U);
@@ -1009,7 +1011,6 @@ TEST(MultithreadProgramPlanTest, PreservesIncomingControlFromMemoryAndNormalKern
     MultiThreadProgramPlan plan;
     ASSERT_TRUE(BuildMultiThreadProgramPlan(program, types, 4U, plan));
     ASSERT_EQ(plan.branch_dispatches.size(), 2U);
-    EXPECT_EQ(plan.relaxed_device_order_branch_edges, 0U);
     const size_t source_lane = type == ExecTaskType::MEMORY ? 0U : 3U;
     ASSERT_EQ(plan.workers[source_lane].units[1U].kernel_index, 16U);
     ExpectSingleWait(plan.workers[2U].units.back(), source_lane, plan.workers[source_lane].units[1U].progress);

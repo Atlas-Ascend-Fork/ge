@@ -10,16 +10,19 @@
 
 #include "resolve_func_handle_kernel_code_builder.h"
 
-#include <sstream>
-
 namespace gert {
 namespace om2 {
 namespace {
+const KernelSourceRequirement kResolveRequirements[] = {
+    RequireModelAsset("runtime/kernel/om2_dyn_resolve_func_handle.h"),
+};
+
 class CacheableResolveFuncHandleCodeBuilder final : public KernelCodeBuilder {
  public:
-  CacheableResolveFuncHandleCodeBuilder(size_t slot_id, uint32_t bin_chain, uint32_t key_chain, uint32_t name_chain,
-                                        uint32_t flag_chain, uint32_t out_chain, bool kernel_name_is_const)
-      : slot_id_(slot_id),
+  CacheableResolveFuncHandleCodeBuilder(uint32_t cache_chain, uint32_t bin_chain, uint32_t key_chain,
+                                        uint32_t name_chain, uint32_t flag_chain, uint32_t out_chain,
+                                        bool kernel_name_is_const)
+      : cache_chain_(cache_chain),
         bin_chain_(bin_chain),
         key_chain_(key_chain),
         name_chain_(name_chain),
@@ -36,19 +39,17 @@ class CacheableResolveFuncHandleCodeBuilder final : public KernelCodeBuilder {
     return ge::GRAPH_PARAM_INVALID;
   }
 
-  ge::graphStatus GenerateKernelCode(const std::string &symbol, std::string &code) const override {
-    std::ostringstream out;
-    out << "  aclError " << symbol << "() {\n    if (ResolveCachedFuncHandle(func_handle_cache_[" << slot_id_
-        << "U], chains_[" << bin_chain_ << "U], chains_[" << key_chain_ << "U], chains_[" << name_chain_
-        << "U], chains_[" << flag_chain_ << "U], chains_[" << out_chain_ << "U], "
-        << (kernel_name_is_const_ ? "true" : "false")
-        << ") != kOk) {\n      return kFailed;\n    }\n    return kOk;\n  }\n";
-    code = out.str();
-    return ge::GRAPH_SUCCESS;
+  ge::graphStatus DescribeKernel(CodegenKernelDesc &desc) const override {
+    desc = {};
+    desc.helper = kResolveHelper;
+    desc.chains = {bin_chain_, key_chain_, name_chain_, flag_chain_, out_chain_, cache_chain_};
+    desc.const_args = {kernel_name_is_const_};
+    desc.requirements = Require(kResolveRequirements);
+    return IsValidKernelDesc(desc) ? ge::GRAPH_SUCCESS : ge::GRAPH_PARAM_INVALID;
   }
 
  private:
-  const size_t slot_id_;
+  const uint32_t cache_chain_;
   const uint32_t bin_chain_;
   const uint32_t key_chain_;
   const uint32_t name_chain_;
@@ -58,12 +59,12 @@ class CacheableResolveFuncHandleCodeBuilder final : public KernelCodeBuilder {
 };
 }  // namespace
 
-std::shared_ptr<KernelCodeBuilder> CreateCacheableResolveFuncHandleCodeBuilder(size_t slot_id, uint32_t bin_chain,
+std::shared_ptr<KernelCodeBuilder> CreateCacheableResolveFuncHandleCodeBuilder(uint32_t cache_chain, uint32_t bin_chain,
                                                                                uint32_t key_chain, uint32_t name_chain,
                                                                                uint32_t flag_chain, uint32_t out_chain,
                                                                                bool kernel_name_is_const) {
-  return std::make_shared<CacheableResolveFuncHandleCodeBuilder>(slot_id, bin_chain, key_chain, name_chain, flag_chain,
-                                                                 out_chain, kernel_name_is_const);
+  return std::make_shared<CacheableResolveFuncHandleCodeBuilder>(cache_chain, bin_chain, key_chain, name_chain,
+                                                                 flag_chain, out_chain, kernel_name_is_const);
 }
 }  // namespace om2
 }  // namespace gert

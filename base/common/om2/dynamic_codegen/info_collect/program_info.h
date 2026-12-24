@@ -39,7 +39,8 @@ enum class ChainSourceKind : uint8_t {
   kKernelOutput,
   kSessionId,
   kUnresolvedFeed,
-  kInputBindingRequest
+  kInputBindingRequest,
+  kKernelPrivate
 };
 
 // A chain can be initialized either from an embedded constant, from the model invocation, or
@@ -69,7 +70,6 @@ constexpr int64_t kInvalidChainSourceIndex = std::numeric_limits<int64_t>::min()
 
 struct KernelPortInfo {
   uint32_t chain_index = kInvalidProgramIndex;
-  std::string semantic_name;
   Om2ValueType value_type = Om2ValueType::kUnknown;
 };
 
@@ -110,9 +110,6 @@ struct KernelProgramInfo {
   OutputCreatePolicy output_policy = OutputCreatePolicy::kGraphBound;
   bool require_compute_node_info = false;
   KernelImplType impl_type = KernelImplType::kRunFuncImpl;
-  // Priority written by RT2 NodePriorityCalculator (node attr "priority", smaller runs first).
-  // Consumed by the multithread program plan for NORMAL-lane affinity.
-  int64_t priority = std::numeric_limits<int64_t>::max();
   std::vector<ChainUpdate> chain_updates;
   std::shared_ptr<KernelCodeBuilder> code_builder;
   std::unordered_map<uint32_t, std::string> binary_resource_keys;
@@ -123,24 +120,40 @@ struct KernelProgramInfo {
 
 struct ChainInfo {
   uint32_t index = kInvalidProgramIndex;
-  uint64_t symbol = 0U;
   ChainSourceKind source_kind = ChainSourceKind::kUninitialized;
   ChainBindingPhase binding_phase = ChainBindingPhase::kNone;
   ChainBindingKind binding_kind = ChainBindingKind::kNone;
   int64_t source_index = kInvalidChainSourceIndex;
 };
 
+// Private chains form a persistent suffix; graph ports never address this suffix.
+inline bool GetKernelPrivateChainBase(const std::vector<ChainInfo> &chains, size_t &base) {
+  base = chains.size();
+  if (base >= UINT32_MAX) {
+    return false;
+  }
+  for (size_t i = 0U; i < chains.size(); ++i) {
+    const auto &chain = chains[i];
+    if (chain.source_kind == ChainSourceKind::kKernelPrivate) {
+      if (base == chains.size()) {
+        base = i;
+      }
+      if (chain.index != i || chain.binding_phase != ChainBindingPhase::kNone ||
+          chain.binding_kind != ChainBindingKind::kNone || chain.source_index != kInvalidChainSourceIndex) {
+        return false;
+      }
+    } else if (base != chains.size()) {
+      return false;
+    }
+  }
+  return true;
+}
+
 enum class ProgramStepKind : uint8_t { kKernel, kIf, kWhile };
 
 enum class ProgramPlanType : uint8_t { kSequential, kStructuredTopological, kStructuredTopologicalPriority };
 
-struct IfMergeInfo {
-  std::string join_node_name;
-  std::vector<std::string> branch_exit_node_names;
-};
-
 struct IfProgramInfo {
-  std::string execution_node_name;
   uint32_t condition_region_index = kInvalidProgramIndex;
   uint32_t selector_chain_index = kInvalidProgramIndex;
   // The canonical If control contract reads its selector as uint32_t.  Keep this
@@ -150,15 +163,8 @@ struct IfProgramInfo {
   struct Branch {
     uint32_t selector_value = kInvalidProgramIndex;
     uint32_t region_index = kInvalidProgramIndex;
-    std::string entry_node_name;
-    std::string exit_node_name;
-    std::vector<std::string> guarded_entry_node_names;
-    std::vector<std::string> completion_node_names;
   };
   std::vector<Branch> branches;
-  IfMergeInfo merge_info;
-  std::vector<std::string> parent_predecessor_node_names;
-  std::vector<std::string> parent_continuation_node_names;
   bool has_inner_data_control_edges = false;
 };
 
@@ -182,8 +188,6 @@ struct RegionStepDependency {
 };
 
 struct ProgramRegion {
-  uint32_t index = kInvalidProgramIndex;
-  std::string graph_name;
   std::vector<ProgramStep> steps;
   std::vector<RegionStepDependency> step_control_dependencies = {};
 };
@@ -232,7 +236,6 @@ struct SerialFusedGroupPlan {
 };
 
 struct ProgramInfo {
-  size_t func_handle_cache_slot_count = 0U;
   std::vector<SerialFusedGroupPlan> serial_fused_groups;
   bool has_serial_fused_groups = false;
   ProgramBlock init;

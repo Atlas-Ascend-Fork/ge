@@ -50,32 +50,42 @@ ge::Status CollectResolveKernelStats(const ProgramInfo &program_info, ResolveKer
   return ge::SUCCESS;
 }
 
-size_t RewriteCacheableResolvers(ProgramInfo &program_info, const ResolveKernelStats &stats) {
-  auto &main = program_info.main;
-  const auto valid_port = [](const KernelPortInfo &port) { return port.chain_index != kInvalidProgramIndex; };
-  size_t count = 0U;
-  for (size_t i = 0U; i < main.kernels.size(); ++i) {
-    auto &kernel = main.kernels[i];
-    if (kernel.is_custom_kernel || (kernel.kernel_type != "ResolveKernelFuncHandle") ||
-        (kernel.impl_type != KernelImplType::kRunFuncImpl) ||
-        ((kernel.output_policy != OutputCreatePolicy::kGraphBound) &&
-         (kernel.output_policy != OutputCreatePolicy::kOutputsCreator)) ||
-        (kernel.inputs.size() != 4U) || (kernel.outputs.size() != 1U) || (stats.ref_count[i] != 1U) ||
-        !std::all_of(kernel.inputs.begin(), kernel.inputs.end(), valid_port) || !valid_port(kernel.outputs[0U])) {
+bool IsCacheableResolver(const KernelProgramInfo &kernel, size_t references, size_t graph_chain_count) {
+  const auto valid_port = [graph_chain_count](const KernelPortInfo &port) {
+    return port.chain_index < graph_chain_count;
+  };
+  return !kernel.is_custom_kernel && kernel.kernel_type == "ResolveKernelFuncHandle" &&
+         kernel.impl_type == KernelImplType::kRunFuncImpl &&
+         (kernel.output_policy == OutputCreatePolicy::kGraphBound ||
+          kernel.output_policy == OutputCreatePolicy::kOutputsCreator) &&
+         kernel.inputs.size() == 4U && kernel.outputs.size() == 1U && references == 1U &&
+         std::all_of(kernel.inputs.begin(), kernel.inputs.end(), valid_port) && valid_port(kernel.outputs[0U]);
+}
+
+ge::Status RewriteCacheableResolvers(ProgramInfo &program_info, const ResolveKernelStats &stats, size_t &count) {
+  size_t graph_chain_count = 0U;
+  GE_ASSERT_TRUE(GetKernelPrivateChainBase(program_info.chains, graph_chain_count));
+  for (size_t i = 0U; i < program_info.main.kernels.size(); ++i) {
+    auto &kernel = program_info.main.kernels[i];
+    if (!IsCacheableResolver(kernel, stats.ref_count[i], graph_chain_count)) {
       continue;
     }
+    GE_ASSERT_TRUE(program_info.chains.size() < UINT32_MAX - 1U);
+    const auto cache_chain = static_cast<uint32_t>(program_info.chains.size());
     const auto name_chain = kernel.inputs[2U].chain_index;
     const bool name_is_const =
         (stats.main_output_chains.count(name_chain) == 0U) && (stats.constant_chains.count(name_chain) != 0U);
-    kernel.code_builder = CreateCacheableResolveFuncHandleCodeBuilder(
-        program_info.func_handle_cache_slot_count++, kernel.inputs[0U].chain_index, kernel.inputs[1U].chain_index,
-        name_chain, kernel.inputs[3U].chain_index, kernel.outputs[0U].chain_index, name_is_const);
+    auto builder = CreateCacheableResolveFuncHandleCodeBuilder(
+        cache_chain, kernel.inputs[0U].chain_index, kernel.inputs[1U].chain_index, name_chain,
+        kernel.inputs[3U].chain_index, kernel.outputs[0U].chain_index, name_is_const);
+    program_info.chains.push_back({cache_chain, ChainSourceKind::kKernelPrivate});
+    kernel.code_builder = std::move(builder);
     kernel.impl_type = KernelImplType::kCodegenImpl;
     // This fixed RT2 kernel has only the registry's default NullCreator.
     kernel.output_policy = OutputCreatePolicy::kGraphBound;
     ++count;
   }
-  return count;
+  return ge::SUCCESS;
 }
 }  // namespace
 
@@ -91,7 +101,8 @@ ge::Status CacheableFuncHandlePass::Run(ProgramInfo &program_info, const Program
   }
 
   // 2. Rewrite eligible ResolveKernelFuncHandle kernels.
-  const auto count = RewriteCacheableResolvers(program_info, stats);
+  size_t count = 0U;
+  GE_ASSERT_SUCCESS(RewriteCacheableResolvers(program_info, stats, count));
   changed = count != 0U;
   GELOGI("[OM2][Pass][CacheableFuncHandle] Enabled cached ResolveKernelFuncHandle count=%zu", count);
   return ge::SUCCESS;

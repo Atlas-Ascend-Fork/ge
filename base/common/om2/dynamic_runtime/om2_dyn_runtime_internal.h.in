@@ -1,0 +1,173 @@
+/**
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * This program is free software, you can redistribute it and/or modify it under the terms and conditions of
+ * CANN Open Software License Agreement Version 2.0 (the "License").
+ * Please refer to the License for details. You may not use this file except in compliance with the License.
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
+ * INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
+ * See LICENSE in the root of the software repository for the full text of the License.
+ */
+
+#include "runtime/om2_dyn_runtime_api.h"
+#include "runtime/om2_dyn_common.h"
+#include "om2_model_api_utils.h"
+#include "acl/acl_rt.h"
+#include "exe_graph/runtime/kernel_context.h"
+#include "exe_graph/runtime/runtime_tensor.h"
+#include "graph/error_codes.h"
+#include "securec.h"
+#include <algorithm>
+#include <functional>
+#include <limits>
+#include <memory>
+#include <new>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace ge {
+class OpKernelBin;
+}  // namespace ge
+
+namespace gert {
+struct OuterWeightMem {
+  const void *weight_ptr;
+  size_t weight_size;
+};
+}  // namespace gert
+
+namespace om2 {
+constexpr aclError kOk = ACL_SUCCESS;
+constexpr aclError kFailed = ACL_ERROR_FAILURE;
+constexpr uint32_t kAivecElfMagic = 0x41415246U;
+constexpr size_t kMaxSoSize = 1024U * 1024U * 1024U;
+constexpr uint32_t kInitKernelPhase = 0U;
+constexpr uint32_t kMainKernelPhase = 1U;
+constexpr uint32_t kDeInitKernelPhase = 2U;
+class OM2_PRIVATE ScopeGuard {
+ public:
+  ScopeGuard(const ScopeGuard &) = delete;
+  ScopeGuard &operator=(const ScopeGuard &) = delete;
+
+  explicit ScopeGuard(const std::function<void()> &callback) : callback_(callback) {}
+
+  ~ScopeGuard() {
+    if (callback_ != nullptr) {
+      callback_();
+    }
+  }
+
+  void Dismiss() {
+    callback_ = nullptr;
+  }
+
+ private:
+  std::function<void()> callback_;
+};
+
+struct OM2_PRIVATE GeneratedBinData {
+  uint32_t magic;
+  uint32_t version;
+  const void *data;
+  uint64_t length;
+  uint64_t placeholder;
+};
+
+// Static and dynamic pbody share the CustomOp deserializer. Keep its input bytes
+// separate from the AICore binary wrappers used by RT2 kernel bindings.
+struct OM2_PRIVATE BinDataInfo {
+  const void *data;
+  size_t size;
+};
+
+struct OM2_PRIVATE SharedLibraryView {
+  const char *name;
+  uint32_t so_bin_type;
+  uint32_t opp_impl_version;
+  const void *data;
+  size_t size;
+};
+
+struct OM2_PRIVATE KernelBinaryView {
+  const char *key;
+  const void *data;
+  size_t size;
+};
+
+struct OM2_PRIVATE ParsedLoadConfig {
+  std::vector<SharedLibraryView> libraries;
+  std::vector<std::string> binary_keys;
+  std::vector<KernelBinaryView> binaries;
+  void *external_allocators{nullptr};
+  uint64_t session_id{0U};
+  void **constants{nullptr};
+  void *rt_session{nullptr};
+  const void *exec_const_data{nullptr};
+  uint64_t exec_const_size{0U};
+};
+
+struct OM2_PRIVATE ParsedRunConfig {
+  void *external_allocators{nullptr};
+  gert::Tensor *const *inputs{nullptr};
+  gert::Tensor *const *outputs{nullptr};
+};
+
+OM2_PRIVATE inline aclError ToAclStatus(const ge::graphStatus status) {
+  return status == ge::GRAPH_SUCCESS ? kOk : kFailed;
+}
+
+template <typename T>
+OM2_PRIVATE void SetReference(gert::Chain &chain, T *value) {
+  chain.Set(static_cast<void *>(value), nullptr);
+}
+
+struct OM2_PRIVATE SoFiles {
+  std::string directory;
+  void Clear();
+  ~SoFiles();
+};
+OM2_PRIVATE bool IsSafeSoName(const char *name);
+OM2_PRIVATE aclError MaterializeSoFiles(const std::vector<const SharedLibraryView *> &sos, SoFiles &files);
+OM2_PRIVATE bool IsCustomOpBinary(const char *name);
+OM2_PRIVATE aclError ParseLoadConfig(const Om2ModelDef &model, const GertModelLoadConfig &config,
+                                     ParsedLoadConfig &parsed);
+struct OM2_PRIVATE BinaryBindings {
+  aclError Build(const KernelBinaryView *binaries, size_t count);
+  aclError Bind(const RuntimeBindingDef &bindings, std::vector<gert::Chain> &chains);
+  const GeneratedBinData *Find(const char *key) const {
+    const auto it = binary_data_.find(key);
+    return it == binary_data_.end() ? nullptr : it->second;
+  }
+  void ClearKernelBins() {
+#if defined(OM2_RUNTIME_KERNEL_BIN)
+    ge_kernel_bins_.clear();
+#endif
+  }
+
+ private:
+  GeneratedBinData *BuildBinary(const void *data, size_t size);
+  std::vector<std::unique_ptr<uint8_t[]>> binary_holders_;
+  std::unordered_map<std::string, GeneratedBinData *> binary_data_;
+#if defined(OM2_RUNTIME_KERNEL_BIN)
+  std::unordered_map<std::string, std::shared_ptr<ge::OpKernelBin>> ge_kernel_bins_;
+#endif
+};
+// Same FNV-1a content key as common/om2/om2_kernel_binary_utils.h.
+OM2_PRIVATE std::string KernelBinaryKey(const void *data, size_t size);
+struct OM2_PRIVATE ExecConstants {
+  aclError Initialize(const ExecConstPlan &plan, std::vector<gert::Chain> &chains, const void *data, uint64_t size);
+  void Reset() {
+    arena_.reset();
+  }
+
+ private:
+  std::unique_ptr<uint8_t[]> arena_;
+  aclError Validate(const ExecConstPlan &plan, const void *data, uint64_t size) const;
+  aclError Allocate(const ExecConstPlan &plan, uint8_t *&base);
+  aclError Bind(const ExecConstPlan &plan, std::vector<gert::Chain> &chains, const uint8_t *blob, uint64_t size,
+                uint8_t *base);
+};
+OM2_PRIVATE aclError InitCustomConstChains(const Om2ModelDef &model, std::vector<gert::Chain> &chains);
+OM2_PRIVATE aclError BindHostConstants(const RuntimeBindingDef &bindings, std::vector<gert::Chain> &chains,
+                                       void **constants);
+}  // namespace om2

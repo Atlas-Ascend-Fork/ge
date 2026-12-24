@@ -3298,7 +3298,9 @@ TEST_F(Om2CodegenUt, FxDataPlaceholderInputDoesNotAllocateAnExtraChain) {
   std::vector<ChainInfo> chains;
   ASSERT_EQ(normalizer.AllocateGraphChains({node}, chains), GRAPH_SUCCESS);
   ASSERT_EQ(chains.size(), 1U);
-  EXPECT_EQ(chains[0].symbol, 42U);
+  const auto binding = normalizer.symbols_to_chain_indices_.find(42U);
+  ASSERT_NE(binding, normalizer.symbols_to_chain_indices_.end());
+  EXPECT_EQ(binding->second, chains[0].index);
   std::vector<uint32_t> output_indices;
   ASSERT_EQ(normalizer.GetOutputChainIndices(*node, output_indices), GRAPH_SUCCESS);
   EXPECT_EQ(output_indices, (std::vector<uint32_t>{0U}));
@@ -3325,7 +3327,7 @@ TEST_F(Om2CodegenUt, FxOpDefVoidPointerConsumerRetainsSerializedBytes) {
   info.chains[0].source_kind = ChainSourceKind::kConstant;
   KernelProgramInfo consumer;
   consumer.execution_node_name = "consume_op_def";
-  consumer.inputs.push_back({0U, "op_buffer", Om2ValueType::kVoidPtr});
+  consumer.inputs.push_back({0U, Om2ValueType::kVoidPtr});
   info.main.kernels.push_back(std::move(consumer));
   ASSERT_EQ(ConstValueCollector().Collect(graph, normalizer, info), GRAPH_SUCCESS);
   EXPECT_TRUE(info.custom_const_chains.empty());

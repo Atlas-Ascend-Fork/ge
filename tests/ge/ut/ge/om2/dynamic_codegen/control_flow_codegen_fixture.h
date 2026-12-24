@@ -33,26 +33,36 @@
 namespace gert {
 namespace om2 {
 namespace control_flow_fixture {
-// These kernels only supply selectors and observe selected branches. The model
-// runtime, switch statements, compilation and exported lifecycle are generated.
-class ControlProbe final : public KernelCodeBuilder {
- public:
-  explicit ControlProbe(std::string body) : body_(std::move(body)) {}
-  ge::graphStatus Collect(const KernelCollectContext &, KernelProgramInfo &) override {
-    return ge::GRAPH_PARAM_INVALID;
+inline ge::graphStatus InitializeControlSeed(KernelContext *context) {
+  auto *events = context->GetInputValue<uint64_t *>(0U);
+  ++events[5];
+  context->GetOutput(0U)->SetWithDefaultDeleter(new uint64_t(10U));
+  return ge::GRAPH_SUCCESS;
+}
+inline ge::graphStatus ReleaseControlSeed(KernelContext *context) {
+  auto *events = context->GetInputValue<uint64_t *>(0U);
+  ++events[6];
+  context->GetOutput(0U)->Set(nullptr, nullptr);
+  return ge::GRAPH_SUCCESS;
+}
+template <size_t Event>
+ge::graphStatus SelectControlBranch(KernelContext *context) {
+  auto *events = context->GetInputValue<uint64_t *>(0U);
+  context->GetOutput(0U)->Set(nullptr, nullptr);
+  *context->GetOutputPointer<uint32_t>(0U) = static_cast<uint32_t>(events[Event]);
+  return ge::GRAPH_SUCCESS;
+}
+template <size_t Branch>
+ge::graphStatus ObserveControlBranch(KernelContext *context) {
+  auto *events = context->GetInputValue<uint64_t *>(0U);
+  const auto *seed = context->GetInputValue<uint64_t *>(1U);
+  if (seed == nullptr) {
+    return ge::GRAPH_FAILED;
   }
-  ge::graphStatus GenerateKernelCode(const std::string &symbol, std::string &code) const override {
-    code = "  aclError " + symbol +
-           "() {\n"
-           "    auto *events = chains_[0].GetValue<uint64_t *>();\n"
-           "    if (events == nullptr) { return kFailed; }\n" +
-           body_ + "    return kOk;\n  }\n";
-    return ge::GRAPH_SUCCESS;
-  }
-
- private:
-  std::string body_;
-};
+  ++events[2U + Branch];
+  events[7] = *seed + Branch;
+  return ge::GRAPH_SUCCESS;
+}
 
 inline std::vector<uint8_t> PoolBytes(const bg::BufferPool &pool) {
   size_t size = 0U;
@@ -87,18 +97,7 @@ inline ProgramStep IfStep(const uint32_t selector_chain, const uint32_t conditio
   return step;
 }
 
-void AddProbe(ProgramBlock &block, const char *name, const std::string &body) {
-  KernelProgramInfo kernel;
-  kernel.execution_node_name = name;
-  kernel.kernel_type = "Om2ControlFlowProbe";
-  kernel.impl_type = KernelImplType::kCodegenImpl;
-  kernel.output_policy = OutputCreatePolicy::kTemporary;
-  kernel.code_builder = std::make_shared<ControlProbe>(body);
-  block.kernels.push_back(std::move(kernel));
-}
-
-inline ProgramInfo BranchProgram(const bool nested) {
-  ProgramInfo program;
+inline void InitializeBranchResources(ProgramInfo &program) {
   bg::BufferPool empty;
   program.resources.buffer = PoolBytes(empty);
   program.resources.compute_node_infos = PoolBytes(empty);
@@ -110,48 +109,47 @@ inline ProgramInfo BranchProgram(const bool nested) {
   program.chains.resize(4U);
   for (uint32_t i = 0U; i < program.chains.size(); ++i) {
     program.chains[i].index = i;
-    program.chains[i].symbol = i + 1U;
     program.chains[i].source_kind = ChainSourceKind::kKernelOutput;
   }
   program.chains[0].source_kind = ChainSourceKind::kRuntimeBinding;
   program.chains[0].binding_phase = ChainBindingPhase::kLoad;
   program.chains[0].binding_kind = ChainBindingKind::kRtSession;
-  AddProbe(program.init, "initialize_seed",
-           "    ++events[5];\n    chains_[3].SetWithDefaultDeleter(new uint64_t(10U));\n");
+}
+
+inline ProgramInfo BranchProgram(const bool nested) {
+  ProgramInfo program;
+  InitializeBranchResources(program);
+  const auto append = [](ProgramBlock &block, const char *name, const char *type, std::vector<KernelPortInfo> inputs,
+                         std::vector<KernelPortInfo> outputs = {}) {
+    KernelProgramInfo kernel;
+    kernel.execution_node_name = name;
+    kernel.kernel_type = type;
+    kernel.impl_type = KernelImplType::kRunFuncImpl;
+    kernel.output_policy = OutputCreatePolicy::kTemporary;
+    kernel.inputs = std::move(inputs);
+    kernel.outputs = std::move(outputs);
+    block.kernels.push_back(std::move(kernel));
+  };
+  const std::vector<KernelPortInfo> events{{0U, Om2ValueType::kVoidPtr}};
+  const std::vector<KernelPortInfo> seed{{3U, Om2ValueType::kVoidPtr}};
+  append(program.init, "initialize_seed", "Om2InitializeControlSeed", events, seed);
   program.init.regions.resize(1U);
   program.init.root_region_index = 0U;
   program.init.regions[0].steps = {KernelStep(0U)};
-  AddProbe(program.deinit, "release_seed", "    ++events[6];\n    chains_[3].Set(nullptr, nullptr);\n");
+  append(program.deinit, "release_seed", "Om2ReleaseControlSeed", events, seed);
   program.deinit.regions.resize(1U);
   program.deinit.root_region_index = 0U;
   program.deinit.regions[0].steps = {KernelStep(0U)};
-
-  AddProbe(program.main, "select_outer",
-           "    chains_[1].Set(nullptr, nullptr);\n"
-           "    *chains_[1].GetPointer<uint32_t>() = static_cast<uint32_t>(events[0]);\n");
-  AddProbe(program.main, "select_inner",
-           "    chains_[2].Set(nullptr, nullptr);\n"
-           "    *chains_[2].GetPointer<uint32_t>() = static_cast<uint32_t>(events[1]);\n");
+  append(program.main, "select_outer", "Om2SelectControlOuter", events, {{1U, Om2ValueType::kUInt32T}});
+  append(program.main, "select_inner", "Om2SelectControlInner", events, {{2U, Om2ValueType::kUInt32T}});
+  const char *types[] = {"Om2ObserveControlBranch0", "Om2ObserveControlBranch1", "Om2ObserveControlBranch2"};
   for (uint32_t branch = 0U; branch < 3U; ++branch) {
-    const auto ordinal = std::to_string(branch);
-    const auto counter = std::to_string(2U + branch);
-    const auto name = "branch_" + ordinal;
-    AddProbe(program.main, name.c_str(),
-             "    const auto *seed = chains_[3].GetValue<uint64_t *>();\n"
-             "    if (seed == nullptr) { return kFailed; }\n"
-             "    ++events[" +
-                 counter +
-                 "];\n"
-                 "    events[7] = *seed + " +
-                 ordinal + "U;\n");
+    append(program.main, ("branch_" + std::to_string(branch)).c_str(), types[branch],
+           {{0U, Om2ValueType::kVoidPtr}, {3U, Om2ValueType::kVoidPtr}});
   }
   program.main.plan_type = ProgramPlanType::kStructuredTopological;
   program.main.root_region_index = 0U;
   program.main.regions.resize(nested ? 7U : 4U);
-  for (uint32_t i = 0U; i < program.main.regions.size(); ++i) {
-    program.main.regions[i].index = i;
-    program.main.regions[i].graph_name = "control_region_" + std::to_string(i);
-  }
   program.main.regions[0].steps = {IfStep(1U, 1U, 2U, 3U)};
   program.main.regions[1].steps = {KernelStep(0U)};
   program.main.regions[2].steps = {KernelStep(2U)};

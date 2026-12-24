@@ -19,10 +19,12 @@
 #include <gtest/gtest.h>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 #include "common/om2/dynamic_codegen/info_collect/exec_const_packer.h"
+#include "common/om2/dynamic_codegen/pass/program_optimizer.h"
 #include "common/om2/dynamic_codegen/prepare/gert_metadata_preparer.h"
 #include "common/om2/dynamic_codegen/prepare/gert_graph_attrs.h"
 #include "exe_graph/lowering/exe_graph_attrs.h"
@@ -43,41 +45,48 @@ namespace {
 class LightweightIdentityUT : public ge::om2_test::DynamicPackageTest,
                               public testing::WithParamInterface<std::tuple<uint32_t, bool>> {};
 
-class IdentityProbe final : public KernelCodeBuilder {
- public:
-  explicit IdentityProbe(std::string body) : body_(std::move(body)) {}
-
-  ge::graphStatus Collect(const KernelCollectContext &, KernelProgramInfo &) override {
-    return ge::GRAPH_PARAM_INVALID;
+ge::graphStatus SeedIdentity(KernelContext *context) {
+  auto *events = context->GetInputValue<uintptr_t *>(0U);
+  if (events == nullptr) {
+    return ge::GRAPH_FAILED;
   }
-
-  ge::graphStatus GenerateKernelCode(const std::string &symbol, std::string &code) const override {
-    code = "  aclError " + symbol +
-           "() {\n"
-           "    auto *events = chains_[0U].GetValue<uintptr_t *>();\n"
-           "    if (events == nullptr) { return kFailed; }\n" +
-           body_ + "    return kOk;\n  }\n";
-    return ge::GRAPH_SUCCESS;
+  context->GetOutput(0U)->Set(reinterpret_cast<void *>(events[0U]), nullptr);
+  context->GetOutput(1U)->Set(reinterpret_cast<void *>(events[1U]), nullptr);
+  context->GetOutput(2U)->Set(nullptr, nullptr);
+  return ge::GRAPH_SUCCESS;
+}
+ge::graphStatus ObserveIdentity(KernelContext *context) {
+  auto *events = context->GetInputValue<uintptr_t *>(0U);
+  if (events == nullptr) {
+    return ge::GRAPH_FAILED;
   }
+  events[2U] = reinterpret_cast<uintptr_t>(context->GetInputPointer<gert::Tensor>(1U));
+  events[3U] = reinterpret_cast<uintptr_t>(context->GetInputPointer<gert::StorageShape>(2U));
+  events[4U] = reinterpret_cast<uintptr_t>(context->GetInputPointer<gert::GertTensorData>(3U));
+  events[5U] = reinterpret_cast<uintptr_t>(context->GetInputPointer<gert::Tensor>(4U));
+  events[6U] = reinterpret_cast<uintptr_t>(context->GetInputPointer<gert::GertTensorData>(5U));
+  events[7U] = reinterpret_cast<uintptr_t>(context->GetInputValue<void *>(6U));
+  events[8U] = context->GetInput(6U)->HasDeleter() || context->GetInput(7U)->HasDeleter();
+  events[9U] = reinterpret_cast<uintptr_t>(context->GetInputValue<void *>(7U));
+  return ge::GRAPH_SUCCESS;
+}
+REGISTER_KERNEL(Om2SeedIdentityProbe).RunFunc(SeedIdentity);
+REGISTER_KERNEL(Om2ObserveIdentityProbe).RunFunc(ObserveIdentity);
 
- private:
-  std::string body_;
-};
-
-void AppendProbe(ProgramBlock &block, const char *name, const std::string &body, const std::vector<uint32_t> &inputs,
+void AppendProbe(ProgramBlock &block, const char *name, const char *type, const std::vector<uint32_t> &inputs,
                  const std::vector<uint32_t> &outputs) {
   KernelProgramInfo info;
   info.execution_node_name = name;
-  info.kernel_type = "IdentityProbe";
-  info.impl_type = KernelImplType::kCodegenImpl;
+  info.kernel_type = type;
+  info.impl_type = KernelImplType::kRunFuncImpl;
   info.output_policy = OutputCreatePolicy::kTemporary;
+  info.inputs.push_back({0U, Om2ValueType::kVoidPtr});
   for (const auto chain : inputs) {
-    info.inputs.push_back({chain, "", Om2ValueType::kVoidPtr});
+    info.inputs.push_back({chain, Om2ValueType::kVoidPtr});
   }
   for (const auto chain : outputs) {
-    info.outputs.push_back({chain, "", Om2ValueType::kVoidPtr});
+    info.outputs.push_back({chain, Om2ValueType::kVoidPtr});
   }
-  info.code_builder = std::make_shared<IdentityProbe>(body);
   block.kernels.push_back(std::move(info));
 }
 
@@ -90,10 +99,10 @@ void AppendIdentityBuiltin(ProgramBlock &block, const std::shared_ptr<ge::OpDesc
   info.output_policy = OutputCreatePolicy::kOutputsCreator;
   info.require_compute_node_info = std::string(type) == "IdentityShapeAndAddr";
   for (const auto index : inputs) {
-    info.inputs.push_back({index, "input", Om2ValueType::kUnknown});
+    info.inputs.push_back({index, Om2ValueType::kUnknown});
   }
   for (const auto index : outputs) {
-    info.outputs.push_back({index, "output", Om2ValueType::kUnknown});
+    info.outputs.push_back({index, Om2ValueType::kUnknown});
   }
   if (info.require_compute_node_info) {
     ASSERT_TRUE(ge::AttrUtils::SetStr(desc, attr::kSourceOp, R"({
@@ -123,7 +132,9 @@ void AppendBuiltin(ProgramBlock &block, ge::ExecuteGraph &graph, const char *typ
     return;
   }
   ASSERT_NE(builder, nullptr);
-  KernelCollectContext context(*node, inputs, outputs);
+  const std::vector<Chain> input_chains;
+  const std::vector<uint32_t> restored_indices;
+  KernelCollectContext context(*node, inputs, outputs, input_chains, restored_indices);
   KernelProgramInfo info;
   ASSERT_EQ(builder->Collect(context, info), ge::GRAPH_SUCCESS);
   info.impl_type = builder->GetImplType();
@@ -169,7 +180,7 @@ TEST(LightweightIdentityBuilderUT, BuildRefTensorRejectsMissingAttrInput) {
   const std::vector<uint32_t> inputs{0U, 1U};
   const std::vector<uint32_t> outputs{2U};
   KernelProgramInfo info;
-  EXPECT_NE(builder->Collect(KernelCollectContext(*node, inputs, outputs), info), ge::GRAPH_SUCCESS);
+  EXPECT_NE(builder->Collect(KernelCollectContext(*node, inputs, outputs, {}, {}), info), ge::GRAPH_SUCCESS);
 }
 
 TEST(LightweightIdentityBuilderUT, AddressSharingUsesNativeKernelsAndShapeAndPointKeepCodegen) {
@@ -372,27 +383,14 @@ void CheckIdentityOutput(const std::array<uintptr_t, 10U> &events, StorageShape 
 void BuildIdentityGraph(ProgramInfo &program, const kernel::BuildTensorAttr &attr) {
   auto &main = program.main;
   auto &steps = main.regions[0U].steps;
-  AppendProbe(main, "seed_identity_inputs",
-              "    chains_[1U].Set(reinterpret_cast<void *>(events[0U]), nullptr);\n"
-              "    chains_[2U].Set(reinterpret_cast<void *>(events[1U]), nullptr);\n"
-              "    chains_[10U].Set(static_cast<void *>(nullptr), nullptr);\n",
-              {}, {1U, 2U, 10U});
+  AppendProbe(main, "seed_identity_inputs", "Om2SeedIdentityProbe", {}, {1U, 2U, 10U});
   ge::ExecuteGraph graph("lightweight_identity");
   ASSERT_NO_FATAL_FAILURE(AppendBuiltin(main, graph, "BuildRefTensor", {1U, 2U, 3U}, {4U}));
   ASSERT_NO_FATAL_FAILURE(AppendBuiltin(main, graph, "IdentityShape", {1U}, {5U}));
   ASSERT_NO_FATAL_FAILURE(AppendBuiltin(main, graph, "IdentityAddr", {2U}, {6U}));
   ASSERT_NO_FATAL_FAILURE(AppendBuiltin(main, graph, "IdentityShapeAndAddr", {5U, 6U}, {7U, 8U}));
   ASSERT_NO_FATAL_FAILURE(AppendBuiltin(main, graph, "PointFromInputs", {4U, 10U}, {9U, 11U}));
-  AppendProbe(main, "observe_identity_outputs",
-              "    events[2U] = reinterpret_cast<uintptr_t>(chains_[4U].GetPointer<gert::Tensor>());\n"
-              "    events[3U] = reinterpret_cast<uintptr_t>(chains_[5U].GetPointer<gert::StorageShape>());\n"
-              "    events[4U] = reinterpret_cast<uintptr_t>(chains_[6U].GetPointer<gert::GertTensorData>());\n"
-              "    events[5U] = reinterpret_cast<uintptr_t>(chains_[7U].GetPointer<gert::Tensor>());\n"
-              "    events[6U] = reinterpret_cast<uintptr_t>(chains_[8U].GetPointer<gert::GertTensorData>());\n"
-              "    events[7U] = reinterpret_cast<uintptr_t>(chains_[9U].GetValue<void *>());\n"
-              "    events[8U] = chains_[9U].HasDeleter() || chains_[11U].HasDeleter();\n"
-              "    events[9U] = reinterpret_cast<uintptr_t>(chains_[11U].GetValue<void *>());\n",
-              {4U, 5U, 6U, 7U, 8U, 9U, 11U}, {});
+  AppendProbe(main, "observe_identity_outputs", "Om2ObserveIdentityProbe", {4U, 5U, 6U, 7U, 8U, 9U, 11U}, {});
   ASSERT_NO_FATAL_FAILURE(BindNativeIdentityMetadata(program, graph));
   const auto *metadata = reinterpret_cast<const ContinuousBuffer *>(program.resources.compute_node_infos.data());
   const auto *source_info = metadata->Get<ComputeNodeInfo>(main.kernels[4U].compute_node_index);
@@ -417,7 +415,7 @@ void PrepareIdentityProgram(ProgramInfo &program, kernel::BuildTensorAttr &attr)
   steps.clear();
   program.chains.resize(12U);
   for (uint32_t i = 1U; i < program.chains.size(); ++i) {
-    program.chains[i] = {i, i + 1U, ChainSourceKind::kKernelOutput};
+    program.chains[i] = {i, ChainSourceKind::kKernelOutput};
   }
   program.chains[3U].source_kind = ChainSourceKind::kConstant;
 
@@ -442,7 +440,6 @@ void CompileIdentityProgram(ProgramInfo &program, size_t threads, bool release, 
                               "LDLIBS='-lgert -lregister -lopp_registry -lmetadef -lacl_rt -lc_sec'"}});
   ProgramBodyCodegenOption option;
   option.model_name = "lightweight_identity_probe";
-  option.interface_file_name = option.model_name + ".h";
   option.source_file_name = option.model_name + ".cpp";
   option.makefile_file_name = "Makefile";
   option.thread_num = threads;
@@ -456,8 +453,8 @@ void CompileIdentityProgram(ProgramInfo &program, size_t threads, bool release, 
   EXPECT_EQ(main.kernels[4U].impl_type, KernelImplType::kRunFuncImpl);
   EXPECT_EQ(main.kernels[4U].output_policy, OutputCreatePolicy::kOutputsCreator);
   EXPECT_TRUE(main.kernels[4U].require_compute_node_info);
-  EXPECT_NE(source.find("CreateContextOutput(kOm2Model.program.main[3U])"), std::string::npos);
-  EXPECT_NE(source.find("CreateContextOutput(kOm2Model.program.main[4U])"), std::string::npos);
+  EXPECT_NE(source.find("{0U, true, false, 3U, 0U, 0U}"), std::string::npos);
+  EXPECT_NE(source.find("{0U, true, false, 4U, 0U, 0U}"), std::string::npos);
   EXPECT_EQ(source.find("ShareFrom("), std::string::npos);
   ASSERT_EQ(
       ge::Om2Utils::CompileGeneratedCppToSo(generated.artifacts, {option.model_name, option.model_name, 0U}, so, false),
@@ -514,6 +511,104 @@ TEST_P(LightweightIdentityUT, GeneratedSoPreservesShapesAddressOwnershipAndBorro
   ASSERT_NO_FATAL_FAILURE(ExecuteIdentityProgram(program, attr, so));
 }
 
+void CountPointOldValue(void *value) {
+  ++*static_cast<uintptr_t *>(value);
+}
+
+ge::graphStatus SeedPointOwnership(KernelContext *context) {
+  auto *events = context->GetInputValue<uintptr_t *>(0U);
+  context->GetOutput(0U)->Set(&events[0U], CountPointOldValue);
+  context->GetOutput(1U)->Set(reinterpret_cast<void *>(events[2U]), nullptr);
+  context->GetOutput(2U)->Set(&events[1U], CountPointOldValue);
+  return ge::GRAPH_SUCCESS;
+}
+ge::graphStatus ObservePointOwnership(KernelContext *context) {
+  auto *events = context->GetInputValue<uintptr_t *>(0U);
+  if (context->GetInputValue<void *>(1U) != reinterpret_cast<void *>(events[2U]) ||
+      context->GetInputValue<void *>(2U) != &events[1U] ||
+      context->GetInputValue<void *>(3U) != reinterpret_cast<void *>(events[2U])) {
+    return ge::GRAPH_FAILED;
+  }
+  for (size_t i = 1U; i < 4U; ++i) {
+    if (context->GetInput(i)->HasDeleter()) {
+      return ge::GRAPH_FAILED;
+    }
+  }
+  ++events[3U];
+  return ge::GRAPH_SUCCESS;
+}
+REGISTER_KERNEL(Om2SeedPointOwnership).RunFunc(SeedPointOwnership);
+REGISTER_KERNEL(Om2ObservePointOwnership).RunFunc(ObservePointOwnership);
+
+void CheckPointOwnershipRuns(const GertModelDataFile &so) {
+  std::array<uintptr_t, 4U> events{};
+  std::array<uintptr_t, 2U> borrowed{{17U, 29U}};
+  ge::om2_test::GeneratedModelRunner runner;
+  ASSERT_TRUE(runner.Open(so)) << runner.Error();
+  GertModelDynamicLoadConfig dynamic;
+  dynamic.rt_session = events.data();
+  GertModelLoadConfig load;
+  load.dynamic_config = &dynamic;
+  ASSERT_EQ(runner.Load(load), ACL_SUCCESS);
+  for (uintptr_t i = 1U; i <= 3U; ++i) {
+    events[2U] = reinterpret_cast<uintptr_t>(&borrowed[i % borrowed.size()]);
+    ASSERT_EQ(runner.Run(GertModelRunConfig{}), ACL_SUCCESS);
+    EXPECT_EQ(events[0U], i);
+    EXPECT_EQ(events[1U], i);
+    EXPECT_EQ(events[3U], i);
+  }
+  ASSERT_EQ(runner.Unload(), ACL_SUCCESS);
+  EXPECT_EQ(events[0U], 3U);
+  EXPECT_EQ(events[1U], 3U);
+}
+
+TEST_P(LightweightIdentityUT, PointPreservesOldDeleterBorrowingSelfAliasAndEmptyOrMultiplePairs) {
+  GertRuntimeStub stub;
+  auto program = program_body_fixture::RegistryBindingProgram(false);
+  program.main.kernels.clear();
+  program.main.regions[0U].steps.clear();
+  program.chains.resize(5U);
+  for (uint32_t i = 1U; i < program.chains.size(); ++i) {
+    program.chains[i] = {i, ChainSourceKind::kKernelOutput};
+  }
+  auto &main = program.main;
+  AppendProbe(main, "seed_point_ownership", "Om2SeedPointOwnership", {}, {1U, 2U, 3U});
+  main.kernels.push_back(program_body_fixture::PointKernel());
+  main.kernels.push_back(program_body_fixture::PointKernel({2U, 3U, 2U}, {1U, 3U, 4U}));
+  AppendProbe(main, "observe_point_ownership", "Om2ObservePointOwnership", {1U, 3U, 4U}, {});
+  for (uint32_t i = 0U; i < main.kernels.size(); ++i) {
+    ProgramStep step;
+    step.kernel_index = i;
+    main.regions[0U].steps.push_back(step);
+    if (i > 0U) {
+      main.kernel_dependencies.push_back({i - 1U, i});
+    }
+  }
+  const auto threads = std::get<0>(GetParam());
+  ASSERT_EQ(ProgramOptimizer(ProgramOptimizeOption{threads}).Run(program), ge::SUCCESS);
+  const std::string flags = std::get<1>(GetParam()) ? "-O2 -fvisibility=hidden" : "-O0";
+  ge::GetThreadLocalContext().SetGraphOption(
+      {{"ge.buildConfig", "make -s CXXFLAGS='-std=c++17 -fPIC " + flags +
+                              " -D_GLIBCXX_USE_CXX11_ABI=0' "
+                              "LDLIBS='-lgert -lregister -lopp_registry -lmetadef -lacl_rt -lc_sec'"}});
+  ProgramBodyCodegenOption option;
+  option.model_name = "point_ownership";
+  option.source_file_name = "point_ownership.cpp";
+  option.makefile_file_name = "Makefile";
+  option.thread_num = threads;
+  ProgramBodyCodegenResult generated;
+  ASSERT_EQ(ProgramBodyCodegen().Generate(program, option, generated), ge::SUCCESS);
+  for (const auto &artifact : generated.artifacts) {
+    const std::string_view source(reinterpret_cast<const char *>(artifact.data.get()), artifact.data_size);
+    EXPECT_EQ(source.find("PointInputPairs"), std::string_view::npos);
+    EXPECT_EQ(source.find("OM2_RUNTIME_POINT"), std::string_view::npos);
+  }
+  GertModelDataFile so;
+  ASSERT_EQ(
+      ge::Om2Utils::CompileGeneratedCppToSo(generated.artifacts, {option.model_name, option.model_name, 0U}, so, false),
+      ge::SUCCESS);
+  ASSERT_NO_FATAL_FAILURE(CheckPointOwnershipRuns(so));
+}
 INSTANTIATE_TEST_SUITE_P(SequentialAndMultiThreadDebugAndRelease, LightweightIdentityUT,
                          testing::Combine(testing::Values(1U, 3U), testing::Values(false, true)));
 }  // namespace

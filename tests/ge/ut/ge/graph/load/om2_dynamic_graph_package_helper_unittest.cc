@@ -141,7 +141,7 @@ namespace {
 class AssemblyPortsCodeBuilder : public gert::om2::KernelCodeBuilder {
  public:
   gert::om2::KernelImplType GetImplType() const override {
-    return gert::om2::KernelImplType::kCodegenImpl;
+    return gert::om2::KernelImplType::kRunFuncImpl;
   }
   graphStatus Collect(const gert::om2::KernelCollectContext &context, gert::om2::KernelProgramInfo &info) override {
     using namespace gert::om2;
@@ -157,12 +157,12 @@ class AssemblyPortsCodeBuilder : public gert::om2::KernelCodeBuilder {
     }
     return SetOutputPortInfos(context, {}, info);
   }
-  graphStatus GenerateKernelCode(const std::string &symbol, std::string &code) const override {
-    code = "  aclError " + symbol + "() { return kOk; }\n";
-    return GRAPH_SUCCESS;
-  }
 };
 REGISTER_KERNEL_CODE_BUILDER("Om2TestAssemblyPorts", AssemblyPortsCodeBuilder);
+uint32_t RunAssemblyPorts(gert::KernelContext *) {
+  return GRAPH_SUCCESS;
+}
+REGISTER_KERNEL(Om2TestAssemblyPorts).RunFunc(RunAssemblyPorts);
 
 void AddModelOutput(const std::shared_ptr<ExecuteGraph> &graph) {
   // Use the actual RT2 output-buffer protocol: the registered OutputData shell

@@ -10,9 +10,6 @@
 
 #include "common/om2/dynamic_codegen/info_collect/kernel_code_builder.h"
 
-#include <sstream>
-#include <utility>
-
 #include "common/checker.h"
 #include "common/om2/dynamic_codegen/info_collect/common_collector_utils.h"
 #include "common/om2/om2_kernel_binary_utils.h"
@@ -27,6 +24,12 @@
 namespace gert {
 namespace om2 {
 namespace {
+constexpr KernelSourceRequirement kGatherShapesRequirements[] = {
+    RequireRuntimeAsset("runtime/kernel/om2_dyn_gather.h"),
+    RequireRuntimeDefine("OM2_RUNTIME_GERT_TENSOR_DATA"),
+};
+constexpr OutputInitializerDesc kGatherShapesInitializer{"InitGatherShapesOutput", Require(kGatherShapesRequirements),
+                                                         false};
 class GatherShapesKernelCodeBuilder final : public KernelCodeBuilder {
  public:
   ge::graphStatus Collect(const KernelCollectContext &context, KernelProgramInfo &info) override {
@@ -50,25 +53,18 @@ class GatherShapesKernelCodeBuilder final : public KernelCodeBuilder {
     size_t data_size = 0U;
     GE_ASSERT_TRUE(!ge::MulOverflow(static_cast<size_t>(data_type_size), gert::Shape::kMaxDimNum, data_size));
 
-    output_spec_ = {context.output_chain_indices[0U], data_size};
+    const uint32_t index = context.output_chain_indices[0U];
+    output_init_ = (index == kInvalidProgramIndex) ? OutputInitSpec{}
+                                                   : OutputInitSpec{&kGatherShapesInitializer, index, data_size};
     return ge::GRAPH_SUCCESS;
   }
 
-  ge::graphStatus GenerateOutputsCreatorCode(std::string &code) const override {
-    GE_ASSERT_TRUE(output_spec_.chain_index != kInvalidProgramIndex);
-    std::ostringstream ss;
-    ss << "InitGatherShapesOutput(chains_[" << output_spec_.chain_index << "U], " << output_spec_.data_size << "U)";
-    code = ss.str();
-    return ge::GRAPH_SUCCESS;
+  OutputInitSpec GetOutputInitSpec() const override {
+    return output_init_;
   }
 
  private:
-  struct OutputSpec {
-    size_t chain_index{kInvalidProgramIndex};
-    size_t data_size{0U};
-  };
-
-  OutputSpec output_spec_;
+  OutputInitSpec output_init_;
 };
 
 REGISTER_KERNEL_CODE_BUILDER("GatherShapesKernel", GatherShapesKernelCodeBuilder);

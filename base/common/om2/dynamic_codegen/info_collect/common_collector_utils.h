@@ -33,15 +33,12 @@ void RequestInputBinding(const KernelCollectContext &context, uint32_t port, Cha
 
 ge::graphStatus InitKernelProgramInfo(const KernelCollectContext &context, OutputCreatePolicy output_policy,
                                       bool require_compute_node_info, KernelProgramInfo &kernel_info);
-ge::graphStatus SetInputPortNames(const KernelCollectContext &context, const std::vector<std::string> &names,
-                                  KernelProgramInfo &kernel_info);
 ge::graphStatus SetInputPortInfos(const KernelCollectContext &context,
                                   const std::vector<KernelInputPortInfo> &port_infos, KernelProgramInfo &kernel_info);
-ge::graphStatus SetOutputPortNames(const KernelCollectContext &context, const std::vector<std::string> &names,
-                                   KernelProgramInfo &kernel_info);
+ge::graphStatus SetOutputPorts(const KernelCollectContext &context, size_t expected_count,
+                               KernelProgramInfo &kernel_info);
 ge::graphStatus SetOutputPortInfos(const KernelCollectContext &context,
                                    const std::vector<KernelInputPortInfo> &port_infos, KernelProgramInfo &kernel_info);
-std::vector<std::string> MakeIndexedPortNames(const char *prefix, size_t count);
 }  // namespace om2
 }  // namespace gert
 

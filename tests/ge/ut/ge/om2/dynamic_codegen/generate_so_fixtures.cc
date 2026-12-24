@@ -41,7 +41,6 @@ void CompileModel(const std::filesystem::path &root, const gert::om2::ProgramInf
 void CompileModel(const std::filesystem::path &root, const std::string &name, const gert::om2::ProgramInfo &program) {
   gert::om2::ProgramBodyCodegenOption option;
   option.model_name = name;
-  option.interface_file_name = name + ".h";
   option.source_file_name = name + ".cpp";
   option.makefile_file_name = "Makefile";
   CompileModel(root, program, option);
@@ -78,12 +77,13 @@ void GenerateFixtures(const std::filesystem::path &root) {
   ProgramInfo exec_const_program;
   ASSERT_NO_FATAL_FAILURE(program_body_fixture::BuildExecConstProgram(exec_const_program));
   ASSERT_NO_FATAL_FAILURE(CompileModel(root, "exec_const_probe", exec_const_program));
+  ASSERT_NO_FATAL_FAILURE(CompileModel(root, "mixed_output_init", program_body_fixture::MixedOutputInitProgram()));
   auto failed_init = program_body_fixture::LifecycleProgram();
-  failed_init.init.kernels[0].code_builder = std::make_shared<program_body_fixture::PartialInitFailureProbe>();
+  failed_init.init.kernels[0].kernel_type = "Om2TestPartialInitFailure";
   ASSERT_NO_FATAL_FAILURE(CompileModel(root, "partial_init_failure", failed_init));
   ASSERT_NO_FATAL_FAILURE(CompileModel(root, "registry_indirect", program_body_fixture::RegistryBindingProgram(false)));
   auto no_registry = program_body_fixture::RegistryBindingProgram(false);
-  no_registry.main.kernels[0].code_builder = std::make_shared<program_body_fixture::RegistryBindingProbe>(false);
+  no_registry.main.kernels[0].kernel_type = "Om2TestReadRegistryValue";
   ASSERT_NO_FATAL_FAILURE(CompileModel(root, "registry_not_required", no_registry));
   ASSERT_NO_FATAL_FAILURE(CompileModel(root, "branch_probe", control_flow_fixture::BranchProgram(false)));
   ASSERT_NO_FATAL_FAILURE(CompileModel(root, "nested_branch_probe", control_flow_fixture::BranchProgram(true)));

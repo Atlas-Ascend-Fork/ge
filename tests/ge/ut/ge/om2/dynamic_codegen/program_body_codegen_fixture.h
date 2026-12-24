@@ -12,12 +12,17 @@
 #define GE_TESTS_OM2_PROGRAM_BODY_CODEGEN_FIXTURE_H_
 
 #include <gtest/gtest.h>
+#include <cstring>
+#include "register/kernel_registry.h"
+#include "graph/fast_graph/execute_graph.h"
+#include "graph/utils/attr_utils.h"
+#include "base/registry/op_impl_space_registry_v2.h"
+#include "framework/runtime/model_desc.h"
 #include "securec.h"
 
 #include <array>
 #include <cstdint>
 #include <memory>
-#include <cstring>
 #include <fstream>
 #include <sys/mman.h>
 #include <unistd.h>
@@ -27,8 +32,8 @@
 #include "common/helper/om2/om2_utils.h"
 #include "common/om2/dynamic_codegen/info_collect/exec_const_packer.h"
 #include "common/om2/dynamic_codegen/info_collect/kernel_code_builder.h"
+#include "common/om2/dynamic_codegen/info_collect/kernel/memory/memory_kernel_code_builder.h"
 #include "common/om2/dynamic_codegen/program_body_codegen.h"
-#include "base/registry/op_impl_space_registry_v2.h"
 #include "exe_graph/lowering/buffer_pool.h"
 #include "common/om2/dynamic_codegen/prepare/model_desc_builder.h"
 #include "depends/ascendcl/src/ascendcl_stub.h"
@@ -38,111 +43,106 @@
 namespace gert {
 namespace om2 {
 namespace program_body_fixture {
-// A test-only codegen Kernel observes lifecycle bindings in the generated model itself.
-// It does not replace ProgramBodyCodegen, its runtime, or any exported model function.
-class LifecycleProbe : public KernelCodeBuilder {
- public:
-  explicit LifecycleProbe(const size_t phase) : phase_(phase) {}
-  ge::graphStatus Collect(const KernelCollectContext &, KernelProgramInfo &) override {
-    return ge::GRAPH_PARAM_INVALID;
+inline ge::graphStatus LifecycleInit(KernelContext *context) {
+  auto *events = context->GetInputValue<uintptr_t *>(0U);
+  if (events == nullptr) {
+    return ge::GRAPH_FAILED;
   }
-  ge::graphStatus GenerateKernelCode(const std::string &symbol, std::string &code) const override {
-    code = "  aclError " + symbol +
-           "() {\n"
-           "    auto *events = chains_[0].GetValue<uintptr_t *>();\n"
-           "    if (events == nullptr) { return kFailed; }\n";
-    if (phase_ == 0U) {
-      code +=
-          "    ++events[0];\n"
-          "    events[3] = reinterpret_cast<uintptr_t>(chains_[1].GetValue<void *>());\n"
-          "    chains_[2].Set(new uint64_t(0U), nullptr);\n";
-    } else if (phase_ == 1U) {
-      code +=
-          "    auto *resource = chains_[2].GetValue<uint64_t *>();\n"
-          "    if (resource == nullptr || events[1] >= 4U) { return kFailed; }\n"
-          "    events[4U + events[1]] = reinterpret_cast<uintptr_t>(chains_[1].GetValue<void *>());\n"
-          "    ++events[1];\n"
-          "    ++(*resource);\n";
-    } else {
-      code +=
-          "    ++events[2];\n"
-          "    events[8] = reinterpret_cast<uintptr_t>(chains_[1].GetValue<void *>());\n"
-          "    auto *resource = chains_[2].GetValue<uint64_t *>();\n"
-          "    if (resource == nullptr) { return kFailed; }\n"
-          "    events[9] = *resource;\n"
-          "    delete resource;\n"
-          "    chains_[2].Set(nullptr, nullptr);\n";
+  ++events[0];
+  events[3] = reinterpret_cast<uintptr_t>(context->GetInputValue<void *>(1U));
+  context->GetOutput(0U)->Set(new uint64_t(0U), nullptr);
+  return ge::GRAPH_SUCCESS;
+}
+inline ge::graphStatus LifecycleMain(KernelContext *context) {
+  auto *events = context->GetInputValue<uintptr_t *>(0U);
+  auto *resource = context->GetInputValue<uint64_t *>(2U);
+  if (events == nullptr || resource == nullptr || events[1] >= 4U) {
+    return ge::GRAPH_FAILED;
+  }
+  events[4U + events[1]] = reinterpret_cast<uintptr_t>(context->GetInputValue<void *>(1U));
+  ++events[1];
+  ++*resource;
+  return ge::GRAPH_SUCCESS;
+}
+inline ge::graphStatus LifecycleDeinit(KernelContext *context) {
+  auto *events = context->GetInputValue<uintptr_t *>(0U);
+  auto *resource = context->GetOutput(0U)->GetValue<uint64_t *>();
+  if (events == nullptr || resource == nullptr) {
+    return ge::GRAPH_FAILED;
+  }
+  ++events[2];
+  events[8] = reinterpret_cast<uintptr_t>(context->GetInputValue<void *>(1U));
+  events[9] = *resource;
+  delete resource;
+  context->GetOutput(0U)->Set(nullptr, nullptr);
+  return ge::GRAPH_SUCCESS;
+}
+inline ge::graphStatus PartialInitFailure(KernelContext *context) {
+  auto *events = context->GetInputValue<uintptr_t *>(0U);
+  if (events == nullptr) {
+    return ge::GRAPH_FAILED;
+  }
+  ++events[0];
+  context->GetOutput(0U)->Set(new uintptr_t *(events), [](void *pointer) {
+    auto *owned = static_cast<uintptr_t **>(pointer);
+    ++(*owned)[2];
+    delete owned;
+  });
+  return ge::GRAPH_FAILED;
+}
+inline ge::graphStatus ReadModelRegistry(KernelContext *context) {
+  auto *events = context->GetInputValue<uintptr_t *>(0U);
+  auto *model = context->GetInputValue<gert::ModelDesc *>(1U);
+  if (events == nullptr || model == nullptr || model->GetSpaceRegistries() == nullptr) {
+    return ge::GRAPH_FAILED;
+  }
+  auto *registries = model->GetSpaceRegistries();
+  auto *registry = registries->at(static_cast<size_t>(gert::OppImplVersionTag::kOpp)).get();
+  events[1] = reinterpret_cast<uintptr_t>(model);
+  events[2] = reinterpret_cast<uintptr_t>(registries);
+  events[3] = reinterpret_cast<uintptr_t>(registry);
+  ++events[4];
+  return registry != nullptr ? ge::GRAPH_SUCCESS : ge::GRAPH_FAILED;
+}
+inline ge::graphStatus ReadRegistryValue(KernelContext *context) {
+  auto *events = context->GetInputValue<uintptr_t *>(0U);
+  if (events == nullptr) {
+    return ge::GRAPH_FAILED;
+  }
+  events[1] = reinterpret_cast<uintptr_t>(context->GetInputValue<void *>(1U));
+  ++events[4];
+  return ge::GRAPH_SUCCESS;
+}
+inline ge::graphStatus CheckExecConst(KernelContext *context) {
+  const uint64_t expected[] = {0U, 0xABU, 0x12345678U, 0xFEDCBA9876543210ULL};
+  for (size_t i = 0U; i < 4U; ++i) {
+    if (reinterpret_cast<uintptr_t>(context->GetInputValue<void *>(i)) != expected[i]) {
+      return ge::GRAPH_FAILED;
     }
-    code += "    return kOk;\n  }\n";
-    return ge::GRAPH_SUCCESS;
   }
+  const auto *text = context->GetInputValue<const char *>(4U);
+  const auto *empty = context->GetInputValue<const char *>(6U);
+  auto *first = context->GetInputValue<char *>(7U);
+  const auto *second = context->GetInputValue<const char *>(8U);
+  if (text == nullptr || empty == nullptr || first == nullptr || second == nullptr ||
+      text != context->GetInputValue<const char *>(5U) || std::strcmp(text, "abc") != 0 || *empty != '\0' ||
+      first == second || reinterpret_cast<uintptr_t>(text) % 16U != 0U ||
+      reinterpret_cast<uintptr_t>(empty) % 16U != 0U || reinterpret_cast<uintptr_t>(first) % 16U != 0U ||
+      reinterpret_cast<uintptr_t>(second) % 16U != 0U || std::memcmp(first, "abcdefghijklmnop", 16U) != 0) {
+    return ge::GRAPH_FAILED;
+  }
+  first[0] = 'X';
+  return std::memcmp(second, "abcdefghijklmnop", 16U) == 0 ? ge::GRAPH_SUCCESS : ge::GRAPH_FAILED;
+}
 
- private:
-  size_t phase_;
-};
-
-// Fail only after a chain has acquired an owned resource, so Load's production
-// failure guard and the model destructor must coordinate their cleanup.
-class PartialInitFailureProbe final : public KernelCodeBuilder {
- public:
-  ge::graphStatus Collect(const KernelCollectContext &, KernelProgramInfo &) override {
-    return ge::GRAPH_PARAM_INVALID;
-  }
-  ge::graphStatus GenerateKernelCode(const std::string &symbol, std::string &code) const override {
-    code = "  aclError " + symbol +
-           "() {\n"
-           "    auto *events = chains_[0].GetValue<uintptr_t *>();\n"
-           "    if (events == nullptr) { return kFailed; }\n"
-           "    ++events[0];\n"
-           "    auto *resource = new uintptr_t[1]{reinterpret_cast<uintptr_t>(events)};\n"
-           "    chains_[2].Set(resource, [](void *pointer) {\n"
-           "      auto *owned = static_cast<uintptr_t *>(pointer);\n"
-           "      ++reinterpret_cast<uintptr_t *>(owned[0])[2];\n"
-           "      delete[] owned;\n"
-           "    });\n"
-           "    return kFailed;\n  }\n";
-    return ge::GRAPH_SUCCESS;
-  }
-};
-
-// Reports what Load bound to the model_desc and space_registry chains. A chain that was never
-// bound still reads as nullptr, which is what the indirect-registry regression must detect.
-class RegistryBindingProbe final : public KernelCodeBuilder {
- public:
-  explicit RegistryBindingProbe(const bool read_model_desc) : read_model_desc_(read_model_desc) {}
-  ge::graphStatus Collect(const KernelCollectContext &, KernelProgramInfo &) override {
-    return ge::GRAPH_PARAM_INVALID;
-  }
-  ge::graphStatus GenerateKernelCode(const std::string &symbol, std::string &code) const override {
-    code = "  aclError " + symbol +
-           "() {\n"
-           "    auto *events = chains_[0].GetValue<uintptr_t *>();\n"
-           "    if (events == nullptr) { return kFailed; }\n";
-    if (read_model_desc_) {
-      // Reading model_desc->GetSpaceRegistries() is the indirect use: it must hand back the
-      // registry array the body installed, with a non-null default entry.
-      code +=
-          "    auto *model_desc = chains_[1].GetValue<gert::ModelDesc *>();\n"
-          "    if (model_desc == nullptr) { return kFailed; }\n"
-          "    auto *registries = model_desc->GetSpaceRegistries();\n"
-          "    if (registries == nullptr) { return kFailed; }\n"
-          "    auto *registry = registries->at(static_cast<size_t>(gert::OppImplVersionTag::kOpp)).get();\n"
-          "    events[1] = reinterpret_cast<uintptr_t>(model_desc);\n"
-          "    events[2] = reinterpret_cast<uintptr_t>(registries);\n"
-          "    events[3] = reinterpret_cast<uintptr_t>(registry);\n"
-          "    if (registry == nullptr) { return kFailed; }\n";
-    } else {
-      code += "    events[1] = reinterpret_cast<uintptr_t>(chains_[1].GetValue<void *>());\n";
-    }
-    code +=
-        "    ++events[4];\n"
-        "    return kOk;\n  }\n";
-    return ge::GRAPH_SUCCESS;
-  }
-
- private:
-  bool read_model_desc_;
-};
+inline void UseRegisteredKernel(KernelProgramInfo &kernel, const char *type, std::vector<KernelPortInfo> inputs,
+                                std::vector<KernelPortInfo> outputs = {}) {
+  kernel.kernel_type = type;
+  kernel.impl_type = KernelImplType::kRunFuncImpl;
+  kernel.code_builder.reset();
+  kernel.inputs = std::move(inputs);
+  kernel.outputs = std::move(outputs);
+}
 
 inline std::vector<uint8_t> SerializePool(const bg::BufferPool &pool) {
   size_t size = 0U;
@@ -152,6 +152,22 @@ inline std::vector<uint8_t> SerializePool(const bg::BufferPool &pool) {
     return {};
   }
   return {bytes.get(), bytes.get() + size};
+}
+
+inline KernelProgramInfo PointKernel(const std::vector<uint32_t> &inputs = {},
+                                     const std::vector<uint32_t> &outputs = {}) {
+  ge::ExecuteGraph graph("point_probe");
+  const auto *node = graph.AddNode(std::make_shared<ge::OpDesc>("point", "PointFromInputs"));
+  auto builder = KernelCodeBuilderFactory::GetInstance().Create("PointFromInputs");
+  KernelProgramInfo kernel;
+  if (node == nullptr || builder == nullptr) {
+    ADD_FAILURE() << "Point builder unavailable";
+    return kernel;
+  }
+  EXPECT_EQ(builder->Collect(KernelCollectContext(*node, inputs, outputs, {}, {}), kernel), ge::GRAPH_SUCCESS);
+  kernel.impl_type = builder->GetImplType();
+  kernel.code_builder = std::move(builder);
+  return kernel;
 }
 
 inline ProgramInfo RegistryBindingProgram(const bool bind_registry_directly) {
@@ -167,7 +183,6 @@ inline ProgramInfo RegistryBindingProgram(const bool bind_registry_directly) {
   program.chains.resize(bind_registry_directly ? 3U : 2U);
   for (uint32_t i = 0U; i < program.chains.size(); ++i) {
     program.chains[i].index = i;
-    program.chains[i].symbol = i + 1U;
   }
   program.chains[0].source_kind = ChainSourceKind::kRuntimeBinding;
   program.chains[0].binding_kind = ChainBindingKind::kRtSession;
@@ -187,7 +202,7 @@ inline ProgramInfo RegistryBindingProgram(const bool bind_registry_directly) {
   kernel.kernel_type = "Om2TestRegistryBindingProbe";
   kernel.impl_type = KernelImplType::kCodegenImpl;
   kernel.output_policy = OutputCreatePolicy::kTemporary;
-  kernel.code_builder = std::make_shared<RegistryBindingProbe>(true);
+  UseRegisteredKernel(kernel, "Om2TestReadModelRegistry", {{0U, Om2ValueType::kVoidPtr}, {1U, Om2ValueType::kVoidPtr}});
   program.main.kernels.push_back(std::move(kernel));
   program.main.regions.resize(1U);
   program.main.root_region_index = 0U;
@@ -210,7 +225,6 @@ inline ProgramInfo LifecycleProgram() {
   program.chains.resize(3U);
   for (uint32_t i = 0U; i < program.chains.size(); ++i) {
     program.chains[i].index = i;
-    program.chains[i].symbol = i + 1U;
   }
   program.chains[0].source_kind = ChainSourceKind::kRuntimeBinding;
   program.chains[0].binding_kind = ChainBindingKind::kRtSession;
@@ -227,7 +241,14 @@ inline ProgramInfo LifecycleProgram() {
     kernel.kernel_type = "Om2TestLifecycleProbe";
     kernel.impl_type = KernelImplType::kCodegenImpl;
     kernel.output_policy = OutputCreatePolicy::kTemporary;
-    kernel.code_builder = std::make_shared<LifecycleProbe>(phase);
+    const char *types[] = {"Om2TestLifecycleInit", "Om2TestLifecycleMain", "Om2TestLifecycleDeinit"};
+    std::vector<KernelPortInfo> inputs{{0U, Om2ValueType::kVoidPtr}, {1U, Om2ValueType::kVoidPtr}};
+    if (phase == 1U) {
+      inputs.push_back({2U, Om2ValueType::kVoidPtr});
+    }
+    UseRegisteredKernel(
+        kernel, types[phase], std::move(inputs),
+        phase == 1U ? std::vector<KernelPortInfo>{} : std::vector<KernelPortInfo>{{2U, Om2ValueType::kVoidPtr}});
     blocks[phase]->kernels.push_back(std::move(kernel));
     blocks[phase]->regions.resize(1U);
     blocks[phase]->root_region_index = 0U;
@@ -238,33 +259,19 @@ inline ProgramInfo LifecycleProgram() {
   return program;
 }
 
-class StreamCoreProbe final : public KernelCodeBuilder {
- public:
-  ge::graphStatus Collect(const KernelCollectContext &, KernelProgramInfo &) override {
-    return ge::GRAPH_PARAM_INVALID;
-  }
-
-  ge::graphStatus GenerateKernelCode(const std::string &symbol, std::string &code) const override {
-    code = "  aclError " + symbol + "() { uint32_t count = 0U; return aclrtGetStreamAvailableNum(&count); }\n";
-    return ge::GRAPH_SUCCESS;
-  }
-};
-
 inline ProgramInfo StreamCoreProgram() {
   auto program = LifecycleProgram();
   program.init = {};
   program.deinit = {};
   program.chains.clear();
   auto &kernel = program.main.kernels[0U];
-  kernel.kernel_type = "InferShape";
-  kernel.code_builder = std::make_shared<StreamCoreProbe>();
+  UseRegisteredKernel(kernel, "Om2TestStreamCoreProbe", {});
   return program;
 }
 
 inline ProgramBodyCodegenOption StreamCoreOption(const size_t threads, const bool enable_limits = true) {
   ProgramBodyCodegenOption option;
   option.model_name = "stream_core_" + std::to_string(threads) + (enable_limits ? "" : "_disabled");
-  option.interface_file_name = option.model_name + ".h";
   option.source_file_name = option.model_name + ".cpp";
   option.makefile_file_name = "Makefile";
   option.thread_num = threads;
@@ -277,40 +284,68 @@ inline ProgramBodyCodegenOption StreamCoreOption(const size_t threads, const boo
   return option;
 }
 
-class ExecConstProbe final : public KernelCodeBuilder {
- public:
-  ge::graphStatus Collect(const KernelCollectContext &, KernelProgramInfo &) override {
-    return ge::GRAPH_PARAM_INVALID;
-  }
+inline KernelProgramInfo MixedOutputKernel(const char *name, const char *type, std::vector<KernelPortInfo> inputs,
+                                           std::vector<KernelPortInfo> outputs = {}) {
+  KernelProgramInfo kernel;
+  kernel.execution_node_name = name;
+  UseRegisteredKernel(kernel, type, std::move(inputs), std::move(outputs));
+  kernel.output_policy = OutputCreatePolicy::kOutputsCreator;
+  return kernel;
+}
 
-  ge::graphStatus GenerateKernelCode(const std::string &symbol, std::string &code) const override {
-    code = "  aclError " + symbol + R"(() {
-    const uint64_t inline_expected[] = {0U, 0xABU, 0x12345678U, 0xFEDCBA9876543210ULL};
-    for (size_t i = 0U; i < 4U; ++i) {
-      if (reinterpret_cast<uintptr_t>(chains_[i + 2U].GetValue<void *>()) != inline_expected[i]) {
-        return kFailed;
-      }
-    }
+inline KernelProgramInfo SparseCopyOutputKernel() {
+  ge::ExecuteGraph graph("output_init");
+  auto desc = std::make_shared<ge::OpDesc>("sparse_copy_outputs", "PrepareCopyFlowResult");
+  EXPECT_TRUE(ge::AttrUtils::SetInt(desc, "copy_flow_count", 2));
+  const auto *node = graph.AddNode(desc);
+  auto builder = KernelCodeBuilderFactory::GetInstance().Create("PrepareCopyFlowResult");
+  const std::vector<uint32_t> inputs(12U, 0U), outputs{6U, 4U};
+  KernelProgramInfo copy;
+  EXPECT_EQ(builder->Collect(KernelCollectContext(*node, inputs, outputs, {}, {}), copy), ge::GRAPH_SUCCESS);
+  copy.execution_node_name = "sparse_copy_outputs";
+  copy.impl_type = KernelImplType::kEmptyImpl;
+  copy.code_builder = std::move(builder);
+  return copy;
+}
 
-    const auto *text = chains_[6U].GetValue<const char *>();
-    const auto *empty = chains_[8U].GetValue<const char *>();
-    auto *first = chains_[9U].GetValue<char *>();
-    const auto *second = chains_[10U].GetValue<const char *>();
-    if ((text == nullptr) || (empty == nullptr) || (first == nullptr) || (second == nullptr) ||
-        (text != chains_[7U].GetValue<const char *>()) || (std::strcmp(text, "abc") != 0) ||
-        (*empty != '\0') || (first == second) ||
-        (reinterpret_cast<uintptr_t>(text) % 16U != 0U) || (reinterpret_cast<uintptr_t>(empty) % 16U != 0U) ||
-        (reinterpret_cast<uintptr_t>(first) % 16U != 0U) || (reinterpret_cast<uintptr_t>(second) % 16U != 0U) ||
-        (std::memcmp(first, "abcdefghijklmnop", 16U) != 0)) {
-      return kFailed;
-    }
-    first[0] = 'X';
-    return std::memcmp(second, "abcdefghijklmnop", 16U) == 0 ? kOk : kFailed;
+inline ProgramInfo MixedOutputInitProgram() {
+  auto program = LifecycleProgram();
+  program.chains.resize(7U);
+  for (uint32_t index = 3U; index < program.chains.size(); ++index) {
+    program.chains[index] = {index, ChainSourceKind::kKernelOutput};
   }
-)";
-    return ge::GRAPH_SUCCESS;
-  }
-};
+  program.init.kernels.clear();
+  program.main.kernels.clear();
+  program.init.kernels.push_back(MixedOutputKernel("registered_output", "Om2MixedOutputInitProbe",
+                                                   {{0U, Om2ValueType::kVoidPtr}}, {{2U, Om2ValueType::kVoidPtr}}));
+  KernelProgramInfo batch;
+  batch.execution_node_name = "empty_batch";
+  batch.kernel_type = "AllocBatchHbm";
+  batch.impl_type = KernelImplType::kEmptyImpl;
+  batch.output_policy = OutputCreatePolicy::kCodegenImpl;
+  batch.code_builder = CreateEmptyBatchHbmOutputCodeBuilder(3U);
+  program.init.kernels.push_back(batch);
+  auto identity = batch;
+  identity.execution_node_name = "empty_identity";
+  identity.kernel_type = "IdentityShape";
+  identity.code_builder = KernelCodeBuilderFactory::GetInstance().Create("IdentityShape");
+  program.init.kernels.push_back(std::move(identity));
+  program.init.kernels.push_back(MixedOutputKernel("check_init", "Om2MixedOutputCheckInit",
+                                                   {{0U, Om2ValueType::kVoidPtr},
+                                                    {3U, Om2ValueType::kVoidPtr},
+                                                    {4U, Om2ValueType::kVoidPtr},
+                                                    {6U, Om2ValueType::kVoidPtr}}));
+
+  program.main.kernels.push_back(SparseCopyOutputKernel());
+  program.main.kernels.push_back(MixedOutputKernel("fail_output", "Om2MixedOutputFail",
+                                                   {{0U, Om2ValueType::kVoidPtr},
+                                                    {4U, Om2ValueType::kVoidPtr},
+                                                    {6U, Om2ValueType::kVoidPtr},
+                                                    {5U, Om2ValueType::kVoidPtr}}));
+  program.main.kernels.push_back(
+      MixedOutputKernel("later_output", "Om2MixedOutputLater", {{0U, Om2ValueType::kVoidPtr}}));
+  return program;
+}
 
 inline void BuildExecConstProgram(ProgramInfo &program) {
   program = LifecycleProgram();
@@ -319,10 +354,13 @@ inline void BuildExecConstProgram(ProgramInfo &program) {
   program.chains.resize(11U);
   for (uint32_t i = 2U; i < program.chains.size(); ++i) {
     program.chains[i].index = i;
-    program.chains[i].symbol = i + 1U;
     program.chains[i].source_kind = ChainSourceKind::kConstant;
   }
-  program.main.kernels[0].code_builder = std::make_shared<ExecConstProbe>();
+  std::vector<KernelPortInfo> inputs;
+  for (uint32_t id = 2U; id < 11U; ++id) {
+    inputs.push_back({id, Om2ValueType::kVoidPtr});
+  }
+  UseRegisteredKernel(program.main.kernels[0], "Om2TestExecConst", std::move(inputs));
   ExecConstPacker packer;
   const uint8_t byte = 0xABU;
   const uint32_t word = 0x12345678U;

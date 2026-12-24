@@ -16,10 +16,25 @@
 #include "core/executor/multi_thread_topological/executor/schedule/producer/producers/kernel_tags/critical_section_config.h"
 #include "program_body_codegen_fixture.h"
 #include "register/kernel_registry.h"
+#include "depends/slog/src/slog_stub.h"
 
 namespace gert {
 namespace om2 {
 namespace {
+class ScopedSyncLogLevel {
+ public:
+  ScopedSyncLogLevel() : slog_(ge::SlogStub::GetInstance()), previous_(slog_->GetLevel()) {
+    slog_->SetLevel(DLOG_ERROR);
+  }
+  ~ScopedSyncLogLevel() {
+    slog_->SetLevel(previous_);
+  }
+
+ private:
+  ge::SlogStub *slog_;
+  int previous_;
+};
+
 constexpr uint32_t kStream0 = 2U;
 constexpr uint32_t kStream1 = 3U;
 constexpr uint32_t kStreamBinding = 1U;
@@ -31,7 +46,7 @@ REGISTER_KERNEL(Om2SyncElideTestLaunch).RunFunc(RunTaggedLaunch).ConcurrentCriti
 REGISTER_KERNEL(Om2SyncElideTestCustom).RunFunc([](KernelContext *) { return ge::GRAPH_SUCCESS; });
 
 KernelPortInfo StreamPort(const uint32_t chain) {
-  return {chain, "stream", Om2ValueType::kRtStreamTPtr};
+  return {chain, Om2ValueType::kRtStreamTPtr};
 }
 
 ProgramStep KernelStep(const uint32_t index) {
@@ -65,7 +80,6 @@ class SyncProgram {
     program.chains.resize(4U);
     for (uint32_t i = 0U; i < program.chains.size(); ++i) {
       program.chains[i].index = i;
-      program.chains[i].symbol = i + 1U;
     }
     program.chains[kStreamBinding].source_kind = ChainSourceKind::kRuntimeBinding;
     program.chains[kStreamBinding].binding_kind = ChainBindingKind::kStream;
@@ -93,7 +107,7 @@ TEST(SyncStreamElidePassUT, ElidesConsecutiveSameStreamAndIsIdempotent) {
   const auto duplicate = AddSync(main);
   const auto third = AddSync(main);
   auto &kernel = main.kernels[duplicate];
-  kernel.code_builder = std::make_shared<program_body_fixture::LifecycleProbe>(1U);
+  kernel.code_builder = CreateFreeMemoryCodeBuilder(0U);
   main.kernel_dependencies = {{first, duplicate}, {duplicate, third}};
   main.regions[0U].step_control_dependencies = {{0U, 1U}, {1U, 2U}};
   fixture.program.init.regions.resize(1U);
@@ -130,7 +144,7 @@ TEST(SyncStreamElidePassUT, RegisteredKernelsWithNoStreamDataflowAllowElision) {
     SyncProgram fixture;
     auto &main = fixture.program.main;
     AddSync(main);
-    AddKernel(main, type, {{0U, "value", Om2ValueType::kUInt64T}});
+    AddKernel(main, type, {{0U, Om2ValueType::kUInt64T}});
     const auto duplicate = AddSync(main);
     ASSERT_NO_FATAL_FAILURE(fixture.Optimize(true));
     fixture.ExpectElided(duplicate, true);
@@ -234,8 +248,8 @@ TEST(SyncStreamElidePassUT, PropagatesUntypedStreamAliasesFromInitIntoMain) {
   SyncProgram fixture;
   auto &init = fixture.program.init;
   init.regions.resize(1U);
-  const KernelPortInfo untyped_alias{kStream1, "alias"};
-  AddKernel(init, "PointFromInputs", {{kStream0, "stream"}}, {untyped_alias});
+  const KernelPortInfo untyped_alias{kStream1};
+  AddKernel(init, "PointFromInputs", {{kStream0}}, {untyped_alias});
   auto &main = fixture.program.main;
   AddSync(main);
   AddKernel(main, "IncreaseStepId", {untyped_alias});
@@ -265,27 +279,27 @@ TEST(SyncStreamElidePassUT, DiscoversMultiHopInitAliasesFromUntypedSyncAndTypedO
     constexpr uint32_t kSecondAlias = 4U;
     constexpr uint32_t kTypedSeed = 5U;
     for (const auto index : {kSecondAlias, kTypedSeed}) {
-      fixture.program.chains.push_back({index, index + 1U, ChainSourceKind::kKernelOutput});
+      fixture.program.chains.push_back({index, ChainSourceKind::kKernelOutput});
     }
     auto &init = fixture.program.init;
     init.regions.resize(1U);
-    const KernelPortInfo first_alias{kStream1, "first_alias"};
-    const KernelPortInfo second_alias{kSecondAlias, "second_alias"};
+    const KernelPortInfo first_alias{kStream1};
+    const KernelPortInfo second_alias{kSecondAlias};
     const auto reverse = AddKernel(init, "IdentityAddr", {first_alias}, {second_alias});
     const auto seed = seed_type == Om2ValueType::kUnknown ? kStream0 : kTypedSeed;
     if (seed_type != Om2ValueType::kUnknown) {
-      AddKernel(init, "Om2TypedStreamOutput", {}, {{seed, "stream", seed_type}});
+      AddKernel(init, "Om2TypedStreamOutput", {}, {{seed, seed_type}});
     }
-    AddKernel(init, "PointFromInputs", {{seed, "source"}}, {first_alias});
+    AddKernel(init, "PointFromInputs", {{seed}}, {first_alias});
     auto &init_steps = init.regions[0U].steps;
     // Step order is topological, but kernel definitions present the second alias first.
     init_steps.erase(init_steps.begin());
     init_steps.push_back(KernelStep(reverse));
 
     auto &main = fixture.program.main;
-    const auto first_sync = AddKernel(main, "SyncStream", {{kStream0, "stream"}});
+    const auto first_sync = AddKernel(main, "SyncStream", {{kStream0}});
     AddKernel(main, "IncreaseStepId", {second_alias});
-    const auto after_alias_use = AddKernel(main, "SyncStream", {{kStream0, "stream"}});
+    const auto after_alias_use = AddKernel(main, "SyncStream", {{kStream0}});
     ASSERT_NO_FATAL_FAILURE(fixture.Optimize(false));
     fixture.ExpectElided(first_sync, false);
     fixture.ExpectElided(after_alias_use, false);
@@ -394,41 +408,68 @@ TEST(ProgramOptimizerUT, ReturnsOriginalPassErrorAndStopsBeforeFollowingPass) {
   EXPECT_EQ(program.exec_const_hash, 17U);
 }
 
-class SyncProbeBuilder final : public KernelCodeBuilder {
- public:
-  explicit SyncProbeBuilder(const char *body) : body_(body) {}
-
-  ge::graphStatus Collect(const KernelCollectContext &, KernelProgramInfo &) override {
-    return ge::GRAPH_PARAM_INVALID;
+ge::graphStatus BindSyncStream(KernelContext *context) {
+  auto *events = context->GetInputValue<uintptr_t *>(0U);
+  const auto *streams = context->GetInputValue<gert::TypedContinuousVector<aclrtStream> *>(1U);
+  if (streams == nullptr || streams->GetSize() == 0U) {
+    return ge::GRAPH_FAILED;
   }
-
-  ge::graphStatus GenerateKernelCode(const std::string &symbol, std::string &code) const override {
-    code = "  aclError " + symbol + "() {\n    auto *events = chains_[0U].GetValue<uintptr_t *>();\n" + body_ +
-           "    return kOk;\n  }\n";
-    return ge::GRAPH_SUCCESS;
+  const auto stream = streams->GetData()[0U];
+  context->GetOutput(0U)->Set(stream, nullptr);
+  events[0U] = 0U;
+  events[1U] = 0U;
+  events[2U] = reinterpret_cast<uintptr_t>(stream);
+  return ge::GRAPH_SUCCESS;
+}
+ge::graphStatus MarkSyncLaunch(KernelContext *context) {
+  context->GetInputValue<uintptr_t *>(0U)[0U] = 1U;
+  return ge::GRAPH_SUCCESS;
+}
+ge::graphStatus MarkSyncOutput(KernelContext *context) {
+  if (context->GetInputValue<aclrtStream>(1U) == nullptr) {
+    return ge::GRAPH_FAILED;
   }
+  context->GetInputValue<uintptr_t *>(0U)[0U] = 2U;
+  return ge::GRAPH_SUCCESS;
+}
+ge::graphStatus ObserveSyncRun(KernelContext *context) {
+  ++context->GetInputValue<uintptr_t *>(0U)[1U];
+  return ge::GRAPH_SUCCESS;
+}
+REGISTER_KERNEL(Om2BindSyncTestStream).RunFunc(BindSyncStream);
+REGISTER_KERNEL(Om2ObserveSyncRun).RunFunc(ObserveSyncRun);
 
- private:
-  const std::string body_;
-};
-
-void AddProbe(ProgramBlock &block, const char *type, const char *body, std::vector<KernelPortInfo> inputs = {},
+void AddProbe(ProgramBlock &block, const char *type, std::vector<KernelPortInfo> inputs = {},
               std::vector<KernelPortInfo> outputs = {}) {
-  const auto index = AddKernel(block, type, std::move(inputs), std::move(outputs));
-  auto &kernel = block.kernels[index];
-  kernel.impl_type = KernelImplType::kCodegenImpl;
-  kernel.code_builder = std::make_shared<SyncProbeBuilder>(body);
+  inputs.insert(inputs.begin(), {0U, Om2ValueType::kVoidPtr});
+  AddKernel(block, type, std::move(inputs), std::move(outputs));
 }
 
 class SyncObserver final : public ge::AclRuntimeStub {
  public:
   explicit SyncObserver(const uintptr_t &marker) : marker_(marker), previous_(ge::AclRuntimeStub::GetInstance()) {
     ge::AclRuntimeStub::Install(this);
+    auto &registry = KernelRegistry::GetInstance();
+    for (const auto &entry : std::vector<std::pair<const char *, KernelRegistry::KernelFunc>>{
+             {"LaunchKernelV2", MarkSyncLaunch}, {"EnsureTensorAtOutMemory", MarkSyncOutput}}) {
+      const auto *original = registry.FindKernelInfo(entry.first);
+      if (original == nullptr) {
+        ADD_FAILURE() << "Missing sync probe kernel " << entry.first;
+        continue;
+      }
+      originals_.emplace_back(entry.first, *original);
+      auto replacement = *original;
+      replacement.func.run_func = entry.second;
+      registry.RegisterKernel(entry.first, std::move(replacement));
+    }
   }
 
   ~SyncObserver() override {
     if (stream_ != nullptr) {
       (void)aclrtDestroyStream(stream_);
+    }
+    for (const auto &entry : originals_) {
+      KernelRegistry::GetInstance().RegisterKernel(entry.first, entry.second);
     }
     ge::AclRuntimeStub::Install(previous_);
   }
@@ -452,6 +493,7 @@ class SyncObserver final : public ge::AclRuntimeStub {
   std::vector<uintptr_t> synchronized_at;
 
  private:
+  std::vector<std::pair<std::string, KernelRegistry::KernelInfo>> originals_;
   const uintptr_t &marker_;
   ge::AclRuntimeStub *const previous_;
   aclrtStream stream_ = nullptr;
@@ -467,25 +509,28 @@ void PrepareSyncElideProgram(ProgramInfo &program, uint32_t &duplicate, uint32_t
   program.chains[0U].binding_phase = ChainBindingPhase::kLoad;
   program.chains[kStream0].source_kind = ChainSourceKind::kKernelOutput;
   auto &main = program.main;
-  AddProbe(main, "Om2BindSyncTestStream", R"(
-    const auto *streams = chains_[1U].GetValue<gert::TypedContinuousVector<aclrtStream> *>();
-    if (streams == nullptr || streams->GetSize() == 0U) { return kFailed; }
-    const auto stream = streams->GetData()[0U];
-    chains_[2U].Set(stream, nullptr);
-    events[0U] = 0U;
-    events[2U] = reinterpret_cast<uintptr_t>(stream);
-)",
-           {StreamPort(kStreamBinding)}, {StreamPort(kStream0)});
+  AddProbe(main, "Om2BindSyncTestStream", {StreamPort(kStreamBinding)}, {StreamPort(kStream0)});
   AddSync(main);
   duplicate = AddSync(main);
-  AddProbe(main, "LaunchKernelV2", "    events[0U] = 1U;\n");
+  AddProbe(main, "LaunchKernelV2");
   after_launch = AddSync(main);
-  AddProbe(main, "EnsureTensorAtOutMemory",
-           "    if (chains_[2U].GetValue<aclrtStream>() == nullptr) { return kFailed; }\n"
-           "    events[0U] = 2U;\n",
-           {StreamPort(kStream0)});
+  AddProbe(main, "EnsureTensorAtOutMemory", {StreamPort(kStream0)});
   protected_sync = AddSync(main);
-  AddProbe(main, "Om2ObserveSyncDirectSteps", "    events[1U] = main_direct_steps_.size();\n");
+  AddProbe(main, "Om2ObserveSyncRun");
+}
+
+void CheckSyncElideRun(const ProgramInfo &program, ge::om2_test::GeneratedModelRunner &runner, SyncObserver &observer,
+                       const std::array<uintptr_t, 3U> &events, bool optimize) {
+  observer.synchronized_at.clear();
+  GertModelRunConfig run;
+  ASSERT_EQ(runner.RunAsync(observer.Stream(), run), ACL_SUCCESS);
+  const auto expected = optimize ? std::vector<uintptr_t>{0U, 1U, 2U} : std::vector<uintptr_t>{0U, 0U, 1U, 2U};
+  EXPECT_EQ(observer.synchronized_at, expected);
+  EXPECT_EQ(events[1U], 1U);
+  EXPECT_EQ(std::count_if(program.main.kernels.begin(), program.main.kernels.end(),
+                          [](const auto &kernel) { return kernel.impl_type != KernelImplType::kEmptyImpl; }),
+            optimize ? 7U : 8U);
+  EXPECT_EQ(events[2U], reinterpret_cast<uintptr_t>(observer.Stream()));
 }
 
 TEST_F(SyncStreamElideSoUT, RemovesOnlyRedundantSyncFromGeneratedDirectSteps) {
@@ -500,7 +545,7 @@ TEST_F(SyncStreamElideSoUT, RemovesOnlyRedundantSyncFromGeneratedDirectSteps) {
   uint32_t duplicate = 0U, after_launch = 0U, protected_sync = 0U;
   PrepareSyncElideProgram(program, duplicate, after_launch, protected_sync);
 
-  ge::om2_test::ScopedEnvVar trace("GE_OM2_KERNEL_TRACE", "0");
+  ScopedSyncLogLevel trace;
   std::array<uintptr_t, 3U> events{};
   SyncObserver observer(events[0U]);
   ASSERT_EQ(observer.CreateStream(), ACL_SUCCESS);
@@ -514,7 +559,6 @@ TEST_F(SyncStreamElideSoUT, RemovesOnlyRedundantSyncFromGeneratedDirectSteps) {
     }
     ProgramBodyCodegenOption option;
     option.model_name = optimize ? "sync_elide_optimized" : "sync_elide_baseline";
-    option.interface_file_name = option.model_name + ".h";
     option.source_file_name = option.model_name + ".cpp";
     option.makefile_file_name = "Makefile";
     ProgramBodyCodegenResult generated;
@@ -530,13 +574,7 @@ TEST_F(SyncStreamElideSoUT, RemovesOnlyRedundantSyncFromGeneratedDirectSteps) {
     ge::om2_test::GeneratedModelRunner runner;
     ASSERT_TRUE(runner.Open(so)) << runner.Error();
     ASSERT_EQ(runner.Load(load), ACL_SUCCESS);
-    observer.synchronized_at.clear();
-    GertModelRunConfig run;
-    ASSERT_EQ(runner.RunAsync(observer.Stream(), run), ACL_SUCCESS);
-    const auto expected = optimize ? std::vector<uintptr_t>{0U, 1U, 2U} : std::vector<uintptr_t>{0U, 0U, 1U, 2U};
-    EXPECT_EQ(observer.synchronized_at, expected);
-    EXPECT_EQ(events[1U], optimize ? 7U : 8U);
-    EXPECT_EQ(events[2U], reinterpret_cast<uintptr_t>(observer.Stream()));
+    ASSERT_NO_FATAL_FAILURE(CheckSyncElideRun(program, runner, observer, events, optimize));
     EXPECT_EQ(runner.Unload(), ACL_SUCCESS);
   }
 }

@@ -11,7 +11,6 @@
 #include "common/om2/dynamic_codegen/info_collect/kernel_code_builder.h"
 
 #include <algorithm>
-#include <sstream>
 
 #include "common/checker.h"
 #include "common/om2/dynamic_codegen/info_collect/common_collector_utils.h"
@@ -20,6 +19,10 @@
 namespace gert {
 namespace om2 {
 namespace {
+const KernelSourceRequirement kCalcRequirements[] = {
+    RequireModelAsset("runtime/kernel/om2_dyn_calc_tensor_size.h"),
+};
+
 uint32_t GetTensorSizeShift(const ge::DataType dtype) {
   switch (dtype) {
     case ge::DT_INT8:
@@ -87,24 +90,29 @@ class CalcTensorSizeKernelCodeBuilder final : public KernelCodeBuilder {
     return input_index == 0U;
   }
 
-  ge::graphStatus GenerateKernelCode(const std::string &function_symbol, std::string &code) const override {
-    GE_ASSERT_TRUE(size_chain_ != kInvalidProgramIndex);
-    const char *const aligned = Aligned ? "true" : "false";
-    std::ostringstream out;
-    out << "  aclError " << function_symbol << "() {\n"
-        << "    if (RunCalcOm2TensorSize<" << shift_ << "U, " << aligned << ">(chains_[" << shape_chain_
-        << "U].GetPointer<" << (HasStorageShape ? "gert::StorageShape" : "gert::Shape") << ">(), ";
-    if (has_const_dtype_) {
-      out << "static_cast<ge::DataType>(" << static_cast<int32_t>(dtype_) << ")";
-    } else {
-      out << "chains_[" << dtype_chain_ << "U].GetValue<ge::DataType>()";
+  ge::graphStatus DescribeKernel(CodegenKernelDesc &desc) const override {
+    desc = {};
+    const bool by_shift = has_const_dtype_ && shift_ != kInvalidProgramIndex;
+    desc.helper = by_shift ? "CalcOm2TensorSizeByShift" : "CalcOm2TensorSizeGeneric";
+    desc.chains = {shape_chain_, size_chain_};
+    desc.needs_padding = Aligned;
+    if (!Aligned) {
+      desc.const_args.push_back(uint32_t{0U});
     }
-    out << ", " << (Aligned ? "tensor_padding_size_" : "0U") << ", *chains_[" << size_chain_
-        << "U].GetPointer<uint64_t>()) != kOk) { return kFailed; }\n"
-        << "    return kOk;\n"
-        << "  }\n";
-    code = out.str();
-    return ge::GRAPH_SUCCESS;
+    if (by_shift) {
+      desc.const_args.push_back(shift_);
+    } else if (has_const_dtype_) {
+      desc.const_args.push_back(static_cast<int32_t>(dtype_));
+    } else {
+      desc.chains.push_back(dtype_chain_);
+    }
+    desc.const_args.push_back(HasStorageShape);
+    desc.const_args.push_back(Aligned);
+    desc.requirements = Require(kCalcRequirements);
+    return IsValidKernelDesc(desc) && (shift_ == UINT32_MAX || shift_ < 64U) &&
+                   (has_const_dtype_ || shift_ == UINT32_MAX)
+               ? ge::GRAPH_SUCCESS
+               : ge::GRAPH_PARAM_INVALID;
   }
 
  private:

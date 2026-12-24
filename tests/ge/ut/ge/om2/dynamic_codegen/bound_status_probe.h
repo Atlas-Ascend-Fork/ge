@@ -8,20 +8,17 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 
-#ifndef AIR_CXX_BASE_COMMON_OM2_DYNAMIC_CODEGEN_INFO_COLLECT_PROGRAM_INFO_DUMPER_H_
-#define AIR_CXX_BASE_COMMON_OM2_DYNAMIC_CODEGEN_INFO_COLLECT_PROGRAM_INFO_DUMPER_H_
+#ifndef GE_OM2_TEST_BOUND_STATUS_PROBE_H_
+#define GE_OM2_TEST_BOUND_STATUS_PROBE_H_
 
-#include <string>
+#include <cinttypes>
+#include "exe_graph/runtime/kernel_context.h"
 
-#include "program_info.h"
-
-namespace gert {
 namespace om2 {
-class ProgramInfoDumper {
- public:
-  static std::string Dump(const ProgramInfo &program_info);
-};
+namespace {
+inline int32_t ReadBoundStatus(gert::Chain &chain) {
+  return static_cast<int32_t>(strtoimax(chain.GetValue<char *>(), nullptr, 10));
+}
+}  // namespace
 }  // namespace om2
-}  // namespace gert
-
-#endif  // AIR_CXX_BASE_COMMON_OM2_DYNAMIC_CODEGEN_INFO_COLLECT_PROGRAM_INFO_DUMPER_H_
+#endif

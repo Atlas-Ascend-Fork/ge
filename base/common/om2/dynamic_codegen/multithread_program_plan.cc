@@ -680,7 +680,6 @@ bool BuildMultiThreadProgramPlan(const ProgramBlock &program, const std::vector<
                                                          chain_producers, kernel_locations, unit_locations);
     }
   }
-  std::set<KernelPair> relaxed_device_order_edges;
   std::set<std::pair<size_t, uint32_t>> deferred_branch_frees;
   std::set<uint32_t> upgraded_frees;
   for (const auto &edge : root_region.step_control_dependencies) {
@@ -706,7 +705,6 @@ bool BuildMultiThreadProgramPlan(const ProgramBlock &program, const std::vector<
                            !BranchWorkerHoldsCustomKernel(dispatch, program, 1U);
     }
     if (relax_device_order) {
-      relaxed_device_order_edges.emplace(edge.predecessor_step, edge.successor_step);
       if (launch_predecessor) {
         continue;
       }
@@ -750,7 +748,6 @@ bool BuildMultiThreadProgramPlan(const ProgramBlock &program, const std::vector<
     }
   }
 
-  result.relaxed_device_order_branch_edges = relaxed_device_order_edges.size();
   result.deferred_branch_free_edges = deferred_branch_frees.size();
   result.upgraded_hold_addr_free_kernels.assign(upgraded_frees.begin(), upgraded_frees.end());
 

@@ -30,30 +30,19 @@
 namespace gert {
 namespace om2 {
 namespace {
-class GatherProbe final : public KernelCodeBuilder {
- public:
-  explicit GatherProbe(bool observe) : observe_(observe) {}
-  ge::graphStatus Collect(const KernelCollectContext &, KernelProgramInfo &) override {
-    return ge::GRAPH_PARAM_INVALID;
-  }
-  ge::graphStatus GenerateKernelCode(const std::string &symbol, std::string &code) const override {
-    code = "  aclError " + symbol +
-           "() {\n"
-           "    auto *events = chains_[0U].GetValue<uintptr_t *>();\n";
-    if (observe_) {
-      code += "    events[2U] = reinterpret_cast<uintptr_t>(chains_[3U].GetPointer<gert::GertTensorData>());\n";
-    } else {
-      code +=
-          "    chains_[1U].Set(reinterpret_cast<void *>(events[0U]), nullptr);\n"
-          "    chains_[2U].Set(reinterpret_cast<void *>(events[1U]), nullptr);\n";
-    }
-    code += "    return kOk;\n  }\n";
-    return ge::GRAPH_SUCCESS;
-  }
-
- private:
-  const bool observe_;
-};
+ge::graphStatus SeedGather(KernelContext *context) {
+  auto *events = context->GetInputValue<uintptr_t *>(0U);
+  context->GetOutput(0U)->Set(reinterpret_cast<void *>(events[0U]), nullptr);
+  context->GetOutput(1U)->Set(reinterpret_cast<void *>(events[1U]), nullptr);
+  return ge::GRAPH_SUCCESS;
+}
+ge::graphStatus ObserveGather(KernelContext *context) {
+  auto *events = context->GetInputValue<uintptr_t *>(0U);
+  events[2U] = reinterpret_cast<uintptr_t>(context->GetInputPointer<gert::GertTensorData>(1U));
+  return ge::GRAPH_SUCCESS;
+}
+REGISTER_KERNEL(Om2SeedGatherProbe).RunFunc(SeedGather);
+REGISTER_KERNEL(Om2ObserveGatherProbe).RunFunc(ObserveGather);
 
 void AppendGatherStep(ProgramBlock &block, KernelProgramInfo kernel) {
   ProgramStep step;
@@ -65,10 +54,15 @@ void AppendGatherStep(ProgramBlock &block, KernelProgramInfo kernel) {
 void AppendGatherProbe(ProgramBlock &block, bool observe) {
   KernelProgramInfo kernel;
   kernel.execution_node_name = observe ? "observe_gather" : "seed_gather";
-  kernel.kernel_type = "Om2GatherProbe";
-  kernel.impl_type = KernelImplType::kCodegenImpl;
+  kernel.kernel_type = observe ? "Om2ObserveGatherProbe" : "Om2SeedGatherProbe";
+  kernel.impl_type = KernelImplType::kRunFuncImpl;
   kernel.output_policy = OutputCreatePolicy::kTemporary;
-  kernel.code_builder = std::make_shared<GatherProbe>(observe);
+  kernel.inputs = {{0U, Om2ValueType::kVoidPtr}};
+  if (observe) {
+    kernel.inputs.push_back({3U, Om2ValueType::kGertTensorDataPtr});
+  } else {
+    kernel.outputs = {{1U, Om2ValueType::kVoidPtr}, {2U, Om2ValueType::kVoidPtr}};
+  }
   AppendGatherStep(block, std::move(kernel));
 }
 
@@ -229,7 +223,7 @@ void PrepareGatherProgram(ProgramInfo &program, ge::DataType dtype, size_t &nati
   program.main.regions.resize(1U);
   program.chains.resize(4U);
   for (uint32_t i = 1U; i < program.chains.size(); ++i) {
-    program.chains[i] = {i, i + 1U, ChainSourceKind::kKernelOutput};
+    program.chains[i] = {i, ChainSourceKind::kKernelOutput};
   }
   ge::ExecuteGraph graph("gather_release");
   auto *node = graph.AddNode(std::make_shared<ge::OpDesc>("gather", "GatherShapesKernel"));
@@ -241,7 +235,7 @@ void PrepareGatherProgram(ProgramInfo &program, ge::DataType dtype, size_t &nati
   ASSERT_NE(builder, nullptr);
   const std::vector<uint32_t> inputs{1U, 2U}, outputs{3U};
   KernelProgramInfo gather;
-  ASSERT_EQ(builder->Collect(KernelCollectContext(*node, inputs, outputs), gather), ge::GRAPH_SUCCESS);
+  ASSERT_EQ(builder->Collect(KernelCollectContext(*node, inputs, outputs, {}, {}), gather), ge::GRAPH_SUCCESS);
   gather.impl_type = builder->GetImplType();
   gather.code_builder = std::move(builder);
   ASSERT_EQ(gather.impl_type, KernelImplType::kRunFuncImpl);
@@ -256,7 +250,6 @@ void PrepareGatherProgram(ProgramInfo &program, ge::DataType dtype, size_t &nati
 void CompileGatherProgram(ProgramInfo &program, GertModelDataFile &so) {
   ProgramBodyCodegenOption option;
   option.model_name = "gather_release";
-  option.interface_file_name = "gather_release.h";
   option.source_file_name = "gather_release.cpp";
   option.makefile_file_name = "Makefile";
   ProgramBodyCodegenResult generated;
@@ -265,7 +258,8 @@ void CompileGatherProgram(ProgramInfo &program, GertModelDataFile &so) {
   for (const auto &artifact : generated.artifacts) {
     source.append(reinterpret_cast<const char *>(artifact.data.get()), artifact.data_size);
   }
-  EXPECT_NE(source.find("InitGatherShapesOutput(chains_[3U]"), std::string::npos);
+  const size_t size = program.main.kernels[1U].code_builder->GetOutputInitSpec().argument;
+  EXPECT_NE(source.find("{1U, true, false, 1U, 3U, " + std::to_string(size) + "U}"), std::string::npos);
   EXPECT_EQ(source.find("InitInlineGertTensorDataOutput"), std::string::npos);
   ASSERT_EQ(
       ge::Om2Utils::CompileGeneratedCppToSo(generated.artifacts, {option.model_name, option.model_name, 0U}, so, false),

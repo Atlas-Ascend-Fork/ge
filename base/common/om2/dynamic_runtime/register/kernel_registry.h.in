@@ -1,0 +1,67 @@
+/**
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * This program is free software, you can redistribute it and/or modify it under the terms and conditions of
+ * CANN Open Software License Agreement Version 2.0 (the "License").
+ * Please refer to the License for details. You may not use this file except in compliance with the License.
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
+ * INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
+ * See LICENSE in the root of the software repository for the full text of the License.
+ */
+
+#ifndef OM2_DYN_KERNEL_REGISTRY_H_
+#define OM2_DYN_KERNEL_REGISTRY_H_
+
+#include <string>
+#include <vector>
+
+#include "graph/error_codes.h"
+#include "graph/types.h"
+#include "exe_graph/runtime/base_type.h"
+#include "exe_graph/runtime/kernel_context.h"
+
+namespace ge {
+class FastNode;
+}  // namespace ge
+
+namespace gert {
+class ProfilingInfoWrapper;
+class DataDumpInfoWrapper;
+class ExceptionDumpInfoWrapper;
+
+class KernelRegistry {
+ public:
+  static KernelRegistry &GetInstance();
+
+  using CreateOutputsFunc = UINT32 (*)(const ge::FastNode *, KernelContext *);
+  using KernelFunc = UINT32 (*)(KernelContext *context);
+  using TracePrinter = std::vector<std::string> (*)(const KernelContext *);
+  using ProfilingInfoFiller = ge::graphStatus (*)(const KernelContext *, ProfilingInfoWrapper &);
+  using DataDumpInfoFiller = ge::graphStatus (*)(const KernelContext *, DataDumpInfoWrapper &);
+  using ExceptionDumpInfoFiller = ge::graphStatus (*)(const KernelContext *, ExceptionDumpInfoWrapper &);
+
+  struct KernelFuncs {
+    KernelFunc run_func;
+    CreateOutputsFunc outputs_creator;
+    TracePrinter trace_printer;
+    ProfilingInfoFiller profiling_info_filler;
+    DataDumpInfoFiller data_dump_info_filler;
+    ExceptionDumpInfoFiller exception_dump_info_filler;
+  };
+
+  struct KernelInfo {
+    KernelFuncs func;
+    std::string critical_section;
+  };
+
+  virtual ~KernelRegistry() = default;
+  virtual const KernelFuncs *FindKernelFuncs(const std::string &kernel_type) const = 0;
+  virtual const KernelInfo *FindKernelInfo(const std::string &kernel_type) const = 0;
+  virtual void RegisterKernel(std::string kernel_type, KernelInfo kernel_infos) {
+    (void)kernel_type;
+    (void)kernel_infos;
+  };
+};
+
+}  // namespace gert
+
+#endif  // OM2_DYN_KERNEL_REGISTRY_H_

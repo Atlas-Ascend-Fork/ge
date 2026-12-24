@@ -22,20 +22,27 @@
 namespace gert {
 namespace om2 {
 namespace {
-class FuseProbe final : public KernelCodeBuilder {
- public:
-  explicit FuseProbe(std::string body) : body_(std::move(body)) {}
-  ge::graphStatus Collect(const KernelCollectContext &, KernelProgramInfo &) override {
-    return ge::GRAPH_PARAM_INVALID;
+ge::graphStatus SeedFuseValue(KernelContext *context) {
+  auto **io = context->GetInputValue<void **>(0U);
+  *context->GetOutputPointer<uint64_t>(0U) = *static_cast<uint64_t *>(io[0U]) + 5U;
+  return ge::GRAPH_SUCCESS;
+}
+ge::graphStatus ObserveFuseValue(KernelContext *context) {
+  auto **io = context->GetInputValue<void **>(0U);
+  const auto *batch = context->GetInputPointer<gert::ContinuousVector>(2U);
+  if (batch == nullptr || batch->GetSize() != 0U) {
+    return ge::GRAPH_FAILED;
   }
-  ge::graphStatus GenerateKernelCode(const std::string &symbol, std::string &code) const override {
-    code = "  aclError " + symbol + "() {\n" + body_ + "    return kOk;\n  }\n";
-    return ge::GRAPH_SUCCESS;
-  }
-
- private:
-  const std::string body_;
-};
+  *static_cast<uint64_t *>(io[1U]) = context->GetInputValue<uint64_t>(1U) + 11U;
+  return ge::GRAPH_SUCCESS;
+}
+ge::graphStatus SeedFuseStream(KernelContext *context) {
+  context->GetOutput(0U)->Set(reinterpret_cast<void *>(0x123U), nullptr);
+  return ge::GRAPH_SUCCESS;
+}
+REGISTER_KERNEL(Om2SeedFuseValue).RunFunc(SeedFuseValue);
+REGISTER_KERNEL(Om2ObserveFuseValue).RunFunc(ObserveFuseValue);
+REGISTER_KERNEL(Om2SeedFuseStream).RunFunc(SeedFuseStream);
 
 ProgramInfo NewFuseProgram() {
   ProgramInfo program;
@@ -44,10 +51,9 @@ ProgramInfo NewFuseProgram() {
   program.main.regions.resize(1U);
   program.chains.resize(8U);
   for (uint32_t i = 0U; i < program.chains.size(); ++i) {
-    program.chains[i] = {i, i + 1U, ChainSourceKind::kKernelOutput};
+    program.chains[i] = {i, ChainSourceKind::kKernelOutput};
   }
-  program.chains[0U] = {0U, 1U, ChainSourceKind::kRuntimeBinding, ChainBindingPhase::kLoad,
-                        ChainBindingKind::kRtSession};
+  program.chains[0U] = {0U, ChainSourceKind::kRuntimeBinding, ChainBindingPhase::kLoad, ChainBindingKind::kRtSession};
   return program;
 }
 
@@ -59,18 +65,11 @@ void AppendFuseKernel(ProgramBlock &block, KernelProgramInfo kernel) {
   block.regions[0U].steps.push_back(step);
 }
 
-void AppendGenerated(ProgramBlock &block, const std::string &body = "", const std::vector<uint32_t> &inputs = {},
-                     const std::vector<uint32_t> &outputs = {}) {
-  KernelProgramInfo kernel;
-  kernel.kernel_type = "Om2FuseProbe";
-  kernel.impl_type = KernelImplType::kCodegenImpl;
-  kernel.code_builder = std::make_shared<FuseProbe>(body);
-  for (const auto chain : inputs) {
-    kernel.inputs.push_back({chain, "input", Om2ValueType::kUnknown});
-  }
-  for (const auto chain : outputs) {
-    kernel.outputs.push_back({chain, "output", Om2ValueType::kUnknown});
-  }
+void AppendGenerated(ProgramBlock &block, std::vector<uint32_t> inputs = {}, std::vector<uint32_t> outputs = {}) {
+  const auto count = std::max(inputs.size(), outputs.size());
+  inputs.resize(count, 0U);
+  outputs.resize(count, 7U);
+  auto kernel = program_body_fixture::PointKernel(inputs, outputs);
   AppendFuseKernel(block, std::move(kernel));
 }
 
@@ -173,9 +172,9 @@ TEST(FuseCodegenGroupPassUT, LocalizesOnlyExclusiveInternalKernelOutputChains) {
   for (size_t scenario = 0U; scenario < 10U; ++scenario) {
     SCOPED_TRACE(scenario);
     auto program = NewFuseProgram();
-    AppendGenerated(program.main, "", {}, {1U});
+    AppendGenerated(program.main, {}, {1U});
     AppendGenerated(program.main);
-    AppendGenerated(program.main, "", {1U});
+    AppendGenerated(program.main, {1U});
     if (scenario == 1U) {
       program.chains[1U].source_kind = ChainSourceKind::kConstant;
     } else if (scenario == 2U) {
@@ -206,16 +205,16 @@ TEST(FuseCodegenGroupPassUT, LocalizesOnlyExclusiveInternalKernelOutputChains) {
 
 TEST(FuseCodegenGroupPassUT, ExcludesIfSelectorAndChainsWhosePeerIsOutsideGroup) {
   auto program = NewFuseProgram();
-  AppendGenerated(program.main, "", {2U}, {1U, 3U});
-  AppendGenerated(program.main, "", {1U});
+  AppendGenerated(program.main, {2U}, {1U, 3U});
+  AppendGenerated(program.main, {1U});
   ProgramStep selector;
   selector.kind = ProgramStepKind::kIf;
   selector.if_info.selector_chain_index = 1U;
   program.main.regions[0U].steps.push_back(selector);
   KernelProgramInfo outside;
   outside.kernel_type = "OtherProducerConsumer";
-  outside.inputs = {{3U, "input", Om2ValueType::kUnknown}};
-  outside.outputs = {{2U, "output", Om2ValueType::kUnknown}};
+  outside.inputs = {{3U, Om2ValueType::kUnknown}};
+  outside.outputs = {{2U, Om2ValueType::kUnknown}};
   AppendFuseKernel(program.main, std::move(outside));
   bool changed = false;
   ASSERT_EQ(FuseCodegenGroupPass().Run(program, ProgramOptimizeOption{}, changed), ge::SUCCESS);
@@ -226,9 +225,9 @@ TEST(FuseCodegenGroupPassUT, ExcludesIfSelectorAndChainsWhosePeerIsOutsideGroup)
 
 TEST(FuseCodegenGroupPassUT, StoresDeterministicPlanAndIsIdempotentWithoutChangingKernels) {
   auto program = NewFuseProgram();
-  AppendGenerated(program.main, "", {}, {5U, 1U});
+  AppendGenerated(program.main, {}, {5U, 1U});
   AppendEmpty(program.main);
-  AppendGenerated(program.main, "", {1U, 5U});
+  AppendGenerated(program.main, {1U, 5U});
   const auto kernels = program.main.kernels;
   FuseCodegenGroupPass pass;
   EXPECT_STREQ(pass.Name(), "FuseCodegenGroup");
@@ -286,7 +285,7 @@ TEST(FuseCodegenGroupPassUT, OptimizerPlansAcrossElidedSyncStream) {
   auto program = NewFuseProgram();
   KernelProgramInfo sync;
   sync.kernel_type = "SyncStream";
-  sync.inputs = {{7U, "stream", Om2ValueType::kRtStreamTPtr}};
+  sync.inputs = {{7U, Om2ValueType::kRtStreamTPtr}};
   program.chains[7U].binding_kind = ChainBindingKind::kStream;
   AppendFuseKernel(program.main, sync);
   AppendGenerated(program.main);
@@ -381,14 +380,12 @@ std::string FuseSource(const ProgramBodyCodegenResult &generated) {
 
 TEST_F(FuseCodegenGroupSoUT, GeneratorFusesOnlyWithExplicitPassPlan) {
   auto program = NewFuseProgram();
-  AppendGenerated(program.main, "    chains_[1U].GetValue<uint64_t>() = 17U;\n", {}, {1U});
+  AppendGenerated(program.main, {0U}, {1U});
   AppendEmpty(program.main);
-  AppendGenerated(program.main, "    chains_[2U].GetValue<uint64_t>() = chains_[1U].GetValue<uint64_t>();\n", {1U},
-                  {2U});
+  AppendGenerated(program.main, {1U}, {2U});
   EXPECT_FALSE(program.has_serial_fused_groups);
   ProgramBodyCodegenOption option;
   option.model_name = "fuse_explicit_plan";
-  option.interface_file_name = "fuse_explicit_plan.h";
   option.source_file_name = "fuse_explicit_plan.cpp";
   option.makefile_file_name = "Makefile";
   ProgramBodyCodegenResult unplanned;
@@ -399,9 +396,10 @@ TEST_F(FuseCodegenGroupSoUT, GeneratorFusesOnlyWithExplicitPassPlan) {
   ASSERT_TRUE(program.has_serial_fused_groups);
   ProgramBodyCodegenResult planned;
   ASSERT_EQ(ProgramBodyCodegen().Generate(program, option, planned), ge::SUCCESS);
-  EXPECT_EQ(FuseSource(unplanned).find("aclError main_fused_r0_s0()"), std::string::npos);
-  EXPECT_NE(FuseSource(unplanned).find("aclError RunKernelImplM0()"), std::string::npos);
-  EXPECT_NE(FuseSource(planned).find("aclError main_fused_r0_s0()"), std::string::npos);
+  EXPECT_EQ(FuseSource(unplanned).find("main_fused_r0_s0"), std::string::npos);
+  EXPECT_NE(FuseSource(unplanned).find("static ge::graphStatus Exec_PointFromInputs("), std::string::npos);
+  EXPECT_EQ(FuseSource(unplanned).find("static ge::graphStatus Exec_PointFromInputs_2("), std::string::npos);
+  EXPECT_NE(FuseSource(planned).find("main_fused_r0_s0"), std::string::npos);
 }
 
 class FuseSyncObserver final : public ge::AclRuntimeStub {
@@ -435,45 +433,39 @@ void PrepareFuseEmptyBatchConstant(ProgramInfo &program) {
 }
 
 void BuildFuseAcrossEmptyBatch(ProgramInfo &program, const bool with_sync) {
+  const auto add_probe = [](ProgramBlock &block, const char *type, std::vector<KernelPortInfo> inputs,
+                            std::vector<KernelPortInfo> outputs = {}) {
+    KernelProgramInfo kernel;
+    program_body_fixture::UseRegisteredKernel(kernel, type, std::move(inputs), std::move(outputs));
+    AppendFuseKernel(block, std::move(kernel));
+  };
   KernelProgramInfo sync;
   sync.kernel_type = "SyncStream";
-  sync.inputs = {{6U, "stream", Om2ValueType::kUnknown}};
+  sync.inputs = {{6U, Om2ValueType::kUnknown}};
   if (with_sync) {
     program.init.regions.resize(1U);
     program.init.root_region_index = 0U;
-    AppendGenerated(program.init, "    chains_[6U].Set(reinterpret_cast<void *>(0x123U), nullptr);\n", {}, {6U});
+    add_probe(program.init, "Om2SeedFuseStream", {}, {{6U, Om2ValueType::kVoidPtr}});
     AppendFuseKernel(program.main, sync);
   }
-  AppendGenerated(program.main, R"(    auto **io = chains_[0U].GetValue<void **>();
-    chains_[1U].GetValue<uint64_t>() = *static_cast<uint64_t *>(io[0U]) + 5U;
-)",
-                  {}, {1U});
+  add_probe(program.main, "Om2SeedFuseValue", {{0U, Om2ValueType::kVoidPtr}}, {{1U, Om2ValueType::kUInt64T}});
   if (with_sync) {
     AppendFuseKernel(program.main, sync);
   }
+  AppendGenerated(program.main, {1U}, {5U});
   KernelProgramInfo alloc;
   alloc.kernel_type = "AllocBatchHbm";
   alloc.output_policy = OutputCreatePolicy::kOutputsCreator;
-  alloc.inputs = {{4U, "allocator", Om2ValueType::kUnknown}, {2U, "sizes", Om2ValueType::kUnknown}};
-  alloc.outputs = {{3U, "addrs", Om2ValueType::kUnknown}};
+  alloc.inputs = {{4U, Om2ValueType::kUnknown}, {2U, Om2ValueType::kUnknown}};
+  alloc.outputs = {{3U, Om2ValueType::kUnknown}};
   AppendFuseKernel(program.main, alloc);
   KernelProgramInfo free;
   free.kernel_type = "FreeBatchHbm";
-  free.inputs = {{3U, "addrs", Om2ValueType::kUnknown}};
+  free.inputs = {{3U, Om2ValueType::kUnknown}};
   AppendFuseKernel(program.main, free);
-  AppendGenerated(program.main,
-                  R"(    auto *addrs = chains_[3U].GetPointer<gert::ContinuousVector>();
-    if (addrs == nullptr || addrs->GetSize() != 0U) {
-      return kFailed;
-    }
-    chains_[5U].GetValue<uint64_t>() = 11U;
-)" + std::string("    if (main_direct_steps_.size() != ") +
-                      (with_sync ? "2U" : "1U") + ") {\n      return kFailed;\n    }\n",
-                  {3U}, {5U});
-  AppendGenerated(program.main, R"(    auto **io = chains_[0U].GetValue<void **>();
-    *static_cast<uint64_t *>(io[1U]) = chains_[1U].GetValue<uint64_t>() + chains_[5U].GetValue<uint64_t>();
-)",
-                  {1U, 5U});
+  AppendGenerated(program.main, {5U}, {7U});
+  add_probe(program.main, "Om2ObserveFuseValue",
+            {{0U, Om2ValueType::kVoidPtr}, {7U, Om2ValueType::kUInt64T}, {3U, Om2ValueType::kVoidPtr}});
   AppendFuseKernel(program.main, free);
 }
 
@@ -482,33 +474,32 @@ void CheckFuseAcrossEmptyBatch(ProgramInfo &program, const bool with_sync) {
   ASSERT_TRUE(program.has_serial_fused_groups);
   ASSERT_EQ(program.serial_fused_groups.size(), 1U);
   ASSERT_NO_FATAL_FAILURE(
-      ExpectGroup(program.serial_fused_groups[0U], 0U, with_sync ? 1U : 0U, with_sync ? 7U : 5U, {1U, 5U}));
+      ExpectGroup(program.serial_fused_groups[0U], 0U, with_sync ? 3U : 1U, with_sync ? 7U : 5U, {5U}));
   const size_t offset = with_sync ? 2U : 0U;
-  for (const size_t index : {1U, 2U, 5U}) {
+  for (const size_t index : {2U, 3U, 6U}) {
     EXPECT_EQ(program.main.kernels[index + offset].impl_type, KernelImplType::kEmptyImpl);
   }
   if (with_sync) {
     EXPECT_EQ(program.main.kernels[0U].impl_type, KernelImplType::kRunFuncImpl);
     EXPECT_EQ(program.main.kernels[2U].impl_type, KernelImplType::kEmptyImpl);
   }
-  EXPECT_EQ(program.main.kernels[1U + offset].output_policy, OutputCreatePolicy::kCodegenImpl);
+  EXPECT_EQ(program.main.kernels[2U + offset].output_policy, OutputCreatePolicy::kCodegenImpl);
 }
 
 void GenerateFuseAcrossEmptyBatch(ProgramInfo &program, const bool with_sync, ProgramBodyCodegenOption &option,
                                   ProgramBodyCodegenResult &generated) {
   option.model_name = "fuse_codegen_group";
-  option.interface_file_name = "fuse_codegen_group.h";
   option.source_file_name = "fuse_codegen_group.cpp";
   option.makefile_file_name = "Makefile";
   ASSERT_EQ(ProgramBodyCodegen().Generate(program, option, generated), ge::SUCCESS);
   const auto source = FuseSource(generated);
-  EXPECT_NE(source.find(with_sync ? "aclError main_fused_r0_s1()" : "aclError main_fused_r0_s0()"), std::string::npos);
-  EXPECT_NE(source.find(with_sync ? "kMainSequence[] = {0U,1073741824U,};" : "kMainSequence[] = {1073741824U,};"),
+  EXPECT_NE(source.find(with_sync ? "main_fused_r0_s3" : "main_fused_r0_s1"), std::string::npos);
+  EXPECT_NE(source.find(with_sync ? "kMainSequenceOps[] = {0U,0U,1U,0U,};" : "kMainSequenceOps[] = {0U,1U,0U,};"),
             std::string::npos);
-  EXPECT_NE(source.find("gert::Chain fused_chain_1{};"), std::string::npos);
-  EXPECT_NE(source.find("gert::Chain fused_chain_5{};"), std::string::npos);
-  EXPECT_EQ(source.find("gert::Chain fused_chain_3{};"), std::string::npos);
-  EXPECT_NE(source.find("InitEmptyBatchHbmOutput(chains_[3U])"), std::string::npos);
+  EXPECT_NE(source.find("gert::Chain local_chain_1{};"), std::string::npos);
+  EXPECT_EQ(source.find("gert::Chain local_chain_2{};"), std::string::npos);
+  EXPECT_NE(source.find(with_sync ? "{1U, true, false, 4U, 3U, 0U}" : "{1U, true, false, 2U, 3U, 0U}"),
+            std::string::npos);
   for (size_t i = 0U; i < program.main.kernels.size(); ++i) {
     EXPECT_EQ(source.find("aclError RunKernelImplM" + std::to_string(i) + "()"), std::string::npos);
   }

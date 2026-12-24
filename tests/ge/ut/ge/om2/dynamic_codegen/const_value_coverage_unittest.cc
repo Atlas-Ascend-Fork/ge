@@ -27,6 +27,9 @@
 #include "graph/utils/tensor_utils.h"
 #include "kernel/known_subgraph/davinci_model_kernel.h"
 #include "stage/stage_splitter.h"
+#include "program_body_codegen_fixture.h"
+#include "stub/gert_runtime_stub.h"
+#include "common/om2/dynamic_codegen/plan_emitter.h"
 
 namespace gert {
 namespace om2 {
@@ -69,7 +72,7 @@ class ConstantConsumer final : public KernelCodeBuilder {
       return ge::GRAPH_PARAM_INVALID;
     }
     info.execution_node_name = context.node.GetNamePtr();
-    info.inputs = {{context.input_chain_indices.at(0U), "constant", static_cast<Type>(type)}};
+    info.inputs = {{context.input_chain_indices.at(0U), static_cast<Type>(type)}};
     return ge::GRAPH_SUCCESS;
   }
 };
@@ -100,7 +103,9 @@ class ConstantGraph {
     ASSERT_EQ(normalizer.Normalize(graph, info.chains), ge::GRAPH_SUCCESS);
     std::vector<uint32_t> inputs, outputs;
     ASSERT_EQ(normalizer.GetInputChainIndices(*node, inputs), ge::GRAPH_SUCCESS);
-    KernelCollectContext context(*node, inputs, outputs);
+    const std::vector<Chain> input_chains;
+    const std::vector<uint32_t> restored_indices;
+    KernelCollectContext context(*node, inputs, outputs, input_chains, restored_indices);
     auto builder = KernelCodeBuilderFactory::GetInstance().Create("Om2ConstantCoverageConsumer");
     ASSERT_NE(builder, nullptr);
     info.main.kernels.resize(1U);
@@ -317,6 +322,102 @@ struct TensorSnapshot {
   uint64_t weight_data_offset;
   uint64_t weight_data_size;
 };
+
+std::string EmitTensorLeaves(const std::vector<CustomConstRestoreDescriptor> &constants) {
+  codegen_detail::DynamicProgramModel model{};
+  model.custom_const_chains = constants;
+  codegen_detail::PlanArrays arrays;
+  RuntimeSourceRequirements requirements;
+  EXPECT_FALSE(codegen_detail::EmitCustomConstChainRef(model, arrays, requirements).empty());
+  return arrays.Source();
+}
+
+TEST(Om2ConstValueCoverage, TensorLeavesUseValidRankPrefixesAndInternCompleteValues) {
+  for (const auto rank : std::array<size_t, 2U>{{0U, Shape::kMaxDimNum}}) {
+    Tensor tensor({{}, {}}, {ge::FORMAT_ND, ge::FORMAT_ND, {}}, kOnHost, ge::DT_INT32, nullptr);
+    tensor.SetSize(0U);
+    std::string dims;
+    for (size_t i = 0U; i < rank; ++i) {
+      const auto dim = i == 0U ? 0 : -static_cast<int64_t>(i);
+      tensor.MutableOriginShape().AppendDim(dim);
+      tensor.MutableStorageShape().AppendDim(dim);
+      dims += (i == 0U ? "" : ", ") + std::to_string(dim);
+    }
+    const auto first = CollectCustom(Kind::kTensor, Type::kGertTensorPtr, ObjectBytes(tensor), "first");
+    auto second = first;
+    second.chain_index = first.chain_index + 1U;
+    const auto source = EmitTensorLeaves({first, second});
+    const auto declaration = source.find("const TensorConstDef ");
+    ASSERT_NE(declaration, std::string::npos);
+    EXPECT_EQ(source.find("const TensorConstDef ", declaration + 1U), std::string::npos);
+    EXPECT_NE(source.find("{" + dims + "}, {" + dims + "}"), std::string::npos);
+    tensor.SetDataType(ge::DT_FLOAT);
+    second = CollectCustom(Kind::kTensor, Type::kGertTensorPtr, ObjectBytes(tensor), "different");
+    second.chain_index = first.chain_index + 1U;
+    const auto changed = EmitTensorLeaves({first, second});
+    const auto one = changed.find("const TensorConstDef ");
+    ASSERT_NE(one, std::string::npos);
+    EXPECT_NE(changed.find("const TensorConstDef ", one + 1U), std::string::npos);
+  }
+}
+
+ge::graphStatus CheckIndependentTensorConstants(KernelContext *context) {
+  auto *events = context->GetInputValue<uint64_t *>(0U);
+  auto *first = context->GetInputValue<Tensor *>(1U);
+  auto *second = context->GetInputValue<Tensor *>(2U);
+  if (events == nullptr || first == nullptr || second == nullptr || first == second ||
+      first->GetStorageShape().GetDimNum() != 1U || second->GetStorageShape().GetDimNum() != 1U ||
+      first->GetStorageShape().GetDim(0U) != (events[0U] == 0U ? 3 : 99) || second->GetStorageShape().GetDim(0U) != 3) {
+    return ge::GRAPH_FAILED;
+  }
+  first->MutableStorageShape().SetDim(0U, 99);
+  ++events[0U];
+  return ge::GRAPH_SUCCESS;
+}
+REGISTER_KERNEL(Om2IndependentTensorConstantsProbe).RunFunc(CheckIndependentTensorConstants);
+
+class TensorConstSoUT : public ge::om2_test::DynamicPackageTest {};
+TEST_F(TensorConstSoUT, SharedDefinitionRestoresTwoIndependentWritableTensors) {
+  // slow_test_limit = 5000
+  // Compiles and loads one generated SO to verify independent Tensor restoration.
+  ge::GetThreadLocalContext().SetGraphOption(
+      {{"ge.buildConfig", "make -s CXXFLAGS='-std=c++17 -fPIC -O0 -D_GLIBCXX_USE_CXX11_ABI=0'"}});
+  GertRuntimeStub runtime;
+  Tensor tensor({{3}, {3}}, {ge::FORMAT_ND, ge::FORMAT_ND, {}}, kOnHost, ge::DT_INT32, nullptr);
+  tensor.SetSize(0U);
+  auto constant = CollectCustom(Kind::kTensor, Type::kGertTensorPtr, ObjectBytes(tensor), "tensor");
+  auto program = program_body_fixture::RegistryBindingProgram(false);
+  for (const uint32_t chain : {2U, 3U}) {
+    program.chains.push_back({chain, ChainSourceKind::kConstant});
+    constant.chain_index = chain;
+    program.custom_const_chains.push_back(constant);
+  }
+  program_body_fixture::UseRegisteredKernel(program.main.kernels[0U], "Om2IndependentTensorConstantsProbe",
+                                            {{0U}, {2U}, {3U}});
+  ProgramBodyCodegenOption option;
+  option.model_name = "tensor_leaf_probe";
+  option.source_file_name = "tensor_leaf_probe.cpp";
+  option.makefile_file_name = "Makefile";
+  ProgramBodyCodegenResult generated;
+  ASSERT_EQ(ProgramBodyCodegen().Generate(program, option, generated), ge::SUCCESS);
+  GertModelDataFile so;
+  ASSERT_EQ(
+      ge::Om2Utils::CompileGeneratedCppToSo(generated.artifacts, {option.model_name, option.model_name, 0U}, so, false),
+      ge::SUCCESS);
+  uint64_t events[1U]{};
+  ge::om2_test::GeneratedModelRunner runner;
+  ASSERT_TRUE(runner.Open(so)) << runner.Error();
+  GertModelDynamicLoadConfig dynamic;
+  dynamic.rt_session = events;
+  GertModelLoadConfig load;
+  load.dynamic_config = &dynamic;
+  ASSERT_EQ(runner.Load(load), ACL_SUCCESS);
+  for (size_t i = 0U; i < 2U; ++i) {
+    ASSERT_EQ(runner.Run({}), ACL_SUCCESS);
+  }
+  EXPECT_EQ(events[0U], 2U);
+  EXPECT_EQ(runner.Unload(), ACL_SUCCESS);
+}
 
 TEST(Om2ConstValueCoverage, TensorRestorationNormalizesShapeOnlyTensorAcrossPolymorphicConsumers) {
   Tensor tensor({{3, 2}, {6}}, {ge::FORMAT_ND, ge::FORMAT_NCHW, {}}, kOnHost, ge::DT_INT32, nullptr);

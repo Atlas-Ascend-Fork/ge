@@ -462,7 +462,6 @@ set(BASE_COMMON_TEST_FILES
     "om2/dynamic_codegen/exec_const_packer_unittest.cc"
     "om2/dynamic_codegen/kernel_collect_coverage_unittest.cc"
     "om2/dynamic_codegen/program_codegen_coverage_unittest.cc"
-    "om2/dynamic_codegen/program_info_dumper_unittest.cc"
     "om2/dynamic_codegen/const_metadata_isolation_unittest.cc"
     "om2/dynamic_codegen/host_metadata_isolation_unittest.cc"
     "om2/dynamic_codegen/kernel_contract_unittest.cc"

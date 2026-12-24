@@ -19,7 +19,9 @@
 
 namespace gert {
 namespace om2 {
-std::shared_ptr<KernelCodeBuilder> CreateCacheableResolveFuncHandleCodeBuilder(size_t slot_id, uint32_t bin_chain,
+inline constexpr char kResolveHelper[] = "ResolveCachedFuncHandle";
+inline constexpr size_t kCacheOperand = 5U;
+std::shared_ptr<KernelCodeBuilder> CreateCacheableResolveFuncHandleCodeBuilder(uint32_t cache_chain, uint32_t bin_chain,
                                                                                uint32_t key_chain, uint32_t name_chain,
                                                                                uint32_t flag_chain, uint32_t out_chain,
                                                                                bool kernel_name_is_const);

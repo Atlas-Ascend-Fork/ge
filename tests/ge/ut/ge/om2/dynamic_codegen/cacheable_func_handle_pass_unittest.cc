@@ -8,6 +8,7 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 
+#include <algorithm>
 #include <array>
 #include <cstdio>
 #include <cstring>
@@ -20,6 +21,7 @@
 #include "common/om2/dynamic_codegen/info_collect/kernel/engine/aicore/resolve_func_handle_kernel_code_builder.h"
 #include "common/om2/dynamic_codegen/pass/cacheable_func_handle_pass.h"
 #include "common/om2/dynamic_codegen/pass/program_optimizer.h"
+#include "framework/common/gert_model_data_utils.h"
 #include "program_body_codegen_fixture.h"
 #include "stub/gert_runtime_stub.h"
 
@@ -38,11 +40,11 @@ KernelProgramInfo ResolveKernel() {
   KernelProgramInfo kernel;
   kernel.execution_node_name = "resolve";
   kernel.kernel_type = kResolve;
-  kernel.inputs = {{kBin, "binary", Om2ValueType::kVoidPtr},
-                   {kTilingKey, "tiling_key", Om2ValueType::kUInt64T},
-                   {kName, "kernel_name", Om2ValueType::kCStringPtr},
-                   {kFlag, "with_handle", Om2ValueType::kUInt32T}};
-  kernel.outputs = {{kHandle, "function", Om2ValueType::kVoidPtr}};
+  kernel.inputs = {{kBin, Om2ValueType::kVoidPtr},
+                   {kTilingKey, Om2ValueType::kUInt64T},
+                   {kName, Om2ValueType::kCStringPtr},
+                   {kFlag, Om2ValueType::kUInt32T}};
+  kernel.outputs = {{kHandle, Om2ValueType::kVoidPtr}};
   return kernel;
 }
 
@@ -66,7 +68,7 @@ ProgramInfo NewProgram() {
   program.main.regions.resize(1U);
   program.chains.resize(kHandle + 1U);
   for (uint32_t i = 0U; i < program.chains.size(); ++i) {
-    program.chains[i] = {i, i + 1U, ChainSourceKind::kKernelOutput};
+    program.chains[i] = {i, ChainSourceKind::kKernelOutput};
   }
   return program;
 }
@@ -79,7 +81,25 @@ void ExpectPassRun(ProgramInfo &program, const bool expected_changed) {
   EXPECT_EQ(changed, expected_changed);
 }
 
-void ExpectRewrite(const KernelProgramInfo &kernel, const uint32_t slot, const bool const_name) {
+size_t PrivateChainCount(const ProgramInfo &program) {
+  return std::count_if(program.chains.begin(), program.chains.end(),
+                       [](const auto &chain) { return chain.source_kind == ChainSourceKind::kKernelPrivate; });
+}
+
+void ExpectPrivateSuffix(const ProgramInfo &program, size_t base, size_t count) {
+  size_t actual = 0U;
+  ASSERT_TRUE(GetKernelPrivateChainBase(program.chains, actual));
+  EXPECT_EQ(actual, base);
+  ASSERT_EQ(program.chains.size(), base + count);
+  for (size_t i = base; i < program.chains.size(); ++i) {
+    EXPECT_EQ(program.chains[i].index, i);
+    EXPECT_EQ(program.chains[i].source_kind, ChainSourceKind::kKernelPrivate);
+    EXPECT_EQ(program.chains[i].binding_phase, ChainBindingPhase::kNone);
+    EXPECT_EQ(program.chains[i].binding_kind, ChainBindingKind::kNone);
+  }
+}
+
+void ExpectRewrite(const KernelProgramInfo &kernel, const uint32_t cache_chain, const bool const_name) {
   EXPECT_EQ(kernel.kernel_type, kResolve);
   EXPECT_EQ(kernel.impl_type, KernelImplType::kCodegenImpl);
   EXPECT_EQ(kernel.output_policy, OutputCreatePolicy::kGraphBound);
@@ -92,16 +112,19 @@ void ExpectRewrite(const KernelProgramInfo &kernel, const uint32_t slot, const b
   EXPECT_EQ(kernel.outputs[0U].chain_index, kHandle);
   ASSERT_NE(kernel.code_builder, nullptr);
   const auto expected =
-      CreateCacheableResolveFuncHandleCodeBuilder(slot, kBin, kTilingKey, kName, kFlag, kHandle, const_name);
+      CreateCacheableResolveFuncHandleCodeBuilder(cache_chain, kBin, kTilingKey, kName, kFlag, kHandle, const_name);
   ASSERT_NE(expected, nullptr);
-  std::string actual_code;
-  std::string expected_code;
-  ASSERT_EQ(kernel.code_builder->GenerateKernelCode("Resolve", actual_code), ge::GRAPH_SUCCESS);
-  ASSERT_EQ(expected->GenerateKernelCode("Resolve", expected_code), ge::GRAPH_SUCCESS);
-  EXPECT_EQ(actual_code, expected_code);
+  CodegenKernelDesc actual_spec;
+  CodegenKernelDesc expected_spec;
+  ASSERT_EQ(kernel.code_builder->DescribeKernel(actual_spec), ge::GRAPH_SUCCESS);
+  ASSERT_EQ(expected->DescribeKernel(expected_spec), ge::GRAPH_SUCCESS);
+  EXPECT_EQ(KernelCallKey(actual_spec), KernelCallKey(expected_spec));
+  EXPECT_EQ(actual_spec.chains, expected_spec.chains);
+  ASSERT_EQ(actual_spec.chains.size(), 6U);
+  EXPECT_EQ(actual_spec.chains[5U], cache_chain);
 }
 
-TEST(CacheableFuncHandlePassUT, AssignsConsecutiveSlotsAndIsIdempotent) {
+TEST(CacheableFuncHandlePassUT, AssignsConsecutivePrivateChainsAndIsIdempotent) {
   auto program = NewProgram();
   auto &main = program.main;
   main.regions.resize(2U);
@@ -112,19 +135,51 @@ TEST(CacheableFuncHandlePassUT, AssignsConsecutiveSlotsAndIsIdempotent) {
   const auto nested = AddKernel(main, ResolveKernel(), 1U);
   const auto last = AddKernel(main, ResolveKernel());
   ASSERT_NO_FATAL_FAILURE(ExpectPassRun(program, true));
-  ASSERT_EQ(program.func_handle_cache_slot_count, 3U);
-  ASSERT_NO_FATAL_FAILURE(ExpectRewrite(main.kernels[first], 0U, false));
-  ASSERT_NO_FATAL_FAILURE(ExpectRewrite(main.kernels[nested], 1U, false));
-  ASSERT_NO_FATAL_FAILURE(ExpectRewrite(main.kernels[last], 2U, false));
+  ASSERT_EQ(PrivateChainCount(program), 3U);
+  ASSERT_NO_FATAL_FAILURE(ExpectPrivateSuffix(program, 6U, 3U));
+  ASSERT_NO_FATAL_FAILURE(ExpectRewrite(main.kernels[first], 6U, false));
+  ASSERT_NO_FATAL_FAILURE(ExpectRewrite(main.kernels[nested], 7U, false));
+  ASSERT_NO_FATAL_FAILURE(ExpectRewrite(main.kernels[last], 8U, false));
   auto converted_builder = main.kernels[first].code_builder;
   ASSERT_NO_FATAL_FAILURE(ExpectPassRun(program, false));
-  EXPECT_EQ(program.func_handle_cache_slot_count, 3U);
+  EXPECT_EQ(PrivateChainCount(program), 3U);
   EXPECT_EQ(main.kernels[first].code_builder, converted_builder);
 
   const auto new_kernel = AddKernel(main, ResolveKernel());
   ASSERT_NO_FATAL_FAILURE(ExpectPassRun(program, true));
-  EXPECT_EQ(program.func_handle_cache_slot_count, 4U);
-  ASSERT_NO_FATAL_FAILURE(ExpectRewrite(main.kernels[new_kernel], 3U, false));
+  EXPECT_EQ(PrivateChainCount(program), 4U);
+  ASSERT_NO_FATAL_FAILURE(ExpectPrivateSuffix(program, 6U, 4U));
+  ASSERT_NO_FATAL_FAILURE(ExpectRewrite(main.kernels[new_kernel], 9U, false));
+}
+
+TEST(CacheableFuncHandlePassUT, DoesNotRewriteGraphPortsThatAddressPrivateChains) {
+  for (const bool output : {false, true}) {
+    auto program = NewProgram();
+    program.chains.push_back({6U, ChainSourceKind::kKernelPrivate});
+    auto kernel = ResolveKernel();
+    (output ? kernel.outputs[0U] : kernel.inputs[0U]).chain_index = 6U;
+    AddKernel(program.main, std::move(kernel));
+    ASSERT_NO_FATAL_FAILURE(ExpectPassRun(program, false));
+    ASSERT_NO_FATAL_FAILURE(ExpectPrivateSuffix(program, 6U, 1U));
+    EXPECT_EQ(program.main.kernels[0U].impl_type, KernelImplType::kRunFuncImpl);
+  }
+}
+
+TEST(CacheableFuncHandlePassUT, RejectsMalformedPrivateTailBeforeAllocatingCacheChains) {
+  for (const bool wrong_id : {false, true}) {
+    auto program = NewProgram();
+    program.chains.push_back({wrong_id ? UINT32_MAX : 6U, ChainSourceKind::kKernelPrivate});
+    if (!wrong_id) {
+      program.chains.push_back({7U, ChainSourceKind::kKernelOutput});
+    }
+    AddKernel(program.main, ResolveKernel());
+    const auto count = program.chains.size();
+    bool changed = true;
+    EXPECT_NE(CacheableFuncHandlePass().Run(program, ProgramOptimizeOption{}, changed), ge::SUCCESS);
+    EXPECT_FALSE(changed);
+    EXPECT_EQ(program.chains.size(), count);
+    EXPECT_EQ(program.main.kernels[0U].impl_type, KernelImplType::kRunFuncImpl);
+  }
 }
 
 TEST(CacheableFuncHandlePassUT, OnlyRewritesSingleReferenceMainKernels) {
@@ -143,8 +198,8 @@ TEST(CacheableFuncHandlePassUT, OnlyRewritesSingleReferenceMainKernels) {
     AddKernel(*block, ResolveKernel());
   }
   ASSERT_NO_FATAL_FAILURE(ExpectPassRun(program, true));
-  EXPECT_EQ(program.func_handle_cache_slot_count, 1U);
-  ASSERT_NO_FATAL_FAILURE(ExpectRewrite(main.kernels[eligible], 0U, false));
+  EXPECT_EQ(PrivateChainCount(program), 1U);
+  ASSERT_NO_FATAL_FAILURE(ExpectRewrite(main.kernels[eligible], 6U, false));
   for (const auto *kernel :
        {&main.kernels[shared], &main.kernels[unreferenced], &program.init.kernels[0U], &program.deinit.kernels[0U]}) {
     EXPECT_EQ(kernel->impl_type, KernelImplType::kRunFuncImpl);
@@ -187,7 +242,7 @@ TEST(CacheableFuncHandlePassUT, RejectsWrongImplementationPolicyArityAndInvalidC
   }
   const auto original = main.kernels;
   ASSERT_NO_FATAL_FAILURE(ExpectPassRun(program, false));
-  EXPECT_EQ(program.func_handle_cache_slot_count, 0U);
+  EXPECT_EQ(PrivateChainCount(program), 0U);
   ASSERT_EQ(main.kernels.size(), original.size());
   for (size_t i = 0U; i < original.size(); ++i) {
     EXPECT_EQ(main.kernels[i].impl_type, original[i].impl_type);
@@ -202,8 +257,8 @@ TEST(CacheableFuncHandlePassUT, AcceptsDefaultOutputsCreatorAndRewritesToGraphBo
   resolver.output_policy = OutputCreatePolicy::kOutputsCreator;
   const auto index = AddKernel(program.main, std::move(resolver));
   ASSERT_NO_FATAL_FAILURE(ExpectPassRun(program, true));
-  EXPECT_EQ(program.func_handle_cache_slot_count, 1U);
-  ASSERT_NO_FATAL_FAILURE(ExpectRewrite(program.main.kernels[index], 0U, false));
+  EXPECT_EQ(PrivateChainCount(program), 1U);
+  ASSERT_NO_FATAL_FAILURE(ExpectRewrite(program.main.kernels[index], 6U, false));
 }
 
 TEST(CacheableFuncHandlePassUT, RequiresConstantNameWithoutAMainProducer) {
@@ -217,44 +272,50 @@ TEST(CacheableFuncHandlePassUT, RequiresConstantNameWithoutAMainProducer) {
       if (main_producer) {
         KernelProgramInfo write_name;
         write_name.kernel_type = "ReplaceName";
-        write_name.outputs = {{kName, "written_name", Om2ValueType::kCStringPtr}};
+        write_name.outputs = {{kName, Om2ValueType::kCStringPtr}};
         AddKernel(main, std::move(write_name));
       }
       const auto resolve = AddKernel(main, ResolveKernel());
       ASSERT_NO_FATAL_FAILURE(ExpectPassRun(program, true));
       ASSERT_NO_FATAL_FAILURE(
-          ExpectRewrite(main.kernels[resolve], 0U, (source == ChainSourceKind::kConstant) && !main_producer));
+          ExpectRewrite(main.kernels[resolve], 6U, (source == ChainSourceKind::kConstant) && !main_producer));
     }
   }
 }
 
-class ResolveProbeBuilder final : public KernelCodeBuilder {
- public:
-  explicit ResolveProbeBuilder(std::string body) : body_(std::move(body)) {}
-
-  ge::graphStatus Collect(const KernelCollectContext &, KernelProgramInfo &) override {
-    return ge::GRAPH_PARAM_INVALID;
+ge::graphStatus SeedResolveInputs(KernelContext *context) {
+  auto *values = context->GetInputValue<uintptr_t *>(0U);
+  if (values[6U] != 0U) {
+    reinterpret_cast<void (*)(void *)>(values[6U])(reinterpret_cast<void *>(values[7U]));
   }
-
-  ge::graphStatus GenerateKernelCode(const std::string &symbol, std::string &code) const override {
-    code = "  aclError " + symbol + "() {\n    auto *values = chains_[0U].GetValue<uintptr_t *>();\n" + body_ +
-           "    return kOk;\n  }\n";
-    return ge::GRAPH_SUCCESS;
+  context->GetOutput(0U)->Set(reinterpret_cast<void *>(values[0U]), nullptr);
+  *context->GetOutputPointer<uint64_t>(1U) = values[1U];
+  if (context->GetOutputNum() == 4U) {
+    context->GetOutput(2U)->Set(reinterpret_cast<void *>(values[2U]), nullptr);
   }
+  *context->GetOutputPointer<uint32_t>(context->GetOutputNum() - 1U) = static_cast<uint32_t>(values[3U]);
+  if (context->GetInputNum() > 1U) {
+    values[5U] = reinterpret_cast<uintptr_t>(context->GetInputValue<void *>(1U));
+  }
+  return ge::GRAPH_SUCCESS;
+}
+ge::graphStatus ObserveResolveOutput(KernelContext *context) {
+  auto *values = context->GetInputValue<uintptr_t *>(0U);
+  values[4U] = reinterpret_cast<uintptr_t>(context->GetInputValue<void *>(1U));
+  return ge::GRAPH_SUCCESS;
+}
+REGISTER_KERNEL(Om2SeedResolveProbe).RunFunc(SeedResolveInputs);
+REGISTER_KERNEL(Om2ObserveResolveProbe).RunFunc(ObserveResolveOutput);
 
- private:
-  std::string body_;
-};
-
-void AddProbe(ProgramBlock &block, const char *name, std::string body, std::vector<KernelPortInfo> inputs,
+void AddProbe(ProgramBlock &block, const char *name, const char *type, std::vector<KernelPortInfo> inputs,
               std::vector<KernelPortInfo> outputs) {
   KernelProgramInfo kernel;
   kernel.execution_node_name = name;
-  kernel.kernel_type = "Om2ResolveFuncTestProbe";
-  kernel.impl_type = KernelImplType::kCodegenImpl;
-  kernel.inputs = std::move(inputs);
+  kernel.kernel_type = type;
+  kernel.impl_type = KernelImplType::kRunFuncImpl;
+  kernel.inputs = {{0U, Om2ValueType::kVoidPtr}};
+  kernel.inputs.insert(kernel.inputs.end(), inputs.begin(), inputs.end());
   kernel.outputs = std::move(outputs);
-  kernel.code_builder = std::make_shared<ResolveProbeBuilder>(std::move(body));
   AddKernel(block, std::move(kernel));
 }
 
@@ -267,39 +328,84 @@ struct ResolveOptions {
 void PrepareResolveProgram(const ResolveOptions &options, ProgramInfo &program) {
   program = NewProgram();
   program.resources = program_body_fixture::LifecycleProgram().resources;
-  program.chains[0U] = {0U, 1U, ChainSourceKind::kRuntimeBinding, ChainBindingPhase::kLoad,
-                        ChainBindingKind::kRtSession};
+  program.chains[0U] = {0U, ChainSourceKind::kRuntimeBinding, ChainBindingPhase::kLoad, ChainBindingKind::kRtSession};
   auto &main = program.main;
   auto resolve = ResolveKernel();
   // A standard REGISTER_KERNEL(RunFunc) supplies the collector with a default NullCreator.
   resolve.output_policy = OutputCreatePolicy::kOutputsCreator;
   auto seed_ports = resolve.inputs;
-  std::string seed_body = R"(    if (values[6U] != 0U) {
-      reinterpret_cast<void (*)(void *)>(values[6U])(reinterpret_cast<void *>(values[7U]));
-    }
-    chains_[1U].Set(reinterpret_cast<void *>(values[0U]), nullptr);
-    chains_[2U].GetValue<uint64_t>() = values[1U];
-    chains_[4U].GetValue<uint32_t>() = static_cast<uint32_t>(values[3U]);
-)";
   if (options.const_name) {
     program.chains[kName].source_kind = ChainSourceKind::kConstant;
     ExecConstPacker packer;
     ASSERT_EQ(packer.Add(kName, kConstName, sizeof(kConstName), true), ge::GRAPH_SUCCESS);
     ASSERT_EQ(packer.Finalize(program), ge::GRAPH_SUCCESS);
     seed_ports.erase(seed_ports.begin() + 2U);
-  } else {
-    seed_body += "    chains_[3U].Set(reinterpret_cast<void *>(values[2U]), nullptr);\n";
   }
   std::vector<KernelPortInfo> seed_inputs;
   if (options.inspect_previous_output) {
-    seed_body += "    values[5U] = reinterpret_cast<uintptr_t>(chains_[5U].GetValue<void *>());\n";
     seed_inputs = resolve.outputs;
   }
-  AddProbe(main, "seed_func_handle_inputs", std::move(seed_body), std::move(seed_inputs), std::move(seed_ports));
+  AddProbe(main, "seed_func_handle_inputs", "Om2SeedResolveProbe", std::move(seed_inputs), std::move(seed_ports));
   AddKernel(main, resolve);
-  AddProbe(main, "observe_func_handle",
-           "    values[4U] = reinterpret_cast<uintptr_t>(chains_[5U].GetValue<void *>());\n", resolve.outputs, {});
-  main.kernel_dependencies = {{0U, 1U}, {1U, 2U}};
+  if (!options.inspect_previous_output) {
+    const uint32_t copied_handle = static_cast<uint32_t>(program.chains.size());
+    program.chains.push_back({copied_handle, ChainSourceKind::kKernelOutput});
+    auto point = program_body_fixture::PointKernel({kHandle}, {copied_handle});
+    // Preserve the NORMAL lane of Resolve; Point has no memory scheduling work.
+    point.kernel_type = "Om2NormalHandlePoint";
+    point.execution_node_name = "copy_resolved_handle";
+    AddKernel(main, std::move(point));
+    AddProbe(main, "observe_func_handle", "Om2ObserveResolveProbe", {{copied_handle, Om2ValueType::kVoidPtr}}, {});
+    main.kernel_dependencies = {{0U, 1U}, {1U, 2U}, {2U, 3U}};
+  } else {
+    AddProbe(main, "observe_func_handle", "Om2ObserveResolveProbe", resolve.outputs, {});
+    main.kernel_dependencies = {{0U, 1U}, {1U, 2U}};
+  }
+}
+
+constexpr char kCreateResolveOutput[] = "{0U, true, false, 1U, 0U, 0U}";
+
+void CheckCachedResolveSource(const ResolveOptions &options, const ProgramBodyCodegenResult &generated) {
+  std::string source;
+  size_t resolver_assets = 0U;
+  bool model_calls_resolver = false;
+  for (const auto &artifact : generated.artifacts) {
+    const std::string_view file(reinterpret_cast<const char *>(artifact.data.get()), artifact.data_size);
+    const std::string_view name = GertGetStr(artifact.file_name);
+    constexpr std::string_view resolver = "static inline aclError ResolveCachedFuncHandle(";
+    constexpr std::string_view call = "ResolveCachedFuncHandle((*binding[";
+    if (file.find(call) != std::string_view::npos) {
+      model_calls_resolver = true;
+      EXPECT_EQ(file.find(resolver), std::string_view::npos);
+      EXPECT_NE(file.find("#include \"runtime/kernel/om2_dyn_resolve_func_handle.h\""), std::string_view::npos);
+    }
+    if (name == "runtime/kernel/om2_dyn_resolve_func_handle.h") {
+      ++resolver_assets;
+      EXPECT_NE(file.find(resolver), std::string_view::npos);
+      EXPECT_NE(file.find("cache_chain.GetPointer<ResolveCache>()"), std::string_view::npos);
+    } else {
+      EXPECT_EQ(file.find(resolver), std::string_view::npos);
+    }
+    source.append(file);
+  }
+  EXPECT_TRUE(model_calls_resolver);
+  EXPECT_EQ(resolver_assets, 1U);
+  EXPECT_EQ(source.find(kCreateResolveOutput), std::string::npos);
+  if (options.threads > 1U) {
+    EXPECT_NE(source.find("main_fused_w2_"), std::string::npos);
+    EXPECT_NE(source.find("GeOm2RunStaticWorkerPool(worker_pool_"), std::string::npos);
+  } else if (!options.inspect_previous_output) {
+    EXPECT_NE(source.find("main_fused_r0_s1\", false"), std::string::npos);
+  }
+  EXPECT_EQ(source.find("aclError RunKernelImplM1()"), std::string::npos);
+  EXPECT_NE(source.find("std::array<ResolveCache, 1U> resolve_caches_{};"), std::string::npos);
+  EXPECT_NE(source.find("chains_[" + std::to_string(options.inspect_previous_output ? 6U : 7U) +
+                        "U + i].Set(&resolve_caches_[i], nullptr)"),
+            std::string::npos);
+  EXPECT_EQ(source.find("FuncHandleCacheSlot"), std::string::npos);
+  EXPECT_EQ(source.find("kBoundCacheSlots"), std::string::npos);
+  EXPECT_NE(source.find("(*binding[7U].chain), " + std::string(options.const_name ? "true" : "false") + ")"),
+            std::string::npos);
 }
 
 void BuildResolveSo(const ResolveOptions &options, ProgramInfo &program, GertModelDataFile &so) {
@@ -308,39 +414,26 @@ void BuildResolveSo(const ResolveOptions &options, ProgramInfo &program, GertMod
 
   ProgramBodyCodegenOption codegen;
   codegen.model_name = "cacheable_func_handle";
-  codegen.interface_file_name = "cacheable_func_handle.h";
   codegen.source_file_name = "cacheable_func_handle.cpp";
   codegen.makefile_file_name = "Makefile";
   codegen.thread_num = options.threads;
   ProgramBodyCodegenResult generated;
   ASSERT_EQ(ProgramBodyCodegen().Generate(program, codegen, generated), ge::SUCCESS);
-  constexpr char kCreateResolveOutput[] = "CreateContextOutput(kOm2Model.program.main[1U])";
   bool has_creator_call = false;
   for (const auto &artifact : generated.artifacts) {
     const std::string source(reinterpret_cast<const char *>(artifact.data.get()), artifact.data_size);
-    EXPECT_EQ(source.find("func_handle_cache_"), std::string::npos);
+    EXPECT_EQ(source.find("func_handle_cache_[0U]"), std::string::npos);
     EXPECT_EQ(source.find("ResolveCachedFuncHandle"), std::string::npos);
     has_creator_call = has_creator_call || source.find(kCreateResolveOutput) != std::string::npos;
   }
   EXPECT_TRUE(has_creator_call);
 
   ASSERT_EQ(ProgramOptimizer(ProgramOptimizeOption{options.threads}).Run(program), ge::SUCCESS);
-  ASSERT_EQ(program.func_handle_cache_slot_count, 1U);
-  ASSERT_NO_FATAL_FAILURE(ExpectRewrite(main.kernels[1U], 0U, options.const_name));
+  ASSERT_EQ(PrivateChainCount(program), 1U);
+  ASSERT_NO_FATAL_FAILURE(
+      ExpectRewrite(main.kernels[1U], static_cast<uint32_t>(program.chains.size() - 1U), options.const_name));
   ASSERT_EQ(ProgramBodyCodegen().Generate(program, codegen, generated), ge::SUCCESS);
-  std::string source;
-  for (const auto &artifact : generated.artifacts) {
-    source.append(reinterpret_cast<const char *>(artifact.data.get()), artifact.data_size);
-  }
-  EXPECT_EQ(source.find(kCreateResolveOutput), std::string::npos);
-  if (options.threads > 1U) {
-    EXPECT_NE(source.find("aclError main_fused_w2_u0()"), std::string::npos);
-    EXPECT_NE(source.find("GeOm2RunStaticWorkerPool(worker_pool_"), std::string::npos);
-  } else {
-    EXPECT_NE(source.find("aclError main_fused_r0_s0()"), std::string::npos);
-  }
-  EXPECT_EQ(source.find("aclError RunKernelImplM1()"), std::string::npos);
-  EXPECT_NE(source.find("std::array<FuncHandleCacheSlot, 1U>"), std::string::npos);
+  ASSERT_NO_FATAL_FAILURE(CheckCachedResolveSource(options, generated));
   ASSERT_EQ(ge::Om2Utils::CompileGeneratedCppToSo(generated.artifacts, {codegen.model_name, codegen.model_name, 0U}, so,
                                                   false),
             ge::SUCCESS);
@@ -662,6 +755,8 @@ void CheckResolveFailures(bool by_name, FuncLookupObserver &lookup, ResolveInvoc
 TEST_F(CacheableFuncHandleSoUT, LookupErrorsAndNullResultsPreservePreviousHandleAndOutput) {
   // slow_test_limit = 9000
   // Compiles generated model SOs as part of this test.
+  GertRuntimeStub runtime;
+  runtime.GetSlogStub().SetLevel(DLOG_INFO);
   for (const bool by_name : {false, true}) {
     SCOPED_TRACE(by_name);
     FuncLookupObserver lookup;
@@ -677,7 +772,13 @@ TEST_F(CacheableFuncHandleSoUT, LookupErrorsAndNullResultsPreservePreviousHandle
     ge::om2_test::GeneratedModelRunner runner;
     ASSERT_TRUE(runner.Open(so)) << runner.Error();
     ASSERT_EQ(invocation.Load(runner, program), ACL_SUCCESS);
+    runtime.GetSlogStub().Clear();
     ASSERT_EQ(runner.Run(GertModelRunConfig{}), ACL_SUCCESS);
+    const auto logs = runtime.GetSlogStub().GetLogs(DLOG_INFO);
+    EXPECT_EQ(std::count_if(
+                  logs.begin(), logs.end(),
+                  [](const auto &log) { return log.content.find("[KernelTrace][resolve_1]") != std::string::npos; }),
+              1);
     ASSERT_EQ(lookup.calls.size(), 1U);
     const auto first = invocation.Output();
     ASSERT_EQ(first, lookup.HandleForCall(0U));
@@ -747,6 +848,7 @@ TEST_F(CacheableFuncHandleSoUT, FusedThreeWorkersResolveOnNormalLaneAndCacheHits
   // slow_test_limit = 5000
   // Compiles generated model SOs as part of this test.
   GertRuntimeStub runtime(std::make_unique<RuntimeStubImpl>(), true, nullptr);
+  runtime.GetSlogStub().SetLevel(DLOG_INFO);
   FuncLookupObserver lookup;
   ProgramInfo program;
   GertModelDataFile so;
@@ -758,9 +860,12 @@ TEST_F(CacheableFuncHandleSoUT, FusedThreeWorkersResolveOnNormalLaneAndCacheHits
   ge::om2_test::GeneratedModelRunner runner;
   ASSERT_TRUE(runner.Open(so)) << runner.Error();
   ASSERT_EQ(invocation.Load(runner, program), ACL_SUCCESS);
+  runtime.GetSlogStub().Clear();
   ASSERT_EQ(runner.Run(GertModelRunConfig{}), ACL_SUCCESS);
   ASSERT_EQ(runner.Run(GertModelRunConfig{}), ACL_SUCCESS);
   ASSERT_EQ(lookup.calls.size(), 1U);
+  EXPECT_EQ(runtime.GetSlogStub().FindLog(DLOG_INFO, "[KernelTrace][resolve_1]"), -1);
+  EXPECT_EQ(runtime.GetSlogStub().FindLog(DLOG_INFO, "[KernelTrace][copy_resolved_handle_2]"), -1);
   EXPECT_NE(lookup.calls[0U].thread, std::this_thread::get_id());
   EXPECT_EQ(invocation.Output(), lookup.HandleForCall(0U));
   EXPECT_EQ(runner.Unload(), ACL_SUCCESS);
@@ -779,7 +884,7 @@ TEST(CacheableFuncHandlePassUT, PreservesCustomResolveAndItsOutputsCreator) {
   EXPECT_EQ(kernel.impl_type, KernelImplType::kRunFuncImpl);
   EXPECT_EQ(kernel.output_policy, OutputCreatePolicy::kOutputsCreator);
   EXPECT_EQ(kernel.code_builder, nullptr);
-  EXPECT_EQ(program.func_handle_cache_slot_count, 0U);
+  EXPECT_EQ(PrivateChainCount(program), 0U);
 }
 }  // namespace
 }  // namespace om2

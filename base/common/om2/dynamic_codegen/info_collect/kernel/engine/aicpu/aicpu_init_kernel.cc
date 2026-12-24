@@ -10,8 +10,6 @@
 
 #include "common/om2/dynamic_codegen/info_collect/kernel_code_builder.h"
 
-#include <sstream>
-
 #include "common/checker.h"
 #include "common/om2/dynamic_codegen/info_collect/common_collector_utils.h"
 #include "common/om2/om2_kernel_binary_utils.h"
@@ -26,31 +24,20 @@
 namespace gert {
 namespace om2 {
 namespace {
-std::string EscapeForStringLiteral(const std::string &value) {
-  std::string escaped;
-  escaped.reserve(value.size() + 8U);
-  for (const char c : value) {
-    switch (c) {
-      case '\\':
-      case '"':
-        escaped.push_back('\\');
-        escaped.push_back(c);
-        break;
-      case '\n':
-        escaped.append("\\n");
-        break;
-      case '\r':
-        escaped.append("\\r");
-        break;
-      case '\t':
-        escaped.append("\\t");
-        break;
-      default:
-        escaped.push_back(c);
-        break;
-    }
-  }
-  return escaped;
+const KernelSourceRequirement kAicpuRequirements[] = {
+    RequireRuntimeAsset("runtime/kernel/om2_dyn_aicpu.h"),
+    RequireRuntimeDefine("OM2_RUNTIME_AICPU"),
+};
+
+void DescribeAicpu(CodegenKernelDesc &desc, const char *helper, std::vector<uint32_t> chains,
+                   bool needs_runtime = false) {
+  desc = {};
+  desc.helper = helper;
+  desc.needs_runtime = needs_runtime;
+  desc.chains = std::move(chains);
+  desc.return_policy = KernelReturnPolicy::kForward;
+  desc.fusable = false;
+  desc.requirements = Require(kAicpuRequirements);
 }
 
 class BuildCCArgsBinHandleKernelCodeBuilder final : public KernelCodeBuilder {
@@ -63,7 +50,7 @@ class BuildCCArgsBinHandleKernelCodeBuilder final : public KernelCodeBuilder {
                                                {"kernel_type", Om2ValueType::kUInt32T},
                                                {"so_name", Om2ValueType::kCStringPtr}},
                                               info));
-    GE_ASSERT_GRAPH_SUCCESS(SetOutputPortNames(context, {"bin_handle", "bin_resource"}, info));
+    GE_ASSERT_GRAPH_SUCCESS(SetOutputPorts(context, 2U, info));
     GE_ASSERT_TRUE(context.input_chains.size() == 4U);
     auto *const op_desc = context.input_chains[0U].GetValue<ge::OpDesc *>();
     const auto *const node_type = context.input_chains[1U].GetValue<ge::char_t *>();
@@ -96,45 +83,12 @@ class BuildCCArgsBinHandleKernelCodeBuilder final : public KernelCodeBuilder {
     return {0U, 1U, 2U, 3U};
   }
 
-  ge::graphStatus GenerateKernelCode(const std::string &function_symbol, std::string &code) const override {
-    GE_ASSERT_TRUE(output_chain_index_ != kInvalidProgramIndex);
-    std::ostringstream ss;
-    if (custom_flag_) {
-      ss << "  aclError " << function_symbol << "() {\n"
-         << "    return LoadCustAicpuBin(" << output_chain_index_ << "U, " << lease_chain_index_ << "U, \""
-         << binary_key_ << "\");\n  }\n";
-      code = ss.str();
-      return ge::GRAPH_SUCCESS;
-    }
-    ss << "  aclError " << function_symbol << "() {\n"
-       << "    auto &output = chains_[" << output_chain_index_ << "U];\n"
-       << "    output.Set(nullptr, nullptr);\n"
-       << "    chains_[" << lease_chain_index_ << "U].Set(nullptr, nullptr);\n"
-       << "    const char *const json_path = \"" << EscapeForStringLiteral(json_path_) << "\";\n"
-       << "    if (json_path[0] == '\\0') {\n"
-       << "      return kOk;\n"
-       << "    }\n"
-       << "    const std::string path(json_path);\n"
-       << "    auto iter = aicpu_bin_handles_.find(path);\n"
-       << "    if (iter == aicpu_bin_handles_.end()) {\n"
-       << "      aclrtBinaryLoadOption option{};\n"
-       << "      option.type = ACL_RT_BINARY_LOAD_OPT_CPU_KERNEL_MODE;\n"
-       << "      option.value.cpuKernelMode = 0;\n"
-       << "      aclrtBinaryLoadOptions options{&option, 1U};\n"
-       << "      aclrtBinHandle handle = nullptr;\n"
-       << "      if (aclrtBinaryLoadFromFile(json_path, &options, &handle) != ACL_SUCCESS) {\n"
-       << "        return kFailed;\n"
-       << "      }\n"
-       << "      if (handle == nullptr) {\n"
-       << "        return kFailed;\n"
-       << "      }\n"
-       << "      iter = aicpu_bin_handles_.emplace(path, handle).first;\n"
-       << "    }\n"
-       << "    output.Set(iter->second, nullptr);\n"
-       << "    return kOk;\n"
-       << "  }\n";
-    code = ss.str();
-    return ge::GRAPH_SUCCESS;
+  ge::graphStatus DescribeKernel(CodegenKernelDesc &desc) const override {
+    DescribeAicpu(desc, custom_flag_ ? "LoadCustAicpuBin" : "LoadAicpuBinFile",
+                  {output_chain_index_, lease_chain_index_}, true);
+    desc.const_args = {custom_flag_ ? binary_key_ : json_path_};
+    return IsValidKernelDesc(desc) && (!custom_flag_ || !binary_key_.empty()) ? ge::GRAPH_SUCCESS
+                                                                              : ge::GRAPH_PARAM_INVALID;
   }
 
  private:
@@ -151,7 +105,7 @@ class BuildTfArgsBinHandleKernelCodeBuilder final : public KernelCodeBuilder {
     GE_ASSERT_GRAPH_SUCCESS(InitKernelProgramInfo(context, OutputCreatePolicy::kGraphBound, false, info));
     GE_ASSERT_GRAPH_SUCCESS(SetInputPortInfos(
         context, {{"op_desc", Om2ValueType::kGeOpDescPtr}, {"node_type", Om2ValueType::kCStringPtr}}, info));
-    GE_ASSERT_GRAPH_SUCCESS(SetOutputPortNames(context, {"bin_handle"}, info));
+    GE_ASSERT_GRAPH_SUCCESS(SetOutputPorts(context, 1U, info));
     GE_ASSERT_TRUE((context.input_chains.size() == 2U) && (context.output_chain_indices.size() == 1U));
     auto *const op_desc = context.input_chains[0U].GetValue<ge::OpDesc *>();
     const auto *const node_type = context.input_chains[1U].GetValue<ge::char_t *>();
@@ -173,37 +127,10 @@ class BuildTfArgsBinHandleKernelCodeBuilder final : public KernelCodeBuilder {
     return {0U, 1U};
   }
 
-  ge::graphStatus GenerateKernelCode(const std::string &function_symbol, std::string &code) const override {
-    GE_ASSERT_TRUE(output_chain_index_ != kInvalidProgramIndex);
-    std::ostringstream ss;
-    ss << "  aclError " << function_symbol << "() {\n"
-       << "    auto &output = chains_[" << output_chain_index_ << "U];\n"
-       << "    output.Set(nullptr, nullptr);\n"
-       << "    const char *const json_path = \"" << EscapeForStringLiteral(json_path_) << "\";\n"
-       << "    if (json_path[0] == '\\0') {\n"
-       << "      return kOk;\n"
-       << "    }\n"
-       << "    const std::string path(json_path);\n"
-       << "    auto iter = aicpu_bin_handles_.find(path);\n"
-       << "    if (iter == aicpu_bin_handles_.end()) {\n"
-       << "      aclrtBinaryLoadOption option{};\n"
-       << "      option.type = ACL_RT_BINARY_LOAD_OPT_CPU_KERNEL_MODE;\n"
-       << "      option.value.cpuKernelMode = 0;\n"
-       << "      aclrtBinaryLoadOptions options{&option, 1U};\n"
-       << "      aclrtBinHandle handle = nullptr;\n"
-       << "      if (aclrtBinaryLoadFromFile(json_path, &options, &handle) != ACL_SUCCESS) {\n"
-       << "        return kFailed;\n"
-       << "      }\n"
-       << "      if (handle == nullptr) {\n"
-       << "        return kFailed;\n"
-       << "      }\n"
-       << "      iter = aicpu_bin_handles_.emplace(path, handle).first;\n"
-       << "    }\n"
-       << "    output.Set(iter->second, nullptr);\n"
-       << "    return kOk;\n"
-       << "  }\n";
-    code = ss.str();
-    return ge::GRAPH_SUCCESS;
+  ge::graphStatus DescribeKernel(CodegenKernelDesc &desc) const override {
+    DescribeAicpu(desc, "LoadAicpuBinFile", {output_chain_index_}, true);
+    desc.const_args = {json_path_};
+    return IsValidKernelDesc(desc) ? ge::GRAPH_SUCCESS : ge::GRAPH_PARAM_INVALID;
   }
 
  private:
@@ -216,7 +143,7 @@ class ReleaseCustAicpuBinHandleKernelCodeBuilder final : public KernelCodeBuilde
   ge::graphStatus Collect(const KernelCollectContext &context, KernelProgramInfo &info) override {
     GE_ASSERT_GRAPH_SUCCESS(InitKernelProgramInfo(context, OutputCreatePolicy::kGraphBound, false, info));
     GE_ASSERT_GRAPH_SUCCESS(SetInputPortInfos(context, {{"bin_resource", Om2ValueType::kVoidPtr}}, info));
-    GE_ASSERT_GRAPH_SUCCESS(SetOutputPortNames(context, {}, info));
+    GE_ASSERT_GRAPH_SUCCESS(SetOutputPorts(context, 0U, info));
     lease_chain_index_ = context.input_chain_indices[0U];
     return ge::GRAPH_SUCCESS;
   }
@@ -225,11 +152,9 @@ class ReleaseCustAicpuBinHandleKernelCodeBuilder final : public KernelCodeBuilde
     return KernelImplType::kCodegenImpl;
   }
 
-  ge::graphStatus GenerateKernelCode(const std::string &function_symbol, std::string &code) const override {
-    GE_ASSERT_TRUE(lease_chain_index_ != kInvalidProgramIndex);
-    code = "  aclError " + function_symbol + "() {\n    return ReleaseCustAicpuBin(chains_[" +
-           std::to_string(lease_chain_index_) + "U]);\n  }\n";
-    return ge::GRAPH_SUCCESS;
+  ge::graphStatus DescribeKernel(CodegenKernelDesc &desc) const override {
+    DescribeAicpu(desc, "ReleaseCustAicpuBin", {lease_chain_index_});
+    return IsValidKernelDesc(desc) ? ge::GRAPH_SUCCESS : ge::GRAPH_PARAM_INVALID;
   }
 
  private:

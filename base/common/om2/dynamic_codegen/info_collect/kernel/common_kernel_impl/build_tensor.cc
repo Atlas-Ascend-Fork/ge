@@ -10,14 +10,23 @@
 
 #include "common/om2/dynamic_codegen/info_collect/kernel_code_builder.h"
 
-#include <sstream>
-
 #include "common/checker.h"
 #include "common/om2/dynamic_codegen/info_collect/common_collector_utils.h"
 
 namespace gert {
 namespace om2 {
 namespace {
+constexpr KernelSourceRequirement kRefTensorRequirements[] = {
+    RequireRuntimeAsset("runtime/kernel/om2_dyn_identity_ref.h"),
+    RequireRuntimeDefine("OM2_RUNTIME_GERT_TENSOR_DATA"),
+};
+constexpr OutputInitializerDesc kRefTensorInitializer{"InitRefTensorOutput", Require(kRefTensorRequirements), false};
+const KernelSourceRequirement kBuildRefRequirements[] = {
+    RequireRuntimeAsset("runtime/kernel/om2_dyn_identity_ref.h"),
+    RequireRuntimeDefine("OM2_RUNTIME_BUILD_REF"),
+    RequireRuntimeDefine("OM2_RUNTIME_GERT_TENSOR_DATA"),
+};
+
 class BuildRefTensorKernelCodeBuilder final : public KernelCodeBuilder {
  public:
   ge::graphStatus Collect(const KernelCollectContext &context, KernelProgramInfo &info) override {
@@ -40,22 +49,19 @@ class BuildRefTensorKernelCodeBuilder final : public KernelCodeBuilder {
     return KernelImplType::kCodegenImpl;
   }
 
-  ge::graphStatus GenerateKernelCode(const std::string &function_symbol, std::string &code) const override {
-    GE_ASSERT_TRUE(tensor_index_ != kInvalidProgramIndex);
-    std::ostringstream out;
-    out << "  aclError " << function_symbol << "() {\n"
-        << "    if (BuildLightweightRefTensor(chains_[" << shape_index_ << "U], chains_[" << data_index_
-        << "U], chains_[" << attr_index_ << "U], chains_[" << tensor_index_ << "U]) != kOk) { return kFailed; }\n"
-        << "    return kOk;\n"
-        << "  }\n";
-    code = out.str();
-    return ge::GRAPH_SUCCESS;
+  ge::graphStatus DescribeKernel(CodegenKernelDesc &desc) const override {
+    desc = {};
+    desc.helper = "BuildLightweightRefTensor";
+    desc.chains = {shape_index_, data_index_, attr_index_, tensor_index_};
+    desc.requirements = Require(kBuildRefRequirements);
+    return IsValidKernelDesc(desc) ? ge::GRAPH_SUCCESS : ge::GRAPH_PARAM_INVALID;
   }
 
-  ge::graphStatus GenerateOutputsCreatorCode(std::string &code) const override {
-    GE_ASSERT_TRUE(tensor_index_ != kInvalidProgramIndex);
-    code = "InitHeapChainOutputs<gert::Tensor>({&chains_[" + std::to_string(tensor_index_) + "U]})";
-    return ge::GRAPH_SUCCESS;
+  OutputInitSpec GetOutputInitSpec() const override {
+    if (tensor_index_ == kInvalidProgramIndex) {
+      return {};
+    }
+    return {&kRefTensorInitializer, tensor_index_, 0U};
   }
 
  private:

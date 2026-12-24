@@ -1,0 +1,636 @@
+/**
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * This program is free software, you can redistribute it and/or modify it under the terms and conditions of
+ * CANN Open Software License Agreement Version 2.0 (the "License").
+ * Please refer to the License for details. You may not use this file except in compliance with the License.
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
+ * INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
+ * See LICENSE in the root of the software repository for the full text of the License.
+ */
+
+#include "runtime/om2_dyn_runtime_internal.h"
+#include "runtime/om2_dyn_runtime_detail.h"
+#include <set>
+
+namespace om2 {
+template <typename T>
+std::unique_ptr<uint8_t[]> StreamNotifyResources::CreateVector(const size_t count) {
+  auto storage = gert::ContinuousVector::Create<T>(count);
+  if (storage == nullptr) {
+    return nullptr;
+  }
+  auto *vector = reinterpret_cast<gert::TypedContinuousVector<T> *>(storage.get());
+  if (vector->SetSize(count) != ge::GRAPH_SUCCESS) {
+    return nullptr;
+  }
+  std::fill_n(vector->MutableData(), count, nullptr);
+  return storage;
+}
+StreamNotifyResources::~StreamNotifyResources() {
+  (void)Synchronize();
+  Release();
+}
+aclError StreamNotifyResources::Initialize(const size_t stream_num, const size_t notify_num, const size_t event_num) {
+  if (load_stream_ != nullptr) {
+    return kFailed;
+  }
+  aclrtStream load_stream = nullptr;
+  OM2_ASSERT_SUCCESS(aclrtCreateStreamWithConfig(&load_stream, 0U, 0U));
+  load_stream_ = load_stream;
+  streams_ = CreateVector<aclrtStream>(stream_num);
+  notifies_ = CreateVector<aclrtNotify>(notify_num);
+  events_ = CreateVector<aclrtEvent>(event_num);
+  if ((streams_ == nullptr) || (notifies_ == nullptr) || (events_ == nullptr)) {
+    return kFailed;
+  }
+  auto *streams = Streams();
+  if (stream_num != 0U) {
+    streams->MutableData()[0U] = load_stream_;
+  }
+  for (size_t i = 1U; i < stream_num; ++i) {
+    OM2_ASSERT_SUCCESS(aclrtCreateStreamWithConfig(&streams->MutableData()[i], 0U, 0U));
+  }
+  auto *notifies = Notifies();
+  for (size_t i = 0U; i < notify_num; ++i) {
+    // Keep the existing RT2 NotifyAllocator creation flags.
+    OM2_ASSERT_SUCCESS(aclrtCreateNotify(&notifies->MutableData()[i], 0U));
+  }
+  auto *events = Events();
+  for (size_t i = 0U; i < event_num; ++i) {
+    aclrtEvent event = nullptr;
+    OM2_ASSERT_SUCCESS(aclrtCreateEventExWithFlag(&event, ACL_EVENT_SYNC));
+    events->MutableData()[i] = event;
+  }
+  return kOk;
+}
+aclError StreamNotifyResources::BindRunStream(aclrtStream stream) {
+  if ((stream == nullptr) || (load_stream_ == nullptr)) {
+    return kFailed;
+  }
+  auto *streams = Streams();
+  if ((streams != nullptr) && (streams->GetSize() != 0U)) {
+    // Match RT2: main graph consumes this invocation's stream in logical slot 0.
+    // The caller owns execution streams and waits for queued work before unloading.
+    streams->MutableData()[0U] = stream;
+  }
+  return kOk;
+}
+gert::TypedContinuousVector<aclrtStream> *StreamNotifyResources::Streams() const {
+  return reinterpret_cast<gert::TypedContinuousVector<aclrtStream> *>(streams_.get());
+}
+gert::TypedContinuousVector<aclrtNotify> *StreamNotifyResources::Notifies() const {
+  return reinterpret_cast<gert::TypedContinuousVector<aclrtNotify> *>(notifies_.get());
+}
+gert::TypedContinuousVector<aclrtEvent> *StreamNotifyResources::Events() const {
+  return reinterpret_cast<gert::TypedContinuousVector<aclrtEvent> *>(events_.get());
+}
+aclError StreamNotifyResources::Synchronize() const {
+  aclError result = kOk;
+  const auto sync = [&result](aclrtStream stream) {
+    if (stream != nullptr) {
+      const aclError ret = aclrtSynchronizeStream(stream);
+      if (ret != ACL_SUCCESS) {
+        OM2_LOGE("Synchronize pbody resource stream failed, ret=%d", ret);
+        if (result == ACL_SUCCESS) {
+          result = ret;
+        }
+      }
+    }
+  };
+  sync(load_stream_);
+  const auto *streams = Streams();
+  if (streams != nullptr) {
+    for (size_t i = 1U; i < streams->GetSize(); ++i) {
+      sync(streams->GetData()[i]);
+    }
+  }
+  return result;
+}
+void StreamNotifyResources::Release() {
+  const auto *events = Events();
+  if (events != nullptr) {
+    for (size_t i = 0U; i < events->GetSize(); ++i) {
+      if (events->GetData()[i] != nullptr) {
+        (void)aclrtDestroyEvent(events->GetData()[i]);
+      }
+    }
+  }
+  events_.reset();
+  auto *notifies = Notifies();
+  if (notifies != nullptr) {
+    for (size_t i = 0U; i < notifies->GetSize(); ++i) {
+      if (notifies->GetData()[i] != nullptr) {
+        (void)aclrtDestroyNotify(notifies->GetData()[i]);
+      }
+    }
+  }
+  auto *streams = Streams();
+  if (streams != nullptr) {
+    for (size_t i = 1U; i < streams->GetSize(); ++i) {
+      if (streams->GetData()[i] != nullptr) {
+        (void)aclrtDestroyStream(streams->GetData()[i]);
+      }
+    }
+  }
+  notifies_.reset();
+  streams_.reset();
+  if (load_stream_ != nullptr) {
+    (void)aclrtDestroyStream(load_stream_);
+  }
+  load_stream_ = nullptr;
+}
+
+#if defined(OM2_RUNTIME_CUBE_CORES) || defined(OM2_RUNTIME_VECTOR_CORES)
+struct OM2_PRIVATE StreamCoreLimitGuard {
+  aclrtStream stream;
+  ~StreamCoreLimitGuard() {
+    const auto ret = aclrtUnuseStreamResInCurrentThread(stream);
+    if (ret != ACL_SUCCESS) {
+      OM2_LOGW("Failed to unbind stream resource limit in model entry thread, stream %p, ret %d.", stream, ret);
+    }
+  }
+};
+#endif
+RuntimeImpl::RuntimeImpl(const Plan &plan) : chains_(plan.model->chains.count), plan_(plan), kOm2Model(*plan.model) {}
+
+RuntimeImpl::~RuntimeImpl() {
+  ReleaseValues();
+}
+
+ExecView RuntimeImpl::ExecutionView() {
+  return {chains_.data(),
+          {run_entries_[0].data(), run_entries_[1].data(), run_entries_[2].data()},
+          {run_entries_[0].size(), run_entries_[1].size(), run_entries_[2].size()},
+          tensor_padding_size_};
+}
+
+OM2_COLD_NOINLINE aclError RuntimeImpl::Load(const GertModelLoadConfig &config) {
+  if (state_ != State::kCreated) {
+    return kFailed;
+  }
+  kernel_trace_enabled = Om2IsLogEnable(DLOG_INFO);
+  if (kernel_trace_enabled) {
+    OM2_LOGI("[KernelTrace] Start model tracing.");
+  }
+  ParsedLoadConfig parsed;
+  OM2_ASSERT_SUCCESS(ParseLoadConfig(kOm2Model, config, parsed));
+  instance_handle_ = config.instance_handle;
+  model_id_ = config.model_id;
+  OM2_DISMISSABLE_GUARD(load_failure, [this]() {
+    state_ = State::kFailed;
+    ReleaseValues();
+  });
+  OM2_ASSERT_SUCCESS(ValidatePorts());
+  OM2_ASSERT_SUCCESS(InitSerializedResources());
+  OM2_ASSERT_SUCCESS(BuildSpaceRegistries(parsed.libraries.data(), parsed.libraries.size()));
+  OM2_ASSERT_SUCCESS(RestoreCustomOpBinaries(parsed.binaries.data(), parsed.binaries.size()));
+  OM2_ASSERT_SUCCESS(binaries_.Build(parsed.binaries.data(), parsed.binaries.size()));
+  OM2_ASSERT_SUCCESS(ResolveKernelFuncs(kOm2Model.program.init));
+  OM2_ASSERT_SUCCESS(ResolveKernelFuncs(kOm2Model.program.main));
+  OM2_ASSERT_SUCCESS(ResolveKernelFuncs(kOm2Model.program.deinit));
+  OM2_ASSERT_SUCCESS(InitCustomConstChains(kOm2Model, chains_));
+  OM2_ASSERT_SUCCESS(
+      exec_constants_.Initialize(plan_.exec_const, chains_, parsed.exec_const_data, parsed.exec_const_size));
+  OM2_ASSERT_SUCCESS(BindLoadValues(parsed));
+  OM2_ASSERT_SUCCESS(InitContexts(kOm2Model.program.init, kInitKernelPhase));
+  OM2_ASSERT_SUCCESS(InitContexts(kOm2Model.program.main, kMainKernelPhase));
+  OM2_ASSERT_SUCCESS(InitContexts(kOm2Model.program.deinit, kDeInitKernelPhase));
+  if (plan_.calibrate_tensor_padding) {
+    OM2_ASSERT_SUCCESS(InitTensorPaddingSize());
+  }
+  const auto view = ExecutionView();
+  OM2_ASSERT_SUCCESS(plan_.exec.create(*this, view, exec_));
+  OM2_ASSERT_SUCCESS(InitGeneratedOutputs());
+  OM2_ASSERT_SUCCESS(plan_.exec.init(*exec_));
+  // Main may run on another stream, so initialization must finish before Load returns.
+  OM2_ASSERT_SUCCESS(stream_notify_resources_.Synchronize());
+  OM2_ASSERT_SUCCESS(plan_.exec.start(*exec_));
+  state_ = State::kLoaded;
+  OM2_DISMISS_GUARD(load_failure);
+  if (kernel_trace_enabled) {
+    OM2_LOGI("[KernelTrace] End model tracing.");
+  }
+  return kOk;
+}
+
+inline aclError RuntimeImpl::PrepareRunStream(aclrtStream stream) {
+  OM2_ASSERT_SUCCESS(stream_notify_resources_.BindRunStream(stream));
+  run_stream_ = stream;
+  kernel_trace_enabled = Om2IsLogEnable(DLOG_INFO);
+  if (kernel_trace_enabled) {
+    OM2_LOGI("[KernelTrace] Start model tracing.");
+  }
+#define OM2_ASSERT_SETUP(expr) OM2_ASSERT_SUCCESS(expr)
+#if defined(OM2_RUNTIME_DETERMINISTIC_LEVEL)
+  OM2_ASSERT_SETUP(aclrtSetSysParamOpt(ACL_OPT_DETERMINISTIC, OM2_RUNTIME_DETERMINISTIC_LEVEL));
+  OM2_ASSERT_SETUP(aclrtCtxSetSysParamOpt(ACL_OPT_DETERMINISTIC, OM2_RUNTIME_DETERMINISTIC_LEVEL));
+#endif
+#if defined(OM2_RUNTIME_CUBE_CORES)
+  OM2_ASSERT_SETUP(aclrtSetStreamResLimit(run_stream_, ACL_RT_DEV_RES_CUBE_CORE, OM2_RUNTIME_CUBE_CORES));
+#endif
+#if defined(OM2_RUNTIME_VECTOR_CORES)
+  OM2_ASSERT_SETUP(aclrtSetStreamResLimit(run_stream_, ACL_RT_DEV_RES_VECTOR_CORE, OM2_RUNTIME_VECTOR_CORES));
+#endif
+#undef OM2_ASSERT_SETUP
+  return kOk;
+}
+
+aclError RuntimeImpl::RunAsync(aclrtStream stream, const GertModelRunConfig &config, const bool is_async) {
+  if (state_ != State::kLoaded) {
+    return kFailed;
+  }
+  OM2_ASSERT_SUCCESS(ValidateRunConfig(config, stream));
+  const ParsedRunConfig parsed{gert::om2::GetExternalAllocator(config), config.input_data, config.output_data};
+  const auto ret = PrepareRunStream(stream);
+  if (ret != kOk) {
+    return ret;
+  }
+  const auto *callbacks = config.run_callbacks;
+  const GertModelRunReportInfo report{sizeof(GertModelRunReportInfo), model_id_, is_async ? stream : nullptr,
+                                      is_async ? 1U : 0U};
+  aclError run_ret = kFailed;
+  {
+#if defined(OM2_RUNTIME_CUBE_CORES) || defined(OM2_RUNTIME_VECTOR_CORES)
+    OM2_ASSERT_SUCCESS(aclrtUseStreamResInCurrentThread(run_stream_));
+    StreamCoreLimitGuard core_limits{run_stream_};
+#endif
+    if ((callbacks != nullptr) &&
+        (callbacks->struct_size >=
+         offsetof(GertModelRunCallbacks, report_run_info_preprocess) + sizeof(callbacks->report_run_info_preprocess)) &&
+        (callbacks->report_run_info_preprocess != nullptr)) {
+      (void)callbacks->report_run_info_preprocess(instance_handle_, &report);
+    }
+    BindRunValues(parsed);
+    run_ret = plan_.exec.main(*exec_, stream);
+  }
+  if (!is_async) {
+    const aclError sync_ret =
+        aclrtSynchronizeStreamWithTimeout(stream, static_cast<int32_t>(config.stream_sync_timeout_ms));
+    if (run_ret == kOk) {
+      run_ret = sync_ret;
+    }
+  }
+  ClearRunValues();
+  if ((run_ret == kOk) && (callbacks != nullptr) &&
+      (callbacks->struct_size >=
+       offsetof(GertModelRunCallbacks, report_run_info_postprocess) + sizeof(callbacks->report_run_info_postprocess)) &&
+      (callbacks->report_run_info_postprocess != nullptr)) {
+    (void)callbacks->report_run_info_postprocess(instance_handle_, &report);
+  }
+  if (kernel_trace_enabled) {
+    OM2_LOGI("[KernelTrace] End model tracing.");
+  }
+  return run_ret;
+}
+
+aclError RuntimeImpl::Run(const GertModelRunConfig &config) {
+  if ((state_ != State::kLoaded) ||
+      (config.struct_size < offsetof(GertModelRunConfig, run_callbacks) + sizeof(config.run_callbacks))) {
+    return kFailed;
+  }
+  if (sync_run_stream_ == nullptr) {
+    OM2_ASSERT_SUCCESS(aclrtCreateStreamWithConfig(&sync_run_stream_, 0U, 0U));
+  }
+  return RunAsync(sync_run_stream_, config, false);
+}
+
+OM2_COLD_NOINLINE aclError RuntimeImpl::Destroy() {
+  StopExec();
+  if (sync_run_stream_ != nullptr) {
+    (void)aclrtSynchronizeStream(sync_run_stream_);
+  }
+  (void)stream_notify_resources_.Synchronize();
+  if (state_ == State::kLoaded) {
+    kernel_trace_enabled = Om2IsLogEnable(DLOG_INFO);
+    (void)plan_.exec.deinit(*exec_);
+  }
+  state_ = State::kDestroyed;
+  ReleaseValues();
+  return kOk;
+}
+
+void RuntimeImpl::StopExec() {
+  if (exec_ != nullptr) {
+    plan_.exec.stop(*exec_);
+  }
+}
+
+OM2_COLD_NOINLINE void RuntimeImpl::ReleaseValues() {
+  StopExec();
+  if (sync_run_stream_ != nullptr) {
+    (void)aclrtSynchronizeStream(sync_run_stream_);
+  }
+  (void)stream_notify_resources_.Synchronize();
+#if defined(OM2_RUNTIME_AICPU)
+  // Also covers partial Init failures, for which the deinit program did not run.
+  for (auto it = cust_aicpu_bin_resources_.begin(); it != cust_aicpu_bin_resources_.end();) {
+    (void)it->second.Release();
+    if (it->second.handle == nullptr) {
+      it = cust_aicpu_bin_resources_.erase(it);
+    } else {
+      ++it;
+    }
+  }
+#endif
+
+  // Runtime values can retain memory blocks owned by allocator chains.  Chains are
+  // allocated in producer order, so release consumers first and allocator owners last.
+  for (auto chain = chains_.rbegin(); chain != chains_.rend(); ++chain) {
+    chain->Set(nullptr, nullptr);
+  }
+  exec_constants_.Reset();
+  if (exec_ != nullptr) {
+    plan_.exec.destroy(exec_);
+    exec_ = nullptr;
+  }
+  for (auto &entries : run_entries_) {
+    entries.clear();
+  }
+  kernels_.clear();
+  for (auto &arena : context_arenas_) {
+    arena.reset();
+  }
+  binaries_.ClearKernelBins();
+#if defined(OM2_RUNTIME_AICPU)
+  for (const auto &path_and_handle : aicpu_bin_handles_) {
+    if (path_and_handle.second != nullptr) {
+      (void)aclrtBinaryUnLoad(path_and_handle.second);
+    }
+  }
+  aicpu_bin_handles_.clear();
+#endif
+
+  custom_op_registry_.reset();
+  stream_notify_resources_.Release();
+  if (sync_run_stream_ != nullptr) {
+    (void)aclrtDestroyStream(sync_run_stream_);
+    sync_run_stream_ = nullptr;
+  }
+}
+
+inline aclError RuntimeImpl::ValidateRunConfig(const GertModelRunConfig &config, aclrtStream stream) {
+  if ((config.struct_size < offsetof(GertModelRunConfig, run_callbacks) + sizeof(config.run_callbacks)) ||
+      (stream == nullptr) || ((config.input_count != 0U) && (config.input_data == nullptr)) ||
+      ((config.output_count != 0U) && (config.output_data == nullptr)) ||
+      (config.input_count != kOm2Model.metadata.model_desc.inputs.size) ||
+      (config.output_count != kOm2Model.metadata.model_desc.outputs.size)) {
+    return kFailed;
+  }
+  for (uint64_t i = 0U; i < config.input_count; ++i) {
+    if (config.input_data[i] == nullptr) {
+      return kFailed;
+    }
+  }
+  for (uint64_t i = 0U; i < config.output_count; ++i) {
+    if (config.output_data[i] == nullptr) {
+      return kFailed;
+    }
+  }
+  return kOk;
+}
+
+aclError RuntimeImpl::BindLoadStreams() {
+  const auto &bindings = kOm2Model.chains.runtime_bindings;
+  const auto &resource_desc = kOm2Model.metadata.model_desc;
+  if (resource_desc.attached_stream_num > std::numeric_limits<size_t>::max() - resource_desc.reusable_stream_num) {
+    return kFailed;
+  }
+  const size_t stream_num =
+      bindings.streams.size == 0U
+          ? 0U
+          : std::max<size_t>(1U, resource_desc.reusable_stream_num + resource_desc.attached_stream_num);
+  const size_t notify_num = bindings.notifies.size == 0U ? 0U : resource_desc.reusable_notify_num;
+  const size_t event_num = resource_desc.reusable_event_num;
+  OM2_ASSERT_SUCCESS(stream_notify_resources_.Initialize(stream_num, notify_num, event_num));
+  for (const auto chain_index : bindings.events) {
+    if (chain_index >= chains_.size()) {
+      return kFailed;
+    }
+    chains_[chain_index].Set(stream_notify_resources_.Events(), nullptr);
+  }
+  for (const auto chain_index : bindings.streams) {
+    if (chain_index >= chains_.size()) {
+      return kFailed;
+    }
+    chains_[chain_index].Set(stream_notify_resources_.Streams(), nullptr);
+  }
+  for (const auto chain_index : bindings.notifies) {
+    if (chain_index >= chains_.size()) {
+      return kFailed;
+    }
+    chains_[chain_index].Set(stream_notify_resources_.Notifies(), nullptr);
+  }
+  return kOk;
+}
+
+aclError RuntimeImpl::BindLoadExternalResources(void *external_allocators) {
+  const auto &bindings = kOm2Model.chains.runtime_bindings;
+  // om2动态当前限制：临时方案，外置内存 allocator 集合当前以指针透传并绑定到 chain，交由 RT2 kernel 使用。
+  // pbody 不构造或销毁该集合；nullptr 保留 SelectL1Allocator 使用图内 allocator 的行为。
+  for (const auto chain_index : bindings.external_allocators) {
+    if (chain_index >= chains_.size()) {
+      return kFailed;
+    }
+    chains_[chain_index].Set(external_allocators, nullptr);
+  }
+  for (const auto chain_index : bindings.outer_weight_mems) {
+    if (chain_index >= chains_.size()) {
+      return kFailed;
+    }
+    SetReference(chains_[chain_index], &outer_weight_mem_);
+  }
+  if ((bindings.model_descs.size != 0U) && (model_desc_ == nullptr)) {
+    return kFailed;
+  }
+  for (const auto chain_index : bindings.model_descs) {
+    if (chain_index >= chains_.size()) {
+      return kFailed;
+    }
+    SetReference(chains_[chain_index], model_desc_);
+  }
+  return kOk;
+}
+
+aclError RuntimeImpl::BindLoadSession(void *rt_session) {
+  const auto &bindings = kOm2Model.chains.runtime_bindings;
+  for (const auto chain_index : bindings.session_ids) {
+    if (chain_index >= chains_.size()) {
+      return kFailed;
+    }
+    chains_[chain_index].Set(&session_id_, nullptr);
+  }
+  if ((bindings.rt_sessions.size != 0U) && (rt_session == nullptr)) {
+    (void)std::fprintf(stderr, "[OM2][ProgramBody] model has %zu rt_session chains but none supplied\n",
+                       static_cast<size_t>(bindings.rt_sessions.size));
+    (void)std::fflush(stderr);
+    return kFailed;
+  }
+  for (const auto chain_index : bindings.rt_sessions) {
+    if (chain_index >= chains_.size()) {
+      return kFailed;
+    }
+    // om2动态当前限制：RtSession 已由运行时准备，pbody 仍向 kernel 透传内部 C++ 对象指针；
+    // 后续需统一 session 访问边界，不能将该指针视为可落盘或跨版本稳定的模型数据。
+    SetReference(chains_[chain_index], rt_session);
+  }
+  return kOk;
+}
+
+aclError RuntimeImpl::BindLoadValues(const ParsedLoadConfig &config) {
+  session_id_ = config.session_id;
+  outer_weight_mem_ = {nullptr, 0U};
+  auto ret = BindLoadStreams();
+  if (ret != kOk) {
+    return ret;
+  }
+  ret = BindLoadExternalResources(config.external_allocators);
+  if (ret != kOk) {
+    return ret;
+  }
+  ret = BindLoadRegistries();
+  if (ret != kOk) {
+    return ret;
+  }
+  ret = binaries_.Bind(kOm2Model.chains.runtime_bindings, chains_);
+  if (ret != kOk) {
+    return ret;
+  }
+  ret = BindLoadSession(config.rt_session);
+  if (ret != kOk) {
+    return ret;
+  }
+  return BindHostConstants(kOm2Model.chains.runtime_bindings, chains_, config.constants);
+}
+
+void RuntimeImpl::BindRunValues(const ParsedRunConfig &config) {
+  // Rebind graph arguments for every main invocation, as RT2 SpecifyArgsInputs does.
+  for (const auto chain_index : kOm2Model.chains.runtime_bindings.events) {
+    chains_[chain_index].Set(stream_notify_resources_.Events(), nullptr);
+  }
+  for (const auto chain_index : kOm2Model.chains.runtime_bindings.external_allocators) {
+    chains_[chain_index].Set(config.external_allocators, nullptr);
+  }
+  for (const auto chain_index : kOm2Model.chains.runtime_bindings.streams) {
+    chains_[chain_index].Set(stream_notify_resources_.Streams(), nullptr);
+  }
+  const auto &model_desc = kOm2Model.metadata.model_desc;
+  for (size_t i = 0U; i < model_desc.inputs.size; ++i) {
+    chains_[model_desc.inputs[i].chain_index].Set(config.inputs[i], nullptr);
+  }
+  for (size_t i = 0U; i < model_desc.outputs.size; ++i) {
+    chains_[model_desc.outputs[i].chain_index].Set(config.outputs[i], nullptr);
+  }
+  for (const auto chain_index : kOm2Model.chains.runtime_bindings.notifies) {
+    chains_[chain_index].Set(stream_notify_resources_.Notifies(), nullptr);
+  }
+}
+
+void RuntimeImpl::ClearRunValues() {
+  run_stream_ = nullptr;
+  const auto &model_desc = kOm2Model.metadata.model_desc;
+  for (const auto &input : model_desc.inputs) {
+    chains_[input.chain_index].Set(nullptr, nullptr);
+  }
+  for (const auto &output : model_desc.outputs) {
+    chains_[output.chain_index].Set(nullptr, nullptr);
+  }
+  for (const auto chain_index : kOm2Model.chains.runtime_bindings.notifies) {
+    chains_[chain_index].Set(nullptr, nullptr);
+  }
+}
+
+OM2_COLD_NOINLINE aclError RuntimeImpl::BuildSpaceRegistries(const SharedLibraryView *so_data, const size_t so_count) {
+  std::map<uint32_t, std::vector<const SharedLibraryView *>> grouped;
+  std::map<uint32_t, std::set<std::string>> names_by_version;
+  for (size_t index = 0U; index < so_count; ++index) {
+    const auto &so = so_data[index];
+    if (!IsSafeSoName(so.name) || (so.data == nullptr) || (so.size == 0U) || (so.size > kMaxSoSize) ||
+        (so.so_bin_type > GERT_MODEL_SHARED_LIBRARY_CUSTOM_OP)) {
+      return kFailed;
+    }
+    if (so.so_bin_type == GERT_MODEL_SHARED_LIBRARY_SPACE_REGISTRY) {
+      if (!names_by_version[so.opp_impl_version].insert(so.name).second) {
+        return kFailed;
+      }
+      grouped[so.opp_impl_version].push_back(&so);
+    }
+  }
+  for (const auto &version_and_sos : grouped) {
+    if (version_and_sos.first >= registries_.size()) {
+      return kFailed;
+    }
+    SoFiles files;
+    OM2_ASSERT_SUCCESS(MaterializeSoFiles(version_and_sos.second, files));
+    auto registry = std::make_shared<gert::OpImplSpaceRegistryV2>();
+    for (const auto *so : version_and_sos.second) {
+      if (std::string(so->name) == "libophost_comm_legacy.so") {
+        continue;
+      }
+      const auto path = files.directory + "/" + so->name;
+      gert::OppSoDesc desc({ge::AscendString(path.c_str())}, ge::AscendString(so->name));
+      if (registry->AddSoToRegistry(desc) != ge::GRAPH_SUCCESS) {
+        files.Clear();
+        return kFailed;
+      }
+    }
+    files.Clear();
+    registries_[version_and_sos.first] = std::move(registry);
+  }
+  if (model_desc_ != nullptr) {
+    model_desc_->SetSpaceRegistries(&registries_);
+    model_desc_->SetFileConstantWeightDir("");
+  }
+  return kOk;
+}
+
+}  // namespace om2
+
+extern "C" OM2_EXPORT int32_t GertModelLoad(const GertModelLoadConfig *config, GertModelHandle *model_handle,
+                                            GertModelLoadOutput *) try {
+  if (model_handle == nullptr) {
+    return ACL_ERROR_FAILURE;
+  }
+  *model_handle = nullptr;
+  if (config == nullptr || om2::kModelPlan.model == nullptr) {
+    return ACL_ERROR_FAILURE;
+  }
+  auto runtime = std::make_unique<om2::RuntimeImpl>(om2::kModelPlan);
+  const auto ret = runtime->Load(*config);
+  if (ret == ACL_SUCCESS) {
+    *model_handle = static_cast<om2::Runtime *>(runtime.release());
+  }
+  return ret;
+} catch (...) {
+  return ACL_ERROR_FAILURE;
+}
+
+extern "C" OM2_EXPORT int32_t GertModelRunAsync(GertModelHandle model_handle, aclrtStream stream,
+                                                const GertModelRunConfig *config, GertModelRunOutput *) try {
+  if ((model_handle == nullptr) || (config == nullptr)) {
+    return ACL_ERROR_FAILURE;
+  }
+  return om2::AsRuntime(*static_cast<om2::Runtime *>(model_handle)).RunAsync(stream, *config);
+} catch (...) {
+  return ACL_ERROR_FAILURE;
+}
+
+extern "C" OM2_EXPORT int32_t GertModelRun(GertModelHandle model_handle, const GertModelRunConfig *config,
+                                           GertModelRunOutput *) try {
+  if ((model_handle == nullptr) || (config == nullptr)) {
+    return ACL_ERROR_FAILURE;
+  }
+  return om2::AsRuntime(*static_cast<om2::Runtime *>(model_handle)).Run(*config);
+} catch (...) {
+  return ACL_ERROR_FAILURE;
+}
+
+extern "C" OM2_EXPORT int32_t GertModelUnload(GertModelHandle model_handle, const GertModelUnloadConfig *,
+                                              GertModelUnloadOutput *) try {
+  if (model_handle == nullptr) {
+    return ACL_ERROR_FAILURE;
+  }
+  std::unique_ptr<om2::RuntimeImpl> owner(static_cast<om2::RuntimeImpl *>(static_cast<om2::Runtime *>(model_handle)));
+  return owner->Destroy();
+} catch (...) {
+  return ACL_ERROR_FAILURE;
+}

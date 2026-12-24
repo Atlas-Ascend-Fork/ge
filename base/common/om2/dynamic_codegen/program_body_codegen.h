@@ -17,8 +17,6 @@
 #include <string>
 #include <vector>
 
-#include "common/om2/codegen/ast/ast_build_context.h"
-#include "common/om2/codegen/emitter/cpp_emitter.h"
 #include "common/om2/dynamic_codegen/info_collect/program_info.h"
 #include "framework/om2/model_data/gert_model_data.h"
 #include "ge_common/ge_common_api_types.h"
@@ -27,10 +25,8 @@ namespace gert {
 namespace om2 {
 struct ProgramBodyCodegenOption {
   std::string model_name;
-  std::string interface_file_name;
   std::string source_file_name;
   std::string makefile_file_name;
-  bool emit_makefile = true;
   size_t thread_num = 1U;
   int32_t stream_cube_cores = -1;
   int32_t stream_vector_cores = -1;
