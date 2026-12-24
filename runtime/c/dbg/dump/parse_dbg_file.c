@@ -74,16 +74,15 @@ static Status ProcOptTlvList(uint32_t len, uint8_t *tlvValue, void *appInfo) {
       GELOGE(ACL_ERROR_GE_PARAM_INVALID, "dbg file parse tlv failed.");
       break;
     }
-    if (tlvNum != subTlvNum) {
-      if (IsOpNameMatch(parseSubTlvList[0]->data, (uint16_t)parseSubTlvList[0]->len, modelDbgHandle->modelName)) {
-        UpdateTaskDumpEnable(modelDbgHandle->taskDescBaseAddr, modelDbgHandle->taskDescSize, opDesc->task_id);
-        modelDbgHandle->cfgMatchedCount++;
-      }
-    } else {
+    if (parseSubTlvList[1] != NULL) {
       if (IsOriOpNameMatch(parseSubTlvList[1]->data, (uint16_t)parseSubTlvList[1]->len, modelDbgHandle->modelName)) {
         UpdateTaskDumpEnable(modelDbgHandle->taskDescBaseAddr, modelDbgHandle->taskDescSize, opDesc->task_id);
         modelDbgHandle->cfgMatchedCount++;
       }
+    } else if ((parseSubTlvList[0] != NULL) &&
+               IsOpNameMatch(parseSubTlvList[0]->data, (uint16_t)parseSubTlvList[0]->len, modelDbgHandle->modelName)) {
+      UpdateTaskDumpEnable(modelDbgHandle->taskDescBaseAddr, modelDbgHandle->taskDescSize, opDesc->task_id);
+      modelDbgHandle->cfgMatchedCount++;
     }
     offset += opDesc->l2_tlv_list_len;
   }

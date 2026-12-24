@@ -15,8 +15,8 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-static inline bool CheckLenValid(const size_t total, const size_t offset, const size_t nextLen) {
-  return !(nextLen > total - offset);
+static inline bool CheckLenValid(const uint64_t total, const uint64_t offset, const uint64_t nextLen) {
+  return (offset <= total) && (nextLen <= total - offset);
 }
 Status GetPartInfoFromModel(const ModelData *modelData, ModelPartition *partition);
 Status GetModelMemAndWeightSize(const ModelData *modelData, size_t *workSize, size_t *weightSize);

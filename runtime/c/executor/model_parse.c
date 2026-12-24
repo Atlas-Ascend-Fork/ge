@@ -278,6 +278,7 @@ void DeInitModelFifoInfo(ModelFifoInfo *fifoInfo) {
 }
 
 void ResizeModelInOutTensorDesc(size_t size, Vector *descVector) {
+  ClearVector(descVector);
   if (ReSizeVector(descVector, size) != size) {
     return;
   }
@@ -324,12 +325,13 @@ static Status GetModelInOutDesc(uint8_t *data, size_t size, bool is_input, Model
     desc->size = base_info.size;
     desc->dataType = base_info.dt;
     desc->format = base_info.format;
-    size_t tlvLen = base_info.name_len + base_info.dims_len + base_info.dimsV2_len + base_info.shape_range_len;
+    uint64_t tlvLen =
+        (uint64_t)base_info.name_len + base_info.dims_len + base_info.dimsV2_len + base_info.shape_range_len;
     if (!CheckLenValid(size, offset, tlvLen)) {
       ret = ACL_ERROR_GE_MEMORY_OPERATE_FAILED;
       break;
     }
-    unsigned long long len = base_info.name_len + 1;
+    size_t len = (size_t)base_info.name_len + 1U;
     desc->name = (char *)mmMalloc(len);
     if (desc->name == NULL) {
       ret = ACL_ERROR_GE_MEMORY_OPERATE_FAILED;

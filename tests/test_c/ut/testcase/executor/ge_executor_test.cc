@@ -1693,6 +1693,30 @@ TEST_F(UtestGEExecutorTest, CheckLenValid_tableLen_Abnormal) {
   GeFinalize();
 }
 
+TEST_F(UtestGEExecutorTest, CheckLenValid_OffsetExceedsTotal) {
+  EXPECT_FALSE(CheckLenValid(sizeof(ModelFileHeader) - 1, sizeof(ModelFileHeader), sizeof(ModelPartitionTable)));
+  EXPECT_FALSE(CheckLenValid(sizeof(ModelFileHeader) + sizeof(ModelPartitionTable),
+                             sizeof(ModelFileHeader) + sizeof(ModelPartitionTable) + 1, 0));
+  EXPECT_TRUE(CheckLenValid(sizeof(ModelFileHeader) + sizeof(ModelPartitionTable), sizeof(ModelFileHeader),
+                            sizeof(ModelPartitionTable)));
+  EXPECT_TRUE(CheckLenValid(100, 100, 0));
+}
+
+TEST_F(UtestGEExecutorTest, ModelLenSmallerThanHeader_Abnormal) {
+  std::vector<uint8_t> model(sizeof(ModelFileHeader) - 1, 0);
+  ModelFileHeader *head = reinterpret_cast<ModelFileHeader *>(model.data());
+  head->magic = MODEL_FILE_MAGIC_NUM;
+
+  GeInitialize();
+  ModelData modelData;
+  (void)memset_s(&modelData, sizeof(ModelData), 0, sizeof(ModelData));
+  modelData.modelData = model.data();
+  modelData.modelLen = model.size();
+  uint32_t modelId = 0;
+  EXPECT_EQ(GeLoadModelFromData(&modelId, &modelData), ACL_ERROR_GE_LOAD_MODEL);
+  GeFinalize();
+}
+
 TEST_F(UtestGEExecutorTest, ModelPartitionTable_num_Abnormal) {
   ModelFileHeader head;
   (void)memset_s(&head, sizeof(ModelFileHeader), 0, sizeof(ModelFileHeader));
@@ -3205,6 +3229,177 @@ void StubModelInOutPartitionTlvLenExceed(std::vector<uint8_t> &model) {
       0x00,  // shape_range_len 0
   };
   std::copy_n(stub, sizeof(stub), std::back_inserter(model));
+}
+
+void StubModelInOutPartitionDuplicateTlv(std::vector<uint8_t> &model) {
+  auto append = [&model](const void *data, size_t size) {
+    const uint8_t *bytes = static_cast<const uint8_t *>(data);
+    model.insert(model.end(), bytes, bytes + size);
+  };
+  auto addDescTlv = [&append](const std::string &name, int64_t dim) {
+    uint32_t type = MODEL_INPUT_DESC;
+    uint32_t descNum = 1U;
+    ModelTensorDescBaseInfo baseInfo = {};
+    baseInfo.name_len = static_cast<uint32_t>(name.size());
+    baseInfo.dims_len = sizeof(dim);
+    uint32_t tlvSize = sizeof(descNum) + sizeof(baseInfo) + baseInfo.name_len + baseInfo.dims_len;
+    append(&type, sizeof(type));
+    append(&tlvSize, sizeof(tlvSize));
+    append(&descNum, sizeof(descNum));
+    append(&baseInfo, sizeof(baseInfo));
+    append(name.data(), name.size());
+    append(&dim, sizeof(dim));
+  };
+  addDescTlv("op1", 2);
+  addDescTlv("op2", 3);
+}
+
+TEST_F(UtestGEExecutorTest, ParseModelIoDescInfo_DuplicateTlvTriggersReinit) {
+  ExeModelBuilder modelBuilder;
+  modelBuilder
+      .AddPartition(PRE_MODEL_DESC,
+                    [](std::vector<uint8_t> &model) {
+                      ModelDesc desc = {
+                          .task_num = 1,
+                          .workspace_size = 100,
+                          .weight_size = 103,
+                          .weight_type = 0,
+                          .profile_enable = 0,
+                          .model_interrupt = 0,
+                      };
+                      std::copy_n((uint8_t *)(&desc), sizeof(ModelDesc), std::back_inserter(model));
+                    })
+      .AddPartition(MODEL_INOUT_INFO, [](std::vector<uint8_t> &model) { StubModelInOutPartitionDuplicateTlv(model); })
+      .Build();
+
+  GeInitialize();
+  ModelData modelData;
+  (void)memset_s(&modelData, sizeof(ModelData), 0, sizeof(ModelData));
+  modelData.modelData = modelBuilder.ModelData();
+  modelData.modelLen = modelBuilder.ModelLen();
+  ModelInOutInfo info;
+  ASSERT_EQ(GetModelDescInfoFromMem(&modelData, &info), SUCCESS);
+  ASSERT_EQ(VectorSize(&info.input_desc), 1UL);
+  auto *desc = static_cast<ModelInOutTensorDesc *>(VectorAt(&info.input_desc, 0UL));
+  ASSERT_NE(desc->name, nullptr);
+  EXPECT_STREQ(desc->name, "op2");
+  ASSERT_EQ(VectorSize(&desc->dims), 1UL);
+  EXPECT_EQ(*static_cast<int64_t *>(VectorAt(&desc->dims, 0UL)), 3);
+  DestroyModelInOutInfo(&info);
+  GeFinalize();
+}
+
+// Covers model_parse.c tlvLen 32-bit integer wrap:
+// name_len + dimsV2_len wraps to 0 and bypasses CheckLenValid
+TEST_F(UtestGEExecutorTest, ParseModelIoDescInfo_TlvLenWrapU32) {
+  ExeModelBuilder modelBuilder;
+  modelBuilder
+      .AddPartition(PRE_MODEL_DESC,
+                    [](std::vector<uint8_t> &model) {
+                      ModelDesc desc = {
+                          .task_num = 1,
+                          .workspace_size = 100,
+                          .weight_size = 103,
+                          .weight_type = 0,
+                          .profile_enable = 0,
+                          .model_interrupt = 0,
+                      };
+                      std::copy_n((uint8_t *)(&desc), sizeof(ModelDesc), std::back_inserter(model));
+                    })
+      .AddPartition(MODEL_INOUT_INFO,
+                    [](std::vector<uint8_t> &model) {
+                      uint32_t type = MODEL_INPUT_DESC;
+                      uint32_t tlvSize = sizeof(uint32_t) + sizeof(ModelTensorDescBaseInfo);
+                      uint32_t descNum = 1U;
+                      ModelTensorDescBaseInfo baseInfo = {};
+                      baseInfo.name_len = 0x100U;
+                      baseInfo.dimsV2_len = 0xFFFFFF00U;
+                      auto append = [&model](const void *data, size_t size) {
+                        const uint8_t *bytes = static_cast<const uint8_t *>(data);
+                        model.insert(model.end(), bytes, bytes + size);
+                      };
+                      append(&type, sizeof(type));
+                      append(&tlvSize, sizeof(tlvSize));
+                      append(&descNum, sizeof(descNum));
+                      append(&baseInfo, sizeof(baseInfo));
+                    })
+      .Build();
+
+  GeInitialize();
+  ModelData modelData;
+  (void)memset_s(&modelData, sizeof(ModelData), 0, sizeof(ModelData));
+  modelData.modelData = modelBuilder.ModelData();
+  modelData.modelLen = modelBuilder.ModelLen();
+  ModelInOutInfo info;
+  EXPECT_EQ(GetModelDescInfoFromMem(&modelData, &info), ACL_ERROR_GE_MEMORY_OPERATE_FAILED);
+  GeFinalize();
+}
+
+void StubModelInOutPartitionGrowAfterClear(std::vector<uint8_t> &model) {
+  auto append = [&model](const void *data, size_t size) {
+    const uint8_t *bytes = static_cast<const uint8_t *>(data);
+    model.insert(model.end(), bytes, bytes + size);
+  };
+  auto addDescTlv = [&append](const std::vector<std::pair<std::string, int64_t>> &descs) {
+    uint32_t type = MODEL_INPUT_DESC;
+    uint32_t descNum = static_cast<uint32_t>(descs.size());
+    uint32_t tlvSize = sizeof(descNum);
+    std::vector<ModelTensorDescBaseInfo> baseInfos;
+    baseInfos.reserve(descs.size());
+    for (const auto &desc : descs) {
+      ModelTensorDescBaseInfo baseInfo = {};
+      baseInfo.name_len = static_cast<uint32_t>(desc.first.size());
+      baseInfo.dims_len = sizeof(desc.second);
+      baseInfos.push_back(baseInfo);
+      tlvSize += sizeof(baseInfo) + baseInfo.name_len + baseInfo.dims_len;
+    }
+    append(&type, sizeof(type));
+    append(&tlvSize, sizeof(tlvSize));
+    append(&descNum, sizeof(descNum));
+    for (size_t i = 0; i < descs.size(); ++i) {
+      append(&baseInfos[i], sizeof(baseInfos[i]));
+      append(descs[i].first.data(), descs[i].first.size());
+      append(&descs[i].second, sizeof(descs[i].second));
+    }
+  };
+  addDescTlv({{"op1", 2}});
+  addDescTlv({{"op2", 3}, {"op3", 4}});
+}
+
+TEST_F(UtestGEExecutorTest, ParseModelIoDescInfo_GrowAfterClear) {
+  ExeModelBuilder modelBuilder;
+  modelBuilder
+      .AddPartition(PRE_MODEL_DESC,
+                    [](std::vector<uint8_t> &model) {
+                      ModelDesc desc = {
+                          .task_num = 1,
+                          .workspace_size = 100,
+                          .weight_size = 103,
+                          .weight_type = 0,
+                          .profile_enable = 0,
+                          .model_interrupt = 0,
+                      };
+                      std::copy_n((uint8_t *)(&desc), sizeof(ModelDesc), std::back_inserter(model));
+                    })
+      .AddPartition(MODEL_INOUT_INFO, [](std::vector<uint8_t> &model) { StubModelInOutPartitionGrowAfterClear(model); })
+      .Build();
+
+  GeInitialize();
+  ModelData modelData;
+  (void)memset_s(&modelData, sizeof(ModelData), 0, sizeof(ModelData));
+  modelData.modelData = modelBuilder.ModelData();
+  modelData.modelLen = modelBuilder.ModelLen();
+  ModelInOutInfo info;
+  ASSERT_EQ(GetModelDescInfoFromMem(&modelData, &info), SUCCESS);
+  ASSERT_EQ(VectorSize(&info.input_desc), 2UL);
+  auto *desc0 = static_cast<ModelInOutTensorDesc *>(VectorAt(&info.input_desc, 0UL));
+  auto *desc1 = static_cast<ModelInOutTensorDesc *>(VectorAt(&info.input_desc, 1UL));
+  ASSERT_NE(desc0->name, nullptr);
+  ASSERT_NE(desc1->name, nullptr);
+  EXPECT_STREQ(desc0->name, "op2");
+  EXPECT_STREQ(desc1->name, "op3");
+  DestroyModelInOutInfo(&info);
+  GeFinalize();
 }
 
 TEST_F(UtestGEExecutorTest, ParseModelIoDescInfo_TlvLenExceed) {

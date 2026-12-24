@@ -82,11 +82,13 @@ size_t CapacityVector(Vector *vector, size_t capacity) {
     return vector->capacity;
   }
 
-  if ((vector->data != NULL) && (vector->size != 0) && (vector->itemSize != 0)) {
-    errno_t ret = memcpy_s(data, areaSize, vector->data, vector->itemSize * vector->size);
-    if (ret != 0) {
-      mmFree(data);
-      return vector->capacity;
+  if (vector->data != NULL) {
+    if ((vector->size != 0) && (vector->itemSize != 0)) {
+      errno_t ret = memcpy_s(data, areaSize, vector->data, vector->itemSize * vector->size);
+      if (ret != 0) {
+        mmFree(data);
+        return vector->capacity;
+      }
     }
     mmFree(vector->data);
   }
