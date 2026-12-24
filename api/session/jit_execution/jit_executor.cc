@@ -22,6 +22,7 @@
 #include "graph/debug/ge_attr_define.h"
 #include "acl/acl_rt.h"
 #include <set>
+#include <unordered_set>
 
 #define JIT_ASSERT(exp, tsk, ...)                \
   do {                                           \
@@ -43,6 +44,26 @@
 namespace ge {
 namespace {
 const int32_t kJitInvalidDeviceId = -1;
+
+void InsertAllowedEpOptions(const std::map<std::string, std::string> &ep_options,
+                            std::map<std::string, std::string> &options) {
+  static const std::unordered_set<std::string> kAllowedEpOptions = {
+      OPTION_EXEC_DYNAMIC_EXECUTE_MODE,
+      OPTION_EXEC_DATA_INPUTS_SHAPE_RANGE,
+      SHAPE_GENERALIZED_BUILD_MODE,
+  };
+  std::string skipped_keys;
+  for (const auto &option : ep_options) {
+    if (kAllowedEpOptions.count(option.first) > 0U) {
+      options.insert(option);
+    } else {
+      skipped_keys += option.first + ";";
+    }
+  }
+  if (!skipped_keys.empty()) {
+    GELOGI("Skip unverified graph options in JIT CompileAndLoad, keys:[%s]", skipped_keys.c_str());
+  }
+}
 
 static int32_t &GetJitThreadDeviceId() {
   thread_local int32_t tl_device_id = kJitInvalidDeviceId;
@@ -643,7 +664,7 @@ Status JitExecutor::CompileAndLoad(const std::vector<gert::Tensor> &inputs, Guar
     std::map<std::string, std::string> options;
     GE_ASSERT_SUCCESS(cmc_.CreateKeyOptionForGuardedExecutionPoint(gep, options));
     const std::map<std::string, std::string> &ep_options = gep->GetOwnerEp()->GetEpGraphOptions();
-    options.insert(ep_options.begin(), ep_options.end());
+    InsertAllowedEpOptions(ep_options, options);
     GE_ASSERT_SUCCESS(compile_context_.Compile(instance_id, gep->GetGraph(), inputs, options, session_id),
                       "GEP:%u, EP:%ld, session_id:%llu", instance_id, gep->GetOwnerEp()->GetId(), session_id);
     GE_ASSERT_RT_OK(SetDeviceCached(device_id_));
