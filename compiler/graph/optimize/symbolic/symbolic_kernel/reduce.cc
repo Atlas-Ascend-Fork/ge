@@ -145,11 +145,9 @@ static graphStatus ReduceProdSymbolicKernelCompute(gert::InferSymbolComputeConte
     return ret;
   }
 
-  GE_ASSERT_TRUE(axis_dims.size() <= input_x_dims.size(), "Axis num: %zu should not more than input shape dims: %zu",
-                 axis_dims.size(), input_x_dims.size());
-
   // 归一化轴信息
   GE_ASSERT_SUCCESS(NormalizeAxisDims(static_cast<int64_t>(input_x_dims.size()), axis_dims));
+  axis_dims.erase(std::unique(axis_dims.begin(), axis_dims.end()), axis_dims.end());
   std::vector<Expression> output_symbol_shape;
   GE_ASSERT_SUCCESS(CalcOutputShape(input_x_dims, axis_dims, keep_dims, output_symbol_shape));
 
@@ -242,7 +240,6 @@ static graphStatus ReduceSymbolicKernelCompute(gert::InferSymbolComputeContext *
   if (axis_ret != SUCCESS) {
     return axis_ret;
   }
-  GE_ASSERT_TRUE(axis_dims.size() <= input_dims.size());
   GE_ASSERT_SUCCESS(NormalizeAxisDims(static_cast<int64_t>(input_dims.size()), axis_dims));
   axis_dims.erase(std::unique(axis_dims.begin(), axis_dims.end()), axis_dims.end());
 
