@@ -26,6 +26,7 @@
 #include "ge/ge_api_types.h"            // ge对内options
 #include "framework/common/ge_types.h"  // ge对外options
 #include "common/util/trace_manager/trace_manager.h"
+#include "device_capability.h"
 #include "offline_build_config_parse.h"
 #include "graph/ge_context.h"
 #include "mmpa/mmpa_api.h"
@@ -514,7 +515,8 @@ HcclResult HcomGraphOptimizer::SetUnknownShapeAttr(ge::ComputeGraph &graph, bool
     // alltoallv、alltoallvc、alltoall暂不支持走动态shape下沉
     if (opDescPtr->GetType() == HCCL_KERNEL_OP_TYPE_ALLTOALLV || opDescPtr->GetType() == HCCL_KERNEL_OP_TYPE_ALLTOALL ||
         opDescPtr->GetType() == HCCL_KERNEL_OP_TYPE_ALLGATHERV ||
-        opDescPtr->GetType() == HCCL_KERNEL_OP_TYPE_REDUCESCATTERV) {
+        opDescPtr->GetType() == HCCL_KERNEL_OP_TYPE_REDUCESCATTERV ||
+        (opDescPtr->GetType() == HCCL_KERNEL_OP_TYPE_ALLTOALLVC && DeviceCapability::Instance().SupportsV2Kernel())) {
       bRet = ge::AttrUtils::SetBool(opDescPtr, ge::ATTR_NAME_FORCE_UNKNOWN_SHAPE, true);
       HCCL_DEBUG("graph[%s]: node [%s] op type [%s] unknown shape value is set", graph.GetName().c_str(),
                  nodePtr->GetName().c_str(), opDescPtr->GetType().c_str());
