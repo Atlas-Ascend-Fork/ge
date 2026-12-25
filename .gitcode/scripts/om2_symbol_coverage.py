@@ -229,24 +229,35 @@ def read_dir_text(dir_path, dir_desc):
     return "\n".join(texts)
 
 
-def check_coverage(symbols, text, target_desc):
-    """校验每个符号名(词边界)是否在目标全文中出现, 返回未覆盖清单."""
+def check_coverage(symbols, text, target_desc, *, doc_text=False):
+    """校验目标全文中的符号名并返回未覆盖清单。
+
+    doc_text 为真时，ASCII 符号使用 ASCII 词边界，允许紧邻中文。
+    其他情况使用 Unicode 词边界。
+    """
+
+    def contains(name):
+        # Chinese prose may directly surround an ASCII API name. Keep
+        # underscores, digits and letters as part of the identifier.
+        flags = re.ASCII if doc_text and name.isascii() else 0
+        return re.search(r"\b%s\b" % re.escape(name), text, flags)
+
     missing = []
     for qname, fields in sorted(symbols["structs"].items()):
         bare = qname.split("::")[-1]
-        if not re.search(r"\b%s\b" % re.escape(bare), text):
+        if not contains(bare):
             missing.append("struct %s: 未在%s中出现" % (qname, target_desc))
             continue
         for field in fields:
-            if not re.search(r"\b%s\b" % re.escape(field), text):
+            if not contains(field):
                 missing.append("字段 %s.%s: 未在%s中出现" % (qname, field, target_desc))
     for qname, constants in sorted(symbols["enums"].items()):
         bare = qname.split("::")[-1]
-        if not re.search(r"\b%s\b" % re.escape(bare), text):
+        if not contains(bare):
             missing.append("enum %s: 未在%s中出现" % (qname, target_desc))
             continue
         for c in constants:
-            if not re.search(r"\b%s\b" % re.escape(c), text):
+            if not contains(c):
                 missing.append("枚举项 %s.%s: 未在%s中出现" % (qname, c, target_desc))
     return missing
 
