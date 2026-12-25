@@ -27,9 +27,12 @@
 
 #include "graph/compute_graph.h"
 #include "graph/op_desc.h"
+#include "graph/utils/attr_utils.h"
 #include "common/tbe_op_info_cache.h"
 #include "inc/te_fusion_error_code.h"
+#include "inc/te_fusion_util_constants.h"
 #include "python_adapter/python_adapter_manager.h"
+#include "te_llt_utils.h"
 
 #define protected public
 #include "inc/te_fusion_types.h"
@@ -162,6 +165,91 @@ TEST(AscFusionManagerUT, dump_fusion_op_info_to_json_file_no_debug_path) {
 TEST(AscFusionManagerUT, build_single_op_wrong_node_size) {
   auto task = std::make_shared<OpBuildTask>();
   EXPECT_FALSE(TeFusionManager::GetInstance()->BuildSingleOp(task));
+}
+
+TEST(AscFusionManagerUT, build_single_op_queues_duplicate_while_first_compile_is_pending) {
+  InitPyHandleStub();
+  auto &adapter = PythonAdapterManager::Instance();
+  ASSERT_TRUE(adapter.Initialize());
+  auto graph = std::make_shared<ge::ComputeGraph>("dispatch_graph");
+  auto desc = std::make_shared<ge::OpDesc>("dispatch_relu", "Relu");
+  ge::AttrUtils::SetStr(desc, kAicCntKeyOp, "2");
+  ge::AttrUtils::SetStr(desc, kAivCntKeyOp, "4");
+  ge::AttrUtils::SetListStr(desc, "variable_attr", {"threshold"});
+  auto node = graph->AddNode(desc);
+  ASSERT_NE(node, nullptr);
+  auto info = std::make_shared<TbeOpInfo>(node->GetName(), "impl", "Relu", "AiCore");
+  info->SetNode(node);
+  TbeOpTensor input("x", {-1, 16}, "float16", "ND", ATTR_SHAPE_LIST);
+  input.SetShapeRange({{1, 32}, {16, 16}});
+  input.SetValidShape({2, 16});
+  input.SetFirstLayer(true);
+  input.SetIsInputConst(0);
+  info->AddInput(TbeOpParam(TT_REQ, {input}));
+  TbeOpTensor output("y", {-1, 16}, "float16", "ND", ATTR_SHAPE_LIST);
+  output.SetValidShape({2, 16});
+  info->AddOutput(TbeOpParam(TT_REQ, {output}));
+  info->AddAttrValue(TbeAttrValue("mode", std::string("fast")));
+  info->AddAttrValue(TbeAttrValue("threshold", 0.0f));
+  TbeOpInfoCache::Instance().UpdateTbeOpInfo(node->GetName(), info);
+  auto first = std::make_shared<OpBuildTask>();
+  first->opNodes = {node.get()};
+  first->kernel = "dispatch_relu_kernel";
+  first->taskId = 1;
+  auto second = std::make_shared<OpBuildTask>(*first);
+  second->taskId = 2;
+
+  TeFusionManager manager;
+  const auto l1Size = PythonApiCall::Instance().GetL1SpaceSize();
+  EXPECT_TRUE(manager.BuildSingleOp(first));
+  EXPECT_EQ(first->status, OP_TASK_STATUS::OP_TASK_PENDING);
+  EXPECT_EQ(first->pTbeOpInfo, info);
+  EXPECT_EQ(info->GetKernelName(), first->kernel);
+  EXPECT_TRUE(manager.BuildSingleOp(second));
+  EXPECT_EQ(second->status, OP_TASK_STATUS::OP_TASK_PENDING);
+  const std::vector<OpBuildTaskPtr> pending = {first, second};
+  EXPECT_EQ(manager.opKernelMap_.at(first->kernel).second, pending);
+  PythonApiCall::Instance().SetL1SpaceSize(l1Size);
+  TbeOpInfoCache::Instance().FinalizeSessionInfo(node->GetName());
+  EXPECT_TRUE(adapter.Finalize());
+}
+
+TEST(AscFusionManagerUT, reuse_completed_kernel_propagates_result_and_status) {
+  TeFusionManager manager;
+  auto prior = std::make_shared<OpBuildTaskResult>();
+  const std::string kernel = "completed_relu";
+  manager.opKernelMap_[kernel].first = prior;
+  for (int status : {0, 1}) {
+    prior->statusCode = status;
+    auto task = std::make_shared<OpBuildTask>();
+    OpBuildTaskResultPtr result;
+    ASSERT_TRUE(manager.CanReuseTaskCache(kernel, manager.opKernelMap_, task, result));
+    EXPECT_EQ(result, prior);
+    EXPECT_EQ(task->opRes, prior);
+    EXPECT_EQ(task->status, status == 0 ? OP_TASK_STATUS::OP_TASK_SUCC : OP_TASK_STATUS::OP_TASK_FAIL);
+    EXPECT_TRUE(manager.opKernelMap_.at(kernel).second.empty());
+  }
+}
+
+TEST(AscFusionManagerUT, prebuild_diagnostic_uses_original_node_identity) {
+  auto graph = std::make_shared<ge::ComputeGraph>("diagnostic");
+  auto node = graph->AddNode(std::make_shared<ge::OpDesc>("original_relu", "Relu"));
+  ASSERT_NE(node, nullptr);
+  TbeOpInfo info("renamed_relu", "impl", "Relu", "AiCore");
+  info.SetNode(node);
+  info.SetRealName(node->GetName());
+  auto task = std::make_shared<OpBuildTask>();
+  task->pPrebuildOp = &info;
+  auto result = std::make_shared<OpBuildTaskResult>();
+  result->type = 0;
+  result->errArgs = "invalid input";
+  std::string names;
+  std::string types;
+  std::string modules;
+  TeFusionManager manager;
+  manager.PrepareOpInfo(task, result, names, types, modules, TE_FUSION_LOG_ERROR);
+  EXPECT_EQ(names, "original_relu");
+  EXPECT_EQ(types, "Relu");
 }
 
 TEST(AscFusionManagerUT, build_fusion_op_empty_nodes) {

@@ -16,6 +16,9 @@
 #include <vector>
 
 #include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
+#include "Python_stub.h"
+#include "te_llt_utils.h"
 
 #define protected public
 #include "graph/node.h"
@@ -28,7 +31,13 @@
 #include "cache/te_cache_manager.h"
 #include "compile/te_compile_task_cache.h"
 #include "compile/prebuild_manager.h"
+#include "python_adapter/python_adapter_manager.h"
 #undef private
+#include "assemble_json/te_json_assemble.h"
+#include "common/tbe_op_info_cache.h"
+#include "compile/opcompiler_fusion_manager.h"
+#include "graph/utils/attr_utils.h"
+#include "inc/te_fusion_util_constants.h"
 
 namespace te {
 namespace fusion {
@@ -44,6 +53,92 @@ TbeOpInfoPtr MakeOpInfo(const std::string &name) {
 }
 
 }  // namespace
+
+class AscPrebuildGraphST : public testing::Test {
+ protected:
+  void SetUp() override {
+    InitPyHandleStub();
+    TeConfigInfo::Instance().isOpCompileDisabled_ = false;
+    TeCacheManager::Instance().cache_mode_ = CompileCacheMode::Disable;
+    savedTasks_.swap(TeCompileTaskCache::Instance().opPatternMap_);
+    ASSERT_TRUE(PythonAdapterManager::Instance().Initialize());
+  }
+
+  void TearDown() override {
+    TeCompileTaskCache::Instance().opPatternMap_.swap(savedTasks_);
+    TbeOpInfoCache::Instance().FinalizeSessionInfo("st_chain_");
+    TeConfigInfo::Instance().isOpCompileDisabled_ = disabled_;
+    TeCacheManager::Instance().cache_mode_ = mode_;
+    PythonApiCall::Instance().SetL1SpaceSize(l1Size_);
+    InitPyHandleStub();
+    if (!initialized_) {
+      EXPECT_TRUE(PythonAdapterManager::Instance().Finalize());
+    }
+  }
+
+  TbeOpInfoPtr Connect(const ge::NodePtr &source, const std::string &type) {
+    auto desc = std::make_shared<ge::OpDesc>("st_chain_" + type, type);
+    ge::AttrUtils::SetStr(desc, ATTR_NAME_OP_PATTERN, "ElemWise");
+    desc->AddInputDesc(tensor_);
+    desc->AddOutputDesc(tensor_);
+    auto node = graph_->AddNode(desc);
+    EXPECT_EQ(ge::GraphUtils::AddEdge(source->GetOutDataAnchor(0), node->GetInDataAnchor(0)), ge::GRAPH_SUCCESS);
+    auto info = std::make_shared<TbeOpInfo>(node->GetName(), "impl", type, "AiCore");
+    info->SetNode(node);
+    info->AddInput(TbeOpParam(TT_REQ, {TbeOpTensor("x", {2, 16}, "float16", "ND", ATTR_SHAPE_LIST)}));
+    info->AddOutput(TbeOpParam(TT_REQ, {TbeOpTensor("y", {2, 16}, "float16", "ND", ATTR_SHAPE_LIST)}));
+    TbeOpInfoCache::Instance().UpdateTbeOpInfo(node->GetName(), info);
+    return info;
+  }
+
+  const bool initialized_ = PythonAdapterManager::Instance().isInit_;
+  const bool disabled_ = TeConfigInfo::Instance().isOpCompileDisabled_;
+  static constexpr uint64_t kGraphId = 8U;
+  const CompileCacheMode mode_ = TeCacheManager::Instance().cache_mode_;
+  const int64_t l1Size_ = PythonApiCall::Instance().GetL1SpaceSize();
+  decltype(TeCompileTaskCache::Instance().opPatternMap_) savedTasks_;
+  ge::ComputeGraphPtr graph_ = std::make_shared<ge::ComputeGraph>("st_prebuild");
+  ge::GeTensorDesc tensor_{ge::GeShape({2, 16}), ge::FORMAT_ND, ge::DT_FLOAT16};
+};
+
+// 在 Data → Relu → Abs 图上派发预编译，回读结果后校验融合编译仍能识别内部连边。
+TEST_F(AscPrebuildGraphST, prebuild_completion_preserves_fusion_connections) {
+  auto data = std::make_shared<ge::OpDesc>("st_input", "Data");
+  data->AddOutputDesc(tensor_);
+  auto relu = Connect(graph_->AddNode(data), "Relu");
+  auto abs = Connect(relu->GetNode(), "Abs");
+  relu->SetNeedPreCompile(true);
+  auto task = std::make_shared<OpBuildTask>();
+  task->graphId = kGraphId;
+  task->taskId = 8;
+  task->opNodes = {relu->GetNode().get()};
+  task->pPrebuildOp = relu.get();
+  ASSERT_TRUE(PreBuildManager::GetInstance().DoPrebuildOp(task));
+  EXPECT_EQ(task->status, OP_TASK_STATUS::OP_TASK_PENDING);
+  EXPECT_EQ(task->kernel.find("te_relu_"), 0U);
+  EXPECT_EQ(nlohmann::json::parse(task->jsonStr).at("fusion_op_name"), task->kernel);
+  HandleManager::Instance().TE_PyList_Size = PyList_Size_1_Stub;
+  std::vector<OpBuildTaskResultPtr> results;
+  ASSERT_TRUE(PythonAdapterManager::Instance().GetFinishedCompilationTask(kGraphId, results));
+  ASSERT_EQ(results.size(), 1U);
+  EXPECT_EQ(results[0]->graphId, task->graphId);
+  EXPECT_EQ(results[0]->taskId, task->taskId);
+  ASSERT_TRUE(TeFusionManager::SetPreBuildResult(task, results[0]));
+  EXPECT_EQ(relu->GetPattern(), "Opaque");
+  EXPECT_EQ(relu->GetOpCoreType(), "AiCore");
+
+  std::string encoded;
+  std::string kernel;
+  ASSERT_TRUE(
+      TeJsonAssemble::GenerateJsonAndKernelName({relu->GetNode().get(), abs->GetNode().get()}, true, encoded, kernel));
+  const auto ops = nlohmann::json::parse(encoded).at("op_list");
+  ASSERT_EQ(ops.size(), 3U);
+  EXPECT_EQ(ops.at(0).at("type"), "Data");
+  EXPECT_EQ(ops.at(1).at("type"), "Relu");
+  EXPECT_EQ(ops.at(2).at("type"), "Abs");
+  EXPECT_EQ(ops.at(2).at("input_desc").at(0).at("name"), ops.at(1).at("output_desc").at(0).at("name"));
+  EXPECT_EQ(kernel.find("te_fused_op_relu_abs_"), 0U);
+}
 
 TEST(AscPrebuildST, can_reuse_prebuild_cache_miss) {
   TeCompileTaskCache::Instance().opPatternMap_.clear();

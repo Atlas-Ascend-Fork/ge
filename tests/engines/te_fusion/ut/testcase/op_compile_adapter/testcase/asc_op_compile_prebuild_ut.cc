@@ -16,6 +16,9 @@
 #include <vector>
 
 #include <gtest/gtest.h>
+#include "te_llt_utils.h"
+#include "common/tbe_op_info_cache.h"
+#include "python_adapter/python_adapter_manager.h"
 
 #define protected public
 #include "graph/node.h"
@@ -44,6 +47,55 @@ TbeOpInfoPtr MakeOpInfo(const std::string &name) {
 }
 
 }  // namespace
+
+TEST(AscPrebuildUT, completed_prebuild_reuses_pattern_and_core_without_dispatch) {
+  auto graph = std::make_shared<ge::ComputeGraph>("prebuild_graph");
+  auto node = AddNode(graph, "prebuild_add");
+  ASSERT_NE(node, nullptr);
+  auto info = MakeOpInfo(node->GetName());
+  info->SetNode(node);
+  info->SetNeedPreCompile(true);
+  auto task = std::make_shared<OpBuildTask>();
+  task->opNodes = {node.get()};
+  task->pPrebuildOp = info.get();
+  task->kernel = "ut_prebuild_add_first_pre";
+  InitPyHandleStub();
+  auto &adapter = PythonAdapterManager::Instance();
+  ASSERT_TRUE(adapter.Initialize());
+  auto &cache = TeCompileTaskCache::Instance();
+  auto &config = TeConfigInfo::Instance();
+  const bool disabled = config.isOpCompileDisabled_;
+  config.isOpCompileDisabled_ = false;
+  auto saved = std::move(cache.opPatternMap_);
+  cache.opPatternMap_.clear();
+  auto &manager = PreBuildManager::GetInstance();
+  EXPECT_TRUE(manager.DoPrebuildOp(task));
+  EXPECT_EQ(task->status, OP_TASK_STATUS::OP_TASK_PENDING);
+  auto *entry = cache.GetOpBuildTaskPair(info);
+  EXPECT_NE(entry, nullptr);
+  if (entry != nullptr) {
+    auto result = std::make_shared<OpBuildTaskResult>();
+    result->statusCode = 0;
+    result->preCompileRetPtr = std::make_shared<PreCompileResult>("ElemWise");
+    result->preCompileRetPtr->coreType = "VectorCore";
+    entry->first = result;
+    entry->second.clear();
+    auto next = std::make_shared<OpBuildTask>();
+    next->opNodes = {node.get()};
+    next->pPrebuildOp = info.get();
+    next->kernel = task->kernel;
+    EXPECT_TRUE(manager.DoPrebuildOp(next));
+    EXPECT_EQ(next->status, OP_TASK_STATUS::OP_TASK_SUCC);
+    EXPECT_EQ(next->opRes, result);
+    EXPECT_EQ(info->GetPattern(), "ElemWise");
+    EXPECT_EQ(info->GetOpCoreType(), "VectorCore");
+    EXPECT_TRUE(entry->second.empty());
+  }
+  cache.opPatternMap_ = std::move(saved);
+  config.isOpCompileDisabled_ = disabled;
+  TbeOpInfoCache::Instance().FinalizeSessionInfo(node->GetName());
+  EXPECT_TRUE(adapter.Finalize());
+}
 
 TEST(AscPrebuildUT, can_reuse_prebuild_cache_miss) {
   TeCompileTaskCache::Instance().opPatternMap_.clear();
@@ -90,6 +142,7 @@ TEST(AscPrebuildUT, can_reuse_prebuild_cache_completed_success) {
   auto result = std::make_shared<OpBuildTaskResult>();
   result->statusCode = 0;
   result->result = "success";
+  result->preCompileRetPtr = std::make_shared<PreCompileResult>("ElemWise");
   TeCompileTaskCache::Instance().opPatternMap_[opInfo] = std::make_pair(result, std::vector<OpBuildTaskPtr>());
 
   auto task = std::make_shared<OpBuildTask>();
@@ -97,6 +150,7 @@ TEST(AscPrebuildUT, can_reuse_prebuild_cache_completed_success) {
   EXPECT_TRUE(PreBuildManager::CanReusePreBuildCache(opInfo, task, opRes));
   EXPECT_EQ(task->status, OP_TASK_STATUS::OP_TASK_SUCC);
   EXPECT_EQ(opRes, result);
+  EXPECT_EQ(TeCompileTaskCache::Instance().GetOpPattern(opInfo), "ElemWise");
   TeCompileTaskCache::Instance().opPatternMap_.clear();
 }
 

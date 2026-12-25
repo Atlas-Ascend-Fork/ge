@@ -8,17 +8,32 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 
+#include <cstdarg>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <limits>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
+#include <unistd.h>
 
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
+#include "Python_stub.h"
+#include "common/tbe_op_info_cache.h"
+#include "graph/compute_graph.h"
+#include "graph/utils/attr_utils.h"
+#include "te_llt_utils.h"
 
 #define private public
 #include "binary/binary_manager.h"
+#include "binary/generate_simple_key.h"
+#include "binary/shape_generalization.h"
+#include "common/te_config_info.h"
+#include "compile/opcompiler_fusion_manager.h"
+#include "python_adapter/python_adapter_manager.h"
 #undef private
 #undef public
 
@@ -32,7 +47,188 @@ json MakeSingleRange(int64_t low, int64_t high) {
   return json::array({json::array({low, high})});
 }
 
+std::vector<std::string> g_binaryDispatches;
+
+PyObject *RecordBinaryDispatch(PyObject *obj, const char *name, const char *format, ...) {
+  if (std::string(name) != "dispatch_binary_single_op_compile_task" || std::string(format) != "s") {
+    return nullptr;
+  }
+  va_list args;
+  va_start(args, format);
+  g_binaryDispatches.emplace_back(va_arg(args, const char *));
+  va_end(args);
+  return PyObject_CallMethod_Stub(obj, name, format, g_binaryDispatches.back().c_str());
+}
+
+OpBuildTaskPtr MakeBinaryDispatchTask(const ge::NodePtr &node) {
+  auto task = std::make_shared<OpBuildTask>();
+  task->opNodes = {node.get()};
+  task->outNode = node->GetOpDesc();
+  task->graphId = 17;
+  task->taskId = 23;
+  task->isBuildBinarySingleOp = true;
+  task->pre_task = "prepare";
+  task->post_task = "collect";
+  auto &support = task->generalizedJson["supportInfo"];
+  support["inputs"] = json::array({{{"name", "x"}, {"dtype", "float16"}, {"format", "ND"}}});
+  support["outputs"] = json::array({{{"name", "y"}, {"dtype", "float16"}, {"format", "ND"}}});
+  support["attrs"] = json::array();
+  support["int64Mode"] = false;
+  support["optionalInputMode"] = "gen_placeholder";
+  support["dynamicParamMode"] = "unfolded";
+  return task;
+}
+
+void ReleaseBinaryDispatchLock(const std::string &metaPath, const std::string &kernel) {
+  auto &locks = TeFusionManager::GetInstance()->lockFpHandle_;
+  auto lock = locks.find(kernel);
+  if (lock != locks.end()) {
+    std::fclose(lock->second);
+    locks.erase(lock);
+  }
+  std::remove((metaPath + "/" + kernel + ".lock").c_str());
+}
+
+void ExpectSingleBinaryDispatch(const OpBuildTaskPtr &task) {
+  ASSERT_EQ(g_binaryDispatches.size(), 1U);
+  const auto sent = json::parse(g_binaryDispatches.front());
+  const auto &support = task->generalizedJson.at("supportInfo");
+  EXPECT_EQ(sent.at("kernel_name"), "st_binary_relu");
+  EXPECT_EQ(sent.at("task_id"), task->taskId);
+  EXPECT_EQ(sent.at("inputs"), support.at("inputs"));
+  EXPECT_EQ(sent.at("outputs"), support.at("outputs"));
+  EXPECT_EQ(sent.at("optional_input_mode"), support.at("optionalInputMode"));
+  EXPECT_EQ(sent.at("dynamic_param_mode"), support.at("dynamicParamMode"));
+  EXPECT_EQ(sent.at("pre_task"), task->pre_task);
+  EXPECT_EQ(sent.at("post_task"), task->post_task);
+}
+
 }  // namespace
+
+// 同一动态算子连续发起两次构建时，Python 只收到一次去除内核后缀的派发请求。
+TEST(AscBinaryMatchST, duplicate_binary_build_shares_dispatch_and_preserves_options) {
+  auto graph = std::make_shared<ge::ComputeGraph>("binary_dispatch");
+  auto node = graph->AddNode(std::make_shared<ge::OpDesc>("st_binary_relu", "Relu"));
+  ASSERT_NE(node, nullptr);
+  auto info = std::make_shared<TbeOpInfo>(node->GetName(), "impl", "Relu", "AiCore");
+  info->SetNode(node);
+  info->SetIsUnknownShape(true);
+  auto task = MakeBinaryDispatchTask(node);
+
+  InitPyHandleStub();
+  auto &adapter = PythonAdapterManager::Instance();
+  const bool initialized = adapter.isInit_;
+  ASSERT_TRUE(adapter.Initialize());
+  char dir[] = "/tmp/asc_binary_st_XXXXXX";
+  ASSERT_NE(mkdtemp(dir), nullptr);
+  auto &metaPath = TeConfigInfo::Instance().kernelMetaParentDir_;
+  const auto savedPath = metaPath;
+  metaPath = dir;
+  const auto savedL1 = PythonApiCall::Instance().GetL1SpaceSize();
+  TbeOpInfoCache::Instance().UpdateTbeOpInfo(node->GetName(), info);
+  auto &call = HandleManager::Instance().TE_PyObject_CallMethod_SizeT;
+  const auto savedCall = call;
+  g_binaryDispatches.clear();
+  call = RecordBinaryDispatch;
+
+  TeFusionManager manager;
+  EXPECT_FALSE(manager.BuildBinarySingleOp(task));
+  EXPECT_TRUE(g_binaryDispatches.empty());
+  const std::string kernel = "st_binary_relu__kernel0";
+  task->generalizedJson["kernelName"] = kernel;
+  auto next = std::make_shared<OpBuildTask>(*task);
+  next->taskId++;
+  EXPECT_TRUE(manager.BuildBinarySingleOp(task));
+  EXPECT_TRUE(manager.BuildBinarySingleOp(next));
+
+  call = savedCall;
+  ReleaseBinaryDispatchLock(metaPath, kernel);
+  EXPECT_EQ(rmdir(dir), 0);
+  metaPath = savedPath;
+  PythonApiCall::Instance().SetL1SpaceSize(savedL1);
+  TbeOpInfoCache::Instance().FinalizeSessionInfo(node->GetName());
+  if (!initialized) {
+    EXPECT_TRUE(adapter.Finalize());
+  }
+
+  EXPECT_EQ(task->status, OP_TASK_STATUS::OP_TASK_PENDING);
+  EXPECT_EQ(next->status, OP_TASK_STATUS::OP_TASK_PENDING);
+  EXPECT_EQ(task->kernel, kernel);
+  EXPECT_EQ(task->pTbeOpInfo, info);
+  const std::vector<OpBuildTaskPtr> pending = {task, next};
+  EXPECT_EQ(manager.opKernelMap_.at(kernel).second, pending);
+  ExpectSingleBinaryDispatch(task);
+}
+
+TEST(AscBinaryMatchST, single_op_reuse_obeys_shape_and_jit_override) {
+  auto graph = std::make_shared<ge::ComputeGraph>("binary_reuse");
+  auto desc = std::make_shared<ge::OpDesc>("st_reuse_relu", "Relu");
+  ge::GeTensorDesc tensor(ge::GeShape({-1, -1}), ge::FORMAT_ND, ge::DT_FLOAT16);
+  tensor.SetShapeRange({{0, -1}, {1, -1}});
+  desc->AddInputDesc(tensor);
+  desc->AddOutputDesc(tensor);
+  auto node = graph->AddNode(desc);
+  ASSERT_NE(node, nullptr);
+  auto task = std::make_shared<OpBuildTask>();
+  task->opNodes = {node.get()};
+  task->outNode = desc;
+  EXPECT_TRUE(BinaryManager::IsSpecShapeAndRange(task));
+  desc->MutableOutputDesc(0)->SetShapeRange({{0, -1}, {1, 64}});
+  EXPECT_FALSE(BinaryManager::IsSpecShapeAndRange(task));
+  desc->MutableOutputDesc(0)->SetShape(ge::GeShape({-2}));
+  EXPECT_TRUE(BinaryManager::IsSpecShapeAndRange(task));
+  desc->MutableInputDesc(0)->SetShape(ge::GeShape({-1, 16}));
+  EXPECT_FALSE(BinaryManager::IsSpecShapeAndRange(task));
+
+  auto &manager = BinaryManager::Instance();
+  EXPECT_FALSE(BinaryManager::IsDynamicNodes(task));
+  auto info = std::make_shared<TbeOpInfo>(node->GetName(), "impl", "Relu", "AiCore");
+  info->SetOriSingleOpSceneFlag(true);
+  info->SetIsUnknownShape(false);
+  info->SetOpJitCompile(JitCompileType::STATIC_BINARY_DYNAMIC_BINARY);
+  TbeOpInfoCache::Instance().UpdateTbeOpInfo(node->GetName(), info);
+  EXPECT_FALSE(manager.CheckJitCompileForBinReuse(task));
+  info->SetIsUnknownShape(true);
+  EXPECT_TRUE(manager.CheckJitCompileForBinReuse(task));
+  ge::AttrUtils::SetBool(desc, "op_jit_compile", true);
+  EXPECT_FALSE(manager.CheckJitCompileForBinReuse(task));
+  ge::AttrUtils::SetBool(desc, "op_jit_compile", false);
+  EXPECT_TRUE(manager.CheckJitCompileForBinReuse(task));
+  TbeOpInfoCache::Instance().FinalizeSessionInfo(node->GetName());
+}
+
+TEST(AscBinaryMatchST, missing_binary_attributes_are_distinct_from_malformed_attributes) {
+  const json noAttrs = json::object();
+  const json emptyAttrs = {{"attrs", json::array()}};
+  EXPECT_TRUE(BinaryManager::MatchSingleOpAttrs(noAttrs, noAttrs));
+  EXPECT_FALSE(BinaryManager::MatchSingleOpAttrs(noAttrs, emptyAttrs));
+  EXPECT_FALSE(BinaryManager::MatchSingleOpAttrs(emptyAttrs, {{"attrs", json::object()}}));
+  EXPECT_TRUE(BinaryManager::MatchSingleOpAttrs(emptyAttrs, emptyAttrs));
+}
+
+TEST(AscBinaryMatchST, generalized_constant_range_does_not_encode_a_fixed_value) {
+  TbeOpTensor tensor("x", {1}, "float32", "ND");
+  tensor.SetConstValueNone(true);
+  tensor.SetConstValueRange(TbeAttrValue("x", std::vector<float>{1.0f, 3.0f}));
+  json dynamicInfo = json::object();
+  ShapeGeneralization::SetBinaryConstValue(tensor, dynamicInfo);
+  EXPECT_FALSE(dynamicInfo.contains(CONST_VALUE));
+  EXPECT_EQ(dynamicInfo.at(CONST_VALUE_RANGE).at("value"), json::array({1.0f, 3.0f}));
+}
+
+TEST(AscBinaryMatchST, compatible_key_preserves_optional_slot_and_dynamic_input_count) {
+  auto binary = std::make_shared<BinaryInfoBase>();
+  const json config = json::parse(R"({"simplifiedKeyMode":1,"dynamicParamMode":"unfolded",
+    "params":{"inputs":[null,[{}]],"outputs":[{}]},"binaryList":[]})");
+  ASSERT_TRUE(binary->ProcessSingleOpBinaryInfo("Concat", config));
+  GenerateSimpleKey key("Concat", SimpleKeyModeType::COMPATIBLE_MODE, "default", "false", true);
+  key.SetBinaryInfoPtr(binary);
+  const TbeOpTensor x("x", {-1}, "float32", "ND");
+  const std::vector<TbeOpParam> inputs = {TbeOpParam(TT_OPT, {}), TbeOpParam(TT_DYN, {x, x})};
+  std::string encoded;
+  ASSERT_TRUE(key.GenerateInOutPut(inputs, INPUTS, encoded));
+  EXPECT_EQ(encoded, "/,/0,2,2");
+}
 
 TEST(AscBinaryMatchST, match_range_bin_without_key_support_all) {
   json opValue;
