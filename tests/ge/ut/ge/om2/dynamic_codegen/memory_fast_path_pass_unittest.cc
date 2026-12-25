@@ -41,10 +41,9 @@ ProgramInfo NewMemoryProgram() {
   program.main.regions.resize(1U);
   program.chains.resize(9U);
   for (uint32_t i = 0U; i < program.chains.size(); ++i) {
-    program.chains[i] = {i, i + 1U, ChainSourceKind::kKernelOutput};
+    program.chains[i] = {i, ChainSourceKind::kKernelOutput};
   }
-  program.chains[0U] = {0U, 1U, ChainSourceKind::kRuntimeBinding, ChainBindingPhase::kLoad,
-                        ChainBindingKind::kRtSession};
+  program.chains[0U] = {0U, ChainSourceKind::kRuntimeBinding, ChainBindingPhase::kLoad, ChainBindingKind::kRtSession};
   return program;
 }
 
@@ -52,10 +51,10 @@ KernelProgramInfo MemoryKernel(const std::string &type) {
   KernelProgramInfo kernel;
   kernel.kernel_type = type;
   kernel.output_policy = OutputCreatePolicy::kOutputsCreator;
-  kernel.inputs = {{kAddrs, "addrs", Om2ValueType::kUnknown}};
+  kernel.inputs = {{kAddrs, Om2ValueType::kUnknown}};
   if (type == "AllocBatchHbm") {
-    kernel.inputs = {{kAllocator, "allocator", Om2ValueType::kUnknown}, {kSizes, "sizes", Om2ValueType::kUnknown}};
-    kernel.outputs = {{kAddrs, "addrs", Om2ValueType::kUnknown}};
+    kernel.inputs = {{kAllocator, Om2ValueType::kUnknown}, {kSizes, Om2ValueType::kUnknown}};
+    kernel.outputs = {{kAddrs, Om2ValueType::kUnknown}};
   } else if (type == "FreeMemory") {
     kernel.inputs[0U].chain_index = kMemory;
   } else if (type == "FreeTensorMemory") {
@@ -107,10 +106,10 @@ TEST(MemoryFastPathPassUT, PrunesOnlyConstantEmptyBatchAndPreservesCreator) {
     EXPECT_EQ(program.main.kernels[1U].impl_type, expected);
     EXPECT_EQ(program.main.kernels[0U].output_policy, OutputCreatePolicy::kCodegenImpl);
     ASSERT_NE(program.main.kernels[0U].code_builder, nullptr);
-    std::string creator;
-    ASSERT_EQ(program.main.kernels[0U].code_builder->GenerateOutputsCreatorCode(creator), ge::GRAPH_SUCCESS);
-    EXPECT_NE(creator.find(size == 0U ? "InitEmptyBatchHbmOutput" : "InitLightweightBatchHbmOutput"),
-              std::string::npos);
+    const auto spec = program.main.kernels[0U].code_builder->GetOutputInitSpec();
+    ASSERT_NE(spec.initializer, nullptr);
+    EXPECT_EQ(spec.initializer->symbol, size == 0U ? "InitEmptyBatchHbmOutput" : "InitLightweightBatchHbmOutput");
+    EXPECT_EQ(spec.chain_index, 3U);
     ASSERT_NO_FATAL_FAILURE(RunMemoryPass(program, false));
   }
 }
@@ -145,7 +144,7 @@ TEST(MemoryFastPathPassUT, RejectsSharedUnreferencedMalformedAndLifecycleKernels
     malformed.inputs.clear();
     AppendMemoryKernel(program.main, malformed);
     malformed = MemoryKernel(type);
-    malformed.outputs.push_back({kMemory, "unexpected", Om2ValueType::kUnknown});
+    malformed.outputs.push_back({kMemory, Om2ValueType::kUnknown});
     AppendMemoryKernel(program.main, malformed);
     malformed = MemoryKernel(type);
     malformed.inputs[0U].chain_index = kInvalidProgramIndex;
@@ -197,7 +196,7 @@ TEST(MemoryFastPathPassUT, RejectsUnsafeConstantMetadataAndMultipleOutputWriters
     } else {
       KernelProgramInfo writer;
       writer.kernel_type = "OtherWriter";
-      writer.outputs = {{scenario == 8U ? kSizes : kAddrs, "out", Om2ValueType::kUnknown}};
+      writer.outputs = {{scenario == 8U ? kSizes : kAddrs, Om2ValueType::kUnknown}};
       AppendMemoryKernel(program.main, writer);
     }
     ASSERT_NO_FATAL_FAILURE(RunMemoryPass(program, true));
@@ -224,27 +223,76 @@ TEST(MemoryFastPathPassUT, ThreeThreadsBypassPassAndRetainHoldAddrKernels) {
   }
 }
 
-class MemoryProbe final : public KernelCodeBuilder {
- public:
-  explicit MemoryProbe(std::string body) : body_(std::move(body)) {}
-  ge::graphStatus Collect(const KernelCollectContext &, KernelProgramInfo &) override {
-    return ge::GRAPH_PARAM_INVALID;
+ge::graphStatus SeedBatch(KernelContext *context) {
+  auto **io = context->GetInputValue<void **>(0U);
+  context->GetOutput(0U)->Set(io[0U], nullptr);
+  if (context->GetOutputNum() > 1U) {
+    context->GetOutput(1U)->Set(io[1U], nullptr);
   }
-  ge::graphStatus GenerateKernelCode(const std::string &symbol, std::string &code) const override {
-    code = "  aclError " + symbol + "() {\n    auto **io = chains_[0U].GetValue<void **>();\n" + body_ +
-           "    return kOk;\n  }\n";
-    return ge::GRAPH_SUCCESS;
+  return ge::GRAPH_SUCCESS;
+}
+ge::graphStatus ObserveMemoryBatch(KernelContext *context) {
+  auto **io = context->GetInputValue<void **>(0U);
+  const auto *addrs = context->GetInputPointer<gert::TypedContinuousVector<gert::GertTensorData *>>(1U);
+  if (addrs == nullptr) {
+    return ge::GRAPH_FAILED;
   }
+  auto *result = static_cast<size_t *>(io[2U]);
+  result[0U] = addrs->GetSize();
+  result[1U] = addrs->GetCapacity();
+  result[2U] = 0U;
+  for (size_t i = 0U; i < addrs->GetSize(); ++i) {
+    if (addrs->GetData()[i]->GetAddr() != nullptr) {
+      ++result[2U];
+    }
+  }
+  if (context->GetInputNum() > 2U) {
+    result[3U] = 0U;
+    const auto *requests = context->GetInputPointer<gert::TypedContinuousVector<size_t>>(2U);
+    const auto *allocator = context->GetInputValue<gert::GertAllocator *>(3U);
+    for (size_t i = 0U; i < addrs->GetSize(); ++i) {
+      const auto *data = addrs->GetData()[i];
+      if (requests->GetData()[i] == 0U &&
+          (data->GetAddr() != nullptr || data->GetSize() != 0U || data->GetPlacement() != allocator->GetPlacement() ||
+           data->GetGertMemBlock() != nullptr)) {
+        return ge::GRAPH_FAILED;
+      }
+      result[3U] += data->GetSize();
+    }
+  }
+  return ge::GRAPH_SUCCESS;
+}
+ge::graphStatus SeedFreeInputs(KernelContext *context) {
+  auto **io = context->GetInputValue<void **>(0U);
+  context->GetOutput(0U)->Set(io[0U], nullptr);
+  context->GetOutput(1U)->Set(io[1U], nullptr);
+  context->GetOutput(2U)->Set(io[2U], nullptr);
+  *context->GetOutputPointer<ge::DataType>(3U) = ge::DT_FLOAT;
+  context->GetOutput(4U)->Set(io[3U], nullptr);
+  return ge::GRAPH_SUCCESS;
+}
+ge::graphStatus ObserveFreeResult(KernelContext *context) {
+  auto **io = context->GetInputValue<void **>(0U);
+  *static_cast<uint64_t *>(io[4U]) = context->GetInputValue<uint64_t>(1U);
+  return ge::GRAPH_SUCCESS;
+}
+REGISTER_KERNEL(Om2SeedBatchProbe).RunFunc(SeedBatch);
+REGISTER_KERNEL(Om2ObserveBatchProbe).RunFunc(ObserveMemoryBatch);
+REGISTER_KERNEL(Om2SeedFreeProbe).RunFunc(SeedFreeInputs);
+REGISTER_KERNEL(Om2ObserveFreeProbe).RunFunc(ObserveFreeResult);
 
- private:
-  const std::string body_;
-};
-
-void AppendMemoryProbe(ProgramInfo &program, std::string body) {
+void AppendMemoryProbe(ProgramInfo &program, const char *type, const std::vector<uint32_t> &inputs,
+                       const std::vector<uint32_t> &outputs = {}) {
   KernelProgramInfo kernel;
-  kernel.kernel_type = "Om2MemoryProbe";
-  kernel.impl_type = KernelImplType::kCodegenImpl;
-  kernel.code_builder = std::make_shared<MemoryProbe>(std::move(body));
+  kernel.kernel_type = type;
+  kernel.impl_type = KernelImplType::kRunFuncImpl;
+  kernel.inputs = {{0U, Om2ValueType::kVoidPtr}};
+  for (const auto id : inputs) {
+    kernel.inputs.push_back({id, Om2ValueType::kVoidPtr});
+  }
+  for (const auto id : outputs) {
+    kernel.outputs.push_back({id, Om2ValueType::kVoidPtr});
+  }
   AppendMemoryKernel(program.main, std::move(kernel));
 }
 
@@ -383,7 +431,6 @@ class MemoryFastPathSoUT : public ge::om2_test::DynamicPackageTest {
     ASSERT_EQ(ProgramOptimizer(ProgramOptimizeOption{}).Run(program), ge::SUCCESS);
     ProgramBodyCodegenOption option;
     option.model_name = "memory_fast_path";
-    option.interface_file_name = "memory_fast_path.h";
     option.source_file_name = "memory_fast_path.cpp";
     option.makefile_file_name = "Makefile";
     ProgramBodyCodegenResult generated;
@@ -482,46 +529,13 @@ class MemoryCountingAllocator final : public GertAllocator {
 };
 
 void BindBatchInputs(ProgramInfo &program, const bool constant_sizes) {
-  AppendMemoryProbe(program, "    chains_[1U].Set(io[0U], nullptr);\n" +
-                                 std::string(constant_sizes ? "" : "    chains_[2U].Set(io[1U], nullptr);\n"));
+  AppendMemoryProbe(program, "Om2SeedBatchProbe", {},
+                    constant_sizes ? std::vector<uint32_t>{1U} : std::vector<uint32_t>{1U, 2U});
 }
 
-void ObserveBatch(ProgramInfo &program, const bool observe_sizes = false, const size_t expected_steps = 0U) {
-  std::string body = R"(    auto *addrs = chains_[3U].GetPointer<gert::TypedContinuousVector<gert::GertTensorData *>>();
-    if (addrs == nullptr) {
-      return kFailed;
-    }
-    auto *result = static_cast<size_t *>(io[2U]);
-    result[0U] = addrs->GetSize();
-    result[1U] = addrs->GetCapacity();
-    result[2U] = 0U;
-    for (size_t i = 0U; i < addrs->GetSize(); ++i) {
-      if (addrs->GetData()[i]->GetAddr() != nullptr) {
-        ++result[2U];
-      }
-    }
-)";
-  if (observe_sizes) {
-    body += R"(    result[3U] = 0U;
-    const auto *requests = chains_[2U].GetPointer<gert::TypedContinuousVector<size_t>>();
-    const auto *allocator = chains_[1U].GetValue<gert::GertAllocator *>();
-    for (size_t i = 0U; i < addrs->GetSize(); ++i) {
-      const auto *data = addrs->GetData()[i];
-      if (requests->GetData()[i] == 0U &&
-          (data->GetAddr() != nullptr || data->GetSize() != 0U ||
-           data->GetPlacement() != allocator->GetPlacement() || data->GetGertMemBlock() != nullptr)) {
-        return kFailed;
-      }
-      result[3U] += data->GetSize();
-    }
-)";
-  }
-  if (expected_steps != 0U) {
-    body += "    if (main_direct_steps_.size() != " + std::to_string(expected_steps) +
-            "U) {\n"
-            "      return kFailed;\n    }\n";
-  }
-  AppendMemoryProbe(program, std::move(body));
+void ObserveBatch(ProgramInfo &program, const bool observe_sizes = false) {
+  AppendMemoryProbe(program, "Om2ObserveBatchProbe",
+                    observe_sizes ? std::vector<uint32_t>{3U, 2U, 1U} : std::vector<uint32_t>{3U});
 }
 
 TEST_F(MemoryFastPathSoUT, ConstantEmptyBatchHasNoRuntimeStepsAndPublishesEmptyVector) {
@@ -531,18 +545,20 @@ TEST_F(MemoryFastPathSoUT, ConstantEmptyBatchHasNoRuntimeStepsAndPublishesEmptyV
   ASSERT_NO_FATAL_FAILURE(SetConstantSizes(program, 0U));
   AppendMemoryKernel(program.main, MemoryKernel("AllocBatchHbm"));
   AppendMemoryKernel(program.main, MemoryKernel("FreeBatchHbm"));
-  ObserveBatch(program, false, 1U);
+  ObserveBatch(program);
   GertModelDataFile so;
   std::string source;
   ASSERT_NO_FATAL_FAILURE(Compile(program, so, source));
   EXPECT_NE(source.find("kMainSequence[] = {2U,};"), std::string::npos);
-  EXPECT_NE(source.find("kMainSequenceOps[] = {1U,};"), std::string::npos);
+  EXPECT_NE(source.find("kMainSequenceOps[] = {0U,};"), std::string::npos);
   EXPECT_EQ(program.main.kernels[0U].impl_type, KernelImplType::kEmptyImpl);
   EXPECT_EQ(program.main.kernels[1U].impl_type, KernelImplType::kEmptyImpl);
   EXPECT_EQ(source.find("aclError RunKernelImplM0()"), std::string::npos);
   EXPECT_EQ(source.find("aclError RunKernelImplM1()"), std::string::npos);
-  EXPECT_NE(source.find("InitEmptyBatchHbmOutput(chains_[3U])"), std::string::npos);
-  EXPECT_EQ(source.find("AllocLightweightBatchHbm("), std::string::npos);
+  EXPECT_NE(source.find("{1U, true, false, 0U, 3U, 0U}"), std::string::npos);
+  EXPECT_EQ(source.find("{0U, true, false, 1U, 0U, 0U}"), std::string::npos);
+  EXPECT_NE(source.find("MakePlan({kOutputInitActions, 1U}"), std::string::npos);
+  EXPECT_EQ(source.find("if (AllocLightweightBatchHbm("), std::string::npos);
   std::array<size_t, 3U> result{99U, 99U, 99U};
   std::array<void *, 3U> io{nullptr, nullptr, result.data()};
   MemoryModelRunner runner;
@@ -568,7 +584,7 @@ TEST_F(MemoryFastPathSoUT, EntirelyPrunedMainLoadsAndRunsWithZeroDirectSteps) {
   EXPECT_EQ(source.find("kMainSequenceOps[]"), std::string::npos);
   EXPECT_EQ(source.find("kMainSequence[]"), std::string::npos);
   EXPECT_NE(source.find("{ nullptr, {nullptr, 0U} }"), std::string::npos);
-  EXPECT_NE(source.find("InitEmptyBatchHbmOutput(chains_[3U])"), std::string::npos);
+  EXPECT_NE(source.find("{1U, true, false, 0U, 3U, 0U}"), std::string::npos);
   std::array<void *, 3U> io{};
   MemoryModelRunner runner;
   ASSERT_NO_FATAL_FAILURE(runner.Open(so));
@@ -733,12 +749,7 @@ ge::graphStatus CountTensorRelease(void *address, TensorOperateType operation, v
 }
 
 void BuildFreeMemoryProgram(ProgramInfo &program) {
-  AppendMemoryProbe(program, R"(    chains_[4U].Set(io[0U], nullptr);
-    chains_[5U].Set(io[1U], nullptr);
-    chains_[3U].Set(io[2U], nullptr);
-    chains_[6U].GetValue<ge::DataType>() = ge::DT_FLOAT;
-    chains_[7U].Set(io[3U], nullptr);
-)");
+  AppendMemoryProbe(program, "Om2SeedFreeProbe", {}, {4U, 5U, 3U, 6U, 7U});
   for (const auto *type : {"FreeMemory", "FreeTensorMemory", "FreeBatchHbm"}) {
     AppendMemoryKernel(program.main, MemoryKernel(type));
   }
@@ -750,11 +761,11 @@ void BuildFreeMemoryProgram(ProgramInfo &program) {
   KernelProgramInfo calc;
   const std::vector<uint32_t> inputs{6U, 7U};
   const std::vector<uint32_t> outputs{8U};
-  ASSERT_EQ(builder->Collect(KernelCollectContext(*node, inputs, outputs), calc), ge::GRAPH_SUCCESS);
+  ASSERT_EQ(builder->Collect(KernelCollectContext(*node, inputs, outputs, {}, {}), calc), ge::GRAPH_SUCCESS);
   calc.impl_type = builder->GetImplType();
   calc.code_builder = std::move(builder);
   AppendMemoryKernel(program.main, std::move(calc));
-  AppendMemoryProbe(program, "    *static_cast<uint64_t *>(io[4U]) = chains_[8U].GetValue<uint64_t>();\n");
+  AppendMemoryProbe(program, "Om2ObserveFreeProbe", {8U});
 }
 
 TEST_F(MemoryFastPathSoUT, FreeMemoryTensorAndBatchFuseWithCalcAndRejectNullInputs) {
@@ -765,7 +776,7 @@ TEST_F(MemoryFastPathSoUT, FreeMemoryTensorAndBatchFuseWithCalcAndRejectNullInpu
   GertModelDataFile so;
   std::string source;
   ASSERT_NO_FATAL_FAILURE(Compile(program, so, source));
-  EXPECT_NE(source.find("aclError main_fused_r0_s0()"), std::string::npos);
+  EXPECT_NE(source.find("main_fused_r0_s1\", false"), std::string::npos);
   for (size_t index = 1U; index < 5U; ++index) {
     EXPECT_EQ(source.find("aclError RunKernelImplM" + std::to_string(index) + "()"), std::string::npos);
   }

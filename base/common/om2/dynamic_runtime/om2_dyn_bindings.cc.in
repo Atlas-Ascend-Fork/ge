@@ -1,0 +1,205 @@
+/**
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * This program is free software, you can redistribute it and/or modify it under the terms and conditions of
+ * CANN Open Software License Agreement Version 2.0 (the "License").
+ * Please refer to the License for details. You may not use this file except in compliance with the License.
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
+ * INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
+ * See LICENSE in the root of the software repository for the full text of the License.
+ */
+
+#include "runtime/om2_dyn_runtime_internal.h"
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include "base/registry/opp_package_utils.h"
+#if defined(OM2_RUNTIME_KERNEL_BIN)
+#include "graph/op_kernel_bin.h"
+#endif
+
+namespace om2 {
+aclError ParseLoadConfig(const Om2ModelDef &model, const GertModelLoadConfig &config, ParsedLoadConfig &parsed) {
+  if (config.struct_size < offsetof(GertModelLoadConfig, external_notify_num) + sizeof(config.external_notify_num)) {
+    return kFailed;
+  }
+  parsed.external_allocators = gert::om2::GetExternalAllocator(config);
+  parsed.rt_session = gert::om2::GetRtSession(config);
+  parsed.exec_const_data = gert::om2::GetExecConstData(config);
+  parsed.exec_const_size = gert::om2::GetExecConstSize(config);
+  parsed.session_id = config.session_id == nullptr ? 0U : *config.session_id;
+  parsed.constants = config.constants;
+  if ((model.chains.runtime_bindings.host_tensors.size != 0U) && (parsed.constants == nullptr)) {
+    return kFailed;
+  }
+  // om2动态当前限制：默认由 pbody 创建加载流；外部加载流及资源数组的接入后续统一考虑。
+  const auto *libraries = gert::om2::GetSharedLibraries(config);
+  if (libraries != nullptr) {
+    if (!gert::om2::IsValidSharedLibraries(*libraries)) {
+      return kFailed;
+    }
+    for (uint64_t i = 0U; i < libraries->library_num; ++i) {
+      const auto &library = *libraries->libraries[i];
+      parsed.libraries.push_back({library.so_name, static_cast<uint32_t>(library.so_bin_type),
+                                  static_cast<uint32_t>(gert::OppImplVersionTag::kOpp), library.data,
+                                  library.data_size});
+    }
+  }
+  if ((config.bin_num != 0U) &&
+      ((config.bin_files == nullptr) || (config.bin_data == nullptr) || (config.bin_size == nullptr))) {
+    return kFailed;
+  }
+  parsed.binary_keys.reserve(config.bin_num);
+  parsed.binaries.reserve(config.bin_num);
+  for (uint64_t i = 0U; i < config.bin_num; ++i) {
+    if ((config.bin_files[i] == nullptr) || (config.bin_data[i] == nullptr) || (config.bin_size[i] == 0U)) {
+      return kFailed;
+    }
+    const std::string name = std::filesystem::path(config.bin_files[i]).filename().string();
+    // CustomOp keeps its serialization name; RT2 KernelBinData chains use a content key.
+    parsed.binary_keys.push_back(
+        IsCustomOpBinary(name.c_str()) ? name : KernelBinaryKey(config.bin_data[i], config.bin_size[i]));
+    parsed.binaries.push_back({parsed.binary_keys.back().c_str(), config.bin_data[i], config.bin_size[i]});
+  }
+  return kOk;
+}
+bool IsSafeSoName(const char *name) {
+  if (name == nullptr) {
+    return false;
+  }
+  const std::string file_name(name);
+  if ((file_name.empty()) || (file_name.size() > 255U) ||
+      (std::filesystem::path(file_name).filename().string() != file_name)) {
+    return false;
+  }
+  return file_name.size() > 3U && file_name.compare(file_name.size() - 3U, 3U, ".so") == 0;
+}
+
+OM2_COLD_NOINLINE aclError MaterializeSoFiles(const std::vector<const SharedLibraryView *> &sos, SoFiles &files) {
+  auto path = std::filesystem::temp_directory_path() / "om2-registry-XXXXXX";
+  std::string path_text = path.string();
+  std::vector<char> path_buffer(path_text.begin(), path_text.end());
+  path_buffer.push_back('\0');
+  char *created = mkdtemp(path_buffer.data());
+  if (created == nullptr) {
+    return kFailed;
+  }
+  files.directory = created;
+  const std::filesystem::path temp_dir(files.directory);
+  for (const auto *so : sos) {
+    std::ofstream output(temp_dir / so->name, std::ios::binary | std::ios::trunc);
+    if (!output.write(static_cast<const char *>(so->data), static_cast<std::streamsize>(so->size))) {
+      output.close();
+      files.Clear();
+      return kFailed;
+    }
+  }
+  return kOk;
+}
+GeneratedBinData *BinaryBindings::BuildBinary(const void *data, const size_t size) {
+  auto holder = std::make_unique<uint8_t[]>(sizeof(GeneratedBinData) + size);
+  auto *binary = reinterpret_cast<GeneratedBinData *>(holder.get());
+  binary->magic = kAivecElfMagic;
+  binary->version = 0U;
+  binary->data = nullptr;
+  binary->length = size;
+  if ((size != 0U) && (memcpy_s(&binary->placeholder, size, data, size) != EOK)) {
+    return nullptr;
+  }
+  binary_holders_.emplace_back(std::move(holder));
+  return binary;
+}
+bool IsCustomOpBinary(const char *name) {
+  const std::string key(name);
+  constexpr char kSuffix[] = "_CustomKernel.bin";
+  constexpr size_t kSuffixSize = sizeof(kSuffix) - 1U;
+  return (key.size() > kSuffixSize) && (key.compare(key.size() - kSuffixSize, kSuffixSize, kSuffix) == 0);
+}
+std::string KernelBinaryKey(const void *data, const size_t size) {
+  uint64_t hash = 1469598103934665603ULL;
+  const auto *bytes = static_cast<const uint8_t *>(data);
+  for (size_t i = 0U; i < size; ++i) {
+    hash ^= bytes[i];
+    hash *= 1099511628211ULL;
+  }
+  return std::to_string(hash);
+}
+aclError BinaryBindings::Build(const KernelBinaryView *binaries, const size_t binary_count) {
+  if (binary_count == 0U) {
+    binary_holders_.clear();
+    binary_data_.clear();
+    return kOk;
+  }
+  if (binaries == nullptr) {
+    return kFailed;
+  }
+  binary_holders_.clear();
+  binary_data_.clear();
+  for (size_t i = 0U; i < binary_count; ++i) {
+    if (binaries[i].key == nullptr || binaries[i].data == nullptr || binaries[i].size == 0U) {
+      return kFailed;
+    }
+    if (IsCustomOpBinary(binaries[i].key)) {
+      continue;
+    }
+    if (binary_data_.find(binaries[i].key) != binary_data_.cend()) {
+      continue;
+    }
+    auto *const binary = BuildBinary(binaries[i].data, binaries[i].size);
+    if (binary == nullptr) {
+      return kFailed;
+    }
+    (void)binary_data_.emplace(binaries[i].key, binary);
+  }
+  return kOk;
+}
+aclError BinaryBindings::Bind(const RuntimeBindingDef &bindings, std::vector<gert::Chain> &chains_) {
+  for (size_t i = 0U; i < bindings.binaries.size; ++i) {
+    const auto &binding = bindings.binaries[i];
+    if (binding.chain_index >= chains_.size() || binding.key == nullptr) {
+      return kFailed;
+    }
+    const auto iter = binary_data_.find(binding.key);
+    if (iter == binary_data_.cend()) {
+      return kFailed;
+    }
+#if defined(OM2_RUNTIME_KERNEL_BIN)
+    if (binding.is_ge_kernel_bin) {
+      auto holder = ge_kernel_bins_.find(binding.key);
+      if (holder == ge_kernel_bins_.cend()) {
+        auto *const binary = iter->second;
+        if ((binding.key[0] == '\0') || (binary->length == 0U) || (binary->length > std::vector<char>().max_size())) {
+          return kFailed;
+        }
+        std::vector<char> bytes(binary->length);
+        if (memcpy_s(bytes.data(), bytes.size(), &binary->placeholder, bytes.size()) != EOK) {
+          return kFailed;
+        }
+        // om2动态当前限制：pbody 构造并持有内部 OpKernelBin，向 RT2 launch kernel 传递
+        // shared_ptr<OpKernelBin> 的地址；内嵌头文件仅解决编译依赖，未消除 C++ ABI 耦合。
+        // 后续需重新设计二进制资源边界，由运行时恢复并管理该对象，模型只提供二进制描述。
+        holder = ge_kernel_bins_.emplace(binding.key, std::make_shared<ge::OpKernelBin>(binding.key, std::move(bytes)))
+                     .first;
+      }
+      SetReference(chains_[binding.chain_index], &holder->second);
+      continue;
+    }
+#endif
+    SetReference(chains_[binding.chain_index], iter->second);
+  }
+  return kOk;
+}
+void SoFiles::Clear() {
+  if (!directory.empty()) {
+    std::filesystem::remove_all(directory);
+    directory.clear();
+  }
+}
+SoFiles::~SoFiles() {
+  try {
+    Clear();
+  } catch (...) {
+    // Cleanup during unwinding must not replace the original Load failure.
+  }
+}
+
+}  // namespace om2

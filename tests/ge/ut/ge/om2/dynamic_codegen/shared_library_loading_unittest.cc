@@ -34,6 +34,8 @@
 namespace gert {
 namespace om2 {
 namespace {
+REGISTER_KERNEL(Om2TestSharedLibraryProbe).RunFunc(shared_library_fixture::SharedLibraryProbe);
+
 using shared_library_fixture::SharedLibraryProgram;
 
 std::vector<uint8_t> ReadBytes(const std::filesystem::path &path) {
@@ -58,7 +60,6 @@ class SharedLibraryLoadingUT : public ge::om2_test::DynamicPackageTest {
   void GenerateModel() {
     ProgramBodyCodegenOption option;
     option.model_name = "shared_library_probe";
-    option.interface_file_name = "shared_library_probe.h";
     option.source_file_name = "shared_library_probe.cpp";
     option.makefile_file_name = "Makefile";
     ProgramBodyCodegenResult generated;

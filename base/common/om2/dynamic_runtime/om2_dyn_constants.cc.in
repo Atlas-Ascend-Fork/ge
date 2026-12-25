@@ -1,0 +1,367 @@
+/**
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * This program is free software, you can redistribute it and/or modify it under the terms and conditions of
+ * CANN Open Software License Agreement Version 2.0 (the "License").
+ * Please refer to the License for details. You may not use this file except in compliance with the License.
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
+ * INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
+ * See LICENSE in the root of the software repository for the full text of the License.
+ */
+
+#include "runtime/om2_dyn_runtime_internal.h"
+#if defined(OM2_RUNTIME_MODEL_BUFFER)
+#include "ge/ge_ir_build.h"
+#endif
+#if defined(OM2_RUNTIME_GERT_TENSOR_DATA)
+#include "exe_graph/runtime/gert_tensor_data.h"
+#endif
+namespace gert {
+using AicpuHostProcFunc = ge::graphStatus (*)(KernelContext *);
+
+class AicpuResourceManager {
+ public:
+  static AicpuResourceManager &GetInstance();
+  ge::graphStatus LoadConstantFoldingLib();
+  std::function<AicpuHostProcFunc(std::string)> GetAicpuHostFindFunc() const;
+};
+
+}  // namespace gert
+
+namespace om2 {
+namespace {
+constexpr size_t kExecConstAlignment = 16U;
+constexpr uint64_t kExecConstHashBasis = 14695981039346656037ULL;
+constexpr uint64_t kExecConstHashPrime = 1099511628211ULL;
+}  // namespace
+#if defined(OM2_RUNTIME_MODEL_BUFFER)
+aclError InitModelBufferDataConst(gert::Chain &chain, const void *definition) {
+  if (definition == nullptr) {
+    return kFailed;
+  }
+  const auto &payload = *static_cast<const GeneratedArrayRef<uint8_t> *>(definition);
+  if ((payload.size > static_cast<size_t>(std::numeric_limits<uint64_t>::max())) ||
+      (payload.size > 0U && payload.data == nullptr)) {
+    return kFailed;
+  }
+  auto *const model_buffer = new (std::nothrow) ge::ModelBufferData();
+  if (model_buffer == nullptr) {
+    return kFailed;
+  }
+  model_buffer->length = static_cast<uint64_t>(payload.size);
+  if (payload.size != 0U) {
+    auto *const data = new (std::nothrow) uint8_t[payload.size];
+    if (data == nullptr) {
+      delete model_buffer;
+      return kFailed;
+    }
+    if (memcpy_s(data, payload.size, payload.data, payload.size) != EOK) {
+      delete[] data;
+      delete model_buffer;
+      return kFailed;
+    }
+    try {
+      model_buffer->data = std::shared_ptr<uint8_t>(data, std::default_delete<uint8_t[]>());
+    } catch (...) {
+      delete model_buffer;
+      return kFailed;
+    }
+  }
+  chain.SetWithDefaultDeleter(model_buffer);
+  return kOk;
+}
+#endif
+
+aclError InitProcessLocalPointerConst(gert::Chain &chain, const void *definition) {
+  if (definition == nullptr) {
+    return kFailed;
+  }
+  unsigned long long address = 0ULL;
+  char trailing = '\0';
+  if ((sscanf_s(static_cast<const char *>(definition), "%llu%c", &address, &trailing,
+                static_cast<unsigned int>(sizeof(trailing))) != 1) ||
+      (address == 0ULL) || (address > static_cast<unsigned long long>(std::numeric_limits<uintptr_t>::max()))) {
+    return kFailed;
+  }
+  chain.Set(reinterpret_cast<void *>(static_cast<uintptr_t>(address)), nullptr);
+  return kOk;
+}
+
+aclError InitNullPointerConst(gert::Chain &chain, const void *definition) {
+  (void)definition;
+  chain.Set(nullptr, nullptr);
+  return kOk;
+}
+
+#if defined(OM2_RUNTIME_AICPU_HOST)
+aclError InitAicpuHostProcFuncConst(gert::Chain &chain, const void *definition) {
+  if (definition == nullptr) {
+    return kFailed;
+  }
+  auto &resource_manager = gert::AicpuResourceManager::GetInstance();
+  if (resource_manager.LoadConstantFoldingLib() != ge::GRAPH_SUCCESS) {
+    return kFailed;
+  }
+  auto finder = resource_manager.GetAicpuHostFindFunc();
+  if (finder == nullptr) {
+    return kFailed;
+  }
+  const auto func = finder(static_cast<const char *>(definition));
+  if (func == nullptr) {
+    return kFailed;
+  }
+  static_assert(sizeof(func) <= sizeof(void *), "Aicpu host function pointer does not fit in a Chain value");
+  void *bits = nullptr;
+  if (memcpy_s(&bits, sizeof(bits), &func, sizeof(func)) != EOK) {
+    return kFailed;
+  }
+  chain.Set(bits, nullptr);
+  return kOk;
+}
+#endif
+
+aclError InitTensorDataOffsetConst(gert::Chain &chain, const void *definition) {
+  if (definition == nullptr) {
+    return kFailed;
+  }
+  unsigned long long offset = 0ULL;
+  unsigned long long size = 0ULL;
+  int placement = 0;
+  if (sscanf_s(static_cast<const char *>(definition), "%llu,%llu,%d", &offset, &size, &placement) != 3) {
+    return kFailed;
+  }
+  if ((offset > static_cast<unsigned long long>(std::numeric_limits<uintptr_t>::max())) ||
+      (size > static_cast<unsigned long long>(std::numeric_limits<size_t>::max())) ||
+      (placement < static_cast<int>(gert::kOnDeviceHbm)) || (placement > static_cast<int>(gert::kTensorPlacementEnd))) {
+    return kFailed;
+  }
+  auto *const storage =
+      new (std::nothrow) gert::TensorData(reinterpret_cast<void *>(static_cast<uintptr_t>(offset)), nullptr,
+                                          static_cast<size_t>(size), static_cast<gert::TensorPlacement>(placement));
+  if (storage == nullptr) {
+    return kFailed;
+  }
+  chain.SetWithDefaultDeleter(storage);
+  return kOk;
+}
+
+#if defined(OM2_RUNTIME_GERT_TENSOR_DATA)
+aclError InitGertTensorDataConst(gert::Chain &chain, const void *definition) {
+  if (definition == nullptr) {
+    return kFailed;
+  }
+  const auto &def = *static_cast<const TensorDataObjectConstDef *>(definition);
+  if ((def.address > static_cast<uint64_t>(std::numeric_limits<uintptr_t>::max())) ||
+      (def.size > static_cast<uint64_t>(std::numeric_limits<size_t>::max())) ||
+      (def.placement < static_cast<int32_t>(gert::kOnDeviceHbm)) ||
+      (def.placement >= static_cast<int32_t>(gert::kTensorPlacementEnd))) {
+    return kFailed;
+  }
+  // The runtime keeps GertTensorData's out-of-line constructors hidden.  Use
+  // the public inline default constructor and explicitly restore only the
+  // non-owning tensor fields; manager/block ownership must remain null after
+  // deserialization.
+  auto *const storage = new (std::nothrow) gert::GertTensorData();
+  if (storage == nullptr) {
+    return kFailed;
+  }
+  if (storage->MutableTensorData().SetAddr(reinterpret_cast<void *>(static_cast<uintptr_t>(def.address)), nullptr) !=
+      ge::GRAPH_SUCCESS) {
+    delete storage;
+    return kFailed;
+  }
+  storage->SetSize(static_cast<size_t>(def.size));
+  storage->SetPlacement(static_cast<gert::TensorPlacement>(def.placement));
+  chain.SetWithDefaultDeleter(storage);
+  return kOk;
+}
+#endif
+
+aclError InitTensorDataObjectConst(gert::Chain &chain, const void *definition) {
+  if (definition == nullptr) {
+    return kFailed;
+  }
+  const auto &def = *static_cast<const TensorDataObjectConstDef *>(definition);
+  // A data-less TensorData is a legitimate state, not corruption: TensorData::Release() and the
+  // failure path of AddShareCount both leave addr_ = nullptr, size_ = 0 and
+  // placement_ = kTensorPlacementEnd.  Shape-only carriers look exactly like that.
+  const bool owns_no_data = (def.address == 0ULL) && (def.size == 0ULL);
+  const bool placement_valid = ((def.placement >= static_cast<int32_t>(gert::kOnDeviceHbm)) &&
+                                (def.placement < static_cast<int32_t>(gert::kTensorPlacementEnd))) ||
+                               ((def.placement == static_cast<int32_t>(gert::kTensorPlacementEnd)) && owns_no_data);
+  if (!placement_valid) {
+    return kFailed;
+  }
+  // Restore a bare gert::TensorData rather than the GertTensorData wrapper.  Ownership must not
+  // survive deserialization, so the manager stays null and the address is treated as borrowed.
+  auto *const storage = new (std::nothrow)
+      gert::TensorData(reinterpret_cast<gert::TensorAddress>(static_cast<uintptr_t>(def.address)), nullptr,
+                       static_cast<size_t>(def.size), static_cast<gert::TensorPlacement>(def.placement));
+  if (storage == nullptr) {
+    return kFailed;
+  }
+  chain.SetWithDefaultDeleter(storage);
+  return kOk;
+}
+
+aclError InitGertTensorConst(gert::Chain &chain, const void *definition) {
+  if (definition == nullptr) {
+    return kFailed;
+  }
+  const auto &def = *static_cast<const TensorConstDef *>(definition);
+  // A data-less Tensor legitimately carries kTensorPlacementEnd; the collector normalizes it that way
+  // so that op impls see the same state RT2 shows them.  Accept exactly that combination.
+  const bool def_owns_no_data = (def.address == 0ULL) && (def.size == 0ULL);
+  const bool def_placement_valid =
+      ((def.placement >= static_cast<int32_t>(gert::kOnDeviceHbm)) &&
+       (def.placement < static_cast<int32_t>(gert::kTensorPlacementEnd))) ||
+      ((def.placement == static_cast<int32_t>(gert::kTensorPlacementEnd)) && def_owns_no_data);
+  if ((def.origin_dim_num > gert::Shape::kMaxDimNum) || (def.storage_dim_num > gert::Shape::kMaxDimNum) ||
+      (def.expand_dims_size > gert::ExpandDimsType::kMaxExpandSize) || !def_placement_valid ||
+      (def.address > static_cast<uint64_t>(std::numeric_limits<uintptr_t>::max())) ||
+      (def.size > static_cast<uint64_t>(std::numeric_limits<size_t>::max()))) {
+    return kFailed;
+  }
+  gert::StorageShape shape;
+  shape.MutableOriginShape().SetDimNum(def.origin_dim_num);
+  shape.MutableStorageShape().SetDimNum(def.storage_dim_num);
+  for (size_t i = 0U; i < def.origin_dim_num; ++i) {
+    shape.MutableOriginShape().SetDim(i, def.origin_dims[i]);
+  }
+  for (size_t i = 0U; i < def.storage_dim_num; ++i) {
+    shape.MutableStorageShape().SetDim(i, def.storage_dims[i]);
+  }
+  const uint64_t expand_bits = (def.expand_dims_size << gert::ExpandDimsType::kMaxExpandSize) |
+                               (def.expand_dims_mask & ((uint64_t{1} << 56U) - 1U));
+  const gert::StorageFormat format(static_cast<ge::Format>(def.origin_format),
+                                   static_cast<ge::Format>(def.storage_format),
+                                   gert::ExpandDimsType(static_cast<int64_t>(expand_bits)));
+  auto *const tensor = new (std::nothrow) gert::Tensor(shape, format, static_cast<gert::TensorPlacement>(def.placement),
+                                                       static_cast<ge::DataType>(def.data_type),
+                                                       reinterpret_cast<void *>(static_cast<uintptr_t>(def.address)));
+  if (tensor == nullptr) {
+    return kFailed;
+  }
+  tensor->SetSize(static_cast<size_t>(def.size));
+  chain.SetWithDefaultDeleter(tensor);
+  return kOk;
+}
+
+aclError InitCustomConstChains(const Om2ModelDef &kOm2Model, std::vector<gert::Chain> &chains_) {
+  for (const auto &def : kOm2Model.chains.custom_constants) {
+    if ((def.chain_index >= chains_.size()) || (def.initialize == nullptr)) {
+      return kFailed;
+    }
+    const aclError ret = def.initialize(chains_[def.chain_index], def.definition);
+    if (ret != ACL_SUCCESS) {
+      (void)std::fprintf(stderr, "[OM2][ProgramBody] constant chain %u (%s) initializer failed, ret=%d\n",
+                         def.chain_index, def.producer_name == nullptr ? "" : def.producer_name, ret);
+      (void)std::fflush(stderr);
+      return ret;
+    }
+  }
+  return kOk;
+}
+aclError ExecConstants::Validate(const ExecConstPlan &plan, const void *blob_data, uint64_t blob_size) const {
+  if ((blob_size != plan.size) || (blob_size > std::numeric_limits<size_t>::max()) ||
+      ((blob_size != 0U) && (blob_data == nullptr))) {
+    return kFailed;
+  }
+  const auto *blob = static_cast<const uint8_t *>(blob_data);
+  uint64_t hash = kExecConstHashBasis;
+  for (size_t i = 0U; i < blob_size; ++i) {
+    hash = (hash ^ blob[i]) * kExecConstHashPrime;
+  }
+  if (hash != plan.hash) {
+    return kFailed;
+  }
+  return kOk;
+}
+aclError ExecConstants::Allocate(const ExecConstPlan &plan, uint8_t *&arena_base) {
+  if (plan.arena_size != 0U) {
+    if (plan.arena_size > std::numeric_limits<size_t>::max() - (kExecConstAlignment - 1U)) {
+      return kFailed;
+    }
+    size_t space = static_cast<size_t>(plan.arena_size) + (kExecConstAlignment - 1U);
+    arena_.reset(new (std::nothrow) uint8_t[space]());
+    void *buffer = arena_.get();
+    if (buffer == nullptr) {
+      return kFailed;
+    }
+    arena_base = static_cast<uint8_t *>(std::align(kExecConstAlignment, plan.arena_size, buffer, space));
+    if (arena_base == nullptr) {
+      return kFailed;
+    }
+  }
+  return kOk;
+}
+aclError ExecConstants::Bind(const ExecConstPlan &plan, std::vector<gert::Chain> &chains_, const uint8_t *blob,
+                             uint64_t blob_size, uint8_t *arena_base) {
+  for (const auto &entry : plan.entries) {
+    if ((entry.chain_index >= chains_.size()) || (entry.blob_offset > blob_size) ||
+        (entry.size > blob_size - entry.blob_offset) ||
+        (entry.is_inline != (!entry.is_string && (entry.size <= sizeof(void *))))) {
+      return kFailed;
+    }
+    auto &chain = chains_[entry.chain_index];
+    if (entry.is_inline) {
+      uint64_t value = 0U;
+      if ((entry.size != 0U) && (memcpy_s(&value, sizeof(value), blob + entry.blob_offset, entry.size) != EOK)) {
+        return kFailed;
+      }
+      chain.Set(reinterpret_cast<void *>(value), nullptr);
+    } else {
+      const uint64_t slot_size = std::max<uint64_t>(entry.size, 1U);
+      if ((arena_base == nullptr) || (entry.arena_offset % kExecConstAlignment != 0U) ||
+          (entry.arena_offset > plan.arena_size) || (slot_size > plan.arena_size - entry.arena_offset)) {
+        return kFailed;
+      }
+      auto *slot = arena_base + entry.arena_offset;
+      if ((entry.size != 0U) && (memcpy_s(slot, entry.size, blob + entry.blob_offset, entry.size) != EOK)) {
+        return kFailed;
+      }
+      chain.Set(slot, nullptr);
+    }
+  }
+  return kOk;
+}
+OM2_COLD_NOINLINE aclError ExecConstants::Initialize(const ExecConstPlan &plan, std::vector<gert::Chain> &chains_,
+                                                     const void *blob_data, uint64_t blob_size) {
+  if (plan.entries.size == 0U) {
+    return kOk;
+  }
+  const auto ret = Validate(plan, blob_data, blob_size);
+  if (ret != kOk) {
+    return ret;
+  }
+  uint8_t *arena_base = nullptr;
+  const auto allocate_ret = Allocate(plan, arena_base);
+  if (allocate_ret != kOk) {
+    return allocate_ret;
+  }
+  return Bind(plan, chains_, static_cast<const uint8_t *>(blob_data), blob_size, arena_base);
+}
+aclError BindHostConstants(const RuntimeBindingDef &runtime_bindings, std::vector<gert::Chain> &chains_,
+                           void **constants) {
+  const auto &bindings = runtime_bindings.host_tensors;
+  // constants uses the same GeModel indices as the generated bindings (including empty slots).
+  // Executor validates each source file against constants_config before supplying these addresses.
+  for (const auto &binding : bindings) {
+    if ((binding.chain_index >= chains_.size()) || (constants == nullptr) ||
+        (constants[binding.weight_index] == nullptr) || (binding.data_size > UINT64_MAX - binding.data_offset)) {
+      return kFailed;
+    }
+    auto *const tensor = chains_[binding.chain_index].GetValue<gert::Tensor *>();
+    if (tensor == nullptr) {
+      return kFailed;
+    }
+    auto &tensor_data = tensor->MutableTensorData();
+    if (tensor_data.SetAddr(static_cast<uint8_t *>(constants[binding.weight_index]) + binding.data_offset, nullptr) !=
+        ge::GRAPH_SUCCESS) {
+      return kFailed;
+    }
+    tensor_data.SetSize(binding.data_size);
+  }
+  return kOk;
+}
+
+}  // namespace om2

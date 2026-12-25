@@ -12,6 +12,8 @@
 #define GE_TESTS_OM2_SHARED_LIBRARY_LOADING_FIXTURE_H_
 
 #include <gtest/gtest.h>
+#include "register/kernel_registry.h"
+#include "base/registry/op_impl_space_registry_v2.h"
 
 #include <array>
 #include <cstdlib>
@@ -34,25 +36,20 @@
 namespace gert {
 namespace om2 {
 namespace shared_library_fixture {
-class SharedLibraryProbe final : public KernelCodeBuilder {
- public:
-  ge::graphStatus Collect(const KernelCollectContext &, KernelProgramInfo &) override {
-    return ge::GRAPH_PARAM_INVALID;
+inline ge::graphStatus SharedLibraryProbe(KernelContext *context) {
+  auto *events = context->GetInputValue<uintptr_t *>(0U);
+  auto *registry = context->GetInputValue<gert::OpImplSpaceRegistryV2 *>(1U);
+  if (events == nullptr || registry == nullptr) {
+    return ge::GRAPH_FAILED;
   }
-  ge::graphStatus GenerateKernelCode(const std::string &symbol, std::string &code) const override {
-    code = "  aclError " + symbol +
-           "() {\n"
-           "    auto *events = chains_[0].GetValue<uintptr_t *>();\n"
-           "    auto *registry = chains_[1].GetValue<gert::OpImplSpaceRegistryV2 *>();\n"
-           "    if (events == nullptr || registry == nullptr) { return kFailed; }\n"
-           "    const auto *implementation = registry->GetOpImpl(\"Om2SharedLibraryProbe\");\n"
-           "    if (implementation == nullptr || implementation->infer_shape == nullptr) { return kFailed; }\n"
-           "    events[0] = implementation->infer_shape(nullptr);\n"
-           "    ++events[1];\n"
-           "    return events[0] == 73U ? kOk : kFailed;\n  }\n";
-    return ge::GRAPH_SUCCESS;
+  const auto *implementation = registry->GetOpImpl("Om2SharedLibraryProbe");
+  if (implementation == nullptr || implementation->infer_shape == nullptr) {
+    return ge::GRAPH_FAILED;
   }
-};
+  events[0] = implementation->infer_shape(nullptr);
+  ++events[1];
+  return events[0] == 73U ? ge::GRAPH_SUCCESS : ge::GRAPH_FAILED;
+}
 
 inline std::vector<uint8_t> SerializedPool(const bg::BufferPool &pool) {
   size_t size = 0U;
@@ -77,7 +74,6 @@ inline ProgramInfo SharedLibraryProgram() {
   program.chains.resize(2U);
   for (uint32_t i = 0U; i < 2U; ++i) {
     program.chains[i].index = i;
-    program.chains[i].symbol = i + 1U;
     program.chains[i].source_kind = ChainSourceKind::kRuntimeBinding;
     program.chains[i].binding_phase = ChainBindingPhase::kLoad;
   }
@@ -91,9 +87,9 @@ inline ProgramInfo SharedLibraryProgram() {
   KernelProgramInfo kernel;
   kernel.execution_node_name = "shared_library_probe";
   kernel.kernel_type = "Om2TestSharedLibraryProbe";
-  kernel.impl_type = KernelImplType::kCodegenImpl;
+  kernel.impl_type = KernelImplType::kRunFuncImpl;
   kernel.output_policy = OutputCreatePolicy::kTemporary;
-  kernel.code_builder = std::make_shared<SharedLibraryProbe>();
+  kernel.inputs = {{0U, Om2ValueType::kVoidPtr}, {1U, Om2ValueType::kVoidPtr}};
   program.main.kernels.push_back(std::move(kernel));
   return program;
 }

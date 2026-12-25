@@ -10,16 +10,20 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstring>
+#include <functional>
 #include <future>
+#include <map>
 #include <thread>
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -30,6 +34,8 @@
 #include "exe_graph/lowering/buffer_pool.h"
 #include "exe_graph/runtime/context_extend.h"
 #include "exe_graph/runtime/gert_tensor_data.h"
+#include "exe_graph/runtime/tensor.h"
+#include "common/om2/dynamic_codegen/info_collect/kernel/memory/memory_kernel_code_builder.h"
 #include "exe_graph/runtime/kernel_context.h"
 #include "register/kernel_registry.h"
 #include "graph/fast_graph/execute_graph.h"
@@ -41,6 +47,8 @@
 #include "../../../../common/om2_generated_model_runner.h"
 
 #include "control_flow_codegen_fixture.h"
+#include "program_body_codegen_fixture.h"
+#include "common/om2/dynamic_codegen/info_collect/exec_const_packer.h"
 #include "generated_so_fixture.h"
 #include "common/om2/dynamic_codegen/info_collect/const_value_collector.h"
 #include "common/om2/dynamic_codegen/info_collect/chain_normalizer.h"
@@ -48,6 +56,14 @@
 namespace gert {
 namespace om2 {
 namespace {
+REGISTER_KERNEL(Om2InitializeControlSeed).RunFunc(control_flow_fixture::InitializeControlSeed);
+REGISTER_KERNEL(Om2ReleaseControlSeed).RunFunc(control_flow_fixture::ReleaseControlSeed);
+REGISTER_KERNEL(Om2SelectControlOuter).RunFunc(control_flow_fixture::SelectControlBranch<0U>);
+REGISTER_KERNEL(Om2SelectControlInner).RunFunc(control_flow_fixture::SelectControlBranch<1U>);
+REGISTER_KERNEL(Om2ObserveControlBranch0).RunFunc(control_flow_fixture::ObserveControlBranch<0U>);
+REGISTER_KERNEL(Om2ObserveControlBranch1).RunFunc(control_flow_fixture::ObserveControlBranch<1U>);
+REGISTER_KERNEL(Om2ObserveControlBranch2).RunFunc(control_flow_fixture::ObserveControlBranch<2U>);
+
 using control_flow_fixture::BranchProgram;
 
 using ControlFlowCodegenUT = ge::om2_test::DynamicPackageTest;
@@ -55,7 +71,6 @@ using ControlFlowCodegenUT = ge::om2_test::DynamicPackageTest;
 void GenerateAndRunBranches(const bool nested) {
   ProgramBodyCodegenOption option;
   option.model_name = nested ? "nested_branch_probe" : "branch_probe";
-  option.interface_file_name = option.model_name + ".h";
   option.source_file_name = option.model_name + ".cpp";
   option.makefile_file_name = "Makefile";
   ProgramBodyCodegenResult generated;
@@ -112,6 +127,177 @@ TEST_F(ControlFlowCodegenUT, GeneratedNestedBranchesPreserveInitValueAcrossRuns)
   GenerateAndRunBranches(true);
 }
 
+struct ControlAction;
+struct ControlFrame {
+  KernelContext *context;
+  const ControlAction &action;
+  uint64_t *Events() const {
+    return context->GetInputValue<uint64_t *>(0U);
+  }
+  Chain &ChainAt(uint32_t id) const;
+};
+struct ControlAction {
+  std::function<ge::graphStatus(ControlFrame &)> run;
+  std::vector<uint32_t> inputs;
+  std::vector<uint32_t> outputs;
+  uint32_t kernel = kInvalidProgramIndex;
+  uint32_t token = kInvalidProgramIndex;
+  uint32_t events_chain = 0U;
+};
+Chain &ControlFrame::ChainAt(uint32_t id) const {
+  const auto output = std::find(action.outputs.begin(), action.outputs.end(), id);
+  if (output != action.outputs.end()) {
+    return *context->GetOutput(static_cast<size_t>(output - action.outputs.begin()));
+  }
+  const auto input = std::find(action.inputs.begin(), action.inputs.end(), id);
+  if (input == action.inputs.end()) {
+    throw std::out_of_range("undeclared probe input chain");
+  }
+  return *const_cast<Chain *>(context->GetInput(static_cast<size_t>(input - action.inputs.begin())));
+}
+void MergeControlRefs(std::vector<uint32_t> &destination, const std::vector<uint32_t> &source) {
+  for (const auto id : source) {
+    if (std::find(destination.begin(), destination.end(), id) == destination.end()) {
+      destination.push_back(id);
+    }
+  }
+}
+ControlAction MakeControlAction(std::function<ge::graphStatus(ControlFrame &)> run, std::vector<uint32_t> inputs = {},
+                                std::vector<uint32_t> outputs = {}) {
+  return {std::move(run), std::move(inputs), std::move(outputs)};
+}
+ControlAction operator+(ControlAction first, ControlAction second) {
+  auto run = [before = std::move(first.run), after = std::move(second.run)](ControlFrame &frame) {
+    const auto status = before ? before(frame) : ge::GRAPH_SUCCESS;
+    return status == ge::GRAPH_SUCCESS && after ? after(frame) : status;
+  };
+  MergeControlRefs(first.inputs, second.inputs);
+  MergeControlRefs(first.outputs, second.outputs);
+  first.run = std::move(run);
+  return first;
+}
+ge::graphStatus RunControlAction(KernelContext *context) {
+  const auto *events = context->GetInputValue<uint64_t *>(0U);
+  const auto *actions = reinterpret_cast<const std::vector<ControlAction> *>(events[5U]);
+  const auto index = context->GetInputValue<size_t>(context->GetInputNum() - 1U);
+  if (actions == nullptr || index >= actions->size()) {
+    return ge::GRAPH_PARAM_INVALID;
+  }
+  const auto &action = (*actions)[index];
+  ControlFrame frame{context, action};
+  try {
+    return action.run ? action.run(frame) : ge::GRAPH_SUCCESS;
+  } catch (const std::out_of_range &error) {
+    ADD_FAILURE() << error.what();
+    return ge::GRAPH_FAILED;
+  }
+}
+REGISTER_KERNEL(Om2ControlDispatchProbe).RunFunc(RunControlAction);
+
+TEST_F(ControlFlowCodegenUT, MissingProbeChainStopsBeforeReadingAnyInputToken) {
+  bool continued = false;
+  auto action = MakeControlAction([&](ControlFrame &frame) {
+    (void)frame.ChainAt(123U);
+    continued = true;
+    return ge::GRAPH_SUCCESS;
+  });
+  ControlFrame frame{nullptr, action};
+  EXPECT_THROW(action.run(frame), std::out_of_range);
+  EXPECT_FALSE(continued);
+}
+
+void AddDispatchProbe(ProgramInfo &program, std::vector<ControlAction> &actions, const char *name,
+                      ControlAction action) {
+  KernelProgramInfo kernel;
+  kernel.execution_node_name = "Om2DispatchProbe_" + std::to_string(actions.size()) + "_" + name;
+  kernel.kernel_type = "Om2ControlDispatchProbe";
+  kernel.impl_type = KernelImplType::kRunFuncImpl;
+  kernel.output_policy = OutputCreatePolicy::kTemporary;
+  action.kernel = static_cast<uint32_t>(program.main.kernels.size());
+  actions.push_back(std::move(action));
+  program.main.kernels.push_back(std::move(kernel));
+}
+void BindControlActions(ProgramInfo &program, std::vector<ControlAction> &actions) {
+  if (actions.empty() || actions.front().token != kInvalidProgramIndex) {
+    return;
+  }
+  ExecConstPacker packer;
+  for (size_t i = 0U; i < actions.size(); ++i) {
+    auto &action = actions[i];
+    auto &kernel = program.main.kernels[action.kernel];
+    // These cases deliberately execute the native FreeMemory implementation.
+    if (kernel.kernel_type == "FreeMemory") {
+      continue;
+    }
+    std::vector<uint32_t> inputs{action.events_chain};
+    MergeControlRefs(inputs, action.inputs);
+    for (const auto &port : kernel.inputs) {
+      MergeControlRefs(inputs, {port.chain_index});
+    }
+    for (const auto &port : kernel.outputs) {
+      MergeControlRefs(action.outputs, {port.chain_index});
+    }
+    action.inputs = std::move(inputs);
+    kernel.inputs.clear();
+    kernel.outputs.clear();
+    for (const auto id : action.inputs) {
+      kernel.inputs.push_back({id, Om2ValueType::kVoidPtr});
+    }
+    for (const auto id : action.outputs) {
+      kernel.outputs.push_back({id, Om2ValueType::kVoidPtr});
+    }
+    if (action.token == kInvalidProgramIndex) {
+      action.token = static_cast<uint32_t>(program.chains.size());
+      program.chains.push_back({action.token, ChainSourceKind::kConstant});
+      EXPECT_EQ(packer.Add(action.token, &i, sizeof(i), false), ge::GRAPH_SUCCESS);
+    }
+    kernel.inputs.push_back({action.token, Om2ValueType::kSizeT});
+  }
+  EXPECT_EQ(packer.Finalize(program), ge::GRAPH_SUCCESS);
+}
+
+// Only the function changes. Real launch/memory classifications remain intact for planning.
+class ScopedControlKernelProbes {
+ public:
+  ScopedControlKernelProbes() {
+    auto &registry = KernelRegistry::GetInstance();
+    for (const char *type : {"LaunchH2DCopy", "FreeMemHbmHoldAddr", "AllocMemHbm", "EnsureTensorAtOutMemory",
+                             "CheckOutputShapesEmpty", "Tiling", "SyncStream"}) {
+      const auto *original = registry.FindKernelInfo(type);
+      if (original == nullptr) {
+        continue;
+      }
+      originals_.emplace_back(type, *original);
+      OriginalFunctions()[type] = original->func.run_func;
+      auto replacement = *original;
+      replacement.func.run_func = Dispatch;
+      registry.RegisterKernel(type, std::move(replacement));
+    }
+  }
+  ~ScopedControlKernelProbes() {
+    for (const auto &entry : originals_) {
+      KernelRegistry::GetInstance().RegisterKernel(entry.first, entry.second);
+      OriginalFunctions().erase(entry.first);
+    }
+  }
+
+ private:
+  static std::map<std::string, KernelRegistry::KernelFunc> &OriginalFunctions() {
+    static std::map<std::string, KernelRegistry::KernelFunc> functions;
+    return functions;
+  }
+  static ge::graphStatus Dispatch(KernelContext *context) {
+    const auto *info = static_cast<const KernelExtendInfo *>(context->GetContext()->kernel_extend_info);
+    if (std::strncmp(info->GetKernelName(), "Om2DispatchProbe_", 17U) == 0) {
+      return RunControlAction(context);
+    }
+    const auto original = OriginalFunctions().find(info->GetKernelType());
+    return original != OriginalFunctions().end() && original->second != nullptr ? original->second(context)
+                                                                                : ge::GRAPH_PARAM_INVALID;
+  }
+  std::vector<std::pair<std::string, KernelRegistry::KernelInfo>> originals_;
+};
+
 enum class ProbeAction : uint32_t {
   kCondition,
   kLaunch,
@@ -122,7 +308,6 @@ enum class ProbeAction : uint32_t {
   kRootReady,
   kBranchReady,
   kGuardedFree,
-  kWaitForBranch,
   kAllocateWithoutRelease,
   kWaitForSelectorRelease,
   kWaitForDispatchTail,
@@ -135,7 +320,11 @@ class BranchDispatchProbe final : public ge::AclRuntimeStub {
   static constexpr aclError kLaunchFailure = 456701;
   static constexpr aclError kConditionFailure = 456702;
 
+  std::vector<ControlAction> actions;
+  std::atomic<aclError> source_error{ACL_SUCCESS};
+
   void Reset(bool oom, bool fail_launch, bool fail_condition) {
+    source_error = ACL_SUCCESS;
     events[3] = 0U;
     force_oom_ = oom;
     fail_launch_ = fail_launch;
@@ -155,13 +344,20 @@ class BranchDispatchProbe final : public ge::AclRuntimeStub {
     release_dispatch_tail = false;
     second_launch_done = false;
     second_workspace_freed = false;
+    tensor_free_calls = 0U;
     for (auto &calls : branch_calls) {
       calls = 0U;
     }
   }
 
   static aclError Invoke(void *context, uint32_t branch, uint32_t operation) {
-    return static_cast<BranchDispatchProbe *>(context)->Run(branch, static_cast<ProbeAction>(operation));
+    auto *probe = static_cast<BranchDispatchProbe *>(context);
+    const auto ret = probe->Run(branch, static_cast<ProbeAction>(operation));
+    if (ret != ACL_SUCCESS) {
+      aclError expected = ACL_SUCCESS;
+      (void)probe->source_error.compare_exchange_strong(expected, ret);
+    }
+    return ret;
   }
 
   aclError aclrtSynchronizeStreamWithTimeout(aclrtStream stream, int32_t timeout) override {
@@ -184,7 +380,7 @@ class BranchDispatchProbe final : public ge::AclRuntimeStub {
     return event.load();
   }
 
-  std::array<uint64_t, 5U> events = {reinterpret_cast<uintptr_t>(&Invoke), reinterpret_cast<uintptr_t>(this)};
+  std::array<uint64_t, 6U> events = {reinterpret_cast<uintptr_t>(&Invoke), reinterpret_cast<uintptr_t>(this)};
   std::array<std::atomic<uint32_t>, 2U> branch_calls{};
   std::atomic<uint32_t> sync_calls{0U};
   std::atomic<bool> allocation_failed{false};
@@ -200,6 +396,7 @@ class BranchDispatchProbe final : public ge::AclRuntimeStub {
   std::atomic<bool> release_dispatch_tail{false};
   std::atomic<bool> second_launch_done{false};
   std::atomic<bool> second_workspace_freed{false};
+  std::atomic<uint32_t> tensor_free_calls{0U};
 
  private:
   aclrtStream AllocatorStream() {
@@ -285,8 +482,6 @@ class BranchDispatchProbe final : public ge::AclRuntimeStub {
       case ProbeAction::kGuardedFree:
         guarded_free_done = true;
         return launch_submitted.load() ? ACL_SUCCESS : ACL_ERROR_FAILURE;
-      case ProbeAction::kWaitForBranch:
-        return WaitUntil(branch_ready) ? ACL_SUCCESS : ACL_ERROR_FAILURE;
       case ProbeAction::kWaitForSelectorRelease:
         selector_started = true;
         return WaitUntil(release_launch) ? ACL_SUCCESS : ACL_ERROR_FAILURE;
@@ -307,6 +502,7 @@ class BranchDispatchProbe final : public ge::AclRuntimeStub {
     }
   }
 
+  ScopedControlKernelProbes kernel_probes_;
   bool force_oom_ = false;
   bool fail_launch_ = false;
   bool fail_condition_ = false;
@@ -314,62 +510,86 @@ class BranchDispatchProbe final : public ge::AclRuntimeStub {
   int allocator_stream_ = 0;
 };
 
-std::string DispatchProbeCall(uint32_t branch, ProbeAction action, const std::string &failure = "ret") {
-  return "    using Probe = aclError (*)(void *, uint32_t, uint32_t);\n"
-         "    const auto probe = reinterpret_cast<Probe>(events[0]);\n"
-         "    const auto ret = probe(reinterpret_cast<void *>(events[1]), " +
-         std::to_string(branch) + "U, " + std::to_string(static_cast<uint32_t>(action)) +
-         "U);\n"
-         "    if (ret != kOk) { return " +
-         failure + "; }\n";
+ControlAction DispatchProbeCall(uint32_t branch, ProbeAction action) {
+  return MakeControlAction([branch, action](ControlFrame &frame) {
+    auto *events = frame.Events();
+    const auto ret =
+        BranchDispatchProbe::Invoke(reinterpret_cast<void *>(events[1]), branch, static_cast<uint32_t>(action));
+    return ret == ACL_SUCCESS ? ge::GRAPH_SUCCESS : ge::GRAPH_FAILED;
+  });
 }
 
-ProgramInfo DispatchProgram() {
-  using control_flow_fixture::AddProbe;
+uint32_t AddDispatchBranch(ProgramInfo &program, std::vector<ControlAction> &actions, uint32_t branch) {
+  using control_flow_fixture::KernelStep;
+  auto &steps = program.main.regions[2U + branch].steps;
+  steps.clear();
+  if (branch == 1U) {
+    steps.push_back(KernelStep(static_cast<uint32_t>(program.main.kernels.size())));
+    AddDispatchProbe(program, actions, "dispatch_launch_prefix", DispatchProbeCall(branch, ProbeAction::kBeforeLaunch));
+    program.main.kernels.back().kernel_type = "LaunchH2DCopy";
+  }
+  const auto launch = static_cast<uint32_t>(program.main.kernels.size());
+  AddDispatchProbe(program, actions, "dispatch_launch", DispatchProbeCall(branch, ProbeAction::kLaunch));
+  program.main.kernels.back().kernel_type = "LaunchH2DCopy";
+  AddDispatchProbe(program, actions, "dispatch_free",
+                   DispatchProbeCall(branch, ProbeAction::kFree) + MakeControlAction(
+                                                                       [branch](ControlFrame &frame) {
+                                                                         *frame.ChainAt(2U).GetPointer<uint32_t>() =
+                                                                             10U + branch;
+                                                                         return ge::GRAPH_SUCCESS;
+                                                                       },
+                                                                       {}, {2U}));
+  program.main.kernels.back().kernel_type = "FreeMemHbmHoldAddr";
+  AddDispatchProbe(program, actions, "dispatch_allocate", DispatchProbeCall(branch, ProbeAction::kAllocate));
+  program.main.kernels.back().kernel_type = "AllocMemHbm";
+  steps.insert(steps.end(), {KernelStep(launch), KernelStep(launch + 1U), KernelStep(launch + 2U)});
+  if (branch == 0U) {
+    // Keep the Launch lane below branch 1's target until branch 0's allocation finishes.
+    steps.push_back(KernelStep(static_cast<uint32_t>(program.main.kernels.size())));
+    AddDispatchProbe(program, actions, "dispatch_launch_tail",
+                     DispatchProbeCall(branch, ProbeAction::kAfterAllocation));
+    program.main.kernels.back().kernel_type = "LaunchH2DCopy";
+  }
+  program.main.kernel_dependencies.insert(program.main.kernel_dependencies.end(),
+                                          {{launch, launch + 1U}, {launch + 1U, launch + 2U}});
+  program.main.restored_launch_free_edges.push_back({launch, launch + 1U});
+  return launch + 1U;
+}
+
+ProgramInfo DispatchProgram(BranchDispatchProbe &probe) {
   using control_flow_fixture::KernelStep;
   auto program = BranchProgram(false);
   program.init = {};
   program.deinit = {};
   program.main.kernels.clear();
-  AddProbe(program.main, "dispatch_condition",
-           DispatchProbeCall(0U, ProbeAction::kCondition) +
-               "    *chains_[1].GetPointer<uint32_t>() = static_cast<uint32_t>(events[2]);\n");
+  AddDispatchProbe(program, probe.actions, "dispatch_condition",
+                   DispatchProbeCall(0U, ProbeAction::kCondition) + MakeControlAction(
+                                                                        [](ControlFrame &frame) {
+                                                                          auto *events = frame.Events();
+                                                                          *frame.ChainAt(1U).GetPointer<uint32_t>() =
+                                                                              static_cast<uint32_t>(events[2]);
+                                                                          return ge::GRAPH_SUCCESS;
+                                                                        },
+                                                                        {}, {1U}));
   std::vector<uint32_t> frees;
   for (uint32_t branch = 0U; branch < 2U; ++branch) {
-    auto &steps = program.main.regions[2U + branch].steps;
-    steps.clear();
-    if (branch == 1U) {
-      steps.push_back(KernelStep(static_cast<uint32_t>(program.main.kernels.size())));
-      AddProbe(program.main, "dispatch_launch_prefix", DispatchProbeCall(branch, ProbeAction::kBeforeLaunch));
-      program.main.kernels.back().kernel_type = "LaunchH2DCopy";
-    }
-    const auto launch = static_cast<uint32_t>(program.main.kernels.size());
-    AddProbe(program.main, "dispatch_launch", DispatchProbeCall(branch, ProbeAction::kLaunch));
-    program.main.kernels.back().kernel_type = "LaunchH2DCopy";
-    AddProbe(program.main, "dispatch_free",
-             DispatchProbeCall(branch, ProbeAction::kFree) +
-                 "    *chains_[2].GetPointer<uint32_t>() = " + std::to_string(10U + branch) + "U;\n");
-    program.main.kernels.back().kernel_type = "FreeMemHbmHoldAddr";
-    AddProbe(program.main, "dispatch_allocate", DispatchProbeCall(branch, ProbeAction::kAllocate));
-    program.main.kernels.back().kernel_type = "AllocMemHbm";
-    steps.insert(steps.end(), {KernelStep(launch), KernelStep(launch + 1U), KernelStep(launch + 2U)});
-    if (branch == 0U) {
-      // Keep the Launch lane below branch 1's target until branch 0's allocation finishes.
-      steps.push_back(KernelStep(static_cast<uint32_t>(program.main.kernels.size())));
-      AddProbe(program.main, "dispatch_launch_tail", DispatchProbeCall(branch, ProbeAction::kAfterAllocation));
-      program.main.kernels.back().kernel_type = "LaunchH2DCopy";
-    }
-    program.main.kernel_dependencies.insert(program.main.kernel_dependencies.end(),
-                                            {{launch, launch + 1U}, {launch + 1U, launch + 2U}});
-    program.main.restored_launch_free_edges.push_back({launch, launch + 1U});
-    frees.push_back(launch + 1U);
+    frees.push_back(AddDispatchBranch(program, probe.actions, branch));
   }
-  AddProbe(program.main, "dispatch_continuation", "    events[3] = chains_[2].GetValue<uint32_t>();\n");
+  AddDispatchProbe(program, probe.actions, "dispatch_continuation",
+                   MakeControlAction(
+                       [](ControlFrame &frame) {
+                         auto *events = frame.Events();
+                         events[3] = frame.ChainAt(2U).GetValue<uint32_t>();
+                         return ge::GRAPH_SUCCESS;
+                       },
+                       {2U}, {}));
   const auto consumer = static_cast<uint32_t>(program.main.kernels.size() - 1U);
   program.main.regions[0].steps.push_back(KernelStep(consumer));
   for (const auto free : frees) {
     program.main.kernel_dependencies.push_back({free, consumer});
   }
+  BindControlActions(program, probe.actions);
+  probe.events[5U] = reinterpret_cast<uintptr_t>(&probe.actions);
   return program;
 }
 
@@ -386,7 +606,8 @@ void RunDispatchCase(BranchDispatchProbe &probe, ge::om2_test::GeneratedModelRun
     EXPECT_EQ(probe.sync_calls.load(), 0U);
     probe.release_launch.store(true);
   }
-  EXPECT_EQ(result.get(), expected);
+  EXPECT_EQ(result.get(), expected == ACL_SUCCESS ? ACL_SUCCESS : ACL_ERROR_FAILURE);
+  EXPECT_EQ(probe.source_error.load(), (fail_launch || fail_condition) ? expected : ACL_SUCCESS);
   const bool success = expected == ACL_SUCCESS;
   for (size_t branch = 0U; branch < probe.branch_calls.size(); ++branch) {
     EXPECT_EQ(probe.branch_calls[branch].load(), (!fail_condition && selection == branch) ? 4U : 0U);
@@ -408,12 +629,12 @@ TEST_F(ControlFlowCodegenUT, GeneratedDispatchExecutesSelectedBranchAndRecoversF
     BranchDispatchProbe probe;
     ProgramBodyCodegenOption option;
     option.model_name = "branch_dispatch_probe_" + std::to_string(threads);
-    option.interface_file_name = option.model_name + ".h";
     option.source_file_name = option.model_name + ".cpp";
     option.makefile_file_name = "Makefile";
     option.thread_num = threads;
     ProgramBodyCodegenResult generated;
-    ASSERT_EQ(ProgramBodyCodegen().Generate(DispatchProgram(), option, generated), ge::SUCCESS);
+    const auto program = DispatchProgram(probe);
+    ASSERT_EQ(ProgramBodyCodegen().Generate(program, option, generated), ge::SUCCESS);
     GertModelDataFile so;
     ASSERT_EQ(ge::Om2Utils::CompileGeneratedCppToSo(generated.artifacts, {option.model_name, option.model_name, 0U}, so,
                                                     false),
@@ -422,6 +643,8 @@ TEST_F(ControlFlowCodegenUT, GeneratedDispatchExecutesSelectedBranchAndRecoversF
     ASSERT_TRUE(runner.Open(so)) << runner.Error();
     GertModelDynamicLoadConfig dynamic;
     dynamic.rt_session = probe.events.data();
+    dynamic.exec_const_data = program.exec_const_blob.data();
+    dynamic.exec_const_size = program.exec_const_blob.size();
     GertModelLoadConfig load;
     load.dynamic_config = &dynamic;
     ASSERT_EQ(runner.Load(load), ACL_SUCCESS);
@@ -442,6 +665,7 @@ TEST_F(ControlFlowCodegenUT, GeneratedDispatchExecutesSelectedBranchAndRecoversF
 class DispatchPipelineFixture {
  public:
   ProgramInfo program = BranchProgram(false);
+  std::vector<ControlAction> actions;
 
   DispatchPipelineFixture() {
     program.init = {};
@@ -452,15 +676,15 @@ class DispatchPipelineFixture {
     }
   }
 
-  uint32_t Add(uint32_t region, const char *name, const std::string &body, const char *type = "Om2ControlFlowProbe") {
+  uint32_t Add(uint32_t region, const char *name, ControlAction body, const char *type = "Om2ControlDispatchProbe") {
     const auto kernel = static_cast<uint32_t>(program.main.kernels.size());
-    control_flow_fixture::AddProbe(program.main, name, body);
+    AddDispatchProbe(program, actions, name, std::move(body));
     program.main.kernels.back().kernel_type = type;
     program.main.regions[region].steps.push_back(control_flow_fixture::KernelStep(kernel));
     return kernel;
   }
 
-  void AddLaunchFree(uint32_t region, const std::string &launch_body, const std::string &free_body) {
+  void AddLaunchFree(uint32_t region, ControlAction launch_body, ControlAction free_body) {
     const auto launch = Add(region, "pipeline_launch", launch_body, "LaunchH2DCopy");
     const auto free = Add(region, "pipeline_free", free_body, "FreeMemHbmHoldAddr");
     program.main.restored_launch_free_edges.push_back({launch, free});
@@ -468,15 +692,17 @@ class DispatchPipelineFixture {
   }
 };
 
-void LoadDispatchPipeline(const ProgramInfo &program, size_t threads, ge::om2_test::GeneratedModelRunner &runner,
+void LoadDispatchPipeline(DispatchPipelineFixture &fixture, size_t threads, ge::om2_test::GeneratedModelRunner &runner,
                           BranchDispatchProbe &probe, ProgramBodyCodegenResult &generated) {
+  BindControlActions(fixture.program, fixture.actions);
+  const auto &program = fixture.program;
+  probe.events[5U] = reinterpret_cast<uintptr_t>(&fixture.actions);
   ge::GetThreadLocalContext().SetGraphOption(
       {{"ge.buildConfig",
         "make -s CXXFLAGS='-std=c++17 -fPIC -O0 -D_GLIBCXX_USE_CXX11_ABI=0' "
         "LDLIBS='-lgert -lregister -lopp_registry -lmetadef -lacl_rt -lc_sec'"}});
   ProgramBodyCodegenOption option;
   option.model_name = "dispatch_pipeline_" + std::to_string(threads);
-  option.interface_file_name = option.model_name + ".h";
   option.source_file_name = option.model_name + ".cpp";
   option.makefile_file_name = "Makefile";
   option.thread_num = threads;
@@ -488,34 +714,52 @@ void LoadDispatchPipeline(const ProgramInfo &program, size_t threads, ge::om2_te
   ASSERT_TRUE(runner.Open(so)) << runner.Error();
   GertModelDynamicLoadConfig dynamic;
   dynamic.rt_session = probe.events.data();
+  dynamic.exec_const_data = program.exec_const_blob.data();
+  dynamic.exec_const_size = program.exec_const_blob.size();
   GertModelLoadConfig load;
   load.dynamic_config = &dynamic;
   ASSERT_EQ(runner.Load(load), ACL_SUCCESS);
 }
 
-TEST_F(ControlFlowCodegenUT, IndependentIfWorkOverlapsLaunchWhileRecoveryAndControlEdgesWait) {
-  // slow_test_limit = 10000
-  // Compiles generated model SOs as part of this test.
-  DispatchPipelineFixture fixture;
+void BuildIndependentIfProgram(DispatchPipelineFixture &fixture) {
   fixture.program.main.regions.resize(6U);
-  fixture.Add(1U, "pipeline_condition", "    *chains_[1].GetPointer<uint32_t>() = 0U;\n");
+  fixture.Add(1U, "pipeline_condition",
+              MakeControlAction(
+                  [](ControlFrame &frame) {
+                    *frame.ChainAt(1U).GetPointer<uint32_t>() = 0U;
+                    return ge::GRAPH_SUCCESS;
+                  },
+                  {}, {1U}));
   fixture.AddLaunchFree(2U, DispatchProbeCall(0U, ProbeAction::kLaunch), DispatchProbeCall(0U, ProbeAction::kFree));
   fixture.program.main.regions[0U].steps.push_back(control_flow_fixture::IfStep(1U, 1U, 2U, 3U));
   fixture.Add(0U, "independent_root", DispatchProbeCall(0U, ProbeAction::kRootReady));
-  const auto selector = fixture.Add(0U, "second_selector", "    *chains_[3].GetPointer<uint32_t>() = 0U;\n");
-  fixture.program.main.kernels[selector].outputs = {{3U, "selector", Om2ValueType::kUInt32T}};
+  const auto selector = fixture.Add(0U, "second_selector",
+                                    MakeControlAction(
+                                        [](ControlFrame &frame) {
+                                          *frame.ChainAt(3U).GetPointer<uint32_t>() = 0U;
+                                          return ge::GRAPH_SUCCESS;
+                                        },
+                                        {}, {3U}));
+  fixture.program.main.kernels[selector].outputs = {{3U, Om2ValueType::kUInt32T}};
   fixture.program.main.regions[0U].steps.push_back(control_flow_fixture::IfStep(3U, kInvalidProgramIndex, 4U, 5U));
   fixture.Add(4U, "independent_branch", DispatchProbeCall(1U, ProbeAction::kBranchReady));
   fixture.Add(4U, "downstream_allocation", DispatchProbeCall(1U, ProbeAction::kAllocateWithoutRelease), "AllocMemHbm");
   fixture.AddLaunchFree(4U, {}, {});
   fixture.Add(0U, "guarded_free", DispatchProbeCall(0U, ProbeAction::kGuardedFree), "FreeMemHbmHoldAddr");
   fixture.program.main.regions[0U].step_control_dependencies = {{0U, 4U}};
+}
+
+TEST_F(ControlFlowCodegenUT, IndependentIfWorkOverlapsLaunchWhileRecoveryAndControlEdgesWait) {
+  // slow_test_limit = 10000
+  // Compiles generated model SOs as part of this test.
+  DispatchPipelineFixture fixture;
+  ASSERT_NO_FATAL_FAILURE(BuildIndependentIfProgram(fixture));
 
   GertRuntimeStub stub(std::make_unique<RuntimeStubImpl>(), true, nullptr);
   BranchDispatchProbe probe;
   ge::om2_test::GeneratedModelRunner runner;
   ProgramBodyCodegenResult generated;
-  ASSERT_NO_FATAL_FAILURE(LoadDispatchPipeline(fixture.program, 3U, runner, probe, generated));
+  ASSERT_NO_FATAL_FAILURE(LoadDispatchPipeline(fixture, 3U, runner, probe, generated));
   for (const bool oom : {false, true}) {
     SCOPED_TRACE(oom);
     probe.Reset(oom, false, false);
@@ -538,50 +782,102 @@ TEST_F(ControlFlowCodegenUT, IndependentIfWorkOverlapsLaunchWhileRecoveryAndCont
   EXPECT_EQ(runner.Unload(), ACL_SUCCESS);
 }
 
-void BuildCrossLaneSelectorProgram(DispatchPipelineFixture &fixture) {
+void InitializeCrossLaneSelector(DispatchPipelineFixture &fixture) {
   auto &program = fixture.program;
   auto &main = program.main;
-  for (uint32_t chain = 4U; chain <= 5U; ++chain) {
+  for (uint32_t chain = 4U; chain <= 7U; ++chain) {
     program.chains.push_back(program.chains[2U]);
     program.chains.back().index = chain;
-    program.chains.back().symbol = chain + 1U;
   }
-  const auto initial =
-      fixture.Add(0U, "invalid_selector_initial_value", "    *chains_[1U].GetPointer<uint32_t>() = 2U;\n");
+  const auto initial = fixture.Add(0U, "invalid_selector_initial_value",
+                                   MakeControlAction(
+                                       [](ControlFrame &frame) {
+                                         auto *events = frame.Events();
+                                         *frame.ChainAt(1U).GetPointer<uint32_t>() = 2U;
+                                         frame.ChainAt(6U).Set(reinterpret_cast<void *>(events[4U]), nullptr);
+                                         *frame.ChainAt(7U).GetPointer<uint32_t>() = 9U;
+                                         return ge::GRAPH_SUCCESS;
+                                       },
+                                       {}, {1U, 6U, 7U}));
   const auto selector = fixture.Add(0U, "selector_on_lane_three",
                                     DispatchProbeCall(0U, ProbeAction::kWaitForSelectorRelease) +
-                                        "    if (*chains_[1U].GetPointer<uint32_t>() != 2U) { return kFailed; }\n"
-                                        "    *chains_[1U].GetPointer<uint32_t>() = 0U;\n");
-  main.kernels[selector].outputs = {{1U, "selector", Om2ValueType::kUInt32T}};
+                                        MakeControlAction(
+                                            [](ControlFrame &frame) {
+                                              if (*frame.ChainAt(1U).GetPointer<uint32_t>() != 2U) {
+                                                return ge::GRAPH_FAILED;
+                                              }
+                                              *frame.ChainAt(1U).GetPointer<uint32_t>() = 0U;
+                                              return ge::GRAPH_SUCCESS;
+                                            },
+                                            {}, {1U}));
+  main.kernels[selector].outputs = {{1U, Om2ValueType::kUInt32T}};
   main.kernel_dependencies.push_back({initial, selector});
-  fixture.Add(0U, "lane_two_prefix", {});
-  const auto producer = fixture.Add(0U, "observed_producer",
-                                    "    *chains_[4U].GetPointer<uint32_t>() = 7U;\n"
-                                    "    *chains_[2U].GetPointer<uint32_t>() = 9U;\n");
-  main.kernels[producer].outputs = {{4U, "intermediate", Om2ValueType::kUInt32T},
-                                    {2U, "branch_value", Om2ValueType::kUInt32T}};
+}
+
+uint32_t AddCrossLanePointChain(DispatchPipelineFixture &fixture) {
+  auto &main = fixture.program.main;
+  const auto add_point = [&](const char *name, const std::vector<uint32_t> &inputs,
+                             const std::vector<uint32_t> &outputs) {
+    auto kernel = program_body_fixture::PointKernel(inputs, outputs);
+    kernel.kernel_type = "Om2NormalTensorPoint";
+    kernel.execution_node_name = name;
+    const uint32_t index = static_cast<uint32_t>(main.kernels.size());
+    main.kernels.push_back(std::move(kernel));
+    main.regions[0U].steps.push_back(control_flow_fixture::KernelStep(index));
+    return index;
+  };
+  const auto producer = add_point("observed_producer", {6U, 7U}, {4U, 2U});
   fixture.Add(0U, "lane_two_middle", {});
-  const auto consumer = fixture.Add(0U, "fusable_consumer",
-                                    "    if (chains_[4U].GetValue<uint32_t>() != 7U) { return kFailed; }\n" +
-                                        DispatchProbeCall(0U, ProbeAction::kWaitForBranch, "kFailed") +
-                                        "    *chains_[5U].GetPointer<uint32_t>() = 8U;\n");
-  main.kernels[consumer].inputs = {main.kernels[producer].outputs.front()};
-  main.kernels[consumer].outputs = {{5U, "tail_value", Om2ValueType::kUInt32T}};
+  const auto consumer = add_point("fusable_consumer", {4U}, {5U});
   fixture.Add(0U, "lane_two_tail", {});
-  const auto tail =
-      fixture.Add(0U, "fusable_tail", "    if (chains_[5U].GetValue<uint32_t>() != 8U) { return kFailed; }\n");
-  main.kernels[tail].inputs = main.kernels[consumer].outputs;
+  KernelProgramInfo free_tensor;
+  free_tensor.kernel_type = "Om2NormalTensorRelease";
+  free_tensor.execution_node_name = "fusable_tail";
+  free_tensor.impl_type = KernelImplType::kCodegenImpl;
+  free_tensor.inputs = {{5U, Om2ValueType::kVoidPtr}};
+  free_tensor.code_builder = CreateFreeTensorMemoryCodeBuilder(5U);
+  const auto tail = static_cast<uint32_t>(main.kernels.size());
+  main.kernels.push_back(std::move(free_tensor));
+  main.regions[0U].steps.push_back(control_flow_fixture::KernelStep(tail));
+
   main.kernel_dependencies.insert(main.kernel_dependencies.end(), {{producer, consumer}, {consumer, tail}});
+  return producer;
+}
+
+void BuildCrossLaneSelectorProgram(DispatchPipelineFixture &fixture) {
+  InitializeCrossLaneSelector(fixture);
+  auto &main = fixture.program.main;
+  fixture.Add(0U, "lane_two_prefix", {});
+  const auto producer = AddCrossLanePointChain(fixture);
 
   main.regions[0U].steps.push_back(control_flow_fixture::IfStep(1U, kInvalidProgramIndex, 2U, 3U));
   const auto memory = fixture.Add(2U, "observes_lane_three_progress",
-                                  "    if (chains_[2U].GetValue<uint32_t>() != 9U) { return kFailed; }\n" +
+                                  MakeControlAction(
+                                      [](ControlFrame &frame) {
+                                        if (frame.ChainAt(2U).GetValue<uint32_t>() != 9U) {
+                                          return ge::GRAPH_FAILED;
+                                        }
+                                        return ge::GRAPH_SUCCESS;
+                                      },
+                                      {2U}, {}) +
                                       DispatchProbeCall(0U, ProbeAction::kBranchReady),
                                   "AllocMemHbm");
   main.kernels[memory].inputs = {main.kernels[producer].outputs.back()};
   main.kernel_dependencies.push_back({producer, memory});
   fixture.AddLaunchFree(2U, {}, {});
-  fixture.Add(3U, "wrong_selector", "    return kFailed;\n");
+  fixture.Add(3U, "wrong_selector", MakeControlAction([](ControlFrame &) { return ge::GRAPH_FAILED; }, {}, {}));
+}
+
+ge::graphStatus WaitForBranchTensorRelease(void *address, TensorOperateType operation, void **) {
+  if (operation != kFreeTensor) {
+    return ge::GRAPH_SUCCESS;
+  }
+  auto *probe = static_cast<BranchDispatchProbe *>(address);
+  if (!BranchDispatchProbe::WaitUntil(probe->branch_ready)) {
+    return ge::GRAPH_FAILED;
+  }
+  ++probe->tensor_free_calls;
+  return ge::GRAPH_SUCCESS;
 }
 
 TEST_F(ControlFlowCodegenUT, CrossLaneSelectorAndBranchWaitPreserveObservableRootProgressDuringFusion) {
@@ -594,7 +890,7 @@ TEST_F(ControlFlowCodegenUT, CrossLaneSelectorAndBranchWaitPreserveObservableRoo
   BranchDispatchProbe probe;
   ge::om2_test::GeneratedModelRunner runner;
   ProgramBodyCodegenResult generated;
-  ASSERT_NO_FATAL_FAILURE(LoadDispatchPipeline(program, 4U, runner, probe, generated));
+  ASSERT_NO_FATAL_FAILURE(LoadDispatchPipeline(fixture, 4U, runner, probe, generated));
   std::string generated_source;
   for (const auto &artifact : generated.artifacts) {
     generated_source.append(reinterpret_cast<const char *>(artifact.data.get()), artifact.data_size);
@@ -602,6 +898,9 @@ TEST_F(ControlFlowCodegenUT, CrossLaneSelectorAndBranchWaitPreserveObservableRoo
   EXPECT_NE(generated_source.find("main_fused_w3_u2"), std::string::npos);
   EXPECT_EQ(generated_source.find("main_fused_w3_u1"), std::string::npos);
   probe.Reset(false, false, false);
+  Tensor tensor;
+  tensor.SetData(TensorData(&probe, WaitForBranchTensorRelease, sizeof(probe), kOnHost));
+  probe.events[4U] = reinterpret_cast<uintptr_t>(&tensor);
   auto result = std::async(std::launch::async, [&] { return runner.Run(GertModelRunConfig{}); });
   EXPECT_TRUE(BranchDispatchProbe::WaitUntil(probe.selector_started));
   EXPECT_EQ(result.wait_for(std::chrono::milliseconds(50)), std::future_status::timeout);
@@ -609,6 +908,7 @@ TEST_F(ControlFlowCodegenUT, CrossLaneSelectorAndBranchWaitPreserveObservableRoo
   probe.release_launch = true;
   EXPECT_EQ(result.get(), ACL_SUCCESS);
   EXPECT_TRUE(probe.branch_ready.load());
+  EXPECT_EQ(probe.tensor_free_calls.load(), 1U);
   EXPECT_EQ(runner.Unload(), ACL_SUCCESS);
 }
 
@@ -628,11 +928,23 @@ class ParentFreeMemBlock final : public GertMemBlock {
 uint32_t BuildParentFreeProgram(DispatchPipelineFixture &fixture) {
   auto &program = fixture.program;
   auto &main = program.main;
-  const auto producer =
-      fixture.Add(0U, "parent_device_allocation",
-                  "    chains_[2U].Set(reinterpret_cast<void *>(events[4U]), nullptr);\n", "AllocMemHbm");
-  main.kernels[producer].outputs = {{2U, "tensor_data", Om2ValueType::kGertTensorDataPtr}};
-  fixture.Add(1U, "condition", "    *chains_[1U].GetPointer<uint32_t>() = 0U;\n");
+  const auto producer = fixture.Add(0U, "parent_device_allocation",
+                                    MakeControlAction(
+                                        [](ControlFrame &frame) {
+                                          auto *events = frame.Events();
+                                          frame.ChainAt(2U).Set(reinterpret_cast<void *>(events[4U]), nullptr);
+                                          return ge::GRAPH_SUCCESS;
+                                        },
+                                        {}, {2U}),
+                                    "AllocMemHbm");
+  main.kernels[producer].outputs = {{2U, Om2ValueType::kGertTensorDataPtr}};
+  fixture.Add(1U, "condition",
+              MakeControlAction(
+                  [](ControlFrame &frame) {
+                    *frame.ChainAt(1U).GetPointer<uint32_t>() = 0U;
+                    return ge::GRAPH_SUCCESS;
+                  },
+                  {}, {1U}));
   fixture.AddLaunchFree(2U, DispatchProbeCall(0U, ProbeAction::kLaunch), DispatchProbeCall(0U, ProbeAction::kFree));
   fixture.Add(2U, "launch_tail", DispatchProbeCall(0U, ProbeAction::kWaitForDispatchTail), "LaunchH2DCopy");
   main.regions[0U].steps.push_back(control_flow_fixture::IfStep(1U, 1U, 2U, 3U));
@@ -645,9 +957,15 @@ uint32_t BuildParentFreeProgram(DispatchPipelineFixture &fixture) {
   main.kernel_dependencies.push_back({producer, free});
   const auto allocate =
       fixture.Add(0U, "following_allocation",
-                  "    auto *data = chains_[2U].GetValue<gert::GertTensorData *>();\n"
-                  "    if (data == nullptr || data->GetGertMemBlock() != nullptr || data->GetAddr() == nullptr) "
-                  "{ return kFailed; }\n" +
+                  MakeControlAction(
+                      [](ControlFrame &frame) {
+                        auto *data = frame.ChainAt(2U).GetValue<gert::GertTensorData *>();
+                        if (data == nullptr || data->GetGertMemBlock() != nullptr || data->GetAddr() == nullptr) {
+                          return ge::GRAPH_FAILED;
+                        }
+                        return ge::GRAPH_SUCCESS;
+                      },
+                      {2U}, {}) +
                       DispatchProbeCall(0U, ProbeAction::kAllocateWithoutRelease),
                   "AllocMemHbm");
   main.kernels[allocate].inputs = main.kernels[producer].outputs;
@@ -680,7 +998,8 @@ void RunParentFreeCases(BranchDispatchProbe &probe, ge::om2_test::GeneratedModel
       EXPECT_EQ(probe.sync_calls.load(), 0U);
     }
     probe.release_dispatch_tail = true;
-    EXPECT_EQ(result.get(), fail_launch ? BranchDispatchProbe::kLaunchFailure : ACL_SUCCESS);
+    EXPECT_EQ(result.get(), fail_launch ? ACL_ERROR_FAILURE : ACL_SUCCESS);
+    EXPECT_EQ(probe.source_error.load(), fail_launch ? BranchDispatchProbe::kLaunchFailure : ACL_SUCCESS);
     EXPECT_EQ(probe.sync_calls.load(), oom && !fail_launch ? 1U : 0U);
     EXPECT_EQ(probe.guarded_free_done.load(), !fail_launch);
     EXPECT_EQ(tensor.GetAddr(), block.GetAddr());
@@ -698,7 +1017,7 @@ TEST_F(ControlFlowCodegenUT, RunsUpgradedParentFreeEarlyAndWaitsForDispatchExitO
   BranchDispatchProbe probe;
   ge::om2_test::GeneratedModelRunner runner;
   ProgramBodyCodegenResult generated;
-  ASSERT_NO_FATAL_FAILURE(LoadDispatchPipeline(program, 3U, runner, probe, generated));
+  ASSERT_NO_FATAL_FAILURE(LoadDispatchPipeline(fixture, 3U, runner, probe, generated));
   const auto generated_source = [](const ProgramBodyCodegenResult &result) {
     std::string text;
     for (const auto &artifact : result.artifacts) {
@@ -706,40 +1025,48 @@ TEST_F(ControlFlowCodegenUT, RunsUpgradedParentFreeEarlyAndWaitsForDispatchExitO
     }
     return text;
   };
-  EXPECT_NE(generated_source(generated).find("\"parent_free\", \"FreeMemoryHoldAddr\""), std::string::npos);
+  EXPECT_NE(generated_source(generated).find("parent_free\", \"FreeMemoryHoldAddr\""), std::string::npos);
+  EXPECT_NE(generated_source(generated).find("#define OM2_MODEL_MT_SUBMISSIONS 1"), std::string::npos);
   EXPECT_EQ(main.kernels[free].kernel_type, "FreeMemory");
   ProgramBodyCodegenOption serial_option;
   serial_option.model_name = "parent_free_serial";
-  serial_option.interface_file_name = "parent_free_serial.h";
   serial_option.source_file_name = "parent_free_serial.cpp";
   serial_option.makefile_file_name = "Makefile";
   ProgramBodyCodegenResult serial;
   ASSERT_EQ(ProgramBodyCodegen().Generate(program, serial_option, serial), ge::SUCCESS);
-  EXPECT_NE(generated_source(serial).find("\"parent_free\", \"FreeMemory\""), std::string::npos);
-  EXPECT_EQ(generated_source(serial).find("&WaitForMainLaunchSubmissions"), std::string::npos);
+  EXPECT_NE(generated_source(serial).find("parent_free\", \"FreeMemory\""), std::string::npos);
+  EXPECT_EQ(generated_source(serial).find("#define OM2_MODEL_MT_SUBMISSIONS 1"), std::string::npos);
   auto undispatched = program;
   undispatched.main.restored_launch_free_edges.clear();
   serial_option.thread_num = 3U;
   ASSERT_EQ(ProgramBodyCodegen().Generate(undispatched, serial_option, serial), ge::SUCCESS);
-  EXPECT_NE(generated_source(serial).find("\"parent_free\", \"FreeMemory\""), std::string::npos);
-  EXPECT_EQ(generated_source(serial).find("&WaitForMainLaunchSubmissions"), std::string::npos);
+  EXPECT_NE(generated_source(serial).find("parent_free\", \"FreeMemory\""), std::string::npos);
+  EXPECT_EQ(generated_source(serial).find("#define OM2_MODEL_MT_SUBMISSIONS 1"), std::string::npos);
 
   RunParentFreeCases(probe, runner);
   EXPECT_EQ(runner.Unload(), ACL_SUCCESS);
 }
 
-ProgramInfo ConsecutiveIfProgram(bool pure_second_if) {
-  DispatchPipelineFixture fixture;
-  auto &program = fixture.program;
-  auto &main = program.main;
-  main.regions.resize(7U);
-  program.chains.push_back(program.chains[3U]);
-  program.chains.back().index = 4U;
-  program.chains.back().symbol = 5U;
-  fixture.Add(1U, "first_condition", "    *chains_[1U].GetPointer<uint32_t>() = 0U;\n", "CheckOutputShapesEmpty");
-  const auto first_alloc = fixture.Add(
-      2U, "first_allocation", "    chains_[2U].Set(reinterpret_cast<void *>(events[4U]), nullptr);\n", "AllocMemHbm");
-  main.kernels[first_alloc].outputs = {{2U, "tensor_data", Om2ValueType::kGertTensorDataPtr}};
+void AddFirstConsecutiveIf(DispatchPipelineFixture &fixture) {
+  auto &main = fixture.program.main;
+  fixture.Add(1U, "first_condition",
+              MakeControlAction(
+                  [](ControlFrame &frame) {
+                    *frame.ChainAt(1U).GetPointer<uint32_t>() = 0U;
+                    return ge::GRAPH_SUCCESS;
+                  },
+                  {}, {1U}),
+              "CheckOutputShapesEmpty");
+  const auto first_alloc = fixture.Add(2U, "first_allocation",
+                                       MakeControlAction(
+                                           [](ControlFrame &frame) {
+                                             auto *events = frame.Events();
+                                             frame.ChainAt(2U).Set(reinterpret_cast<void *>(events[4U]), nullptr);
+                                             return ge::GRAPH_SUCCESS;
+                                           },
+                                           {}, {2U}),
+                                       "AllocMemHbm");
+  main.kernels[first_alloc].outputs = {{2U, Om2ValueType::kGertTensorDataPtr}};
   fixture.Add(2U, "first_tiling", {}, "Tiling");
   fixture.AddLaunchFree(2U, DispatchProbeCall(0U, ProbeAction::kLaunch), DispatchProbeCall(0U, ProbeAction::kFree));
   fixture.Add(2U, "first_launch_tail", DispatchProbeCall(0U, ProbeAction::kWaitForDispatchTail), "LaunchH2DCopy");
@@ -752,29 +1079,95 @@ ProgramInfo ConsecutiveIfProgram(bool pure_second_if) {
   free.code_builder.reset();
   free.inputs = main.kernels[first_alloc].outputs;
   main.kernel_dependencies.push_back({first_alloc, parent_free});
+}
 
+uint32_t AddSecondConsecutiveIf(DispatchPipelineFixture &fixture, bool pure_second_if) {
+  auto &main = fixture.program.main;
   fixture.Add(4U, "second_condition",
-              DispatchProbeCall(1U, ProbeAction::kRootReady) + "    *chains_[3U].GetPointer<uint32_t>() = 0U;\n",
+              DispatchProbeCall(1U, ProbeAction::kRootReady) + MakeControlAction(
+                                                                   [](ControlFrame &frame) {
+                                                                     *frame.ChainAt(3U).GetPointer<uint32_t>() = 0U;
+                                                                     return ge::GRAPH_SUCCESS;
+                                                                   },
+                                                                   {}, {3U}),
               pure_second_if ? "CheckOutputShapesEmpty" : "SyncStream");
   fixture.Add(5U, "second_tiling", DispatchProbeCall(1U, ProbeAction::kBranchReady), "Tiling");
   const auto second_alloc =
       fixture.Add(5U, "second_allocation",
-                  "    auto *data = chains_[2U].GetValue<gert::GertTensorData *>();\n"
-                  "    if (data == nullptr || data->GetGertMemBlock() != nullptr || data->GetAddr() == nullptr) "
-                  "{ return kFailed; }\n" +
+                  MakeControlAction(
+                      [](ControlFrame &frame) {
+                        auto *data = frame.ChainAt(2U).GetValue<gert::GertTensorData *>();
+                        if (data == nullptr || data->GetGertMemBlock() != nullptr || data->GetAddr() == nullptr) {
+                          return ge::GRAPH_FAILED;
+                        }
+                        return ge::GRAPH_SUCCESS;
+                      },
+                      {2U}, {}) +
                       DispatchProbeCall(1U, ProbeAction::kAllocateWithoutRelease) +
-                      "    *chains_[4U].GetPointer<uint32_t>() = 1U;\n",
+                      MakeControlAction(
+                          [](ControlFrame &frame) {
+                            *frame.ChainAt(4U).GetPointer<uint32_t>() = 1U;
+                            return ge::GRAPH_SUCCESS;
+                          },
+                          {}, {4U}),
                   "AllocMemHbm");
-  main.kernels[second_alloc].outputs = {{4U, "workspace", Om2ValueType::kUInt32T}};
+  main.kernels[second_alloc].outputs = {{4U, Om2ValueType::kUInt32T}};
   fixture.AddLaunchFree(5U, DispatchProbeCall(1U, ProbeAction::kSecondLaunch),
-                        "    if (chains_[4U].GetValue<uint32_t>() != 1U) { return kFailed; }\n" +
+                        MakeControlAction(
+                            [](ControlFrame &frame) {
+                              if (frame.ChainAt(4U).GetValue<uint32_t>() != 1U) {
+                                return ge::GRAPH_FAILED;
+                              }
+                              return ge::GRAPH_SUCCESS;
+                            },
+                            {4U}, {}) +
                             DispatchProbeCall(1U, ProbeAction::kSecondWorkspaceFree));
-  const auto workspace_free = main.regions[5U].steps.back().kernel_index;
-  main.kernels[workspace_free].inputs = main.kernels[second_alloc].outputs;
+  return second_alloc;
+}
+
+void BindSecondWorkspaceAction(DispatchPipelineFixture &fixture, uint32_t second_alloc, uint32_t workspace_free) {
+  auto &program = fixture.program;
+  auto &main = program.main;
+  // All free inputs must originate in this branch, including test metadata.
+  const auto local_events = static_cast<uint32_t>(program.chains.size());
+  program.chains.push_back({local_events, ChainSourceKind::kKernelOutput});
+  const auto local_action = static_cast<uint32_t>(program.chains.size());
+  program.chains.push_back({local_action, ChainSourceKind::kKernelOutput});
+  auto &free_action = fixture.actions.back();
+  free_action.events_chain = local_events;
+  free_action.token = local_action;
+  const size_t free_action_index = fixture.actions.size() - 1U;
+  for (auto &action : fixture.actions) {
+    if (action.kernel == second_alloc) {
+      action = std::move(action) + MakeControlAction(
+                                       [local_events, local_action, free_action_index](ControlFrame &frame) {
+                                         frame.ChainAt(local_events).Set(frame.Events(), nullptr);
+                                         *frame.ChainAt(local_action).GetPointer<size_t>() = free_action_index;
+                                         return ge::GRAPH_SUCCESS;
+                                       },
+                                       {}, {local_events, local_action});
+      break;
+    }
+  }
+  main.kernels[workspace_free].inputs = {{4U, Om2ValueType::kUInt32T}};
   main.kernel_dependencies.push_back({second_alloc, workspace_free});
+}
+
+DispatchPipelineFixture ConsecutiveIfProgram(bool pure_second_if) {
+  DispatchPipelineFixture fixture;
+  auto &program = fixture.program;
+  auto &main = program.main;
+  main.regions.resize(7U);
+  program.chains.push_back(program.chains[3U]);
+  program.chains.back().index = 4U;
+  AddFirstConsecutiveIf(fixture);
+
+  const auto second_alloc = AddSecondConsecutiveIf(fixture, pure_second_if);
+  const auto workspace_free = main.regions[5U].steps.back().kernel_index;
+  BindSecondWorkspaceAction(fixture, second_alloc, workspace_free);
   main.regions[0U].steps.push_back(control_flow_fixture::IfStep(3U, 4U, 5U, 6U));
   main.regions[0U].step_control_dependencies = {{0U, 1U}, {0U, 2U}};
-  return program;
+  return fixture;
 }
 
 TEST_F(ControlFlowCodegenUT, ExplicitDeviceOrderAllowsCrossIfPipelineAndPreservesOOMRecovery) {
@@ -784,15 +1177,16 @@ TEST_F(ControlFlowCodegenUT, ExplicitDeviceOrderAllowsCrossIfPipelineAndPreserve
   BranchDispatchProbe probe;
   ge::om2_test::GeneratedModelRunner runner;
   ProgramBodyCodegenResult generated;
-  ASSERT_NO_FATAL_FAILURE(LoadDispatchPipeline(ConsecutiveIfProgram(true), 3U, runner, probe, generated));
+  auto fixture = ConsecutiveIfProgram(true);
+  ASSERT_NO_FATAL_FAILURE(LoadDispatchPipeline(fixture, 3U, runner, probe, generated));
   std::string generated_source;
   for (const auto &artifact : generated.artifacts) {
     generated_source.append(reinterpret_cast<const char *>(artifact.data.get()), artifact.data_size);
   }
   // Both the branch-local and the parent Free may make OOM recovery observe LAUNCH progress.
-  EXPECT_NE(generated_source.find("MtRow{MtOp::kRunKernelImpl, 3U, 0U, 1U}"), std::string::npos);
+  EXPECT_NE(generated_source.find("MtRow{MtOp::kRunKernel, 3U, 0U, 1U}"), std::string::npos);
   EXPECT_NE(generated_source.find("MtRow{MtOp::kRunBranchDispatch, 0U, 0U, 3U}"), std::string::npos);
-  EXPECT_NE(generated_source.find("MtRow{MtOp::kRunKernelImpl, 9U, 0U, 0U}"), std::string::npos);
+  EXPECT_NE(generated_source.find("MtRow{MtOp::kRunKernel, 9U, 0U, 0U}"), std::string::npos);
   for (const bool oom : {false, true}) {
     SCOPED_TRACE(oom);
     probe.Reset(oom, false, false);
@@ -831,7 +1225,8 @@ TEST_F(ControlFlowCodegenUT, NonWhitelistedSecondIfConditionStillWaitsForUpstrea
   BranchDispatchProbe probe;
   ge::om2_test::GeneratedModelRunner runner;
   ProgramBodyCodegenResult generated;
-  ASSERT_NO_FATAL_FAILURE(LoadDispatchPipeline(ConsecutiveIfProgram(false), 3U, runner, probe, generated));
+  auto fixture = ConsecutiveIfProgram(false);
+  ASSERT_NO_FATAL_FAILURE(LoadDispatchPipeline(fixture, 3U, runner, probe, generated));
   probe.Reset(false, false, false);
   ParentFreeMemBlock block;
   GertTensorData tensor(64U, kOnDeviceHbm, 0, &block);
@@ -868,6 +1263,41 @@ ge::graphStatus RunDirectContextProbe(KernelContext *ctx) {
 }
 REGISTER_KERNEL(Om2DirectContextProbe).RunFunc(RunDirectContextProbe);
 
+ge::graphStatus SeedDirectCalc(KernelContext *context) {
+  auto *events = context->GetInputValue<uint64_t *>(0U);
+  if (events[5U] != 0U) {
+    context->GetOutput(0U)->Set(nullptr, nullptr);
+  } else {
+    context->GetOutput(0U)->SetWithDefaultDeleter(new StorageShape({17}, {17}));
+  }
+  const auto dim = events[6U] != 0U ? std::numeric_limits<int64_t>::max() : 25;
+  context->GetOutput(1U)->SetWithDefaultDeleter(new StorageShape({dim}, {dim}));
+  return ge::GRAPH_SUCCESS;
+}
+ge::graphStatus ObserveDirectCalc(KernelContext *context) {
+  auto *events = context->GetInputValue<uint64_t *>(0U);
+  events[7U] = context->GetInputValue<uint64_t>(1U) + context->GetInputValue<uint64_t>(2U);
+  ++events[4U];
+  return ge::GRAPH_SUCCESS;
+}
+REGISTER_KERNEL(Om2SeedDirectCalc).RunFunc(SeedDirectCalc);
+REGISTER_KERNEL(Om2ObserveDirectCalc).RunFunc(ObserveDirectCalc);
+
+KernelProgramInfo DirectCalcKernel(uint32_t shape, uint32_t output) {
+  ge::ExecuteGraph graph("direct_calc");
+  const auto *node = graph.AddNode(std::make_shared<ge::OpDesc>("calc", "CalcUnalignedTensorSizeFromStorage"));
+  auto builder = KernelCodeBuilderFactory::GetInstance().Create("CalcUnalignedTensorSizeFromStorage");
+  const std::vector<uint32_t> inputs{5U, shape}, outputs{output}, restored{0U};
+  std::vector<Chain> values(2U);
+  values[0U].GetValue<ge::DataType>() = ge::DT_FLOAT;
+  KernelProgramInfo kernel;
+  EXPECT_EQ(builder->Collect(KernelCollectContext(*node, inputs, outputs, values, restored), kernel),
+            ge::GRAPH_SUCCESS);
+  kernel.impl_type = builder->GetImplType();
+  kernel.code_builder = std::move(builder);
+  return kernel;
+}
+
 void PrepareDirectSequentialProgram(ProgramInfo &program) {
   program.init = {};
   program.deinit = {};
@@ -881,25 +1311,27 @@ void PrepareDirectSequentialProgram(ProgramInfo &program) {
     auto &kernel = program.main.kernels[i];
     kernel.impl_type = KernelImplType::kRunFuncImpl;
     kernel.kernel_type = "Om2DirectContextProbe";
-    kernel.inputs = {{0U, "events"}};
+    kernel.inputs = {{0U}};
   }
-  program.main.kernels[1].inputs.push_back({0U, "same_events"});
+  program.main.kernels[1].inputs.push_back({0U});
   program.main.kernels[2].execution_node_name = "skipped";
   program.main.kernels[2].kernel_type = "Om2NeverResolveEmpty";
   program.main.kernels[2].impl_type = KernelImplType::kEmptyImpl;
-  control_flow_fixture::AddProbe(program.main, "direct_impl",
-                                 "    events[4] = main_direct_steps_.size();\n"
-                                 "    OM2_ASSERT_SUCCESS(static_cast<aclError>(events[5]));\n");
-  control_flow_fixture::AddProbe(program.main, "fused_producer",
-                                 "    *chains_[1U].GetPointer<uint64_t>() = 41U;\n"
-                                 "    OM2_ASSERT_SUCCESS(static_cast<aclError>(events[6]));\n");
-  program.main.kernels[4].outputs = {{1U, "intermediate"}};
-  control_flow_fixture::AddProbe(program.main, "fused_consumer",
-                                 "    events[7] = *chains_[1U].GetPointer<uint64_t>() + 1U;\n");
-  program.main.kernels[5].inputs = {{1U, "intermediate"}};
+  program.chains.resize(6U);
+  for (uint32_t i = 1U; i < program.chains.size(); ++i) {
+    program.chains[i] = {i, ChainSourceKind::kKernelOutput};
+  }
+  KernelProgramInfo seed;
+  program_body_fixture::UseRegisteredKernel(seed, "Om2SeedDirectCalc", {{0U}}, {{1U}, {3U}});
+  program.main.kernels.push_back(std::move(seed));
+  program.main.kernels.push_back(DirectCalcKernel(1U, 2U));
+  program.main.kernels.push_back(DirectCalcKernel(3U, 4U));
+  KernelProgramInfo observer;
+  program_body_fixture::UseRegisteredKernel(observer, "Om2ObserveDirectCalc", {{0U}, {2U}, {4U}});
+  program.main.kernels.push_back(std::move(observer));
   using control_flow_fixture::KernelStep;
   program.main.regions[0].steps = {KernelStep(1U), KernelStep(2U), KernelStep(0U), KernelStep(3U),
-                                   KernelStep(2U), KernelStep(4U), KernelStep(5U)};
+                                   KernelStep(2U), KernelStep(4U), KernelStep(5U), KernelStep(6U)};
 }
 
 void ExpectDirectFailure(std::array<uint64_t, 8U> &events, ge::om2_test::GeneratedModelRunner &runner,
@@ -925,7 +1357,6 @@ void CompileDirectSequentialProgram(ProgramInfo &program, GertModelDataFile &so)
       {{"ge.buildConfig", "make -s CXXFLAGS='-std=c++17 -fPIC -O0 -D_GLIBCXX_USE_CXX11_ABI=0'"}});
   ProgramBodyCodegenOption option;
   option.model_name = "sequential_direct_steps";
-  option.interface_file_name = option.model_name + ".h";
   option.source_file_name = option.model_name + ".cpp";
   option.makefile_file_name = "Makefile";
   ProgramBodyCodegenResult generated;
@@ -934,6 +1365,69 @@ void CompileDirectSequentialProgram(ProgramInfo &program, GertModelDataFile &so)
   ASSERT_EQ(
       ge::Om2Utils::CompileGeneratedCppToSo(generated.artifacts, {option.model_name, option.model_name, 0U}, so, false),
       ge::SUCCESS);
+}
+
+class SyncResultProbe final : public ge::AclRuntimeStub {
+ public:
+  SyncResultProbe() : previous_(ge::AclRuntimeStub::GetInstance()) {
+    ge::AclRuntimeStub::Install(this);
+  }
+  ~SyncResultProbe() override {
+    ge::AclRuntimeStub::Install(previous_);
+  }
+  aclError aclrtSynchronizeStreamWithTimeout(aclrtStream, int32_t) override {
+    ++calls;
+    return result;
+  }
+  aclError result = ACL_SUCCESS;
+  size_t calls = 0U;
+
+ private:
+  ge::AclRuntimeStub *previous_;
+};
+
+void ExpectDirectSuccessLayout(const std::array<uint64_t, 8U> &events, GertRuntimeStub &runtime_stub, bool trace) {
+  EXPECT_EQ(events[2], 2U);
+  EXPECT_EQ(events[4], 1U);  // One observer runs after the genuine Calc group.
+  EXPECT_EQ(events[7], 168U);
+  EXPECT_NE(events[0], 0U);
+  EXPECT_EQ(events[0] % alignof(std::max_align_t), 0U);
+  const auto stride = sizeof(KernelContext) + 2U * sizeof(AsyncAnyValue *) + sizeof(KernelExtendInfo);
+  const auto alignment = alignof(std::max_align_t);
+  EXPECT_EQ(events[1], events[0] + (stride + alignment - 1U) / alignment * alignment);
+  const auto logs = runtime_stub.GetSlogStub().GetLogs(DLOG_INFO);
+  const auto count = [&](const std::string &prefix) {
+    return std::count_if(logs.begin(), logs.end(),
+                         [&](const auto &log) { return log.content.find(prefix) != std::string::npos; });
+  };
+  EXPECT_EQ(count("[KernelTrace][Begin][phase=1][index=1][context_first][func=0x"), trace ? 1 : 0);
+  EXPECT_EQ(count("[KernelTrace][context_first]"), trace ? 1 : 0);
+}
+
+void CheckDirectSuccessfulRun(std::array<uint64_t, 8U> &events, ge::om2_test::GeneratedModelRunner &runner,
+                              GertRuntimeStub &runtime, GertModelRunConfig &run, const int level) {
+  runtime.GetSlogStub().SetLevel(level);
+  events.fill(0U);
+  runtime.GetSlogStub().Clear();
+  ASSERT_EQ(runner.Run(run), ACL_SUCCESS);
+  ExpectDirectSuccessLayout(events, runtime, level == DLOG_INFO);
+}
+
+void CheckDirectFailuresAndRecovery(std::array<uint64_t, 8U> &events, ge::om2_test::GeneratedModelRunner &runner,
+                                    GertRuntimeStub &runtime, GertModelRunConfig &run, SyncResultProbe &sync,
+                                    const int level) {
+  runtime.GetSlogStub().SetLevel(level);
+  ExpectDirectFailure(events, runner, run, 3U, 1U, ACL_ERROR_FAILURE, 1U);
+  ExpectDirectFailure(events, runner, run, 5U, 1U, ACL_ERROR_FAILURE, 0x40000000U);
+  ExpectDirectFailure(events, runner, run, 6U, 1U, ACL_ERROR_FAILURE, 0x40000000U);
+  sync.result = 456731;
+  const auto sync_calls = sync.calls;
+  ASSERT_EQ(runner.Run(run), 456731);
+  EXPECT_EQ(sync.calls, sync_calls + 1U);
+  EXPECT_EQ(events[7], 168U);
+  ExpectDirectFailure(events, runner, run, 6U, 1U, ACL_ERROR_FAILURE, 0x40000000U);
+  sync.result = ACL_SUCCESS;
+  ASSERT_NO_FATAL_FAILURE(CheckDirectSuccessfulRun(events, runner, runtime, run, level));
 }
 
 TEST_F(ControlFlowCodegenUT, DirectSequentialStepsPreserveErrorsTraceAndContextLayout) {
@@ -945,9 +1439,9 @@ TEST_F(ControlFlowCodegenUT, DirectSequentialStepsPreserveErrorsTraceAndContextL
   ASSERT_NO_FATAL_FAILURE(CompileDirectSequentialProgram(program, so));
 
   GertRuntimeStub runtime_stub;
-  runtime_stub.GetSlogStub().SetLevel(DLOG_INFO);
-  for (const auto *trace : {"0", "1"}) {
-    ge::om2_test::ScopedEnvVar trace_env("GE_OM2_KERNEL_TRACE", trace);
+  SyncResultProbe sync;
+  for (const int level : {DLOG_ERROR, DLOG_INFO}) {
+    runtime_stub.GetSlogStub().SetLevel(level);
     std::array<uint64_t, 8U> events{};
     ge::om2_test::GeneratedModelRunner runner;
     ASSERT_TRUE(runner.Open(so)) << runner.Error();
@@ -960,54 +1454,88 @@ TEST_F(ControlFlowCodegenUT, DirectSequentialStepsPreserveErrorsTraceAndContextL
       load.dynamic_config = &dynamic;
       ASSERT_EQ(runner.Load(load), ACL_SUCCESS);
       GertModelRunConfig run;
-      runtime_stub.GetSlogStub().Clear();
-      ASSERT_EQ(runner.Run(run), ACL_SUCCESS);
-      EXPECT_EQ(events[2], 2U);
-      EXPECT_EQ(events[4], 3U);  // two registered functions and one group fused across the empty step
-      EXPECT_EQ(events[7], 42U);
-      EXPECT_NE(events[0], 0U);
-      EXPECT_EQ(events[0] % alignof(std::max_align_t), 0U);
-      const auto stride = sizeof(KernelContext) + 2U * sizeof(AsyncAnyValue *) + sizeof(KernelExtendInfo);
-      const auto alignment = alignof(std::max_align_t);
-      EXPECT_EQ(events[1], events[0] + (stride + alignment - 1U) / alignment * alignment);
-      const auto begin_log = runtime_stub.GetSlogStub().FindLog(
-          DLOG_INFO, "[KernelTrace][Begin][phase=1][index=1][context_first][func=0x");
-      const auto end_log = runtime_stub.GetSlogStub().FindLog(DLOG_INFO, "[KernelTrace][context_first]");
-      EXPECT_EQ(begin_log != -1, trace[0] == '1');
-      EXPECT_EQ(end_log != -1, trace[0] == '1');
-
-      ExpectDirectFailure(events, runner, run, 3U, 1U, ACL_ERROR_FAILURE, 1U);
-      ExpectDirectFailure(events, runner, run, 5U, 456731U, 456731, 0x40000000U);
-      ExpectDirectFailure(events, runner, run, 6U, 456732U, 456732, 0x40000000U);
-      ASSERT_EQ(runner.Run(run), ACL_SUCCESS);
-      EXPECT_EQ(events[7], 42U);
+      for (const int run_level : {DLOG_ERROR, DLOG_INFO, DLOG_ERROR}) {
+        ASSERT_NO_FATAL_FAILURE(CheckDirectSuccessfulRun(events, runner, runtime_stub, run, run_level));
+      }
+      ASSERT_NO_FATAL_FAILURE(CheckDirectFailuresAndRecovery(events, runner, runtime_stub, run, sync, level));
       ASSERT_EQ(runner.Unload(), ACL_SUCCESS);
     }
   }
 }
 
-TEST_F(ControlFlowCodegenUT, BoundedUnconnectedFusionExecutesEveryMemberAcrossRuns) {
-  // slow_test_limit = 10000
-  // Compiles generated model SOs as part of this test.
+ge::graphStatus SeedBoundedPoints(KernelContext *context) {
+  const auto *events = context->GetInputValue<uint64_t *>(0U);
+  context->GetOutput(0U)->Set(reinterpret_cast<void *>(events[4U]), nullptr);
+  return ge::GRAPH_SUCCESS;
+}
+ge::graphStatus ObserveBoundedPoints(KernelContext *context) {
+  auto *events = context->GetInputValue<uint64_t *>(0U);
+  for (size_t i = 1U; i < context->GetInputNum(); ++i) {
+    if (reinterpret_cast<uintptr_t>(context->GetInputValue<void *>(i)) != events[4U]) {
+      return ge::GRAPH_FAILED;
+    }
+  }
+  events[7U] += context->GetInputNum() - 1U;
+  return ge::GRAPH_SUCCESS;
+}
+REGISTER_KERNEL(Om2SeedBoundedPoints).RunFunc(SeedBoundedPoints);
+REGISTER_KERNEL(Om2ObserveBoundedPoints).RunFunc(ObserveBoundedPoints);
+
+ProgramInfo BoundedPointProgram() {
   auto program = BranchProgram(false);
+  program.init = {};
+  program.deinit = {};
   program.main = {};
   program.main.root_region_index = 0U;
   program.main.regions.resize(1U);
-  for (uint32_t i = 0U; i < 35U; ++i) {
-    control_flow_fixture::AddProbe(program.main, ("independent_" + std::to_string(i)).c_str(),
-                                   "    ++events[4];\n    events[7] = main_direct_steps_.size();\n");
-    program.main.regions[0].steps.push_back(control_flow_fixture::KernelStep(i));
+  program.chains.resize(37U);
+  for (uint32_t i = 1U; i < program.chains.size(); ++i) {
+    program.chains[i] = {i, ChainSourceKind::kKernelOutput};
   }
+  const auto append = [&program](KernelProgramInfo kernel) {
+    program.main.regions[0].steps.push_back(
+        control_flow_fixture::KernelStep(static_cast<uint32_t>(program.main.kernels.size())));
+    program.main.kernels.push_back(std::move(kernel));
+  };
+  KernelProgramInfo seed;
+  program_body_fixture::UseRegisteredKernel(seed, "Om2SeedBoundedPoints", {{0U}}, {{1U}});
+  append(std::move(seed));
+  for (uint32_t i = 0U; i < 35U; ++i) {
+    auto point = program_body_fixture::PointKernel({1U}, {i + 2U});
+    point.execution_node_name = "independent_" + std::to_string(i);
+    append(std::move(point));
+  }
+  KernelProgramInfo observer;
+  std::vector<KernelPortInfo> inputs{{0U}};
+  for (uint32_t i = 2U; i < 37U; ++i) {
+    inputs.push_back({i});
+  }
+  program_body_fixture::UseRegisteredKernel(observer, "Om2ObserveBoundedPoints", std::move(inputs));
+  append(std::move(observer));
+  return program;
+}
+
+TEST_F(ControlFlowCodegenUT, BoundedUnconnectedFusionExecutesEveryMemberAcrossRuns) {
+  // slow_test_limit = 10000
+  // Compiles generated model SOs as part of this test.
+  auto program = BoundedPointProgram();
   ge::GetThreadLocalContext().SetGraphOption(
       {{"ge.buildConfig", "make -s CXXFLAGS='-std=c++17 -fPIC -O2 -D_GLIBCXX_USE_CXX11_ABI=0'"}});
   ProgramBodyCodegenOption option;
   option.model_name = "bounded_fusion";
-  option.interface_file_name = "bounded_fusion.h";
   option.source_file_name = "bounded_fusion.cpp";
   option.makefile_file_name = "Makefile";
   ProgramBodyCodegenResult generated;
   ASSERT_EQ(ProgramOptimizer(ProgramOptimizeOption{}).Run(program), ge::SUCCESS);
   ASSERT_EQ(ProgramBodyCodegen().Generate(program, option, generated), ge::SUCCESS);
+  std::string source;
+  for (const auto &artifact : generated.artifacts) {
+    source.append(reinterpret_cast<const char *>(artifact.data.get()), artifact.data_size);
+  }
+  EXPECT_NE(source.find("std::array<DirectImplDef, 3U>"), std::string::npos);
+  EXPECT_NE(source.find("main_fused_r0_s1"), std::string::npos);
+  EXPECT_NE(source.find("main_fused_r0_s17"), std::string::npos);
+  EXPECT_NE(source.find("main_fused_r0_s33"), std::string::npos);
   GertModelDataFile so;
   ASSERT_EQ(
       ge::Om2Utils::CompileGeneratedCppToSo(generated.artifacts, {option.model_name, option.model_name, 0U}, so, false),
@@ -1022,9 +1550,9 @@ TEST_F(ControlFlowCodegenUT, BoundedUnconnectedFusionExecutesEveryMemberAcrossRu
   ASSERT_EQ(runner.Load(load), ACL_SUCCESS);
   GertModelRunConfig run;
   for (uint64_t i = 1U; i <= 4U; ++i) {
+    events[4U] = i;
     ASSERT_EQ(runner.Run(run), ACL_SUCCESS);
-    EXPECT_EQ(events[4], 35U * i);
-    EXPECT_EQ(events[7], 3U);
+    EXPECT_EQ(events[7], 35U * i);
   }
   ASSERT_EQ(runner.Unload(), ACL_SUCCESS);
 }

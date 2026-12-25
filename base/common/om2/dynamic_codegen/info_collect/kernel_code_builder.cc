@@ -29,17 +29,6 @@ bool KernelCodeBuilder::IsConstInputOptional(uint32_t input_index) const {
   return false;
 }
 
-ge::graphStatus KernelCodeBuilder::GenerateKernelCode(const std::string &function_symbol, std::string &code) const {
-  (void)function_symbol;
-  (void)code;
-  return ge::GRAPH_PARAM_INVALID;
-}
-
-ge::graphStatus KernelCodeBuilder::GenerateOutputsCreatorCode(std::string &code) const {
-  (void)code;
-  return ge::GRAPH_PARAM_INVALID;
-}
-
 KernelCodeBuilderFactory &KernelCodeBuilderFactory::GetInstance() {
   static KernelCodeBuilderFactory factory;
   return factory;

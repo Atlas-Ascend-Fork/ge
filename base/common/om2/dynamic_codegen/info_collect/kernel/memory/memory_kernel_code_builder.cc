@@ -15,61 +15,92 @@
 namespace gert {
 namespace om2 {
 namespace {
-std::string ChainRef(uint32_t index) {
-  return "chains_[" + std::to_string(index) + "U]";
-}
+constexpr KernelSourceRequirement kEmptyBatchHbmRequirements[] = {
+    RequireRuntimeAsset("runtime/kernel/om2_dyn_memory.h"),
+    RequireRuntimeDefine("OM2_RUNTIME_GERT_TENSOR_DATA"),
+};
+constexpr OutputInitializerDesc kEmptyBatchHbmInitializer{"InitEmptyBatchHbmOutput",
+                                                          Require(kEmptyBatchHbmRequirements), false};
+
+constexpr OutputInitializerDesc kLightweightBatchHbmInitializer{"InitLightweightBatchHbmOutput",
+                                                                Require(kEmptyBatchHbmRequirements), false};
+const KernelSourceRequirement kAllocBatchRequirements[] = {
+    RequireRuntimeAsset("runtime/kernel/om2_dyn_memory.h"),
+    RequireRuntimeDefine("OM2_RUNTIME_ALLOC_BATCH"),
+    RequireRuntimeDefine("OM2_RUNTIME_FREE_BATCH"),
+    RequireRuntimeDefine("OM2_RUNTIME_GERT_TENSOR_DATA"),
+};
+const KernelSourceRequirement kFreeBatchRequirements[] = {
+    RequireRuntimeAsset("runtime/kernel/om2_dyn_memory.h"),
+    RequireRuntimeDefine("OM2_RUNTIME_FREE_BATCH"),
+    RequireRuntimeDefine("OM2_RUNTIME_GERT_TENSOR_DATA"),
+};
+const KernelSourceRequirement kFreeMemoryRequirements[] = {
+    RequireRuntimeAsset("runtime/kernel/om2_dyn_memory.h"),
+    RequireRuntimeDefine("OM2_RUNTIME_FREE_MEMORY"),
+    RequireRuntimeDefine("OM2_RUNTIME_GERT_TENSOR_DATA"),
+};
+const KernelSourceRequirement kFreeTensorRequirements[] = {
+    RequireRuntimeAsset("runtime/kernel/om2_dyn_memory.h"),
+    RequireRuntimeDefine("OM2_RUNTIME_FREE_TENSOR"),
+};
+
+struct MemoryOperation {
+  const char *helper;
+  KernelSourceRequirements requirements;
+};
+const MemoryOperation kAllocBatch{"AllocLightweightBatchHbm", Require(kAllocBatchRequirements)};
+const MemoryOperation kFreeBatch{"FreeLightweightBatchHbm", Require(kFreeBatchRequirements)};
+const MemoryOperation kFreeMemory{"FreeLightweightMemory", Require(kFreeMemoryRequirements)};
+const MemoryOperation kFreeTensor{"FreeLightweightTensorMemory", Require(kFreeTensorRequirements)};
 
 class MemoryCodeBuilder final : public KernelCodeBuilder {
  public:
-  MemoryCodeBuilder(std::string run_call, std::string creator_call)
-      : run_call_(std::move(run_call)), creator_call_(std::move(creator_call)) {}
-
+  MemoryCodeBuilder(const MemoryOperation *operation, std::vector<uint32_t> chains, OutputInitSpec output = {})
+      : operation_(operation), chains_(std::move(chains)), output_(output) {}
   KernelImplType GetImplType() const override {
-    return run_call_.empty() ? KernelImplType::kEmptyImpl : KernelImplType::kCodegenImpl;
+    return operation_ == nullptr ? KernelImplType::kEmptyImpl : KernelImplType::kCodegenImpl;
   }
-
   ge::graphStatus Collect(const KernelCollectContext &, KernelProgramInfo &) override {
-    // MemoryFastPathPass binds this builder after collection.
     return ge::GRAPH_PARAM_INVALID;
   }
-
-  ge::graphStatus GenerateKernelCode(const std::string &symbol, std::string &code) const override {
-    code = "  aclError " + symbol + "() {\n    if (" + run_call_ +
-           " != kOk) {\n      return kFailed;\n    }\n    return kOk;\n  }\n";
-    return ge::GRAPH_SUCCESS;
+  ge::graphStatus DescribeKernel(CodegenKernelDesc &desc) const override {
+    if (operation_ == nullptr) {
+      return ge::GRAPH_PARAM_INVALID;
+    }
+    desc = {};
+    desc.helper = operation_->helper;
+    desc.chains = chains_;
+    desc.requirements = operation_->requirements;
+    return IsValidKernelDesc(desc) ? ge::GRAPH_SUCCESS : ge::GRAPH_PARAM_INVALID;
   }
 
-  ge::graphStatus GenerateOutputsCreatorCode(std::string &code) const override {
-    code = creator_call_;
-    return creator_call_.empty() ? ge::GRAPH_PARAM_INVALID : ge::GRAPH_SUCCESS;
+  OutputInitSpec GetOutputInitSpec() const override {
+    return output_;
   }
 
  private:
-  const std::string run_call_;
-  const std::string creator_call_;
+  const MemoryOperation *operation_;
+  const std::vector<uint32_t> chains_;
+  const OutputInitSpec output_;
 };
 }  // namespace
-
 std::shared_ptr<KernelCodeBuilder> CreateEmptyBatchHbmOutputCodeBuilder(uint32_t addrs) {
-  return std::make_shared<MemoryCodeBuilder>("", "InitEmptyBatchHbmOutput(" + ChainRef(addrs) + ")");
+  return std::make_shared<MemoryCodeBuilder>(nullptr, std::vector<uint32_t>{},
+                                             OutputInitSpec{&kEmptyBatchHbmInitializer, addrs, 0U});
 }
-
 std::shared_ptr<KernelCodeBuilder> CreateAllocBatchHbmCodeBuilder(uint32_t alloc, uint32_t sizes, uint32_t addrs) {
-  return std::make_shared<MemoryCodeBuilder>(
-      "AllocLightweightBatchHbm(" + ChainRef(alloc) + ", " + ChainRef(sizes) + ", " + ChainRef(addrs) + ")",
-      "InitLightweightBatchHbmOutput(" + ChainRef(addrs) + ")");
+  return std::make_shared<MemoryCodeBuilder>(&kAllocBatch, std::vector<uint32_t>{alloc, sizes, addrs},
+                                             OutputInitSpec{&kLightweightBatchHbmInitializer, addrs, 0U});
 }
-
 std::shared_ptr<KernelCodeBuilder> CreateFreeBatchHbmCodeBuilder(uint32_t addrs) {
-  return std::make_shared<MemoryCodeBuilder>("FreeLightweightBatchHbm(" + ChainRef(addrs) + ")", "");
+  return std::make_shared<MemoryCodeBuilder>(&kFreeBatch, std::vector<uint32_t>{addrs});
 }
-
 std::shared_ptr<KernelCodeBuilder> CreateFreeMemoryCodeBuilder(uint32_t data) {
-  return std::make_shared<MemoryCodeBuilder>("FreeLightweightMemory(" + ChainRef(data) + ")", "");
+  return std::make_shared<MemoryCodeBuilder>(&kFreeMemory, std::vector<uint32_t>{data});
 }
-
 std::shared_ptr<KernelCodeBuilder> CreateFreeTensorMemoryCodeBuilder(uint32_t tensor) {
-  return std::make_shared<MemoryCodeBuilder>("FreeLightweightTensorMemory(" + ChainRef(tensor) + ")", "");
+  return std::make_shared<MemoryCodeBuilder>(&kFreeTensor, std::vector<uint32_t>{tensor});
 }
 }  // namespace om2
 }  // namespace gert

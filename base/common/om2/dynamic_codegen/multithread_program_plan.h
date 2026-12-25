@@ -70,7 +70,6 @@ struct MultiThreadProgramPlan {
   std::vector<PlannedBranchDispatch> branch_dispatches;
   std::vector<uint32_t> upgraded_hold_addr_free_kernels;
   size_t deferred_branch_free_edges = 0U;
-  size_t relaxed_device_order_branch_edges = 0U;
 
   bool RequiresSubmissionWait() const {
     return removed_launch_free_edges != 0U || deferred_branch_free_edges != 0U;

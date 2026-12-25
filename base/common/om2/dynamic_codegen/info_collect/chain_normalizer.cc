@@ -84,6 +84,20 @@ ChainBindingKind GetConstDataBindingKind(const int64_t index) {
   }
 }
 
+ge::graphStatus ValidateExistingChainSource(const ChainInfo &chain, const ChainSourceKind source_kind,
+                                            const int64_t source_index, const ChainBindingKind binding_kind) {
+  GE_ASSERT_TRUE(chain.source_kind == source_kind, "OM2 chain %u has conflicting sources", chain.index);
+  if (source_kind == ChainSourceKind::kRuntimeBinding) {
+    GE_ASSERT_TRUE(chain.source_index == source_index, "OM2 chain %u has conflicting runtime bindings", chain.index);
+    GE_ASSERT_TRUE(chain.binding_kind == binding_kind, "OM2 chain %u has conflicting runtime binding kinds",
+                   chain.index);
+  } else if (source_kind == ChainSourceKind::kModelInput || source_kind == ChainSourceKind::kModelOutput ||
+             source_kind == ChainSourceKind::kUnresolvedFeed) {
+    GE_ASSERT_TRUE(chain.source_index == source_index, "OM2 chain %u has conflicting model IO indices", chain.index);
+  }
+  return ge::GRAPH_SUCCESS;
+}
+
 ge::graphStatus UpdateChainSource(ChainInfo &chain, const ChainSourceKind source_kind, const int64_t source_index,
                                   const ChainBindingPhase binding_phase, const ChainBindingKind binding_kind) {
   if (chain.source_kind != ChainSourceKind::kUninitialized) {
@@ -91,18 +105,7 @@ ge::graphStatus UpdateChainSource(ChainInfo &chain, const ChainSourceKind source
       return ge::GRAPH_SUCCESS;
     }
     if (chain.source_kind != ChainSourceKind::kKernelOutput) {
-      GE_ASSERT_TRUE(chain.source_kind == source_kind, "OM2 chain %u has conflicting sources", chain.index);
-      if (source_kind == ChainSourceKind::kRuntimeBinding) {
-        GE_ASSERT_TRUE(chain.source_index == source_index, "OM2 chain %u has conflicting runtime bindings",
-                       chain.index);
-        GE_ASSERT_TRUE(chain.binding_kind == binding_kind, "OM2 chain %u has conflicting runtime binding kinds",
-                       chain.index);
-      } else if (source_kind == ChainSourceKind::kModelInput || source_kind == ChainSourceKind::kModelOutput ||
-                 source_kind == ChainSourceKind::kUnresolvedFeed) {
-        GE_ASSERT_TRUE(chain.source_index == source_index, "OM2 chain %u has conflicting model IO indices",
-                       chain.index);
-      }
-      return ge::GRAPH_SUCCESS;
+      return ValidateExistingChainSource(chain, source_kind, source_index, binding_kind);
     }
   }
   chain.source_kind = source_kind;
@@ -125,6 +128,7 @@ ge::graphStatus UpdateChainSource(ChainInfo &chain, const ChainSourceKind source
       chain.binding_kind = ChainBindingKind::kNone;
       break;
     case ChainSourceKind::kInputBindingRequest:
+    case ChainSourceKind::kKernelPrivate:
       return ge::GRAPH_PARAM_INVALID;
     case ChainSourceKind::kUnresolvedFeed:
     case ChainSourceKind::kUninitialized:
@@ -218,7 +222,7 @@ ge::graphStatus ChainNormalizer::AllocateGraphChains(const std::vector<ge::FastN
         GE_ASSERT_TRUE(chains.size() < static_cast<size_t>(kInvalidProgramIndex));
         const auto chain_index = static_cast<uint32_t>(chains.size());
         symbols_to_chain_indices_[symbol] = chain_index;
-        chains.push_back({chain_index, symbol, ChainSourceKind::kUninitialized, ChainBindingPhase::kNone,
+        chains.push_back({chain_index, ChainSourceKind::kUninitialized, ChainBindingPhase::kNone,
                           ChainBindingKind::kNone, kInvalidChainSourceIndex});
       }
     }

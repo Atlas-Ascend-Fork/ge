@@ -770,6 +770,105 @@ TEST_F(JitExecutorUT, run_success_when_input_graph_contain_two_reshape_one_const
 //  EXPECT_EQ(inner_session.Finalize(), SUCCESS);
 //}
 
+TEST_F(JitExecutorUT, CompilePreservesAllEpOptions) {
+  OptionSetter option_setter(
+      {{OPTION_GRAPH_KEY, ""}, {OPTION_GRAPH_COMPILER_CACHE_DIR, ""}, {OPTION_GRAPH_IO_MEM_ALLOC_MODE, "ByGE"}});
+  ModelExecutor model_executor;
+  ASSERT_EQ(model_executor.Initialize({}, 0), SUCCESS);
+  GraphManager graph_manager;
+  ASSERT_EQ(graph_manager.Initialize({}, &model_executor), SUCCESS);
+  UserGraphExecutionQueue task_queue;
+  const uint32_t user_graph_id = 0U;
+  auto graph = JitShareGraph::AllNormalNodesStaticShape();
+  auto compute_graph = GraphUtilsEx::GetComputeGraph(*graph.get());
+  const std::map<std::string, std::string> ep_options = {{OPTION_GRAPH_IO_MEM_ALLOC_MODE, "ByGE"},
+                                                         {"ut.ep_only", "ep"}};
+  ExecutionOrder order({user_graph_id, compute_graph, ep_options});
+  CompileContext compile_context(graph_manager);
+  CompiledModelCache cmc(user_graph_id, compile_context, graph_manager);
+  std::mutex tmp_mutex;
+  auto jit_executor = JitExecutor::Create(graph_manager, task_queue, order, compile_context, cmc, tmp_mutex);
+  ASSERT_NE(jit_executor, nullptr);
+
+  TensorDesc td(Shape({2, 3, 3, 2}), FORMAT_NCHW, DT_FLOAT);
+  td.SetOriginShape(Shape({2, 3, 3, 2}));
+  const std::vector<Tensor> inputs{Tensor(td)};
+  std::vector<gert::Tensor> gert_inputs;
+  ASSERT_EQ(TensorTransUtils::Tensors2GertTensors(inputs, gert_inputs), SUCCESS);
+  std::vector<GeTensor> ge_inputs;
+  ASSERT_EQ(TensorTransUtils::GertTensors2GeTensors(gert_inputs, ge_inputs), SUCCESS);
+  ExecutionPoint *ep = nullptr;
+  ASSERT_EQ(order.FirstPoint(ge_inputs, ep), SUCCESS);
+  ASSERT_NE(ep, nullptr);
+  GuardedExecutionPoint *const gep = ep->FindOrCreateGuarded(gert_inputs);
+  ASSERT_NE(gep, nullptr);
+  ASSERT_EQ(jit_executor->Compile(inputs, gep, 0U), SUCCESS);
+
+  const std::map<std::string, std::string> *const actual_options =
+      graph_manager.GetGraphOptions(gep->GetCompiledGraphId());
+  ASSERT_NE(actual_options, nullptr);
+  EXPECT_EQ(actual_options->at(OPTION_GRAPH_IO_MEM_ALLOC_MODE), "ByGE");
+  EXPECT_EQ(actual_options->at("ut.ep_only"), "ep");
+  EXPECT_EQ(ep->GetEpGraphOptions(), ep_options);
+
+  EXPECT_EQ(jit_executor->Finalize(), SUCCESS);
+  EXPECT_EQ(graph_manager.Finalize(), SUCCESS);
+}
+
+TEST_F(JitExecutorUT, CompileAndLoadOnlyPassesWhitelistedEpOptions) {
+  OptionSetter option_setter({{OPTION_GRAPH_KEY, ""}, {OPTION_GRAPH_COMPILER_CACHE_DIR, ""}});
+  ModelExecutor model_executor;
+  ASSERT_EQ(model_executor.Initialize({}, 0), SUCCESS);
+  GraphManager graph_manager;
+  ASSERT_EQ(graph_manager.Initialize({}, &model_executor), SUCCESS);
+  UserGraphExecutionQueue task_queue;
+  auto graph = JitShareGraph::AllNormalNodesStaticShape();
+  const std::map<std::string, std::string> ep_options = {{OPTION_GRAPH_IO_MEM_ALLOC_MODE, "ByGE"},
+                                                         {kDynamicDims, "128,128,128;64,64,64"},
+                                                         {DYNAMIC_NODE_TYPE, "1"},
+                                                         {OPTION_EXEC_DYNAMIC_EXECUTE_MODE, "dynamic_execute"},
+                                                         {OPTION_EXEC_DATA_INPUTS_SHAPE_RANGE, "[-1,-1,-1,-1]"},
+                                                         {SHAPE_GENERALIZED_BUILD_MODE, "shape_precise"},
+                                                         {"ut.ep_only", "ep"}};
+  ExecutionOrder order({0U, GraphUtilsEx::GetComputeGraph(*graph.get()), ep_options});
+  CompileContext compile_context(graph_manager);
+  CompiledModelCache cmc(0U, compile_context, graph_manager);
+  std::mutex tmp_mutex;
+  auto jit_executor = JitExecutor::Create(graph_manager, task_queue, order, compile_context, cmc, tmp_mutex);
+  ASSERT_NE(jit_executor, nullptr);
+
+  TensorDesc td(Shape({2, 3, 3, 2}), FORMAT_NCHW, DT_FLOAT);
+  td.SetOriginShape(Shape({2, 3, 3, 2}));
+  std::vector<gert::Tensor> gert_inputs;
+  ASSERT_EQ(TensorTransUtils::Tensors2GertTensors(std::vector<Tensor>{Tensor(td)}, gert_inputs), SUCCESS);
+  std::vector<GeTensor> ge_inputs;
+  ASSERT_EQ(TensorTransUtils::GertTensors2GeTensors(gert_inputs, ge_inputs), SUCCESS);
+  ExecutionPoint *ep = nullptr;
+  ASSERT_EQ(order.FirstPoint(ge_inputs, ep), SUCCESS);
+  ASSERT_NE(ep, nullptr);
+  GuardedExecutionPoint *const gep = ep->FindOrCreateGuarded(gert_inputs);
+  ASSERT_NE(gep, nullptr);
+  uint32_t instance_id = 0U;
+  ASSERT_EQ(jit_executor->CompileAndLoad(gert_inputs, gep, instance_id,
+                                         gert_stub_.GetAclRuntimeStub().GetAllRtStreams().at(0), {}, 0U),
+            SUCCESS);
+
+  const std::map<std::string, std::string> *const actual_options =
+      graph_manager.GetGraphOptions(gep->GetCompiledGraphId());
+  ASSERT_NE(actual_options, nullptr);
+  EXPECT_EQ(actual_options->count(OPTION_GRAPH_IO_MEM_ALLOC_MODE), 0U);
+  EXPECT_EQ(actual_options->count(kDynamicDims), 0U);
+  EXPECT_EQ(actual_options->count(DYNAMIC_NODE_TYPE), 0U);
+  EXPECT_EQ(actual_options->count("ut.ep_only"), 0U);
+  EXPECT_EQ(actual_options->at(OPTION_EXEC_DYNAMIC_EXECUTE_MODE), "dynamic_execute");
+  EXPECT_EQ(actual_options->at(OPTION_EXEC_DATA_INPUTS_SHAPE_RANGE), "[-1,-1,-1,-1]");
+  EXPECT_EQ(actual_options->at(SHAPE_GENERALIZED_BUILD_MODE), "shape_precise");
+  EXPECT_EQ(ep->GetEpGraphOptions(), ep_options);
+
+  EXPECT_EQ(jit_executor->Finalize(), SUCCESS);
+  EXPECT_EQ(graph_manager.Finalize(), SUCCESS);
+}
+
 TEST_F(JitExecutorUT, compile_and_load_rejects_invalid_guard_before_loading) {
   ModelExecutor model_executor;
   model_executor.Initialize({}, 0);

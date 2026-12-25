@@ -718,7 +718,6 @@ Status Om2PackageHelper::CompileAndPackageOm2(const std::shared_ptr<ExecuteGraph
   // 3. 生成模型源码。
   gert::om2::ProgramBodyCodegenResult result;
   option.model_name = model_name;
-  option.interface_file_name = model_name + "_interface.h";
   option.source_file_name = model_name + "_program_body.cpp";
   option.makefile_file_name = "Makefile";
   GE_ASSERT_SUCCESS(gert::om2::ProgramBodyCodegen().Generate(program_info, option, result));

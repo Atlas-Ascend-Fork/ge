@@ -124,6 +124,8 @@ For specific operator types, specialized offset calculation functions are also c
 
 The calculation process uses a hierarchical slice_id approach: decomposes the operator index into position indices on each axis layer by layer, then accumulates offsets from inner to outer axes. It supports negative axis indexing (automatically converted to positive), and performs strict validity checks: input shape consistency check, 32-byte alignment check, axis attribute and tensor dimension matching check, and so on.
 
+Offsets are passed to the memory planner through `_output_offset_list_for_continuous` (on upstream nodes, indexed by output anchor) and `_input_offset_list_for_continuous` (on downstream nodes, indexed by input anchor). The writer reads the existing list first and then updates it incrementally by index, so when multiple outputs of one upstream node feed the same PhonyConcat, or multiple inputs of one downstream node consume different outputs of the same PhonySplit, the offsets of each anchor do not overwrite each other.
+
 **GenerateTask—Task Generation**
 
 The logic of `GenerateTask` is relatively simple:

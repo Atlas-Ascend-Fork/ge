@@ -9,10 +9,15 @@
  */
 
 #include "om2_utils.h"
+#include "common/om2/dynamic_codegen/makefile_emitter.h"
+#include "om2_dynamic_asset_metadata.h"
 #include <algorithm>
+#include <array>
 #include <cctype>
+#include <cstddef>
 #include <cstdlib>
 #include <fstream>
+#include <iterator>
 #include <limits>
 #include <regex>
 #include <set>
@@ -36,6 +41,8 @@ namespace {
 constexpr const char_t *kOptionBuildConfig = "ge.buildConfig";
 constexpr size_t kQuoteCharSize = 1U;
 constexpr size_t kQuotePairSize = 2U;
+using gert::om2::kDynamicRuntimeSourceMetadata;
+constexpr size_t kDynamicObjectCount = kDynamicRuntimeSourceMetadata.size() + 1U;
 
 struct MemFdFile {
   int32_t fd = -1;
@@ -93,13 +100,16 @@ Status CreateMemFdFile(const std::string &name, const std::string &data, MemFdFi
   return SUCCESS;
 }
 
-Status CreateTempFile(const Om2CompileInfo &compile_info, std::string &file_path) {
+Status CreateTempFile(const Om2CompileInfo &compile_info, std::string &file_path, const bool object_file = false) {
   std::string path_template = "/tmp/.om2_" + std::to_string(getpid()) + "_" + std::to_string(compile_info.graph_id) +
                               "_" + std::to_string(GetCurrentTimestamp()) + "_XXXXXX";
+  if (object_file) {
+    path_template += ".o";
+  }
   GE_ASSERT_SUCCESS(CheckSafePath(path_template));
   std::vector<char_t> path(path_template.begin(), path_template.end());
   path.push_back('\0');
-  const int32_t fd = mkstemp(path.data());
+  const int32_t fd = object_file ? mkstemps(path.data(), 2) : mkstemp(path.data());
   GE_ASSERT_TRUE(fd >= 0, "[OM2] Failed to create temp file for %s", compile_info.model_name.c_str());
   (void)close(fd);
   file_path = path.data();
@@ -480,15 +490,95 @@ Status ReplaceMakefileVariable(std::string &makefile_data, const std::string &va
   return FAILED;
 }
 
-Status BuildCompileMakefileData(const gert::GertModelDataFile &makefile_artifact, const std::string &so_path,
-                                const std::vector<MemFdFile> &cpp_files, std::string &compile_makefile_data) {
+bool UsesObjectMakefile(const std::vector<gert::GertModelDataFile> &artifacts, std::string_view makefile) {
+  const auto declares = [makefile](std::string_view assignment) {
+    const auto start = makefile.find(assignment);
+    return start == 0U || makefile.find("\n" + std::string(assignment)) != std::string_view::npos;
+  };
+  return declares("OBJ_FILES :=") || declares("MODEL_SOURCE :=") || declares("RUNTIME_SOURCE :=") ||
+         std::any_of(artifacts.begin(), artifacts.end(), [](const auto &artifact) {
+           const std::string_view name = gert::GertGetStr(artifact.file_name);
+           return std::any_of(kDynamicRuntimeSourceMetadata.begin(), kDynamicRuntimeSourceMetadata.end(),
+                              [name](const auto &unit) { return unit.first == name; });
+         });
+}
+
+Status CheckObjectMakefile(const std::string &makefile, const std::vector<MemFdFile> &cpp_files,
+                           const std::vector<MemFdFile> &headers,
+                           std::array<const MemFdFile *, kDynamicObjectCount> &sources) {
+  GE_ASSERT_TRUE(cpp_files.size() == sources.size(), "[OM2] Invalid dynamic source count");
+  for (const auto &file : cpp_files) {
+    if (IsCppFile(file.file_name)) {
+      GE_ASSERT_TRUE(sources[0U] == nullptr, "[OM2] Multiple dynamic model sources");
+      sources[0U] = &file;
+    }
+  }
+  GE_ASSERT_NOTNULL(sources[0U]);
+  for (size_t i = 0U; i < kDynamicRuntimeSourceMetadata.size(); ++i) {
+    const auto runtime = std::find_if(cpp_files.begin(), cpp_files.end(), [i](const MemFdFile &file) {
+      return file.file_name == kDynamicRuntimeSourceMetadata[i].first;
+    });
+    GE_ASSERT_TRUE(runtime != cpp_files.end(), "[OM2] Missing dynamic source artifact");
+    sources[i + 1U] = &*runtime;
+  }
+  std::vector<std::string> header_names;
+  for (const auto &header : headers) {
+    header_names.push_back(header.file_name);
+  }
+  const auto block = gert::om2::EmitDynamicMakefileVariables(sources[0U]->file_name, std::move(header_names),
+                                                             kDynamicRuntimeSourceMetadata);
+  const auto block_position = makefile.find(block);
+  GE_ASSERT_TRUE(block_position != std::string::npos && (block_position == 0U || makefile[block_position - 1U] == '\n'),
+                 "[OM2] Dynamic Makefile source/header block mismatch");
+  constexpr std::ptrdiff_t kRequiredMakefileAssignmentCount = 6;
+  static const std::regex assignment(
+      R"((^|\n)[ ]*(?:(?:override|export|unexport|private)[ \t]+)*(TARGET|MODEL_SOURCE|RUNTIME_SOURCE|SRC_FILES|OBJ_FILES|HDR_FILES)[ \t]*[:?+!]*=)");
+  const auto count =
+      std::distance(std::sregex_iterator(makefile.begin(), makefile.end(), assignment), std::sregex_iterator{});
+  GE_ASSERT_TRUE(count == kRequiredMakefileAssignmentCount,
+                 "[OM2] Dynamic Makefile must declare each source/header/target/object variable exactly once");
+  return SUCCESS;
+}
+
+Status PatchObjectMakefile(const Om2CompileInfo &compile_info, const std::string &so_path,
+                           const std::vector<MemFdFile> &cpp_files, const std::vector<MemFdFile> &headers,
+                           std::vector<std::string> &object_paths, std::string &makefile) {
+  std::array<const MemFdFile *, kDynamicObjectCount> sources{};
+  GE_CHK_STATUS_RET_NOLOG(CheckObjectMakefile(makefile, cpp_files, headers, sources));
+
+  object_paths.resize(kDynamicObjectCount);
+  for (auto &path : object_paths) {
+    GE_ASSERT_SUCCESS(CreateTempFile(compile_info, path, true));
+  }
+  GE_ASSERT_SUCCESS(ReplaceMakefileVariable(makefile, "TARGET", so_path));
+  GE_ASSERT_SUCCESS(ReplaceMakefileVariable(makefile, "MODEL_SOURCE", sources[0U]->fd_path));
+  std::string runtime_paths;
+  std::string objects;
+  for (size_t i = 0U; i < sources.size(); ++i) {
+    if (i > 0U) {
+      runtime_paths += (i == 1U ? "" : " ") + sources[i]->fd_path;
+    }
+    objects += (i == 0U ? "" : " ") + object_paths[i];
+  }
+  GE_ASSERT_SUCCESS(ReplaceMakefileVariable(makefile, "RUNTIME_SOURCE", runtime_paths));
+  GE_ASSERT_SUCCESS(ReplaceMakefileVariable(makefile, "OBJ_FILES", objects));
+  GE_ASSERT_SUCCESS(ReplaceMakefileVariable(makefile, "HDR_FILES", ""));
+  makefile += ".PHONY: $(TARGET) $(OBJ_FILES)\n";
+  return SUCCESS;
+}
+
+Status BuildCompileMakefileData(const Om2CompileInfo &compile_info, std::string &compile_makefile_data,
+                                const std::string &so_path, const std::vector<MemFdFile> &cpp_files,
+                                const std::vector<MemFdFile> &headers, std::vector<std::string> &object_paths,
+                                const bool uses_objects) {
   GE_ASSERT_SUCCESS(CheckSafePath(so_path));
   for (const auto &cpp_file : cpp_files) {
     GE_ASSERT_SUCCESS(CheckSafePath(cpp_file.fd_path));
   }
 
-  (void)compile_makefile_data.assign(reinterpret_cast<const char *>(makefile_artifact.data.get()),
-                                     makefile_artifact.data_size);
+  if (uses_objects) {
+    return PatchObjectMakefile(compile_info, so_path, cpp_files, headers, object_paths, compile_makefile_data);
+  }
   GE_ASSERT_SUCCESS(ReplaceMakefileVariable(compile_makefile_data, "TARGET", so_path));
   GE_ASSERT_SUCCESS(ReplaceMakefileVariable(compile_makefile_data, "SRC_FILES", JoinFdPaths(cpp_files)));
   // 仅用于内存编译：fd 路径没有 .cpp 后缀，需要 -x c++ 显式指定语言。
@@ -555,11 +645,21 @@ Status CreateCompileHeaders(const std::vector<gert::GertModelDataFile> &artifact
 }
 
 Status CreateCompileCppFiles(const std::vector<gert::GertModelDataFile> &artifacts,
-                             const std::vector<MemFdFile> &header_files, std::vector<MemFdFile> &cpp_files) {
+                             const std::vector<MemFdFile> &header_files, std::vector<MemFdFile> &cpp_files,
+                             const bool uses_objects) {
+  std::set<std::string> source_names;
   for (const auto &artifact : artifacts) {
-    if (!IsCppFile(gert::GertGetStr(artifact.file_name))) {
+    const std::string name = gert::GertGetStr(artifact.file_name);
+    const bool runtime = std::any_of(kDynamicRuntimeSourceMetadata.begin(), kDynamicRuntimeSourceMetadata.end(),
+                                     [&name](const auto &unit) { return unit.first == name; });
+    if (uses_objects && name.size() >= 3U && name.compare(name.size() - 3U, 3U, ".cc") == 0) {
+      GE_ASSERT_TRUE(runtime, "[OM2] Unknown dynamic runtime source: %s", name.c_str());
+    }
+    if (!IsCppFile(name) && !(uses_objects && runtime)) {
       continue;
     }
+    GE_ASSERT_TRUE(!uses_objects || source_names.insert(name).second, "[OM2] Duplicate generated source: %s",
+                   name.c_str());
     std::string compile_data(reinterpret_cast<const char *>(artifact.data.get()), artifact.data_size);
     GE_ASSERT_SUCCESS(ReplaceGeneratedIncludes(compile_data, header_files));
 
@@ -569,20 +669,39 @@ Status CreateCompileCppFiles(const std::vector<gert::GertModelDataFile> &artifac
   return SUCCESS;
 }
 
-Status CompileWithMemFdMakefile(const Om2CompileInfo &compile_info, const gert::GertModelDataFile &makefile_artifact,
-                                const std::vector<MemFdFile> &cpp_files, const bool is_release,
-                                gert::GertModelDataFile &so_artifact, std::string &so_path, MemFdFile &makefile_file) {
-  GE_ASSERT_SUCCESS(CreateTempFile(compile_info, so_path));
+struct CompileFiles {
+  std::vector<MemFdFile> headers;
+  std::vector<MemFdFile> sources;
+  std::string so_path;
+  MemFdFile makefile;
+  std::vector<std::string> objects;
 
-  std::string compile_makefile_data;
-  GE_ASSERT_SUCCESS(BuildCompileMakefileData(makefile_artifact, so_path, cpp_files, compile_makefile_data));
-  GE_ASSERT_SUCCESS(CreateMemFdFile("Makefile", compile_makefile_data, makefile_file));
-  GE_ASSERT_SUCCESS(CheckSafePath(makefile_file.fd_path));
+  void Cleanup() {
+    CloseMemFdFiles(headers);
+    CloseMemFdFiles(sources);
+    RemoveTempFile(so_path);
+    for (auto &path : objects) {
+      RemoveTempFile(path);
+    }
+    CloseMemFdFile(makefile);
+  }
+};
+
+Status CompileWithMemFdMakefile(const Om2CompileInfo &compile_info, std::string &compile_makefile_data,
+                                CompileFiles &files, const bool is_release, gert::GertModelDataFile &so_artifact,
+                                const bool uses_objects) {
+  GE_ASSERT_SUCCESS(CreateTempFile(compile_info, files.so_path));
+
+  GE_ASSERT_SUCCESS(BuildCompileMakefileData(compile_info, compile_makefile_data, files.so_path, files.sources,
+                                             files.headers, files.objects, uses_objects));
+  GE_ASSERT_SUCCESS(CreateMemFdFile("Makefile", compile_makefile_data, files.makefile));
+  GE_ASSERT_SUCCESS(CheckSafePath(files.makefile.fd_path));
 
   const std::string build_config = GetBuildConfig();
   std::string command;
-  GE_ASSERT_SUCCESS(BuildMakeCommand(makefile_file.fd_path, is_release, build_config, command));
+  GE_ASSERT_SUCCESS(BuildMakeCommand(files.makefile.fd_path, is_release, build_config, command));
   GELOGI("[OM2] Compile generated cpp artifacts to so by Makefile, command: %s", command.c_str());
+  const auto make_start = ge::GetCurrentTimestamp();
   if (system(command.c_str()) != 0) {
     if (!build_config.empty()) {
       REPORT_INNER_ERR_MSG("E19999", "[OM2] Failed to execute make command specified by build_config: %s.",
@@ -592,7 +711,11 @@ Status CompileWithMemFdMakefile(const Om2CompileInfo &compile_info, const gert::
     return FAILED;
   }
   std::string so_data;
-  GE_ASSERT_SUCCESS(ReadFileToString(so_path, so_data));
+  GE_ASSERT_SUCCESS(ReadFileToString(files.so_path, so_data));
+  if (!files.objects.empty()) {
+    GEEVENT("[OM2] Model %s make and SO readback elapsed: %lu us", compile_info.model_name.c_str(),
+            ge::GetCurrentTimestamp() - make_start);
+  }
   so_artifact.data = gert::GertMakeFileData(so_data.data(), so_data.size());
   so_artifact.data_size = so_data.size();
   GE_ASSERT_TRUE(so_artifact.data_size != 0U, "[OM2] Compiled so artifact is empty: %s",
@@ -671,26 +794,25 @@ Status Om2Utils::CompileGeneratedCppToSo(const std::vector<gert::GertModelDataFi
   const gert::GertModelDataFile *makefile_artifact = nullptr;
   GE_ASSERT_SUCCESS(FindArtifact(artifacts, "Makefile", makefile_artifact));
 
-  std::vector<MemFdFile> header_files;
-  std::vector<MemFdFile> cpp_files;
-  std::string so_path;
-  MemFdFile makefile_file;
-  auto memfd_cleanup_callback = [&header_files, &cpp_files, &so_path, &makefile_file]() {
-    CloseMemFdFiles(header_files);
-    CloseMemFdFiles(cpp_files);
-    RemoveTempFile(so_path);
-    CloseMemFdFile(makefile_file);
-  };
-  GE_MAKE_GUARD(memfd_cleanup, memfd_cleanup_callback);
-  GE_ASSERT_SUCCESS(CreateCompileHeaders(artifacts, header_files));
-  GE_ASSERT_SUCCESS(CreateCompileCppFiles(artifacts, header_files, cpp_files));
-  GE_CHK_BOOL_RET_STATUS(!cpp_files.empty(), FAILED, "[OM2] No generated cpp artifacts found for model %s",
+  CompileFiles files;
+  GE_MAKE_GUARD(memfd_cleanup, [&files]() { files.Cleanup(); });
+  const uint64_t prepare_start_us = ge::GetCurrentTimestamp();
+  std::string compile_makefile_data(reinterpret_cast<const char *>(makefile_artifact->data.get()),
+                                    makefile_artifact->data_size);
+  const bool uses_objects = UsesObjectMakefile(artifacts, compile_makefile_data);
+  GE_ASSERT_SUCCESS(CreateCompileHeaders(artifacts, files.headers));
+  GE_ASSERT_SUCCESS(CreateCompileCppFiles(artifacts, files.headers, files.sources, uses_objects));
+  GE_CHK_BOOL_RET_STATUS(!files.sources.empty(), FAILED, "[OM2] No generated cpp artifacts found for model %s",
                          model_name.c_str());
 
   so_artifact.file_name = gert::GertMakeStr("lib" + compile_info.artifact_name + "_om2.so");
   const uint64_t compile_start_us = ge::GetCurrentTimestamp();
-  GE_ASSERT_SUCCESS(CompileWithMemFdMakefile(compile_info, *makefile_artifact, cpp_files, is_release, so_artifact,
-                                             so_path, makefile_file));
+  GE_ASSERT_SUCCESS(
+      CompileWithMemFdMakefile(compile_info, compile_makefile_data, files, is_release, so_artifact, uses_objects));
+  if (!files.objects.empty()) {
+    GEEVENT("[OM2] Model %s so compile including memfd preparation: %lu us", model_name.c_str(),
+            ge::GetCurrentTimestamp() - prepare_start_us);
+  }
   GEEVENT("[OM2] Model %s so compile elapsed: %lu us", model_name.c_str(),
           ge::GetCurrentTimestamp() - compile_start_us);
   return GRAPH_SUCCESS;

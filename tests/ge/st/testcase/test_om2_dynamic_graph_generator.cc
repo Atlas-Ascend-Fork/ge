@@ -52,44 +52,37 @@ using Om2DynamicGraphGeneratorST = ge::om2_test::DynamicPackageTest;
 class TensorForwardCollector final : public om2::KernelCodeBuilder {
  public:
   ge::graphStatus Collect(const om2::KernelCollectContext &context, om2::KernelProgramInfo &info) override {
-    if (context.input_chain_indices.size() != 1U || context.output_chain_indices.size() > 1U) {
+    if (context.input_chain_indices.size() != 1U || context.output_chain_indices.size() != 1U) {
       return ge::GRAPH_PARAM_INVALID;
     }
-    input_ = context.input_chain_indices[0];
-    output_ = context.output_chain_indices.empty() ? om2::kInvalidProgramIndex : context.output_chain_indices[0];
-    auto status = om2::InitKernelProgramInfo(context, om2::OutputCreatePolicy::kGraphBound, false, info);
+    point_ = om2::KernelCodeBuilderFactory::GetInstance().Create("PointFromInputs");
+    if (point_ == nullptr) {
+      return ge::GRAPH_PARAM_INVALID;
+    }
+    auto status = point_->Collect(context, info);
     if (status != ge::GRAPH_SUCCESS) {
       return status;
     }
-    status = om2::SetInputPortInfos(context, {{"tensor", om2::Om2ValueType::kGertTensorPtr}}, info);
-    if (status != ge::GRAPH_SUCCESS) {
-      return status;
-    }
-    if (context.output_chain_indices.empty()) {
-      return ge::GRAPH_SUCCESS;
-    }
-    return om2::SetOutputPortInfos(context, {{"tensor", om2::Om2ValueType::kGertTensorPtr}}, info);
+    info.inputs.front() = {context.input_chain_indices.front(), om2::Om2ValueType::kGertTensorPtr};
+    info.outputs.front() = {context.output_chain_indices.front(), om2::Om2ValueType::kGertTensorPtr};
+    return ge::GRAPH_SUCCESS;
   }
   om2::KernelImplType GetImplType() const override {
     return om2::KernelImplType::kCodegenImpl;
   }
-  ge::graphStatus GenerateKernelCode(const std::string &symbol, std::string &code) const override {
-    code = "  aclError " + symbol + "() {\n" + "    auto *tensor = chains_[" + std::to_string(input_) +
-           "U].GetValue<gert::Tensor *>();\n" +
-           "    if (tensor == nullptr || tensor->GetAddr() == nullptr) { return kFailed; }\n";
-    if (output_ != om2::kInvalidProgramIndex) {
-      code += "    chains_[" + std::to_string(output_) + "U].Set(tensor, nullptr);\n";
-    }
-    code += "    return kOk;\n  }\n";
-    return ge::GRAPH_SUCCESS;
+  ge::graphStatus DescribeKernel(om2::CodegenKernelDesc &desc) const override {
+    return point_ == nullptr ? ge::GRAPH_PARAM_INVALID : point_->DescribeKernel(desc);
   }
 
  private:
-  uint32_t input_ = 0U;
-  uint32_t output_ = 0U;
+  std::shared_ptr<om2::KernelCodeBuilder> point_;
 };
 REGISTER_KERNEL_CODE_BUILDER("Om2StTensorForward", TensorForwardCollector);
-REGISTER_KERNEL_CODE_BUILDER("Om2StTensorCheck", TensorForwardCollector);
+ge::graphStatus CheckForwardTensor(KernelContext *context) {
+  const auto *tensor = context->GetInputValue<gert::Tensor *>(0U);
+  return tensor != nullptr && tensor->GetAddr() != nullptr ? ge::GRAPH_SUCCESS : ge::GRAPH_FAILED;
+}
+REGISTER_KERNEL(Om2StTensorCheck).RunFunc(CheckForwardTensor);
 // Chain pointer writes are memory work; keep the two forwards on the same worker.
 REGISTER_KERNEL(Om2StTensorForward).ConcurrentCriticalSectionKey(kKernelUseMemory);
 
@@ -190,7 +183,7 @@ void CheckGeneratedModel(const GertModelData &built, const bool expect_fusion, c
   ASSERT_GT(built.models[0]->runtime->so_artifact.data_size, 0U);
   if (expect_fusion) {
     EXPECT_TRUE(HasGeneratedText(built, expect_workers ? "main_fused_w" : "main_fused_r"));
-    EXPECT_TRUE(HasGeneratedText(built, "fused_chain_"));
+    EXPECT_TRUE(HasGeneratedText(built, "local_chain_"));
   }
   if (expect_workers) {
     // A requested configuration must not silently exercise the serial fallback.

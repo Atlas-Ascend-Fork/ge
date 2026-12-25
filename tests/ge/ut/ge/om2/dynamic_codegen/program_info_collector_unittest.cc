@@ -159,7 +159,8 @@ TEST_F(ProgramInfoCollectorUT, CollectsThreeStagesIoResourcesAndDependencyOrder)
   const auto &join = info.main.kernels[join_index];
   ASSERT_EQ(left.inputs.size(), 1U);
   ASSERT_EQ(left.outputs.size(), 1U);
-  EXPECT_EQ(left.inputs[0].semantic_name, "input_0");
+  EXPECT_EQ(left.inputs[0].value_type, Om2ValueType::kBytePtr);
+  EXPECT_EQ(left.outputs[0].value_type, Om2ValueType::kBytePtr);
   EXPECT_EQ(left.output_policy, OutputCreatePolicy::kOutputsCreator);
   EXPECT_EQ(left.impl_type, KernelImplType::kRunFuncImpl);
   EXPECT_EQ(left.code_builder, nullptr);
@@ -263,15 +264,13 @@ TEST_F(ProgramInfoCollectorUT, RejectsMalformedFeedIndex) {
   EXPECT_NE(ProgramInfoCollector().Collect(graph_, info), ge::GRAPH_SUCCESS);
 }
 
-TEST_F(ProgramInfoCollectorUT, DefaultCollectorPropagatesPriorityAndComputeNodeIndex) {
+TEST_F(ProgramInfoCollectorUT, DefaultCollectorPropagatesComputeNodeIndex) {
   ASSERT_TRUE(ge::AttrUtils::SetInt(left_->GetOpDescBarePtr(), kComputeNodeIndex, 7));
-  ASSERT_TRUE(ge::AttrUtils::SetInt(left_->GetOpDescBarePtr(), "priority", 19));
   ProgramInfo info;
   ASSERT_EQ(ProgramInfoCollector().Collect(graph_, info), ge::GRAPH_SUCCESS);
   const auto index = FindKernelIndex(info.main, "left");
   ASSERT_LT(index, info.main.kernels.size());
   EXPECT_EQ(info.main.kernels[index].compute_node_index, 7U);
-  EXPECT_EQ(info.main.kernels[index].priority, 19);
 }
 
 TEST_F(ProgramInfoCollectorUT, RejectsInvalidComputeNodeIndex) {

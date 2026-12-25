@@ -21,19 +21,36 @@
 #include "graph/error_codes.h"
 #include "kernel_collect_context.h"
 #include "program_info.h"
+#include "common/om2/dynamic_codegen/codegen_kernel_desc.h"
 
 namespace gert {
 namespace om2 {
+struct OutputInitializerDesc {
+  std::string_view symbol;
+  KernelSourceRequirements requirements;
+  bool per_output = false;
+};
+
+struct OutputInitSpec {
+  const OutputInitializerDesc *initializer = nullptr;
+  size_t chain_index = 0U;
+  size_t argument = 0U;
+};
+
 class KernelCodeBuilder {
  public:
   virtual ~KernelCodeBuilder() = default;
 
   virtual ge::graphStatus Collect(const KernelCollectContext &context, KernelProgramInfo &info) = 0;
+  virtual ge::graphStatus DescribeKernel(CodegenKernelDesc &) const {
+    return ge::GRAPH_PARAM_INVALID;
+  }
   virtual KernelImplType GetImplType() const;
   virtual std::vector<uint32_t> GetRestoreConstInputIndices() const;
   virtual bool IsConstInputOptional(uint32_t input_index) const;
-  virtual ge::graphStatus GenerateKernelCode(const std::string &function_symbol, std::string &code) const;
-  virtual ge::graphStatus GenerateOutputsCreatorCode(std::string &code) const;
+  virtual OutputInitSpec GetOutputInitSpec() const {
+    return {};
+  }
 };
 
 class KernelCodeBuilderFactory {

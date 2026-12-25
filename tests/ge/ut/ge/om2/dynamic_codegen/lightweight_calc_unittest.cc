@@ -12,6 +12,9 @@
 #include <limits>
 
 #include "common/om2/dynamic_codegen/info_collect/execution_plan_collector.h"
+#define OM2_UNLIKELY(cond) (!!(cond))
+#include "common/om2/dynamic_runtime/kernel/om2_dyn_calc_tensor_size.h"
+#undef OM2_UNLIKELY
 #include "exe_graph/lowering/exe_graph_attrs.h"
 #include "exe_graph/lowering/shape_utils.h"
 #include "exe_graph/runtime/storage_shape.h"
@@ -42,8 +45,7 @@ void CollectCalc(ge::ExecuteGraph &graph, const char *type, const std::vector<ui
   const std::vector<uint32_t> restored = constant ? std::vector<uint32_t>{0U} : std::vector<uint32_t>{};
   std::vector<Chain> input_values(2U);
   input_values[0U].GetValue<ge::DataType>() = dtype;
-  const std::vector<Chain> output_values;
-  const KernelCollectContext context{*node, inputs, outputs, input_values, output_values, restored};
+  const KernelCollectContext context{*node, inputs, outputs, input_values, restored};
   ASSERT_EQ(builder->Collect(context, kernel), ge::GRAPH_SUCCESS);
   EXPECT_FALSE(kernel.require_compute_node_info);
   EXPECT_EQ(kernel.output_policy, OutputCreatePolicy::kGraphBound);
@@ -72,19 +74,20 @@ TEST_F(LightweightCalcUT, ChoosesShiftOnlyForRestoredWhitelistedDtypes) {
     ASSERT_NO_FATAL_FAILURE(
         CollectCalc(graph, "CalcTensorSizeFromShape", {1U, 2U}, 3U, item.constant, item.dtype, kernel));
     EXPECT_EQ(kernel.inputs[1U].value_type, Om2ValueType::kGertShapePtr);
-    std::string code;
-    ASSERT_EQ(kernel.code_builder->GenerateKernelCode("Calculate", code), ge::GRAPH_SUCCESS);
-    EXPECT_NE(code.find("RunCalcOm2TensorSize<" + std::to_string(item.shift) + "U, true>"), std::string::npos);
-    EXPECT_NE(code.find("chains_[2U].GetPointer<gert::Shape>()"), std::string::npos);
-    EXPECT_NE(code.find("tensor_padding_size_, *chains_[3U].GetPointer<uint64_t>()"), std::string::npos);
-    const std::string dtype_chain = "chains_[1U].GetValue<ge::DataType>()";
-    if (item.constant) {
-      EXPECT_EQ(code.find(dtype_chain), std::string::npos);
-      EXPECT_NE(code.find("static_cast<ge::DataType>(" + std::to_string(static_cast<int32_t>(item.dtype)) + ")"),
-                std::string::npos);
-    } else {
-      EXPECT_NE(code.find(dtype_chain), std::string::npos);
+    CodegenKernelDesc spec;
+    ASSERT_EQ(kernel.code_builder->DescribeKernel(spec), ge::GRAPH_SUCCESS);
+    const bool by_shift = item.shift != generic;
+    EXPECT_EQ(spec.helper, by_shift ? "CalcOm2TensorSizeByShift" : "CalcOm2TensorSizeGeneric");
+    ASSERT_EQ(spec.const_args.size(), item.constant ? 3U : 2U);
+    EXPECT_EQ(std::get<bool>(spec.const_args.back()), true);
+    EXPECT_EQ(std::get<bool>(spec.const_args[spec.const_args.size() - 2U]), false);
+    if (by_shift) {
+      EXPECT_EQ(std::get<uint32_t>(spec.const_args[0U]), item.shift);
+    } else if (item.constant) {
+      EXPECT_EQ(std::get<int32_t>(spec.const_args[0U]), static_cast<int32_t>(item.dtype));
     }
+    EXPECT_TRUE(spec.needs_padding);
+    EXPECT_EQ(spec.chains, item.constant ? (std::vector<uint32_t>{2U, 3U}) : (std::vector<uint32_t>{2U, 3U, 1U}));
   }
 }
 
@@ -145,66 +148,35 @@ TEST_F(LightweightCalcUT, CollectorFoldsConstDtypeAndPreservesRuntimeDtype) {
     const uint32_t dtype_chain = calc_info.inputs.front().chain_index;
     const auto expected = fold_dtype ? std::vector<uint32_t>{dtype_chain} : std::vector<uint32_t>{};
     EXPECT_EQ(calc_info.compile_time_const_chain_indices, expected);
-    std::string code;
+    CodegenKernelDesc spec;
     ASSERT_NE(calc_info.code_builder, nullptr);
-    ASSERT_EQ(calc_info.code_builder->GenerateKernelCode("Calculate", code), ge::GRAPH_SUCCESS);
-    const auto dtype_read = "chains_[" + std::to_string(dtype_chain) + "U].GetValue<ge::DataType>()";
-    EXPECT_EQ(code.find(dtype_read) == std::string::npos, fold_dtype);
+    ASSERT_EQ(calc_info.code_builder->DescribeKernel(spec), ge::GRAPH_SUCCESS);
+    ASSERT_EQ(spec.const_args.size(), fold_dtype ? 3U : 2U);
+    EXPECT_EQ(spec.helper, fold_dtype ? "CalcOm2TensorSizeByShift" : "CalcOm2TensorSizeGeneric");
+    EXPECT_EQ(spec.chains.size(), fold_dtype ? 2U : 3U);
+    if (!fold_dtype) {
+      EXPECT_EQ(spec.chains.back(), dtype_chain);
+    }
   }
 }
 
-class CalcIoProbe final : public KernelCodeBuilder {
- public:
-  explicit CalcIoProbe(bool bind_inputs) : bind_inputs_(bind_inputs) {}
-
-  ge::graphStatus Collect(const KernelCollectContext &, KernelProgramInfo &) override {
-    return ge::GRAPH_PARAM_INVALID;
+ge::graphStatus SeedCalcInputs(KernelContext *context) {
+  const auto *io = context->GetInputValue<void **>(0U);
+  *context->GetOutputPointer<ge::DataType>(0U) = *static_cast<const ge::DataType *>(io[0U]);
+  context->GetOutput(1U)->Set(io[1U], nullptr);
+  context->GetOutput(2U)->Set(io[2U], nullptr);
+  return ge::GRAPH_SUCCESS;
+}
+ge::graphStatus ObserveCalcOutputs(KernelContext *context) {
+  const auto *io = context->GetInputValue<void **>(0U);
+  auto *result = static_cast<uint64_t *>(io[3U]);
+  for (size_t i = 0U; i < 3U; ++i) {
+    result[i] = context->GetInputValue<uint64_t>(i + 1U);
   }
-
-  ge::graphStatus GenerateKernelCode(const std::string &symbol, std::string &code) const override {
-    code = "  aclError " + symbol + R"(() {
-    const auto *io = chains_[0U].GetValue<void **>();
-)";
-    if (bind_inputs_) {
-      code += R"(    chains_[1U].GetValue<ge::DataType>() = *static_cast<const ge::DataType *>(io[0U]);
-    chains_[2U].Set(io[1U], nullptr);
-    chains_[3U].Set(io[2U], nullptr);
-)";
-    } else {
-      code += R"(    auto *result = static_cast<uint64_t *>(io[3U]);
-    result[0U] = chains_[4U].GetValue<uint64_t>();
-    result[1U] = chains_[5U].GetValue<uint64_t>();
-    result[2U] = chains_[6U].GetValue<uint64_t>();
-)";
-    }
-    code += "    return kOk;\n  }\n";
-    return ge::GRAPH_SUCCESS;
-  }
-
- private:
-  bool bind_inputs_;
-};
-
-class CalcSizeOverflowProbe final : public KernelCodeBuilder {
- public:
-  ge::graphStatus Collect(const KernelCollectContext &, KernelProgramInfo &) override {
-    return ge::GRAPH_PARAM_INVALID;
-  }
-
-  ge::graphStatus GenerateKernelCode(const std::string &symbol, std::string &code) const override {
-    code = "  aclError " + symbol + R"(() {
-    constexpr auto max_size = std::numeric_limits<uint64_t>::max();
-    uint64_t output = 73U;
-    if ((PublishOm2TensorSize<true>(max_size, 0U, output) == kOk) || (output != 73U) ||
-        (PublishOm2TensorSize<true>(1U, max_size, output) == kOk) || (output != 73U)) {
-      return kFailed;
-    }
-    return kOk;
-  }
-)";
-    return ge::GRAPH_SUCCESS;
-  }
-};
+  return ge::GRAPH_SUCCESS;
+}
+REGISTER_KERNEL(Om2SeedCalcProbe).RunFunc(SeedCalcInputs);
+REGISTER_KERNEL(Om2ObserveCalcProbe).RunFunc(ObserveCalcOutputs);
 
 constexpr const char *kPaddingProbeKernel = "CalcTensorSizeFromShape";
 
@@ -245,9 +217,17 @@ void AppendKernel(ProgramBlock &block, KernelProgramInfo kernel) {
 void AppendCalcIoProbe(ProgramBlock &block, const bool bind_inputs) {
   KernelProgramInfo kernel;
   kernel.execution_node_name = bind_inputs ? "calc_inputs" : "calc_outputs";
-  kernel.kernel_type = "Om2CalcIoProbe";
-  kernel.impl_type = KernelImplType::kCodegenImpl;
-  kernel.code_builder = std::make_shared<CalcIoProbe>(bind_inputs);
+  kernel.kernel_type = bind_inputs ? "Om2SeedCalcProbe" : "Om2ObserveCalcProbe";
+  kernel.impl_type = KernelImplType::kRunFuncImpl;
+  kernel.inputs = {{0U, Om2ValueType::kVoidPtr}};
+  if (bind_inputs) {
+    kernel.outputs = {
+        {1U, Om2ValueType::kGeDataType}, {2U, Om2ValueType::kGertShapePtr}, {3U, Om2ValueType::kGertStorageShapePtr}};
+  } else {
+    for (uint32_t id = 4U; id < 7U; ++id) {
+      kernel.inputs.push_back({id, Om2ValueType::kUInt64T});
+    }
+  }
   AppendKernel(block, std::move(kernel));
 }
 
@@ -260,7 +240,6 @@ void PrepareCalcProgram(ProgramInfo &program) {
   for (uint32_t i = 1U; i < program.chains.size(); ++i) {
     program.chains[i] = {};
     program.chains[i].index = i;
-    program.chains[i].symbol = i + 1U;
     program.chains[i].source_kind = ChainSourceKind::kKernelOutput;
   }
   ge::ExecuteGraph graph("calc_so");
@@ -276,19 +255,12 @@ void PrepareCalcProgram(ProgramInfo &program) {
   ASSERT_NO_FATAL_FAILURE(
       CollectCalc(graph, "CalcUnalignedTensorSizeFromStorage", {1U, 3U}, 6U, false, ge::DT_FLOAT, unaligned_storage));
   AppendKernel(program.main, std::move(unaligned_storage));
-  KernelProgramInfo overflow_probe;
-  overflow_probe.execution_node_name = "verify_overflow";
-  overflow_probe.kernel_type = "Om2CalcSizeOverflowProbe";
-  overflow_probe.impl_type = KernelImplType::kCodegenImpl;
-  overflow_probe.code_builder = std::make_shared<CalcSizeOverflowProbe>();
-  AppendKernel(program.main, std::move(overflow_probe));
   AppendCalcIoProbe(program.main, false);
 }
 
 void CompileCalcProgram(ProgramInfo &program, GertModelDataFile &so) {
   ProgramBodyCodegenOption option;
   option.model_name = "lightweight_calc";
-  option.interface_file_name = "lightweight_calc.h";
   option.source_file_name = "lightweight_calc.cpp";
   option.makefile_file_name = "Makefile";
   ProgramBodyCodegenResult generated;
@@ -316,8 +288,8 @@ void CheckCalibratedPadding(const GertModelDataFile &so, const GertModelLoadConf
 }
 
 TEST_F(LightweightCalcUT, GeneratedSoMatchesRt2ShapeStoragePaddingAndPackedSizes) {
-  // slow_test_limit = 5000
-  // Compiles generated model SOs as part of this test.
+  // slow_test_limit = 10000
+  // Compiles two model SOs to check original and alias-named Calc operations.
   ge::GetThreadLocalContext().SetGraphOption(
       {{"ge.buildConfig",
         "make -s CXXFLAGS='-std=c++17 -fPIC -O0 -D_GLIBCXX_USE_CXX11_ABI=0' "
@@ -362,7 +334,83 @@ TEST_F(LightweightCalcUT, GeneratedSoMatchesRt2ShapeStoragePaddingAndPackedSizes
   EXPECT_EQ(runner.Unload(), ACL_SUCCESS);
 
   ASSERT_NO_FATAL_FAILURE(CheckCalibratedPadding(so, load, run, io, shape, result));
+  for (auto &kernel : program.main.kernels) {
+    if (kernel.impl_type == KernelImplType::kCodegenImpl) {
+      kernel.kernel_type = "CalcAlias_" + kernel.kernel_type;
+    }
+  }
+  GertModelDataFile renamed_so;
+  ASSERT_NO_FATAL_FAILURE(CompileCalcProgram(program, renamed_so));
+  result.fill(0U);
+  ASSERT_NO_FATAL_FAILURE(CheckCalibratedPadding(renamed_so, load, run, io, shape, result));
 }
+TEST_F(LightweightCalcUT, ShiftRejectsInvalidWidthAndOverflowWithoutWritingOutput) {
+  Shape shape{std::numeric_limits<int64_t>::max()};
+  Chain input{};
+  input.Set(&shape, nullptr);
+  Chain output{};
+  output.GetValue<uint64_t>() = 19U;
+  for (const uint32_t shift : {64U, 1U}) {
+    EXPECT_EQ(::om2::CalcOm2TensorSizeByShift(input, output, 0U, shift, false, false), ACL_ERROR_FAILURE);
+    EXPECT_EQ(output.GetValue<uint64_t>(), 19U);
+  }
+  shape = Shape{-1};
+  EXPECT_EQ(::om2::CalcOm2TensorSizeByShift(input, output, 0U, 0U, false, false), ACL_ERROR_FAILURE);
+  EXPECT_EQ(output.GetValue<uint64_t>(), 19U);
+  shape = Shape{std::numeric_limits<int64_t>::max()};
+  EXPECT_EQ(::om2::CalcOm2TensorSizeByShift(input, output, 0U, 0U, false, false), ACL_SUCCESS);
+  EXPECT_EQ(output.GetValue<uint64_t>(), static_cast<uint64_t>(std::numeric_limits<int64_t>::max()));
+}
+
+TEST_F(LightweightCalcUT, AlignmentRejectsBothOverflowsAndPreservesZeroMinimum) {
+  const auto maximum = std::numeric_limits<uint64_t>::max();
+  uint64_t output = 19U;
+  EXPECT_EQ(::om2::PublishOm2TensorSize(maximum, 0U, true, output), ACL_ERROR_FAILURE);
+  EXPECT_EQ(output, 19U);
+  EXPECT_EQ(::om2::PublishOm2TensorSize(maximum - 31U, 32U, true, output), ACL_ERROR_FAILURE);
+  EXPECT_EQ(output, 19U);
+  EXPECT_EQ(::om2::PublishOm2TensorSize(0U, 0U, true, output), ACL_SUCCESS);
+  EXPECT_EQ(output, 32U);
+  EXPECT_EQ(::om2::PublishOm2TensorSize(0U, 0U, false, output), ACL_SUCCESS);
+  EXPECT_EQ(output, 0U);
+}
+
+TEST_F(LightweightCalcUT, GenericChainOverloadsMatchStringAndPackedSizes) {
+  uint64_t aligned_byte = 0U;
+  ASSERT_EQ(CalcAlignedSizeByShape(Shape{1}, ge::DT_UINT8, aligned_byte), ge::GRAPH_SUCCESS);
+  ASSERT_GE(aligned_byte, 32U);
+  const auto padding = aligned_byte - 32U;
+  Shape shape{17};
+  Chain input{};
+  input.Set(&shape, nullptr);
+  Chain output{};
+  Chain dtype_chain{};
+  for (const auto dtype : {ge::DT_STRING, ge::DT_STRING_REF, ge::DT_INT4}) {
+    dtype_chain.GetValue<ge::DataType>() = dtype;
+    for (const bool aligned : {false, true}) {
+      uint64_t expected = 19U;
+      const auto size = ge::GetSizeInBytes(shape.GetShapeSize(), dtype);
+      const auto expected_ret =
+          aligned ? CalcAlignedSizeByShape(shape, dtype, expected) : (size < 0 ? ge::GRAPH_FAILED : ge::GRAPH_SUCCESS);
+      if (!aligned && size >= 0) {
+        expected = static_cast<uint64_t>(size);
+      }
+      if (expected_ret != ge::GRAPH_SUCCESS) {
+        expected = 19U;
+      }
+      for (const bool dynamic : {false, true}) {
+        output.GetValue<uint64_t>() = 19U;
+        const auto ret = dynamic ? ::om2::CalcOm2TensorSizeGeneric(input, output, dtype_chain, aligned ? padding : 0U,
+                                                                   false, aligned)
+                                 : ::om2::CalcOm2TensorSizeGeneric(input, output, aligned ? padding : 0U,
+                                                                   static_cast<int32_t>(dtype), false, aligned);
+        EXPECT_EQ(ret, expected_ret == ge::GRAPH_SUCCESS ? ACL_SUCCESS : ACL_ERROR_FAILURE);
+        EXPECT_EQ(output.GetValue<uint64_t>(), expected);
+      }
+    }
+  }
+}
+
 }  // namespace
 }  // namespace om2
 }  // namespace gert

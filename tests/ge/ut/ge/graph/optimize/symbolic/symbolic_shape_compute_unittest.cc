@@ -361,6 +361,50 @@ TEST_F(SymbolicShapeComputeUT, InferShapeForReduceSumMaxMinSymbolicKernels) {
   ASSERT_EQ(RunSymbolInferenceTest(cg, expect_nodes, {}), SUCCESS);
 }
 
+TEST_F(SymbolicShapeComputeUT, ReduceDuplicateAxesNormalizeBeforeDeduplication) {
+  const std::vector<int32_t> values = {1, 2, 3, 4};
+  const std::vector<int64_t> dims = {4};
+  auto input = EsCreateConstInt32(graph_, values.data(), dims.data(), dims.size());
+  const std::vector<int32_t> axis_values = {0, -1, 0};
+  auto axes = EsCreateVectorInt32(graph_, axis_values.data(), axis_values.size());
+  ASSERT_NE(input, nullptr);
+  ASSERT_NE(axes, nullptr);
+  auto sum = EsReduceSum(input, axes, false, true);
+  auto prod = EsReduceProd(input, axes, true, true);
+  ASSERT_NE(sum, nullptr);
+  ASSERT_NE(prod, nullptr);
+  ASSERT_EQ(EsSetGraphOutput(sum, 0), 0);
+  ASSERT_EQ(EsSetGraphOutput(prod, 1), 0);
+  auto graph = std::unique_ptr<Graph>(reinterpret_cast<Graph *>(EsBuildGraphAndReset(graph_)));
+  auto cg = GraphUtilsEx::GetComputeGraph(*graph);
+  ASSERT_NE(cg, nullptr);
+  FixReduceProdIrAttrs(cg, true, true);
+  std::vector<ExpectNodeInfo> expected;
+  expected.push_back(ExpectNodeInfo("ReduceSum", std::vector<Expression>{}, {}, {}, {Symbol(10)}));
+  expected.push_back(ExpectNodeInfo("ReduceProd", std::vector<Expression>{Symbol(1)}, {}, {}, {Symbol(24)}));
+  ASSERT_EQ(RunSymbolInferenceTest(cg, expected, {}), SUCCESS);
+}
+
+TEST_F(SymbolicShapeComputeUT, ReduceMeanDuplicateAxesCountsEachDimensionOnce) {
+  const std::vector<int32_t> values = {1, 2, 3, 4};
+  const std::vector<int64_t> dims = {2, 2};
+  auto input = EsCreateConstInt32(graph_, values.data(), dims.data(), dims.size());
+  const std::vector<int32_t> axis_values = {1, 0, -1};
+  auto axes = EsCreateVectorInt32(graph_, axis_values.data(), axis_values.size());
+  ASSERT_NE(input, nullptr);
+  ASSERT_NE(axes, nullptr);
+  auto mean = EsReduceMean(input, axes, true, true);
+  ASSERT_NE(mean, nullptr);
+  ASSERT_EQ(EsSetGraphOutput(mean, 0), 0);
+  auto graph = std::unique_ptr<Graph>(reinterpret_cast<Graph *>(EsBuildGraphAndReset(graph_)));
+  auto cg = GraphUtilsEx::GetComputeGraph(*graph);
+  ASSERT_NE(cg, nullptr);
+  std::vector<ExpectNodeInfo> expected;
+  expected.push_back(
+      ExpectNodeInfo("ReduceMean", std::vector<Expression>{Symbol(1), Symbol(1)}, {}, {}, {sym::Rational(5, 2)}));
+  ASSERT_EQ(RunSymbolInferenceTest(cg, expected, {}), SUCCESS);
+}
+
 // scalar(rank-0) axis输入：对齐原型InferShape4Reduce按元素遍历的语义，kernel应直接支持而非打挂
 TEST_F(SymbolicShapeComputeUT, InferShapeForReduceSumWithScalarAxis) {
   const std::vector<int32_t> input_value = {1, 2, 3, 4, 5, 6};

@@ -198,6 +198,76 @@ endforeach()
 file(APPEND "${OM2_VAR_MGR_RESOURCE}"
      "  };\n  return kSources;\n}\n}  // namespace ge\n")
 list(APPEND OM2_GENERATOR_SRCS "${OM2_VAR_MGR_RESOURCE}")
+# Runtime assets shipped with dynamic OM2; four runtime sources compile independently in the package.
+set(OM2_DYNAMIC_RUNTIME_RESOURCE "${CMAKE_CURRENT_BINARY_DIR}/om2_dynamic_runtime_resource.cc")
+set(_om2_dynamic_runtime "${CMAKE_CURRENT_SOURCE_DIR}/common/om2/dynamic_runtime")
+set(OM2_DYNAMIC_RUNTIME_ASSETS
+    "om2_dyn_runtime_api.h|runtime/om2_dyn_runtime_api.h|kFixed|kModelPreamble"
+    "om2_dyn_common.h.in|runtime/om2_dyn_common.h|kFixed|kModelPreamble"
+    "om2_dyn_runtime_internal.h.in|runtime/om2_dyn_runtime_internal.h|kFixed|kNone"
+    "om2_dyn_runtime_detail.h|runtime/om2_dyn_runtime_detail.h|kFixed|kNone"
+    "om2_dyn_program_body_base.h|runtime/om2_dyn_program_body_base.h|kFixed|kModelBase"
+    "om2_dyn_runtime.cc.in|runtime/om2_dyn_runtime.cc|kFixed|kNone"
+    "om2_dyn_kernel_context.cc.in|runtime/om2_dyn_kernel_context.cc|kFixed|kNone"
+    "om2_dyn_bindings.cc.in|runtime/om2_dyn_bindings.cc|kFixed|kNone"
+    "om2_dyn_constants.cc.in|runtime/om2_dyn_constants.cc|kFixed|kNone"
+    "register/kernel_registry.h.in|register/kernel_registry.h|kFixed|kNone"
+    "om2_dyn_program_body_mt.h|runtime/om2_dyn_program_body_mt.h|kModel|kModelBase")
+file(GLOB _om2_kernel_headers CONFIGURE_DEPENDS RELATIVE "${_om2_dynamic_runtime}"
+     "${_om2_dynamic_runtime}/kernel/*.h")
+foreach(_om2_kernel IN LISTS _om2_kernel_headers)
+  if(_om2_kernel STREQUAL "kernel/om2_dyn_calc_tensor_size.h" OR
+     _om2_kernel STREQUAL "kernel/om2_dyn_resolve_func_handle.h" OR
+     _om2_kernel STREQUAL "kernel/om2_dyn_identity.h")
+    set(_om2_kernel_owner "kModel")
+    set(_om2_kernel_stage "kModelKernel")
+  else()
+    set(_om2_kernel_owner "kRuntime")
+    set(_om2_kernel_stage "kRuntimeInitKernel")
+  endif()
+  list(APPEND OM2_DYNAMIC_RUNTIME_ASSETS "${_om2_kernel}|runtime/${_om2_kernel}|${_om2_kernel_owner}|${_om2_kernel_stage}")
+endforeach()
+set(_om2_dynamic_metadata "#ifndef OM2_DYNAMIC_ASSET_METADATA_H_\n#define OM2_DYNAMIC_ASSET_METADATA_H_\n#include <array>\n#include <string_view>\n#include <utility>\nnamespace gert { namespace om2 { namespace asset_paths {\n")
+set(_om2_dynamic_sources "")
+set(_om2_dynamic_source_count 0)
+set(_om2_dynamic_runtime_content "#include \"common/om2/dynamic_codegen/runtime_source_emitter.h\"\n#include \"om2_dynamic_asset_metadata.h\"\nnamespace gert { namespace om2 { namespace {\nconstexpr DynamicRuntimeAsset kDynamicRuntimeAssets[] = {\n")
+foreach(_om2_asset IN LISTS OM2_DYNAMIC_RUNTIME_ASSETS)
+  string(REPLACE "|" ";" _om2_fields "${_om2_asset}")
+  list(GET _om2_fields 0 _om2_unit)
+  list(GET _om2_fields 1 _om2_artifact)
+  list(GET _om2_fields 2 _om2_owner)
+  list(GET _om2_fields 3 _om2_stage)
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_om2_dynamic_runtime}/${_om2_unit}")
+  file(READ "${_om2_dynamic_runtime}/${_om2_unit}" _om2_source)
+  string(FIND "${_om2_source}" ")OM2_DYN_SRC\"" _om2_delimiter_pos)
+  if(NOT _om2_delimiter_pos EQUAL -1)
+    message(FATAL_ERROR "OM2 runtime resource delimiter collision in ${_om2_unit}")
+  endif()
+  get_filename_component(_om2_asset_name "${_om2_artifact}" NAME)
+  string(REGEX REPLACE "\\.(h|cc)$" "" _om2_asset_id "${_om2_asset_name}")
+  string(MAKE_C_IDENTIFIER "${_om2_asset_id}" _om2_asset_id)
+  string(APPEND _om2_dynamic_metadata "inline constexpr std::string_view ${_om2_asset_id} = \"${_om2_artifact}\";\n")
+  if(_om2_artifact MATCHES "\\.cc$")
+    set(_om2_role "kRuntimeSource")
+    math(EXPR _om2_dynamic_source_count "${_om2_dynamic_source_count} + 1")
+    string(APPEND _om2_dynamic_sources "{asset_paths::${_om2_asset_id}, \"${_om2_asset_id}.o\"},\n")
+  else()
+    set(_om2_role "kHeader")
+  endif()
+  string(APPEND _om2_dynamic_runtime_content "{asset_paths::${_om2_asset_id}, R\"OM2_DYN_SRC(${_om2_source})OM2_DYN_SRC\", DynamicRuntimeAssetOwner::${_om2_owner}, GeneratedFileRole::${_om2_role}, SourceIncludeStage::${_om2_stage}},\n")
+endforeach()
+string(APPEND _om2_dynamic_runtime_content "};\n}\nconst DynamicRuntimeAsset *GetDynamicRuntimeAssets(size_t &count) {\ncount = sizeof(kDynamicRuntimeAssets) / sizeof(kDynamicRuntimeAssets[0]);\nreturn kDynamicRuntimeAssets;\n}\n} }\n")
+set(_om2_previous_runtime_content "")
+if(EXISTS "${OM2_DYNAMIC_RUNTIME_RESOURCE}")
+  file(READ "${OM2_DYNAMIC_RUNTIME_RESOURCE}" _om2_previous_runtime_content)
+endif()
+if(NOT _om2_previous_runtime_content STREQUAL _om2_dynamic_runtime_content)
+  file(WRITE "${OM2_DYNAMIC_RUNTIME_RESOURCE}" "${_om2_dynamic_runtime_content}")
+endif()
+string(APPEND _om2_dynamic_metadata "}\ninline constexpr std::array<std::pair<std::string_view, std::string_view>, ${_om2_dynamic_source_count}U> kDynamicRuntimeSourceMetadata{{\n${_om2_dynamic_sources}}};\n} }\n#endif\n")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/om2_dynamic_asset_metadata.h" CONTENT "${_om2_dynamic_metadata}")
+list(APPEND OM2_GENERATOR_SRCS "${OM2_DYNAMIC_RUNTIME_RESOURCE}")
+
 set(SRC_BASE_LIST
     "common/context/ctx.cc"
     "common/context/local_context.cc"
@@ -349,6 +419,7 @@ target_compile_definitions(ge_common PRIVATE
 target_compile_options(ge_common PRIVATE ${AIR_COMMON_DYNAMIC_COMPILE_OPTION})
 
 target_include_directories(ge_common PRIVATE
+    ${CMAKE_CURRENT_BINARY_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${AIR_CODE_DIR}
     ${AIR_CODE_DIR}/inc
@@ -506,6 +577,7 @@ target_compile_definitions(om2_generator PRIVATE
 target_compile_options(om2_generator PRIVATE ${AIR_COMMON_DYNAMIC_COMPILE_OPTION})
 
 target_include_directories(om2_generator PRIVATE
+    ${CMAKE_CURRENT_BINARY_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${AIR_CODE_DIR}
     ${AIR_CODE_DIR}/inc

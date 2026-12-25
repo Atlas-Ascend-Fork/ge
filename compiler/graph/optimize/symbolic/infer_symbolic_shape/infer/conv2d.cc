@@ -378,9 +378,12 @@ ge::graphStatus InferConv2DPadsWithLegacySame(const Conv2DInputShapes &x_shapes,
   auto pad_w = kSymbolZero;
   if (EXPECT_SYMBOL_GT(tails_h, kSymbolZero)) {
     pad_h = dk_h - tails_h;
-    pad_w = dk_w - tails_w;
   } else {
     pad_h = dk_h - conv2d_attrs.strh;
+  }
+  if (EXPECT_SYMBOL_GT(tails_w, kSymbolZero)) {
+    pad_w = dk_w - tails_w;
+  } else {
     pad_w = dk_w - conv2d_attrs.strw;
   }
   SplitPadByMode(pad_h, false, conv2d_attrs.padt, conv2d_attrs.padb);

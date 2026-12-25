@@ -193,7 +193,7 @@ Status KernelInfo::CompileOp(ge::NodePtr &node) {
   AICPU_CHECK_RES_WITH_LOG(CheckAndSetUnknowType(op_desc_ptr, all_op_info),
                            "Call CheckAndSetUnknowType function failed. op[%s].", node->GetName().c_str())
 
-  Status status = BuildAndInsertAicpuNodeDef(op_desc_ptr);
+  Status status = BuildAndInsertAicpuNodeDef(op_desc_ptr, node->GetOwnerComputeGraph());
   if (status != SUCCESS) {
     AICPU_REPORT_INNER_ERR_MSG("BuildAicpuNodeDef failed, op[%s].", node->GetName().c_str());
     return ErrorCode::CREATE_NODEDEF_FAILED;

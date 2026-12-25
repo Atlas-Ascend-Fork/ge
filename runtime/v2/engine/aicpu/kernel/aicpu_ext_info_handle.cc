@@ -341,6 +341,14 @@ ge::Status AicpuExtInfoHandler::UpdateOutputShape(const uint32_t output_index, c
 
 ge::Status AicpuExtInfoHandler::UpdateShape(const Shape &shape, AicpuShapeAndType *const shape_and_type) {
   const auto dim_num = shape.GetDimNum();
+  if (dim_num > aicpu::FWKAdapter::kMaxShapeDims) {
+    GELOGE(ACL_ERROR_GE_PARAM_INVALID,
+           "[Check][DimNum]Update shape failed because dim_num %zu exceeds the maximum shape dims %u.", dim_num,
+           aicpu::FWKAdapter::kMaxShapeDims);
+    REPORT_INNER_ERR_MSG("E19999", "Update shape failed because dim_num %zu exceeds the maximum shape dims %u.",
+                         dim_num, aicpu::FWKAdapter::kMaxShapeDims);
+    return ACL_ERROR_GE_PARAM_INVALID;
+  }
   size_t index = 0U;
   for (; index < dim_num; ++index) {
     shape_and_type->dims[index] = shape.GetDim(index);
@@ -466,12 +474,12 @@ ge::graphStatus UpdateExtShape(KernelContext *context) {
   for (size_t i = 0U; i < input_num; ++i) {
     auto storage_shape = context->GetInputPointer<StorageShape>(static_cast<size_t>(idx_start + i));
     GE_ASSERT_NOTNULL(storage_shape);
-    ext_handle->UpdateInputShape(i, storage_shape->GetStorageShape());
+    GE_ASSERT_SUCCESS(ext_handle->UpdateInputShape(i, storage_shape->GetStorageShape()));
   }
   for (size_t i = 0U; i < output_num; ++i) {
     auto storage_shape = context->GetInputPointer<StorageShape>(static_cast<size_t>(idx_start + input_num + i));
     GE_ASSERT_NOTNULL(storage_shape);
-    ext_handle->UpdateOutputShape(i, storage_shape->GetStorageShape());
+    GE_ASSERT_SUCCESS(ext_handle->UpdateOutputShape(i, storage_shape->GetStorageShape()));
   }
   GE_ASSERT_SUCCESS(ext_handle->CopyH2D(stream));
   return ge::GRAPH_SUCCESS;

@@ -1,0 +1,499 @@
+/**
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * This program is free software, you can redistribute it and/or modify it under the terms and conditions of
+ * CANN Open Software License Agreement Version 2.0 (the "License").
+ * Please refer to the License for details. You may not use this file except in compliance with the License.
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
+ * INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
+ * See LICENSE in the root of the software repository for the full text of the License.
+ */
+
+#include "runtime/om2_dyn_runtime_internal.h"
+#include <cstring>
+#include "runtime/om2_dyn_runtime_detail.h"
+#include "runtime/om2_dyn_runtime_init.h"
+
+namespace om2 {
+namespace {
+struct GeneratedShapeRangeStorage {
+  gert::Shape min;
+  gert::Shape max;
+};
+
+// om2动态当前限制：以下存储结构镜像内部 framework/runtime/model_desc.h 的 I/O 和模型描述布局，
+// InitStructuredResources 将其转换为 gert::ModelDesc，依赖成员偏移和对象布局保持一致。
+// 后续需通过运行时构造接口或明确的稳定描述协议恢复，避免生成模型手工拼装内部对象。
+struct GeneratedModelIoDescStorage {
+  const ge::char_t *name;
+  int32_t data_type;
+  gert::StorageFormat format;
+  gert::StorageShape shape;
+  GeneratedShapeRangeStorage storage_shape_range;
+  GeneratedShapeRangeStorage origin_shape_range;
+  gert::Shape aipp_shape;
+};
+
+struct GeneratedModelDescStorage {
+  gert::OpImplSpaceRegistryV2Array *space_registries;
+  const ge::char_t *file_constant_weight_dir;
+  size_t input_num;
+  size_t output_num;
+  size_t reusable_stream_num;
+  size_t reusable_event_num;
+  size_t reusable_notify_num;
+  size_t attached_stream_num;
+  gert::ContinuousVector model_io_descs;
+};
+
+void InitGeneratedShape(const GeneratedShapeDef &def, gert::Shape &shape) {
+  shape.SetDimNum(0U);
+  for (size_t i = 0U; i < def.stored_dim_num; ++i) {
+    shape.SetDim(i, def.dims[i]);
+  }
+  shape.SetDimNum(def.dim_num);
+}
+
+void InitGeneratedTensorDesc(const GeneratedTensorDescDef &def, gert::CompileTimeTensorDesc &desc) {
+  desc.SetDataType(static_cast<ge::DataType>(def.data_type));
+  desc.SetOriginFormat(static_cast<ge::Format>(def.origin_format));
+  desc.SetStorageFormat(static_cast<ge::Format>(def.storage_format));
+  const auto expand_bits = (def.expand_dims_size << gert::ExpandDimsType::kMaxExpandSize) | def.expand_dims_mask;
+  desc.SetExpandDimsType(gert::ExpandDimsType(static_cast<int64_t>(expand_bits)));
+  desc.SetExist(def.exists);
+}
+
+void InitGeneratedModelIo(const GeneratedModelIoDescDef &def, GeneratedModelIoDescStorage &desc) {
+  desc.name = def.name;
+  desc.data_type = def.data_type;
+  desc.format.SetOriginFormat(static_cast<ge::Format>(def.origin_format));
+  desc.format.SetStorageFormat(static_cast<ge::Format>(def.storage_format));
+  InitGeneratedShape(def.origin_shape, desc.shape.MutableOriginShape());
+  InitGeneratedShape(def.storage_shape, desc.shape.MutableStorageShape());
+  InitGeneratedShape(def.origin_range.min, desc.origin_shape_range.min);
+  InitGeneratedShape(def.origin_range.max, desc.origin_shape_range.max);
+  InitGeneratedShape(def.storage_range.min, desc.storage_shape_range.min);
+  InitGeneratedShape(def.storage_range.max, desc.storage_shape_range.max);
+  InitGeneratedShape(def.aipp_shape, desc.aipp_shape);
+}
+
+aclError InitComputeNodeResources(const GeneratedArrayRef<GeneratedComputeNodeInfoDef> &defs,
+                                  std::vector<std::unique_ptr<uint8_t[]>> &compute_node_info_holders_,
+                                  std::vector<const gert::ComputeNodeInfo *> &compute_node_infos_) {
+  compute_node_info_holders_.clear();
+  compute_node_infos_.clear();
+  for (size_t i = 0U; i < defs.size; ++i) {
+    const auto &def = defs[i];
+    size_t size = 0U;
+    if (gert::ComputeNodeInfo::CalcSize(def.input_instances.size, def.output_instances.size, def.input_descs.size,
+                                        def.output_descs.size, size) != ge::GRAPH_SUCCESS) {
+      return kFailed;
+    }
+    if ((def.attrs.data == nullptr) || (def.attrs.size < sizeof(RuntimeAttrsDef))) {
+      return kFailed;
+    }
+    size += def.attrs.size;
+    auto holder = std::make_unique<uint8_t[]>(size);
+    if (memset_s(holder.get(), size, 0, size) != EOK) {
+      return kFailed;
+    }
+    auto *info = reinterpret_cast<gert::ComputeNodeInfo *>(holder.get());
+    info->Init(def.input_instances.size, def.output_instances.size, def.input_descs.size, def.output_descs.size,
+               def.attrs.size, def.name, def.type);
+    if (memcpy_s(info->MutableAttrs(), def.attrs.size, def.attrs.data, def.attrs.size) != EOK) {
+      return kFailed;
+    }
+    for (size_t j = 0U; j < def.input_instances.size; ++j) {
+      new (info->MutableInputInstanceInfo(j))
+          gert::AnchorInstanceInfo(def.input_instances[j].instance_start, def.input_instances[j].instance_num);
+    }
+    for (size_t j = 0U; j < def.output_instances.size; ++j) {
+      new (info->MutableOutputInstanceInfo(j))
+          gert::AnchorInstanceInfo(def.output_instances[j].instance_start, def.output_instances[j].instance_num);
+    }
+    for (size_t j = 0U; j < def.input_descs.size; ++j) {
+      new (info->MutableInputTdInfo(j)) gert::CompileTimeTensorDesc();
+      InitGeneratedTensorDesc(def.input_descs[j], *info->MutableInputTdInfo(j));
+    }
+    for (size_t j = 0U; j < def.output_descs.size; ++j) {
+      new (info->MutableOutputTdInfo(j)) gert::CompileTimeTensorDesc();
+      InitGeneratedTensorDesc(def.output_descs[j], *info->MutableOutputTdInfo(j));
+    }
+    compute_node_infos_.push_back(info);
+    compute_node_info_holders_.emplace_back(std::move(holder));
+  }
+  return kOk;
+}
+
+aclError InitModelDescResource(const GeneratedModelDescDef &model_def, std::unique_ptr<uint8_t[]> &model_desc_holder_,
+                               gert::ModelDesc *&model_desc_) {
+  const size_t io_count = model_def.inputs.size + model_def.outputs.size;
+  const size_t model_desc_size = sizeof(GeneratedModelDescStorage) + io_count * sizeof(GeneratedModelIoDescStorage);
+  model_desc_holder_ = std::make_unique<uint8_t[]>(model_desc_size);
+  if (memset_s(model_desc_holder_.get(), model_desc_size, 0, model_desc_size) != EOK) {
+    return kFailed;
+  }
+  auto *model_desc = reinterpret_cast<GeneratedModelDescStorage *>(model_desc_holder_.get());
+  model_desc->input_num = model_def.inputs.size;
+  model_desc->output_num = model_def.outputs.size;
+  model_desc->reusable_stream_num = model_def.reusable_stream_num;
+  model_desc->reusable_event_num = model_def.reusable_event_num;
+  model_desc->reusable_notify_num = model_def.reusable_notify_num;
+  model_desc->attached_stream_num = model_def.attached_stream_num;
+  model_desc->model_io_descs.Init(io_count);
+  if (model_desc->model_io_descs.SetSize(io_count) != ge::GRAPH_SUCCESS) {
+    return kFailed;
+  }
+  auto *io_descs = reinterpret_cast<GeneratedModelIoDescStorage *>(model_desc->model_io_descs.MutableData());
+  for (size_t i = 0U; i < model_def.inputs.size; ++i) {
+    InitGeneratedModelIo(model_def.inputs[i].desc, io_descs[i]);
+  }
+  for (size_t i = 0U; i < model_def.outputs.size; ++i) {
+    InitGeneratedModelIo(model_def.outputs[i].desc, io_descs[model_def.inputs.size + i]);
+  }
+  model_desc_ = reinterpret_cast<gert::ModelDesc *>(model_desc_holder_.get());
+  return kOk;
+}
+
+}  // namespace
+OM2_COLD_NOINLINE aclError RuntimeImpl::InitSerializedResources() {
+  const auto ret =
+      InitComputeNodeResources(kOm2Model.metadata.compute_nodes, compute_node_info_holders_, compute_node_infos_);
+  if (ret != kOk) {
+    return ret;
+  }
+  return InitModelDescResource(kOm2Model.metadata.model_desc, model_desc_holder_, model_desc_);
+}
+aclError RuntimeImpl::ResolveKernelFuncs(const GeneratedArrayRef<KernelDef> &defs) {
+  auto &registry = gert::KernelRegistry::GetInstance();
+  for (size_t i = 0U; i < defs.size; ++i) {
+    if (defs[i].impl_type != kRunFuncImpl) {
+      continue;
+    }
+    if (kernel_funcs_.find(defs[i].kernel_type) != kernel_funcs_.cend()) {
+      continue;
+    }
+    auto *funcs = registry.FindKernelFuncs(defs[i].kernel_type);
+    if ((funcs == nullptr) || (funcs->run_func == nullptr)) {
+      return kFailed;
+    }
+    kernel_funcs_[defs[i].kernel_type] = funcs;
+  }
+  return kOk;
+}
+OM2_COLD_NOINLINE aclError RuntimeImpl::RestoreCustomOpBinaries(const KernelBinaryView *binaries,
+                                                                const size_t binary_count) {
+  if ((binary_count != 0U) && (binaries == nullptr)) {
+    return kFailed;
+  }
+  std::unordered_map<std::string, BinDataInfo> custom_binaries;
+  for (size_t i = 0U; i < binary_count; ++i) {
+    const auto &binary = binaries[i];
+    if ((binary.key == nullptr) || (binary.data == nullptr) || (binary.size == 0U)) {
+      return kFailed;
+    }
+    if (!IsCustomOpBinary(binary.key)) {
+      continue;
+    }
+    const auto inserted = custom_binaries.emplace(binary.key, BinDataInfo{binary.data, binary.size});
+    if (!inserted.second && ((inserted.first->second.size != binary.size) ||
+                             (std::memcmp(inserted.first->second.data, binary.data, binary.size) != 0))) {
+      return kFailed;
+    }
+  }
+  return DeserializeCustKernelBinaries(custom_binaries);
+}
+aclError RuntimeImpl::BindLoadRegistries() {
+  const auto &bindings = kOm2Model.chains.runtime_bindings;
+  constexpr auto kDefaultOppImplVersion = static_cast<size_t>(gert::OppImplVersionTag::kOpp);
+  // A model_desc binding also consumes this registry indirectly: GetSpaceRegistry reads
+  // model_desc->GetSpaceRegistries(), which is filled from registries_ below, so kernels such
+  // as FindInferShapeFunc would otherwise resolve a null registry even though no chain binds
+  // one directly. Fill it for either binding kind, but never overwrite an existing registry.
+  if (((bindings.space_registries.size != 0U) || (bindings.model_descs.size != 0U)) &&
+      (registries_[kDefaultOppImplVersion] == nullptr)) {
+    // Dynamic OM2 does not serialize aclnn-only registry binaries. Reuse the process registry
+    // populated by the FXRT/GE lowering path in this process.
+    registries_[kDefaultOppImplVersion] =
+        gert::DefaultOpImplSpaceRegistryV2::GetInstance().GetSpaceRegistry(gert::OppImplVersionTag::kOpp);
+  }
+  if ((bindings.space_registries.size != 0U) && (registries_[kDefaultOppImplVersion] == nullptr)) {
+    // Only a direct registry consumer makes a missing registry a hard Load failure; a model
+    // that merely carries model_desc must not gain a new loading requirement.
+    return kFailed;
+  }
+  auto *space_registry = registries_[kDefaultOppImplVersion].get();
+  for (const auto chain_index : bindings.space_registries) {
+    if (chain_index >= chains_.size()) {
+      return kFailed;
+    }
+    SetReference(chains_[chain_index], space_registry);
+  }
+  if (bindings.custom_op_registries.size != 0U) {
+    // Borrow the global registry used by static pbody after executor loads CustomOp SOs.
+    // Do not create or clear a per-model registry.
+    custom_op_registry_ = ge::CustomOpFactory::GetGlobalRegistryPtr();
+    if (custom_op_registry_ == nullptr) {
+      return kFailed;
+    }
+    for (const auto chain_index : bindings.custom_op_registries) {
+      if (chain_index >= chains_.size()) {
+        return kFailed;
+      }
+      SetReference(chains_[chain_index], custom_op_registry_.get());
+    }
+  }
+  return kOk;
+}
+GeneratedArrayRef<uint32_t> RuntimeImpl::Ports(const PortRange &range) const {
+  const auto &ids = kOm2Model.program.chain_ids;
+  return {range.size == 0U ? nullptr : ids.data + range.offset, range.size};
+}
+
+aclError RuntimeImpl::ValidatePorts() const {
+  const auto &program = kOm2Model.program;
+  const auto &ids = program.chain_ids;
+  if ((ids.size != 0U) && (ids.data == nullptr)) {
+    return kFailed;
+  }
+  for (const auto phase : {program.init, program.main, program.deinit}) {
+    if ((phase.size != 0U) && (phase.data == nullptr)) {
+      return kFailed;
+    }
+    for (const auto &kernel : phase) {
+      for (const auto range : {kernel.inputs, kernel.outputs}) {
+        if ((range.offset > ids.size) || (range.size > ids.size - range.offset)) {
+          return kFailed;
+        }
+      }
+    }
+  }
+  for (const auto id : ids) {
+    if (id >= chains_.size()) {
+      return kFailed;
+    }
+  }
+  return kOk;
+}
+
+bool RuntimeImpl::AlignContextSize(size_t size, size_t alignment, size_t &aligned) {
+  const size_t padding = (alignment - size % alignment) % alignment;
+  if (size > std::numeric_limits<size_t>::max() - padding) {
+    return false;
+  }
+  aligned = size + padding;
+  return true;
+}
+
+aclError RuntimeImpl::InitTensorPaddingSize() {
+  tensor_padding_size_ = 0U;
+  const auto *funcs = gert::KernelRegistry::GetInstance().FindKernelFuncs("CalcTensorSizeFromShape");
+  if (funcs == nullptr) {
+    return kOk;
+  }
+  if (funcs->run_func == nullptr) {
+    return kFailed;
+  }
+
+  gert::Shape shape{1};
+  gert::Chain dtype{};
+  gert::Chain shape_value{};
+  gert::Chain result{};
+  dtype.GetValue<ge::DataType>() = ge::DT_UINT8;
+  shape_value.Set(&shape, nullptr);
+
+  constexpr size_t kProbeValues = 3U;
+  constexpr size_t kProbeBytes = offsetof(KernelRunContext, values) + kProbeValues * sizeof(AsyncAnyValue *);
+  alignas(gert::KernelContext) std::array<uint8_t, kProbeBytes> storage{};
+  auto *probe = ::new (storage.data()) gert::KernelContext{};
+  auto *context = probe->GetContext();
+  auto **values = reinterpret_cast<AsyncAnyValue **>(storage.data() + offsetof(KernelRunContext, values));
+  context->input_size = 2U;
+  context->output_size = 1U;
+  context->output_start = values + 2U;
+  values[0U] = reinterpret_cast<AsyncAnyValue *>(&dtype);
+  values[1U] = reinterpret_cast<AsyncAnyValue *>(&shape_value);
+  values[2U] = reinterpret_cast<AsyncAnyValue *>(&result);
+
+  constexpr uint64_t kAlignedProbeSize = 32U;
+  if (funcs->run_func(probe) != ge::GRAPH_SUCCESS) {
+    return kFailed;
+  }
+  const auto size = result.GetValue<uint64_t>();
+  if ((size < kAlignedProbeSize) || (size - kAlignedProbeSize > std::numeric_limits<int64_t>::max())) {
+    return kFailed;
+  }
+  tensor_padding_size_ = size - kAlignedProbeSize;
+  return kOk;
+}
+
+bool RuntimeImpl::AssignContextSlot(const GeneratedArrayRef<KernelDef> &defs, size_t index,
+                                    std::vector<ContextSlot> &slots, size_t &arena_size) const {
+  constexpr auto kUnassigned = std::numeric_limits<size_t>::max();
+  if (index >= defs.size) {
+    return false;
+  }
+  if (slots[index].offset != kUnassigned || defs[index].impl_type != kRunFuncImpl) {
+    return true;
+  }
+  const auto &def = defs[index];
+  constexpr auto max_values = (kUnassigned - sizeof(gert::KernelContext)) / sizeof(AsyncAnyValue *);
+  if ((def.inputs.size > max_values) || (def.outputs.size > max_values - def.inputs.size)) {
+    return false;
+  }
+  const auto count = def.inputs.size + def.outputs.size;
+  // Preserve the context header and trailing value storage used by the standalone allocations.
+  const auto context_size = sizeof(gert::KernelContext) + sizeof(AsyncAnyValue *) * count;
+  size_t offset = 0U;
+  size_t extend_offset = 0U;
+  if (!AlignContextSize(arena_size, alignof(std::max_align_t), offset) ||
+      !AlignContextSize(context_size, alignof(gert::KernelExtendInfo), extend_offset) ||
+      (extend_offset > kUnassigned - sizeof(gert::KernelExtendInfo)) ||
+      (offset > kUnassigned - extend_offset - sizeof(gert::KernelExtendInfo))) {
+    return false;
+  }
+  slots[index] = {offset, extend_offset};
+  arena_size = offset + extend_offset + sizeof(gert::KernelExtendInfo);
+  return true;
+}
+
+aclError RuntimeImpl::PlanContextSlots(const GeneratedArrayRef<KernelDef> &defs, uint32_t phase,
+                                       std::vector<ContextSlot> &slots, size_t &arena_size) const {
+  if (phase == kMainKernelPhase) {
+    for (const auto &run : plan_.direct_runs) {
+      for (size_t i = 0U; i < run.sequence.size; ++i) {
+        if (run.ops[i] == 0U && !AssignContextSlot(defs, run.sequence[i], slots, arena_size)) {
+          return kFailed;
+        }
+      }
+    }
+  }
+  for (size_t i = 0U; i < defs.size; ++i) {
+    if (!AssignContextSlot(defs, i, slots, arena_size)) {
+      return kFailed;
+    }
+  }
+  return kOk;
+}
+
+aclError RuntimeImpl::ConstructKernelContext(const KernelDef &def, const ContextSlot &slot, uint8_t *storage,
+                                             RunEntry &run_entry) {
+  auto *context = new (storage) gert::KernelContext{};
+  auto *run_context = context->GetContext();
+  run_context->input_size = def.inputs.size;
+  run_context->output_size = def.outputs.size;
+  run_context->output_start = &run_context->values[def.inputs.size];
+  if (def.compute_node_index != kNoComputeNode) {
+    if (def.compute_node_index >= compute_node_infos_.size()) {
+      return kFailed;
+    }
+    run_context->compute_node_info = const_cast<gert::ComputeNodeInfo *>(compute_node_infos_[def.compute_node_index]);
+  }
+  // The SDK exposes KernelExtendInfo as a raw context record with deleted constructors.
+  auto *kernel_extend_info = reinterpret_cast<gert::KernelExtendInfo *>(storage + slot.extend_offset);
+  kernel_extend_info->SetKernelName(def.execution_node_name);
+  kernel_extend_info->SetKernelType(def.kernel_type);
+  run_context->kernel_extend_info = kernel_extend_info;
+  const auto inputs = Ports(def.inputs);
+  const auto outputs = Ports(def.outputs);
+  for (size_t input_index = 0U; input_index < inputs.size; ++input_index) {
+    run_context->values[input_index] = reinterpret_cast<AsyncAnyValue *>(&chains_[inputs[input_index]]);
+  }
+  for (size_t output_index = 0U; output_index < def.outputs.size; ++output_index) {
+    run_context->values[def.inputs.size + output_index] =
+        reinterpret_cast<AsyncAnyValue *>(&chains_[outputs[output_index]]);
+  }
+  KernelEntry entry;
+  entry.funcs = kernel_funcs_.at(def.kernel_type);
+  entry.context = context;
+  run_entry = {entry.funcs->run_func, context};
+  kernels_[def.execution_node_name] = entry;
+  return kOk;
+}
+
+OM2_COLD_NOINLINE aclError RuntimeImpl::InitContexts(const GeneratedArrayRef<KernelDef> &defs, uint32_t phase) {
+  static_assert(std::is_trivially_destructible<gert::KernelContext>::value, "arena context needs explicit teardown");
+  static_assert(std::is_trivially_destructible<gert::KernelExtendInfo>::value,
+                "arena metadata needs explicit teardown");
+  static_assert(alignof(gert::KernelContext) <= alignof(std::max_align_t), "unsupported context alignment");
+  static_assert(alignof(gert::KernelExtendInfo) <= alignof(std::max_align_t), "unsupported metadata alignment");
+  constexpr auto kUnassigned = std::numeric_limits<size_t>::max();
+  std::vector<ContextSlot> slots(defs.size, {kUnassigned, 0U});
+  size_t arena_size = 0U;
+  const auto ret = PlanContextSlots(defs, phase, slots, arena_size);
+  if (ret != kOk) {
+    return ret;
+  }
+  auto &run_entries = run_entries_[phase];
+  run_entries.resize(defs.size);
+  if (arena_size == 0U) {
+    return kOk;
+  }
+  auto &arena = context_arenas_[phase];
+  arena = std::make_unique<uint8_t[]>(arena_size);
+  for (size_t i = 0U; i < defs.size; ++i) {
+    const auto &slot = slots[i];
+    if (slot.offset == kUnassigned) {
+      continue;
+    }
+    const auto construct_ret = ConstructKernelContext(defs[i], slot, arena.get() + slot.offset, run_entries[i]);
+    if (construct_ret != kOk) {
+      return construct_ret;
+    }
+  }
+  return kOk;
+}
+
+aclError RuntimeImpl::CreateContextOutput(const KernelDef &def) {
+  if ((def.impl_type != kRunFuncImpl) || (def.output_policy != kOutputsCreator)) {
+    return kOk;
+  }
+  auto &entry = kernels_.at(def.execution_node_name);
+  if ((entry.funcs->outputs_creator != nullptr) &&
+      (entry.funcs->outputs_creator(nullptr, entry.context) != ge::GRAPH_SUCCESS)) {
+    return kFailed;
+  }
+  return kOk;
+}
+
+OM2_COLD_NOINLINE aclError RuntimeImpl::InitGeneratedOutputs() {
+  const auto &actions = plan_.output_actions;
+  if (actions.size != 0U && actions.data == nullptr) {
+    return kFailed;
+  }
+  for (const auto &action : actions) {
+    const auto &defs = action.is_main ? kOm2Model.program.main : kOm2Model.program.init;
+    if (action.index >= defs.size) {
+      return kFailed;
+    }
+    const auto &kernel = defs[action.index];
+    const auto ret = InitOutputAction(action, kernel);
+    if (OM2_UNLIKELY(ret != kOk)) {
+      return LogOm2Failure(ret, kernel.execution_node_name, action.is_main ? "main" : "init", action.index);
+    }
+  }
+  return kOk;
+}
+
+aclError RuntimeImpl::InitOutputAction(const OutputInitAction &action, const KernelDef &kernel) {
+  if (action.slot == 0U) {
+    return kernel.output_policy == kOutputsCreator ? CreateContextOutput(kernel) : kFailed;
+  }
+  if (kernel.output_policy != kCodegenOutput ||
+      action.slot >= sizeof(kOutputInitializers) / sizeof(kOutputInitializers[0]) ||
+      kOutputInitializers[action.slot] == nullptr) {
+    return kFailed;
+  }
+  const auto fn = kOutputInitializers[action.slot];
+  if (action.per_output) {
+    for (const auto id : Ports(kernel.outputs)) {
+      const auto ret = fn(chains_[id], action.argument);
+      if (ret != kOk) {
+        return ret;
+      }
+    }
+    return kOk;
+  }
+  return action.chain < chains_.size() ? fn(chains_[action.chain], action.argument) : kFailed;
+}
+
+}  // namespace om2

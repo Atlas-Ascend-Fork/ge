@@ -317,18 +317,15 @@ ge::graphStatus CollectDefaultKernel(const KernelCollectContext &context, Kernel
                                  : OutputCreatePolicy::kGraphBound;
   GE_ASSERT_GRAPH_SUCCESS(InitKernelProgramInfo(context, output_policy, false, kernel_info));
 
-  std::vector<KernelInputPortInfo> input_ports;
-  input_ports.reserve(context.input_chain_indices.size());
-  for (size_t i = 0U; i < context.input_chain_indices.size(); ++i) {
-    input_ports.push_back({"input_" + std::to_string(i), Om2ValueType::kBytePtr});
+  kernel_info.inputs.reserve(context.input_chain_indices.size());
+  for (const auto chain : context.input_chain_indices) {
+    kernel_info.inputs.push_back({chain, Om2ValueType::kBytePtr});
   }
-  std::vector<KernelInputPortInfo> output_ports;
-  output_ports.reserve(context.output_chain_indices.size());
-  for (size_t i = 0U; i < context.output_chain_indices.size(); ++i) {
-    output_ports.push_back({"output_" + std::to_string(i), Om2ValueType::kBytePtr});
+  kernel_info.outputs.reserve(context.output_chain_indices.size());
+  for (const auto chain : context.output_chain_indices) {
+    kernel_info.outputs.push_back({chain, Om2ValueType::kBytePtr});
   }
-  GE_ASSERT_GRAPH_SUCCESS(SetInputPortInfos(context, input_ports, kernel_info));
-  return SetOutputPortInfos(context, output_ports, kernel_info);
+  return ge::GRAPH_SUCCESS;
 }
 
 ge::graphStatus MaterializeConstInput(const ge::FastNode &node, const ChainNormalizer &chain_normalizer,
@@ -621,30 +618,6 @@ ge::FastNode *FindUniqueNode(ge::ExecuteGraph &graph, Predicate predicate) {
   return matched;
 }
 
-bool IsZeroIndegreeBranchNode(const ge::FastNode &node) {
-  return IsInnerDataType(node.GetTypePtr()) || IsConstType(node.GetTypePtr());
-}
-
-bool IsGuardedByPivot(const ge::FastNode &node) {
-  if (IsZeroIndegreeBranchNode(node)) {
-    return false;
-  }
-  const auto has_nonzero_source = [](const ge::FastEdge *const edge) {
-    return (edge != nullptr) && !IsZeroIndegreeBranchNode(*edge->src);
-  };
-  for (const auto *const edge : node.GetAllInDataEdgesRef()) {
-    if (has_nonzero_source(edge)) {
-      return false;
-    }
-  }
-  for (const auto *const edge : node.GetAllInControlEdgesRef()) {
-    if (has_nonzero_source(edge)) {
-      return false;
-    }
-  }
-  return true;
-}
-
 bool HasInnerDataControlEdges(const ge::ExecuteGraph &graph) {
   for (const auto *const node : graph.GetDirectNode()) {
     const auto *const type = node->GetTypePtr();
@@ -684,15 +657,7 @@ void AddVirtualDependency(std::vector<VirtualDependency> &dependencies, const ge
 struct ExecutionPlanCollector::CanonicalIfAnalysis {
   ge::ExecuteGraph *condition_graph = nullptr;
   ge::FastNode *switch_notify = nullptr;
-  ge::FastNode *wait_anyone = nullptr;
   std::vector<uint32_t> selector_to_subgraph;
-  std::vector<std::string> branch_entry_node_names;
-  std::vector<std::string> branch_exit_node_names;
-  std::vector<std::vector<std::string>> guarded_entry_node_names;
-  std::vector<std::vector<std::string>> completion_node_names;
-  std::string join_node_name;
-  std::vector<std::string> parent_predecessor_node_names;
-  std::vector<std::string> parent_continuation_node_names;
 };
 
 ge::graphStatus ExecutionPlanCollector::Collect(ge::ExecuteGraph &execute_graph,
@@ -701,7 +666,7 @@ ge::graphStatus ExecutionPlanCollector::Collect(ge::ExecuteGraph &execute_graph,
   program_block = {};
   program_block.plan_type = plan_type;
   program_block.root_region_index = 0U;
-  program_block.regions.push_back({0U, execute_graph.GetName(), {}});
+  program_block.regions.emplace_back();
   switch (plan_type) {
     case ProgramPlanType::kSequential:
       return CollectSequential(execute_graph, chain_normalizer, program_block);
@@ -788,12 +753,8 @@ ge::graphStatus ExecutionPlanCollector::CollectKernel(const ge::FastNode &node, 
   GE_ASSERT_GRAPH_SUCCESS(chain_normalizer.GetOutputChainIndices(node, output_chain_indices));
 
   std::vector<gert::Chain> input_chains(node.GetDataInNum());
-  std::vector<gert::Chain> output_chains(node.GetDataOutNum());
-  const ge::ScopeGuard chain_guard([&input_chains, &output_chains]() {
+  const ge::ScopeGuard chain_guard([&input_chains]() {
     for (auto &chain : input_chains) {
-      chain.Set(nullptr, nullptr);
-    }
-    for (auto &chain : output_chains) {
       chain.Set(nullptr, nullptr);
     }
   });
@@ -807,8 +768,8 @@ ge::graphStatus ExecutionPlanCollector::CollectKernel(const ge::FastNode &node, 
 
   // 2. Collect KernelProgramInfo skeleton via special handler or default KernelRegistry path.
   KernelProgramInfo kernel_info;
-  const KernelCollectContext context{node,         input_chain_indices, output_chain_indices,
-                                     input_chains, output_chains,       ordinary_restore_indices};
+  const KernelCollectContext context{node, input_chain_indices, output_chain_indices, input_chains,
+                                     ordinary_restore_indices};
   GE_ASSERT_GRAPH_SUCCESS(CollectKernelSkeleton(context, builder, kernel_info));
   kernel_info.is_custom_kernel = is_custom_kernel;
 
@@ -960,19 +921,7 @@ ge::graphStatus ExecutionPlanCollector::AnalyzeIf(ge::FastNode &node, CanonicalI
   analysis = {};
   analysis.condition_graph = cond_graph;
   analysis.switch_notify = switch_notify;
-  analysis.wait_anyone = wait_anyone;
   analysis.selector_to_subgraph.assign(branch_count, kInvalidProgramIndex);
-  analysis.branch_entry_node_names.resize(branch_count);
-  analysis.branch_exit_node_names.resize(branch_count);
-  analysis.guarded_entry_node_names.resize(branch_count);
-  analysis.completion_node_names.resize(branch_count);
-  analysis.join_node_name = wait_anyone->GetNamePtr();
-  for (auto *const predecessor : node.GetAllInNodes()) {
-    analysis.parent_predecessor_node_names.emplace_back(predecessor->GetNamePtr());
-  }
-  for (auto *const continuation : node.GetAllOutNodes()) {
-    analysis.parent_continuation_node_names.emplace_back(continuation->GetNamePtr());
-  }
   for (auto *const control_node : cond_graph->GetDirectNode()) {
     if (IsBranchPivot(control_node->GetTypePtr())) {
       uint32_t branch_index = 0U;
@@ -985,7 +934,6 @@ ge::graphStatus ExecutionPlanCollector::AnalyzeIf(ge::FastNode &node, CanonicalI
       GE_ASSERT_TRUE(analysis.selector_to_subgraph[selector] == kInvalidProgramIndex,
                      "OM2 If/Case node %s has multiple branches for selector %u", node.GetNamePtr(), selector);
       analysis.selector_to_subgraph[selector] = branch_index;
-      analysis.branch_entry_node_names[selector] = control_node->GetNamePtr();
     } else if (IsBranchDone(control_node->GetTypePtr())) {
       uint32_t branch_index = 0U;
       GE_ASSERT_GRAPH_SUCCESS(GetBranchIndex(*control_node, branch_count, branch_index));
@@ -1004,29 +952,6 @@ ge::graphStatus ExecutionPlanCollector::AnalyzeIf(ge::FastNode &node, CanonicalI
         *branch_graph, [](const ge::FastNode &candidate) { return IsInnerOutput(candidate.GetTypePtr()); });
     GE_ASSERT_NOTNULL(inner_output, "OM2 If/Case node %s branch %u has no InnerNetOutput", node.GetNamePtr(),
                       branch_index);
-    auto &guarded_entries = analysis.guarded_entry_node_names[branch_index - 1U];
-    auto &completion_nodes = analysis.completion_node_names[branch_index - 1U];
-    const auto append_unique_name = [](std::vector<std::string> &names, const char *const name) {
-      if (std::find(names.cbegin(), names.cend(), name) == names.cend()) {
-        names.emplace_back(name);
-      }
-    };
-    for (auto *const branch_node : branch_graph->GetDirectNode()) {
-      if (IsGuardedByPivot(*branch_node)) {
-        append_unique_name(guarded_entries, branch_node->GetNamePtr());
-      }
-      if ((branch_node->GetAllOutNodes().empty()) && !IsInnerOutput(branch_node->GetTypePtr())) {
-        append_unique_name(completion_nodes, branch_node->GetNamePtr());
-      }
-    }
-    for (auto *const branch_node : inner_output->GetAllInNodes()) {
-      append_unique_name(completion_nodes, branch_node->GetNamePtr());
-    }
-    for (size_t selector = 0U; selector < analysis.selector_to_subgraph.size(); ++selector) {
-      if (analysis.selector_to_subgraph[selector] == branch_index) {
-        analysis.branch_exit_node_names[selector] = done->GetNamePtr();
-      }
-    }
   }
   for (size_t selector = 0U; selector < analysis.selector_to_subgraph.size(); ++selector) {
     GE_ASSERT_TRUE(analysis.selector_to_subgraph[selector] != kInvalidProgramIndex,
@@ -1044,7 +969,6 @@ ge::graphStatus ExecutionPlanCollector::AppendIf(const ge::FastNode &node, const
 
   ProgramStep step;
   step.kind = ProgramStepKind::kIf;
-  step.if_info.execution_node_name = node.GetNamePtr();
   step.condition_region_index = static_cast<uint32_t>(program_block.regions.size());
   step.if_info.condition_region_index = step.condition_region_index;
   std::vector<uint32_t> condition_input_chain_indices;
@@ -1054,11 +978,7 @@ ge::graphStatus ExecutionPlanCollector::AppendIf(const ge::FastNode &node, const
       condition_input_chain_indices.empty() ? input_chain_indices[0U] : condition_input_chain_indices[0U];
   step.if_info.selector_value_type = Om2ValueType::kUInt32T;
   step.if_info.has_inner_data_control_edges = HasInnerDataControlEdges(*analysis.condition_graph);
-  step.if_info.merge_info.join_node_name = analysis.join_node_name;
-  step.if_info.merge_info.branch_exit_node_names = analysis.branch_exit_node_names;
-  step.if_info.parent_predecessor_node_names = analysis.parent_predecessor_node_names;
-  step.if_info.parent_continuation_node_names = analysis.parent_continuation_node_names;
-  program_block.regions.push_back({step.if_info.condition_region_index, analysis.condition_graph->GetName(), {}});
+  program_block.regions.emplace_back();
   GE_ASSERT_GRAPH_SUCCESS(
       CollectRegion(*analysis.condition_graph, chain_normalizer, step.if_info.condition_region_index, program_block));
   for (size_t selector = 0U; selector < analysis.selector_to_subgraph.size(); ++selector) {
@@ -1068,18 +988,10 @@ ge::graphStatus ExecutionPlanCollector::AppendIf(const ge::FastNode &node, const
     step.if_info.has_inner_data_control_edges =
         step.if_info.has_inner_data_control_edges || HasInnerDataControlEdges(*branch_graph);
     const auto branch_region_index = static_cast<uint32_t>(program_block.regions.size());
-    program_block.regions.push_back({branch_region_index, branch_graph->GetName(), {}});
+    program_block.regions.emplace_back();
     GE_ASSERT_GRAPH_SUCCESS(CollectRegion(*branch_graph, chain_normalizer, branch_region_index, program_block));
-    IfProgramInfo::Branch branch{static_cast<uint32_t>(selector),
-                                 branch_region_index,
-                                 analysis.branch_entry_node_names[selector],
-                                 analysis.branch_exit_node_names[selector],
-                                 {},
-                                 {}};
-    GE_ASSERT_TRUE((branch_index > 0U) && (branch_index <= analysis.guarded_entry_node_names.size()));
-    branch.guarded_entry_node_names = analysis.guarded_entry_node_names[branch_index - 1U];
-    branch.completion_node_names = analysis.completion_node_names[branch_index - 1U];
-    step.if_info.branches.emplace_back(std::move(branch));
+    GE_ASSERT_TRUE((branch_index > 0U) && (branch_index <= analysis.selector_to_subgraph.size()));
+    step.if_info.branches.push_back({static_cast<uint32_t>(selector), branch_region_index});
   }
   program_block.regions[region_index].steps.emplace_back(std::move(step));
   return ge::GRAPH_SUCCESS;

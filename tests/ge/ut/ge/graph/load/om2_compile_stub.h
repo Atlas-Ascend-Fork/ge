@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <initializer_list>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -23,6 +24,20 @@
 
 namespace ge {
 namespace om2_test {
+inline void GetGeneratedSource(const gert::GertModelData &data, std::string_view name, std::string_view &source) {
+  ASSERT_EQ(data.models.size(), 1U);
+  ASSERT_NE(data.models[0], nullptr);
+  ASSERT_NE(data.models[0]->runtime, nullptr);
+  const auto &artifacts = data.models[0]->runtime->source_artifacts;
+  const auto file = std::find_if(artifacts.cbegin(), artifacts.cend(), [name](const auto &artifact) {
+    return std::string_view(gert::GertGetStr(artifact.file_name)) == name;
+  });
+  ASSERT_NE(file, artifacts.cend()) << "Missing generated artifact " << name;
+  ASSERT_NE(file->data, nullptr);
+  ASSERT_GT(file->data_size, 0U);
+  source = std::string_view(reinterpret_cast<const char *>(file->data.get()), file->data_size);
+}
+
 inline void GetGeneratedProgramBodySource(const gert::GertModelData &data, std::string_view &source) {
   ASSERT_EQ(data.models.size(), 1U);
   ASSERT_NE(data.models[0], nullptr);
@@ -37,40 +52,105 @@ inline void GetGeneratedProgramBodySource(const gert::GertModelData &data, std::
   ASSERT_NE(body->data, nullptr);
   ASSERT_GT(body->data_size, 0U);
   source = std::string_view(reinterpret_cast<const char *>(body->data.get()), body->data_size);
-  ASSERT_NE(source.find("GertModelRunAsync("), std::string_view::npos) << "Missing generated async run entry";
+  ASSERT_NE(source.find("#include \"runtime/om2_dyn_runtime_api.h\""), std::string_view::npos);
+  ASSERT_NE(source.find("kModelPlan"), std::string_view::npos);
+  EXPECT_EQ(source.find("GertModelRunAsync("), std::string_view::npos);
+}
+
+inline void GetGeneratedRuntimeSource(const gert::GertModelData &data, std::string_view &source) {
+  std::string_view model;
+  ASSERT_NO_FATAL_FAILURE(GetGeneratedProgramBodySource(data, model));
+  ASSERT_NO_FATAL_FAILURE(GetGeneratedSource(data, "runtime/om2_dyn_runtime.cc", source));
+  ASSERT_NE(source.find("#include \"runtime/om2_dyn_runtime_internal.h\""), std::string_view::npos);
+  ASSERT_NE(source.find("aclError RuntimeImpl::RunAsync("), std::string_view::npos);
+  for (const auto api : {"GertModelLoad(", "GertModelRunAsync(", "GertModelRun(", "GertModelUnload("}) {
+    EXPECT_NE(source.find(std::string("extern \"C\" OM2_EXPORT int32_t ") + api), std::string_view::npos);
+  }
+}
+
+inline void GetRuntimeFunctionSource(std::string_view core, std::string_view signature, std::string_view &function) {
+  const auto begin = core.find(signature);
+  ASSERT_NE(begin, std::string_view::npos) << signature;
+  const auto end = core.find("\n}\n", begin);
+  ASSERT_NE(end, std::string_view::npos) << signature;
+  function = core.substr(begin, end + 2U - begin);
+}
+
+inline void ExpectRuntimeSourceOrder(std::string_view source, std::initializer_list<std::string_view> sequence) {
+  size_t cursor = 0U;
+  for (const auto token : sequence) {
+    const auto position = source.find(token, cursor);
+    ASSERT_NE(position, std::string_view::npos) << token;
+    cursor = position + token.size();
+  }
+}
+
+inline void ExpectRunPreparationOrder(std::string_view core) {
+  std::string_view prepare;
+  ASSERT_NO_FATAL_FAILURE(GetRuntimeFunctionSource(core, "RuntimeImpl::PrepareRunStream(", prepare));
+  ASSERT_NO_FATAL_FAILURE(ExpectRuntimeSourceOrder(
+      prepare, {"BindRunStream(", "Om2IsLogEnable(DLOG_INFO)", "#if defined(OM2_RUNTIME_DETERMINISTIC_LEVEL)",
+                "aclrtSetSysParamOpt(", "ACL_OPT_DETERMINISTIC", "OM2_RUNTIME_DETERMINISTIC_LEVEL",
+                "aclrtCtxSetSysParamOpt(", "ACL_OPT_DETERMINISTIC", "OM2_RUNTIME_DETERMINISTIC_LEVEL",
+                "#if defined(OM2_RUNTIME_CUBE_CORES)", "aclrtSetStreamResLimit(", "ACL_RT_DEV_RES_CUBE_CORE",
+                "OM2_RUNTIME_CUBE_CORES", "#if defined(OM2_RUNTIME_VECTOR_CORES)", "aclrtSetStreamResLimit(",
+                "ACL_RT_DEV_RES_VECTOR_CORE", "OM2_RUNTIME_VECTOR_CORES"}));
+}
+
+inline void ExpectStreamCoreRunOrder(std::string_view core) {
+  ASSERT_NO_FATAL_FAILURE(ExpectRunPreparationOrder(core));
+  std::string_view run;
+  ASSERT_NO_FATAL_FAILURE(GetRuntimeFunctionSource(core, "RuntimeImpl::RunAsync(", run));
+  ASSERT_NO_FATAL_FAILURE(ExpectRuntimeSourceOrder(
+      run, {"ValidateRunConfig(", "GetExternalAllocator(", "PrepareRunStream(", "aclrtUseStreamResInCurrentThread(",
+            "StreamCoreLimitGuard ", "->report_run_info_preprocess(", "BindRunValues(", "plan_.exec.main(", "}",
+            "aclrtSynchronizeStreamWithTimeout(", "ClearRunValues(", "->report_run_info_postprocess("}));
+  const auto validation = run.find("ValidateRunConfig(");
+  ASSERT_NE(validation, std::string_view::npos);
+  EXPECT_EQ(run.find("ValidateRunConfig(", validation + 1U), std::string_view::npos);
+  const auto guard = core.find("~StreamCoreLimitGuard(");
+  ASSERT_NE(guard, std::string_view::npos);
+  const auto end = core.find("};", guard);
+  ASSERT_NE(end, std::string_view::npos);
+  EXPECT_NE(core.substr(guard, end - guard).find("aclrtUnuseStreamResInCurrentThread("), std::string_view::npos);
 }
 
 inline void ExpectStreamCoreLimitSource(const gert::GertModelData &data, const int32_t cube, const int32_t vector) {
   std::string_view source;
-  ASSERT_NO_FATAL_FAILURE(GetGeneratedProgramBodySource(data, source));
-  const bool enabled = (cube > 0) || (vector > 0);
-  EXPECT_EQ(source.find("aclrtSetStreamResLimit(") != std::string_view::npos, enabled);
-  EXPECT_EQ(source.find("aclrtUseStreamResInCurrentThread(") != std::string_view::npos, enabled);
-  EXPECT_EQ(source.find("aclrtUnuseStreamResInCurrentThread(") != std::string_view::npos, enabled);
-  EXPECT_EQ(source.find("ACL_RT_DEV_RES_CUBE_CORE") != std::string_view::npos, cube > 0);
-  EXPECT_EQ(source.find("ACL_RT_DEV_RES_VECTOR_CORE") != std::string_view::npos, vector > 0);
+  ASSERT_NO_FATAL_FAILURE(GetGeneratedSource(data, "runtime/om2_dyn_runtime_internal.h", source));
+  std::string_view core;
+  ASSERT_NO_FATAL_FAILURE(GetGeneratedRuntimeSource(data, core));
+  EXPECT_EQ(source.find("#define OM2_RUNTIME_CUBE_CORES ") != std::string_view::npos, cube > 0);
+  EXPECT_EQ(source.find("#define OM2_RUNTIME_VECTOR_CORES ") != std::string_view::npos, vector > 0);
+  if (cube <= 0 && vector <= 0) {
+    return;
+  }
+  ASSERT_NO_FATAL_FAILURE(ExpectStreamCoreRunOrder(core));
+  EXPECT_NE(core.find("#if defined(OM2_RUNTIME_CUBE_CORES) || defined(OM2_RUNTIME_VECTOR_CORES)"),
+            std::string_view::npos);
   if (cube > 0) {
-    EXPECT_NE(source.find("ACL_RT_DEV_RES_CUBE_CORE, " + std::to_string(cube) + "U)"), std::string_view::npos);
+    EXPECT_NE(source.find("#define OM2_RUNTIME_CUBE_CORES " + std::to_string(cube) + "U\n"), std::string_view::npos);
+    EXPECT_NE(core.find("#if defined(OM2_RUNTIME_CUBE_CORES)\n"), std::string_view::npos);
   }
   if (vector > 0) {
-    EXPECT_NE(source.find("ACL_RT_DEV_RES_VECTOR_CORE, " + std::to_string(vector) + "U)"), std::string_view::npos);
+    EXPECT_NE(source.find("#define OM2_RUNTIME_VECTOR_CORES " + std::to_string(vector) + "U\n"),
+              std::string_view::npos);
+    EXPECT_NE(core.find("#if defined(OM2_RUNTIME_VECTOR_CORES)\n"), std::string_view::npos);
   }
 }
 
 inline void ExpectDeterministicSource(const gert::GertModelData &data, const std::optional<int32_t> level) {
   std::string_view source;
-  ASSERT_NO_FATAL_FAILURE(GetGeneratedProgramBodySource(data, source));
+  ASSERT_NO_FATAL_FAILURE(GetGeneratedSource(data, "runtime/om2_dyn_runtime_internal.h", source));
+  std::string_view core;
+  ASSERT_NO_FATAL_FAILURE(GetGeneratedRuntimeSource(data, core));
   if (!level.has_value()) {
-    EXPECT_EQ(source.find("aclrtSetSysParamOpt("), std::string_view::npos);
-    EXPECT_EQ(source.find("aclrtCtxSetSysParamOpt("), std::string_view::npos);
+    EXPECT_EQ(source.find("#define OM2_RUNTIME_DETERMINISTIC_LEVEL "), std::string_view::npos);
     return;
   }
-  const auto args = "(ACL_OPT_DETERMINISTIC, " + std::to_string(*level) + "LL)";
-  const auto process_call = source.find("aclrtSetSysParamOpt" + args);
-  const auto context_call = source.find("aclrtCtxSetSysParamOpt" + args);
-  EXPECT_NE(process_call, std::string_view::npos);
-  EXPECT_NE(context_call, std::string_view::npos);
-  EXPECT_LT(process_call, context_call);
+  EXPECT_NE(source.find("#define OM2_RUNTIME_DETERMINISTIC_LEVEL " + std::to_string(*level) + "LL\n"),
+            std::string_view::npos);
+  ASSERT_NO_FATAL_FAILURE(ExpectStreamCoreRunOrder(core));
 }
 
 // Assembly tests retain collection, code generation and source publication. Only the

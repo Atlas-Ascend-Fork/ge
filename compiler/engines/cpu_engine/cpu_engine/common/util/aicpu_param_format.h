@@ -10,7 +10,7 @@
 
 // AICPU 参数传输协议身份（纯协议层，零 GE/protobuf 依赖）：wire schema 头、GE 生产/校验侧、
 // device 消费侧（opbase/canndev 副本）共用本文件，因此**禁止**在此引入 metadef/framework 头；
-// GE 编译侧在 aicpu_nodedef_wire_builder.cc 中解析上下文选项。
+// GE 编译侧在 aicpu_nodedef_wire_builder.cc 中读取所属图的 OM 模式属性。
 //
 // 协议身份常量（wire magic）均为候选值、未注册：小端首字节 0x01 与合法 protobuf 码流首字节
 // （≥0x08）取值域互斥，全局占用情况待协议注册方确认，登记后冻结。

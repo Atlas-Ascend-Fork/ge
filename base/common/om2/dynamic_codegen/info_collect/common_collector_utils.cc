@@ -18,20 +18,6 @@
 namespace gert {
 namespace om2 {
 namespace {
-ge::graphStatus SetPortNames(const std::vector<uint32_t> &chain_indices, const std::vector<std::string> &names,
-                             std::vector<KernelPortInfo> &ports) {
-  if (chain_indices.size() != names.size()) {
-    return ge::GRAPH_PARAM_INVALID;
-  }
-  ports.reserve(names.size());
-  for (size_t i = 0U; i < names.size(); ++i) {
-    // Outputs are type-erased Chain slots at this stage. Input ABI types are declared by the
-    // consuming kernel collector through SetInputPortInfos.
-    ports.push_back({chain_indices[i], names[i], Om2ValueType::kUnknown});
-  }
-  return ge::GRAPH_SUCCESS;
-}
-
 ge::graphStatus SetPortInfos(const std::vector<uint32_t> &chain_indices,
                              const std::vector<KernelInputPortInfo> &port_infos, std::vector<KernelPortInfo> &ports) {
   if (chain_indices.size() != port_infos.size()) {
@@ -44,7 +30,7 @@ ge::graphStatus SetPortInfos(const std::vector<uint32_t> &chain_indices,
              port_infos[i].semantic_name.c_str());
       return ge::GRAPH_PARAM_INVALID;
     }
-    ports.push_back({chain_indices[i], port_infos[i].semantic_name, port_infos[i].value_type});
+    ports.push_back({chain_indices[i], port_infos[i].value_type});
   }
   return ge::GRAPH_SUCCESS;
 }
@@ -87,7 +73,6 @@ ge::graphStatus InitKernelProgramInfo(const KernelCollectContext &context, Outpu
   kernel_info.kernel_type = context.node.GetTypePtr();
   kernel_info.output_policy = output_policy;
   kernel_info.require_compute_node_info = require_compute_node_info;
-  (void)ge::AttrUtils::GetInt(context.node.GetOpDescBarePtr(), "priority", kernel_info.priority);
 
   int64_t compute_node_index = 0;
   const bool has_compute_node =
@@ -108,16 +93,6 @@ ge::graphStatus InitKernelProgramInfo(const KernelCollectContext &context, Outpu
   return ge::GRAPH_SUCCESS;
 }
 
-ge::graphStatus SetInputPortNames(const KernelCollectContext &context, const std::vector<std::string> &names,
-                                  KernelProgramInfo &kernel_info) {
-  const auto ret = SetPortNames(context.input_chain_indices, names, kernel_info.inputs);
-  if (ret != ge::GRAPH_SUCCESS) {
-    GELOGE(ret, "OM2 kernel %s type %s input count mismatch: actual %zu, expected %zu", context.node.GetNamePtr(),
-           context.node.GetTypePtr(), context.input_chain_indices.size(), names.size());
-  }
-  return ret;
-}
-
 ge::graphStatus SetInputPortInfos(const KernelCollectContext &context,
                                   const std::vector<KernelInputPortInfo> &port_infos, KernelProgramInfo &kernel_info) {
   if (context.input_chain_indices.size() != port_infos.size()) {
@@ -129,14 +104,18 @@ ge::graphStatus SetInputPortInfos(const KernelCollectContext &context,
   return SetPortInfos(context.input_chain_indices, port_infos, kernel_info.inputs);
 }
 
-ge::graphStatus SetOutputPortNames(const KernelCollectContext &context, const std::vector<std::string> &names,
-                                   KernelProgramInfo &kernel_info) {
-  const auto ret = SetPortNames(context.output_chain_indices, names, kernel_info.outputs);
-  if (ret != ge::GRAPH_SUCCESS) {
-    GELOGE(ret, "OM2 kernel %s type %s output count mismatch: actual %zu, expected %zu", context.node.GetNamePtr(),
-           context.node.GetTypePtr(), context.output_chain_indices.size(), names.size());
+ge::graphStatus SetOutputPorts(const KernelCollectContext &context, size_t expected_count,
+                               KernelProgramInfo &kernel_info) {
+  if (context.output_chain_indices.size() != expected_count) {
+    GELOGE(ge::GRAPH_PARAM_INVALID, "OM2 kernel %s type %s output count mismatch: actual %zu, expected %zu",
+           context.node.GetNamePtr(), context.node.GetTypePtr(), context.output_chain_indices.size(), expected_count);
+    return ge::GRAPH_PARAM_INVALID;
   }
-  return ret;
+  kernel_info.outputs.reserve(expected_count);
+  for (const auto chain : context.output_chain_indices) {
+    kernel_info.outputs.push_back({chain, Om2ValueType::kUnknown});
+  }
+  return ge::GRAPH_SUCCESS;
 }
 
 ge::graphStatus SetOutputPortInfos(const KernelCollectContext &context,
@@ -151,13 +130,5 @@ ge::graphStatus SetOutputPortInfos(const KernelCollectContext &context,
   return SetPortInfos(context.output_chain_indices, port_infos, kernel_info.outputs);
 }
 
-std::vector<std::string> MakeIndexedPortNames(const char *prefix, size_t count) {
-  std::vector<std::string> names;
-  names.reserve(count);
-  for (size_t i = 0U; i < count; ++i) {
-    names.emplace_back(std::string(prefix).append(std::to_string(i)));
-  }
-  return names;
-}
 }  // namespace om2
 }  // namespace gert

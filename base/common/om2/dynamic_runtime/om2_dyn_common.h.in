@@ -1,0 +1,56 @@
+/**
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * This program is free software, you can redistribute it and/or modify it under the terms and conditions of
+ * CANN Open Software License Agreement Version 2.0 (the "License").
+ * Please refer to the License for details. You may not use this file except in compliance with the License.
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
+ * INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
+ * See LICENSE in the root of the software repository for the full text of the License.
+ */
+
+#include "runtime/om2_dyn_runtime_api.h"
+#include <cinttypes>
+#include <cstdio>
+#include <sys/syscall.h>
+#include <unistd.h>
+#include <utility>
+#include "dlog_pub.h"
+#include "om2_model_api.h"
+
+#if defined(__GNUC__) || defined(__clang__)
+#define OM2_COLD_NOINLINE __attribute__((cold, noinline))
+#define OM2_EXPORT __attribute__((visibility("default")))
+#define OM2_LIKELY(cond) __builtin_expect(!!(cond), 1)
+#define OM2_UNLIKELY(cond) __builtin_expect(!!(cond), 0)
+#else
+#define OM2_COLD_NOINLINE
+#define OM2_EXPORT
+#define OM2_LIKELY(cond) (!!(cond))
+#define OM2_UNLIKELY(cond) (!!(cond))
+#endif
+
+#define OM2_DISMISSABLE_GUARD(var, callback) ScopeGuard scope_guard_##var(callback)
+#define OM2_DISMISS_GUARD(var) scope_guard_##var.Dismiss()
+
+namespace om2 {
+OM2_PRIVATE inline OM2_COLD_NOINLINE aclError LogOm2Failure(const aclError ret, const char *diagnostic,
+                                                            const char *phase = nullptr, const size_t index = 0U) {
+  const char *const message = diagnostic != nullptr ? diagnostic : "<null>";
+  if (phase == nullptr) {
+    (void)std::fprintf(stderr, "[OM2][ProgramBody] %s failed, ret=%d\n", message, ret);
+  } else {
+    (void)std::fprintf(stderr, "[OM2][ProgramBody] LoadOutputInit %s[%zu] (%s) failed, ret=%d\n", phase, index, message,
+                       ret);
+  }
+  (void)std::fflush(stderr);
+  return ret;
+}
+}  // namespace om2
+
+#define OM2_ASSERT_SUCCESS(expr)                   \
+  do {                                             \
+    const aclError om2_ret = (expr);               \
+    if (OM2_UNLIKELY(om2_ret != ACL_SUCCESS)) {    \
+      return ::om2::LogOm2Failure(om2_ret, #expr); \
+    }                                              \
+  } while (false)

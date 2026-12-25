@@ -21,6 +21,7 @@
 #include "common/om2/om2_online_prepare_data.h"
 #include "common/om2/om2_kernel_binary_utils.h"
 #include "framework/common/helper/om2_package_helper.h"
+#include "framework/runtime/model_v2_executor.h"
 #include "../../graph/load/om2_compile_stub.h"
 #include "../../graph/load/om2_package_test_utils.h"
 #include "common/share_graph.h"
@@ -149,16 +150,12 @@ void CheckBranchRegions(const ProgramBlock &block) {
   ASSERT_LT(conditional->condition_region_index, block.regions.size());
   const auto &info = conditional->if_info;
   EXPECT_EQ(info.selector_value_type, Om2ValueType::kUInt32T);
-  EXPECT_FALSE(info.merge_info.join_node_name.empty());
   ASSERT_EQ(info.branches.size(), 2U);
   EXPECT_NE(info.branches[0].region_index, info.branches[1].region_index);
   for (size_t i = 0; i < info.branches.size(); ++i) {
     const auto &branch = info.branches[i];
     EXPECT_EQ(branch.selector_value, i);
     ASSERT_LT(branch.region_index, block.regions.size());
-    EXPECT_FALSE(branch.entry_node_name.empty());
-    EXPECT_FALSE(branch.exit_node_name.empty());
-    EXPECT_FALSE(branch.completion_node_names.empty());
     EXPECT_FALSE(block.regions[branch.region_index].steps.empty());
   }
 }
@@ -184,6 +181,16 @@ TEST(ExecutionPlanCoverageUT, CollectsLoweredIfRegionsForBothTopologicalPolicies
   EXPECT_FALSE(collected.resources.model_desc.empty());
 }
 
+uint32_t FindKernelStep(const ProgramBlock &block, const ProgramRegion &region, const char *name) {
+  for (uint32_t index = 0U; index < region.steps.size(); ++index) {
+    const auto &step = region.steps[index];
+    if (step.kind == ProgramStepKind::kKernel && block.kernels[step.kernel_index].execution_node_name == name) {
+      return index;
+    }
+  }
+  return kInvalidProgramIndex;
+}
+
 void CheckExplicitIfControlEdges(LoweredIf &lowered, ge::FastNode *first, ge::FastNode *second) {
   const auto add_control = [&](ge::FastNode *src, ge::FastNode *dst) {
     return lowered.main->AddEdge(src, ge::kControlEdgeIndex, dst, ge::kControlEdgeIndex);
@@ -198,24 +205,30 @@ void CheckExplicitIfControlEdges(LoweredIf &lowered, ge::FastNode *first, ge::Fa
                                                ProgramPlanType::kStructuredTopological, block),
               ge::GRAPH_SUCCESS);
     const auto &region = block.regions[block.root_region_index];
-    const auto step_name = [&](uint32_t index) -> std::string {
-      const auto &step = region.steps.at(index);
-      return step.kind == ProgramStepKind::kIf ? step.if_info.execution_node_name
-                                               : block.kernels[step.kernel_index].execution_node_name;
-    };
-    std::set<std::pair<std::string, std::string>> if_edges;
+    std::vector<uint32_t> if_steps;
+    for (uint32_t index = 0U; index < region.steps.size(); ++index) {
+      if (region.steps[index].kind == ProgramStepKind::kIf) {
+        if_steps.push_back(index);
+      }
+    }
+    ASSERT_EQ(if_steps.size(), 2U);
+    // The fixture's real first -> second data edge fixes the If step order, even with equal selectors.
+    const auto before = FindKernelStep(block, region, "before_if");
+    const auto after = FindKernelStep(block, region, "after_if");
+    ASSERT_NE(before, kInvalidProgramIndex);
+    ASSERT_NE(after, kInvalidProgramIndex);
+    std::set<std::pair<uint32_t, uint32_t>> if_edges;
     for (const auto &edge : region.step_control_dependencies) {
       ASSERT_LT(edge.predecessor_step, region.steps.size());
       ASSERT_LT(edge.successor_step, region.steps.size());
       if (region.steps[edge.predecessor_step].kind == ProgramStepKind::kIf ||
           region.steps[edge.successor_step].kind == ProgramStepKind::kIf) {
-        EXPECT_TRUE(if_edges.emplace(step_name(edge.predecessor_step), step_name(edge.successor_step)).second);
+        EXPECT_TRUE(if_edges.emplace(edge.predecessor_step, edge.successor_step).second);
       }
     }
-    std::set<std::pair<std::string, std::string>> expected = {{"before_if", first->GetNamePtr()},
-                                                              {second->GetNamePtr(), "after_if"}};
+    std::set<std::pair<uint32_t, uint32_t>> expected = {{before, if_steps[0U]}, {if_steps[1U], after}};
     if (add_if_control) {
-      expected.emplace(first->GetNamePtr(), second->GetNamePtr());
+      expected.emplace(if_steps[0U], if_steps[1U]);
     }
     EXPECT_EQ(if_edges, expected);
   }
@@ -372,8 +385,8 @@ class MaterializedRestoreBuilder final : public KernelCodeBuilder {
     }
     info.execution_node_name = context.node.GetNamePtr();
     info.kernel_type = context.node.GetTypePtr();
-    info.inputs = {{context.input_chain_indices[0U], "ordinary", Om2ValueType::kUInt64T},
-                   {context.input_chain_indices[1U], "runtime", Om2ValueType::kUInt64T}};
+    info.inputs = {{context.input_chain_indices[0U], Om2ValueType::kUInt64T},
+                   {context.input_chain_indices[1U], Om2ValueType::kUInt64T}};
     return ge::GRAPH_SUCCESS;
   }
 };
@@ -447,8 +460,7 @@ class ResourceBindingBuilder final : public KernelCodeBuilder {
     info.execution_node_name = context.node.GetNamePtr();
     info.kernel_type = context.node.GetTypePtr();
     for (size_t i = 0U; i < context.input_chain_indices.size(); ++i) {
-      info.inputs.push_back(
-          {context.input_chain_indices[i], "resource_" + std::to_string(i), static_cast<Om2ValueType>(type)});
+      info.inputs.push_back({context.input_chain_indices[i], static_cast<Om2ValueType>(type)});
     }
     return ge::GRAPH_SUCCESS;
   }
@@ -580,6 +592,96 @@ TEST(ExecutionOrderPriorityUT, StableFifoWithFeedsMatchesRt2SequentialPriority) 
               ge::GRAPH_SUCCESS);
 
     ASSERT_NO_FATAL_FAILURE(CheckRt2PriorityOrder(graph, feed, constant, om2));
+  }
+}
+
+class ChainSourceFixture {
+ public:
+  void Build(const char *type, const int64_t index) {
+    auto desc = std::make_shared<ge::OpDesc>("source", type);
+    ASSERT_EQ(desc->AddOutputDesc(ge::GeTensorDesc()), ge::GRAPH_SUCCESS);
+    ASSERT_TRUE(ge::AttrUtils::SetInt(desc, kFeedIndex, index));
+    ASSERT_NE(graph.AddNode(desc), nullptr);
+    EquivalentDataEdges equivalents;
+    ASSERT_EQ(equivalents.UpdateEquivalentEdges(&graph), ge::GRAPH_SUCCESS);
+    ASSERT_EQ(normalizer.AllocateGraphChains(graph.GetAllNodes(), chains), ge::GRAPH_SUCCESS);
+    ASSERT_EQ(chains.size(), 1U);
+  }
+
+  ge::graphStatus Record(const bool defer = false) {
+    return normalizer.RecordChainSources(graph.GetAllNodes(), chains, defer);
+  }
+
+  ge::ExecuteGraph graph{"chain_sources"};
+  ChainNormalizer normalizer;
+  std::vector<ChainInfo> chains;
+};
+
+TEST(ChainNormalizerCoverageUT, RetainsRuntimeBindingAndRejectsDifferentSourceIndex) {
+  ChainSourceFixture fixture;
+  const auto events = static_cast<int64_t>(ExecuteArgIndex::kRtEvents);
+  ASSERT_NO_FATAL_FAILURE(fixture.Build("Data", events));
+  ASSERT_EQ(fixture.Record(), ge::GRAPH_SUCCESS);
+  const auto &chain = fixture.chains[0U];
+  EXPECT_EQ(chain.source_kind, ChainSourceKind::kRuntimeBinding);
+  EXPECT_EQ(chain.binding_phase, ChainBindingPhase::kRun);
+  EXPECT_EQ(chain.binding_kind, ChainBindingKind::kRuntimeEvents);
+  ASSERT_EQ(fixture.Record(), ge::GRAPH_SUCCESS);
+  fixture.chains[0U].source_index = static_cast<int64_t>(ExecuteArgIndex::kNotifies);
+  EXPECT_NE(fixture.Record(), ge::GRAPH_SUCCESS);
+  EXPECT_EQ(chain.source_index, static_cast<int64_t>(ExecuteArgIndex::kNotifies));
+  EXPECT_EQ(chain.binding_kind, ChainBindingKind::kRuntimeEvents);
+}
+
+TEST(ChainNormalizerCoverageUT, RejectsRuntimeBindingKindConflictWithoutOverwritingSource) {
+  ChainSourceFixture fixture;
+  const auto events = static_cast<int64_t>(ExecuteArgIndex::kRtEvents);
+  ASSERT_NO_FATAL_FAILURE(fixture.Build("Data", events));
+  ASSERT_EQ(fixture.Record(), ge::GRAPH_SUCCESS);
+  fixture.chains[0U].binding_kind = ChainBindingKind::kNotifies;
+  EXPECT_NE(fixture.Record(), ge::GRAPH_SUCCESS);
+  EXPECT_EQ(fixture.chains[0U].source_kind, ChainSourceKind::kRuntimeBinding);
+  EXPECT_EQ(fixture.chains[0U].source_index, events);
+  EXPECT_EQ(fixture.chains[0U].binding_kind, ChainBindingKind::kNotifies);
+}
+
+TEST(ChainNormalizerCoverageUT, RetainsModelIoSourcesAndRejectsDifferentIndices) {
+  struct Case {
+    const char *type;
+    bool defer;
+    ChainSourceKind kind;
+    int64_t index;
+  };
+  for (const auto &item :
+       {Case{"Data", false, ChainSourceKind::kModelInput, 0}, Case{"Data", true, ChainSourceKind::kUnresolvedFeed, 0},
+        Case{"OutputData", false, ChainSourceKind::kModelOutput, kInvalidChainSourceIndex}}) {
+    SCOPED_TRACE(item.type);
+    SCOPED_TRACE(item.defer);
+    ChainSourceFixture fixture;
+    ASSERT_NO_FATAL_FAILURE(fixture.Build(item.type, 0));
+    ASSERT_EQ(fixture.Record(item.defer), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(fixture.chains[0U].source_kind, item.kind);
+    EXPECT_EQ(fixture.chains[0U].source_index, item.index);
+    ASSERT_EQ(fixture.Record(item.defer), ge::GRAPH_SUCCESS);
+    fixture.chains[0U].source_index = 1;
+    EXPECT_NE(fixture.Record(item.defer), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(fixture.chains[0U].source_index, 1);
+    EXPECT_EQ(fixture.chains[0U].source_kind, item.kind);
+  }
+}
+
+TEST(ChainNormalizerCoverageUT, RejectsConflictingAndPrivateExistingSources) {
+  for (const auto kind : {ChainSourceKind::kConstant, ChainSourceKind::kModelOutput, ChainSourceKind::kKernelPrivate}) {
+    SCOPED_TRACE(static_cast<uint32_t>(kind));
+    ChainSourceFixture fixture;
+    ASSERT_NO_FATAL_FAILURE(fixture.Build("Data", 0));
+    fixture.chains[0U].source_kind = kind;
+    fixture.chains[0U].source_index = 7;
+    EXPECT_NE(fixture.Record(), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(fixture.chains[0U].source_kind, kind);
+    EXPECT_EQ(fixture.chains[0U].source_index, 7);
+    EXPECT_EQ(fixture.chains[0U].binding_phase, ChainBindingPhase::kNone);
+    EXPECT_EQ(fixture.chains[0U].binding_kind, ChainBindingKind::kNone);
   }
 }
 
