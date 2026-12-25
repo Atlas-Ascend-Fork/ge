@@ -73,7 +73,7 @@ Status CubeFixpip(AscGraph &graph, const NodePtr &asc_node) {
     return SUCCESS;
   }
 
-  bool is_relu_only = false;
+  size_t output_count = 0U;
   NodePtr cube_node = nullptr;
   for (const auto &node : graph.GetAllNodes()) {
     if (AutofuseUtils::IsCubeNodeType(node)) {
@@ -91,16 +91,18 @@ Status CubeFixpip(AscGraph &graph, const NodePtr &asc_node) {
         return SUCCESS;
       }
       // 当前不需要删除relu节点，以防遇到不支持fixpip的tiling key需要走ub模板
-      // 后续需要删除relu节点时在此处设置relu标记，不在下方is_relu_only分支设置GE_ASSERT_SUCCESS(SetReluAttr(node));
-      is_relu_only = true;
+      // 后续需要删除relu节点时在此处设置relu标记，不在下方设置GE_ASSERT_SUCCESS(SetReluAttr(node));
       cube_node = node;
+    } else if (node->GetType() == kOutputType) {
+      ++output_count;
     } else if (node->GetType() != kDataType && node->GetType() != kLoadType && node->GetType() != kStoreType &&
-               node->GetType() != kOutputType && node->GetType() != kReluType) {
+               node->GetType() != kReluType) {
       GELOGI("node:%s(%s) is not relu or input/output node, skip.", node->GetName().c_str(), node->GetType().c_str());
       return SUCCESS;
     }
   }
-  if (is_relu_only) {
+  // CSE 合并重复的 Relu 后仍可能保留多个输出，Fixpipe 只能写回一个结果。
+  if (cube_node != nullptr && output_count == 1U) {
     GE_ASSERT_SUCCESS(SetReluAttr(cube_node));
   }
 
