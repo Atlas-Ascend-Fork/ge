@@ -124,9 +124,7 @@ Status HcclNodeTask::ExecuteAsync(TaskContext &context, const std::function<void
   if (hcom_exec_enqueue_op == nullptr) {
     GELOGE(FAILED, "[Invoke][HcomExecEnqueueOperation] failed for %s(%s) hcom unknown node function.",
            context.GetNodeName(), context.GetNodeItem().NodeType().c_str());
-    if (mmDlclose(context.GetContextHandle()) != 0) {
-      GELOGW("Failed to close handle %s", mmDlerror());
-    }
+    // 句柄由 HcclNodeExecutor 统一管理（Initialize 打开、Finalize 关闭），任务侧不能关闭
     return FAILED;
   }
 
@@ -348,9 +346,7 @@ Status RdmaNodeTask::ExecuteAsync(TaskContext &context, const std::function<void
   if (hcom_exec_enqueue_remote_access == nullptr) {
     GELOGE(FAILED, "[Invoke][HcomExecEnqueueRemoteAccess] failed for node:%s(%s) hcom unknown node function.",
            context.GetNodeName(), context.GetNodeItem().NodeType().c_str());
-    if (mmDlclose(context.GetContextHandle()) != 0) {
-      GELOGW("Failed to close handle %s", mmDlerror());
-    }
+    // 句柄由 HcclNodeExecutor 统一管理（Initialize 打开、Finalize 关闭），任务侧不能关闭
     return FAILED;
   }
   std::vector<HcomRemoteAccessAddrInfo> addr_infos;
