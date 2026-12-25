@@ -156,6 +156,9 @@ parse_cmake_extra_args() {
 }
 
 append_build_component() {
+  if [[ ";${BUILD_COMPONENT};" == *";$1;"* ]]; then
+    return 0
+  fi
   if [ -z "${BUILD_COMPONENT}" ]; then
     BUILD_COMPONENT="$1"
   else
