@@ -424,6 +424,7 @@ set(BASE_COMMON_TEST_FILES
     "common/error_report_log_coverage_unittest.cc"
     "common/thread_pool_unittest.cc"
     "common/nano_dbg_data_unittest.cc"
+    "common/nano_davinci_model_unittest.cc"
     "common/nano_model_save_helper_unittest.cc"
     "common/pre_model_save_helper_unittest.cc"
     "common/op_tiling_rt2_unittest.cc"

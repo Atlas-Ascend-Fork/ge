@@ -584,4 +584,72 @@ TEST_F(ZipArchiveUt, TestZipArchiveWriter_Ok_SaveModelDataToFileWithCompressedDa
   ASSERT_EQ(file_names.size(), 1U);
 }
 
+TEST_F(ZipArchiveUt, TestZipArchiveWriter_Fail_WriteFileWithDirectory) {
+  const std::string entry = "data/dir_entry";
+  const auto zipfile_path = PathUtils::Join({test_work_dir, kZipFileBaseName + ".zip"});
+  gert::ZipArchiveWriter zip_writer(zipfile_path);
+  ASSERT_TRUE(zip_writer.IsMemFileOpened());
+  EXPECT_FALSE(zip_writer.WriteFile(entry, test_work_dir, false));
+  // 失败的条目名不应被登记，同名常规文件仍可正常写入且归档中只有这一个条目
+  EXPECT_TRUE(zip_writer.WriteFile(entry, CreateTempFile("recovered.bin"), false));
+  ASSERT_TRUE(zip_writer.SaveModelDataToFile());
+
+  const auto file_buf = ReadFileToVector(zipfile_path);
+  gert::ZipArchiveReader archive(file_buf.data(), file_buf.size());
+  ASSERT_TRUE(archive.IsGood());
+  ASSERT_EQ(archive.ListFiles().size(), 1U);
+  size_t buff_size = 0UL;
+  const auto buff_data = archive.ExtractToMem(PathUtils::Join({kZipFileBaseName, entry}), buff_size);
+  ASSERT_NE(buff_data, nullptr);
+  EXPECT_EQ(buff_size, 100U);
+}
+
+TEST_F(ZipArchiveUt, TestZipArchiveWriter_Fail_WriteFileWithNonexistentPath) {
+  const std::string entry = "data/missing.bin";
+  const auto zipfile_path = PathUtils::Join({test_work_dir, kZipFileBaseName + ".zip"});
+  gert::ZipArchiveWriter zip_writer(zipfile_path);
+  ASSERT_TRUE(zip_writer.IsMemFileOpened());
+  EXPECT_FALSE(zip_writer.WriteFile(entry, PathUtils::Join({test_work_dir, "not_exist.bin"}), false));
+  // 失败的条目名不应被登记，同名常规文件仍可正常写入
+  EXPECT_TRUE(zip_writer.WriteFile(entry, CreateTempFile("recovered.bin"), false));
+  ASSERT_TRUE(zip_writer.SaveModelDataToFile());
+
+  const auto file_buf = ReadFileToVector(zipfile_path);
+  gert::ZipArchiveReader archive(file_buf.data(), file_buf.size());
+  ASSERT_TRUE(archive.IsGood());
+  const auto file_names = archive.ListFiles();
+  ASSERT_EQ(file_names.size(), 1U);
+  size_t buff_size = 0UL;
+  const auto buff_data = archive.ExtractToMem(PathUtils::Join({kZipFileBaseName, entry}), buff_size);
+  ASSERT_NE(buff_data, nullptr);
+  EXPECT_EQ(buff_size, 100U);
+}
+
+TEST_F(ZipArchiveUt, TestZipArchiveWriter_Ok_WriteFileWithRegularAndEmptyFile) {
+  const auto zipfile_path = PathUtils::Join({test_work_dir, kZipFileBaseName + ".zip"});
+  const std::string regular_entry = "data/regular.bin";
+  const std::string empty_entry = "data/empty.bin";
+  const auto regular_path = CreateTempFile("regular.bin", 100);
+  const auto empty_path = CreateTempFile("empty.bin", 0);
+
+  gert::ZipArchiveWriter zip_writer(zipfile_path);
+  ASSERT_TRUE(zip_writer.IsMemFileOpened());
+  EXPECT_TRUE(zip_writer.WriteFile(regular_entry, regular_path, false));
+  EXPECT_TRUE(zip_writer.WriteFile(empty_entry, empty_path, false));
+  ASSERT_TRUE(zip_writer.SaveModelDataToFile());
+
+  const auto file_buf = ReadFileToVector(zipfile_path);
+  gert::ZipArchiveReader archive(file_buf.data(), file_buf.size());
+  ASSERT_TRUE(archive.IsGood());
+  ASSERT_EQ(archive.ListFiles().size(), 2U);
+  size_t regular_size = 0UL;
+  const auto regular_data = archive.ExtractToMem(PathUtils::Join({kZipFileBaseName, regular_entry}), regular_size);
+  ASSERT_NE(regular_data, nullptr);
+  EXPECT_EQ(regular_size, 100U);
+  size_t empty_size = 1UL;
+  const auto empty_data = archive.ExtractToMem(PathUtils::Join({kZipFileBaseName, empty_entry}), empty_size);
+  ASSERT_NE(empty_data, nullptr);
+  EXPECT_EQ(empty_size, 0U);
+}
+
 }  // namespace ge
