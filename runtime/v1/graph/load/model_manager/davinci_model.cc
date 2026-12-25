@@ -1827,6 +1827,13 @@ Status DavinciModel::AllocateCombinedWeightMemory(const std::string &combined_we
 
   // 用户未提供内存，GE自行分配
   const std::string real_path = RealPath(combined_weight_file.c_str());
+  if (real_path.empty()) {
+    GELOGE(FAILED, "[Check][Param]Weight file path %s is invalid because the file does not exist or is inaccessible.",
+           combined_weight_file.c_str());
+    REPORT_PREDEFINED_ERR_MSG("E13000", std::vector<const char *>({"path", "errmsg"}),
+                              std::vector<const char *>({combined_weight_file.c_str(), "Get real path failed"}));
+    return FAILED;
+  }
   std::ifstream ifs(real_path, std::ifstream::binary);
   if (!ifs.is_open()) {
     std::array<char_t, kMaxErrorStringLen + 1U> err_buf = {};

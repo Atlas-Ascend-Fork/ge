@@ -1965,6 +1965,9 @@ TEST_F(UtestDavinciModel, Preprocess_Fileconstant_Success_WeightCombined) {
   graph->AddNode(op_desc);
   graph->AddNode(op_desc1);
 
+  auto status = model.PreProcessFileConstants(graph, default_parm);
+  EXPECT_EQ(status, FAILED);
+
   std::unique_ptr<float[]> float_buf(new float[2048 / sizeof(float)]);
   std::string file_name = "weight_combined_2132345.bin";
   std::ofstream out1(file_name, std::ios::binary);
@@ -1972,7 +1975,7 @@ TEST_F(UtestDavinciModel, Preprocess_Fileconstant_Success_WeightCombined) {
   out1.write((char *)float_buf.get(), 2048);
   out1.close();
 
-  auto status = model.PreProcessFileConstants(graph, default_parm);
+  status = model.PreProcessFileConstants(graph, default_parm);
   EXPECT_EQ(status, SUCCESS);
   ASSERT_NE(model.runtime_param_.fileconstant_addr_mapping.find(static_cast<int64_t>(0)),
             model.runtime_param_.fileconstant_addr_mapping.end());
