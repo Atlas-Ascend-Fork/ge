@@ -452,6 +452,69 @@ TEST_F(SymbolicShapeInferCoverageST, BinaryCompareSymbolicKernelCoverage) {
   EXPECT_EQ(equal_kernel(bool_context), GRAPH_SUCCESS);
 }
 
+// Conv2D 用例公共配置：IR 输入/输出 + 属性 + 输入 desc 的 origin format
+struct Conv2DAttrValues {
+  std::vector<int64_t> strides{1, 1, 1, 1};
+  std::vector<int64_t> pads{0, 0, 0, 0};
+  std::vector<int64_t> dilations{1, 1, 1, 1};
+  int64_t groups = 1;
+};
+
+void SetupConv2DContext(InferContextBuilder &builder, const Conv2DAttrValues &attrs, const Format x_format,
+                        const Format w_format) {
+  auto desc = builder.GetOrCreateOpDesc();
+  for (const auto &name :
+       {"strides", "pads", "dilations", "groups", "data_format", "offset_x", "padding", "enable_hf32"}) {
+    desc->AppendIrAttrName(name);
+  }
+  desc->AppendIrInput("x", kIrInputRequired);
+  desc->AppendIrInput("filter", kIrInputRequired);
+  desc->AppendIrOutput("y", kIrOutputRequired);
+  desc->AppendIrOutput("y1", kIrOutputRequired);
+  (void)desc->AddInputDesc("x", GeTensorDesc(GeShape(), x_format, DT_FLOAT));
+  (void)desc->AddInputDesc("filter", GeTensorDesc(GeShape(), w_format, DT_FLOAT));
+  (void)desc->AddOutputDesc(GeTensorDesc(GeShape(), x_format, DT_FLOAT));
+  (void)desc->AddOutputDesc(GeTensorDesc(GeShape(), x_format, DT_FLOAT));
+  const auto x_desc = desc->MutableInputDesc(0U);
+  if (x_desc != nullptr) {
+    x_desc->SetFormat(x_format);
+    x_desc->SetOriginFormat(x_format);
+  }
+  const auto w_desc = desc->MutableInputDesc(1U);
+  if (w_desc != nullptr) {
+    w_desc->SetFormat(w_format);
+    w_desc->SetOriginFormat(w_format);
+  }
+  AttrUtils::SetListInt(desc, "strides", attrs.strides);
+  AttrUtils::SetListInt(desc, "pads", attrs.pads);
+  AttrUtils::SetListInt(desc, "dilations", attrs.dilations);
+  AttrUtils::SetInt(desc, "groups", attrs.groups);
+  AttrUtils::SetStr(desc, "data_format", "NCHW");
+  AttrUtils::SetInt(desc, "offset_x", 0);
+  AttrUtils::SetStr(desc, "padding", "EXPLICIT");
+  AttrUtils::SetBool(desc, "enable_hf32", false);
+}
+
+TEST_F(SymbolicShapeInferCoverageST, Conv2DSamePaddingIndependentSpatialAxes) {
+  const auto infer = GetInferFunc("Conv2D");
+  ASSERT_NE(infer, nullptr);
+  for (const auto &dims : std::vector<std::pair<int64_t, int64_t>>{{6, 4}, {4, 6}, {6, 6}, {4, 4}}) {
+    SCOPED_TRACE(::testing::Message() << "height=" << dims.first << ", width=" << dims.second);
+    Conv2DAttrValues attrs;
+    attrs.strides = {1, 1, 3, 3};
+    InferContextBuilder builder("Conv2D", "conv2d_same_axes");
+    SetupConv2DContext(builder, attrs, FORMAT_NCHW, FORMAT_NCHW);
+    AttrUtils::SetStr(builder.GetOrCreateOpDesc(), "padding", "SAME");
+    builder.Input(gert::SymbolShape({Symbol(1), Symbol(1), Symbol(dims.first), Symbol(dims.second)}))
+        .Input(gert::SymbolShape({Symbol(1), Symbol(1), Symbol(3), Symbol(3)}))
+        .Outputs(2U);
+    auto *context = builder.Build();
+    ASSERT_EQ(infer(context), GRAPH_SUCCESS);
+    EXPECT_EQ(*context->GetOutputSymbolShape(0),
+              gert::SymbolShape({Symbol(1), Symbol(1), Symbol((dims.first + 2) / 3), Symbol((dims.second + 2) / 3)}));
+  }
+}
+
 TEST_F(SymbolicShapeInferCoverageST, RotaryMulSymbolShape) {
   const auto infer = GetInferFunc("RotaryMul");
   ASSERT_NE(infer, nullptr);

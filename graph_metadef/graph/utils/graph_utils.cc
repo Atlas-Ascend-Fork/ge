@@ -3670,7 +3670,7 @@ void GraphUtils::BuildGraphInfoFromNodes(const Container &nodes, GraphInfo &grap
   std::map<OutDataAnchorPtr, size_t> data_input_index_map;
   for (const auto &node : ordered_nodes) {
     // graph nodes
-    (void)graph_info.nodes_.emplace(node);
+    graph_info.nodes_.emplace_back(node);
     // in data
     BuildInDataEdgesFromNode(node, nodes, data_input_index_map, graph_info);
     // out data
@@ -3679,7 +3679,7 @@ void GraphUtils::BuildGraphInfoFromNodes(const Container &nodes, GraphInfo &grap
       peer_data_anchors.clear();
       const auto &peer_in_anchors = out_data_anchor->GetPeerInDataAnchors();
       (void)std::copy_if(peer_in_anchors.begin(), peer_in_anchors.end(), std::back_inserter(peer_data_anchors),
-                         [nodes](const InDataAnchorPtr &peer_in_anchor) {
+                         [&nodes](const InDataAnchorPtr &peer_in_anchor) {
                            return nodes.count(peer_in_anchor->GetOwnerNode()) == 0UL;
                          });
       if (!peer_data_anchors.empty()) {
