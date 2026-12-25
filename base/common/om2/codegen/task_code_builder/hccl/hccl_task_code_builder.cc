@@ -559,11 +559,11 @@ std::vector<BodyItem> HcclTaskCodeBuilder::RenderIoAddrResolve(ExprRef hccl, con
   std::vector<BodyItem> body;
   auto v_a = ast_.Var("const auto &", "a");
   auto v_iow = ast_.Var("", "iow_addrs");
-  auto resolve_addr = ast_.ReinterpretCast(
-      "uint64_t", ast_.Call("ResolveOpAddr", {v_a.Attr("addr").Attr("mem_src"), v_a.Attr("addr").Attr("index"),
-                                              v_a.Attr("addr").Attr("offset"), ctx.Attr("total_dev_mem_ptr"),
-                                              ctx.Attr("session_scope_mem_ptr"), ctx.Attr("constants"),
-                                              ctx.Attr("var_addrs"), ctx.Attr("ts_mem_ptrs")}));
+  auto resolve_addr = ast_.Call(
+      "PtrToValue", {ast_.Call("ResolveOpAddr", {v_a.Attr("addr").Attr("mem_src"), v_a.Attr("addr").Attr("index"),
+                                                 v_a.Attr("addr").Attr("offset"), ctx.Attr("total_dev_mem_ptr"),
+                                                 ctx.Attr("session_scope_mem_ptr"), ctx.Attr("constants"),
+                                                 ctx.Attr("var_addrs"), ctx.Attr("ts_mem_ptrs")})});
   std::initializer_list<BodyItem> loop_body = {
       ast_.VarDecl(v_a, hccl.Attr("args_info")[ast_.Var("", "i")]),
       ast_.Switch(v_a.Attr("type"),
@@ -657,6 +657,8 @@ std::vector<BodyItem> HcclTaskCodeBuilder::RenderFollowStreams(ExprRef hccl, con
 
 std::vector<BodyItem> HcclTaskCodeBuilder::RenderLaunch(ExprRef hccl, const VarRef &ctx, const VarRef &params,
                                                         const VarRef &op) const {
+  bool is_need_va2pa = false;
+  (void)rtNeedDevVA2PA(&is_need_va2pa);
   std::vector<BodyItem> body;
   body.push_back(ast_.If(ctx.Attr("launch_func") == "nullptr",
                          {
@@ -697,27 +699,28 @@ std::vector<BodyItem> HcclTaskCodeBuilder::RenderLaunch(ExprRef hccl, const VarR
        ast_.If(ast_.Var("", "i") < hccl.Attr("input_num"), {v_io_in.PushBack(v_entry)},
                {v_io_out.PushBack(v_entry)})}));
   body.push_back(ast_.VarDecl(v_task_info, ast_.InitList({})));
-  body.push_back(ChkStatus(
-      ast_.Call("AssembleOm2TaskInfo", {v_task_info.Addr(),
-                                        op.Arrow("op_name"),
-                                        hccl.Attr("op_type"),
-                                        ast_.UInt(0U),
-                                        hccl.Attr("stream_id"),
-                                        ast_.UInt(0U),
-                                        ast_.UInt(0U),
-                                        ast_.ReinterpretCast("uintptr_t", ast_.Var("", "args_info").Arrow("dev_addr")),
-                                        ast_.Var("", "args_info").Arrow("size"),
-                                        v_io_in.Data(),
-                                        ast_.StaticCast("uint64_t", v_io_in.Size()),
-                                        v_io_out.Data(),
-                                        ast_.StaticCast("uint32_t", v_io_out.Size()),
-                                        "nullptr",
-                                        "nullptr",
-                                        ast_.UInt(0U),
-                                        hccl.Attr("task_type"),
-                                        v_stream,
-                                        ast_.UInt(0U),
-                                        ast_.UInt(0U)})));
+  body.push_back(ChkStatus(ast_.Call(
+      "AssembleOm2TaskInfo", {v_task_info.Addr(),
+                              op.Arrow("op_name"),
+                              hccl.Attr("op_type"),
+                              ast_.UInt(0U),
+                              hccl.Attr("stream_id"),
+                              ast_.UInt(0U),
+                              ast_.UInt(0U),
+                              ast_.Call("PtrToValue", {is_need_va2pa ? ast_.Var("", "args_info").Arrow("host_addr")
+                                                                     : ast_.Var("", "args_info").Arrow("dev_addr")}),
+                              ast_.Var("", "args_info").Arrow("size"),
+                              v_io_in.Data(),
+                              ast_.StaticCast("uint64_t", v_io_in.Size()),
+                              v_io_out.Data(),
+                              ast_.StaticCast("uint32_t", v_io_out.Size()),
+                              "nullptr",
+                              "nullptr",
+                              ast_.UInt(0U),
+                              hccl.Attr("task_type"),
+                              v_stream,
+                              ast_.UInt(0U),
+                              ast_.UInt(0U)})));
   body.push_back(ChkStatus(ast_.Call(
       "aclrtStreamGetId",
       {v_task_info.Attr("stream"), ast_.ReinterpretCast("int32_t *", v_task_info.Attr("stream_id").Addr())})));

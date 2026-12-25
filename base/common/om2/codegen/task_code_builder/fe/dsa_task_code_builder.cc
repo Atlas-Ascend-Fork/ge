@@ -16,6 +16,7 @@
 #include "common/om2/codegen/task_code_builder_factory.h"
 #include "common/om2/codegen/om2_model_utils.h"
 #include "common/ge_common/ge_types.h"
+#include "common/ge_rts_decl.h"
 #include "common/om2/codegen/task_args_manager/om2_model_args_utils.h"
 
 namespace ge {
@@ -250,11 +251,11 @@ Status DSATaskCodeBuilder::RenderDispatchFuncSetup(std::vector<BodyItem> &body, 
       ast_.VarDecl("uint32_t", "_i", ast_.UInt(0)), ast_.Var("", "_i") < dsa_data.Attr("num_args"),
       ast_.PostInc(ast_.Var("", "_i")),
       {ast_.Call(
-          "", {addrs.Attr("push_back")(ast_.ReinterpretCast(
-                  "uint64_t", ast_.Call("ResolveOpAddr",
-                                        {arg_addr.Attr("mem_src"), arg_addr.Attr("index"), arg_addr.Attr("offset"),
-                                         ctx.Attr("total_dev_mem_ptr"), ctx.Attr("session_scope_mem_ptr"),
-                                         ctx.Attr("constants"), ctx.Attr("var_addrs"), ctx.Attr("ts_mem_ptrs")})))})}));
+          "", {addrs.Attr("push_back")(ast_.Call(
+                  "PtrToValue", {ast_.Call("ResolveOpAddr", {arg_addr.Attr("mem_src"), arg_addr.Attr("index"),
+                                                             arg_addr.Attr("offset"), ctx.Attr("total_dev_mem_ptr"),
+                                                             ctx.Attr("session_scope_mem_ptr"), ctx.Attr("constants"),
+                                                             ctx.Attr("var_addrs"), ctx.Attr("ts_mem_ptrs")})}))})}));
   return SUCCESS;
 }
 
@@ -289,7 +290,7 @@ Status DSATaskCodeBuilder::RenderSqeAddrFields(std::vector<BodyItem> &body, cons
     auto a = ast_.Var("ArgsInfo *", "ai");
     (void)body.push_back(ast_.VarDecl(a, ctx.Attr("args_table").Attr("GetArgsInfo")(dsa_data.Attr("hbm_table_index"))));
     doSplit(dsa_sqe.Attr("dsaCfgParamAddrLow"), dsa_sqe.Attr("dsaCfgParamAddrHigh"),
-            ast_.ReinterpretCast("uint64_t", a.Arrow("dev_addr")));
+            ast_.Call("PtrToValue", {a.Arrow("dev_addr")}));
   }
   {
     auto v = ast_.Var("uint64_t", "_seed");
@@ -382,35 +383,38 @@ Status DSATaskCodeBuilder::RenderDispatchFuncReport(std::vector<BodyItem> &body,
       ast_.VarDecl(hbm_ai, ctx.Attr("args_table").Attr("GetArgsInfo")(dsa_data.Attr("hbm_table_index"))));
   auto task_info = ast_.Var("GertModelTaskDesc", "task_info");
   (void)body.push_back(ast_.VarDecl(task_info));
-  (void)body.push_back(
-      ChkStatus(ast_.Call("AssembleOm2TaskInfo", {task_info.Addr(),
-                                                  op.Arrow("op_name"),
-                                                  dsa_data.Attr("op_type"),
-                                                  ast_.UInt(0U),
-                                                  dsa_data.Attr("stream_id"),
-                                                  ast_.UInt(0U),
-                                                  dsa_data.Attr("op_desc_id"),
-                                                  ast_.ReinterpretCast("uintptr_t", hbm_ai.Arrow("dev_addr")),
-                                                  dsa_data.Attr("hbm_args_size"),
-                                                  dsa_report_inputs.Data(),
-                                                  ast_.StaticCast("uint64_t", dsa_report_inputs.Size()),
-                                                  dsa_report_outputs.Data(),
-                                                  ast_.StaticCast("uint32_t", dsa_report_outputs.Size()),
-                                                  dsa_report_ws_addrs.Data(),
-                                                  dsa_report_ws_sizes.Data(),
-                                                  ast_.StaticCast("uint32_t", dsa_report_ws_addrs.Size()),
-                                                  dsa_data.Attr("task_type"),
-                                                  ctx.Attr("stream_list")[dsa_data.Attr("stream_id")],
-                                                  ast_.UInt(1U),
-                                                  ast_.UInt(0U),
-                                                  Arg(nullptr),
-                                                  ast_.ULong(0U),
-                                                  ast_.ULong(0U),
-                                                  ast_.ULong(0U),
-                                                  ast_.ULong(0U),
-                                                  dsa_data.Attr("op_impl_mode"),
-                                                  dsa_data.Attr("prof_ge_task_type"),
-                                                  ast_.UInt(0U)})));
+  bool is_need_va2pa = false;
+  (void)rtNeedDevVA2PA(&is_need_va2pa);
+  (void)body.push_back(ChkStatus(
+      ast_.Call("AssembleOm2TaskInfo",
+                {task_info.Addr(),
+                 op.Arrow("op_name"),
+                 dsa_data.Attr("op_type"),
+                 ast_.UInt(0U),
+                 dsa_data.Attr("stream_id"),
+                 ast_.UInt(0U),
+                 dsa_data.Attr("op_desc_id"),
+                 ast_.Call("PtrToValue", {is_need_va2pa ? hbm_ai.Arrow("host_addr") : hbm_ai.Arrow("dev_addr")}),
+                 dsa_data.Attr("hbm_args_size"),
+                 dsa_report_inputs.Data(),
+                 ast_.StaticCast("uint64_t", dsa_report_inputs.Size()),
+                 dsa_report_outputs.Data(),
+                 ast_.StaticCast("uint32_t", dsa_report_outputs.Size()),
+                 dsa_report_ws_addrs.Data(),
+                 dsa_report_ws_sizes.Data(),
+                 ast_.StaticCast("uint32_t", dsa_report_ws_addrs.Size()),
+                 dsa_data.Attr("task_type"),
+                 ctx.Attr("stream_list")[dsa_data.Attr("stream_id")],
+                 ast_.UInt(1U),
+                 ast_.UInt(0U),
+                 Arg(nullptr),
+                 ast_.ULong(0U),
+                 ast_.ULong(0U),
+                 ast_.ULong(0U),
+                 ast_.ULong(0U),
+                 dsa_data.Attr("op_impl_mode"),
+                 dsa_data.Attr("prof_ge_task_type"),
+                 ast_.UInt(0U)})));
   (void)body.push_back(ChkStatus(
       ast_.Call("aclrtStreamGetId",
                 {task_info.Attr("stream"), ast_.ReinterpretCast("int32_t *", task_info.Attr("stream_id").Addr())})));

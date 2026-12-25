@@ -214,7 +214,10 @@ Status TaskCodeBuilderUtil::AppendReportLaunchedTaskCall(
   (void)args.emplace_back(std::to_string(header.op_desc_id) + "U");
   if (args_table_entry != nullptr) {
     auto args_info = args_table.Attr("GetArgsInfo")(static_cast<int64_t>(args_table_entry->table_index));
-    (void)args.emplace_back(ast.ReinterpretCast("uintptr_t", args_info.Arrow("dev_addr")));
+    bool is_need_va2pa = false;
+    (void)rtNeedDevVA2PA(&is_need_va2pa);
+    (void)args.emplace_back(
+        ast.Call("PtrToValue", {is_need_va2pa ? args_info.Arrow("host_addr") : args_info.Arrow("dev_addr")}));
     (void)args.emplace_back(use_args_info_size ? Arg(args_info.Arrow("size"))
                                                : Arg(std::to_string(args_table_entry->args_size) + "U"));
   } else {
@@ -290,7 +293,10 @@ ExprRef TaskCodeBuilderUtil::BuildReportTaskPreprocessCall(
   (void)args.emplace_back(std::to_string(header.op_desc_id) + "U");
   if (args_table_entry != nullptr) {
     auto args_info = args_table.Attr("GetArgsInfo")(static_cast<int64_t>(args_table_entry->table_index));
-    (void)args.emplace_back(ast.ReinterpretCast("uintptr_t", args_info.Arrow("dev_addr")));
+    bool is_need_va2pa = false;
+    (void)rtNeedDevVA2PA(&is_need_va2pa);
+    (void)args.emplace_back(
+        ast.Call("PtrToValue", {is_need_va2pa ? args_info.Arrow("host_addr") : args_info.Arrow("dev_addr")}));
     (void)args.emplace_back(use_args_info_size ? Arg(args_info.Arrow("size"))
                                                : Arg(std::to_string(args_table_entry->args_size) + "U"));
   } else {

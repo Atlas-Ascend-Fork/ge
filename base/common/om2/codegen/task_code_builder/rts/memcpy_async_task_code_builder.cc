@@ -162,10 +162,8 @@ BodyItem MemcpyAsyncTaskCodeBuilder::RenderIoRefreshDispatch(const VarRef &op, c
 
   return ast_.Block({
       ast_.VarDecl(args_table_key, ctx.Attr("args_table").Attr("GetArgsInfo")(td.Attr("args_table_idx"))),
-      ast_.VarDecl(iow_addr, ast_.InitList({
-                                 ast_.ReinterpretCast("uint64_t", resolve_src),
-                                 ast_.ReinterpretCast("uint64_t", resolve_dst),
-                             })),
+      ast_.VarDecl(iow_addr,
+                   ast_.InitList({ast_.Call("PtrToValue", {resolve_src}), ast_.Call("PtrToValue", {resolve_dst})})),
       ChkStatus(MemcpyS(ast_.Var("", "args_table_key").Arrow("host_addr"), ast_.Var("", "args_table_key").Arrow("size"),
                         ast_.Var("std::vector<uint64_t>", "iow_addr").Data(),
                         ast_.Var("std::vector<uint64_t>", "iow_addr").Size() * ast_.Sizeof("uint64_t"))),

@@ -463,7 +463,7 @@ Status KernelExTaskCodeBuilder::RenderDispatchFuncSetup(std::vector<BodyItem> &b
               ast_.Call("ResolveOpAddr", {arg_addr.Attr("mem_src"), arg_addr.Attr("index"), arg_addr.Attr("offset"),
                                           ctx.Attr("total_dev_mem_ptr"), ctx.Attr("session_scope_mem_ptr"),
                                           ctx.Attr("constants"), ctx.Attr("var_addrs"), ctx.Attr("ts_mem_ptrs")})),
-          iow_addr.PushBack(ast_.ReinterpretCast("uint64_t", ast_.Var("", "addr"))),
+          iow_addr.PushBack(ast_.Call("PtrToValue", {ast_.Var("", "addr")})),
       }));
   return SUCCESS;
 }
@@ -595,36 +595,39 @@ Status KernelExTaskCodeBuilder::RenderDispatchFuncTaskInfo(std::vector<BodyItem>
   auto task_info = ast_.Var("GertModelTaskDesc", "task_info");
   auto args_table_info = ctx.Attr("args_table").Attr("GetArgsInfo")(kex.Attr("args_table_idx"));
   auto stream = ctx.Attr("stream_list")[kex.Attr("stream_id")];
+  bool is_need_va2pa = false;
+  (void)rtNeedDevVA2PA(&is_need_va2pa);
   (void)body.emplace_back(ast_.VarDecl(task_info));
-  (void)body.emplace_back(
-      ChkStatus(ast_.Call("AssembleOm2TaskInfo", {task_info.Addr(),
-                                                  op.Arrow("op_name"),
-                                                  kex.Attr("op_type"),
-                                                  ast_.UInt(0U),
-                                                  kex.Attr("stream_id"),
-                                                  kex.Attr("block_dim"),
-                                                  ast_.UInt(0U),
-                                                  ast_.ReinterpretCast("uintptr_t", args_table_info.Arrow("dev_addr")),
-                                                  args_table_info.Arrow("size"),
-                                                  report_inputs.Data(),
-                                                  ast_.StaticCast("uint64_t", report_inputs.Size()),
-                                                  report_outputs.Data(),
-                                                  ast_.StaticCast("uint32_t", report_outputs.Size()),
-                                                  Arg(nullptr),
-                                                  Arg(nullptr),
-                                                  ast_.UInt(0U),
-                                                  kex.Attr("task_type"),
-                                                  stream,
-                                                  ast_.UInt(0U),
-                                                  ast_.UInt(0U),
-                                                  Arg(nullptr),
-                                                  ast_.ULong(0U),
-                                                  ast_.ULong(0U),
-                                                  ast_.ULong(0U),
-                                                  ast_.ULong(0U),
-                                                  kex.Attr("op_impl_mode"),
-                                                  kex.Attr("prof_ge_task_type"),
-                                                  kex.Attr("prof_block_dim")})));
+  (void)body.emplace_back(ChkStatus(
+      ast_.Call("AssembleOm2TaskInfo", {task_info.Addr(),
+                                        op.Arrow("op_name"),
+                                        kex.Attr("op_type"),
+                                        ast_.UInt(0U),
+                                        kex.Attr("stream_id"),
+                                        kex.Attr("block_dim"),
+                                        ast_.UInt(0U),
+                                        ast_.Call("PtrToValue", {is_need_va2pa ? args_table_info.Arrow("host_addr")
+                                                                               : args_table_info.Arrow("dev_addr")}),
+                                        args_table_info.Arrow("size"),
+                                        report_inputs.Data(),
+                                        ast_.StaticCast("uint64_t", report_inputs.Size()),
+                                        report_outputs.Data(),
+                                        ast_.StaticCast("uint32_t", report_outputs.Size()),
+                                        Arg(nullptr),
+                                        Arg(nullptr),
+                                        ast_.UInt(0U),
+                                        kex.Attr("task_type"),
+                                        stream,
+                                        ast_.UInt(0U),
+                                        ast_.UInt(0U),
+                                        Arg(nullptr),
+                                        ast_.ULong(0U),
+                                        ast_.ULong(0U),
+                                        ast_.ULong(0U),
+                                        ast_.ULong(0U),
+                                        kex.Attr("op_impl_mode"),
+                                        kex.Attr("prof_ge_task_type"),
+                                        kex.Attr("prof_block_dim")})));
   (void)body.emplace_back(ChkStatus(
       ast_.Call("aclrtStreamGetId",
                 {task_info.Attr("stream"), ast_.ReinterpretCast("int32_t *", task_info.Attr("stream_id").Addr())})));

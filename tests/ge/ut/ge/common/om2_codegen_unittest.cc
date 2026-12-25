@@ -2127,6 +2127,35 @@ TEST_F(Om2CodegenUt, TaskCodeBuilderUtil_AppendReportLaunchedTaskCall_WithRawAdd
   ExpectContainsAll(output, {"ReportLaunchedOm2Task"});
 }
 
+TEST_F(Om2CodegenUt, TaskCodeBuilderUtil_AppendReportLaunchedTaskCall_WithArgsTableEntry) {
+  AstContext ctx;
+  AstBuildContext ast(ctx);
+
+  TaskSemanticHeader header;
+  header.op_name = "args_table_op";
+  header.op_type = "ArgsTableOp";
+  header.op_desc_id = 5;
+  ArgsTableEntrySemantic args_table_entry;
+  args_table_entry.table_index = 2U;
+  args_table_entry.args_size = 128U;
+
+  std::vector<BodyItem> items;
+  auto model_id = ast.Var("uint32_t", "model_id");
+  auto instance_handle = ast.Var("void *", "instance_handle");
+  auto args_table = ast.Var("const ArgsTable *", "args_table");
+  auto stream = ast.Var("void *", "stream");
+
+  auto ret = TaskCodeBuilderUtil::AppendReportLaunchedTaskCall(ast, items, "args_table", header, &args_table_entry, {},
+                                                               {}, {}, ModelTaskType::MODEL_TASK_KERNEL, 1U, stream,
+                                                               model_id, instance_handle, args_table, true);
+  EXPECT_EQ(ret, SUCCESS);
+  ASSERT_FALSE(items.empty());
+  auto *stmt = items[0U].Resolve(ctx);
+  ASSERT_NE(stmt, nullptr);
+  auto output = EmitNode(*stmt);
+  ExpectContainsAll(output, {"ReportLaunchedOm2Task", "PtrToValue(", "host_addr"});
+}
+
 TEST_F(Om2CodegenUt, TaskCodeBuilderUtil_BuildReportTaskPreprocessCall_NoArgsTable) {
   AstContext ctx;
   AstBuildContext ast(ctx);
@@ -2184,6 +2213,33 @@ TEST_F(Om2CodegenUt, TaskCodeBuilderUtil_BuildReportTaskPreprocessCall_WithRawAd
   ASSERT_NE(result_expr, nullptr);
   auto output = EmitNode(*result_expr);
   ExpectContainsAll(output, {"ReportOm2TaskPreprocess", "raw_pre_op"});
+}
+
+TEST_F(Om2CodegenUt, TaskCodeBuilderUtil_BuildReportTaskPreprocessCall_WithArgsTableEntry) {
+  AstContext ctx;
+  AstBuildContext ast(ctx);
+
+  TaskSemanticHeader header;
+  header.op_name = "args_table_pre_op";
+  header.op_type = "ArgsTablePreOp";
+  header.op_desc_id = 6;
+  ArgsTableEntrySemantic args_table_entry;
+  args_table_entry.table_index = 3U;
+  args_table_entry.args_size = 256U;
+
+  auto model_id = ast.Var("uint32_t", "model_id");
+  auto instance_handle = ast.Var("void *", "instance_handle");
+  auto args_table = ast.Var("const ArgsTable *", "args_table");
+  auto stream = ast.Var("void *", "stream");
+  auto l0_info = ast.Var("const void *", "l0_info");
+
+  auto result = TaskCodeBuilderUtil::BuildReportTaskPreprocessCall(
+      ast, header, &args_table_entry, {}, {}, {}, ModelTaskType::MODEL_TASK_KERNEL, 1U, stream, model_id,
+      instance_handle, args_table, l0_info, true);
+  auto *result_expr = result.Get();
+  ASSERT_NE(result_expr, nullptr);
+  auto output = EmitNode(*result_expr);
+  ExpectContainsAll(output, {"ReportOm2TaskPreprocess", "PtrToValue(", "host_addr"});
 }
 
 TEST_F(Om2CodegenUt, TaskCodeBuilderUtil_RenderArgAddrField_Normal) {
@@ -3134,7 +3190,7 @@ TEST_F(Om2CodegenUt, ArgsManagerFileCodeGenerator_CopyArgsToDevice_CoverBranches
   const auto with_va2pa_output = EmitNode(*with_va2pa_method);
   ExpectContainsAll(with_va2pa_output,
                     {"aclError Om2ArgsTable::CopyArgsToDevice(void *stream, bool is_async) {\n",
-                     "OM2_CHK_STATUS(rtDevVA2PA((uint64_t)dev_args_[i], args_sizes_[i], stream, is_async));\n"});
+                     "OM2_CHK_STATUS(rtDevVA2PA(PtrToValue(dev_args_[i]), args_sizes_[i], stream, is_async));\n"});
   EXPECT_EQ(with_va2pa_output.find("(void)stream;"), std::string::npos);
 
   Om2CodegenModel without_va2pa_model;

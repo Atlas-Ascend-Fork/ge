@@ -1535,6 +1535,12 @@ Status GenerateProgramFiles(ProgramGenerator &generator, std::map<GeneratedFileI
   return SUCCESS;
 }
 
+// 指针转 uint64_t 须经 PtrToValue（按 uintptr_t 零扩展）；32 位宿主机上 reinterpret_cast<uint64_t>(void *)
+// 会做符号扩展，地址最高位为 1 时高 32 位被污染
+void ExpectNoPointerReinterpretCastToUint64(const std::string &source) {
+  EXPECT_EQ(source.find("reinterpret_cast<uint64_t>("), std::string::npos);
+}
+
 std::string GetExpectedArgsManagerSource() {
   return R"(#line 1 "g1_args_manager.cpp"
 #include "g1_internal.h"
@@ -1660,7 +1666,7 @@ aclError Om2ArgsTable::CopyArgsToDevice(void *stream, bool is_async) {
   for (size_t i = 0; (i < args_sizes_.size()); i++) {
     if (args_sizes_[i] > 0) {
       OM2_CHK_STATUS(aclrtMemcpy(dev_args_[i], args_sizes_[i], host_args_[i].data(), args_sizes_[i], ACL_MEMCPY_HOST_TO_DEVICE));
-      OM2_CHK_STATUS(rtDevVA2PA((uint64_t)dev_args_[i], args_sizes_[i], stream, is_async));
+      OM2_CHK_STATUS(rtDevVA2PA(PtrToValue(dev_args_[i]), args_sizes_[i], stream, is_async));
     }
   }
   return ACL_SUCCESS;
@@ -2255,9 +2261,9 @@ inline std::vector<uint64_t> FlattenHostArgs(Args&&... args) {
   auto append_arg = [&](auto&& arg) {
     using T = std::decay_t<decltype(arg)>;
     if constexpr (std::is_pointer_v<T>) {
-      buf.push_back(reinterpret_cast<uint64_t>(arg));
+      buf.push_back(PtrToValue(arg));
     } else if constexpr (std::is_same_v<T, gert::Tensor>) {
-      buf.push_back(reinterpret_cast<uint64_t>(arg.GetAddr()));
+      buf.push_back(PtrToValue(arg.GetAddr()));
     } else if constexpr (std::is_same_v<T, std::vector<int64_t>>) {
       for (auto d : arg) buf.push_back(static_cast<uint64_t>(d));
     } else if constexpr (std::is_integral_v<T>) {
@@ -3294,7 +3300,7 @@ aclError AssembleAicpuArgs(const uint8_t *args, size_t args_len, void *ext_info_
   memcpy_s(tmp_args.get(), args_len, args, args_len);
   const auto aicpu_param_head = reinterpret_cast<AicpuParamHead *>(tmp_args.get());
   aicpu_param_head->extInfoLength = static_cast<uint32_t>(ext_info_len);
-  uint64_t ext_info_addr_value = reinterpret_cast<uint64_t>(ext_info_addr);
+  uint64_t ext_info_addr_value = PtrToValue(ext_info_addr);
   memcpy_s((tmp_args.get() + kAicpuArgsExtInfoAddrOffset), sizeof(uint64_t), &ext_info_addr_value, sizeof(uint64_t));
   size_t addrs_size = (sizeof(uint64_t) * io_addr.size());
   memcpy_s((tmp_args.get() + kAicpuArgsio_addr_offset), addrs_size, io_addr.data(), addrs_size);
@@ -3350,7 +3356,7 @@ aclError DispatchKernelAicore(const TaskDispatchInfo *op, const DispatchOpContex
       case OP_ARG_CONST_TENSOR:
       case OP_ARG_VAR_TENSOR:
         {
-          _addr = reinterpret_cast<uint64_t>(ResolveOpAddr(a.addr.mem_src, a.addr.index, a.addr.offset, ctx.total_dev_mem_ptr, ctx.session_scope_mem_ptr, ctx.constants, ctx.var_addrs, ctx.ts_mem_ptrs));
+          _addr = PtrToValue(ResolveOpAddr(a.addr.mem_src, a.addr.index, a.addr.offset, ctx.total_dev_mem_ptr, ctx.session_scope_mem_ptr, ctx.constants, ctx.var_addrs, ctx.ts_mem_ptrs));
           io_tensors.push_back(BuildTensor(reinterpret_cast<void *>(_addr), a.data.tensor.size, a.data.tensor.data_type, a.data.tensor.format, a.data.tensor.shape, a.data.tensor.shape_dims));
           GertModelTaskIoEntry _entry = {sizeof(GertModelTaskIoEntry), &io_tensors.back(), a.data.tensor.args_offset};
           if ((a.type == OP_ARG_INPUT) || (a.type == OP_ARG_CONST_TENSOR)) {
@@ -3362,7 +3368,7 @@ aclError DispatchKernelAicore(const TaskDispatchInfo *op, const DispatchOpContex
         }
       case OP_ARG_WORKSPACE:
         {
-          _addr = reinterpret_cast<uint64_t>(ResolveOpAddr(a.addr.mem_src, a.addr.index, a.addr.offset, ctx.total_dev_mem_ptr, ctx.session_scope_mem_ptr, ctx.constants, ctx.var_addrs, ctx.ts_mem_ptrs));
+          _addr = PtrToValue(ResolveOpAddr(a.addr.mem_src, a.addr.index, a.addr.offset, ctx.total_dev_mem_ptr, ctx.session_scope_mem_ptr, ctx.constants, ctx.var_addrs, ctx.ts_mem_ptrs));
           report_workspace_addrs.push_back(_addr);
           report_workspace_sizes.push_back(a.data.tensor.size);
           break;
@@ -3371,7 +3377,7 @@ aclError DispatchKernelAicore(const TaskDispatchInfo *op, const DispatchOpContex
         {
           void *_desc = ctx.args_table.GetDevArgAddr(a.data.custom_value, 0);
           OM2_CHK_NOTNULL(_desc);
-          _addr = reinterpret_cast<uint64_t>(_desc);
+          _addr = PtrToValue(_desc);
           break;
         }
       case OP_ARG_SHAPE_INFO:
@@ -3390,19 +3396,19 @@ aclError DispatchKernelAicore(const TaskDispatchInfo *op, const DispatchOpContex
         {
           void *_ffts = nullptr;
           OM2_CHK_STATUS(aclrtGetHardwareSyncAddr(&_ffts));
-          _addr = reinterpret_cast<uint64_t>(_ffts);
+          _addr = PtrToValue(_ffts);
           break;
         }
       case OP_ARG_EVENT_ADDR:
         {
           void *_event = nullptr;
           OM2_CHK_STATUS(GetEventIdAddr(_event, ctx.event_id_mem_map, static_cast<uint32_t>(a.data.custom_value), ctx.dev_dynamic_mem_ptrs));
-          _addr = reinterpret_cast<uint64_t>(_event);
+          _addr = PtrToValue(_event);
           break;
         }
       case OP_ARG_OVERFLOW_ADDR:
         {
-          _addr = reinterpret_cast<uint64_t>(ctx.overflow_addr);
+          _addr = PtrToValue(ctx.overflow_addr);
           break;
         }
       case OP_ARG_TILING:
@@ -3410,7 +3416,7 @@ aclError DispatchKernelAicore(const TaskDispatchInfo *op, const DispatchOpContex
           void *_tiling = nullptr;
           OM2_CHK_STATUS(MallocDeviceMemory(_tiling, a.data.tiling.raw_data_len, 2U, ctx.dev_dynamic_mem_ptrs));
           OM2_CHK_STATUS(aclrtMemcpy(_tiling, a.data.tiling.raw_data_len, a.data.tiling.raw_data, a.data.tiling.raw_data_len, ACL_MEMCPY_HOST_TO_DEVICE));
-          _addr = reinterpret_cast<uint64_t>(_tiling);
+          _addr = PtrToValue(_tiling);
           break;
         }
       default:
@@ -3423,7 +3429,7 @@ aclError DispatchKernelAicore(const TaskDispatchInfo *op, const DispatchOpContex
   }
   GertModelTaskRawInfo task_raw_info = {1U, op->dispatch_info.aicore.slot_args.need_assert_or_printf, static_cast<uint64_t>(op->dispatch_info.aicore.slot_args.slots_num), op->dispatch_info.aicore.slot_args.slot_info};
   GertModelTaskDesc task_info;
-  OM2_CHK_STATUS(AssembleOm2TaskInfo(&task_info, op->op_name, op->dispatch_info.aicore.op_type, 0U, op->dispatch_info.aicore.stream_id, op->dispatch_info.aicore.block_dim, 0U, reinterpret_cast<uintptr_t>(args_info->dev_addr), args_info->size, report_inputs.data(), static_cast<uint64_t>(report_inputs.size()), report_outputs.data(), static_cast<uint32_t>(report_outputs.size()), report_workspace_addrs.data(), report_workspace_sizes.data(), static_cast<uint32_t>(report_workspace_addrs.size()), op->dispatch_info.aicore.task_type, ctx.stream_list[op->dispatch_info.aicore.stream_id], 0U, 0U, op->dispatch_info.aicore.fusion_op.original_op_names, op->dispatch_info.aicore.fusion_op.input_mem_size, op->dispatch_info.aicore.fusion_op.output_mem_size, op->dispatch_info.aicore.fusion_op.workspace_mem_size, op->dispatch_info.aicore.fusion_op.weight_mem_size, op->dispatch_info.aicore.op_impl_mode, op->dispatch_info.aicore.prof_ge_task_type, op->dispatch_info.aicore.prof_block_dim));
+  OM2_CHK_STATUS(AssembleOm2TaskInfo(&task_info, op->op_name, op->dispatch_info.aicore.op_type, 0U, op->dispatch_info.aicore.stream_id, op->dispatch_info.aicore.block_dim, 0U, PtrToValue(args_info->host_addr), args_info->size, report_inputs.data(), static_cast<uint64_t>(report_inputs.size()), report_outputs.data(), static_cast<uint32_t>(report_outputs.size()), report_workspace_addrs.data(), report_workspace_sizes.data(), static_cast<uint32_t>(report_workspace_addrs.size()), op->dispatch_info.aicore.task_type, ctx.stream_list[op->dispatch_info.aicore.stream_id], 0U, 0U, op->dispatch_info.aicore.fusion_op.original_op_names, op->dispatch_info.aicore.fusion_op.input_mem_size, op->dispatch_info.aicore.fusion_op.output_mem_size, op->dispatch_info.aicore.fusion_op.workspace_mem_size, op->dispatch_info.aicore.fusion_op.weight_mem_size, op->dispatch_info.aicore.op_impl_mode, op->dispatch_info.aicore.prof_ge_task_type, op->dispatch_info.aicore.prof_block_dim));
   OM2_CHK_STATUS(aclrtStreamGetId(task_info.stream, reinterpret_cast<int32_t *>(&task_info.stream_id)));
   task_info.kernel_type = op->dispatch_info.aicore.kernel_type;
   task_info.task_raw_info = &task_raw_info;
@@ -3462,7 +3468,7 @@ aclError DispatchKernelAicpu(const TaskDispatchInfo *op, const DispatchOpContext
     if (a.type == OP_ARG_OPTIONAL_EMPTY) {
       _addr = 0U;
     } else {
-      _addr = reinterpret_cast<uint64_t>(ResolveOpAddr(a.addr.mem_src, a.addr.index, a.addr.offset, ctx.total_dev_mem_ptr, ctx.session_scope_mem_ptr, ctx.constants, ctx.var_addrs, ctx.ts_mem_ptrs));
+      _addr = PtrToValue(ResolveOpAddr(a.addr.mem_src, a.addr.index, a.addr.offset, ctx.total_dev_mem_ptr, ctx.session_scope_mem_ptr, ctx.constants, ctx.var_addrs, ctx.ts_mem_ptrs));
       aicpu_io_tensors.push_back(BuildTensor(reinterpret_cast<void *>(_addr), a.data.tensor.size, a.data.tensor.data_type, a.data.tensor.format, a.data.tensor.shape, a.data.tensor.shape_dims));
       GertModelTaskIoEntry _entry = {sizeof(GertModelTaskIoEntry), &aicpu_io_tensors.back(), a.data.tensor.args_offset};
       if (a.type != OP_ARG_OUTPUT) {
@@ -3483,7 +3489,7 @@ aclError DispatchKernelAicpu(const TaskDispatchInfo *op, const DispatchOpContext
   OM2_CHK_STATUS(AssembleAicpuArgs(args_blob, args_blob_len, ctx.dev_ext_info_mem_ptrs[op->dispatch_info.aicpu.aicpu_task_index], ext_info_blob_len, iow_addr, aicpu_args_var.data()));
   ArgsInfo *aicpu_args_info = ctx.args_table.GetArgsInfo(aicpu_args_idx);
   GertModelTaskDesc aicpu_task_info;
-  OM2_CHK_STATUS(AssembleOm2TaskInfo(&aicpu_task_info, op->op_name, op->dispatch_info.aicpu.op_type, 0U, op->dispatch_info.aicpu.stream_id, op->dispatch_info.aicpu.block_dim, 0U, reinterpret_cast<uintptr_t>(aicpu_args_info->dev_addr), aicpu_args_info->size, aicpu_report_inputs.data(), static_cast<uint64_t>(aicpu_report_inputs.size()), aicpu_report_outputs.data(), static_cast<uint32_t>(aicpu_report_outputs.size()), nullptr, nullptr, 0U, op->dispatch_info.aicpu.task_type, ctx.stream_list[op->dispatch_info.aicpu.stream_id], 0U, 0U, nullptr, 0UL, 0UL, 0UL, 0UL, op->dispatch_info.aicpu.op_impl_mode, op->dispatch_info.aicpu.prof_ge_task_type, op->dispatch_info.aicpu.prof_block_dim));
+  OM2_CHK_STATUS(AssembleOm2TaskInfo(&aicpu_task_info, op->op_name, op->dispatch_info.aicpu.op_type, 0U, op->dispatch_info.aicpu.stream_id, op->dispatch_info.aicpu.block_dim, 0U, PtrToValue(aicpu_args_info->host_addr), aicpu_args_info->size, aicpu_report_inputs.data(), static_cast<uint64_t>(aicpu_report_inputs.size()), aicpu_report_outputs.data(), static_cast<uint32_t>(aicpu_report_outputs.size()), nullptr, nullptr, 0U, op->dispatch_info.aicpu.task_type, ctx.stream_list[op->dispatch_info.aicpu.stream_id], 0U, 0U, nullptr, 0UL, 0UL, 0UL, 0UL, op->dispatch_info.aicpu.op_impl_mode, op->dispatch_info.aicpu.prof_ge_task_type, op->dispatch_info.aicpu.prof_block_dim));
   OM2_CHK_STATUS(aclrtStreamGetId(aicpu_task_info.stream, reinterpret_cast<int32_t *>(&aicpu_task_info.stream_id)));
   aicpu_task_info.kernel_type = op->dispatch_info.aicpu.kernel_type;
   GertModelLaunchKernelV2Params aicpu_launch_kernel_v2_params = {};
@@ -3996,7 +4002,7 @@ aclError AssembleAicpuArgs(const uint8_t *args, size_t args_len, void *ext_info_
   memcpy_s(tmp_args.get(), args_len, args, args_len);
   const auto aicpu_param_head = reinterpret_cast<AicpuParamHead *>(tmp_args.get());
   aicpu_param_head->extInfoLength = static_cast<uint32_t>(ext_info_len);
-  uint64_t ext_info_addr_value = reinterpret_cast<uint64_t>(ext_info_addr);
+  uint64_t ext_info_addr_value = PtrToValue(ext_info_addr);
   memcpy_s((tmp_args.get() + kAicpuArgsExtInfoAddrOffset), sizeof(uint64_t), &ext_info_addr_value, sizeof(uint64_t));
   size_t addrs_size = (sizeof(uint64_t) * io_addr.size());
   memcpy_s((tmp_args.get() + kAicpuArgsio_addr_offset), addrs_size, io_addr.data(), addrs_size);
@@ -4052,7 +4058,7 @@ aclError DispatchKernelAicore(const TaskDispatchInfo *op, const DispatchOpContex
       case OP_ARG_CONST_TENSOR:
       case OP_ARG_VAR_TENSOR:
         {
-          _addr = reinterpret_cast<uint64_t>(ResolveOpAddr(a.addr.mem_src, a.addr.index, a.addr.offset, ctx.total_dev_mem_ptr, ctx.session_scope_mem_ptr, ctx.constants, ctx.var_addrs, ctx.ts_mem_ptrs));
+          _addr = PtrToValue(ResolveOpAddr(a.addr.mem_src, a.addr.index, a.addr.offset, ctx.total_dev_mem_ptr, ctx.session_scope_mem_ptr, ctx.constants, ctx.var_addrs, ctx.ts_mem_ptrs));
           io_tensors.push_back(BuildTensor(reinterpret_cast<void *>(_addr), a.data.tensor.size, a.data.tensor.data_type, a.data.tensor.format, a.data.tensor.shape, a.data.tensor.shape_dims));
           GertModelTaskIoEntry _entry = {sizeof(GertModelTaskIoEntry), &io_tensors.back(), a.data.tensor.args_offset};
           if ((a.type == OP_ARG_INPUT) || (a.type == OP_ARG_CONST_TENSOR)) {
@@ -4064,7 +4070,7 @@ aclError DispatchKernelAicore(const TaskDispatchInfo *op, const DispatchOpContex
         }
       case OP_ARG_WORKSPACE:
         {
-          _addr = reinterpret_cast<uint64_t>(ResolveOpAddr(a.addr.mem_src, a.addr.index, a.addr.offset, ctx.total_dev_mem_ptr, ctx.session_scope_mem_ptr, ctx.constants, ctx.var_addrs, ctx.ts_mem_ptrs));
+          _addr = PtrToValue(ResolveOpAddr(a.addr.mem_src, a.addr.index, a.addr.offset, ctx.total_dev_mem_ptr, ctx.session_scope_mem_ptr, ctx.constants, ctx.var_addrs, ctx.ts_mem_ptrs));
           report_workspace_addrs.push_back(_addr);
           report_workspace_sizes.push_back(a.data.tensor.size);
           break;
@@ -4073,7 +4079,7 @@ aclError DispatchKernelAicore(const TaskDispatchInfo *op, const DispatchOpContex
         {
           void *_desc = ctx.args_table.GetDevArgAddr(a.data.custom_value, 0);
           OM2_CHK_NOTNULL(_desc);
-          _addr = reinterpret_cast<uint64_t>(_desc);
+          _addr = PtrToValue(_desc);
           break;
         }
       case OP_ARG_SHAPE_INFO:
@@ -4092,19 +4098,19 @@ aclError DispatchKernelAicore(const TaskDispatchInfo *op, const DispatchOpContex
         {
           void *_ffts = nullptr;
           OM2_CHK_STATUS(aclrtGetHardwareSyncAddr(&_ffts));
-          _addr = reinterpret_cast<uint64_t>(_ffts);
+          _addr = PtrToValue(_ffts);
           break;
         }
       case OP_ARG_EVENT_ADDR:
         {
           void *_event = nullptr;
           OM2_CHK_STATUS(GetEventIdAddr(_event, ctx.event_id_mem_map, static_cast<uint32_t>(a.data.custom_value), ctx.dev_dynamic_mem_ptrs));
-          _addr = reinterpret_cast<uint64_t>(_event);
+          _addr = PtrToValue(_event);
           break;
         }
       case OP_ARG_OVERFLOW_ADDR:
         {
-          _addr = reinterpret_cast<uint64_t>(ctx.overflow_addr);
+          _addr = PtrToValue(ctx.overflow_addr);
           break;
         }
       case OP_ARG_TILING:
@@ -4112,7 +4118,7 @@ aclError DispatchKernelAicore(const TaskDispatchInfo *op, const DispatchOpContex
           void *_tiling = nullptr;
           OM2_CHK_STATUS(MallocDeviceMemory(_tiling, a.data.tiling.raw_data_len, 2U, ctx.dev_dynamic_mem_ptrs));
           OM2_CHK_STATUS(aclrtMemcpy(_tiling, a.data.tiling.raw_data_len, a.data.tiling.raw_data, a.data.tiling.raw_data_len, ACL_MEMCPY_HOST_TO_DEVICE));
-          _addr = reinterpret_cast<uint64_t>(_tiling);
+          _addr = PtrToValue(_tiling);
           break;
         }
       default:
@@ -4125,7 +4131,7 @@ aclError DispatchKernelAicore(const TaskDispatchInfo *op, const DispatchOpContex
   }
   GertModelTaskRawInfo task_raw_info = {1U, op->dispatch_info.aicore.slot_args.need_assert_or_printf, static_cast<uint64_t>(op->dispatch_info.aicore.slot_args.slots_num), op->dispatch_info.aicore.slot_args.slot_info};
   GertModelTaskDesc task_info;
-  OM2_CHK_STATUS(AssembleOm2TaskInfo(&task_info, op->op_name, op->dispatch_info.aicore.op_type, 0U, op->dispatch_info.aicore.stream_id, op->dispatch_info.aicore.block_dim, 0U, reinterpret_cast<uintptr_t>(args_info->dev_addr), args_info->size, report_inputs.data(), static_cast<uint64_t>(report_inputs.size()), report_outputs.data(), static_cast<uint32_t>(report_outputs.size()), report_workspace_addrs.data(), report_workspace_sizes.data(), static_cast<uint32_t>(report_workspace_addrs.size()), op->dispatch_info.aicore.task_type, ctx.stream_list[op->dispatch_info.aicore.stream_id], 0U, 0U, op->dispatch_info.aicore.fusion_op.original_op_names, op->dispatch_info.aicore.fusion_op.input_mem_size, op->dispatch_info.aicore.fusion_op.output_mem_size, op->dispatch_info.aicore.fusion_op.workspace_mem_size, op->dispatch_info.aicore.fusion_op.weight_mem_size, op->dispatch_info.aicore.op_impl_mode, op->dispatch_info.aicore.prof_ge_task_type, op->dispatch_info.aicore.prof_block_dim));
+  OM2_CHK_STATUS(AssembleOm2TaskInfo(&task_info, op->op_name, op->dispatch_info.aicore.op_type, 0U, op->dispatch_info.aicore.stream_id, op->dispatch_info.aicore.block_dim, 0U, PtrToValue(args_info->host_addr), args_info->size, report_inputs.data(), static_cast<uint64_t>(report_inputs.size()), report_outputs.data(), static_cast<uint32_t>(report_outputs.size()), report_workspace_addrs.data(), report_workspace_sizes.data(), static_cast<uint32_t>(report_workspace_addrs.size()), op->dispatch_info.aicore.task_type, ctx.stream_list[op->dispatch_info.aicore.stream_id], 0U, 0U, op->dispatch_info.aicore.fusion_op.original_op_names, op->dispatch_info.aicore.fusion_op.input_mem_size, op->dispatch_info.aicore.fusion_op.output_mem_size, op->dispatch_info.aicore.fusion_op.workspace_mem_size, op->dispatch_info.aicore.fusion_op.weight_mem_size, op->dispatch_info.aicore.op_impl_mode, op->dispatch_info.aicore.prof_ge_task_type, op->dispatch_info.aicore.prof_block_dim));
   OM2_CHK_STATUS(aclrtStreamGetId(task_info.stream, reinterpret_cast<int32_t *>(&task_info.stream_id)));
   task_info.kernel_type = op->dispatch_info.aicore.kernel_type;
   task_info.task_raw_info = &task_raw_info;
@@ -4164,7 +4170,7 @@ aclError DispatchKernelAicpu(const TaskDispatchInfo *op, const DispatchOpContext
     if (a.type == OP_ARG_OPTIONAL_EMPTY) {
       _addr = 0U;
     } else {
-      _addr = reinterpret_cast<uint64_t>(ResolveOpAddr(a.addr.mem_src, a.addr.index, a.addr.offset, ctx.total_dev_mem_ptr, ctx.session_scope_mem_ptr, ctx.constants, ctx.var_addrs, ctx.ts_mem_ptrs));
+      _addr = PtrToValue(ResolveOpAddr(a.addr.mem_src, a.addr.index, a.addr.offset, ctx.total_dev_mem_ptr, ctx.session_scope_mem_ptr, ctx.constants, ctx.var_addrs, ctx.ts_mem_ptrs));
       aicpu_io_tensors.push_back(BuildTensor(reinterpret_cast<void *>(_addr), a.data.tensor.size, a.data.tensor.data_type, a.data.tensor.format, a.data.tensor.shape, a.data.tensor.shape_dims));
       GertModelTaskIoEntry _entry = {sizeof(GertModelTaskIoEntry), &aicpu_io_tensors.back(), a.data.tensor.args_offset};
       if (a.type != OP_ARG_OUTPUT) {
@@ -4185,7 +4191,7 @@ aclError DispatchKernelAicpu(const TaskDispatchInfo *op, const DispatchOpContext
   OM2_CHK_STATUS(AssembleAicpuArgs(args_blob, args_blob_len, ctx.dev_ext_info_mem_ptrs[op->dispatch_info.aicpu.aicpu_task_index], ext_info_blob_len, iow_addr, aicpu_args_var.data()));
   ArgsInfo *aicpu_args_info = ctx.args_table.GetArgsInfo(aicpu_args_idx);
   GertModelTaskDesc aicpu_task_info;
-  OM2_CHK_STATUS(AssembleOm2TaskInfo(&aicpu_task_info, op->op_name, op->dispatch_info.aicpu.op_type, 0U, op->dispatch_info.aicpu.stream_id, op->dispatch_info.aicpu.block_dim, 0U, reinterpret_cast<uintptr_t>(aicpu_args_info->dev_addr), aicpu_args_info->size, aicpu_report_inputs.data(), static_cast<uint64_t>(aicpu_report_inputs.size()), aicpu_report_outputs.data(), static_cast<uint32_t>(aicpu_report_outputs.size()), nullptr, nullptr, 0U, op->dispatch_info.aicpu.task_type, ctx.stream_list[op->dispatch_info.aicpu.stream_id], 0U, 0U, nullptr, 0UL, 0UL, 0UL, 0UL, op->dispatch_info.aicpu.op_impl_mode, op->dispatch_info.aicpu.prof_ge_task_type, op->dispatch_info.aicpu.prof_block_dim));
+  OM2_CHK_STATUS(AssembleOm2TaskInfo(&aicpu_task_info, op->op_name, op->dispatch_info.aicpu.op_type, 0U, op->dispatch_info.aicpu.stream_id, op->dispatch_info.aicpu.block_dim, 0U, PtrToValue(aicpu_args_info->host_addr), aicpu_args_info->size, aicpu_report_inputs.data(), static_cast<uint64_t>(aicpu_report_inputs.size()), aicpu_report_outputs.data(), static_cast<uint32_t>(aicpu_report_outputs.size()), nullptr, nullptr, 0U, op->dispatch_info.aicpu.task_type, ctx.stream_list[op->dispatch_info.aicpu.stream_id], 0U, 0U, nullptr, 0UL, 0UL, 0UL, 0UL, op->dispatch_info.aicpu.op_impl_mode, op->dispatch_info.aicpu.prof_ge_task_type, op->dispatch_info.aicpu.prof_block_dim));
   OM2_CHK_STATUS(aclrtStreamGetId(aicpu_task_info.stream, reinterpret_cast<int32_t *>(&aicpu_task_info.stream_id)));
   aicpu_task_info.kernel_type = op->dispatch_info.aicpu.kernel_type;
   GertModelLaunchKernelV2Params aicpu_launch_kernel_v2_params = {};
@@ -4550,6 +4556,9 @@ TEST_F(ProgramGeneratorUt, GenerateLoadAndRunSource_HcclDirectIo_CopyMode_Ok) {
   EXPECT_NE(load_run.find("exceeds model output size"), std::string::npos);
   // need_refresh 烘焙为 0（FeatureMap 刷新默认关闭）
   EXPECT_NE(load_run.find(".need_refresh = 0"), std::string::npos);
+  // 通信算子 IO 地址槽按 uint64_t 零扩展写入
+  EXPECT_NE(load_run.find("PtrToValue(ResolveOpAddr("), std::string::npos);
+  ExpectNoPointerReinterpretCastToUint64(load_run);
 }
 
 TEST_F(ProgramGeneratorUt, GenerateLoadAndRunSource_AicpuEmptyShape_Ok) {
@@ -4753,7 +4762,7 @@ aclError AssembleAicpuArgs(const uint8_t *args, size_t args_len, void *ext_info_
   memcpy_s(tmp_args.get(), args_len, args, args_len);
   const auto aicpu_param_head = reinterpret_cast<AicpuParamHead *>(tmp_args.get());
   aicpu_param_head->extInfoLength = static_cast<uint32_t>(ext_info_len);
-  uint64_t ext_info_addr_value = reinterpret_cast<uint64_t>(ext_info_addr);
+  uint64_t ext_info_addr_value = PtrToValue(ext_info_addr);
   memcpy_s((tmp_args.get() + kAicpuArgsExtInfoAddrOffset), sizeof(uint64_t), &ext_info_addr_value, sizeof(uint64_t));
   size_t addrs_size = (sizeof(uint64_t) * io_addr.size());
   memcpy_s((tmp_args.get() + kAicpuArgsio_addr_offset), addrs_size, io_addr.data(), addrs_size);
@@ -4809,7 +4818,7 @@ aclError DispatchKernelAicore(const TaskDispatchInfo *op, const DispatchOpContex
       case OP_ARG_CONST_TENSOR:
       case OP_ARG_VAR_TENSOR:
         {
-          _addr = reinterpret_cast<uint64_t>(ResolveOpAddr(a.addr.mem_src, a.addr.index, a.addr.offset, ctx.total_dev_mem_ptr, ctx.session_scope_mem_ptr, ctx.constants, ctx.var_addrs, ctx.ts_mem_ptrs));
+          _addr = PtrToValue(ResolveOpAddr(a.addr.mem_src, a.addr.index, a.addr.offset, ctx.total_dev_mem_ptr, ctx.session_scope_mem_ptr, ctx.constants, ctx.var_addrs, ctx.ts_mem_ptrs));
           io_tensors.push_back(BuildTensor(reinterpret_cast<void *>(_addr), a.data.tensor.size, a.data.tensor.data_type, a.data.tensor.format, a.data.tensor.shape, a.data.tensor.shape_dims));
           GertModelTaskIoEntry _entry = {sizeof(GertModelTaskIoEntry), &io_tensors.back(), a.data.tensor.args_offset};
           if ((a.type == OP_ARG_INPUT) || (a.type == OP_ARG_CONST_TENSOR)) {
@@ -4821,7 +4830,7 @@ aclError DispatchKernelAicore(const TaskDispatchInfo *op, const DispatchOpContex
         }
       case OP_ARG_WORKSPACE:
         {
-          _addr = reinterpret_cast<uint64_t>(ResolveOpAddr(a.addr.mem_src, a.addr.index, a.addr.offset, ctx.total_dev_mem_ptr, ctx.session_scope_mem_ptr, ctx.constants, ctx.var_addrs, ctx.ts_mem_ptrs));
+          _addr = PtrToValue(ResolveOpAddr(a.addr.mem_src, a.addr.index, a.addr.offset, ctx.total_dev_mem_ptr, ctx.session_scope_mem_ptr, ctx.constants, ctx.var_addrs, ctx.ts_mem_ptrs));
           report_workspace_addrs.push_back(_addr);
           report_workspace_sizes.push_back(a.data.tensor.size);
           break;
@@ -4830,7 +4839,7 @@ aclError DispatchKernelAicore(const TaskDispatchInfo *op, const DispatchOpContex
         {
           void *_desc = ctx.args_table.GetDevArgAddr(a.data.custom_value, 0);
           OM2_CHK_NOTNULL(_desc);
-          _addr = reinterpret_cast<uint64_t>(_desc);
+          _addr = PtrToValue(_desc);
           break;
         }
       case OP_ARG_SHAPE_INFO:
@@ -4849,19 +4858,19 @@ aclError DispatchKernelAicore(const TaskDispatchInfo *op, const DispatchOpContex
         {
           void *_ffts = nullptr;
           OM2_CHK_STATUS(aclrtGetHardwareSyncAddr(&_ffts));
-          _addr = reinterpret_cast<uint64_t>(_ffts);
+          _addr = PtrToValue(_ffts);
           break;
         }
       case OP_ARG_EVENT_ADDR:
         {
           void *_event = nullptr;
           OM2_CHK_STATUS(GetEventIdAddr(_event, ctx.event_id_mem_map, static_cast<uint32_t>(a.data.custom_value), ctx.dev_dynamic_mem_ptrs));
-          _addr = reinterpret_cast<uint64_t>(_event);
+          _addr = PtrToValue(_event);
           break;
         }
       case OP_ARG_OVERFLOW_ADDR:
         {
-          _addr = reinterpret_cast<uint64_t>(ctx.overflow_addr);
+          _addr = PtrToValue(ctx.overflow_addr);
           break;
         }
       case OP_ARG_TILING:
@@ -4869,7 +4878,7 @@ aclError DispatchKernelAicore(const TaskDispatchInfo *op, const DispatchOpContex
           void *_tiling = nullptr;
           OM2_CHK_STATUS(MallocDeviceMemory(_tiling, a.data.tiling.raw_data_len, 2U, ctx.dev_dynamic_mem_ptrs));
           OM2_CHK_STATUS(aclrtMemcpy(_tiling, a.data.tiling.raw_data_len, a.data.tiling.raw_data, a.data.tiling.raw_data_len, ACL_MEMCPY_HOST_TO_DEVICE));
-          _addr = reinterpret_cast<uint64_t>(_tiling);
+          _addr = PtrToValue(_tiling);
           break;
         }
       default:
@@ -4882,7 +4891,7 @@ aclError DispatchKernelAicore(const TaskDispatchInfo *op, const DispatchOpContex
   }
   GertModelTaskRawInfo task_raw_info = {1U, op->dispatch_info.aicore.slot_args.need_assert_or_printf, static_cast<uint64_t>(op->dispatch_info.aicore.slot_args.slots_num), op->dispatch_info.aicore.slot_args.slot_info};
   GertModelTaskDesc task_info;
-  OM2_CHK_STATUS(AssembleOm2TaskInfo(&task_info, op->op_name, op->dispatch_info.aicore.op_type, 0U, op->dispatch_info.aicore.stream_id, op->dispatch_info.aicore.block_dim, 0U, reinterpret_cast<uintptr_t>(args_info->dev_addr), args_info->size, report_inputs.data(), static_cast<uint64_t>(report_inputs.size()), report_outputs.data(), static_cast<uint32_t>(report_outputs.size()), report_workspace_addrs.data(), report_workspace_sizes.data(), static_cast<uint32_t>(report_workspace_addrs.size()), op->dispatch_info.aicore.task_type, ctx.stream_list[op->dispatch_info.aicore.stream_id], 0U, 0U, op->dispatch_info.aicore.fusion_op.original_op_names, op->dispatch_info.aicore.fusion_op.input_mem_size, op->dispatch_info.aicore.fusion_op.output_mem_size, op->dispatch_info.aicore.fusion_op.workspace_mem_size, op->dispatch_info.aicore.fusion_op.weight_mem_size, op->dispatch_info.aicore.op_impl_mode, op->dispatch_info.aicore.prof_ge_task_type, op->dispatch_info.aicore.prof_block_dim));
+  OM2_CHK_STATUS(AssembleOm2TaskInfo(&task_info, op->op_name, op->dispatch_info.aicore.op_type, 0U, op->dispatch_info.aicore.stream_id, op->dispatch_info.aicore.block_dim, 0U, PtrToValue(args_info->host_addr), args_info->size, report_inputs.data(), static_cast<uint64_t>(report_inputs.size()), report_outputs.data(), static_cast<uint32_t>(report_outputs.size()), report_workspace_addrs.data(), report_workspace_sizes.data(), static_cast<uint32_t>(report_workspace_addrs.size()), op->dispatch_info.aicore.task_type, ctx.stream_list[op->dispatch_info.aicore.stream_id], 0U, 0U, op->dispatch_info.aicore.fusion_op.original_op_names, op->dispatch_info.aicore.fusion_op.input_mem_size, op->dispatch_info.aicore.fusion_op.output_mem_size, op->dispatch_info.aicore.fusion_op.workspace_mem_size, op->dispatch_info.aicore.fusion_op.weight_mem_size, op->dispatch_info.aicore.op_impl_mode, op->dispatch_info.aicore.prof_ge_task_type, op->dispatch_info.aicore.prof_block_dim));
   OM2_CHK_STATUS(aclrtStreamGetId(task_info.stream, reinterpret_cast<int32_t *>(&task_info.stream_id)));
   task_info.kernel_type = op->dispatch_info.aicore.kernel_type;
   task_info.task_raw_info = &task_raw_info;
@@ -4921,7 +4930,7 @@ aclError DispatchKernelAicpu(const TaskDispatchInfo *op, const DispatchOpContext
     if (a.type == OP_ARG_OPTIONAL_EMPTY) {
       _addr = 0U;
     } else {
-      _addr = reinterpret_cast<uint64_t>(ResolveOpAddr(a.addr.mem_src, a.addr.index, a.addr.offset, ctx.total_dev_mem_ptr, ctx.session_scope_mem_ptr, ctx.constants, ctx.var_addrs, ctx.ts_mem_ptrs));
+      _addr = PtrToValue(ResolveOpAddr(a.addr.mem_src, a.addr.index, a.addr.offset, ctx.total_dev_mem_ptr, ctx.session_scope_mem_ptr, ctx.constants, ctx.var_addrs, ctx.ts_mem_ptrs));
       aicpu_io_tensors.push_back(BuildTensor(reinterpret_cast<void *>(_addr), a.data.tensor.size, a.data.tensor.data_type, a.data.tensor.format, a.data.tensor.shape, a.data.tensor.shape_dims));
       GertModelTaskIoEntry _entry = {sizeof(GertModelTaskIoEntry), &aicpu_io_tensors.back(), a.data.tensor.args_offset};
       if (a.type != OP_ARG_OUTPUT) {
@@ -4942,7 +4951,7 @@ aclError DispatchKernelAicpu(const TaskDispatchInfo *op, const DispatchOpContext
   OM2_CHK_STATUS(AssembleAicpuArgs(args_blob, args_blob_len, ctx.dev_ext_info_mem_ptrs[op->dispatch_info.aicpu.aicpu_task_index], ext_info_blob_len, iow_addr, aicpu_args_var.data()));
   ArgsInfo *aicpu_args_info = ctx.args_table.GetArgsInfo(aicpu_args_idx);
   GertModelTaskDesc aicpu_task_info;
-  OM2_CHK_STATUS(AssembleOm2TaskInfo(&aicpu_task_info, op->op_name, op->dispatch_info.aicpu.op_type, 0U, op->dispatch_info.aicpu.stream_id, op->dispatch_info.aicpu.block_dim, 0U, reinterpret_cast<uintptr_t>(aicpu_args_info->dev_addr), aicpu_args_info->size, aicpu_report_inputs.data(), static_cast<uint64_t>(aicpu_report_inputs.size()), aicpu_report_outputs.data(), static_cast<uint32_t>(aicpu_report_outputs.size()), nullptr, nullptr, 0U, op->dispatch_info.aicpu.task_type, ctx.stream_list[op->dispatch_info.aicpu.stream_id], 0U, 0U, nullptr, 0UL, 0UL, 0UL, 0UL, op->dispatch_info.aicpu.op_impl_mode, op->dispatch_info.aicpu.prof_ge_task_type, op->dispatch_info.aicpu.prof_block_dim));
+  OM2_CHK_STATUS(AssembleOm2TaskInfo(&aicpu_task_info, op->op_name, op->dispatch_info.aicpu.op_type, 0U, op->dispatch_info.aicpu.stream_id, op->dispatch_info.aicpu.block_dim, 0U, PtrToValue(aicpu_args_info->host_addr), aicpu_args_info->size, aicpu_report_inputs.data(), static_cast<uint64_t>(aicpu_report_inputs.size()), aicpu_report_outputs.data(), static_cast<uint32_t>(aicpu_report_outputs.size()), nullptr, nullptr, 0U, op->dispatch_info.aicpu.task_type, ctx.stream_list[op->dispatch_info.aicpu.stream_id], 0U, 0U, nullptr, 0UL, 0UL, 0UL, 0UL, op->dispatch_info.aicpu.op_impl_mode, op->dispatch_info.aicpu.prof_ge_task_type, op->dispatch_info.aicpu.prof_block_dim));
   OM2_CHK_STATUS(aclrtStreamGetId(aicpu_task_info.stream, reinterpret_cast<int32_t *>(&aicpu_task_info.stream_id)));
   aicpu_task_info.kernel_type = op->dispatch_info.aicpu.kernel_type;
   GertModelLaunchKernelV2Params aicpu_launch_kernel_v2_params = {};
@@ -5490,7 +5499,7 @@ aclError AssembleAicpuArgs(const uint8_t *args, size_t args_len, void *ext_info_
   memcpy_s(tmp_args.get(), args_len, args, args_len);
   const auto aicpu_param_head = reinterpret_cast<AicpuParamHead *>(tmp_args.get());
   aicpu_param_head->extInfoLength = static_cast<uint32_t>(ext_info_len);
-  uint64_t ext_info_addr_value = reinterpret_cast<uint64_t>(ext_info_addr);
+  uint64_t ext_info_addr_value = PtrToValue(ext_info_addr);
   memcpy_s((tmp_args.get() + kAicpuArgsExtInfoAddrOffset), sizeof(uint64_t), &ext_info_addr_value, sizeof(uint64_t));
   size_t addrs_size = (sizeof(uint64_t) * io_addr.size());
   memcpy_s((tmp_args.get() + kAicpuArgsio_addr_offset), addrs_size, io_addr.data(), addrs_size);
@@ -5546,7 +5555,7 @@ aclError DispatchKernelAicore(const TaskDispatchInfo *op, const DispatchOpContex
       case OP_ARG_CONST_TENSOR:
       case OP_ARG_VAR_TENSOR:
         {
-          _addr = reinterpret_cast<uint64_t>(ResolveOpAddr(a.addr.mem_src, a.addr.index, a.addr.offset, ctx.total_dev_mem_ptr, ctx.session_scope_mem_ptr, ctx.constants, ctx.var_addrs, ctx.ts_mem_ptrs));
+          _addr = PtrToValue(ResolveOpAddr(a.addr.mem_src, a.addr.index, a.addr.offset, ctx.total_dev_mem_ptr, ctx.session_scope_mem_ptr, ctx.constants, ctx.var_addrs, ctx.ts_mem_ptrs));
           io_tensors.push_back(BuildTensor(reinterpret_cast<void *>(_addr), a.data.tensor.size, a.data.tensor.data_type, a.data.tensor.format, a.data.tensor.shape, a.data.tensor.shape_dims));
           GertModelTaskIoEntry _entry = {sizeof(GertModelTaskIoEntry), &io_tensors.back(), a.data.tensor.args_offset};
           if ((a.type == OP_ARG_INPUT) || (a.type == OP_ARG_CONST_TENSOR)) {
@@ -5558,7 +5567,7 @@ aclError DispatchKernelAicore(const TaskDispatchInfo *op, const DispatchOpContex
         }
       case OP_ARG_WORKSPACE:
         {
-          _addr = reinterpret_cast<uint64_t>(ResolveOpAddr(a.addr.mem_src, a.addr.index, a.addr.offset, ctx.total_dev_mem_ptr, ctx.session_scope_mem_ptr, ctx.constants, ctx.var_addrs, ctx.ts_mem_ptrs));
+          _addr = PtrToValue(ResolveOpAddr(a.addr.mem_src, a.addr.index, a.addr.offset, ctx.total_dev_mem_ptr, ctx.session_scope_mem_ptr, ctx.constants, ctx.var_addrs, ctx.ts_mem_ptrs));
           report_workspace_addrs.push_back(_addr);
           report_workspace_sizes.push_back(a.data.tensor.size);
           break;
@@ -5567,7 +5576,7 @@ aclError DispatchKernelAicore(const TaskDispatchInfo *op, const DispatchOpContex
         {
           void *_desc = ctx.args_table.GetDevArgAddr(a.data.custom_value, 0);
           OM2_CHK_NOTNULL(_desc);
-          _addr = reinterpret_cast<uint64_t>(_desc);
+          _addr = PtrToValue(_desc);
           break;
         }
       case OP_ARG_SHAPE_INFO:
@@ -5586,19 +5595,19 @@ aclError DispatchKernelAicore(const TaskDispatchInfo *op, const DispatchOpContex
         {
           void *_ffts = nullptr;
           OM2_CHK_STATUS(aclrtGetHardwareSyncAddr(&_ffts));
-          _addr = reinterpret_cast<uint64_t>(_ffts);
+          _addr = PtrToValue(_ffts);
           break;
         }
       case OP_ARG_EVENT_ADDR:
         {
           void *_event = nullptr;
           OM2_CHK_STATUS(GetEventIdAddr(_event, ctx.event_id_mem_map, static_cast<uint32_t>(a.data.custom_value), ctx.dev_dynamic_mem_ptrs));
-          _addr = reinterpret_cast<uint64_t>(_event);
+          _addr = PtrToValue(_event);
           break;
         }
       case OP_ARG_OVERFLOW_ADDR:
         {
-          _addr = reinterpret_cast<uint64_t>(ctx.overflow_addr);
+          _addr = PtrToValue(ctx.overflow_addr);
           break;
         }
       case OP_ARG_TILING:
@@ -5606,7 +5615,7 @@ aclError DispatchKernelAicore(const TaskDispatchInfo *op, const DispatchOpContex
           void *_tiling = nullptr;
           OM2_CHK_STATUS(MallocDeviceMemory(_tiling, a.data.tiling.raw_data_len, 2U, ctx.dev_dynamic_mem_ptrs));
           OM2_CHK_STATUS(aclrtMemcpy(_tiling, a.data.tiling.raw_data_len, a.data.tiling.raw_data, a.data.tiling.raw_data_len, ACL_MEMCPY_HOST_TO_DEVICE));
-          _addr = reinterpret_cast<uint64_t>(_tiling);
+          _addr = PtrToValue(_tiling);
           break;
         }
       default:
@@ -5619,7 +5628,7 @@ aclError DispatchKernelAicore(const TaskDispatchInfo *op, const DispatchOpContex
   }
   GertModelTaskRawInfo task_raw_info = {1U, op->dispatch_info.aicore.slot_args.need_assert_or_printf, static_cast<uint64_t>(op->dispatch_info.aicore.slot_args.slots_num), op->dispatch_info.aicore.slot_args.slot_info};
   GertModelTaskDesc task_info;
-  OM2_CHK_STATUS(AssembleOm2TaskInfo(&task_info, op->op_name, op->dispatch_info.aicore.op_type, 0U, op->dispatch_info.aicore.stream_id, op->dispatch_info.aicore.block_dim, 0U, reinterpret_cast<uintptr_t>(args_info->dev_addr), args_info->size, report_inputs.data(), static_cast<uint64_t>(report_inputs.size()), report_outputs.data(), static_cast<uint32_t>(report_outputs.size()), report_workspace_addrs.data(), report_workspace_sizes.data(), static_cast<uint32_t>(report_workspace_addrs.size()), op->dispatch_info.aicore.task_type, ctx.stream_list[op->dispatch_info.aicore.stream_id], 0U, 0U, op->dispatch_info.aicore.fusion_op.original_op_names, op->dispatch_info.aicore.fusion_op.input_mem_size, op->dispatch_info.aicore.fusion_op.output_mem_size, op->dispatch_info.aicore.fusion_op.workspace_mem_size, op->dispatch_info.aicore.fusion_op.weight_mem_size, op->dispatch_info.aicore.op_impl_mode, op->dispatch_info.aicore.prof_ge_task_type, op->dispatch_info.aicore.prof_block_dim));
+  OM2_CHK_STATUS(AssembleOm2TaskInfo(&task_info, op->op_name, op->dispatch_info.aicore.op_type, 0U, op->dispatch_info.aicore.stream_id, op->dispatch_info.aicore.block_dim, 0U, PtrToValue(args_info->host_addr), args_info->size, report_inputs.data(), static_cast<uint64_t>(report_inputs.size()), report_outputs.data(), static_cast<uint32_t>(report_outputs.size()), report_workspace_addrs.data(), report_workspace_sizes.data(), static_cast<uint32_t>(report_workspace_addrs.size()), op->dispatch_info.aicore.task_type, ctx.stream_list[op->dispatch_info.aicore.stream_id], 0U, 0U, op->dispatch_info.aicore.fusion_op.original_op_names, op->dispatch_info.aicore.fusion_op.input_mem_size, op->dispatch_info.aicore.fusion_op.output_mem_size, op->dispatch_info.aicore.fusion_op.workspace_mem_size, op->dispatch_info.aicore.fusion_op.weight_mem_size, op->dispatch_info.aicore.op_impl_mode, op->dispatch_info.aicore.prof_ge_task_type, op->dispatch_info.aicore.prof_block_dim));
   OM2_CHK_STATUS(aclrtStreamGetId(task_info.stream, reinterpret_cast<int32_t *>(&task_info.stream_id)));
   task_info.kernel_type = op->dispatch_info.aicore.kernel_type;
   task_info.task_raw_info = &task_raw_info;
@@ -5658,7 +5667,7 @@ aclError DispatchKernelAicpu(const TaskDispatchInfo *op, const DispatchOpContext
     if (a.type == OP_ARG_OPTIONAL_EMPTY) {
       _addr = 0U;
     } else {
-      _addr = reinterpret_cast<uint64_t>(ResolveOpAddr(a.addr.mem_src, a.addr.index, a.addr.offset, ctx.total_dev_mem_ptr, ctx.session_scope_mem_ptr, ctx.constants, ctx.var_addrs, ctx.ts_mem_ptrs));
+      _addr = PtrToValue(ResolveOpAddr(a.addr.mem_src, a.addr.index, a.addr.offset, ctx.total_dev_mem_ptr, ctx.session_scope_mem_ptr, ctx.constants, ctx.var_addrs, ctx.ts_mem_ptrs));
       aicpu_io_tensors.push_back(BuildTensor(reinterpret_cast<void *>(_addr), a.data.tensor.size, a.data.tensor.data_type, a.data.tensor.format, a.data.tensor.shape, a.data.tensor.shape_dims));
       GertModelTaskIoEntry _entry = {sizeof(GertModelTaskIoEntry), &aicpu_io_tensors.back(), a.data.tensor.args_offset};
       if (a.type != OP_ARG_OUTPUT) {
@@ -5679,7 +5688,7 @@ aclError DispatchKernelAicpu(const TaskDispatchInfo *op, const DispatchOpContext
   OM2_CHK_STATUS(AssembleAicpuArgs(args_blob, args_blob_len, ctx.dev_ext_info_mem_ptrs[op->dispatch_info.aicpu.aicpu_task_index], ext_info_blob_len, iow_addr, aicpu_args_var.data()));
   ArgsInfo *aicpu_args_info = ctx.args_table.GetArgsInfo(aicpu_args_idx);
   GertModelTaskDesc aicpu_task_info;
-  OM2_CHK_STATUS(AssembleOm2TaskInfo(&aicpu_task_info, op->op_name, op->dispatch_info.aicpu.op_type, 0U, op->dispatch_info.aicpu.stream_id, op->dispatch_info.aicpu.block_dim, 0U, reinterpret_cast<uintptr_t>(aicpu_args_info->dev_addr), aicpu_args_info->size, aicpu_report_inputs.data(), static_cast<uint64_t>(aicpu_report_inputs.size()), aicpu_report_outputs.data(), static_cast<uint32_t>(aicpu_report_outputs.size()), nullptr, nullptr, 0U, op->dispatch_info.aicpu.task_type, ctx.stream_list[op->dispatch_info.aicpu.stream_id], 0U, 0U, nullptr, 0UL, 0UL, 0UL, 0UL, op->dispatch_info.aicpu.op_impl_mode, op->dispatch_info.aicpu.prof_ge_task_type, op->dispatch_info.aicpu.prof_block_dim));
+  OM2_CHK_STATUS(AssembleOm2TaskInfo(&aicpu_task_info, op->op_name, op->dispatch_info.aicpu.op_type, 0U, op->dispatch_info.aicpu.stream_id, op->dispatch_info.aicpu.block_dim, 0U, PtrToValue(aicpu_args_info->host_addr), aicpu_args_info->size, aicpu_report_inputs.data(), static_cast<uint64_t>(aicpu_report_inputs.size()), aicpu_report_outputs.data(), static_cast<uint32_t>(aicpu_report_outputs.size()), nullptr, nullptr, 0U, op->dispatch_info.aicpu.task_type, ctx.stream_list[op->dispatch_info.aicpu.stream_id], 0U, 0U, nullptr, 0UL, 0UL, 0UL, 0UL, op->dispatch_info.aicpu.op_impl_mode, op->dispatch_info.aicpu.prof_ge_task_type, op->dispatch_info.aicpu.prof_block_dim));
   OM2_CHK_STATUS(aclrtStreamGetId(aicpu_task_info.stream, reinterpret_cast<int32_t *>(&aicpu_task_info.stream_id)));
   aicpu_task_info.kernel_type = op->dispatch_info.aicpu.kernel_type;
   GertModelLaunchKernelV2Params aicpu_launch_kernel_v2_params = {};
@@ -6186,6 +6195,9 @@ TEST_F(ProgramGeneratorUt, GenerateLoadAndRunSourceForMemcpyAddrAsync_Ok) {
   EXPECT_NE(outputs[GeneratedFileIndex::kLoadingAndRunningFile].find("iow_addr"), std::string::npos);
   // memcpy_addr_async uses args_table_.GetArgsInfo
   EXPECT_NE(outputs[GeneratedFileIndex::kLoadingAndRunningFile].find("ctx.args_table.GetArgsInfo"), std::string::npos);
+  const auto &load_run = outputs[GeneratedFileIndex::kLoadingAndRunningFile];
+  EXPECT_NE(load_run.find("PtrToValue(ResolveOpAddr("), std::string::npos);
+  ExpectNoPointerReinterpretCastToUint64(load_run);
 }
 
 TEST_F(ProgramGeneratorUt, GenerateLoadAndRunSource_MemcpyAddrAsync_CustomValue_Ok) {
@@ -6338,6 +6350,9 @@ TEST_F(ProgramGeneratorUt, GenerateLoadAndRunSourceForMemcpyAsync_IoRefresh_Ok) 
   EXPECT_NE(outputs[GeneratedFileIndex::kLoadingAndRunningFile].find("rtMemcpyKind_t"), std::string::npos);
   // KernelMemcpyAsyncDistribute helper should still be generated
   EXPECT_NE(outputs[GeneratedFileIndex::kLoadingAndRunningFile].find("KernelMemcpyAsyncDistribute"), std::string::npos);
+  const auto &load_run = outputs[GeneratedFileIndex::kLoadingAndRunningFile];
+  EXPECT_NE(load_run.find("PtrToValue(ResolveOpAddr("), std::string::npos);
+  ExpectNoPointerReinterpretCastToUint64(load_run);
 }
 
 TEST_F(ProgramGeneratorUt, GenerateLoadAndRunSourceForCmoBarrierTask_Ok) {
@@ -6391,6 +6406,8 @@ TEST_F(ProgramGeneratorUt, GenerateLoadAndRunSourceForCmoTask_Ok) {
   EXPECT_NE(load_run.find("KernelCmoTaskDistribute("), std::string::npos);
   // KernelCmoTaskDistribute helper function
   EXPECT_NE(load_run.find("RT_GNL_CTRL_TYPE_CMO_TSK"), std::string::npos);
+  EXPECT_NE(load_run.find("PtrToValue(ResolveOpAddr("), std::string::npos);
+  ExpectNoPointerReinterpretCastToUint64(load_run);
 }
 
 TEST_F(ProgramGeneratorUt, GenerateLoadAndRunSourceForCmoAddrTask_Ok) {
@@ -6412,6 +6429,8 @@ TEST_F(ProgramGeneratorUt, GenerateLoadAndRunSourceForCmoAddrTask_Ok) {
   EXPECT_NE(load_run.find("DispatchCmoAddr"), std::string::npos);
   // aclrtMemcpy with DEVICE_TO_HOST
   EXPECT_NE(load_run.find("ACL_MEMCPY_DEVICE_TO_HOST"), std::string::npos);
+  EXPECT_NE(load_run.find("PtrToValue(ResolveOpAddr("), std::string::npos);
+  ExpectNoPointerReinterpretCastToUint64(load_run);
 }
 
 TEST_F(ProgramGeneratorUt, GenerateLoadAndRunSource_CmoAddrInnerVariableUsesRelativeOffset) {
@@ -6642,6 +6661,10 @@ TEST_F(ProgramGeneratorUt, GenerateLoadAndRunSourceForDsa_Ok) {
   // Session scope memory patterns should be in generated code
   EXPECT_NE(load_run.find("MallocDeviceMemory"), std::string::npos);
   EXPECT_NE(load_run.find("session_scope_mem_ptr_"), std::string::npos);
+  // 地址槽（含 hbm args 的 dev_addr）按 uint64_t 零扩展写入
+  EXPECT_NE(dsa_dispatch.find("PtrToValue(ResolveOpAddr("), std::string::npos);
+  EXPECT_NE(dsa_dispatch.find("PtrToValue(ai->dev_addr)"), std::string::npos);
+  ExpectNoPointerReinterpretCastToUint64(load_run);
 }
 
 struct GetRtAddressTestContext {
@@ -7418,6 +7441,9 @@ TEST_F(ProgramGeneratorUt, GenerateLoadAndRunSourceForKernelExTask_Ok) {
   const auto &load_run_code = outputs[GeneratedFileIndex::kLoadingAndRunningFile];
   std::cout << "load_run_code :" << load_run_code << std::endl;
   ASSERT_FALSE(load_run_code.empty());
+  // TF AICPU 的 IO 地址槽按 uint64_t 零扩展写入
+  EXPECT_NE(load_run_code.find("iow_addr.push_back(PtrToValue(addr))"), std::string::npos);
+  ExpectNoPointerReinterpretCastToUint64(load_run_code);
   EXPECT_NE(load_run_code.find("TfAicpuKernelTaskDistribute"), std::string::npos);
   EXPECT_NE(load_run_code.find("AssembleTfAicpuExSessionIdInfo"), std::string::npos);
   EXPECT_NE(load_run_code.find("AssembleTfAicpuExKernelIdInfo"), std::string::npos);
@@ -8692,6 +8718,9 @@ void CheckArgsRefreshCallbackLoadAndRun(std::map<GeneratedFileIndex, std::string
   EXPECT_NE(load_run.find("UpdateCustomOpHostArgs(input_count, input_data, output_count, output_data)",
                           first_update_call + 1),
             std::string::npos);
+  // 自定义算子 IO 地址槽按 uint64_t 零扩展写入
+  EXPECT_NE(load_run.find("_addr = PtrToValue(ResolveOpAddr("), std::string::npos);
+  ExpectNoPointerReinterpretCastToUint64(load_run);
 }
 
 void CheckArgsRefreshCallbackResources(std::map<GeneratedFileIndex, std::string> &outputs) {
