@@ -341,6 +341,86 @@ TEST_F(UtestGEDBGTest, GeDbgDumpUnnormal) {
   SetDumpEnableFlag(false);
 }
 
+TEST_F(UtestGEDBGTest, ParseDbgTlvOnlyOriOpNameNoNullDeref) {
+  const std::vector<uint8_t> oriOpName = {'o', 'r', 'i'};
+  std::vector<uint8_t> buffer;
+  auto append = [&buffer](const void *data, size_t size) {
+    const uint8_t *bytes = static_cast<const uint8_t *>(data);
+    buffer.insert(buffer.end(), bytes, bytes + size);
+  };
+
+  TlvHead l1Tlv = {};
+  l1Tlv.type = DBG_L1_TLV_TYPE_OP_DESC;
+  l1Tlv.len =
+      sizeof(struct DbgOpDescTlv1) + sizeof(struct DbgOpDescParamTlv1) + sizeof(struct TlvHead) + oriOpName.size();
+  DbgOpDescTlv1 opDescTlv = {};
+  opDescTlv.num = 1U;
+  DbgOpDescParamTlv1 opParam = {};
+  opParam.task_id = 0U;
+  opParam.l2_tlv_list_len = sizeof(struct TlvHead) + oriOpName.size();
+  TlvHead l2Tlv = {};
+  l2Tlv.type = DBG_L2_TLV_TYPE_ORI_OP_NAME;
+  l2Tlv.len = oriOpName.size();
+
+  append(&l1Tlv, sizeof(l1Tlv));
+  append(&opDescTlv, sizeof(opDescTlv));
+  append(&opParam, sizeof(opParam));
+  append(&l2Tlv, sizeof(l2Tlv));
+  append(oriOpName.data(), oriOpName.size());
+
+  ModelDbgHandle dbgHandle = {};
+  dbgHandle.dumpFileContent = buffer.data();
+  dbgHandle.dumpFileLen = buffer.size();
+  dbgHandle.offset = 0UL;
+  dbgHandle.totalTaskNum = 1U;
+  EXPECT_EQ(ParseDbgTlv(&dbgHandle), SUCCESS);
+  EXPECT_EQ(dbgHandle.offset, buffer.size());
+  EXPECT_EQ(dbgHandle.cfgMatchedCount, 0U);
+}
+
+TEST_F(UtestGEDBGTest, ParseDbgTlvOnlyOpNameMatched) {
+  ASSERT_EQ(DumpConfigInit(UT_DATA_DIR "data/acl.json"), SUCCESS);
+
+  const std::string opName = "concatv2";
+  std::vector<uint8_t> buffer;
+  auto append = [&buffer](const void *data, size_t size) {
+    const uint8_t *bytes = static_cast<const uint8_t *>(data);
+    buffer.insert(buffer.end(), bytes, bytes + size);
+  };
+
+  TlvHead l1Tlv = {};
+  l1Tlv.type = DBG_L1_TLV_TYPE_OP_DESC;
+  l1Tlv.len = sizeof(struct DbgOpDescTlv1) + sizeof(struct DbgOpDescParamTlv1) + sizeof(struct TlvHead) + opName.size();
+  DbgOpDescTlv1 opDescTlv = {};
+  opDescTlv.num = 1U;
+  DbgOpDescParamTlv1 opParam = {};
+  opParam.task_id = 0U;
+  opParam.l2_tlv_list_len = sizeof(struct TlvHead) + opName.size();
+  TlvHead l2Tlv = {};
+  l2Tlv.type = DBG_L2_TLV_TYPE_OP_NAME;
+  l2Tlv.len = opName.size();
+
+  append(&l1Tlv, sizeof(l1Tlv));
+  append(&opDescTlv, sizeof(opDescTlv));
+  append(&opParam, sizeof(opParam));
+  append(&l2Tlv, sizeof(l2Tlv));
+  append(opName.data(), opName.size());
+
+  char modelName[] = "concat_nano";
+  EXPECT_CALL(RtStubMock::GetInstance(), rtSetTaskDescDumpFlag(_, _, _)).Times(1).WillOnce(Return(RT_ERROR_NONE));
+  ModelDbgHandle dbgHandle = {};
+  dbgHandle.dumpFileContent = buffer.data();
+  dbgHandle.dumpFileLen = buffer.size();
+  dbgHandle.offset = 0UL;
+  dbgHandle.totalTaskNum = 1U;
+  dbgHandle.modelName = modelName;
+  EXPECT_EQ(ParseDbgTlv(&dbgHandle), SUCCESS);
+  EXPECT_EQ(dbgHandle.offset, buffer.size());
+  EXPECT_EQ(dbgHandle.cfgMatchedCount, 1U);
+
+  FreeDumpConfigRes();
+}
+
 TEST_F(UtestGEDBGTest, GeParseDbgCaseWithNoDbgFile) {
   int testNum = 1;
   void *ptr = &testNum;
@@ -748,7 +828,8 @@ TEST_F(UtestGEDBGTest, GeOpNameMatchOpMallocErr) {
   bool result = IsOpNameMatch((uint8_t *)opName, opNameLen, mdlName);
   ASSERT_EQ(result, false);
 
-  bool result2 = IsOriOpNameMatch((uint8_t *)opName, opNameLen, mdlName);
+  uint32_t oriOpName[] = {4U, 0U};
+  bool result2 = IsOriOpNameMatch((uint8_t *)oriOpName, sizeof(oriOpName), mdlName);
   ASSERT_EQ(result2, false);
 
   ret = DbgDumpDeInit();
@@ -821,6 +902,28 @@ TEST_F(UtestGEDBGTest, GeOpNameMatchSuccess) {
   ASSERT_EQ(result1, true);
   bool result2 = IsOriOpNameMatch((uint8_t *)opName, opNameLen, mdlName);
   ASSERT_EQ(result2, true);
+  ret = DbgDumpDeInit();
+  ASSERT_EQ(ret, SUCCESS);
+}
+
+TEST_F(UtestGEDBGTest, IsOriOpNameMatchCStringLenExceedsBuffer) {
+  int testNum = 1;
+  void *ptr = &testNum;
+  EXPECT_CALL(MmpaStubMock::GetInstance(), mmMalloc(_)).WillRepeatedly(Invoke(mmMalloc_Normal_Invoke));
+  EXPECT_CALL(RtStubMock::GetInstance(), dlopen(_, _)).Times(1).WillOnce(Return(ptr));
+  EXPECT_CALL(RtStubMock::GetInstance(), dlclose(_)).Times(1).WillOnce(Return(0));
+  EXPECT_CALL(RtStubMock::GetInstance(), dlsym(_, _))
+      .Times(2)
+      .WillOnce(Return((void *)StopDataDumpMock))
+      .WillOnce(Return((void *)StopDataDumpMock));
+  const char *filePath = "../tests/test_c/ut/testcase/data/acl.json";
+  Status ret = DbgDumpInit(filePath);
+  ASSERT_EQ(ret, SUCCESS);
+
+  uint32_t opName[] = {0x1000U, 0U};
+  EXPECT_CALL(MmpaStubMock::GetInstance(), mmMalloc(_)).Times(0);
+  EXPECT_FALSE(IsOriOpNameMatch((uint8_t *)opName, sizeof(opName), "concat_nano"));
+
   ret = DbgDumpDeInit();
   ASSERT_EQ(ret, SUCCESS);
 }

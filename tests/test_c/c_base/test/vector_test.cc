@@ -76,6 +76,25 @@ TEST_F(UtestVectorTest, VectorCaseBasic_capacity) {
   DeInitVector(&a);
 }
 
+TEST_F(UtestVectorTest, VectorCaseCapacityAfterClear) {
+  Vector a;
+  uint8_t value = 1;
+  InitVector(&a, sizeof(uint8_t));
+  ASSERT_EQ(ReSizeVector(&a, 1), 1);
+  *(uint8_t *)VectorAt(&a, 0) = value;
+
+  ClearVector(&a);
+  EXPECT_EQ(a.size, 0);
+  EXPECT_EQ(a.capacity, 1);
+  EXPECT_NE(a.data, nullptr);
+
+  EXPECT_EQ(CapacityVector(&a, 2), 2);
+  EXPECT_EQ(a.size, 0);
+  EXPECT_EQ(a.capacity, 2);
+  EXPECT_NE(a.data, nullptr);
+  DeInitVector(&a);
+}
+
 TEST_F(UtestVectorTest, VectorCaseBasic_Emplace) {
   Vector a;
   uint8_t value = 1;

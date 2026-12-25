@@ -96,10 +96,7 @@ bool IsOriOpNameMatch(uint8_t *opName, uint16_t opNameLen, const char *mdlName) 
   uint8_t *opOriNameTmp = opName;
   while (totalLen + sizeof(CString) < opNameLen) {
     CString *opOriName = (CString *)opOriNameTmp;
-    if (opOriName->len == 0U) {
-      return false;
-    }
-    if ((totalLen + opOriName->len) < opOriName->len) {
+    if ((opOriName->len == 0U) || (((uint64_t)totalLen + sizeof(CString) + opOriName->len) > opNameLen)) {
       return false;
     }
     char *name = StringDepthCpy(opOriName->len, (void *)(opOriNameTmp + sizeof(CString)));
