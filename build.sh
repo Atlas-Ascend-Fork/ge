@@ -134,11 +134,7 @@ parse_cmake_extra_args() {
                 echo "[MDC compile] Set ENABLE_MOD_EXT to ${ENABLE_MOD_EXT}."
                 ;;
             "CMAKE_TOOLCHAIN_FILE")
-                if [[ "$value" == /* ]]; then
-                    CMAKE_TOOLCHAIN_FILE="$value"
-                else
-                    CMAKE_TOOLCHAIN_FILE="${CMAKE_TOOLCHAIN_PREFIX}/${value}"
-                fi
+                CMAKE_TOOLCHAIN_FILE="${CMAKE_TOOLCHAIN_PREFIX}/${value}"
                 export LLVM_PATH="${BASEPATH}/../build/bin/os/pegasus_llvm_libs/pegasus_llvm_x86_ubuntu_22_04_adk/hcc_arm64le_llvm/bin"
                 echo "[MDC compile] Set CMAKE_TOOLCHAIN_FILE to ${CMAKE_TOOLCHAIN_FILE}."
                 ;;
@@ -160,9 +156,6 @@ parse_cmake_extra_args() {
 }
 
 append_build_component() {
-  if [[ ";${BUILD_COMPONENT};" == *";$1;"* ]]; then
-    return 0
-  fi
   if [ -z "${BUILD_COMPONENT}" ]; then
     BUILD_COMPONENT="$1"
   else
