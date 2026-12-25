@@ -102,10 +102,9 @@ ge::Status CopyH2D(const void *host_addr, const ge::GeTensorDesc &td, const size
   return ge::SUCCESS;
 }
 
-ge::Status GetDumpAddrFromChainAddr(NodeDumpUnit &dump_unit, bool is_input, std::vector<void *> &allocated_mem,
-                                    std::vector<uintptr_t> &dump_addrs) {
+ge::Status GetDumpAddrFromChainAddr(NodeDumpUnit &dump_unit, const ge::OpDesc *op_desc, bool is_input,
+                                    std::vector<void *> &allocated_mem, std::vector<uintptr_t> &dump_addrs) {
   const auto &chain_addrs = is_input ? dump_unit.input_addrs : dump_unit.output_addrs;
-  const auto op_desc = dump_unit.node->GetOpDescBarePtr();
   GE_ASSERT_NOTNULL(op_desc);
   const ge::char_t *in_or_out = is_input ? kDumpInput : kDumpOutput;
 
@@ -960,8 +959,8 @@ bool ExecutorDumper::GetAndCheckAddrs(NodeDumpUnit &dump_unit, const ge::OpDesc 
                                       std::vector<uintptr_t> &input_addrs, std::vector<uintptr_t> &output_addrs,
                                       std::vector<void *> &allocated_input_mem,
                                       std::vector<void *> &allocated_output_mem) const {
-  if (GetDumpAddrFromChainAddr(dump_unit, true, allocated_input_mem, input_addrs) != ge::SUCCESS ||
-      GetDumpAddrFromChainAddr(dump_unit, false, allocated_output_mem, output_addrs) != ge::SUCCESS) {
+  if (GetDumpAddrFromChainAddr(dump_unit, op_desc, true, allocated_input_mem, input_addrs) != ge::SUCCESS ||
+      GetDumpAddrFromChainAddr(dump_unit, op_desc, false, allocated_output_mem, output_addrs) != ge::SUCCESS) {
     return false;
   }
   if (input_addrs.size() != op_desc->GetAllInputsSize() || output_addrs.size() != op_desc->GetAllOutputsDescSize()) {
@@ -1008,7 +1007,8 @@ ge::Status ExecutorDumper::DoDataDump(NodeDumpUnit &dump_unit, const ge::DumpPro
   }
 
   std::vector<uintptr_t> input_addrs, output_addrs;
-  if (!GetAndCheckAddrs(dump_unit, op_desc, input_addrs, output_addrs, allocated_input_mem, allocated_output_mem)) {
+  if (!GetAndCheckAddrs(dump_unit, op_desc_dump.get(), input_addrs, output_addrs, allocated_input_mem,
+                        allocated_output_mem)) {
     return ge::SUCCESS;
   }
 
