@@ -925,6 +925,7 @@ class Om2ModelExecutor::Impl {
                  const Om2ModelRunArg &run_arg) {
     GE_ASSERT_TRUE(has_model_);
     GE_ASSERT_NOTNULL(run_model_info_.run_func);
+    GE_CHK_STATUS_RET_NOLOG(CheckUserIoSize(inputs, outputs));
     int32_t timeout = GetOm2ThreadLocalContext().StreamSyncTimeout();
     GertModelRunCallbacks run_callbacks;
     GertModelRunConfig config;
@@ -944,6 +945,7 @@ class Om2ModelExecutor::Impl {
                       const Om2ModelRunArg &run_arg) {
     GE_ASSERT_TRUE(has_model_);
     GE_ASSERT_NOTNULL(run_model_info_.run_async_func);
+    GE_CHK_STATUS_RET_NOLOG(CheckUserIoSize(inputs, outputs));
     GertModelRunCallbacks run_callbacks;
     GertModelRunConfig config;
     GE_ASSERT_SUCCESS(BuildRunConfig(inputs, outputs, 0, run_callbacks, config, run_arg));
@@ -1441,6 +1443,62 @@ class Om2ModelExecutor::Impl {
   }
 
  private:
+  // 与 OM1（DavinciModel::CheckUserAndModelSize）口径一致：用户 buffer 比模型所需小 64 字节以上时拦截。
+  // 动态 shape 与动态分档模型的 size 是未知值或最大档，不能据此校验。
+  ge::Status CheckUserIoSize(const std::vector<gert::Tensor *> &inputs,
+                             const std::vector<gert::Tensor *> &outputs) const {
+    if ((dynamic_context_ != nullptr) || (model_meta_info_.dynamic_type != static_cast<int32_t>(ge::FIXED))) {
+      return ge::SUCCESS;
+    }
+    // 校验失败时原样返回 ACL_ERROR_GE_PARAM_INVALID，保留已上报的错误信息
+    GE_CHK_STATUS_RET_NOLOG(CheckUserTensorSize(inputs, model_meta_info_.input_desc, true));
+    GE_CHK_STATUS_RET_NOLOG(CheckUserTensorSize(outputs, model_meta_info_.output_desc, false));
+    return ge::SUCCESS;
+  }
+
+  ge::Status CheckUserTensorSize(const std::vector<gert::Tensor *> &tensors,
+                                 const std::vector<gert::GertTensorDesc> &descs, const bool is_input) const {
+    constexpr int64_t kDataMemAlignSize = 64;
+    for (size_t i = 0U; (i < tensors.size()) && (i < descs.size()); ++i) {
+      const int64_t model_size = static_cast<int64_t>(descs[i].size);
+      const uint64_t user_size = tensors[i]->GetSize();
+      // 模型 size 为 0 表示大小未知；用户 size 为 0 表示未声明长度，保持校验前的行为不拦截；
+      // 用户 size 接近 INT64_MAX 时不比较，避免溢出
+      if ((model_size <= 0) || (user_size == 0U) ||
+          (user_size > static_cast<uint64_t>(INT64_MAX - kDataMemAlignSize))) {
+        continue;
+      }
+      if (is_input && (i < aipp_infos_.size()) && (aipp_infos_[i] != nullptr) &&
+          (aipp_infos_[i]->aipp_type == ge::DATA_WITH_DYNAMIC_AIPP)) {
+        // 动态 AIPP 输入的实际大小由运行期的 AIPP 参数决定
+        continue;
+      }
+      const int64_t size = static_cast<int64_t>(user_size);
+      if (size > model_size) {
+        GELOGW(
+            "User %s[%zu] size(bytes) [%ld] is bigger than model size [%ld], may cause inference problem, please "
+            "check model input.",
+            is_input ? "input" : "output", i, size, model_size);
+        continue;
+      }
+      if ((size + kDataMemAlignSize) < model_size) {
+        const std::string reason = std::string("The ") + (is_input ? "input" : "output") +
+                                   " memory size set by the user is invalid. The provided " + std::to_string(size) +
+                                   " bytes of buffer size plus the aligned " + std::to_string(kDataMemAlignSize) +
+                                   " bytes is less than the tensor size " + std::to_string(model_size) +
+                                   " bytes required by the model";
+        // 输入偏小上报输入错误码，输出偏小上报输出错误码
+        REPORT_PREDEFINED_ERR_MSG(is_input ? "E13025" : "E13031", std::vector<const char *>({"reason"}),
+                                  std::vector<const char *>({reason.c_str()}));
+        GELOGE(ACL_ERROR_GE_PARAM_INVALID,
+               "[Check][Param] %s[%zu] size(bytes) [%ld] from user add align [%ld] is less than model size [%ld].",
+               is_input ? "input" : "output", i, size, kDataMemAlignSize, model_size);
+        return ACL_ERROR_GE_PARAM_INVALID;
+      }
+    }
+    return ge::SUCCESS;
+  }
+
   ge::Status PrepareInternalConsts(const ge::ReadonlyByteBuffer &weight_buf, const Om2ModelLoadArg &load_arg,
                                    const std::vector<Om2ConstItem> &const_items, size_t internal_weight_size,
                                    std::vector<void *> &constants) {
