@@ -23,7 +23,7 @@ target_link_options(om2_generate_test_fixtures PRIVATE -rdynamic -Wl,-Bsymbolic 
 add_dependencies(om2_generate_test_fixtures ge autofuse_stub)
 
 set(om2_fixture_outputs "${om2_fixture_dir}/literals.cpp" "${om2_fixture_dir}/hccl.txt"
-    "${om2_fixture_dir}/aicpu.txt")
+    "${om2_fixture_dir}/aicpu.txt" "${om2_fixture_dir}/legacy_custom_deserializer.cpp")
 foreach(model lifecycle_probe exec_const_probe mixed_output_init partial_init_failure registry_indirect registry_not_required
         branch_probe nested_branch_probe shared_library_probe stream_core_1 stream_core_3)
     list(APPEND om2_fixture_outputs "${om2_fixture_dir}/${model}/${model}.so")
@@ -44,7 +44,18 @@ add_custom_command(
     DEPENDS "${om2_fixture_dir}/literals.cpp"
     VERBATIM
 )
-add_custom_target(om2_codegen_test_fixtures DEPENDS ${om2_fixture_outputs} "${om2_fixture_dir}/literals.so")
+add_custom_command(
+    OUTPUT "${om2_fixture_dir}/legacy_custom_deserializer.so"
+    COMMAND ${CMAKE_CXX_COMPILER} -std=c++17 -fPIC -shared -D_GLIBCXX_USE_CXX11_ABI=0
+        -I${ASCEND_INSTALL_PATH}/include -I${ASCEND_INSTALL_PATH}/pkg_inc
+        -I${ASCEND_INSTALL_PATH}/pkg_inc/base
+        "${om2_fixture_dir}/legacy_custom_deserializer.cpp" "${ASCEND_INSTALL_PATH}/lib64/libmetadef.so"
+        -o "${om2_fixture_dir}/legacy_custom_deserializer.so"
+    DEPENDS "${om2_fixture_dir}/legacy_custom_deserializer.cpp"
+    VERBATIM
+)
+add_custom_target(om2_codegen_test_fixtures DEPENDS ${om2_fixture_outputs} "${om2_fixture_dir}/literals.so"
+    "${om2_fixture_dir}/legacy_custom_deserializer.so")
 
 # Distinct SONAMEs isolate the success and missing-DT_NEEDED tests even under
 # shuffle/repeat. Only $ORIGIN is searched; the build directory must not rescue

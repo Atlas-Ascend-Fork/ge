@@ -34,6 +34,7 @@
 #include "common/om2/dynamic_codegen/info_collect/kernel_code_builder.h"
 #include "common/om2/dynamic_codegen/info_collect/kernel/memory/memory_kernel_code_builder.h"
 #include "common/om2/dynamic_codegen/program_body_codegen.h"
+#include "common/om2/codegen/emitter/stable_parts/stable_part_provider.h"
 #include "exe_graph/lowering/buffer_pool.h"
 #include "common/om2/dynamic_codegen/prepare/model_desc_builder.h"
 #include "depends/ascendcl/src/ascendcl_stub.h"
@@ -375,6 +376,46 @@ inline void BuildExecConstProgram(ProgramInfo &program) {
   ASSERT_EQ(packer.Add(9U, "abcdefghijklmnop", 16U, false), ge::GRAPH_SUCCESS);
   ASSERT_EQ(packer.Add(10U, "abcdefghijklmnop", 16U, false), ge::GRAPH_SUCCESS);
   ASSERT_EQ(packer.Finalize(program), ge::GRAPH_SUCCESS);
+}
+
+// A distinct class name prevents the real runtime from supplying the weak overload.
+inline std::string LegacyCustomDeserializerSource() {
+  std::string factory;
+  std::string deserialize;
+  EXPECT_EQ(ge::ResolveStablePart(ge::StablePartId::kCreateClassCustomOpFactory, factory), ge::SUCCESS);
+  EXPECT_EQ(ge::ResolveStablePart(ge::StablePartId::kCustomKernelDeserializer, deserialize), ge::SUCCESS);
+  return R"(#include <cstdint>
+#include <string>
+#include <unordered_map>
+#include <vector>
+#include "acl/acl_rt.h"
+#include "graph/ascend_string.h"
+#include "graph/custom_op.h"
+#define CustomOpFactory Om2LegacyCustomOpFactory
+#define OM2_LOGI(...) ((void)0)
+#define OM2_LOGW(...) ((void)0)
+#define OM2_LOGE(...) ((void)0)
+namespace ge {
+)" + factory +
+         R"(
+BaseCustomOp *CustomOpFactory::CreateOrGetCustomOp(const AscendString &) { return nullptr; }
+}
+namespace om2 {
+struct BinDataInfo { const void *data; uint64_t size; };
+)" + deserialize +
+         R"(
+}
+extern "C" int Om2LegacyBackendAvailable() {
+  using Factory = ge::BaseCustomOp *(*)(const ge::AscendString &, ge::OpBackend);
+  return static_cast<Factory>(&ge::CustomOpFactory::CreateOrGetCustomOp) != nullptr;
+}
+extern "C" int Om2LegacyDeserialize() {
+  const uint8_t bytes[] = {1U, 2U};
+  std::unordered_map<std::string, om2::BinDataInfo> binaries{
+      {"LegacyRestore_123_CustomKernel.bin", {bytes, sizeof(bytes)}}};
+  return om2::DeserializeCustKernelBinaries(binaries);
+}
+)";
 }
 
 }  // namespace program_body_fixture

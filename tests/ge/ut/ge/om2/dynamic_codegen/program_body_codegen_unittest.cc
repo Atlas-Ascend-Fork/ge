@@ -43,6 +43,7 @@
 #include "common/om2/dynamic_codegen/prepare/model_desc_builder.h"
 #include "depends/ascendcl/src/ascendcl_stub.h"
 #include "stub/gert_runtime_stub.h"
+#include "graph/custom_op_factory.h"
 #include "../../graph/load/om2_package_test_utils.h"
 #include "../../../../common/om2_generated_model_runner.h"
 
@@ -1651,6 +1652,185 @@ TEST_F(ProgramBodyCodegenUT, ModelDescOnlyBindingDoesNotRequireDefaultSpaceRegis
   EXPECT_EQ(load_ret, ACL_SUCCESS) << "model_desc-only models must not require a process registry";
   // Restore the process registry for any later case in this binary.
   (void)gert::DefaultOpImplSpaceRegistryV2::GetInstance().SetSpaceRegistry(saved);
+}
+
+struct CustomDeserializeCalls {
+  size_t device = 0U;
+  size_t host = 0U;
+};
+
+class CustomDeserializeProbe final : public ge::PortableOp {
+ public:
+  CustomDeserializeProbe(size_t &calls, const ge::graphStatus result) : calls_(calls), result_(result) {}
+  ge::graphStatus Serialize(std::vector<uint8_t> &) override {
+    return ge::GRAPH_SUCCESS;
+  }
+  ge::graphStatus Deserialize(const std::vector<uint8_t> &bytes) override {
+    ++calls_;
+    EXPECT_EQ(bytes, (std::vector<uint8_t>{1U, 2U}));
+    return result_;
+  }
+
+ private:
+  size_t &calls_;
+  ge::graphStatus result_;
+};
+
+class CustomRestoreRegistration {
+ public:
+  explicit CustomRestoreRegistration(const char *name) : name_(name) {}
+  ~CustomRestoreRegistration() {
+    ge::CustomOpFactory::RemoveCustomOps({name_});
+  }
+  void Register(const ge::OpBackend backend, const ge::BaseOpCreator &creator,
+                const ge::OpRegistrationPriority priority = ge::OpRegistrationPriority::kTop) {
+    ASSERT_EQ(ge::CustomOpFactory::RegisterCustomOpCreator(name_, backend, priority, ge::OpEngine::kCustom, creator),
+              ge::GRAPH_SUCCESS);
+  }
+
+ private:
+  ge::AscendString name_;
+};
+
+void ExpectCustomBinaryLoad(const std::vector<std::string> &names, const std::vector<std::vector<uint8_t>> &bytes,
+                            const aclError expected, const bool null_data = false) {
+  ProgramBodyCodegenOption option;
+  option.model_name = "lifecycle_probe";
+  option.source_file_name = "lifecycle_probe.cpp";
+  option.makefile_file_name = "Makefile";
+  ProgramBodyCodegenResult generated;
+  ASSERT_EQ(ProgramBodyCodegen().Generate(LifecycleProgram(), option, generated), ge::SUCCESS);
+  const auto init = OutputArtifactText(generated, "runtime/om2_dyn_runtime_init.h");
+  EXPECT_NE(init.find("OpBackend backend) __attribute__((weak))"), std::string::npos);
+  EXPECT_NE(init.find("static_cast<BackendFactory>(&ge::CustomOpFactory::CreateOrGetCustomOp)"), std::string::npos);
+  EXPECT_NE(init.find("if (op == nullptr && backend_factory != nullptr)"), std::string::npos);
+  EXPECT_NE(init.find("ge::OpBackend::kHostCPU"), std::string::npos);
+  gert::GertModelDataFile so;
+  ASSERT_EQ(LoadGeneratedSoFixture(generated.artifacts, option.model_name, so), ge::SUCCESS);
+  std::vector<const char *> files;
+  std::vector<const void *> data;
+  std::vector<uint64_t> sizes;
+  for (size_t i = 0U; i < names.size(); ++i) {
+    files.push_back(names[i].c_str());
+    data.push_back(null_data ? nullptr : bytes[i].data());
+    sizes.push_back(bytes[i].size());
+  }
+  std::array<uintptr_t, 10U> events{};
+  ge::om2_test::GeneratedModelRunner runner;
+  ASSERT_TRUE(runner.Open(so)) << runner.Error();
+  GertModelDynamicLoadConfig dynamic;
+  dynamic.rt_session = events.data();
+  GertModelLoadConfig load;
+  load.dynamic_config = &dynamic;
+  load.bin_files = files.data();
+  load.bin_data = data.data();
+  load.bin_size = sizes.data();
+  load.bin_num = files.size();
+  EXPECT_EQ(runner.Load(load), expected);
+  EXPECT_EQ(events[0], expected == ACL_SUCCESS ? 1U : 0U);
+  if (expected == ACL_SUCCESS) {
+    EXPECT_EQ(runner.Unload(), ACL_SUCCESS);
+  }
+}
+
+TEST_F(ProgramBodyCodegenUT, CustomKernelRestoresDeviceAndHostWithDevicePriority) {
+  CustomDeserializeCalls device_only, host_only, both;
+  CustomRestoreRegistration device_registration("Om2RestoreDeviceOnly");
+  CustomRestoreRegistration host_registration("Om2RestoreHostOnly");
+  CustomRestoreRegistration both_registration("Om2RestoreBoth");
+  ASSERT_NO_FATAL_FAILURE(device_registration.Register(ge::OpBackend::kDevice, [&device_only]() {
+    return std::make_unique<CustomDeserializeProbe>(device_only.device, ge::GRAPH_SUCCESS);
+  }));
+  ASSERT_NO_FATAL_FAILURE(host_registration.Register(ge::OpBackend::kHostCPU, [&host_only]() {
+    return std::make_unique<CustomDeserializeProbe>(host_only.host, ge::GRAPH_SUCCESS);
+  }));
+  ASSERT_NO_FATAL_FAILURE(both_registration.Register(ge::OpBackend::kDevice, [&both]() {
+    return std::make_unique<CustomDeserializeProbe>(both.device, ge::GRAPH_SUCCESS);
+  }));
+  ASSERT_NO_FATAL_FAILURE(both_registration.Register(ge::OpBackend::kHostCPU, [&both]() {
+    return std::make_unique<CustomDeserializeProbe>(both.host, ge::GRAPH_SUCCESS);
+  }));
+  ASSERT_NO_FATAL_FAILURE(
+      ExpectCustomBinaryLoad({"Om2RestoreDeviceOnly_123_CustomKernel.bin", "Om2RestoreHostOnly_123_CustomKernel.bin",
+                              "Om2RestoreBoth_123_CustomKernel.bin"},
+                             {{1U, 2U}, {1U, 2U}, {1U, 2U}}, ACL_SUCCESS));
+  EXPECT_EQ(device_only.device, 1U);
+  EXPECT_EQ(device_only.host, 0U);
+  EXPECT_EQ(host_only.device, 0U);
+  EXPECT_EQ(host_only.host, 1U);
+  EXPECT_EQ(both.device, 1U);
+  EXPECT_EQ(both.host, 0U);
+}
+
+TEST_F(ProgramBodyCodegenUT, CustomKernelFailureDoesNotRetryAnotherBackend) {
+  for (const bool portable : {false, true}) {
+    SCOPED_TRACE(portable);
+    CustomDeserializeCalls calls;
+    CustomRestoreRegistration registration("Om2RestoreFailure");
+    ASSERT_NO_FATAL_FAILURE(registration.Register(ge::OpBackend::kDevice, [&calls, portable]() {
+      if (portable) {
+        return std::unique_ptr<ge::BaseCustomOp>(new CustomDeserializeProbe(calls.device, ge::GRAPH_FAILED));
+      }
+      return std::unique_ptr<ge::BaseCustomOp>(new ge::BaseCustomOp());
+    }));
+    ASSERT_NO_FATAL_FAILURE(registration.Register(ge::OpBackend::kHostCPU, [&calls]() {
+      return std::make_unique<CustomDeserializeProbe>(calls.host, ge::GRAPH_SUCCESS);
+    }));
+    ASSERT_NO_FATAL_FAILURE(
+        ExpectCustomBinaryLoad({"Om2RestoreFailure_123_CustomKernel.bin"}, {{1U, 2U}}, ACL_ERROR_FAILURE));
+    EXPECT_EQ(calls.device, portable ? 1U : 0U);
+    EXPECT_EQ(calls.host, 0U);
+  }
+}
+
+TEST_F(ProgramBodyCodegenUT, CustomKernelMissingOrBottomOnlyRegistrationRejectsLoad) {
+  CustomDeserializeCalls calls;
+  CustomRestoreRegistration registration("Om2RestoreBottom");
+  ASSERT_NO_FATAL_FAILURE(registration.Register(
+      ge::OpBackend::kHostCPU,
+      [&calls]() { return std::make_unique<CustomDeserializeProbe>(calls.host, ge::GRAPH_SUCCESS); },
+      ge::OpRegistrationPriority::kBottom));
+  ASSERT_NO_FATAL_FAILURE(
+      ExpectCustomBinaryLoad({"Om2RestoreUnregistered_123_CustomKernel.bin"}, {{1U, 2U}}, ACL_ERROR_FAILURE));
+  ASSERT_NO_FATAL_FAILURE(
+      ExpectCustomBinaryLoad({"Om2RestoreBottom_123_CustomKernel.bin"}, {{1U, 2U}}, ACL_ERROR_FAILURE));
+  EXPECT_EQ(calls.host, 0U);
+}
+
+TEST_F(ProgramBodyCodegenUT, CustomKernelRejectsInvalidAndConflictingBinariesBeforeDeserialization) {
+  CustomDeserializeCalls calls;
+  CustomRestoreRegistration registration("Om2RestoreBinary");
+  ASSERT_NO_FATAL_FAILURE(registration.Register(ge::OpBackend::kHostCPU, [&calls]() {
+    return std::make_unique<CustomDeserializeProbe>(calls.host, ge::GRAPH_SUCCESS);
+  }));
+  const std::string name = "Om2RestoreBinary_123_CustomKernel.bin";
+  ASSERT_NO_FATAL_FAILURE(ExpectCustomBinaryLoad({name}, {{1U, 2U}}, ACL_ERROR_FAILURE, true));
+  ASSERT_NO_FATAL_FAILURE(ExpectCustomBinaryLoad({name}, {{}}, ACL_ERROR_FAILURE));
+  ASSERT_NO_FATAL_FAILURE(ExpectCustomBinaryLoad({name, name}, {{1U, 2U}, {3U, 4U}}, ACL_ERROR_FAILURE));
+  EXPECT_EQ(calls.host, 0U);
+  ASSERT_NO_FATAL_FAILURE(ExpectCustomBinaryLoad({name, name}, {{1U, 2U}, {1U, 2U}}, ACL_SUCCESS));
+  EXPECT_EQ(calls.host, 1U);
+}
+
+TEST_F(ProgramBodyCodegenUT, CustomKernelMissingWeakBackendFactoryStillLoadsTheSo) {
+  const auto root = std::filesystem::path(OM2_GENERATED_FIXTURE_DIR);
+  EXPECT_EQ(ReadGeneratedFixture(root / "legacy_custom_deserializer.cpp"),
+            program_body_fixture::LegacyCustomDeserializerSource());
+  void *const handle = dlopen((root / "legacy_custom_deserializer.so").c_str(), RTLD_NOW | RTLD_LOCAL);
+  ASSERT_NE(handle, nullptr) << dlerror();
+  struct CloseLibrary {
+    void *handle;
+    ~CloseLibrary() {
+      (void)dlclose(handle);
+    }
+  } close{handle};
+  using Probe = int (*)();
+  const auto backend_available = reinterpret_cast<Probe>(dlsym(handle, "Om2LegacyBackendAvailable"));
+  const auto deserialize = reinterpret_cast<Probe>(dlsym(handle, "Om2LegacyDeserialize"));
+  ASSERT_NE(backend_available, nullptr);
+  ASSERT_NE(deserialize, nullptr);
+  EXPECT_EQ(backend_available(), 0);
+  EXPECT_EQ(deserialize(), ACL_ERROR_FAILURE);
 }
 
 }  // namespace

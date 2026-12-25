@@ -604,6 +604,111 @@ TEST(Om2ConstValueCoverage, IfSelectorsAreTypedConsumersAndMissingValueAttribute
   ASSERT_EQ(fixture.constant->GetOpDescBarePtr()->DelAttr(kConstValue), ge::GRAPH_SUCCESS);
   EXPECT_NE(fixture.Collect(), ge::GRAPH_SUCCESS);
 }
+
+TEST(Om2ConstValueCoverage, TensorDataVectorPacksCanonicalEmptyVectorIntoModelArena) {
+  ContinuousVector empty{};
+  empty.Init(0U);
+  const auto bytes = ObjectBytes(empty);
+  ConstantGraph fixture;
+  ASSERT_NO_FATAL_FAILURE(fixture.Prepare(Type::kVoidPtr, bytes, "unrelated_name"));
+  fixture.SetObjectKind(Kind::kTensorDataVector);
+  fixture.info.init.kernels = fixture.info.main.kernels;
+  ASSERT_EQ(fixture.Collect(), ge::GRAPH_SUCCESS);
+  EXPECT_EQ(PackedBytes(fixture), bytes);
+  ASSERT_EQ(fixture.info.exec_const_entries.size(), 1U);
+  const auto &entry = fixture.info.exec_const_entries.front();
+  EXPECT_FALSE(entry.is_inline);
+  EXPECT_FALSE(entry.is_string);
+  EXPECT_EQ(entry.size, sizeof(ContinuousVector));
+  EXPECT_LE(entry.arena_offset + entry.size, fixture.info.exec_const_arena_size);
+}
+
+TEST(Om2ConstValueCoverage, TensorDataVectorPreservesPointerRestorationIncludingNull) {
+  const auto value = CollectCustom(Kind::kTensorDataVector, Type::kVoidPtr, ObjectBytes(uintptr_t{0x1234U}), "ptr");
+  EXPECT_EQ(value.initializer, "process_local_pointer");
+  EXPECT_EQ(value.payload, (Bytes{'4', '6', '6', '0', 0U}));
+  ConstantGraph fixture;
+  const auto bytes = ObjectBytes(uintptr_t{0U});
+  ASSERT_NO_FATAL_FAILURE(fixture.Prepare(Type::kVoidPtr, bytes));
+  fixture.SetObjectKind(Kind::kTensorDataVector);
+  ASSERT_EQ(fixture.Collect(), ge::GRAPH_SUCCESS);
+  EXPECT_EQ(PackedBytes(fixture), bytes);
+  EXPECT_TRUE(fixture.info.exec_const_entries.front().is_inline);
+}
+
+TEST(Om2ConstValueCoverage, TensorDataVectorRejectsMalformedAndNonemptyVectors) {
+  for (const size_t size : {0U, 1U, 7U, 9U, 63U, 65U, 72U}) {
+    SCOPED_TRACE(size);
+    ExpectInvalid(Kind::kTensorDataVector, Type::kVoidPtr, Bytes(size, 0U));
+  }
+  ContinuousVector nonempty{};
+  nonempty.Init(1U);
+  ExpectInvalid(Kind::kTensorDataVector, Type::kVoidPtr, ObjectBytes(nonempty));
+  ASSERT_EQ(nonempty.SetSize(1U), ge::GRAPH_SUCCESS);
+  ExpectInvalid(Kind::kTensorDataVector, Type::kVoidPtr, ObjectBytes(nonempty));
+  ContinuousVector empty{};
+  empty.Init(0U);
+  auto bytes = ObjectBytes(empty);
+  bytes.back() = 1U;
+  ExpectInvalid(Kind::kTensorDataVector, Type::kVoidPtr, bytes);
+  bytes = ObjectBytes(empty);
+  bytes[2U * sizeof(size_t)] = 1U;
+  ExpectInvalid(Kind::kTensorDataVector, Type::kVoidPtr, bytes);
+  ExpectInvalid(Kind::kProcessPointer, Type::kVoidPtr, ObjectBytes(empty));
+}
+
+TEST(Om2ConstValueCoverage, TensorDataVectorValidationDependsOnConsumerKind) {
+  ContinuousVector nonempty{};
+  nonempty.Init(1U);
+  ASSERT_EQ(nonempty.SetSize(1U), ge::GRAPH_SUCCESS);
+  ContinuousVector empty{};
+  empty.Init(0U);
+  auto malformed = ObjectBytes(empty);
+  malformed.back() = 1U;
+  for (const auto &bytes : {ObjectBytes(nonempty), malformed}) {
+    SCOPED_TRACE(::testing::PrintToString(bytes));
+    ASSERT_EQ(bytes.size(), sizeof(ContinuousVector));
+    ConstantGraph plain;
+    ASSERT_NO_FATAL_FAILURE(plain.Prepare(Type::kVoidPtr, bytes));
+    plain.SetObjectKind(Kind::kNone);
+    ASSERT_EQ(plain.Collect(), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(PackedBytes(plain), bytes);
+    ExpectInvalid(Kind::kTensorDataVector, Type::kVoidPtr, bytes);
+  }
+}
+
+TEST(Om2ConstValueCoverage, TensorDataVectorRejectsConflictingConsumersAndRestoration) {
+  ContinuousVector empty{};
+  empty.Init(0U);
+  const auto bytes = ObjectBytes(empty);
+  for (const auto kind : {Kind::kNone, Kind::kProcessPointer, Kind::kTensorData, Kind::kStorageShape}) {
+    ConstantGraph fixture;
+    ASSERT_NO_FATAL_FAILURE(fixture.Prepare(Type::kVoidPtr, bytes));
+    fixture.SetObjectKind(Kind::kTensorDataVector);
+    fixture.info.init.kernels = fixture.info.main.kernels;
+    fixture.SetObjectKind(kind);
+    EXPECT_NE(fixture.Collect(), ge::GRAPH_SUCCESS);
+  }
+  ConstantGraph text;
+  ASSERT_NO_FATAL_FAILURE(text.Prepare(Type::kVoidPtr, bytes));
+  text.SetObjectKind(Kind::kTensorDataVector);
+  ASSERT_TRUE(ge::AttrUtils::SetBool(text.constant->GetOpDescBarePtr(), "is_string", true));
+  EXPECT_NE(text.Collect(), ge::GRAPH_SUCCESS);
+  ConstantGraph custom;
+  ASSERT_NO_FATAL_FAILURE(custom.Prepare(Type::kVoidPtr, bytes, "custom", "ReadBuffer"));
+  custom.SetObjectKind(Kind::kTensorDataVector);
+  EXPECT_NE(custom.Collect(), ge::GRAPH_SUCCESS);
+  ConstantGraph builtin;
+  ASSERT_NO_FATAL_FAILURE(builtin.Prepare(Type::kVoidPtr, bytes));
+  builtin.SetObjectKind(Kind::kTensorDataVector);
+  for (auto *node : builtin.graph.GetAllNodes()) {
+    if (node->GetName() == "consumer") {
+      node->GetOpDescBarePtr()->SetType("AicpuHostExecFunc");
+      ASSERT_TRUE(ge::AttrUtils::SetStr(node->GetOpDescBarePtr(), ge::ATTR_NAME_FRAMEWORK_ORIGINAL_TYPE, "Stub"));
+    }
+  }
+  EXPECT_NE(builtin.Collect(), ge::GRAPH_SUCCESS);
+}
 }  // namespace
 }  // namespace om2
 }  // namespace gert

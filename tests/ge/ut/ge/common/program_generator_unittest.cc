@@ -8475,6 +8475,11 @@ TEST_F(ProgramGeneratorUt, GenerateLoadAndRunSource_WithCustomKernel_Ok) {
   EXPECT_NE(load_run.find("namespace ge {"), std::string::npos);
   EXPECT_NE(load_run.find("class CustomOpFactory"), std::string::npos);
   EXPECT_NE(load_run.find("CreateOrGetCustomOp"), std::string::npos);
+  EXPECT_NE(load_run.find("OpBackend backend) __attribute__((weak))"), std::string::npos);
+  EXPECT_NE(load_run.find("static_cast<BackendFactory>(&ge::CustomOpFactory::CreateOrGetCustomOp)"), std::string::npos);
+  EXPECT_NE(load_run.find("if (op == nullptr && backend_factory != nullptr)"), std::string::npos);
+  EXPECT_NE(load_run.find("ge::OpBackend::kHostCPU"), std::string::npos);
+  EXPECT_EQ(load_run.find("#include \"graph/custom_op_factory.h\""), std::string::npos);
   EXPECT_NE(load_run.find("} // namespace ge"), std::string::npos);
 
   // om2 匿名命名空间内应包含 kCustomTaskHelpers 提供的自定义内核辅助代码

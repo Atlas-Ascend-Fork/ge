@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstring>
 #include <limits>
 #include <unordered_map>
 #include <unordered_set>
@@ -24,6 +25,7 @@
 #include "core/builder/node_types.h"
 #include "exe_graph/lowering/exe_graph_attrs.h"
 #include "exec_const_packer.h"
+#include "exe_graph/runtime/continuous_vector.h"
 #include "exe_graph/runtime/gert_tensor_data.h"
 #include "exe_graph/runtime/runtime_tensor.h"
 #include "ge/ge_ir_build.h"
@@ -396,6 +398,23 @@ ge::graphStatus RestoreBuiltinConstUses(const std::vector<BuiltinConstUse> &uses
   return ge::GRAPH_SUCCESS;
 }
 
+ge::graphStatus ValidateTensorDataVectorConst(const ge::FastNode &node, const ge::Buffer &buffer, bool is_string,
+                                              const std::vector<ConstObjectKind> &consumers, bool has_builtin_use) {
+  GE_ASSERT_TRUE(!is_string && !has_builtin_use && !HasCustomDataUser(node),
+                 "OM2 tensor data vector Const %s has conflicting restoration metadata", node.GetNamePtr());
+  GE_ASSERT_TRUE(std::all_of(consumers.cbegin(), consumers.cend(),
+                             [](ConstObjectKind kind) { return kind == ConstObjectKind::kTensorDataVector; }),
+                 "OM2 tensor data vector Const %s has conflicting consumers", node.GetNamePtr());
+  GE_ASSERT_TRUE(buffer.size() == sizeof(ContinuousVector),
+                 "OM2 tensor data vector Const %s has %zu bytes, expected %zu bytes for an empty ContinuousVector",
+                 node.GetNamePtr(), buffer.size(), sizeof(ContinuousVector));
+  ContinuousVector empty{};
+  empty.Init(0U);
+  GE_ASSERT_TRUE(std::memcmp(buffer.data(), &empty, sizeof(empty)) == 0,
+                 "OM2 tensor data vector Const %s is not a canonical empty vector", node.GetNamePtr());
+  return ge::GRAPH_SUCCESS;
+}
+
 ge::graphStatus CollectSpecialConst(const ge::FastNode &node, const ge::Buffer &buffer, bool is_string,
                                     const std::vector<ConstObjectKind> &consumers, uint32_t chain_index,
                                     CustomConstRestoreDescriptor &descriptor) {
@@ -419,7 +438,8 @@ ge::graphStatus CollectSpecialConst(const ge::FastNode &node, const ge::Buffer &
   if ((buffer.size() == sizeof(gert::TensorData)) && (tensor_data_port || launch_io)) {
     return ParseTensorDataObjectConst(node, buffer, descriptor, chain_index);
   }
-  if ((buffer.size() != 0U) && HasType(consumers, ConstObjectKind::kProcessPointer)) {
+  if ((buffer.size() != 0U) && (HasType(consumers, ConstObjectKind::kProcessPointer) ||
+                                HasType(consumers, ConstObjectKind::kTensorDataVector))) {
     GE_ASSERT_TRUE(buffer.size() == sizeof(uintptr_t), "OM2 process-local Const %s has invalid pointer size %zu",
                    node.GetNamePtr(), buffer.size());
     uintptr_t address = 0U;
@@ -573,6 +593,14 @@ ge::graphStatus ConstValueCollector::Collect(const ge::ExecuteGraph &execute_gra
     const auto *op = node->GetOpDescBarePtr();
     GE_ASSERT_TRUE(ge::AttrUtils::GetZeroCopyBytes(op, kConstValue, buffer), "OM2 Const node %s has no value bytes",
                    node->GetNamePtr());
+    bool is_string = false;
+    (void)ge::AttrUtils::GetBool(op, "is_string", is_string);
+    const auto &ports = users == consumers.cend() ? no_consumers : users->second;
+    if (HasType(ports, ConstObjectKind::kTensorDataVector) && (buffer.size() != sizeof(uintptr_t))) {
+      GE_ASSERT_GRAPH_SUCCESS(ValidateTensorDataVectorConst(*node, buffer, is_string, ports, has_builtin_use));
+      GE_ASSERT_GRAPH_SUCCESS(PackPlainConst(buffer, is_string, ports, chain, packer));
+      continue;
+    }
     CustomConstRestoreDescriptor descriptor;
     // Validate builtin descriptors even when the chain needs no runtime Const.
     if (has_builtin_use) {
@@ -583,9 +611,6 @@ ge::graphStatus ConstValueCollector::Collect(const ge::ExecuteGraph &execute_gra
     if (!needs_runtime_const) {
       continue;
     }
-    bool is_string = false;
-    (void)ge::AttrUtils::GetBool(op, "is_string", is_string);
-    const auto &ports = users == consumers.cend() ? no_consumers : users->second;
     if (!has_builtin_use) {
       GE_ASSERT_GRAPH_SUCCESS(CollectSpecialConst(*node, buffer, is_string, ports, chain, descriptor));
     }

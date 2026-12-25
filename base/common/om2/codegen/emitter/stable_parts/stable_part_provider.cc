@@ -914,7 +914,9 @@ Status ResolveStablePart(StablePartId id, std::string &output) {
           " public:\n"
           "  static graphStatus RegisterCustomOpCreator(const AscendString &op_type, const BaseOpCreator "
           "&op_creator);\n"
-          "  static BaseCustomOp *CreateOrGetCustomOp(const AscendString &op_type);\n";
+          "  static BaseCustomOp *CreateOrGetCustomOp(const AscendString &op_type);\n"
+          "  static BaseCustomOp *CreateOrGetCustomOp(const AscendString &op_type, OpBackend backend) "
+          "__attribute__((weak));\n";
       if (id == StablePartId::kCreateDynamicClassCustomOpFactory) {
         output += "  static std::shared_ptr<CustomOpRegistry> GetGlobalRegistryPtr();\n";
       }
@@ -1182,6 +1184,11 @@ Status ResolveStablePart(StablePartId id, std::string &output) {
           "\n"
           "    // Create operator by kernel name\n"
           "    auto op = ge::CustomOpFactory::CreateOrGetCustomOp(ge::AscendString(kernel_name.c_str()));\n"
+          "    using BackendFactory = ge::BaseCustomOp *(*)(const ge::AscendString &, ge::OpBackend);\n"
+          "    const auto backend_factory = static_cast<BackendFactory>(&ge::CustomOpFactory::CreateOrGetCustomOp);\n"
+          "    if (op == nullptr && backend_factory != nullptr) {\n"
+          "      op = backend_factory(ge::AscendString(kernel_name.c_str()), ge::OpBackend::kHostCPU);\n"
+          "    }\n"
           "    if (op == nullptr) {\n"
           "      OM2_LOGE(\"[OM2] Custom op '%s' not found in registry\", kernel_name.c_str());\n"
           "      return ACL_ERROR_FAILURE;\n"
