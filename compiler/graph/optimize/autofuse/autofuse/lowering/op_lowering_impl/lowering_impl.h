@@ -41,10 +41,8 @@ graphStatus LowerReduction(const NodePtr &node, loop::ReduceType reduce_type);
   do {                                                                                                              \
     if (!(exp)) {                                                                                                   \
       std::string node_name = (node != nullptr) ? node->GetName() : "unknown_node";                                 \
-      char reason_buf[256] = {0};                                                                                   \
-      auto ret = snprintf_s(reason_buf, sizeof(reason_buf), sizeof(reason_buf) - 1U, fmt, ##__VA_ARGS__);           \
-      GE_ASSERT_TRUE(ret >= 0, "snprintf_s failed, ret: %d", ret);                                                  \
-      std::string reason = reason_buf;                                                                              \
+      auto msg = CreateErrorMsg(fmt, ##__VA_ARGS__);                                                                \
+      std::string reason = msg.empty() ? std::string() : std::string(msg.data());                                   \
       GraphFusionReasonStore::CountNodeFuseFailReason(node_name, reason,                                            \
                                                       GraphFusionReasonStore::FailReasonCategory::NODE_INFO_ERROR); \
       GE_WARN_ASSERT(exp);                                                                                          \
