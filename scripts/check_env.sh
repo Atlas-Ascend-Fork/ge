@@ -220,9 +220,9 @@ fi
 print_header "2. GCC/G++ [build.md: >= $REQUIRED_GCC_MIN]"
 
 if check_command gcc; then
-    GCC_RAW=$(gcc -dumpversion)
+    GCC_RAW=$(gcc -dumpfullversion -dumpversion 2>/dev/null || gcc -dumpversion)
     GCC_VER=$(extract_version "$GCC_RAW")
-    log_info "gcc -dumpversion: $GCC_RAW → $GCC_VER"
+    log_info "gcc: $GCC_RAW → $GCC_VER"
 
     if version_ge "$GCC_VER" "$REQUIRED_GCC_MIN"; then
         log_pass "GCC $GCC_VER (>= $REQUIRED_GCC_MIN)"
@@ -240,9 +240,13 @@ else
 fi
 
 if check_command g++; then
-    GPP_RAW=$(g++ -dumpversion)
+    GPP_RAW=$(g++ -dumpfullversion -dumpversion 2>/dev/null || g++ -dumpversion)
     GPP_VER=$(extract_version "$GPP_RAW")
-    log_pass "G++ $GPP_VER"
+    if [[ "$GPP_VER" == "0.0.0" ]]; then
+        log_error "无法识别 G++ 版本"
+    else
+        log_pass "G++ $GPP_VER"
+    fi
 else
     log_error "未安装 G++"
     pkg_install_hint "g++" "gcc-c++"
