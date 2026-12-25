@@ -166,7 +166,9 @@ class AstSymbolCollector:
             # 完整定义输出 True; 仅收集完整定义, 过滤前向声明
             if node.get("completeDefinition") is not True:
                 return
-            qname = "::".join(ns_stack + [name])
+            # Nested types belong to this record, not its enclosing namespace.
+            ns_stack = ns_stack + [name]
+            qname = "::".join(ns_stack)
             fields = []
             for child in node.get("inner", []):
                 if (
