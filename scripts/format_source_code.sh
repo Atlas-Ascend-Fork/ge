@@ -81,16 +81,19 @@ cd "${SCRIPTS_PATH}/.." || exit 1
 FMT_FILE_LIST='__format_files_list__'
 
 if [[ "X${mode}" == "Xall" ]]; then
-  find src -type f -name "*" | grep "\.h$\|\.cc$" > "${FMT_FILE_LIST}" || true
-  find inc -type f -name "*" | grep "\.h$\|\.cc$" >> "${FMT_FILE_LIST}" || true
+  for dir in src inc; do
+    if [[ -d "$dir" ]]; then
+      find "$dir" -type f \( -name '*.h' -o -name '*.cc' \) -print0
+    fi
+  done > "${FMT_FILE_LIST}"
 elif [[ "X${mode}" == "Xchanged" ]]; then
   # --diff-filter=ACMRTUXB will ignore deleted files in commit
-  git diff --diff-filter=ACMRTUXB --name-only | grep "^inc\|^src" | grep "\.h$\|\.cc$" >> "${FMT_FILE_LIST}" || true
+  git diff --diff-filter=ACMRTUXB --name-only -z -- 'inc/*.h' 'inc/*.cc' 'src/*.h' 'src/*.cc' > "${FMT_FILE_LIST}"
 else  # "X${mode}" == "Xlastcommit"
-  git diff --diff-filter=ACMRTUXB --name-only HEAD~ HEAD | grep "^inc\|^src" | grep "\.h$\|\.cc$" > "${FMT_FILE_LIST}" || true
+  git diff --diff-filter=ACMRTUXB --name-only -z HEAD~ HEAD -- 'inc/*.h' 'inc/*.cc' 'src/*.h' 'src/*.cc' > "${FMT_FILE_LIST}"
 fi
 
-while read line; do
+while IFS= read -r -d '' line; do
   if [ -f "${line}" ]; then
     ${CLANG_FORMAT} -i "${line}"
   fi

@@ -81,20 +81,23 @@ pushd "${CURRENT_PATH}"
     cd "${PROJECT_HOME}" || exit 1
 
     if [ "X${mode}" == "Xall" ]; then
-      find src -type f -name "*" | grep "\.h$\|\.cc$" > "${CHECK_LIST_FILE}" || true
-      find inc -type f -name "*" | grep "\.h$\|\.cc$" >> "${CHECK_LIST_FILE}" || true
+      for dir in src inc; do
+        if [[ -d "$dir" ]]; then
+          find "$dir" -type f \( -name '*.h' -o -name '*.cc' \) -print0
+        fi
+      done > "${CHECK_LIST_FILE}"
     elif [ "X${mode}" == "Xchanged" ]; then
       # --diff-filter=ACMRTUXB will ignore deleted files in commit
-      git diff --diff-filter=ACMRTUXB --name-only | grep "^inc\|^src" | grep "\.h$\|\.cc$" > "${CHECK_LIST_FILE}" || true
+      git diff --diff-filter=ACMRTUXB --name-only -z -- 'inc/*.h' 'inc/*.cc' 'src/*.h' 'src/*.cc' > "${CHECK_LIST_FILE}"
     else  # "X${mode}" == "Xlastcommit"
-      git diff --diff-filter=ACMRTUXB --name-only HEAD~ HEAD | grep "^inc\|^src" | grep "\.h$\|\.cc$" > "${CHECK_LIST_FILE}" || true
+      git diff --diff-filter=ACMRTUXB --name-only -z HEAD~ HEAD -- 'inc/*.h' 'inc/*.cc' 'src/*.h' 'src/*.cc' > "${CHECK_LIST_FILE}"
     fi
 
     CHECK_RESULT_FILE=__code_format_check_result__
     echo "0" > "$CHECK_RESULT_FILE"
 
     # check format of files modified in the latest commit
-    while read line; do
+    while IFS= read -r -d '' line; do
       BASE_NAME=$(basename "${line}")
       TEMP_FILE="__TEMP__${BASE_NAME}"
       cp "${line}" "${TEMP_FILE}"
