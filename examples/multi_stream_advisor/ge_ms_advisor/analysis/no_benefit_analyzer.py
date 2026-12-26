@@ -421,9 +421,9 @@ def diagnose_post_verify_mismatch(
         candidate_prof
     )
 
-    if not candidate_prof.has_stream_id:
+    if cand_streams == 0:
         p_status = "UNKNOWN_NO_STREAM_ID"
-    elif cand_streams <= 1:
+    elif cand_streams == 1:
         p_status = "NO_STREAM_SPLIT"
     elif overlap_pct < 15.0:
         p_status = "FAKE_PARALLEL"
@@ -505,10 +505,13 @@ def diagnose_post_verify_mismatch(
                 severity="medium",
                 title="Profiling 缺少 Stream ID，无法判定切流与跨流重叠率",
                 explanation=(
-                    "输入 Profiling（如省略 Stream ID 列的 kernel_details.csv）不包含流号信息，"
+                    "候选 Profiling 的稳态窗口中没有可用的流号信息，"
                     "仅可对比算子耗时与端到端加速比，无法判定是否实际切流或计算跨流 overlap_pct。"
                 ),
-                evidence={"candidate_has_stream_id": False},
+                evidence={
+                    "candidate_has_stream_id": candidate_prof.has_stream_id,
+                    "candidate_stream_count": cand_streams,
+                },
                 recommended_next_steps=[
                     "使用 msprof 采集含 Stream ID 列的 op_summary*.csv 以核验实际切流与跨流重叠率。",
                 ],
