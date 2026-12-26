@@ -1049,13 +1049,22 @@ def run_board_verification(
             diag_dir = (
                 verify_dir
                 / f"mismatch_{target.label.replace(':', '_').replace('+', '_')}"
+                / f"inv_{uuid.uuid4().hex[:10]}"
             )
             extra_env = {"GE_AUTO_MULTISTREAM_PARALLEL_MODE": target.ge_mode}
             if target.use_profiling and profiling_csv_for_weighted:
                 extra_env["MINIDAG_PROFILING_PATH"] = str(profiling_csv_for_weighted)
             collector = LocalCollector(run_command)
             art = collector.collect(diag_dir, extra_env=extra_env, timeout=timeout)
-            if art.profiling_csv and art.profiling_csv.is_file():
+            if art.exit_code != 0:
+                warnings.append(
+                    f"Skipped mismatch diagnosis for {target.label}: collection exited with code {art.exit_code}."
+                )
+            elif not art.profiling_csv or not art.profiling_csv.is_file():
+                warnings.append(
+                    f"Skipped mismatch diagnosis for {target.label}: no profiling CSV collected."
+                )
+            else:
                 cand_prof = parse_profiling_csv(art.profiling_csv)
                 cand_graph = None
                 if art.dump_dir.is_dir() and base_graph is not None:
