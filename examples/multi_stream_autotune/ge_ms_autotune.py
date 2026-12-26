@@ -412,7 +412,8 @@ def evaluate_trial(
                 config, ",".join(mismatched)
             )
         )
-    if any(record.ret != 0 or record.sync_ret != 0 for record in retained):
+    # Warmup costs are excluded, but a failed execution still invalidates the trial.
+    if any(record.ret != 0 or record.sync_ret != 0 for record in records):
         reasons.append("STEP record(s) with non-zero ret/sync_ret")
     main_key = choose_main_key(retained, args.main_graph)
     costs = [record.cost_us for record in retained if record.key == main_key]
