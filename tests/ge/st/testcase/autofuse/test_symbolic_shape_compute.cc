@@ -4891,6 +4891,40 @@ TEST_F(SymbolicShapeComputeST, test_identity_and_cast_symbolic_value) {
             std::vector<Expression>({Symbol(5), Symbol(400)}));
 }
 
+/**
+ * 用例描述：验证 BOOL 到 INT32 的 Cast 不受转换表支持时，符号值计算安全回退。
+ * 预置条件：构造带两个符号值的 BOOL 输入，Cast 输出 dtype 为 INT32。
+ * 测试步骤：执行符号化 Shape 推导并检查 Cast 输出。
+ * 预期结果：整体推导成功，Cast 保留输入 Shape 且不产生输出符号值。
+ */
+TEST_F(SymbolicShapeComputeST, test_cast_bool_to_int32_symbolic_value_unsupported) {
+  auto input = builder_->CreateInput(0, "input");
+  input.SetOriginSymbolShape(std::vector<const char *>({"2"}));
+  auto cast = es::Cast(input, DT_INT32);
+  ASSERT_EQ(es::EsGraphBuilder::SetOutput(cast, 0), 0);
+  auto graph = builder_->BuildAndReset();
+  auto cg = GraphUtilsEx::GetComputeGraph(*graph);
+  ASSERT_NE(cg, nullptr);
+
+  auto data_node = cg->FindNode("input");
+  ASSERT_NE(data_node, nullptr);
+  data_node->GetOpDesc()->MutableOutputDesc(0)->SetDataType(DT_BOOL);
+  auto data_attr = data_node->GetOpDesc()->MutableOutputDesc(0)->GetOrCreateAttrsGroup<SymbolicDescAttr>();
+  ASSERT_NE(data_attr, nullptr);
+  SymbolicInferUtil::SetSymbolicValues(data_attr->symbolic_tensor, std::vector<Expression>{Symbol(0), Symbol(1)});
+
+  auto cast_node = cg->FindFirstNodeMatchType("Cast");
+  ASSERT_NE(cast_node, nullptr);
+  cast_node->GetOpDesc()->MutableInputDesc(0)->SetDataType(DT_BOOL);
+  cast_node->GetOpDesc()->MutableOutputDesc(0)->SetDataType(DT_INT32);
+  SymbolicShapeInference ssi;
+  ASSERT_EQ(ssi.Infer(cg), GRAPH_SUCCESS);
+  auto attr = cast_node->GetOpDesc()->GetOutputDesc(0).GetAttrsGroup<SymbolicDescAttr>();
+  ASSERT_NE(attr, nullptr);
+  EXPECT_EQ(attr->symbolic_tensor.GetOriginSymbolShape(), gert::SymbolShape({Symbol(2)}));
+  EXPECT_EQ(attr->symbolic_tensor.GetValueCount(), 0U);
+}
+
 TEST_F(SymbolicShapeComputeST, test_range_symbolic_value) {
   auto start = builder_->CreateScalar(2);
   auto limit = builder_->CreateScalar(8);
