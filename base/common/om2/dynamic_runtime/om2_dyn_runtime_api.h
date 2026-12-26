@@ -59,14 +59,19 @@ struct OM2_PRIVATE PortRange {
 };
 
 struct OM2_PRIVATE KernelDef {
-  const char *execution_node_name;  // Original node name for diagnostics and Trace.
-  const char *kernel_type;          // Kernel type name; used for registry lookup when registered.
+  const char *execution_node_name;  // Original node name, also the registry key for custom kernels.
+  const char *kernel_type;          // Original kernel type, also the registry key for built-in kernels.
   PortRange inputs;                 // Input ports in original order.
   PortRange outputs;                // Output ports in original order.
   uint32_t compute_node_index;      // Metadata index; kNoComputeNode means no compute node.
   uint32_t impl_type;               // Execution mode: kEmptyImpl, kRunFuncImpl or kCodegenImpl.
   // Load-time output initialization policy, independent of impl_type.
   uint32_t output_policy;
+  bool is_custom_kernel;
+
+  const char *RegistryKey() const {
+    return is_custom_kernel ? execution_node_name : kernel_type;
+  }
 };
 
 struct OM2_PRIVATE ProgramDef {

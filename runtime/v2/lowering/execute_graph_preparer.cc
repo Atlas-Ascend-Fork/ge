@@ -85,10 +85,10 @@ struct PrepareCallbacks {
 
 ge::graphStatus RunPrepareSteps(ge::ExecuteGraph &graph, const PrepareCallbacks &callbacks,
                                 ExecuteGraphPrepareResult &result) {
-  if (!result.IsDone(PrepareStep::kOptimized)) {
+  if (callbacks.optimize && !result.IsDone(PrepareStep::kOptimized)) {
     GE_ASSERT_SUCCESS(callbacks.optimize());
     result.MarkDone(PrepareStep::kOptimized);
-  } else {
+  } else if (callbacks.optimize) {
     // 已优化：跳过有副作用的 pass，不重复迁移节点。
     GELOGI("Execute graph %s has been optimized, skip optimization passes", graph.GetName().c_str());
   }
@@ -109,12 +109,10 @@ ge::graphStatus RunPrepareSteps(ge::ExecuteGraph &graph, const PrepareCallbacks 
 }
 }  // namespace
 
-ge::graphStatus PrepareExecuteGraph(ge::ExecuteGraph &graph, const LoweringOption &option,
+ge::graphStatus PrepareExecuteGraph(ge::ExecuteGraph &graph, const LoweringOption &,
                                     const ExecuteGraphPrepareInput &input, ExecuteGraphPrepareResult &result) {
   PrepareCallbacks callbacks;
-  callbacks.optimize = [&graph, &option, &input]() -> ge::graphStatus {
-    return bg::OfflineOptimizer(option, input.equivalant_nodes).Run(&graph);
-  };
+  // 外部执行图跳过离线优化，仅执行拓扑排序和优先级计算。
   callbacks.prioritize = [&graph, &input](std::vector<ge::FastNode *> &main_nodes,
                                           const size_t root_all_nodes_cnt) -> ge::graphStatus {
     auto indexes_to_compute_node_id = input.indexes_to_compute_node_id;

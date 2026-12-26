@@ -169,14 +169,15 @@ aclError RuntimeImpl::ResolveKernelFuncs(const GeneratedArrayRef<KernelDef> &def
     if (defs[i].impl_type != kRunFuncImpl) {
       continue;
     }
-    if (kernel_funcs_.find(defs[i].kernel_type) != kernel_funcs_.cend()) {
+    const auto *const key = defs[i].RegistryKey();
+    if (kernel_funcs_.find(key) != kernel_funcs_.cend()) {
       continue;
     }
-    auto *funcs = registry.FindKernelFuncs(defs[i].kernel_type);
+    auto *funcs = registry.FindKernelFuncs(key);
     if ((funcs == nullptr) || (funcs->run_func == nullptr)) {
       return kFailed;
     }
-    kernel_funcs_[defs[i].kernel_type] = funcs;
+    kernel_funcs_[key] = funcs;
   }
   return kOk;
 }
@@ -403,7 +404,7 @@ aclError RuntimeImpl::ConstructKernelContext(const KernelDef &def, const Context
         reinterpret_cast<AsyncAnyValue *>(&chains_[outputs[output_index]]);
   }
   KernelEntry entry;
-  entry.funcs = kernel_funcs_.at(def.kernel_type);
+  entry.funcs = kernel_funcs_.at(def.RegistryKey());
   entry.context = context;
   run_entry = {entry.funcs->run_func, context};
   kernels_[def.execution_node_name] = entry;

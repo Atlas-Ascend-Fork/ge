@@ -44,8 +44,7 @@ enum class PrepareStep : uint32_t {
 // 准备过程的外部输入。外部执行图没有 lowering 环境，这两项由调用方直接给出；
 // GE lowering 路径改用带 GraphFrame/LoweringGlobalData 的重载，不需要伪造计算图。
 struct ExecuteGraphPrepareInput {
-  // CEM 需要的 Main→Init 等价节点。没有在 Init 中预先创建等价 allocator 时留空，
-  // 语义与「查不到等价节点」一致。
+  // CEM 需要的 Main→Init 等价节点。外部执行图跳过优化，不使用此表。
   MainToInitNodeMap equivalant_nodes;
   // 计算节点 topo 序（下标即 kComputeNodeIndex）。为空时按执行图节点自身的
   // kComputeNodeIndex 推导，见 CollectIndexesToComputeNodeId。
@@ -76,7 +75,7 @@ struct ExecuteGraphPrepareResult {
 // 当前供 OM2 准备执行图；原 RT2 lowering 不调用此入口。
 // 对一张根执行图执行优化、拓扑排序和优先级计算，并记录有效进度。
 // 已完成步骤不重复执行：优化 pass 有副作用，重复运行会重复迁移节点。
-// 两条重载分别接收外部图信息和 GE lowering 上下文，内部复用相同的准备步骤。
+// 两条重载分别接收外部图信息和 GE lowering 上下文。外部执行图跳过优化。
 VISIBILITY_EXPORT ge::graphStatus PrepareExecuteGraph(ge::ExecuteGraph &graph, const LoweringOption &option,
                                                       const ExecuteGraphPrepareInput &input,
                                                       ExecuteGraphPrepareResult &result);

@@ -178,7 +178,7 @@ bool HasNodeSourceOp(const ExecuteGraph &graph) {
 }
 
 Status PrepareExecuteGraph(ExecuteGraph &graph) {
-  // 执行优化、拓扑排序及优先级计算。
+  // 外部执行图跳过 RT2 优化 pass，保留拓扑排序和优先级计算。
   gert::ExecuteGraphPrepareInput input;
   gert::ExecuteGraphPrepareResult prepared;
   GE_ASSERT_SUCCESS(gert::PrepareExecuteGraph(graph, gert::LoweringOption{}, input, prepared));
@@ -211,7 +211,7 @@ Status PostProcessGraph(const std::shared_ptr<ExecuteGraph> &source_graph, Graph
   GE_ASSERT_SUCCESS(SplitGraphStages(*source_graph, outputs));
   DumpGraph(source_graph.get(), "ExecuteGraphAfterStageSplit");
 
-  // 3. 执行图准备，包含优化、依赖整理、排序与优先级计算。
+  // 3. 执行图准备，包含依赖整理、排序与优先级计算。
   GE_ASSERT_SUCCESS(PrepareExecuteGraph(*source_graph));
 
   // 4. 解析图声明的设备二进制。
@@ -733,7 +733,7 @@ Status Om2PackageHelper::BuildGertModelDataFromGraph(const Graph &graph, gert::G
   auto execute_graph = GraphUtilsEx::Graph2ExecuteGraph(graph);
   GE_ASSERT_NOTNULL(execute_graph, "Expected a valid execution graph");
   if (HasNodeSourceOp(*execute_graph)) {
-    // Split and optimization mutate the graph. Keep the caller's node handles valid for correction and retry.
+    // Stage splitting mutates the graph. Keep the caller's node handles valid for correction and retry.
     auto work_graph = std::make_shared<ExecuteGraph>(execute_graph->GetName());
     GE_ASSERT_SUCCESS(ExecuteGraphUtils::CopyGraph(*execute_graph, *work_graph));
     execute_graph = std::move(work_graph);

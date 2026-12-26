@@ -10,6 +10,7 @@
 
 #include <gtest/gtest.h>
 #include <dlfcn.h>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -45,10 +46,10 @@ void SetCategory(ge::FastNode &node, const char *category) {
   ASSERT_TRUE(ge::AttrUtils::SetStr(node.GetOpDescBarePtr(), attr::kCustomKernelCategory, category));
 }
 
-void BuildBufferGraph(ge::ExecuteGraph &graph, const char *type, const char *run, const char *creator,
+void BuildBufferGraph(ge::ExecuteGraph &graph, const char *name, const char *run, const char *creator,
                       ge::ModelBufferData &data, ge::ModelBufferData &empty) {
   const ge::GeTensorDesc port(ge::GeShape({1}), ge::FORMAT_ND, ge::DT_INT64);
-  auto *read = om2_test::AddNode(graph, "read", type, {port, port}, {port});
+  auto *read = om2_test::AddNode(graph, name, "Om2CustomBufferST", {port, port}, {port});
   auto *write = om2_test::AddNode(graph, "write", "Om2CustomWriteChecksumST", {port, port}, {});
   auto *output = om2_test::AddNode(graph, "output", "OutputData", {}, {port});
   ASSERT_NE(read, nullptr);
@@ -77,43 +78,17 @@ void BuildBufferGraph(ge::ExecuteGraph &graph, const char *type, const char *run
 // 自定义 kernel 在收集执行计划时注册，早于常量收集。用非法的模型缓冲区让构建停在常量收集阶段，
 // 这样不编译生成的代码就可以检查注册表。缓冲区的地址被写进常量节点，必须存活到构建结束，
 // 所以和图一起在这个函数内创建。
-void BuildGraphStoppedAfterKernelRegistration(const std::string &type, const char *category) {
+void BuildGraphStoppedAfterKernelRegistration(const std::string &name, const char *category,
+                                              const char *run = "ReadBuffer") {
   ge::ModelBufferData invalid{};
   invalid.length = 3U;
   ge::ModelBufferData empty{};
   auto graph = std::make_shared<ge::ExecuteGraph>("custom_category");
-  ASSERT_NO_FATAL_FAILURE(BuildBufferGraph(*graph, type.c_str(), "ReadBuffer", "CreateChecksum", invalid, empty));
+  ASSERT_NO_FATAL_FAILURE(BuildBufferGraph(*graph, name.c_str(), run, "CreateChecksum", invalid, empty));
   if (category != nullptr) {
-    auto *read = ge::ExecuteGraphUtils::FindFirstNodeMatchType(graph.get(), type.c_str());
+    auto *read = ge::ExecuteGraphUtils::FindNodeFromAllNodes(graph.get(), name.c_str());
     ASSERT_NE(read, nullptr);
     ASSERT_NO_FATAL_FAILURE(SetCategory(*read, category));
-  }
-  auto facade = ge::GraphUtilsEx::ExecuteGraph2Graph(graph);
-  ASSERT_NE(facade, nullptr);
-  GertModelData model;
-  EXPECT_NE(ge::Om2PackageHelper().BuildGertModelDataFromGraph(*facade, model), ge::SUCCESS);
-  EXPECT_TRUE(model.models.empty());
-}
-
-// 图中的 read 和 write 节点使用同一个自定义 kernel 类型，类别声明分别为 first 和 second，空指针表示不声明类别。
-// 类别是否冲突在注册自定义 kernel 时检查，早于常量收集，所以这里同样让构建停在常量收集阶段。
-void BuildGraphWithSharedKernelType(const char *type, const char *first, const char *second) {
-  ge::ModelBufferData invalid{};
-  invalid.length = 3U;
-  ge::ModelBufferData empty{};
-  auto graph = std::make_shared<ge::ExecuteGraph>("shared_custom_category");
-  ASSERT_NO_FATAL_FAILURE(BuildBufferGraph(*graph, type, "ReadBuffer", "CreateChecksum", invalid, empty));
-  auto *read = ge::ExecuteGraphUtils::FindFirstNodeMatchType(graph.get(), type);
-  auto *write = ge::ExecuteGraphUtils::FindFirstNodeMatchType(graph.get(), "Om2CustomWriteChecksumST");
-  ASSERT_NE(read, nullptr);
-  ASSERT_NE(write, nullptr);
-  write->GetOpDescBarePtr()->SetType(type);
-  ASSERT_NO_FATAL_FAILURE(SetRegistration(*write, "ReadBuffer", "CreateChecksum"));
-  if (first != nullptr) {
-    ASSERT_NO_FATAL_FAILURE(SetCategory(*read, first));
-  }
-  if (second != nullptr) {
-    ASSERT_NO_FATAL_FAILURE(SetCategory(*write, second));
   }
   auto facade = ge::GraphUtilsEx::ExecuteGraph2Graph(graph);
   ASSERT_NE(facade, nullptr);
@@ -148,17 +123,17 @@ struct ThreadAssignment {
 
 // 依次处理模型输入的自定义 kernel，输入和输出各是一个 int64。
 struct ChainKernel {
-  const char *type;
+  const char *name;
   const char *run;
   const char *category;  // 空指针表示不声明类别
 };
 
 // 模型输入依次经过 chain 中的自定义 kernel 后写入模型输出，输出值等于输入值。
-// 每个 kernel 节点的节点名和类型名是 chain 中的 type 加上 suffix，不同 suffix 的图使用不同的 kernel 名。
+// 同类型的节点用不同的节点名注册各自的执行函数和线程类别。
 void BuildThreadGraph(ge::ExecuteGraph &graph, const std::vector<ChainKernel> &chain, const char *suffix) {
   const ge::GeTensorDesc port(ge::GeShape({1}), ge::FORMAT_ND, ge::DT_INT64);
   auto *input = om2_test::AddNode(graph, "input", "Data", {}, {port});
-  auto *write = om2_test::AddNode(graph, "write", "Om2CustomWriteChecksumST", {port, port}, {});
+  auto *write = om2_test::AddNode(graph, "Om2CustomChainWriteST", "Om2CustomChainST", {port, port}, {});
   auto *output = om2_test::AddNode(graph, "output", "OutputData", {}, {port});
   ASSERT_NE(input, nullptr);
   ASSERT_NE(write, nullptr);
@@ -167,8 +142,8 @@ void BuildThreadGraph(ge::ExecuteGraph &graph, const std::vector<ChainKernel> &c
   ASSERT_NO_FATAL_FAILURE(SetRegistration(*write, "WriteChecksum", nullptr));
   auto *producer = input;
   for (const auto &item : chain) {
-    const std::string type = std::string(item.type) + suffix;
-    auto *node = om2_test::AddNode(graph, type.c_str(), type.c_str(), {port}, {port});
+    const std::string name = std::string(item.name) + suffix;
+    auto *node = om2_test::AddNode(graph, name.c_str(), "Om2CustomChainST", {port}, {port});
     ASSERT_NE(node, nullptr);
     ASSERT_NO_FATAL_FAILURE(SetRegistration(*node, item.run, "CreateChecksum"));
     if (item.category != nullptr) {
@@ -236,7 +211,7 @@ void CheckRegisteredCreator() {
   KernelContext context{};
   EXPECT_NE(funcs->outputs_creator(nullptr, &context), ge::GRAPH_SUCCESS);
   ge::ExecuteGraph creator_graph("creator_node");
-  auto *read = om2_test::AddNode(creator_graph, "read", "Om2CustomReadBufferST", {}, {});
+  auto *read = om2_test::AddNode(creator_graph, "Om2CustomReadBufferST", "Om2CustomBufferST", {}, {});
   ASSERT_NE(read, nullptr);
   Chain chain{};
   auto *run_context = context.GetContext();
@@ -246,8 +221,10 @@ void CheckRegisteredCreator() {
   run_context->values[0] = reinterpret_cast<AsyncAnyValue *>(&chain);
   EXPECT_EQ(funcs->outputs_creator(read, &context), ge::GRAPH_SUCCESS);
   EXPECT_EQ(chain.GetValue<int64_t>(), 11);
-  read->GetOpDescBarePtr()->SetType("Om2UnknownOutputsCreatorST");
-  EXPECT_NE(funcs->outputs_creator(read, &context), ge::GRAPH_SUCCESS);
+  auto *unknown = om2_test::AddNode(creator_graph, "unknown", "Om2CustomReadBufferST", {}, {});
+  ASSERT_NE(unknown, nullptr);
+  EXPECT_NE(funcs->outputs_creator(unknown, &context), ge::GRAPH_SUCCESS);
+  EXPECT_EQ(KernelRegistry::GetInstance().FindKernelFuncs("Om2CustomBufferST"), nullptr);
 }
 
 TEST_F(Om2CustomKernelST, RunsDynamicallyRegisteredKernelsWithRestoredModelBuffers) {
@@ -264,7 +241,7 @@ TEST_F(Om2CustomKernelST, RunsDynamicallyRegisteredKernelsWithRestoredModelBuffe
     ASSERT_NO_FATAL_FAILURE(
         BuildBufferGraph(*graph, "Om2CustomReadBufferST", "ReadBuffer", "CreateChecksum", data, empty));
     // 模拟仍携带旧属性的 FXRT 节点。图中的另一个自定义节点只携带加载所需的属性。
-    auto *const read = ge::ExecuteGraphUtils::FindFirstNodeMatchType(graph.get(), "Om2CustomReadBufferST");
+    auto *const read = ge::ExecuteGraphUtils::FindNodeFromAllNodes(graph.get(), "Om2CustomReadBufferST");
     ASSERT_NE(read, nullptr);
     ASSERT_TRUE(ge::AttrUtils::SetStr(read->GetOpDescBarePtr(), "_custom_kernel_name", read->GetTypePtr()));
     auto facade = ge::GraphUtilsEx::ExecuteGraph2Graph(graph);
@@ -333,9 +310,9 @@ TEST_F(Om2CustomKernelST, RejectsMalformedRegistrationBeforePublishingModel) {
     GertRuntimeStub stub;
     ge::ModelBufferData empty{};
     auto graph = std::make_shared<ge::ExecuteGraph>("invalid_custom_metadata");
-    constexpr char type[] = "Om2InvalidRegistrationST";
-    ASSERT_NO_FATAL_FAILURE(BuildBufferGraph(*graph, type, "ReadBuffer", "CreateChecksum", empty, empty));
-    auto *read = ge::ExecuteGraphUtils::FindFirstNodeMatchType(graph.get(), type);
+    constexpr char name[] = "Om2InvalidRegistrationST";
+    ASSERT_NO_FATAL_FAILURE(BuildBufferGraph(*graph, name, "ReadBuffer", "CreateChecksum", empty, empty));
+    auto *read = ge::ExecuteGraphUtils::FindNodeFromAllNodes(graph.get(), name);
     ASSERT_NE(read, nullptr);
     auto *desc = read->GetOpDescBarePtr();
     if (item.replacement == nullptr) {
@@ -401,22 +378,52 @@ TEST_F(Om2CustomKernelST, MissingRuntimeKernelFailsLoadAfterDefaultCollection) {
   EXPECT_NE(runner.Load(GertModelLoadConfig{}), ACL_SUCCESS);
 }
 
-TEST_F(Om2CustomKernelST, RejectsDifferentSymbolsForTheSameKernelType) {
+TEST_F(Om2CustomKernelST, RejectsDifferentSymbolsForTheSameNodeName) {
   GertRuntimeStub stub;
+  constexpr char name[] = "Om2ConflictingCustomST";
+  ASSERT_NO_FATAL_FAILURE(BuildGraphStoppedAfterKernelRegistration(name, nullptr));
+  ASSERT_NE(KernelRegistry::GetInstance().FindKernelFuncs(name), nullptr);
+  ASSERT_NO_FATAL_FAILURE(BuildGraphStoppedAfterKernelRegistration(name, nullptr, "WriteChecksum"));
+  EXPECT_NE(stub.GetSlogStub().FindLog(DLOG_ERROR, "Conflicting custom registration metadata"), -1);
+}
+
+/**
+ * 用例描述
+ *   同名原生注册项与自定义节点的执行函数和线程归属相同，但原生注册项缺少输出创建函数。
+ * 预置条件
+ *   注册插件中的 ReadBuffer，不设置输出创建函数。
+ * 测试步骤
+ *   构建包含同名节点的校验和模型，节点声明执行函数 ReadBuffer 和输出创建函数 CreateChecksum。
+ * 预期结果
+ *   构建时报告输出创建函数冲突，未生成模型，原生注册项保持不变。
+ */
+TEST_F(Om2CustomKernelST, RejectsNativeRegistrationMissingDeclaredOutputsCreator) {
+  const std::unique_ptr<void, int (*)(void *)> plugin(dlopen(OM2_CUSTOM_TEST_PLUGIN, RTLD_NOW | RTLD_LOCAL), dlclose);
+  ASSERT_NE(plugin, nullptr);
+  KernelRegistry::KernelFuncs funcs{};
+  funcs.run_func = reinterpret_cast<KernelRegistry::KernelFunc>(dlsym(plugin.get(), "ReadBuffer"));
+  ASSERT_NE(funcs.run_func, nullptr);
+  GertRuntimeStub stub;
+  const std::string name = "Om2NativeReadWithoutCreatorST";
+  stub.GetKernelStub().SetUp(name, funcs);
+
+  ge::ModelBufferData data{};
+  data.data.reset(new uint8_t[3U]{3U, 0U, 255U}, std::default_delete<uint8_t[]>());
+  data.length = 3U;
   ge::ModelBufferData empty{};
-  auto graph = std::make_shared<ge::ExecuteGraph>("conflicting_custom");
-  constexpr char type[] = "Om2ConflictingCustomST";
-  ASSERT_NO_FATAL_FAILURE(BuildBufferGraph(*graph, type, "ReadBuffer", "CreateChecksum", empty, empty));
-  auto *write = ge::ExecuteGraphUtils::FindFirstNodeMatchType(graph.get(), "Om2CustomWriteChecksumST");
-  ASSERT_NE(write, nullptr);
-  write->GetOpDescBarePtr()->SetType(type);
-  ASSERT_NO_FATAL_FAILURE(SetRegistration(*write, "WriteChecksum", nullptr));
+  auto graph = std::make_shared<ge::ExecuteGraph>("custom_creator_conflict");
+  ASSERT_NO_FATAL_FAILURE(BuildBufferGraph(*graph, name.c_str(), "ReadBuffer", "CreateChecksum", data, empty));
   auto facade = ge::GraphUtilsEx::ExecuteGraph2Graph(graph);
   ASSERT_NE(facade, nullptr);
   GertModelData model;
   EXPECT_NE(ge::Om2PackageHelper().BuildGertModelDataFromGraph(*facade, model), ge::SUCCESS);
   EXPECT_TRUE(model.models.empty());
-  EXPECT_NE(stub.GetSlogStub().FindLog(DLOG_ERROR, "Conflicting custom registration metadata"), -1);
+  EXPECT_NE(stub.GetSlogStub().FindLog(DLOG_ERROR, ("Conflicting OutputsCreator for kernel " + name).c_str()), -1);
+  const auto *info = KernelRegistry::GetInstance().FindKernelInfo(name);
+  ASSERT_NE(info, nullptr);
+  EXPECT_EQ(info->func.run_func, funcs.run_func);
+  EXPECT_EQ(info->func.outputs_creator, nullptr);
+  EXPECT_TRUE(info->critical_section.empty());
 }
 
 /**
@@ -466,18 +473,18 @@ TEST_F(Om2CustomKernelST, ConvertsDeclaredCategoriesToCriticalSections) {
   const std::string prefix = "Om2CustomCategory" + std::to_string(round++) + "_";
   size_t index = 0U;
   for (const auto &item : cases) {
-    const std::string type = prefix + std::to_string(index++) + "ST";
-    SCOPED_TRACE(type);
-    ASSERT_NO_FATAL_FAILURE(BuildGraphStoppedAfterKernelRegistration(type, item.category));
-    const auto *info = KernelRegistry::GetInstance().FindKernelInfo(type);
+    const std::string name = prefix + std::to_string(index++) + "ST";
+    SCOPED_TRACE(name);
+    ASSERT_NO_FATAL_FAILURE(BuildGraphStoppedAfterKernelRegistration(name, item.category));
+    const auto *info = KernelRegistry::GetInstance().FindKernelInfo(name);
     ASSERT_NE(info, nullptr);
     EXPECT_EQ(info->critical_section, item.critical_section);
-    EXPECT_EQ(ClassifyKernelTask(type.c_str(), 3U), item.thread);
+    EXPECT_EQ(ClassifyKernelTask(name.c_str(), 3U), item.thread);
     const std::string declared = item.category == nullptr ? "" : item.category;
     const std::string conversion_log =
-        "Custom kernel " + type + " declares [" + declared + "], selected category is " + item.selected + ".";
+        "Custom kernel " + name + " declares [" + declared + "], selected category is " + item.selected + ".";
     EXPECT_NE(stub.GetSlogStub().FindLog(DLOG_INFO, conversion_log.c_str()), -1);
-    EXPECT_EQ(stub.GetSlogStub().FindLog(DLOG_WARN, ("Custom kernel " + type + " has unknown category").c_str()), -1);
+    EXPECT_EQ(stub.GetSlogStub().FindLog(DLOG_WARN, ("Custom kernel " + name + " has unknown category").c_str()), -1);
   }
 }
 
@@ -514,15 +521,15 @@ TEST_F(Om2CustomKernelST, IgnoresUnknownCategoriesWithWarning) {
   const std::string prefix = "Om2CustomUnknownCategory" + std::to_string(round++) + "_";
   size_t index = 0U;
   for (const auto &item : cases) {
-    const std::string type = prefix + std::to_string(index++) + "ST";
-    SCOPED_TRACE(type);
-    ASSERT_NO_FATAL_FAILURE(BuildGraphStoppedAfterKernelRegistration(type, item.category));
-    const auto *info = KernelRegistry::GetInstance().FindKernelInfo(type);
+    const std::string name = prefix + std::to_string(index++) + "ST";
+    SCOPED_TRACE(name);
+    ASSERT_NO_FATAL_FAILURE(BuildGraphStoppedAfterKernelRegistration(name, item.category));
+    const auto *info = KernelRegistry::GetInstance().FindKernelInfo(name);
     ASSERT_NE(info, nullptr);
     EXPECT_EQ(info->critical_section, item.critical_section);
     for (const auto *unknown : item.unknown) {
       EXPECT_NE(stub.GetSlogStub().FindLog(
-                    DLOG_WARN, ("Custom kernel " + type + " has unknown category " + unknown + ",").c_str()),
+                    DLOG_WARN, ("Custom kernel " + name + " has unknown category " + unknown + ",").c_str()),
                 -1);
     }
   }
@@ -532,7 +539,7 @@ TEST_F(Om2CustomKernelST, IgnoresUnknownCategoriesWithWarning) {
  * 用例描述：同一个 kernel 名的节点上类别声明的字符串不同时，模型生成失败
  * 预置条件：
  *   1. 测试插件导出 ReadBuffer 和 CreateChecksum，自定义 kernel 通过节点属性登记
- *   2. 图中的 read 和 write 两个节点使用同一个自定义 kernel 类型，类别声明分别为 first 和 second
+ *   2. 两个图中使用相同的节点名，类别声明分别为 first 和 second
  * 测试步骤：
  *   1. 对下表中的每一组类别声明，构造上述的图
  *   2. 生成模型
@@ -540,16 +547,17 @@ TEST_F(Om2CustomKernelST, IgnoresUnknownCategoriesWithWarning) {
  *   1. 模型生成失败，错误日志给出 Conflicting custom registration metadata 和 kernel 名
  *   2. 类别字符串按原样比较，launch 与两侧带空白的 launch 也视为不同的声明
  */
-TEST_F(Om2CustomKernelST, RejectsDifferentCategoriesForTheSameKernelType) {
+TEST_F(Om2CustomKernelST, RejectsDifferentCategoriesForTheSameNodeName) {
   GertRuntimeStub stub;
   const std::pair<const char *, const char *> cases[] = {{"launch", "memory"}, {"launch", " launch "}};
   size_t index = 0U;
   for (const auto &item : cases) {
-    const std::string type = "Om2CustomConflictingCategory" + std::to_string(index++) + "ST";
-    SCOPED_TRACE(type);
-    ASSERT_NO_FATAL_FAILURE(BuildGraphWithSharedKernelType(type.c_str(), item.first, item.second));
+    const std::string name = "Om2CustomConflictingCategory" + std::to_string(index++) + "ST";
+    SCOPED_TRACE(name);
+    ASSERT_NO_FATAL_FAILURE(BuildGraphStoppedAfterKernelRegistration(name, item.first));
+    ASSERT_NO_FATAL_FAILURE(BuildGraphStoppedAfterKernelRegistration(name, item.second));
     EXPECT_NE(
-        stub.GetSlogStub().FindLog(DLOG_ERROR, ("Conflicting custom registration metadata for kernel " + type).c_str()),
+        stub.GetSlogStub().FindLog(DLOG_ERROR, ("Conflicting custom registration metadata for kernel " + name).c_str()),
         -1);
   }
 }
@@ -558,7 +566,7 @@ TEST_F(Om2CustomKernelST, RejectsDifferentCategoriesForTheSameKernelType) {
  * 用例描述：同一个 kernel 名的节点上，没有类别属性与类别属性为空字符串不视为冲突
  * 预置条件：
  *   1. 测试插件导出 ReadBuffer 和 CreateChecksum，自定义 kernel 通过节点属性登记
- *   2. 图中的 read 节点没有类别属性，write 节点的类别属性为空字符串，两个节点使用同一个自定义 kernel 类型
+ *   2. 两个图中使用相同的节点名，第一个图没有类别属性，第二个图的类别属性为空字符串
  * 测试步骤：
  *   1. 构造上述的图并生成模型，生成过程停在常量收集阶段
  *   2. 检查错误日志和注册表
@@ -566,9 +574,10 @@ TEST_F(Om2CustomKernelST, RejectsDifferentCategoriesForTheSameKernelType) {
  *   1. 没有 Conflicting custom registration metadata 错误日志
  *   2. 注册表中有这个 kernel，并发声明值为空串
  */
-TEST_F(Om2CustomKernelST, AcceptsMissingAndEmptyCategoryForTheSameKernelType) {
+TEST_F(Om2CustomKernelST, AcceptsMissingAndEmptyCategoryForTheSameNodeName) {
   GertRuntimeStub stub;
-  ASSERT_NO_FATAL_FAILURE(BuildGraphWithSharedKernelType("Om2CustomSharedCategoryST", nullptr, ""));
+  ASSERT_NO_FATAL_FAILURE(BuildGraphStoppedAfterKernelRegistration("Om2CustomSharedCategoryST", nullptr));
+  ASSERT_NO_FATAL_FAILURE(BuildGraphStoppedAfterKernelRegistration("Om2CustomSharedCategoryST", ""));
   EXPECT_EQ(stub.GetSlogStub().FindLog(DLOG_ERROR, "Conflicting custom registration metadata"), -1);
   const auto *info = KernelRegistry::GetInstance().FindKernelInfo("Om2CustomSharedCategoryST");
   ASSERT_NE(info, nullptr);
@@ -576,15 +585,14 @@ TEST_F(Om2CustomKernelST, AcceptsMissingAndEmptyCategoryForTheSameKernelType) {
 }
 
 /**
- * 用例描述：多线程执行时，带类别的自定义 kernel 运行在类别对应的线程上
+ * 用例描述：同类型的自定义 kernel 按节点名查找各自的执行函数和输出创建函数，并在声明的线程上执行
  * 预置条件：
  *   1. 测试插件导出记录执行线程的 kernel，每个 kernel 把输入的 int64 原样写到输出
  *   2. 模型输入依次经过一个读取输入的 kernel、两个 launch 类 kernel、两个 memory 类 kernel、一个 tiling 类
  *      kernel 和一个未声明类别的 kernel，结果写入模型输出
  * 测试步骤：
  *   1. 把 MAX_RUNTIME_CORE_NUMBER 设为 1，生成、加载并运行模型，读取插件记录的线程
- *   2. 把 MAX_RUNTIME_CORE_NUMBER 设为 3，用另一组 kernel 名重复上一步。这组 kernel 名是第一次使用，
- *      模型在图优化阶段还查不到这些 kernel 在注册表中的登记
+ *   2. 把 MAX_RUNTIME_CORE_NUMBER 设为 3，更换处理输入的节点名后重复上一步
  * 预期结果：
  *   1. 线程数为 1 时，三类 kernel 都在同一条线程上执行
  *   2. 线程数为 3 时，launch 类、memory 类和其余类别分别在三条不同的线程上执行，同一类的 kernel 在同一条线程上执行
@@ -621,7 +629,6 @@ TEST_F(Om2CustomKernelST, RunsKernelsOnTheThreadOfTheirDeclaredCategory) {
   EXPECT_FALSE(serial.changed);
 
   // 线程数为 3 时三类 kernel 各自在一条线程上执行，同类的 kernel 共用同一条线程。
-  // 这次使用的 kernel 名与上一次不同，覆盖首次构建三线程模型的路径。
   ThreadAssignment parallel;
   ASSERT_NO_FATAL_FAILURE(RunAndRecordThreads(record, "3", chain, "Parallel", parallel));
   ASSERT_NE(parallel.thread[0], 0UL);

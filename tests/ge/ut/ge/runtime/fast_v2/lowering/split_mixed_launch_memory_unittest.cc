@@ -41,6 +41,7 @@
 #include "core/executor/multi_thread_topological/execution_data/free_launch_relation.h"
 #include "kernel/tensor_attr.h"
 #include "kernel/common_kernel_impl/tiling.h"
+#include "lowering/execute_graph_preparer.h"
 #include "lowering/node_priority_calculator.h"
 #include "lowering/pass/copy_flow_launch_fuse.h"
 #include "lowering/pass_changed_kernels_info.h"
@@ -899,6 +900,39 @@ TEST_F(SplitMixedLaunchMemoryUT, OfflineOptimizerKeepsCopyFlowLaunchForSingleThr
             0UL);
   EXPECT_EQ(ge::ExecuteGraphUtils::FindNodesByTypeFromAllNodes(root_graph.get(), "PrepareCopyFlowResult").size(), 0UL);
   EXPECT_EQ(ge::ExecuteGraphUtils::FindNodesByTypeFromAllNodes(root_graph.get(), "LaunchCopyFlowH2D").size(), 0UL);
+}
+
+/**
+ * 用例描述：OM2 外部执行图在多线程模式下跳过 RT2 离线优化。
+ * 预置条件：Main 图包含 CopyH2D 节点和从 ExecuteOpLaunch 到 FreeMemory 的控制边。
+ * 测试步骤：开启多线程，使用外部执行图参数调用 PrepareExecuteGraph。
+ * 预期结果：完成排序和优先级计算，保留 CopyH2D 和原控制边，不生成 Free 与 Launch 的关系记录。
+ */
+TEST_F(SplitMixedLaunchMemoryUT, ExternalExecuteGraphSkipsOfflineOptimizer) {
+  SetRt2MultiThreadEnabled();
+  ASSERT_TRUE(IsEnableRt2MultiThread());
+  std::unique_ptr<GraphFrame> init_frame;
+  std::unique_ptr<GraphFrame> de_init_frame;
+  Create3StageFrames(init_frame, de_init_frame);
+  auto main_graph = BuildCopyToDirectLaunchWithFreeControlGraph();
+  ASSERT_NE(main_graph, nullptr);
+  auto root_frame = ValueHolder::PopGraphFrame();
+  ASSERT_NE(root_frame, nullptr);
+  auto root_graph = root_frame->GetExecuteGraph();
+  ASSERT_NE(root_graph, nullptr);
+
+  ExecuteGraphPrepareResult result;
+  ASSERT_EQ(PrepareExecuteGraph(*root_graph, LoweringOption{}, ExecuteGraphPrepareInput{}, result), ge::GRAPH_SUCCESS);
+  EXPECT_FALSE(result.IsDone(PrepareStep::kOptimized));
+  EXPECT_TRUE(result.IsDone(PrepareStep::kSorted));
+  EXPECT_TRUE(result.IsDone(PrepareStep::kPrioritized));
+  EXPECT_EQ(ge::ExecuteGraphUtils::FindNodesByTypeFromAllNodes(root_graph.get(), "CopyH2D").size(), 1UL);
+  const auto launch = ge::ExecuteGraphUtils::FindNodesByTypeFromAllNodes(root_graph.get(), "ExecuteOpLaunch");
+  const auto free_nodes = ge::ExecuteGraphUtils::FindNodesByTypeFromAllNodes(root_graph.get(), "FreeMemory");
+  ASSERT_EQ(launch.size(), 1UL);
+  ASSERT_EQ(free_nodes.size(), 1UL);
+  EXPECT_TRUE(HasControlEdge(launch[0], free_nodes[0]));
+  EXPECT_EQ(main_graph->GetExtAttr<FreeLaunchRelations>(kFreeLaunchRelationsAttr), nullptr);
 }
 
 TEST_F(SplitMixedLaunchMemoryUT, OfflineOptimizerPreservesLaunchFreeEdgeForSingleThread) {

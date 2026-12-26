@@ -96,29 +96,29 @@ UINT32 CreateCustomKernelOutputs(const ge::FastNode *node, KernelContext *contex
   if (context == nullptr) {
     return static_cast<UINT32>(ge::GRAPH_PARAM_INVALID);
   }
-  const char *kernel_type = nullptr;
+  const char *kernel_name = nullptr;
   const auto *run_context = context->GetContext();
   if (run_context != nullptr && run_context->kernel_extend_info != nullptr) {
     const auto *const extend_info = reinterpret_cast<const gert::KernelExtendInfo *>(run_context->kernel_extend_info);
-    kernel_type = extend_info->GetKernelType();
+    kernel_name = extend_info->GetKernelName();
   }
-  if (kernel_type == nullptr && node != nullptr) {
-    kernel_type = node->GetTypePtr();
+  if (kernel_name == nullptr && node != nullptr) {
+    kernel_name = node->GetNamePtr();
   }
-  if (kernel_type == nullptr) {
-    GELOGE(ge::GRAPH_PARAM_INVALID, "Custom OutputsCreator has no kernel type in context or node");
+  if (kernel_name == nullptr) {
+    GELOGE(ge::GRAPH_PARAM_INVALID, "Custom OutputsCreator has no node name in context or node");
     return static_cast<UINT32>(ge::GRAPH_PARAM_INVALID);
   }
   CustomOutputsCreator outputs_creator = nullptr;
   {
     std::lock_guard<std::mutex> lock(CustomKernelMutex());
-    const auto iter = LoadedCustomKernels().find(kernel_type);
+    const auto iter = LoadedCustomKernels().find(kernel_name);
     if (iter != LoadedCustomKernels().end()) {
       outputs_creator = iter->second.outputs_creator;
     }
   }
   if (outputs_creator == nullptr) {
-    GELOGE(ge::GRAPH_FAILED, "Custom OutputsCreator is not loaded for kernel type %s", kernel_type);
+    GELOGE(ge::GRAPH_FAILED, "Custom OutputsCreator is not loaded for node name %s", kernel_name);
     return static_cast<UINT32>(ge::GRAPH_FAILED);
   }
   return static_cast<UINT32>(outputs_creator(context));
@@ -170,7 +170,9 @@ ge::graphStatus ResolveCustomKernelMeta(const ge::FastNode &node, bool &is_custo
     return ge::GRAPH_SUCCESS;
   }
   const auto *const op_desc = node.GetOpDescBarePtr();
-  meta.kernel_name = node.GetTypePtr();
+  const auto *const name = node.GetNamePtr();
+  GE_ASSERT_TRUE(name != nullptr && name[0] != '\0', "Custom kernel requires a non-empty node name");
+  meta.kernel_name = name;
   const std::string *const so_path_attr = ge::AttrUtils::GetStr(op_desc, gert::attr::kCustomKernelSoPath);
   GE_ASSERT_TRUE((so_path_attr != nullptr) && !so_path_attr->empty(),
                  "Custom kernel %s is missing its shared library path", meta.kernel_name.c_str());
@@ -227,14 +229,15 @@ ge::graphStatus LoadCustomKernel(const CustomKernelMeta &meta, LoadedCustomKerne
 }
 
 ge::graphStatus PublishCustomKernelToRegistry(const std::string &kernel_name, const LoadedCustomKernel &loaded) {
-  // FXRT 显式自定义 kernel 通过进程级注册表供 pbody 按名查找。注册表以 kernel 名为键，每个 kernel 名只有一个条目。
-  // 注册表中已经有同名条目时，只有它与本次登记的是同一个实现，并且线程归属相同，才视为重复登记并直接复用。
-  // 同名的其他实现一律报错，不覆盖已有的条目，避免改变内置 kernel 或者其他模型的行为。
+  // 自定义 kernel 按节点名注册，内置 kernel 按类型注册，两者共用进程级注册表。
+  // 只有执行函数、线程归属和输出创建函数都一致时才复用同名条目，冲突时保留原注册项。
+  // 注册表保存的是适配函数，具体的插件符号由 RegisterCustomKernel 校验。
+  const auto expected_outputs_creator = loaded.outputs_creator == nullptr ? nullptr : CreateCustomKernelOutputs;
   const auto *const existing = KernelRegistry::GetInstance().FindKernelInfo(kernel_name);
   if (existing == nullptr) {
     KernelRegistry::KernelFuncs funcs{};
     funcs.run_func = loaded.run_func;
-    funcs.outputs_creator = loaded.outputs_creator == nullptr ? nullptr : CreateCustomKernelOutputs;
+    funcs.outputs_creator = expected_outputs_creator;
     KernelRegistry::GetInstance().RegisterKernel(kernel_name, {funcs, loaded.critical_section});
   } else if (existing->func.run_func != loaded.run_func) {
     GELOGE(ge::GRAPH_FAILED,
@@ -249,6 +252,12 @@ ge::graphStatus PublishCustomKernelToRegistry(const std::string &kernel_name, co
            "Conflicting critical section for kernel %s: the registered one is [%s], the declared category resolves "
            "to [%s]",
            kernel_name.c_str(), existing->critical_section.c_str(), loaded.critical_section.c_str());
+    return ge::GRAPH_FAILED;
+  } else if (existing->func.outputs_creator != expected_outputs_creator) {
+    GELOGE(ge::GRAPH_FAILED,
+           "Conflicting OutputsCreator for kernel %s: registered callback is %s, declared symbol is [%s]",
+           kernel_name.c_str(), existing->func.outputs_creator == nullptr ? "absent" : "present",
+           loaded.meta.outputs_creator_symbol.c_str());
     return ge::GRAPH_FAILED;
   }
   GE_ASSERT_NOTNULL(KernelRegistry::GetInstance().FindKernelFuncs(kernel_name),
@@ -311,7 +320,8 @@ std::string GetBinaryResourceKey(const gert::Chain &chain, const Om2ValueType va
 }
 
 ge::graphStatus CollectDefaultKernel(const KernelCollectContext &context, KernelProgramInfo &kernel_info) {
-  const auto *const kernel_funcs = KernelRegistry::GetInstance().FindKernelFuncs(context.node.GetTypePtr());
+  const auto *const key = kernel_info.is_custom_kernel ? context.node.GetNamePtr() : context.node.GetTypePtr();
+  const auto *const kernel_funcs = KernelRegistry::GetInstance().FindKernelFuncs(key);
   const auto output_policy = kernel_funcs != nullptr && kernel_funcs->outputs_creator != nullptr
                                  ? OutputCreatePolicy::kOutputsCreator
                                  : OutputCreatePolicy::kGraphBound;
@@ -743,9 +753,10 @@ ge::graphStatus ExecutionPlanCollector::CollectSequential(ge::ExecuteGraph &exec
 
 ge::graphStatus ExecutionPlanCollector::CollectKernel(const ge::FastNode &node, const ChainNormalizer &chain_normalizer,
                                                       ProgramBlock &program_block, uint32_t &kernel_index) const {
-  bool is_custom_kernel = false;
-  GE_ASSERT_GRAPH_SUCCESS(RegisterCustomKernel(node, is_custom_kernel));
-  auto builder = KernelCodeBuilderFactory::GetInstance().Create(node.GetTypePtr());
+  KernelProgramInfo kernel_info;
+  GE_ASSERT_GRAPH_SUCCESS(RegisterCustomKernel(node, kernel_info.is_custom_kernel));
+  auto builder =
+      kernel_info.is_custom_kernel ? nullptr : KernelCodeBuilderFactory::GetInstance().Create(node.GetTypePtr());
 
   std::vector<uint32_t> input_chain_indices;
   std::vector<uint32_t> output_chain_indices;
@@ -767,11 +778,9 @@ ge::graphStatus ExecutionPlanCollector::CollectKernel(const ge::FastNode &node, 
   }
 
   // 2. Collect KernelProgramInfo skeleton via special handler or default KernelRegistry path.
-  KernelProgramInfo kernel_info;
   const KernelCollectContext context{node, input_chain_indices, output_chain_indices, input_chains,
                                      ordinary_restore_indices};
   GE_ASSERT_GRAPH_SUCCESS(CollectKernelSkeleton(context, builder, kernel_info));
-  kernel_info.is_custom_kernel = is_custom_kernel;
 
   // 3. Classify special Const ports and extract binary resource keys.
   ClassifyBuiltinConstInputs(node, chain_normalizer, input_chain_indices, kernel_info);
