@@ -230,8 +230,8 @@ if [[ "X$ENABLE_GE_C_LLT" = "Xon" ]]; then
 
     if [[ "X$ENABLE_LLT_COV" = "Xon" ]]; then
       echo "Generating coverage statistics, please wait..."
-      cd ${BASEPATH}
       if [[ "X$ENABLE_GE_C_UT" = "Xon" ]]; then
+        cd "${BASEPATH}"
         rm -rf ${BASEPATH}/cov_executor_c_ut
         mk_dir ${BASEPATH}/cov_executor_c_ut
         lcov -c -d ${BUILD_PATH}/tests/test_c/ut/testcase/executor --ignore-errors ${LCOV_IGNORE_ERRORS} ${LCOV_RC_PARAM} -o cov_executor_c_ut/tmp.info
@@ -240,6 +240,7 @@ if [[ "X$ENABLE_GE_C_LLT" = "Xon" ]]; then
       fi
 
       if [[ "X$ENABLE_GE_C_ST" = "Xon" ]]; then
+        cd "${BASEPATH}"
         rm -rf ${BASEPATH}/cov_executor_c_st
         mk_dir ${BASEPATH}/cov_executor_c_st
         lcov -c -d ${BUILD_PATH}/tests/test_c/ut/testcase/executor --ignore-errors ${LCOV_IGNORE_ERRORS} ${LCOV_RC_PARAM} -o cov_executor_c_st/tmp.info
