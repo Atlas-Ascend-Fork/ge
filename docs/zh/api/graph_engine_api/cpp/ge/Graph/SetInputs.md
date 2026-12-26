@@ -33,4 +33,4 @@ Graph &SetInputs(const std::vector<Operator> &inputs)
 
 ## 约束说明
 
-无
+调用此接口时Graph内部图须尚未初始化，应在调用`SetValid`或向Graph添加节点前调用。内部图已初始化时，输入算子不会被导入，接口仍返回调用者本身。

@@ -35,4 +35,4 @@ Graph &SetInputs(const std::vector<Operator> &inputs)
 
 ## Constraints
 
-None
+The internal graph must not be initialized when this API is called. Call it before `SetValid` or adding nodes. If the graph is already initialized, the input operators are not imported and the API still returns the caller **Graph**.

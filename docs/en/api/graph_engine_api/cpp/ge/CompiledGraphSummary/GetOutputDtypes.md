@@ -13,7 +13,7 @@ Supported on all chips.
 
 ## Description
 
-Obtains the output Dtypes of the entire compilation graph.
+This API applies only to static shape graphs. It obtains the output Dtypes of the entire compilation graph.
 
 ## Prototype
 

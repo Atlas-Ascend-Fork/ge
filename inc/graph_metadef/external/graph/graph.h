@@ -55,9 +55,10 @@ class GE_FUNC_DEV_VISIBILITY GE_FUNC_HOST_VISIBILITY Graph {
 
   ~Graph() = default;
   /**
-   * 触发内部图的构建, 用于基于Operator的IR构图场景
+   * 触发内部图的构建, 用于基于Operator的IR构图场景。内部图须尚未初始化；若已初始化，输入算子不会被导入，
+   * 接口仍返回当前Graph。
    * @param inputs 图的输入节点
-   * @return
+   * @return 当前Graph引用
    */
   Graph &SetInputs(const std::vector<Operator> &inputs);
 
