@@ -383,18 +383,40 @@ TEST_F(AttrUtilsUt, SetGetIntOk) {
   int64_t i64;
   int32_t i32;
   uint32_t ui32;
+  uint64_t ui64;
 
   EXPECT_TRUE(AttrUtils::GetInt(op_desc, "abc", i64));
   EXPECT_TRUE(AttrUtils::GetInt(op_desc, "abc", i32));
   EXPECT_TRUE(AttrUtils::GetInt(op_desc, "abc", ui32));
+  EXPECT_TRUE(AttrUtils::GetInt(op_desc, "abc", ui64));
   EXPECT_EQ(i64, 10);
   EXPECT_EQ(i32, 10);
   EXPECT_EQ(ui32, 10);
+  EXPECT_EQ(ui64, 10U);
 
   EXPECT_TRUE(AttrUtils::GetInt(op_desc, "bcd", i64));
   EXPECT_EQ(i64, 0xffffffffffff);
+  EXPECT_TRUE(AttrUtils::GetInt(op_desc, "bcd", ui64));
+  EXPECT_EQ(ui64, 0xffffffffffffU);
   EXPECT_FALSE(AttrUtils::GetInt(op_desc, "bcd", i32));
   EXPECT_FALSE(AttrUtils::GetInt(op_desc, "bcd", ui32));
+}
+
+TEST_F(AttrUtilsUt, SetGetInt_NegativeToUnsigned) {
+  auto op_desc = std::make_shared<OpDesc>();
+
+  EXPECT_TRUE(AttrUtils::SetInt(op_desc, "abc", -1));
+
+  int64_t i64 = 0;
+  uint64_t ui64 = 0U;
+  uint32_t ui32 = 0U;
+
+  EXPECT_TRUE(AttrUtils::GetInt(op_desc, "abc", i64));
+  EXPECT_EQ(i64, -1);
+  EXPECT_FALSE(AttrUtils::GetInt(op_desc, "abc", ui64));
+  EXPECT_EQ(ui64, 0U);
+  EXPECT_FALSE(AttrUtils::GetInt(op_desc, "abc", ui32));
+  EXPECT_EQ(ui32, 0U);
 }
 
 TEST_F(AttrUtilsUt, SetGetInt_ExceedsLimit) {
