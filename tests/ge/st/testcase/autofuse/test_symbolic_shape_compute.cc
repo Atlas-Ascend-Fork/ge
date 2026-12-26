@@ -5412,6 +5412,9 @@ TEST_F(SymbolicShapeComputeST, AddSymbolicValueWithFloatConstSerializeRoundtrip)
   GeTensor tensor0(GeTensorDesc(GeShape({1, 1}), FORMAT_ND, DT_INT32));
   tensor0.SetData(reinterpret_cast<uint8_t *>(data_val.data()), data_val.size() * sizeof(int32_t));
 
+  // 本用例聚焦浮点常量序列化，显式指定输入0需要值符号化，避免依赖输入选择的旧启发式误判。
+  (void)ge::AttrUtils::SetListInt(cg, "_ge_need_symbolize_value_idxs", std::vector<int64_t>{0});
+
   SymbolicShapeInference ssi;
   ASSERT_EQ(SymbolicShapeSymbolizer::Symbolize(cg, {tensor0}), ge::SUCCESS);
   ASSERT_EQ(ssi.Infer(cg), ge::SUCCESS);

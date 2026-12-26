@@ -13,6 +13,7 @@
 #include <string>
 #include <utility>
 #include <gtest/gtest.h>
+#include "graph/utils/graph_utils.h"
 #include "graph/utils/graph_utils_ex.h"
 #include "common/plugin/ge_make_unique_util.h"
 #include "compiler/graph/optimize/symbolic/infer_symbolic_shape/symbolic_shape_inference.h"
@@ -473,14 +474,14 @@ TEST_F(SymbolicValueInferenceUT, value_dependent_declared_oversize_not_lit_up) {
   ASSERT_NE(oversize, nullptr);
   std::set<size_t> oversize_idxs;
   ASSERT_EQ(SymbolicInferUtil::GetNeedSymbolizeValueInputIdxs(oversize, oversize_idxs), SUCCESS);
-  EXPECT_EQ(oversize_idxs.count(0U), 0U);
+  EXPECT_TRUE(oversize_idxs.empty());
 
   // 边界对照：恰好400仍按声明制点亮
   auto at_limit = CreateDeclaredValueDependentGraph(400);
   ASSERT_NE(at_limit, nullptr);
   std::set<size_t> at_limit_idxs;
   ASSERT_EQ(SymbolicInferUtil::GetNeedSymbolizeValueInputIdxs(at_limit, at_limit_idxs), SUCCESS);
-  EXPECT_EQ(at_limit_idxs.count(0U), 1U);
+  EXPECT_EQ(at_limit_idxs, std::set<size_t>{0U});
 }
 
 TEST_F(SymbolicValueInferenceUT, host_value_symbolization_accepts400_rejects401) {
@@ -527,6 +528,185 @@ TEST_F(SymbolicValueInferenceUT, hint_input_symbolized_when_on_host) {
     ASSERT_NE(attr, nullptr);
     EXPECT_NE(attr->symbolic_tensor.GetValueCount(), 0U);
   }
+}
+
+TEST_F(SymbolicValueInferenceUT, value_selection_without_declared_input_excludes_kernel_consumers) {
+  auto cg = CreateDeclaredValueDependentGraph(2);
+  ASSERT_NE(cg, nullptr);
+  auto add_node = cg->FindNode("add");
+  ASSERT_NE(add_node, nullptr);
+  add_node->GetOpDesc()->SetOpInferDepends({});
+
+  std::set<size_t> idxs;
+  ASSERT_EQ(SymbolicInferUtil::GetNeedSymbolizeValueInputIdxs(cg, idxs), SUCCESS);
+  EXPECT_TRUE(idxs.empty());
+}
+
+TEST_F(SymbolicValueInferenceUT, value_selection_computed_shape_preserves_all_kernel_inputs) {
+  auto cg = CreateComputedShapeReshapeGraph();
+  ASSERT_NE(cg, nullptr);
+  std::set<size_t> idxs;
+  ASSERT_EQ(SymbolicInferUtil::GetNeedSymbolizeValueInputIdxs(cg, idxs), SUCCESS);
+  EXPECT_EQ(idxs, std::set<size_t>({1U, 2U}));
+}
+
+TEST_F(SymbolicValueInferenceUT, value_selection_custom_infer_symbol_preserves_indirect_inputs) {
+  auto cg = CreateComputedShapeReshapeGraph();
+  ASSERT_NE(cg, nullptr);
+  auto add_node = cg->FindNode("add");
+  ASSERT_NE(add_node, nullptr);
+  const std::string custom_type = "CustomValueRelay";
+  add_node->GetOpDesc()->SetType(custom_type);
+  auto registry = gert::DefaultOpImplSpaceRegistryV2::GetInstance().GetSpaceRegistry();
+  ASSERT_NE(registry, nullptr);
+  auto funcs = registry->CreateOrGetOpImpl(custom_type.c_str());
+  ASSERT_NE(funcs, nullptr);
+  funcs->infer_symbol = [](gert::InferSymbolContext *) { return GRAPH_NOT_CHANGED; };
+
+  std::set<size_t> idxs;
+  ASSERT_EQ(SymbolicInferUtil::GetNeedSymbolizeValueInputIdxs(cg, idxs), SUCCESS);
+  EXPECT_EQ(idxs, std::set<size_t>({1U, 2U}));
+}
+
+TEST_F(SymbolicValueInferenceUT, value_selection_subgraph_uses_legacy_analysis) {
+  auto cg = CreateDeclaredValueDependentGraph(2);
+  ASSERT_NE(cg, nullptr);
+  auto add_node = cg->FindNode("add");
+  ASSERT_NE(add_node, nullptr);
+  add_node->GetOpDesc()->SetOpInferDepends({});
+  ASSERT_EQ(add_node->GetOpDesc()->AddSubgraphName("legacy_subgraph"), GRAPH_SUCCESS);
+  ASSERT_EQ(add_node->GetOpDesc()->SetSubgraphInstanceName(0U, "legacy_subgraph"), GRAPH_SUCCESS);
+
+  std::set<size_t> idxs;
+  ASSERT_EQ(SymbolicInferUtil::GetNeedSymbolizeValueInputIdxs(cg, idxs), SUCCESS);
+  EXPECT_EQ(idxs, std::set<size_t>({0U, 1U}));
+}
+
+TEST_F(SymbolicValueInferenceUT, value_selection_multihop_symbolic_kernel_preserves_sources) {
+  auto cg = CreateComputedShapeReshapeGraph();
+  ASSERT_NE(cg, nullptr);
+  auto add_node = cg->FindNode("add");
+  auto reshape_node = cg->FindNode("reshape");
+  ASSERT_NE(add_node, nullptr);
+  ASSERT_NE(reshape_node, nullptr);
+
+  // data1/data2 -> Add -> Cast -> Reshape(shape)，两个源输入均应保留。
+  auto cast_desc = std::make_shared<OpDesc>("cast", "Cast");
+  ASSERT_NE(cast_desc, nullptr);
+  const GeTensorDesc value_desc = add_node->GetOpDesc()->GetOutputDesc(0).Clone();
+  ASSERT_EQ(cast_desc->AddInputDesc("x", value_desc), SUCCESS);
+  ASSERT_EQ(cast_desc->AddOutputDesc("y", value_desc), SUCCESS);
+  auto cast_node = cg->AddNode(cast_desc);
+  ASSERT_NE(cast_node, nullptr);
+  auto reshape_anchor = reshape_node->GetInDataAnchor(1);
+  ASSERT_NE(reshape_anchor, nullptr);
+  auto add_anchor = reshape_anchor->GetPeerOutAnchor();
+  ASSERT_NE(add_anchor, nullptr);
+  ASSERT_EQ(GraphUtils::InsertNodeBetweenDataAnchors(add_anchor, reshape_anchor, cast_node), GRAPH_SUCCESS);
+
+  std::set<size_t> idxs;
+  ASSERT_EQ(SymbolicInferUtil::GetNeedSymbolizeValueInputIdxs(cg, idxs), SUCCESS);
+  EXPECT_EQ(idxs, std::set<size_t>({1U, 2U}));
+}
+
+TEST_F(SymbolicValueInferenceUT, value_selection_stops_without_symbolic_value_capability) {
+  auto cg = CreateComputedShapeReshapeGraph();
+  ASSERT_NE(cg, nullptr);
+  auto add_node = cg->FindNode("add");
+  ASSERT_NE(add_node, nullptr);
+  add_node->GetOpDesc()->SetType("NoSymbolicValueCapability");
+
+  std::set<size_t> idxs;
+  ASSERT_EQ(SymbolicInferUtil::GetNeedSymbolizeValueInputIdxs(cg, idxs), SUCCESS);
+  EXPECT_TRUE(idxs.empty());
+}
+
+TEST_F(SymbolicValueInferenceUT, value_selection_indirect_inputs_require_integer_and_static_shape) {
+  auto float_graph = CreateComputedShapeReshapeGraph();
+  ASSERT_NE(float_graph, nullptr);
+  auto float_data = float_graph->FindNode("data1");
+  ASSERT_NE(float_data, nullptr);
+  float_data->GetOpDesc()->MutableOutputDesc(0)->SetDataType(DT_FLOAT);
+  std::set<size_t> float_idxs;
+  ASSERT_EQ(SymbolicInferUtil::GetNeedSymbolizeValueInputIdxs(float_graph, float_idxs), SUCCESS);
+  EXPECT_EQ(float_idxs, std::set<size_t>({2U}));
+
+  auto dynamic_graph = CreateComputedShapeReshapeGraph();
+  ASSERT_NE(dynamic_graph, nullptr);
+  auto dynamic_data = dynamic_graph->FindNode("data1");
+  ASSERT_NE(dynamic_data, nullptr);
+  dynamic_data->GetOpDesc()->MutableOutputDesc(0)->SetShape(GeShape({-1}));
+  std::set<size_t> dynamic_idxs;
+  ASSERT_EQ(SymbolicInferUtil::GetNeedSymbolizeValueInputIdxs(dynamic_graph, dynamic_idxs), SUCCESS);
+  EXPECT_EQ(dynamic_idxs, std::set<size_t>({2U}));
+}
+
+TEST_F(SymbolicValueInferenceUT, value_selection_preserves_all_declared_inputs) {
+  auto cg = CreateDeclaredValueDependentGraph(2);
+  ASSERT_NE(cg, nullptr);
+  auto add_node = cg->FindNode("add");
+  ASSERT_NE(add_node, nullptr);
+  add_node->GetOpDesc()->SetOpInferDepends({"__input0", "__input1"});
+
+  std::set<size_t> idxs;
+  ASSERT_EQ(SymbolicInferUtil::GetNeedSymbolizeValueInputIdxs(cg, idxs), SUCCESS);
+  EXPECT_EQ(idxs, std::set<size_t>({0U, 1U}));
+}
+
+TEST_F(SymbolicValueInferenceUT, value_selection_maps_optional_dynamic_and_following_required_inputs) {
+  // optional 缺省不占 instance index；动态输入仅声明 value1，后续 required 不应误命中。
+  auto graph = std::make_shared<ComputeGraph>("optional_dynamic_value_graph");
+  ASSERT_NE(graph, nullptr);
+  auto consumer_desc = std::make_shared<OpDesc>("consumer", "OptionalDynamicValueConsumer");
+  ASSERT_NE(consumer_desc, nullptr);
+  const GeTensorDesc value_desc(GeShape({2}), FORMAT_ND, DT_INT64);
+  ASSERT_EQ(consumer_desc->AddInputDesc("optional", GeTensorDesc()), SUCCESS);
+  ASSERT_EQ(consumer_desc->AddInputDesc("value0", value_desc), SUCCESS);
+  ASSERT_EQ(consumer_desc->AddInputDesc("value1", value_desc), SUCCESS);
+  ASSERT_EQ(consumer_desc->AddInputDesc("required", value_desc), SUCCESS);
+  ASSERT_EQ(consumer_desc->AddOutputDesc("y", value_desc), SUCCESS);
+  consumer_desc->AppendIrInput("optional", kIrInputOptional);
+  consumer_desc->AppendIrInput("value", kIrInputDynamic);
+  consumer_desc->AppendIrInput("required", kIrInputRequired);
+  consumer_desc->SetOpInferDepends({"value1"});
+  auto consumer = graph->AddNode(consumer_desc);
+  ASSERT_NE(consumer, nullptr);
+
+  for (int32_t i = 0; i < 3; ++i) {
+    auto data_desc = std::make_shared<OpDesc>("data" + std::to_string(i), "Data");
+    ASSERT_NE(data_desc, nullptr);
+    ASSERT_TRUE(AttrUtils::SetInt(data_desc, ATTR_NAME_INDEX, i));
+    ASSERT_EQ(data_desc->AddOutputDesc("y", value_desc), SUCCESS);
+    auto data = graph->AddNode(data_desc);
+    ASSERT_NE(data, nullptr);
+    ASSERT_EQ(GraphUtils::AddEdge(data->GetOutDataAnchor(0), consumer->GetInDataAnchor(i + 1)), GRAPH_SUCCESS);
+  }
+
+  std::set<size_t> idxs;
+  ASSERT_EQ(SymbolicInferUtil::GetNeedSymbolizeValueInputIdxs(graph, idxs), SUCCESS);
+  EXPECT_EQ(idxs, std::set<size_t>({1U}));
+}
+
+TEST_F(SymbolicValueInferenceUT, value_selection_single_node_query_reuses_graph_cache) {
+  auto cg = CreateDeclaredValueDependentGraph(2);
+  ASSERT_NE(cg, nullptr);
+  auto data0 = cg->FindNode("data0");
+  auto data1 = cg->FindNode("data1");
+  ASSERT_NE(data0, nullptr);
+  ASSERT_NE(data1, nullptr);
+  EXPECT_TRUE(SymbolicInferUtil::NeedSymbolizeValueDataNode(data0.get()));
+  EXPECT_FALSE(SymbolicInferUtil::NeedSymbolizeValueDataNode(data1.get()));
+
+  std::vector<int64_t> cached_idxs;
+  ASSERT_TRUE(AttrUtils::GetListInt(cg, "_ge_need_symbolize_value_idxs", cached_idxs));
+  EXPECT_EQ(cached_idxs, std::vector<int64_t>({0}));
+  auto add_node = cg->FindNode("add");
+  ASSERT_NE(add_node, nullptr);
+  // 清除声明后仍读取首次计算结果，验证缓存命中及出参增量合并语义。
+  add_node->GetOpDesc()->SetOpInferDepends({});
+  std::set<size_t> idxs{7U};
+  ASSERT_EQ(SymbolicInferUtil::GetNeedSymbolizeValueInputIdxs(cg, idxs), SUCCESS);
+  EXPECT_EQ(idxs, std::set<size_t>({0U, 7U}));
 }
 
 }  // namespace ge

@@ -6537,6 +6537,11 @@ TEST_F(SymbolicShapeComputeUT, infer_numeric_max_of_casted_equal_clip_chain_no_e
   cast_node->GetOpDesc()->MutableOutputDesc(0)->SetShape(shape_1x4);
   cast_node->GetOpDesc()->MutableOutputDesc(0)->SetOriginShape(shape_1x4);
 
+  // 声明最终 Maximum 的输入 1 为值依赖，驱动声明制逆向回溯覆盖整条 Cast/Equal 计算链。
+  const std::string value_input_name = max_out_node->GetOpDesc()->GetValidInputNameByIndex(1);
+  ASSERT_FALSE(value_input_name.empty());
+  max_out_node->GetOpDesc()->SetOpInferDepends({value_input_name});
+
   auto input_tensor = BuildGeTensor<int32_t, DT_INT32>({1, 4}, {0, 1, 2, -1});
   input_tensor.MutableTensorDesc().SetPlacement(kPlacementHost);
   ASSERT_EQ(SymbolicShapeSymbolizer::Symbolize(cg, {input_tensor}), SUCCESS);

@@ -12,12 +12,15 @@
 
 #include <algorithm>
 #include <limits>
+#include <unordered_set>
 #include <vector>
 #include "graph/symbolizer/symbolic.h"
 #include "graph/utils/node_utils.h"
 #include "graph/utils/op_desc_utils.h"
 #include "graph/utils/attr_utils.h"
+#include "graph/utils/constant_utils.h"
 #include "graph/utils/type_utils.h"
+#include "graph/custom_op_factory.h"
 #include "graph/debug/ge_attr_define.h"
 #include "base/registry/op_impl_space_registry_v2.h"
 #include "graph/optimize/symbolic/symbolic_kernel_factory.h"
@@ -100,15 +103,13 @@ graphStatus InspectDataConsumers(const Node *data_node, bool &declared, bool &ha
   }
   return GRAPH_SUCCESS;
 }
-}  // namespace
 
-bool SymbolicInferUtil::NeedSymbolizeValueDataNode(const Node *data_node) {
+bool NeedSymbolizeValueDataNodeLegacy(const Node *data_node) {
   if (data_node == nullptr) {
     return false;
   }
   if (!IsWithinSymbolizeSizeLimit(data_node)) {
     const auto &op_desc = data_node->GetOpDesc();
-    // op_desc 为空或维乘积溢出时 GetShapeSize 均为非法值(-1)：两者都不是"超限"，需要单独区分
     const int64_t shape_size = op_desc == nullptr ? -1L : op_desc->GetOutputDesc(0U).GetShape().GetShapeSize();
     if (shape_size < 0) {
       GELOGI("data node %s has no valid output shape size (no op desc or dim product overflow), skip.",
@@ -124,8 +125,158 @@ bool SymbolicInferUtil::NeedSymbolizeValueDataNode(const Node *data_node) {
   if (InspectDataConsumers(data_node, declared, has_value_kernel) != GRAPH_SUCCESS) {
     return false;
   }
-  // 直连声明值依赖 ‖ 间接值依赖(消费者注册了值符号计算kernel且data可符号化)
   return declared || (has_value_kernel && IsValueRelayEligibleDataNode(data_node));
+}
+
+struct ValueTraceItem {
+  const Node *node{nullptr};
+  // 直连声明与间接传递对 Data 的类型和 Shape 准入不同，访问状态需分别去重。
+  bool is_direct_value_dependency{false};
+};
+
+bool HasSubgraphNode(const ComputeGraphPtr &graph) {
+  for (const auto &node : graph->GetDirectNode()) {
+    if (node != nullptr && node->GetOpDesc() != nullptr && !node->GetOpDesc()->GetSubgraphInstanceNames().empty()) {
+      return true;
+    }
+  }
+  return false;
+}
+
+void CollectValueDependentInputEdges(const ComputeGraphPtr &graph, std::vector<ValueTraceItem> &worklist) {
+  for (const auto &node : graph->GetDirectNode()) {
+    if (node == nullptr || node->GetOpDesc() == nullptr) {
+      continue;
+    }
+    const auto &op_desc = node->GetOpDesc();
+    size_t invalid_index_num = 0UL;
+    for (size_t i = 0U; i < op_desc->GetAllInputsSize(); ++i) {
+      if (op_desc->GetInputDesc(i).IsValid() != GRAPH_SUCCESS) {
+        ++invalid_index_num;
+        continue;
+      }
+      const auto in_anchor = node->GetInDataAnchor(static_cast<int32_t>(i));
+      const auto peer_anchor = in_anchor == nullptr ? nullptr : in_anchor->GetPeerOutAnchor();
+      const size_t instance_index = i - invalid_index_num;
+      if (peer_anchor != nullptr && SymbolicInferUtil::IsInputValueDependent(op_desc, instance_index)) {
+        GELOGD("graph %s starts reverse value tracing from declared input %zu of node %s[%s].",
+               graph->GetName().c_str(), instance_index, node->GetNamePtr(), node->GetTypePtr());
+        worklist.push_back({peer_anchor->GetOwnerNodeBarePtr(), true});
+      }
+    }
+  }
+}
+
+void EnqueueAllConnectedInputs(const Node *node, std::vector<ValueTraceItem> &worklist) {
+  for (const auto *in_anchor : node->GetAllInDataAnchorsPtr()) {
+    if (in_anchor == nullptr) {
+      continue;
+    }
+    const auto peer_anchor = in_anchor->GetPeerOutAnchor();
+    if (peer_anchor != nullptr) {
+      worklist.push_back({peer_anchor->GetOwnerNodeBarePtr(), false});
+    }
+  }
+}
+
+void AddDataIndexIfEligible(const ComputeGraphPtr &graph, const Node *data_node, bool is_direct,
+                            std::set<size_t> &result) {
+  if (!IsWithinSymbolizeSizeLimit(data_node)) {
+    GELOGI("graph %s data node %s is skipped by value symbolize size eligibility.", graph->GetName().c_str(),
+           data_node->GetNamePtr());
+    return;
+  }
+  if (!is_direct && !IsValueRelayEligibleDataNode(data_node)) {
+    GELOGD("graph %s data node %s is skipped: indirect value tracing requires integer dtype and static shape.",
+           graph->GetName().c_str(), data_node->GetNamePtr());
+    return;
+  }
+  int32_t data_index = -1;
+  if (!AttrUtils::GetInt(data_node->GetOpDesc(), ATTR_NAME_INDEX, data_index) || data_index < 0) {
+    GELOGD("graph %s data node %s has no valid input index, skip value tracing result.", graph->GetName().c_str(),
+           data_node->GetNamePtr());
+    return;
+  }
+  if (result.insert(static_cast<size_t>(data_index)).second) {
+    GELOGI("graph %s input data index %d needs value symbolization through %s path.", graph->GetName().c_str(),
+           data_index, is_direct ? "direct declaration" : "indirect relay");
+  }
+}
+
+std::set<size_t> TraceNeedSymbolizeDataIdxs(const ComputeGraphPtr &graph) {
+  std::vector<ValueTraceItem> worklist;
+  CollectValueDependentInputEdges(graph, worklist);
+  std::unordered_set<const Node *> visited_direct;
+  std::unordered_set<const Node *> visited_indirect;
+  std::set<size_t> result;
+  while (!worklist.empty()) {
+    const ValueTraceItem item = worklist.back();
+    worklist.pop_back();
+    auto &visited = item.is_direct_value_dependency ? visited_direct : visited_indirect;
+    if (item.node == nullptr || !visited.insert(item.node).second) {
+      continue;
+    }
+    if (OpTypeUtils::IsDataNode(item.node->GetType())) {
+      if (item.node->GetOwnerComputeGraphBarePtr() == graph.get()) {
+        AddDataIndexIfEligible(graph, item.node, item.is_direct_value_dependency, result);
+      } else {
+        GELOGD("skip data node %s outside graph %s during reverse value tracing.", item.node->GetNamePtr(),
+               graph->GetName().c_str());
+      }
+      continue;
+    }
+    const auto &op_desc = item.node->GetOpDesc();
+    if (op_desc == nullptr) {
+      continue;
+    }
+    if (ConstantUtils::IsConstant(op_desc)) {
+      GELOGD("stop reverse value tracing at constant node %s[%s].", item.node->GetNamePtr(), item.node->GetTypePtr());
+      continue;
+    }
+    if (SymbolicKernelFactory::GetInstance().Create(op_desc->GetType()) == nullptr &&
+        !SymbolicInferUtil::FindCustomInferSymbolFunc(op_desc)) {
+      GELOGD("stop reverse value tracing at node %s[%s]: no symbolic kernel or custom infer_symbol.",
+             item.node->GetNamePtr(), item.node->GetTypePtr());
+      continue;
+    }
+    EnqueueAllConnectedInputs(item.node, worklist);
+  }
+  return result;
+}
+
+std::set<size_t> ComputeNeedSymbolizeValueInputIdxsLegacy(const ComputeGraphPtr &graph) {
+  std::set<size_t> computed_idxs;
+  for (const auto &node : graph->GetInputNodes()) {
+    if (node == nullptr || node->GetOpDesc() == nullptr || !OpTypeUtils::IsDataNode(node->GetType())) {
+      continue;
+    }
+    int32_t data_index = -1;
+    (void)AttrUtils::GetInt(node->GetOpDesc(), ATTR_NAME_INDEX, data_index);
+    if (data_index >= 0 && NeedSymbolizeValueDataNodeLegacy(node.get())) {
+      computed_idxs.insert(static_cast<size_t>(data_index));
+      GELOGI("graph %s input data index %d needs symbolize value.", graph->GetName().c_str(), data_index);
+    }
+  }
+  return computed_idxs;
+}
+}  // namespace
+
+bool SymbolicInferUtil::NeedSymbolizeValueDataNode(const Node *data_node) {
+  if (data_node == nullptr || !IsWithinSymbolizeSizeLimit(data_node)) {
+    return NeedSymbolizeValueDataNodeLegacy(data_node);
+  }
+  const auto owner_graph = data_node->GetOwnerComputeGraph();
+  int32_t data_index = -1;
+  if (owner_graph != nullptr && data_node->GetOpDesc() != nullptr &&
+      AttrUtils::GetInt(data_node->GetOpDesc(), ATTR_NAME_INDEX, data_index) && data_index >= 0) {
+    std::set<size_t> need_symbolize_value_idxs;
+    if (GetNeedSymbolizeValueInputIdxs(owner_graph, need_symbolize_value_idxs) != SUCCESS) {
+      return false;
+    }
+    return need_symbolize_value_idxs.count(static_cast<size_t>(data_index)) > 0U;
+  }
+  GELOGD("data node %s has no owner graph or valid input index, use legacy local analysis.", data_node->GetNamePtr());
+  return NeedSymbolizeValueDataNodeLegacy(data_node);
 }
 
 graphStatus SymbolicInferUtil::TryGetConstInt(const Expression &expr, int64_t &value) {
@@ -248,6 +399,27 @@ bool SymbolicInferUtil::IsInputValueDependent(const OpDescPtr &op_desc, size_t i
   return false;
 }
 
+CustomInferSymbolFunc SymbolicInferUtil::FindCustomInferSymbolFunc(const OpDescPtr &op_desc) {
+  if (op_desc == nullptr) {
+    return {};
+  }
+  SymbolicInferOp *symbolic_infer_op = nullptr;
+  if (CustomOpFactory::IsExistOp(op_desc->GetTypePtr(), OpRegistrationPriority::kTop, OpEngine::kCustom)) {
+    symbolic_infer_op =
+        CustomOpFactory::GetCustomOpCommonCapability<SymbolicInferOp>(AscendString(op_desc->GetType().c_str()));
+  }
+  if (symbolic_infer_op != nullptr) {
+    return [symbolic_infer_op](gert::InferSymbolContext *ctx) { return symbolic_infer_op->InferSymbol(ctx); };
+  }
+  const auto space_registry = gert::DefaultOpImplSpaceRegistryV2::GetInstance().GetSpaceRegistry(
+      static_cast<gert::OppImplVersionTag>(op_desc->GetOppImplVersion()));
+  const auto *functions = space_registry == nullptr ? nullptr : space_registry->GetOpImpl(op_desc->GetType().c_str());
+  if (functions == nullptr) {
+    return {};
+  }
+  return functions->infer_symbol;
+}
+
 Status SymbolicInferUtil::GetNeedSymbolizeValueInputIdxs(const ComputeGraphPtr &graph,
                                                          std::set<size_t> &need_symbolize_value_idxs) {
   if (graph == nullptr) {
@@ -255,30 +427,20 @@ Status SymbolicInferUtil::GetNeedSymbolizeValueInputIdxs(const ComputeGraphPtr &
   }
   std::vector<int64_t> cached_idxs;
   if (ge::AttrUtils::GetListInt(graph, kNeedSymbolizeValueIdxsAttr, cached_idxs)) {
+    GELOGD("graph %s hits cached value symbolization input count %zu.", graph->GetName().c_str(), cached_idxs.size());
     for (const auto idx : cached_idxs) {
       need_symbolize_value_idxs.insert(static_cast<size_t>(idx));
     }
     return SUCCESS;
   }
   std::set<size_t> computed_idxs;
-  // 只关心本图的输入 Data 节点(按 index 索引 graph_inputs)。GetInputNodes 维护的正是"直属 Data 节点"集合
-  // (AddNode/RecordNodeAndInputDataToGraph 对 IsDataNode 的节点登记)，与 GetDirectNode 过滤 Data 等价，
-  // 但少遍历非 Data 节点；仍保留 IsDataNode 过滤以兼容通过 AddInputNode 直接登记的非 Data 节点。
-  for (const auto &node : graph->GetInputNodes()) {
-    if (node == nullptr) {
-      continue;
-    }
-    const auto &op_desc = node->GetOpDesc();
-    if (op_desc == nullptr || !OpTypeUtils::IsDataNode(op_desc->GetType())) {
-      continue;
-    }
-    int32_t data_index = -1;
-    (void)AttrUtils::GetInt(op_desc, ATTR_NAME_INDEX, data_index);
-    if (data_index >= 0 && NeedSymbolizeValueDataNode(node.get())) {
-      computed_idxs.insert(static_cast<size_t>(data_index));
-      GELOGI("graph %s input data index %d needs symbolize value.", graph->GetName().c_str(), data_index);
-    }
+  if (HasSubgraphNode(graph)) {
+    GELOGI("graph %s contains subgraph nodes, use legacy value input analysis.", graph->GetName().c_str());
+    computed_idxs = ComputeNeedSymbolizeValueInputIdxsLegacy(graph);
+  } else {
+    computed_idxs = TraceNeedSymbolizeDataIdxs(graph);
   }
+  GELOGD("graph %s value input analysis finishes with %zu indices.", graph->GetName().c_str(), computed_idxs.size());
   std::vector<int64_t> cached_vec(computed_idxs.cbegin(), computed_idxs.cend());
   (void)ge::AttrUtils::SetListInt(graph, kNeedSymbolizeValueIdxsAttr, cached_vec);
   need_symbolize_value_idxs.insert(computed_idxs.cbegin(), computed_idxs.cend());

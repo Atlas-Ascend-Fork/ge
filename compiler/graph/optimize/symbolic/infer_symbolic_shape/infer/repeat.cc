@@ -18,35 +18,6 @@
 
 namespace ge {
 namespace {
-graphStatus InferShape4Repeat(gert::InferSymbolContext *context) {
-  auto input_shape = context->GetInputSymbolShape(0);
-  GE_UNSUPPORTED_IF_NULL(input_shape);
-  if (input_shape->GetDimNum() == 0U) {
-    GELOGW("Symbol Infer unsupported, reason: input_shape is scalar, node %s[%s]", context->GetNodeName(),
-           context->GetNodeType());
-    return ge::UNSUPPORTED;
-  }
-  auto repeat_tensor = context->GetInputSymbolTensor(1);
-  GE_UNSUPPORTED_IF_NULL(repeat_tensor);
-  const auto repeat_num_values = SymbolicInferUtil::GetSymbolicValues(*repeat_tensor);
-  if (repeat_num_values.empty()) {
-    GELOGW("Symbol Infer unsupported, reason: symbolic_value_is_nullptr, node %s[%s]", context->GetNodeName(),
-           context->GetNodeType());
-    return ge::UNSUPPORTED;
-  }
-  const auto repeat_size = repeat_num_values.size();
-  GE_ASSERT(repeat_size > 0U, "Invalid repeat_num, must be non-empty!");
-  ge::Expression total_repeat(Symbol(0));
-  for (const auto &val : repeat_num_values) {
-    total_repeat = total_repeat + val;
-  }
-  auto out_shape = context->GetOutputSymbolShape(0);
-  GE_ASSERT_NOTNULL(out_shape);
-  *out_shape = *input_shape;
-  out_shape->SetDim(0, total_repeat);
-  return ge::SUCCESS;
-}
-
 /**
  * RepeatInterleave 的符号 Shape 推导。
  * 【算子功能】沿 axis 维重复输入元素，输出重复后的张量 y。
@@ -97,7 +68,6 @@ graphStatus InferShape4RepeatInterleave(gert::InferSymbolContext *context) {
   return GRAPH_SUCCESS;
 }
 
-IMPL_OP_INFER_SYMBOL_SHAPE_INNER(Repeat).InferSymbolShape(InferShape4Repeat);
 IMPL_OP_INFER_SYMBOL_SHAPE_INNER(RepeatInterleave).InferSymbolShape(InferShape4RepeatInterleave);
 }  // namespace
 }  // namespace ge
