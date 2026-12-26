@@ -284,7 +284,7 @@ flowchart TD
 | `rts_special_in_and_rts_special_in_checker` | RTS_SPECIAL_TYPE_INPUT vs RTS_SPECIAL_TYPE_INPUT |
 | `rts_special_in_and_rts_special_out_checker` | RTS_SPECIAL_TYPE_INPUT vs RTS_SPECIAL_TYPE_OUTPUT |
 | `rts_special_out_and_rts_special_out_checker` | RTS_SPECIAL_TYPE_OUTPUT vs RTS_SPECIAL_TYPE_OUTPUT |
-| `unrefresh_in_checker` | UNSUPPORTED_ADDRESS_REFRESH_INPUT 与特殊类型 |
+| `unrefresh_in_checker` | UNSUPPORTED_ADDRESS_REFRESH_INPUT 与特殊类型；USER_MEMORY_INPUT 与 NORMAL_INPUT（仅限动态shape根图下静态子图中直连 Data 的 HcomSend、HcomReceive） |
 | `unrefresh_out_checker` | UNSUPPORTED_ADDRESS_REFRESH_OUTPUT 与特殊类型 |
 
 Checker 冲突检测执行流程：
@@ -307,6 +307,7 @@ flowchart TD
 - **continuous_output_and_continuous_input**：判断连续输出和连续输入之间是否存在实际内存范围重叠冲突
 - **user_in_and_unrefresh_out_checker**：判断用户输入与不支持地址刷新的输出之间是否共享地址，优先在不支持刷新的节点侧插入 Identity
 - **user_out_and_immutable_out_checker**：用户输出不能与常量/变量共享地址（会导致不可变数据被覆盖）
+- **unrefresh_in_checker.cc 中的 UserInputAndNormalInputOfHcomSendReceiveChecker**：Send 与 Receive 配对使用，地址刷新类型需要保持一致。动态shape根图下的静态子图中，HcomReceive 的输出在固定 feature 内存，而直连子图 Data 的 HcomSend、HcomReceive 输入是零拷贝的，刷新类型不一致；在这些输入前插入 Identity，使输入也进入固定 feature 内存
 - **nopadding_continuous_input_and_nopadding_continuous_input**：两个需要无填充连续输入的算子共享同一符号时，地址对齐要求可能导致冲突
 
 #### 3.3.4 控制流子图冲突处理

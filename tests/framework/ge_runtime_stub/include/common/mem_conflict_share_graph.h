@@ -100,6 +100,7 @@ struct MemConflictShareGraph {
   static ComputeGraphPtr BuildNotSupportRefreshInAndNormalOutGraph();
   static ComputeGraphPtr BuildPhysicalRefreshableInAndNormalOutGraph();
   static ComputeGraphPtr BuildNotSupportRefreshInAndNormalOutInKnowSubgraph();
+  static ComputeGraphPtr BuildHcomSendFromDataInKnownSubgraphGraph();
   static ComputeGraphPtr BuildNotSupportRefreshInputAndOtherConflictTypeGraph();
   static ComputeGraphPtr BuildNotSupportRefreshInputAndContinuousInputGraph();
   static ComputeGraphPtr BuildNotSupportRefreshInputAndNoPaddingContinuousInputGraph();
