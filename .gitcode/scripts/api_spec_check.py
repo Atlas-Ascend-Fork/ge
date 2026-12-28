@@ -234,7 +234,7 @@ RunInfo = namedtuple("RunInfo", "findings api_changes src json_path total_change
 
 SUPPRESS_RE = re.compile(r"api-spec-ignore((?:\s+[\d.]+)*)")
 NAMESPACE_RE = re.compile(
-    r"^\s*(?:inline\s+)?namespace\s+([A-Za-z_]\w*)(?:::[A-Za-z_]\w*)*\s*(?:\{|$)"
+    r"^\s*(?:inline\s+)?namespace\s+([A-Za-z_]\w*)(?:\s*::\s*[A-Za-z_]\w*)*\s*(?:\{|$)"
 )
 NAMESPACE_ALIAS_RE = re.compile(r"^\s*namespace\s+[A-Za-z_]\w*\s*=")
 EXTERN_C_RE = re.compile(r'extern\s*"[^"]*"\s*\{')
