@@ -452,7 +452,8 @@ void AppendKernelDescriptions(const std::vector<KernelProgramInfo> &kernels, Dyn
                                           kernel.compute_node_index,
                                           kernel.output_policy,
                                           kernel.impl_type,
-                                          {}};
+                                          {},
+                                          kernel.is_custom_kernel};
     if (!DescribeKernelForCodegen(kernel, model, codegen_info)) {
       model.codegen_valid = false;
     }
@@ -466,10 +467,12 @@ void BuildMainThreadPlan(const ProgramInfo &program_info, const ProgramBodyCodeg
     std::vector<ExecTaskType> kernel_types;
     kernel_types.reserve(program_info.main.kernels.size());
     for (const auto &kernel : program_info.main.kernels) {
-      const auto task_type = ClassifyKernelTask(kernel.kernel_type.c_str(), option.thread_num);
+      const auto &key = kernel.is_custom_kernel ? kernel.execution_node_name : kernel.kernel_type;
+      const auto task_type = ClassifyKernelTask(key.c_str(), option.thread_num);
       kernel_types.push_back(task_type);
-      GELOGD("[OM2][ProgramBody] kernel_index=%zu kernel_type=%s exec_task_type=%u", kernel_types.size() - 1U,
-             kernel.kernel_type.c_str(), static_cast<uint32_t>(task_type));
+      GELOGD("[OM2][ProgramBody] kernel_index=%zu kernel_type=%s node_name=%s exec_task_type=%u",
+             kernel_types.size() - 1U, kernel.kernel_type.c_str(), kernel.execution_node_name.c_str(),
+             static_cast<uint32_t>(task_type));
     }
     model.main_multithread_enabled =
         BuildMultiThreadProgramPlan(program_info.main, kernel_types, option.thread_num, model.main_multithread_plan);

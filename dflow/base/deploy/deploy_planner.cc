@@ -492,7 +492,7 @@ Status DeployPlannerBase::ResolveInvokedFusion() {
   return SUCCESS;
 }
 
-Status DeployPlannerBase::ParseInputIndexWithRange(const std::string &fusion_input_str,
+Status DeployPlannerBase::ParseInputIndexWithRange(const std::string &fusion_input_str, size_t input_count,
                                                    std::vector<size_t> &fusion_input_index_list) {
   std::string range_begin_str;
   std::string range_end_str;
@@ -515,16 +515,18 @@ Status DeployPlannerBase::ParseInputIndexWithRange(const std::string &fusion_inp
     GELOGE(FAILED, "Fusion input str[%s] is illegal.", fusion_input_str.c_str());
     return FAILED;
   }
+  GE_CHECK_GE(range_begin, 0);
   GE_CHECK_GE(range_end, range_begin);
+  GE_CHECK_LE(static_cast<size_t>(range_end) + 1UL, input_count);
   std::set<size_t> index_list_set;
-  for (int32_t i = range_begin; i <= range_end; ++i) {
+  for (int64_t i = range_begin; i <= range_end; ++i) {
     index_list_set.emplace(static_cast<size_t>(i));
   }
   fusion_input_index_list.insert(fusion_input_index_list.end(), index_list_set.begin(), index_list_set.end());
   return SUCCESS;
 }
 
-Status DeployPlannerBase::ParseInvokedModelFusionInputs(const std::string &fusion_inputs_str,
+Status DeployPlannerBase::ParseInvokedModelFusionInputs(const std::string &fusion_inputs_str, size_t input_count,
                                                         std::vector<std::vector<size_t>> &fusion_inputs_list) {
   auto normalized_fusion_inputs_str = StringUtils::ReplaceAll(fusion_inputs_str, " ", "");
   GE_CHK_BOOL_RET_STATUS(!normalized_fusion_inputs_str.empty(), PARAM_INVALID,
@@ -538,7 +540,7 @@ Status DeployPlannerBase::ParseInvokedModelFusionInputs(const std::string &fusio
     GE_CHK_BOOL_RET_STATUS(fusion_input_str_list.size() != 0UL, PARAM_INVALID,
                            "Invalid format of fusion inputs:%s to separated by ','", fusion_inputs_str.c_str());
     for (const auto &fusion_input_str : fusion_input_str_list) {
-      GE_CHK_STATUS_RET(ParseInputIndexWithRange(fusion_input_str, fusion_input_index_list),
+      GE_CHK_STATUS_RET(ParseInputIndexWithRange(fusion_input_str, input_count, fusion_input_index_list),
                         "Failed to parse input index with range");
     }
     GELOGI("Parse fusion input string[%s] success, fusion list = %s", fusion_input_str_list_str.c_str(),
@@ -559,14 +561,16 @@ Status DeployPlannerBase::ResolveModelInvokedFusion(const std::string &model_ins
     return SUCCESS;
   }
 
+  const auto &feed_queue_indices = submodel_info.invoked_model_queue_infos[invoke_key].feed_queue_indices;
   std::vector<std::vector<size_t>> fusion_inputs_list;
-  GE_CHK_STATUS_RET(ParseInvokedModelFusionInputs(fusion_inputs, fusion_inputs_list),
+  GE_CHK_STATUS_RET(ParseInvokedModelFusionInputs(fusion_inputs, feed_queue_indices.size(), fusion_inputs_list),
                     "Failed to parse invoked model fusion inputs");
   for (const auto &fusion_list : fusion_inputs_list) {
     GE_CHECK_GE(fusion_list.size(), 1UL);
     auto begin_index = *fusion_list.begin();
-    GE_CHECK_LE(begin_index + 1, submodel_info.invoked_model_queue_infos[invoke_key].feed_queue_indices.size());
-    auto fusion_index = submodel_info.invoked_model_queue_infos[invoke_key].feed_queue_indices[begin_index];
+    GE_CHK_BOOL_RET_STATUS(begin_index < feed_queue_indices.size(), FAILED,
+                           "Failed to check input index[%zu], must < %zu", begin_index, feed_queue_indices.size());
+    auto fusion_index = feed_queue_indices[begin_index];
     int32_t i = -1;
     for (auto input_index : fusion_list) {
       // first is fusion index
@@ -574,7 +578,6 @@ Status DeployPlannerBase::ResolveModelInvokedFusion(const std::string &model_ins
       if (i == 0) {
         continue;
       }
-      const auto &feed_queue_indices = submodel_info.invoked_model_queue_infos[invoke_key].feed_queue_indices;
       GE_CHK_BOOL_RET_STATUS(input_index < feed_queue_indices.size(), FAILED,
                              "Failed to check input index[%zu], must < %zu", input_index, feed_queue_indices.size());
       auto index = feed_queue_indices[input_index];

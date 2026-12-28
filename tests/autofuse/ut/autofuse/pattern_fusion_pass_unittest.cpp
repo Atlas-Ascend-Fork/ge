@@ -269,6 +269,41 @@ TEST_F(PatternFusionPassTest, CastExpandDimsCastRemove) {
   EXPECT_EQ(view_node->GetOpDesc()->GetOutputDesc(0).GetDataType(), DT_BF16);
 }
 
+TEST_F(PatternFusionPassTest, CastReshapeCastPreservesLossyConversion) {
+  for (const auto middle : {DT_INT8, DT_BOOL}) {
+    SCOPED_TRACE(middle);
+    auto data = OP_CFG("Data").TensorDesc(FORMAT_ND, DT_FLOAT16, {2, 3}).InCnt(0).OutCnt(1).Build("data");
+    auto cast1 = OP_CFG("Cast").TensorDesc(FORMAT_ND, middle, {2, 3}).InCnt(1).OutCnt(1).Build("cast1");
+    auto shape = OP_CFG("Constant").TensorDesc(FORMAT_ND, DT_INT32, {1}).InCnt(0).OutCnt(1).Build("shape");
+    auto view = OP_CFG("Reshape").TensorDesc(FORMAT_ND, middle, {6}).InCnt(2).OutCnt(1).Build("view");
+    auto cast2 = OP_CFG("Cast").TensorDesc(FORMAT_ND, DT_FLOAT16, {6}).InCnt(1).OutCnt(1).Build("cast2");
+    auto relu = OP_CFG("ReLU").TensorDesc(FORMAT_ND, DT_FLOAT16, {6}).InCnt(1).OutCnt(1).Build("relu");
+    DEF_GRAPH(test_graph) {
+      CHAIN(NODE(data)->NODE(cast1)->DATA_EDGE(0, 0)->NODE(view)->NODE(cast2)->NODE(relu)->NODE("output_0", NETOUTPUT));
+      CHAIN(NODE(shape)->DATA_EDGE(0, 1)->NODE(view));
+    };
+    auto graph = ToComputeGraph(test_graph);
+    auto first = graph->FindNode("cast1");
+    auto reshape = graph->FindNode("view");
+    auto second = graph->FindNode("cast2");
+    auto output = graph->FindNode("relu");
+    ASSERT_NE(first, nullptr);
+    ASSERT_NE(reshape, nullptr);
+    ASSERT_NE(second, nullptr);
+    ASSERT_NE(output, nullptr);
+    first->GetOpDesc()->MutableInputDesc(0)->SetDataType(DT_FLOAT16);
+    first->GetOpDesc()->MutableOutputDesc(0)->SetDataType(middle);
+    second->GetOpDesc()->MutableInputDesc(0)->SetDataType(middle);
+    second->GetOpDesc()->MutableOutputDesc(0)->SetDataType(DT_FLOAT16);
+    ASSERT_EQ(CastReshapeCastPass::Run(graph), GRAPH_SUCCESS);
+    EXPECT_EQ(graph->FindNode("cast1"), first);
+    EXPECT_EQ(graph->FindNode("cast2"), second);
+    EXPECT_EQ(reshape->GetInDataAnchor(0)->GetPeerOutAnchor(), first->GetOutDataAnchor(0));
+    EXPECT_EQ(second->GetInDataAnchor(0)->GetPeerOutAnchor(), reshape->GetOutDataAnchor(0));
+    EXPECT_EQ(output->GetInDataAnchor(0)->GetPeerOutAnchor(), second->GetOutDataAnchor(0));
+  }
+}
+
 TEST_F(PatternFusionPassTest, CastReshapeCastMatch) {
   // 测试两个 Cast 中间有 Reshape，首尾 dtype 匹配时消减 Cast。
   // A(float) -> Cast1(float16) -> Reshape(float16) -> Cast2(float) -> B(float)
@@ -1300,10 +1335,14 @@ TEST_F(PatternFusionPassTest, SliceForwardMultiInputFromSameSource) {
   EXPECT_NE(cg->FindFirstNodeMatchType("Transpose"), nullptr);
 }
 
-TEST_F(PatternFusionPassTest, CastRemovePreservesBoolRoundTrip) {
-  for (const auto dtype : {DT_FLOAT, DT_INT32}) {
+TEST_F(PatternFusionPassTest, CastRemovePreservesLossyRoundTrip) {
+  for (const auto &types :
+       {std::make_pair(DT_FLOAT, DT_BOOL), std::make_pair(DT_INT32, DT_BOOL), std::make_pair(DT_FLOAT16, DT_INT8),
+        std::make_pair(DT_FLOAT, DT_UINT8), std::make_pair(DT_BF16, DT_INT16), std::make_pair(DT_FLOAT16, DT_INT4)}) {
+    const auto dtype = types.first;
+    const auto intermediate = types.second;
     auto data = OP_CFG("Data").TensorDesc(FORMAT_ND, dtype, {2, 3}).InCnt(0).OutCnt(1).Build("data");
-    auto cast1 = OP_CFG("Cast").TensorDesc(FORMAT_ND, DT_BOOL, {2, 3}).InCnt(1).OutCnt(1).Build("cast1");
+    auto cast1 = OP_CFG("Cast").TensorDesc(FORMAT_ND, intermediate, {2, 3}).InCnt(1).OutCnt(1).Build("cast1");
     auto cast2 = OP_CFG("Cast").TensorDesc(FORMAT_ND, dtype, {2, 3}).InCnt(1).OutCnt(1).Build("cast2");
     auto relu = OP_CFG("ReLU").TensorDesc(FORMAT_ND, dtype, {2, 3}).InCnt(1).OutCnt(1).Build("relu");
     DEF_GRAPH(test_graph) {
@@ -1315,8 +1354,8 @@ TEST_F(PatternFusionPassTest, CastRemovePreservesBoolRoundTrip) {
     ASSERT_NE(cast1_node, nullptr);
     ASSERT_NE(cast2_node, nullptr);
     cast1_node->GetOpDesc()->MutableInputDesc(0)->SetDataType(dtype);
-    cast1_node->GetOpDesc()->MutableOutputDesc(0)->SetDataType(DT_BOOL);
-    cast2_node->GetOpDesc()->MutableInputDesc(0)->SetDataType(DT_BOOL);
+    cast1_node->GetOpDesc()->MutableOutputDesc(0)->SetDataType(intermediate);
+    cast2_node->GetOpDesc()->MutableInputDesc(0)->SetDataType(intermediate);
     cast2_node->GetOpDesc()->MutableOutputDesc(0)->SetDataType(dtype);
 
     bool changed = false;

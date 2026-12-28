@@ -297,9 +297,9 @@ class DeployPlannerBase {
   void UpdateFusionOffset(int32_t src_index, int32_t dst_index);
   Status ResolveInvokedFusion();
   static Status GetInvokedModelFusionInputs(const PneModelPtr model, std::map<std::string, std::string> &fusion_inputs);
-  static Status ParseInputIndexWithRange(const std::string &fusion_input_str,
+  static Status ParseInputIndexWithRange(const std::string &fusion_input_str, size_t input_count,
                                          std::vector<size_t> &fusion_input_index_list);
-  static Status ParseInvokedModelFusionInputs(const std::string &fusion_inputs_str,
+  static Status ParseInvokedModelFusionInputs(const std::string &fusion_inputs_str, size_t input_count,
                                               std::vector<std::vector<size_t>> &fusion_inputs_list);
   Status ResolveModelInvokedFusion(const std::string &model_instance_name, const std::vector<std::string> &queue_names,
                                    const std::string &invoke_key, const std::string &fusion_inputs);

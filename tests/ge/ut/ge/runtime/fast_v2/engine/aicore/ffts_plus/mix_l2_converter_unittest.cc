@@ -1024,4 +1024,40 @@ TEST_F(MixL2LoweringUT, LoweringMixL2_LoweringFailed_AtomicCleanTilingSizeIsMiss
 
   TestMixL2Lowering(root_graph, global_data, false);
 }
+
+/**
+ * 用例描述：optionalInputMode 为 gen_placeholder 且 _op_kernel_all_input_size 为负数时，lowering 失败，
+ *           且负数属性不会被回绕成无符号大数
+ *
+ * 预置条件：
+ * 1.构造 MixL2 节点，optionalInputMode 设置为 gen_placeholder
+ * 2._op_kernel_all_input_size 设置为 -1
+ *
+ * 测试步骤
+ * 1.执行 Lowering
+ *
+ * 预期结果
+ * 1.lowering 失败
+ * 2._op_kernel_all_input_size 未被回绕成无符号大数
+ */
+TEST_F(MixL2LoweringUT, LoweringMixL2_LoweringFailed_NegativeOpKernelAllInputSize) {
+  ComputeGraphPtr root_graph;
+  ge::NodePtr node = nullptr;
+  TBEKernelStore tbe_kernel_store;
+  BuildMixL2NodeGraph(root_graph, node, false);
+  LoweringGlobalData global_data;
+  BuildMixL2TaskDef(node, global_data, false);
+  IMPL_OP(CONV2D_T);
+  IMPL_OP(SQRT_T);
+  (void)ge::AttrUtils::SetBool(node->GetOpDesc(), kUnknownShapeFromFe, true);
+  (void)ge::AttrUtils::SetStr(node->GetOpDesc(), kOptionalInputMode, kGenPlaceHolder);
+  (void)ge::AttrUtils::SetInt(node->GetOpDesc(), kOpKernelAllInputSize, -1);
+  NodeUtils::AppendInputAnchor(node, 4);
+
+  TestMixL2Lowering(root_graph, global_data, false);
+
+  int64_t all_input_size = -1;
+  EXPECT_TRUE(ge::AttrUtils::GetInt(node->GetOpDesc(), kOpKernelAllInputSize, all_input_size));
+  EXPECT_GE(all_input_size, 0);
+}
 }  // namespace gert

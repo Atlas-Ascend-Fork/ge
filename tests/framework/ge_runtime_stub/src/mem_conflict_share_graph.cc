@@ -2598,6 +2598,35 @@ ComputeGraphPtr MemConflictShareGraph::BuildNotSupportRefreshInAndNormalOutInKno
 }
 
 /*
+ * unknown graph
+ *      op1               known sub graph
+ * partitioned_call      +-----------+
+ *       |               |   data    |
+ *      op2              |    |      |
+ *                       | hcomsend  |
+ *                       |    |      |
+ *                       | netoutput |
+ *                       +-----------+
+ */
+ComputeGraphPtr MemConflictShareGraph::BuildHcomSendFromDataInKnownSubgraphGraph() {
+  const auto sub_data = OP_CFG(DATA).ParentNodeIndex(0);
+  DEF_GRAPH(sub_1) {
+    CHAIN(NODE("data", sub_data)->NODE("hcomsend", HCOMSEND)->NODE("netoutput", NETOUTPUT));
+  };
+  DEF_GRAPH(g1) {
+    CHAIN(NODE("op1", ADD)->NODE("partitioned_call", PARTITIONEDCALL, sub_1)->NODE("op2", ADD));
+  };
+  auto graph = ToComputeGraph(g1);
+  graph->SetGraphUnknownFlag(true);
+  for (const auto &node : graph->GetAllNodes()) {
+    if (node->GetName() == "hcomsend") {
+      (void)ge::AttrUtils::SetBool(node->GetOpDesc(), ATTR_NAME_IS_FIXED_ADDR_PRIOR, true);
+    }
+  }
+  return graph;
+}
+
+/*
  *  switch
  *    |
  *  hcomallreduce p2p in

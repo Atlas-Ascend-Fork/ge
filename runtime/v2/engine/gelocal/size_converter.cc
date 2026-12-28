@@ -33,6 +33,7 @@ LowerResult LoweringSizeNode(const ge::NodePtr &node, const LowerInput &input) {
   const auto op_desc = node->GetOpDescBarePtr();
   LOWER_REQUIRE_NOTNULL(op_desc);
   LOWER_REQUIRE_GRAPH_SUCCESS(CheckDataType(op_desc));
+  LOWER_REQUIRE(!input.input_shapes.empty(), "Input shapes are empty for node [%s].", node->GetNamePtr());
 
   StorageShape ss{{}, {}};
   auto output_shape = NodeConverterUtils::CreateOutputShape(op_desc->GetOutputDescPtr(0U), ss);

@@ -156,6 +156,7 @@ fe:
   src:
     release:
       - compiler/engines/nn_engine
+      - compiler/asc_op_compile
       - compiler/graphcompiler/CMakeLists.txt
       - compiler/graphcompiler/engines/CMakeLists.txt
     unrelease:

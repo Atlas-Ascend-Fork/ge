@@ -135,6 +135,30 @@ std::string FindKernelNameByStartKeyWord(const std::string kernel_name, const st
   }
   return "";
 }
+
+void CheckHostTensorDumpCopySize(ExecutorDumper *dumper, NodeDumpUnit &dump_unit, const std::vector<uint8_t> &host_data,
+                                 const int64_t expected_copy_size) {
+  ge::DumpProperties dump_properties;
+  dump_properties.AddPropertyValue("ALL_MODEL_NEED_DUMP_AND_IT_IS_NOT_A_MODEL_NAME", {"test"});
+  dump_properties.SetDumpMode("all");
+  ge::DumpManager::GetInstance().AddDumpProperties(ge::kInferSessionId, dump_properties);
+  auto op_desc = dump_unit.node->GetOpDesc();
+  ge::AttrUtils::SetListInt(op_desc, ge::ATTR_NAME_AICPU_WORKSPACE_TYPE, {ge::AicpuWorkSpaceType::CUST_LOG});
+  op_desc->SetWorkspaceBytes(vector<int64_t>{32});
+  const auto properties = ge::DumpManager::GetInstance().GetDumpProperties(ge::kInferSessionId);
+
+  GertRuntimeStub runtime_stub;
+  EXPECT_EQ(dumper->DoDataDump(dump_unit, properties), ge::SUCCESS);
+  bool found_h2d_copy = false;
+  for (const auto &record : runtime_stub.GetAclRuntimeStub().GetRtMemcpySyncRecords()) {
+    if ((record.src_address == host_data.data()) && (record.dst_max == static_cast<size_t>(expected_copy_size)) &&
+        (record.copy_len == static_cast<size_t>(expected_copy_size))) {
+      found_h2d_copy = true;
+      break;
+    }
+  }
+  EXPECT_TRUE(found_h2d_copy);
+}
 }  // namespace
 
 TEST_F(ExecutorDumperUT, EnableDump_Ok) {
@@ -447,6 +471,55 @@ TEST_F(ExecutorDumperUT, DoDataDump_Ok) {
   EXPECT_EQ(UpdateAddrs(dumper->node_names_to_dump_units_["add1"].input_addrs, actual_input_addrs), ge::SUCCESS);
   EXPECT_EQ(actual_input_addrs[0], reinterpret_cast<uintptr_t>((void *)1024));
   EXPECT_EQ(actual_input_addrs[1], reinterpret_cast<uintptr_t>((void *)1024));
+}
+
+TEST_F(ExecutorDumperUT, DoDataDump_HostTensorUsesRuntimeShape_Ok) {
+  GlobalDumper::GetInstance()->SetEnableFlags(1UL);
+  auto executor = BuildExecutorFromSingleNodeForDump();
+  ASSERT_NE(executor, nullptr);
+  ExecutorRun(executor.get());
+  auto dumper = executor->GetSubscribers().MutableBuiltInSubscriber<ExecutorDumper>(BuiltInSubscriberType::kDumper);
+  ASSERT_NE(dumper, nullptr);
+  StorageShape device_shape{{4}, {4, 1}};
+  kernel::BuildTensorAttr device_attr{
+      kOnDeviceHbm, ge::DT_FLOAT16, {ge::FORMAT_NCHW, ge::FORMAT_NC1HWC0, ExpandDimsType()}};
+  Tensor device_tensor{device_shape, device_attr.storage_format, device_attr.placement, device_attr.data_type, nullptr};
+  device_tensor.MutableTensorData() = TensorData{(void *)1024, nullptr, 0, kOnDeviceHbm};
+  auto device_context =
+      KernelRunContextFaker().KernelIONum(1, 2).Outputs({&device_tensor, &device_tensor.MutableTensorData()}).Build();
+  ASSERT_NE(device_context.GetContext<KernelContext>(), nullptr);
+
+  const int64_t expected_copy_size = 1 * 50 * 50 * 50 * static_cast<int64_t>(sizeof(float));
+  std::vector<uint8_t> host_data(static_cast<size_t>(expected_copy_size), 0U);
+  StorageShape host_shape{{1, 50, 50, 50}, {1, 50, 50, 50}};
+  kernel::BuildTensorAttr host_attr{kOnHost, ge::DT_FLOAT, {ge::FORMAT_ND, ge::FORMAT_ND, ExpandDimsType()}};
+  Tensor host_tensor{host_shape, host_attr.storage_format, host_attr.placement, host_attr.data_type, nullptr};
+  host_tensor.MutableTensorData() = TensorData{host_data.data(), nullptr, host_data.size(), kOnHost};
+  auto host_context =
+      KernelRunContextFaker().KernelIONum(1, 2).Outputs({&host_tensor, &host_tensor.MutableTensorData()}).Build();
+  ASSERT_NE(host_context.GetContext<KernelContext>(), nullptr);
+
+  auto &node_add_dump_unit = dumper->node_names_to_dump_units_["add1"];
+  ASSERT_FALSE(node_add_dump_unit.output_addrs.empty());
+  ASSERT_FALSE(node_add_dump_unit.input_addrs.empty());
+  node_add_dump_unit.output_addrs[0] = host_context.GetContext<KernelContext>()->GetOutput(1);
+  node_add_dump_unit.input_addrs[0] = device_context.GetContext<KernelContext>()->GetOutput(1);
+  node_add_dump_unit.input_addrs[1] = device_context.GetContext<KernelContext>()->GetOutput(1);
+
+  gert::StorageShape runtime_shape{{1, 50, 50, 50}, {1, 50, 50, 50}};
+  gert::StorageShape input_shape{{1, 1, 1, 1, 1}, {1, 1, 1, 1, 1}};
+  auto shape_context = KernelRunContextFaker()
+                           .Inputs({&input_shape})
+                           .Outputs({&runtime_shape})
+                           .KernelIONum(1, 1)
+                           .NodeIoNum(1, 1)
+                           .IrInstanceNum({1})
+                           .Build();
+  node_add_dump_unit.output_shapes[0] = shape_context.GetContext<KernelContext>()->GetOutput(0);
+  node_add_dump_unit.input_shapes[0] = const_cast<Chain *>(shape_context.GetContext<KernelContext>()->GetInput(0));
+  node_add_dump_unit.input_shapes[1] = const_cast<Chain *>(shape_context.GetContext<KernelContext>()->GetInput(0));
+
+  CheckHostTensorDumpCopySize(dumper, node_add_dump_unit, host_data, expected_copy_size);
 }
 
 TEST_F(ExecutorDumperUT, DoDataDumpByOriginalName_Ok) {

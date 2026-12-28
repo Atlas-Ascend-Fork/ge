@@ -294,7 +294,6 @@ IMPL_OP(BatchMatMulV2).InputsDataDependency({});
 IMPL_OP(Sigmoid).InputsDataDependency({});
 IMPL_OP(foo1).InferShape(nullptr);
 IMPL_OP(BroadcastTo).InputsDataDependency({1});
-IMPL_OP(Repeat).InputsDataDependency({1});
 IMPL_OP(PadV3).InputsDataDependency({1});
 IMPL_OP(UnsortedSegmentMin).InputsDataDependency({2});
 IMPL_OP(UnsortedSegmentMax).InputsDataDependency({2});

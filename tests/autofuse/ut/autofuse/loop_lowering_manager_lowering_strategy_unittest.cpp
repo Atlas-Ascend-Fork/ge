@@ -1536,6 +1536,35 @@ class ScalarGraphLoweringStrategyUT : public LoopGraphLoweringStrategyUT {
   }
 };
 
+static void CheckScalarGraphAxes(const std::shared_ptr<AscGraph> &graph, const TensorAttrInfo &graph_attr) {
+  NodePtr data_node;
+  NodePtr load_node;
+  for (const auto &node : graph->GetAllNodes()) {
+    if (node->GetType() == "Data") {
+      data_node = node;
+    } else if (node->GetType() == "Load") {
+      load_node = node;
+    }
+    const auto node_attr = node->GetOpDesc()->GetAttrsGroup<AscNodeAttr>();
+    ASSERT_NE(node_attr, nullptr);
+    EXPECT_EQ(node_attr->sched.axis, graph_attr.axis);
+    for (const auto &desc : node->GetOpDesc()->GetAllOutputsDescPtr()) {
+      const auto tensor_attr = desc->GetAttrsGroup<AscTensorAttr>();
+      ASSERT_NE(tensor_attr, nullptr);
+      EXPECT_EQ(tensor_attr->axis, graph_attr.axis);
+      ASSERT_EQ(tensor_attr->repeats.size(), 1U);
+      ASSERT_EQ(tensor_attr->strides.size(), 1U);
+      EXPECT_TRUE(BackendUtils::IsEqOne(tensor_attr->repeats[0]));
+      EXPECT_TRUE(BackendUtils::IsEqZero(tensor_attr->strides[0]));
+    }
+  }
+  ASSERT_NE(data_node, nullptr);
+  ASSERT_NE(load_node, nullptr);
+  ViewOpAttrInfo view_info;
+  EXPECT_EQ(BackendUtils::FusedBackSteppingViewOp(data_node, load_node, view_info, true), SUCCESS);
+  EXPECT_TRUE(view_info.broadcast_info.empty());
+}
+
 TEST_F(ScalarGraphLoweringStrategyUT, KeepLowerResultForScalarGraph) {
   [this]() {
     auto data = es_graph_->CreateInput(0, "data0", nullptr);
@@ -1567,6 +1596,7 @@ tmp2 = ge.NetOutput(NetOutput, [tmp1])
   ASSERT_EQ(graph_attr.axis.size(), 1U);
   ASSERT_EQ(graph_attr.repeats.size(), 1U);
   EXPECT_TRUE(BackendUtils::IsEqOne(graph_attr.repeats[0]));
+  ASSERT_NO_FATAL_FAILURE(CheckScalarGraphAxes(attrs->GetAscGraph(), graph_attr));
   AscBackendSchedulerAdapter adapter;
   EXPECT_EQ(adapter.DoBeforePass(cg), SUCCESS);
 }

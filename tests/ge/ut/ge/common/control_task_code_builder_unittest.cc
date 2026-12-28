@@ -506,9 +506,9 @@ inline std::vector<uint64_t> FlattenHostArgs(Args&&... args) {
   auto append_arg = [&](auto&& arg) {
     using T = std::decay_t<decltype(arg)>;
     if constexpr (std::is_pointer_v<T>) {
-      buf.push_back(reinterpret_cast<uint64_t>(arg));
+      buf.push_back(PtrToValue(arg));
     } else if constexpr (std::is_same_v<T, gert::Tensor>) {
-      buf.push_back(reinterpret_cast<uint64_t>(arg.GetAddr()));
+      buf.push_back(PtrToValue(arg.GetAddr()));
     } else if constexpr (std::is_same_v<T, std::vector<int64_t>>) {
       for (auto d : arg) buf.push_back(static_cast<uint64_t>(d));
     } else if constexpr (std::is_integral_v<T>) {

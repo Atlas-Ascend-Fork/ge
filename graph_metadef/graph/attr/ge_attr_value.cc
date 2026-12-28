@@ -200,11 +200,17 @@ GE_FUNC_DEV_VISIBILITY GE_FUNC_HOST_VISIBILITY bool AttrUtils::GetInt(ConstAttrH
     return false;
   }
   int64_t int64_val = 0;
-  const bool ret = GetAttrValue(obj->GetAttrMap(), name, int64_val);
-  if (ret) {
-    value = static_cast<uint64_t>(int64_val);
+  if (!GetAttrValue(obj->GetAttrMap(), name, int64_val)) {
+    return false;
   }
-  return ret;
+  if (!IntegerChecker<uint64_t>::Compat(int64_val)) {
+    const std::string reason = GetOverflowDescribeOfInt(name, int64_val);
+    REPORT_INNER_ERR_MSG("E19999", "%s", reason.c_str());
+    GELOGE(GRAPH_FAILED, "[Check][Param] %s", reason.c_str());
+    return false;
+  }
+  value = static_cast<uint64_t>(int64_val);
+  return true;
 }
 
 GE_FUNC_DEV_VISIBILITY GE_FUNC_HOST_VISIBILITY bool AttrUtils::SetFloat(AttrHolderAdapter &&obj,

@@ -287,7 +287,7 @@ The 22 registered Checker functions:
 | `rts_special_in_and_rts_special_in_checker` | RTS_SPECIAL_TYPE_INPUT vs RTS_SPECIAL_TYPE_INPUT |
 | `rts_special_in_and_rts_special_out_checker` | RTS_SPECIAL_TYPE_INPUT vs RTS_SPECIAL_TYPE_OUTPUT |
 | `rts_special_out_and_rts_special_out_checker` | RTS_SPECIAL_TYPE_OUTPUT vs RTS_SPECIAL_TYPE_OUTPUT |
-| `unrefresh_in_checker` | UNSUPPORTED_ADDRESS_REFRESH_INPUT vs special types |
+| `unrefresh_in_checker` | UNSUPPORTED_ADDRESS_REFRESH_INPUT vs special types; USER_MEMORY_INPUT vs NORMAL_INPUT (only for HcomSend and HcomReceive directly connected to Data in static subgraphs of a dynamic-shape root graph) |
 | `unrefresh_out_checker` | UNSUPPORTED_ADDRESS_REFRESH_OUTPUT vs special types |
 | `unrefresh_in_and_unrefresh_out_checker` | UNKNOWN_ADDRESS_REFRESH_INPUT vs UNKNOWN_ADDRESS_REFRESH_OUTPUT |
 | `unrefresh_out_and_unrefresh_out_checker` | UNKNOWN_ADDRESS_REFRESH_OUTPUT series |
@@ -312,6 +312,7 @@ Key Checker judgment logic:
 - **continuous_output_and_continuous_input**: Determine whether actual memory range overlap conflict exists between continuous output and continuous input
 - **user_in_and_unrefresh_out_checker**: Determine whether user input shares address with output that does not support address refresh, preferentially insert Identity on the side of the node that does not support refresh
 - **user_out_and_immutable_out_checker**: User output cannot share address with constant/variable (would cause immutable data to be overwritten)
+- **UserInputAndNormalInputOfHcomSendReceiveChecker in unrefresh_in_checker.cc**: Send and Receive are used in pairs and their address refresh types must be consistent. In a static subgraph of a dynamic-shape root graph, the HcomReceive output goes into fixed feature memory, while the HcomSend and HcomReceive inputs directly connected to the subgraph Data are zero-copy, so their address refresh types differ; an Identity is inserted before these inputs so they also go into fixed feature memory
 - **nopadding_continuous_input_and_nopadding_continuous_input**: When two operators requiring no-padding continuous input share the same symbol, address alignment requirements may cause conflict
 
 #### 3.3.4 Control Flow Subgraph Conflict Handling

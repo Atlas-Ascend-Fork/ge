@@ -10,6 +10,7 @@
 
 #ifndef AIR_CXX_COMPILER_GRAPH_OPTIMIZE_AUTOFUSE_SYMBOLIC_INFER_SYMBOLIC_SHAPE_SYMBOLIC_SHAPE_INFER_UTIL_H_
 #define AIR_CXX_COMPILER_GRAPH_OPTIMIZE_AUTOFUSE_SYMBOLIC_INFER_SYMBOLIC_SHAPE_SYMBOLIC_SHAPE_INFER_UTIL_H_
+#include <functional>
 #include <set>
 
 #include "ge_common/ge_common_api_types.h"
@@ -21,6 +22,7 @@
 #include "graph/node.h"
 
 namespace ge {
+using CustomInferSymbolFunc = std::function<graphStatus(gert::InferSymbolContext *)>;
 const Expression kSymbolZero{Symbol(0)};
 const Expression kSymbolOne{Symbol(1)};
 const Expression kSymbolTwo{Symbol(2)};
@@ -210,10 +212,14 @@ class SymbolicInferUtil {
   // ir map为空或instance->ir映射失败时①不参与判定，不打挂) ‖ ②op_infer_depends声明，
   // 任一命中即为值依赖，均不满足视为非值依赖
   static bool IsInputValueDependent(const OpDescPtr &op_desc, size_t instance_index);
-  // 唯一的值符号化准入判断(Data节点级)：元素数<上限(含维乘积溢出拦截) 且 涉及值依赖
-  // (直连声明值依赖 ‖ 间接值依赖：消费者注册了值符号计算kernel且data可符号化)
+  // 查找算子注册的自定义 infer_symbol；SymbolicInferOp 优先于 OpImplFunctionsV2::infer_symbol。
+  static CustomInferSymbolFunc FindCustomInferSymbolFunc(const OpDescPtr &op_desc);
+  // Data 节点级准入：优先复用所属图的声明驱动逆向分析结果及缓存。
+  // 直连声明路径仅受尺寸限制；间接路径额外要求整型 dtype 和全静态 Shape。
+  // 游离或无合法输入索引的节点回退到 Legacy 局部检查，兼容既有单节点调用。
   static bool NeedSymbolizeValueDataNode(const Node *data_node);
-  // 取出需要值符号化的图输入索引集合(结果缓存到图attr)
+  // 以增量 insert 语义返回需要值符号化的图输入索引，计算结果缓存到图 attr。
+  // 平面图执行声明驱动逆向分析；含子图的图完整回退到 Legacy 逐 Data 检查。
   static Status GetNeedSymbolizeValueInputIdxs(const ComputeGraphPtr &graph,
                                                std::set<size_t> &need_symbolize_value_idxs);
 };

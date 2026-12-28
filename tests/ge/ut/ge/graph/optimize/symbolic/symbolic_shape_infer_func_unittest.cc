@@ -6074,30 +6074,6 @@ TEST_F(SymbolicShapeInferFuncUT, InferSymbolicShapeForSquareSumV1) {
   ASSERT_EQ(out_shape->GetDim(0), x_shape.GetDim(2));
 }
 
-TEST_F(SymbolicShapeInferFuncUT, InferSymbolicShapeForRepeat) {
-  auto func = GetInferFunc("Repeat");
-  ASSERT_TRUE(func != nullptr);
-  InferSymbolShapeContextTestBuilder builder("Repeat", "Repeat");
-
-  // UNSUPPORTED场景1 输入为scalar
-  auto data_shape0 = gert::SymbolShape({});
-  gert::SymbolShape data_shape1({Symbol(1)});
-  std::vector<ge::Expression> data_shape1_value = {Symbol(8)};
-  auto infer_context = builder.AppendInputSymbolTensor(data_shape0)
-                           .AppendInputSymbolTensor(data_shape1, true, &data_shape1_value)
-                           .OutputNum(1)
-                           .Build();
-  ASSERT_EQ(func(infer_context), ge::UNSUPPORTED);
-
-  // UNSUPPORTED场景2 repeat_num输入empty
-  data_shape0 = gert::SymbolShape({Symbol(1), Symbol(2)});
-  infer_context = builder.AppendInputSymbolTensor(data_shape0)
-                      .AppendInputSymbolTensor(data_shape1, true, nullptr)
-                      .OutputNum(1)
-                      .Build();
-  ASSERT_EQ(func(infer_context), ge::UNSUPPORTED);
-}
-
 static void BuildConv2DInferContext(InferSymbolShapeContextTestBuilder &builder,
                                     const std::initializer_list<Expression> &x_values,
                                     const std::initializer_list<Expression> &w_values,

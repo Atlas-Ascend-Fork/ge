@@ -343,7 +343,7 @@ build_air()
         -D CMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE} \
         -D ENABLE_PKG=${ENABLE_PKG} \
         -D ENABLE_LLT_PKG=${ENABLE_LLT_PKG} \
-        ..
+        .. || return 1
   if [ "X$ENABLE_AICPU_LLT" = "Xon" ] || [ "X$ENABLE_FE_LLT" = "Xon" ] || [ "X$ENABLE_TEFUSION_LLT" = "Xon" ] || [ "X$ENABLE_FFTS_LLT" = "Xon" ] || [ "X$ENABLE_DVPP_LLT" = "Xon" ] || [ "X$ENABLE_RTS_LLT" = "Xon" ] || [ "X$ENABLE_HCCE_LLT" = "Xon" ];then
     make ${VERBOSE} select_targets -j${THREAD_NUM}
   else

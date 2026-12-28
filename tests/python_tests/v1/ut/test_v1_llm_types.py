@@ -180,6 +180,11 @@ class KvCacheUt(unittest.TestCase):
         cache = KvCache.create_cpu_cache(desc, [[1, 2], [3, 4]])
         self.assertEqual(cache.per_device_tensor_addrs, [[1, 2], [3, 4]])
 
+    def test_create_cpu_cache_rejects_none_addr(self):
+        desc = CacheDesc(1, [4], DataType.DT_INT32, Placement.HOST)
+        with self.assertRaisesRegex(TypeError, "the internal element of addrs"):
+            KvCache.create_cpu_cache(desc, [None])
+
     def test_create_cpu_cache_wrong_placement(self):
         desc = CacheDesc(1, [4], DataType.DT_INT32, Placement.DEVICE)
         with self.assertRaises(LLMException):

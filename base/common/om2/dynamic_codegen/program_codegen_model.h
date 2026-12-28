@@ -47,6 +47,7 @@ struct DynamicKernelCodegenInfo {
   OutputCreatePolicy output_policy;
   KernelImplType impl_type;
   OutputInitSpec output_init;
+  bool is_custom_kernel = false;
   uint32_t exec_call_index = kInvalidProgramIndex;
   CodegenKernelDesc description{};
 };

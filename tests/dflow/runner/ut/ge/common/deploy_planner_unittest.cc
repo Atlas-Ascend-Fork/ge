@@ -526,11 +526,19 @@ TEST_F(DeployPlannerTest, TestWithFusionInvokeModel) {
 TEST_F(DeployPlannerTest, TestParseInvalidFusionInputs) {
   std::string fusion_inputs_string = "1~x;4,5,6";
   std::vector<std::vector<size_t>> fusion_inputs_list;
-  auto ret = DeployPlannerBase::ParseInvokedModelFusionInputs(fusion_inputs_string, fusion_inputs_list);
+  auto ret = DeployPlannerBase::ParseInvokedModelFusionInputs(fusion_inputs_string, 8UL, fusion_inputs_list);
   ASSERT_NE(ret, SUCCESS);
 
   fusion_inputs_string = "3~1;4,5,6";
-  ret = DeployPlannerBase::ParseInvokedModelFusionInputs(fusion_inputs_string, fusion_inputs_list);
+  ret = DeployPlannerBase::ParseInvokedModelFusionInputs(fusion_inputs_string, 8UL, fusion_inputs_list);
+  ASSERT_NE(ret, SUCCESS);
+
+  fusion_inputs_string = "-1~-1";
+  ret = DeployPlannerBase::ParseInvokedModelFusionInputs(fusion_inputs_string, 8UL, fusion_inputs_list);
+  ASSERT_NE(ret, SUCCESS);
+
+  fusion_inputs_string = "0~2147483647";
+  ret = DeployPlannerBase::ParseInvokedModelFusionInputs(fusion_inputs_string, 8UL, fusion_inputs_list);
   ASSERT_NE(ret, SUCCESS);
 }
 

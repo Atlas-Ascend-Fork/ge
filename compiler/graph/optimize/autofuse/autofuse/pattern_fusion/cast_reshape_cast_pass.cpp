@@ -10,6 +10,7 @@
 
 #include "cast_reshape_cast_pass.h"
 #include "common/checker.h"
+#include "framework/common/cast_precision.h"
 #include "common/ge_inner_attrs.h"
 #include "graph_metadef/graph/debug/ge_util.h"
 #include "graph/utils/graph_utils.h"
@@ -56,6 +57,9 @@ graphStatus CastReshapeCastPass::Run(const ComputeGraphPtr &graph) {
     const auto src = in_cast_in_anchor->GetPeerOutAnchor();
     GE_ASSERT_NOTNULL(src);
     const auto src_dtype = src->GetOwnerNode()->GetOpDesc()->GetOutputDesc(src->GetIdx()).GetDataType();
+    if (IsLossyCast(src_dtype, in_cast->GetOpDesc()->GetOutputDesc(0).GetDataType())) {
+      continue;
+    }
     const auto out_casts = node->GetOutDataNodes();
     if (out_casts.empty()) {
       continue;

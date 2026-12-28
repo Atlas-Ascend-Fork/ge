@@ -28,9 +28,7 @@
 #include "graph/optimize/symbolic/symbolic_kernel_factory.h"
 #include "graph/optimize/symbolic/shape_env_guarder.h"
 #include "symbolic_shape_inference.h"
-#include "base/registry/op_impl_space_registry_v2.h"
 #include "graph/symbolizer/guard_dfx_context.h"
-#include "graph/custom_op_factory.h"
 #include <algorithm>
 
 namespace ge {
@@ -442,27 +440,6 @@ Status DoComputeAndUpdate(const NodePtr &node) {
   return ge::GRAPH_SUCCESS;
 }
 
-using CustomInferSymbolFunc = std::function<graphStatus(gert::InferSymbolContext *)>;
-
-CustomInferSymbolFunc FindCustomInferSymbolFunc(const OpDescPtr &op_desc) {
-  SymbolicInferOp *symbolic_infer_op = nullptr;
-  if (CustomOpFactory::IsExistOp(op_desc->GetTypePtr(), OpRegistrationPriority::kTop, OpEngine::kCustom)) {
-    symbolic_infer_op =
-        CustomOpFactory::GetCustomOpCommonCapability<SymbolicInferOp>(AscendString(op_desc->GetType().c_str()));
-  }
-  if (symbolic_infer_op != nullptr) {
-    return [symbolic_infer_op](gert::InferSymbolContext *ctx) { return symbolic_infer_op->InferSymbol(ctx); };
-  }
-
-  const auto space_registry = gert::DefaultOpImplSpaceRegistryV2::GetInstance().GetSpaceRegistry(
-      static_cast<gert::OppImplVersionTag>(op_desc->GetOppImplVersion()));
-  const auto functions = (space_registry == nullptr) ? nullptr : space_registry->GetOpImpl(op_desc->GetType().c_str());
-  if (functions == nullptr) {
-    return {};
-  }
-  return functions->infer_symbol;
-}
-
 Status DoCustomInferAndUpdate(const NodePtr &node, const CustomInferSymbolFunc &infer_symbol) {
   const auto op_desc = node->GetOpDesc();
   GE_ASSERT_NOTNULL(op_desc);
@@ -665,7 +642,7 @@ Status InferOneNode(NodePtr &node) {
   GE_ASSERT_SUCCESS(RecoverOpDescIrDefinition(op_desc, op_desc->GetType()));
   GE_ASSERT_SUCCESS(PrintSymbolShapeInfo(op_desc, "Before_Infer_Symbol", false));
 
-  const auto infer_symbol = FindCustomInferSymbolFunc(op_desc);
+  const auto infer_symbol = SymbolicInferUtil::FindCustomInferSymbolFunc(op_desc);
   Status ret;
   if (infer_symbol) {
     ret = DoCustomInferAndUpdate(node, infer_symbol);

@@ -2740,4 +2740,55 @@ TEST_F(MemLayoutConflictTest, RefdataAndRtsSpecialOut_InsertIdentity_Success) {
   MemLayoutConflictOptimizer mem_check_pass;
   ASSERT_EQ(mem_check_pass.Run(graph), GRAPH_SUCCESS);
 }
+/*
+ * unknown graph
+ *      op1               known sub graph
+ * partitioned_call      +-----------+
+ *       |               |   data    |
+ *      op2              |    |      |
+ *                       | hcomsend  |
+ *                       |    |      |
+ *                       | netoutput |
+ *                       +-----------+
+ *
+ *   ||
+ *   \/
+ *
+ *                       |   data    |
+ *                       |    |      |
+ *                       | identity  |
+ *                       |    |      |
+ *                       | hcomsend  |
+ *                       |    |      |
+ *                       | netoutput |
+ *                       +-----------+
+ */
+TEST_F(MemLayoutConflictTest, HcomSendFromDataInKnownSubgraph_InsertIdentity_OnlyMemCheckPass) {
+  auto graph = MemConflictShareGraph::BuildHcomSendFromDataInKnownSubgraphGraph();
+  MemLayoutConflictOptimizer mem_check_pass;
+  ASSERT_EQ(mem_check_pass.Run(graph), GRAPH_SUCCESS);
+
+  std::vector<NodePtr> identity_nodes;
+  NodePtr hcomsend = nullptr;
+  for (const auto &node : graph->GetAllNodes()) {
+    if (node->GetType() == IDENTITY) {
+      identity_nodes.emplace_back(node);
+    }
+    if (node->GetName() == "hcomsend") {
+      hcomsend = node;
+    }
+  }
+  ASSERT_EQ(identity_nodes.size(), 1U);
+  ASSERT_NE(hcomsend, nullptr);
+  ASSERT_NE(hcomsend->GetInDataAnchor(0), nullptr);
+  const auto identity_out = hcomsend->GetInDataAnchor(0)->GetPeerOutAnchor();
+  ASSERT_NE(identity_out, nullptr);
+  ASSERT_NE(identity_out->GetOwnerNode(), nullptr);
+  ASSERT_EQ(identity_out->GetOwnerNode()->GetType(), IDENTITY);
+  const auto identity_in = identity_out->GetOwnerNode()->GetInDataAnchor(0);
+  ASSERT_NE(identity_in, nullptr);
+  ASSERT_NE(identity_in->GetPeerOutAnchor(), nullptr);
+  ASSERT_NE(identity_in->GetPeerOutAnchor()->GetOwnerNode(), nullptr);
+  ASSERT_EQ(identity_in->GetPeerOutAnchor()->GetOwnerNode()->GetType(), DATA);
+}
 }  // namespace ge

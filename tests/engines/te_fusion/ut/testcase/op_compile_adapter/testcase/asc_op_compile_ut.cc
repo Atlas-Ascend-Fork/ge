@@ -30,11 +30,16 @@
 #include "binary/binary_manager.h"
 #include "binary/shape_generalization.h"
 #include "python_adapter/python_adapter_manager.h"
+#include "python_adapter/py_object_utils.h"
 #include "file_handle/te_file_handle.h"
 #undef protected public
 #undef private public
 
 #include "ge_common/ge_common_api_types.h"
+#include "common_stub.h"
+#include "binary/generate_simple_key.h"
+#include "graph/compute_graph.h"
+#include "graph/ge_context.h"
 
 namespace te {
 namespace fusion {
@@ -139,6 +144,249 @@ TEST(AscOpCompileUT, tbe_finalize_with_npu_collect_path) {
   EXPECT_EQ(TbeFinalize(), true);
   cfg.env_item_vec_[envIndex] = savedEnv;
   rmdir("/tmp/npu_collect_ut");
+}
+
+class AscRegisteredOpUT : public testing::Test {
+ protected:
+  void SetUp() override {
+    auto node = graph_->AddNode(std::make_shared<ge::OpDesc>("query", "QueryOp"));
+    ASSERT_NE(node, nullptr);
+    info_.SetNode(node);
+    auto &registries = gert::DefaultOpImplSpaceRegistryV2::GetInstance();
+    saved_ = registries.GetSpaceRegistry();
+    auto registry = std::make_shared<gert::OpImplSpaceRegistryV2>();
+    functions_ = registry->CreateOrGetOpImpl("QueryOp");
+    ASSERT_NE(functions_, nullptr);
+    ASSERT_EQ(registries.SetSpaceRegistry(registry), ge::GRAPH_SUCCESS);
+  }
+
+  void TearDown() override {
+    gert::DefaultOpImplSpaceRegistryV2::GetInstance().SetSpaceRegistry(saved_);
+  }
+
+  ge::ComputeGraphPtr graph_ = std::make_shared<ge::ComputeGraph>("query_graph");
+  TbeOpInfo info_{"query", "impl", "QueryOp", "AiCore"};
+  std::shared_ptr<gert::OpImplSpaceRegistryV2> saved_;
+  gert::OpImplKernelRegistry::OpImplFunctionsV2 *functions_ = nullptr;
+};
+
+TEST_F(AscRegisteredOpUT, capability_queries_return_registered_results) {
+  functions_->check_support = CheckOpSupportedV2Stub;
+  functions_->op_select_format = OpSelectTbeFormatV2Stub;
+  functions_->get_op_support_info = OpGetSupportInfoV2Stub;
+  functions_->get_op_specific_info = OpGetSpecificInfoV2Stub;
+  CheckSupportedInfo supported;
+  ASSERT_TRUE(CheckOpSupported(info_, supported));
+  EXPECT_EQ(supported.isSupported, FULLY_SUPPORTED);
+  EXPECT_TRUE(supported.dynamicCompileStatic);
+  std::string result;
+  EXPECT_TRUE(SelectTbeOpFormat(info_, result));
+  EXPECT_EQ(result, "FLOAT : NCHW");
+  EXPECT_EQ(GetOpInfo(info_, result), LX_QUERY_SUCC);
+  EXPECT_EQ(result, "SupportInfo : support lxfusion");
+  EXPECT_TRUE(GetOpSpecificInfo(info_, result));
+  EXPECT_EQ(result, "SpecificInfo : support lxfusion");
+}
+
+TEST_F(AscRegisteredOpUT, custom_binary_key_uses_registered_generator) {
+  GenerateSimpleKey generator("QueryOp", SimpleKeyModeType::CUSTOM_MODE, "default", "false", false);
+  auto binary = std::make_shared<BinaryInfoBase>();
+  binary->SetOppBinFlag(false);
+  generator.SetBinaryInfoPtr(binary);
+  generator.SetOpInfoPtr(std::make_shared<TbeOpInfo>(info_));
+  std::string key;
+  EXPECT_FALSE(generator.GenerateSimpleKeyStr(key));
+  functions_->gen_simplifiedkey = [](gert::TilingContext *ctx, ge::char_t *result) -> ge::graphStatus {
+    if (ctx == nullptr || result == nullptr) {
+      return ge::GRAPH_FAILED;
+    }
+    result[0] = 'K';
+    result[1] = '\0';
+    return ge::GRAPH_SUCCESS;
+  };
+  key.clear();
+  ASSERT_TRUE(generator.GenerateSimpleKeyStr(key));
+  EXPECT_EQ(key, "K");
+}
+
+TEST_F(AscRegisteredOpUT, capability_queries_propagate_registered_failures) {
+  functions_->check_support = CheckOpSupportedV2StubFail;
+  functions_->op_select_format = OpSelectTbeFormatV2StubFail;
+  functions_->get_op_support_info = OpGetSupportInfoV2StubFail;
+  functions_->get_op_specific_info = OpGetSpecificInfoV2StubFail;
+  CheckSupportedInfo supported;
+  std::string result;
+  EXPECT_FALSE(CheckOpSupported(info_, supported));
+  EXPECT_FALSE(SelectTbeOpFormat(info_, result));
+  EXPECT_EQ(GetOpInfo(info_, result), LX_QUERY_FAIL);
+  EXPECT_FALSE(GetOpSpecificInfo(info_, result));
+}
+
+class AscPythonResultUT : public testing::Test {
+ protected:
+  void SetUp() override {
+    InitPyHandleStub();
+  }
+
+  void TearDown() override {
+    InitPyHandleStub();
+  }
+};
+
+TEST_F(AscPythonResultUT, missing_python_module_fails_logger_initialization) {
+  auto *saved = PyWrapper::PyPrintExceptionFunc;
+  PyWrapper::PyPrintExceptionFunc = nullptr;
+  HandleManager::Instance().TE_PyImport_ImportModule = PyImport_ImportModule_Stub_Return_None;
+  EXPECT_FALSE(PyWrapper::InitPyLogger());
+  PyWrapper::PyPrintExceptionFunc = saved;
+}
+
+TEST_F(AscPythonResultUT, missing_parallel_compiler_rejects_initialization) {
+  PythonAdapterManager adapter;
+  HandleManager::Instance().TE_PyImport_ImportModule = [](const char *name) -> PyObject * {
+    return std::string(name) == "asc_op_compile.parallel_compilation" ? nullptr : PyImport_ImportModule_Stub(name);
+  };
+  EXPECT_FALSE(adapter.InitParallelCompilation());
+}
+
+TEST_F(AscPythonResultUT, options_reject_failed_allocation_and_insertion) {
+  auto info = std::make_shared<TbeOpInfo>("relu", "impl", "Relu", "AiCore");
+  auto &handles = HandleManager::Instance();
+  auto newDict = handles.TE_PyDict_New;
+  handles.TE_PyDict_New = []() -> PyObject * { return nullptr; };
+  EXPECT_EQ(PyObjectUtils::GenPyOptionsInfo({info}), nullptr);
+  EXPECT_EQ(PyObjectUtils::GenSuperKernelOptionsInfo({{"coreType", "AiCore"}}), nullptr);
+  handles.TE_PyDict_New = newDict;
+  handles.TE_PyDict_SetItemString = [](PyObject *, const char *, PyObject *) { return -1; };
+  EXPECT_EQ(PyObjectUtils::GenPyOptionsInfo({info}), nullptr);
+  EXPECT_EQ(PyObjectUtils::GenSuperKernelOptionsInfo({{"coreType", "AiCore"}}), nullptr);
+  EXPECT_NE(PyObjectUtils::GenPyOptionsInfo({}), nullptr);
+}
+
+TEST_F(AscPythonResultUT, hardware_options_skip_empty_values_and_propagate_write_failure) {
+  auto &hardware = TeConfigInfo::Instance().hardwareInfoMap_;
+  const auto saved = hardware;
+  hardware[ge::GetContext().SessionId()] = {{"empty_option", ""}, {"test_core_count", "4"}};
+  HandleManager::Instance().TE_PyDict_SetItemString = [](PyObject *, const char *key, PyObject *) {
+    EXPECT_STRNE(key, "empty_option");
+    return std::string(key) == "test_core_count" ? -1 : 0;
+  };
+  EXPECT_EQ(PyObjectUtils::GenPyOptionDict(), nullptr);
+  hardware = saved;
+}
+
+TEST_F(AscPythonResultUT, failed_dispatch_marks_task_failed) {
+  PythonAdapterManager adapter;
+  ASSERT_TRUE(adapter.Initialize());
+  auto task = std::make_shared<OpBuildTask>();
+  task->status = OP_TASK_STATUS::OP_TASK_PENDING;
+  HandleManager::Instance().TE_PyObject_CallMethod_SizeT = PyObject_CallMethod_Stub_Return_None;
+  EXPECT_FALSE(adapter.BuildOpAsync(task, "dispatch_prebuild_task", "s", "relu"));
+  EXPECT_EQ(task->status, OP_TASK_STATUS::OP_TASK_FAIL);
+  std::vector<OpBuildTaskResultPtr> results;
+  EXPECT_FALSE(adapter.GetFinishedCompilationTask(1, results));
+  EXPECT_TRUE(results.empty());
+  InitPyHandleStub();
+  EXPECT_TRUE(adapter.Finalize());
+}
+
+TEST_F(AscPythonResultUT, python_exception_preserves_op_name_and_error_code) {
+  auto &handles = HandleManager::Instance();
+  handles.TE_PyTuple_Size = PyTuple_Size_2_Stub;
+  handles.TE_PyList_Size = PyList_Size_1_Stub;
+  handles.TE_PyList_GetItem = [](PyObject *, Py_ssize_t) -> PyObject * {
+    static PyObject key{};
+    key.msg = "errCode";
+    return &key;
+  };
+  handles.TE_PyDict_GetItem = [](PyObject *, PyObject *) -> PyObject * {
+    static PyObject value{};
+    value.msg = "E80001";
+    return &value;
+  };
+  handles.TE_PyTuple_GetItem = [](PyObject *, Py_ssize_t index) -> PyObject * {
+    static PyObject list{};
+    static PyObject op{};
+    op.msg = "relu";
+    return index == 0 ? &list : &op;
+  };
+  PyObject tuple{};
+  std::vector<std::map<std::string, std::string>> errors;
+  PyWrapper::UploadPyException(&tuple, errors);
+  ASSERT_EQ(errors.size(), 1U);
+  EXPECT_EQ(errors.front().at("op_name"), "relu");
+  EXPECT_EQ(errors.front().at("errCode"), "E80001");
+  PythonAdapterManager::PyErrMessageReport(&tuple);
+  std::map<std::string, std::string> args;
+  PyObjectPtr result;
+  PyWrapper::UploadPyException(result, args);
+  EXPECT_EQ(args.at("errCode"), "E80001");
+  PyWrapper::PyErrMessageReport(result);
+}
+
+TEST_F(AscPythonResultUT, parse_string_list_appends_python_values) {
+  HandleManager::Instance().TE_PyList_Size = PyList_Size_1_Stub;
+  PyObjectPtr list(PyList_New(1), PyWrapper::PyObjectDecRef);
+  std::vector<std::string> result = {"existing"};
+  EXPECT_EQ(PyWrapper::PyParseStrList(list, result), 1);
+  EXPECT_EQ(result, std::vector<std::string>({"existing", "op_unique_key"}));
+}
+
+TEST_F(AscPythonResultUT, malformed_exception_tuple_produces_no_diagnostics) {
+  std::vector<std::map<std::string, std::string>> errors;
+  PyWrapper::UploadPyException(nullptr, errors);
+  PyObject tuple{};
+  PyWrapper::UploadPyException(&tuple, errors);
+  EXPECT_TRUE(errors.empty());
+}
+
+TEST_F(AscPythonResultUT, binary_digest_propagates_python_result_and_failure) {
+  PythonAdapterManager adapter;
+  ASSERT_TRUE(adapter.Initialize());
+  auto &api = PythonApiCall::Instance();
+  std::string value;
+  EXPECT_TRUE(api.GetBinFileSha256Value(nullptr, 0, value));
+  EXPECT_TRUE(value.empty());
+  const char data[] = "kernel";
+  EXPECT_TRUE(api.GetBinFileSha256Value(data, sizeof(data), value));
+  EXPECT_EQ(value.size(), 64U);
+  const auto original = value;
+  HandleManager::Instance().TE_PyObject_CallMethod_SizeT = PyObject_CallMethod_Stub_Return_None;
+  EXPECT_FALSE(api.GetBinFileSha256Value(data, sizeof(data), value));
+  EXPECT_EQ(value, original);
+  InitPyHandleStub();
+  EXPECT_TRUE(adapter.Finalize());
+}
+
+TEST_F(AscPythonResultUT, failed_python_lookup_does_not_report_supported_function) {
+  PythonAdapterManager adapter;
+  ASSERT_TRUE(adapter.Initialize());
+  auto &api = PythonApiCall::Instance();
+  HandleManager::Instance().TE_PyObject_CallMethod_SizeT = PyObject_CallMethod_Stub_Return_None;
+  EXPECT_FALSE(api.CheckFuncInPyModule("relu", "impl.relu"));
+  std::string result;
+  EXPECT_FALSE(api.GenerateStrSha256HashValue("relu", result));
+  EXPECT_TRUE(api.GenerateStrSha256HashValue("", result));
+  EXPECT_TRUE(result.empty());
+  EXPECT_FALSE(api.DumpFusionJson("", ""));
+  InitPyHandleStub();
+  EXPECT_TRUE(adapter.Finalize());
+}
+
+TEST_F(AscPythonResultUT, missing_task_id_rejects_result) {
+  PythonAdapterManager adapter;
+  ASSERT_TRUE(adapter.Initialize());
+  HandleManager::Instance().TE_PyList_Size = PyList_Size_1_Stub;
+  HandleManager::Instance().TE_PyDict_GetItemString = [](PyObject *dict, const char *name) -> PyObject * {
+    return std::string(name) == "task_id" ? nullptr : PyDict_GetItemString_Stub(dict, name);
+  };
+  PyObject result{};
+  EXPECT_EQ(PythonAdapterManager::ParseOpTaskResult(&result), nullptr);
+  std::vector<OpBuildTaskResultPtr> results;
+  EXPECT_FALSE(adapter.GetFinishedCompilationTask(1, results));
+  EXPECT_TRUE(results.empty());
+  InitPyHandleStub();
+  EXPECT_TRUE(adapter.Finalize());
 }
 
 TEST(AscOpCompileUT, tbe_finalize_session_info) {

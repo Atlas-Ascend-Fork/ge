@@ -48,4 +48,31 @@ TEST_F(SizeConverterUT, ConvertSizeOk) {
   ASSERT_NE(exe_graph, nullptr);
   // graph compare
 }
+
+/**
+ * 用例描述：Size 节点的输入 shape 为空（输入未连接）时，lowering 失败，不越界访问 input_shapes[0]
+ *
+ * 预置条件：
+ * 1.构造 Size 图
+ * 2.构造 input_shapes 为空的 LowerInput
+ *
+ * 测试步骤
+ * 1.调用 LoweringSizeNode
+ *
+ * 预期结果
+ * 1.lowering 失败，输出均为空
+ */
+TEST_F(SizeConverterUT, ConvertSize_Failed_InputShapesEmpty) {
+  auto graph = ShareGraph::BuildSizeGraph();
+  graph->TopologicalSorting();
+  auto root_model = GeModelBuilder(graph).BuildGeRootModel();
+  auto global_data = GlobalDataFaker(root_model).Build();
+
+  auto ret = LoweringSizeNode(graph->FindNode("Size"), LowerInput{{}, {}, &global_data});
+
+  EXPECT_FALSE(ret.result.IsSuccess());
+  EXPECT_TRUE(ret.out_shapes.empty());
+  EXPECT_TRUE(ret.out_addrs.empty());
+  EXPECT_TRUE(ret.order_holders.empty());
+}
 }  // namespace gert

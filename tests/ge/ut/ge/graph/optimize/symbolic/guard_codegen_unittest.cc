@@ -156,9 +156,9 @@ TEST_F(GuardCodeGenUT, GenGuardCodeWithValue) {
   auto attr = compute_graph->template GetOrCreateAttrsGroup<ShapeEnvAttr>();
   EXPECT_NE(attr, nullptr);
   ShapeEnvGuarder guard(attr);
-  auto symbol0 = attr->CreateSymbol(12, MakeShared<InputValueSumSource>(0, DT_INT32));
-  auto symbol1 = attr->CreateSymbol(15, MakeShared<InputValueSumSource>(1, DT_INT32));
-  auto symbol2 = attr->CreateSymbol(18, MakeShared<InputValueSumSource>(2, DT_INT32));
+  auto symbol0 = attr->CreateSymbol(12, MakeShared<InputValueElementSource>(0, 0, DT_INT32));
+  auto symbol1 = attr->CreateSymbol(15, MakeShared<InputValueElementSource>(1, 0, DT_INT32));
+  auto symbol2 = attr->CreateSymbol(18, MakeShared<InputValueElementSource>(2, 0, DT_INT32));
 
   auto symbol3 = attr->CreateSymbol(7, MakeShared<InputShapeSource>(3, 0));
   auto symbol4 = attr->CreateSymbol(12, MakeShared<InputShapeSource>(3, 1));
@@ -189,9 +189,9 @@ TEST_F(GuardCodeGenUT, GenGuardCodeWithValue) {
   ASSERT_NE(handle, nullptr);
   // 传入合法参数，校验返回值成功
   void *func = dlsym(handle, "GuardCheckFunc");
-  std::vector<int32_t> data_value0{3, 4, 5};
-  std::vector<int32_t> data_value1{4, 5, 6};
-  std::vector<int32_t> data_value2{5, 6, 7};
+  std::vector<int32_t> data_value0{12, 4, 5};
+  std::vector<int32_t> data_value1{15, 5, 6};
+  std::vector<int32_t> data_value2{18, 6, 7};
 
   gert::Tensor tensor0 = {{{3}, {3}},                          // shape
                           {ge::FORMAT_ND, ge::FORMAT_ND, {}},  // format
@@ -226,7 +226,7 @@ TEST_F(GuardCodeGenUT, GenGuardCodeWithValue) {
   bool ret = reinterpret_cast<GuardCheckFunc>(func)(inputs.data(), 4, reason, 1024);
   EXPECT_EQ(ret, true);
   // 传入非法参数，校验返回值失败
-  std::vector<int32_t> data_value_invalid{12, 4, 5};
+  std::vector<int32_t> data_value_invalid{13, 4, 5};
   inputs[0]->SetData(gert::TensorData(data_value_invalid.data(), nullptr, 12, gert::kOnHost));
   setenv("ASCEND_GLOBAL_LOG_LEVEL", "0", 1);
   ret = reinterpret_cast<GuardCheckFunc>(func)(inputs.data(), 4, reason, 1024);

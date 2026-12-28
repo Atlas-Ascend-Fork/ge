@@ -9,6 +9,9 @@
  */
 
 #include "common/preload/model/nano_davinci_model.h"
+
+#include <sys/stat.h>
+
 #include "common/preload/model/pre_model_partition_utils.h"
 #include "common/compile_profiling/ge_call_wrapper.h"
 #include "graph/debug/ge_attr_define.h"
@@ -52,18 +55,27 @@ Status GetBinRealPath(const std::string &switch_kernel_name, std::string &bin_re
 }
 
 Status GetKernelBinByName(const std::string &bin_real_path, std::unique_ptr<char_t[]> &buf, uint64_t &buf_len) {
+  struct stat file_stat{};
+  GE_ASSERT_TRUE((stat(bin_real_path.c_str(), &file_stat) == 0) && S_ISREG(file_stat.st_mode),
+                 "file: %s does not exist or is not a regular file.", bin_real_path.c_str());
   std::ifstream file(bin_real_path.c_str(), std::ios::binary | std::ios::in);
   GE_ASSERT_TRUE(file.is_open(), "file: %s does not exist or is inaccessible.", bin_real_path.c_str());
   GE_MAKE_GUARD(file_guard, [&file]() { (void)file.close(); });
-  const std::streampos begin = file.tellg();
+  const std::streamoff begin = static_cast<std::streamoff>(file.tellg());
   (void)file.seekg(0, std::ios::end);
-  const std::streampos end = file.tellg();
-  buf_len = static_cast<uint64_t>(end - begin);
-  GE_ASSERT_TRUE(static_cast<int64_t>(buf_len) > 0, "file: %s is empty.", bin_real_path.c_str());
-  buf = MakeUnique<char_t[]>(buf_len);
-  GE_ASSERT_NOTNULL(buf);
+  const std::streamoff end = static_cast<std::streamoff>(file.tellg());
+  GE_ASSERT_TRUE((begin >= 0) && (end > begin), "file: %s is empty or the size cannot be determined.",
+                 bin_real_path.c_str());
+  const uint64_t local_len = static_cast<uint64_t>(end - begin);
+  auto local_buf = MakeUnique<char_t[]>(local_len);
+  GE_ASSERT_NOTNULL(local_buf);
   (void)file.seekg(0, std::ios::beg);
-  (void)file.read(buf.get(), static_cast<int64_t>(buf_len));
+  (void)file.read(local_buf.get(), static_cast<std::streamsize>(local_len));
+  GE_ASSERT_TRUE(!file.fail() && (static_cast<uint64_t>(file.gcount()) == local_len),
+                 "file: %s read failed, expected = %llu bytes, bytes_read = %lld bytes.", bin_real_path.c_str(),
+                 static_cast<unsigned long long>(local_len), static_cast<long long>(file.gcount()));
+  buf = std::move(local_buf);
+  buf_len = local_len;
   return GRAPH_SUCCESS;
 }
 

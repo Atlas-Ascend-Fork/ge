@@ -224,14 +224,31 @@ class AscOverrides final : public OpOverrides {
     }
   }
 
-  void AddScalarSchedulingAxis() {
+  Status AddScalarSchedulingAxis() {
     if (!asc_axis_.empty()) {
-      return;
+      return SUCCESS;
     }
     const auto size = sym::kSymbolOne.Str();
     const auto axis_id = af::AscGraphCreateAxisBySerializedExpr(*graph_, "scalar_axis", size.get());
     asc_axis_.push_back(axis_id);
     asc_axis_repeats_.push_back(sym::kSymbolOne);
+    for (const auto &node : graph_->GetAllNodes()) {
+      const auto &op_desc = node->GetOpDesc();
+      GE_ASSERT_NOTNULL(op_desc);
+      auto node_attr = op_desc->GetAttrsGroup<AscNodeAttr>();
+      GE_ASSERT_NOTNULL(node_attr);
+      node_attr->sched.axis = asc_axis_;
+      for (const auto &tensor_desc : op_desc->GetAllOutputsDescPtr()) {
+        GE_ASSERT_NOTNULL(tensor_desc);
+        auto tensor_attr = tensor_desc->GetAttrsGroup<AscTensorAttr>();
+        GE_ASSERT_NOTNULL(tensor_attr);
+        GE_ASSERT_TRUE(tensor_attr->axis.empty() && tensor_attr->repeats.empty() && tensor_attr->strides.empty());
+        tensor_attr->axis = asc_axis_;
+        tensor_attr->repeats = {sym::kSymbolOne};
+        tensor_attr->strides = {sym::kSymbolZero};
+      }
+    }
+    return SUCCESS;
   }
 
   [[nodiscard]] bool IsAscAxisEmpty() const {

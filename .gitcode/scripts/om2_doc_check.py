@@ -79,7 +79,7 @@ def main():
         if not os.path.isfile(doc_path):
             return fail_result("兼容性资料文件不存在: %s" % doc_path)
         docs_text = read_doc_text(doc_path)
-        missing = check_coverage(symbols, docs_text, TARGET_DESC)
+        missing = check_coverage(symbols, docs_text, TARGET_DESC, doc_text=True)
         if missing:
             logger.error("资料未覆盖符号清单(%d 条):", len(missing))
             for item in missing:

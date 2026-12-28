@@ -6155,7 +6155,7 @@ TEST_F(UtestFusionStrategySolver, Split_CanFuseForwardConcat_WhenBothNotFirstDim
   EXPECT_TRUE(strategy.CanFuse(split_node, concat_node));
 }
 
-TEST_F(UtestFusionStrategySolver, Gather_CanNotFuseForwardConcat_WhenPlatformSwitchOn) {
+TEST_F(UtestFusionStrategySolver, Gather_ForwardConcat_RespectsPlatformSwitch) {
   auto data1 = BuildAlignTestData("data1");
   auto data2 = BuildAlignTestData("data2");
   auto gather = BuildAlignTestTwoInputs("Gather");
@@ -6192,7 +6192,8 @@ TEST_F(UtestFusionStrategySolver, Gather_CanNotFuseForwardConcat_WhenPlatformSwi
     ASSERT_NE(spec, nullptr);
     ASSERT_EQ(spec->gather_spec.enable_gather_concat_fusion, expected);
     GatherFusionStrategy strategy;
-    EXPECT_FALSE(strategy.CanFuse(gather_node, concat_node));
+    // 平台开关打开时恢复 Gather -> Concat 垂直融合；反向仍不融合。
+    EXPECT_EQ(strategy.CanFuse(gather_node, concat_node), expected);
     EXPECT_FALSE(strategy.CanFuse(concat_node, gather_node));
     EXPECT_TRUE(strategy.CanFuse(gather_node, add_node));
   };

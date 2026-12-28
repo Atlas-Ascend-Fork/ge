@@ -529,13 +529,9 @@ def _check_early_stop(
     )
     if actual_speedup is None or realized is None:
         return False, realized
-    ref_pred = max(predicted_speedup or 1.0, ref_top1_pred)
-    eff_min_sp = (
-        early_stop_min_speedup
-        if ref_pred >= early_stop_min_speedup
-        else POSITIVE_SPEEDUP
-    )
-    return (actual_speedup >= eff_min_sp and realized >= early_stop_ratio), realized
+    return (
+        actual_speedup >= early_stop_min_speedup and realized >= early_stop_ratio
+    ), realized
 
 
 def _build_early_stop_audit(
@@ -810,6 +806,7 @@ def run_board_verification(
             return batch_base_medians[label]
         return _extract_valid_median(raw_results.get("default"))
 
+    min_win_sp = float(getattr(global_rec, "min_speedup", POSITIVE_SPEEDUP))
     auto_cands = [c for c in candidates if c.origin.startswith("recommended#")]
     extra_cands = [c for c in candidates if c.origin == "user_extra"]
     executed_cands: List[VerificationCandidate] = [candidates[0]]  # baseline default
@@ -838,7 +835,8 @@ def run_board_verification(
                 predicted_map.get(cand.config.label),
                 ref_top1_pred,
                 early_stop_ratio=early_stop_ratio,
-                early_stop_min_speedup=early_stop_min_speedup,
+                # Never skip the next candidate for a result that would roll back.
+                early_stop_min_speedup=max(early_stop_min_speedup, min_win_sp),
             )
             if should_stop and idx + 1 < len(auto_cands):
                 next_idx = idx + 1
@@ -984,7 +982,6 @@ def run_board_verification(
     verified = has_valid_baseline and bool(comparable_candidates)
     failure_reason = ""
 
-    min_win_sp = float(getattr(global_rec, "min_speedup", POSITIVE_SPEEDUP))
     if not verified:
         winner_label = "default"
         winner_mode = "default"
@@ -1052,13 +1049,22 @@ def run_board_verification(
             diag_dir = (
                 verify_dir
                 / f"mismatch_{target.label.replace(':', '_').replace('+', '_')}"
+                / f"inv_{uuid.uuid4().hex[:10]}"
             )
             extra_env = {"GE_AUTO_MULTISTREAM_PARALLEL_MODE": target.ge_mode}
             if target.use_profiling and profiling_csv_for_weighted:
                 extra_env["MINIDAG_PROFILING_PATH"] = str(profiling_csv_for_weighted)
             collector = LocalCollector(run_command)
             art = collector.collect(diag_dir, extra_env=extra_env, timeout=timeout)
-            if art.profiling_csv and art.profiling_csv.is_file():
+            if art.exit_code != 0:
+                warnings.append(
+                    f"Skipped mismatch diagnosis for {target.label}: collection exited with code {art.exit_code}."
+                )
+            elif not art.profiling_csv or not art.profiling_csv.is_file():
+                warnings.append(
+                    f"Skipped mismatch diagnosis for {target.label}: no profiling CSV collected."
+                )
+            else:
                 cand_prof = parse_profiling_csv(art.profiling_csv)
                 cand_graph = None
                 if art.dump_dir.is_dir() and base_graph is not None:

@@ -1050,24 +1050,6 @@ TEST_F(SymbolicShapeInferCoverageST, FinalizeOptionalRowMismatch) {
   EXPECT_EQ(infer(builder.Build()), UNSUPPORTED);
 }
 
-// Repeat 的输入为 scalar（rank 0）
-TEST_F(SymbolicShapeInferCoverageST, RepeatScalarInput) {
-  const auto infer = GetInferFunc("Repeat");
-  ASSERT_NE(infer, nullptr);
-  InferContextBuilder builder("Repeat", "repeat_scalar");
-  builder.Input(gert::SymbolShape()).Input(gert::SymbolShape({Symbol(2)})).Outputs(1U);
-  EXPECT_EQ(infer(builder.Build()), UNSUPPORTED);
-}
-
-// Repeat 的 repeats 张量没有符号值
-TEST_F(SymbolicShapeInferCoverageST, RepeatWithoutSymbolicValue) {
-  const auto infer = GetInferFunc("Repeat");
-  ASSERT_NE(infer, nullptr);
-  InferContextBuilder builder("Repeat", "repeat_no_value");
-  builder.Input(gert::SymbolShape({Symbol("n"), Symbol("c")})).Input(gert::SymbolShape({Symbol(2)})).Outputs(1U);
-  EXPECT_EQ(infer(builder.Build()), UNSUPPORTED);
-}
-
 // Pad 的 paddings 张量没有符号值
 TEST_F(SymbolicShapeInferCoverageST, PadWithoutPaddingValue) {
   const auto infer = GetInferFunc("Pad");

@@ -89,6 +89,8 @@ void GenerateFixtures(const std::filesystem::path &root) {
   ASSERT_NO_FATAL_FAILURE(CompileModel(root, "nested_branch_probe", control_flow_fixture::BranchProgram(true)));
   ASSERT_NO_FATAL_FAILURE(CompileModel(root, "shared_library_probe", shared_library_fixture::SharedLibraryProgram()));
   ASSERT_NO_FATAL_FAILURE(GenerateLiterals(root));
+  const auto legacy = program_body_fixture::LegacyCustomDeserializerSource();
+  ASSERT_NO_FATAL_FAILURE(WriteFile(root / "legacy_custom_deserializer.cpp", legacy.data(), legacy.size()));
 }
 }  // namespace
 

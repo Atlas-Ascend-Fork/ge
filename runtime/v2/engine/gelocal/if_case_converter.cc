@@ -89,6 +89,7 @@ LowerResult LoweringIf(const ge::NodePtr &node, const LowerInput &lower_input) {
   GELOGD("Start lowering node %s type %s", node->GetNamePtr(), node->GetTypePtr());
   const auto op_desc = node->GetOpDescBarePtr();
   GE_ASSERT_NOTNULL(op_desc);
+  LOWER_REQUIRE(!lower_input.input_shapes.empty(), "Input shapes are empty for node [%s].", node->GetNamePtr());
   // todo create stream ValueHolder on root graph
   auto gen_index_for_if = bg::DevMemValueHolder::CreateSingleDataOutput("GenIndexForIf", {lower_input.input_shapes[0]},
                                                                         op_desc->GetStreamId());
@@ -123,6 +124,7 @@ LowerResult LoweringCase(const ge::NodePtr &node, const LowerInput &lower_input)
   GELOGD("Start lowering node %s type %s", node->GetNamePtr(), node->GetTypePtr());
   const auto op_desc = node->GetOpDescBarePtr();
   GE_ASSERT_NOTNULL(op_desc);
+  LOWER_REQUIRE(!lower_input.input_shapes.empty(), "Input shapes are empty for node [%s].", node->GetNamePtr());
   const uint32_t branch_num = static_cast<uint32_t>(op_desc->GetSubgraphInstanceNames().size());
   auto branch_num_holder = bg::ValueHolder::CreateConst(&branch_num, sizeof(branch_num));
   const int64_t stream_id = op_desc->GetStreamId();

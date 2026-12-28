@@ -471,7 +471,8 @@ bool EmitProgramPhase(const std::vector<DynamicKernelCodegenInfo> &kernels, cons
     } else {
       tables << kernel.compute_node_index << "U";
     }
-    tables << ", " << kImplNames[impl] << ", " << kOutputNames[output] << "},\n";
+    tables << ", " << kImplNames[impl] << ", " << kOutputNames[output] << ", "
+           << (kernel.is_custom_kernel ? "true" : "false") << "},\n";
   }
   tables << "};\n";
   program << ", {" << symbol << ", " << kernels.size() << "U}";

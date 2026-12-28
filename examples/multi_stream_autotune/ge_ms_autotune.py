@@ -412,7 +412,8 @@ def evaluate_trial(
                 config, ",".join(mismatched)
             )
         )
-    if any(record.ret != 0 or record.sync_ret != 0 for record in retained):
+    # Warmup costs are excluded, but a failed execution still invalidates the trial.
+    if any(record.ret != 0 or record.sync_ret != 0 for record in records):
         reasons.append("STEP record(s) with non-zero ret/sync_ret")
     main_key = choose_main_key(retained, args.main_graph)
     costs = [record.cost_us for record in retained if record.key == main_key]
@@ -620,6 +621,7 @@ def compile_candidates(
         environment = os.environ.copy()
         environment[MODE_ENV] = config
         print("[build] candidate={} -> {}".format(config, om_path.name))
+        previous = _om_outputs(prefix)
         started_at = time.time()
         run_stage(
             argv,
@@ -628,7 +630,7 @@ def compile_candidates(
             args.timeout,
             "build for candidate {}".format(config),
         )
-        actual_om_path = find_compiled_om(prefix, config, started_at)
+        actual_om_path = find_compiled_om(prefix, config, started_at, previous)
         if actual_om_path != om_path:
             print(
                 "      ATC produced an OM with platform suffix: {}".format(
@@ -639,7 +641,21 @@ def compile_candidates(
     return oms
 
 
-def find_compiled_om(prefix: Path, config: str, since: float) -> Path:
+def _om_outputs(prefix: Path) -> Dict[Path, os.stat_result]:
+    original_name = prefix.name + "_original.om"
+    return {
+        path: path.stat()
+        for path in [
+            prefix.with_suffix(".om"),
+            *prefix.parent.glob(prefix.name + "_*.om"),
+        ]
+        if path.is_file() and path.name != original_name
+    }
+
+
+def find_compiled_om(
+    prefix: Path, config: str, since: float, previous: Dict[Path, os.stat_result]
+) -> Path:
     """定位本轮实际产出的 OM，兼容动态 Shape 的 `_<os>_<cpu>` 后缀。
 
     静态 Shape 产出 `<prefix>.om`；动态 Shape 下 ATC 一定会把文件名改写成
@@ -648,17 +664,22 @@ def find_compiled_om(prefix: Path, config: str, since: float) -> Path:
     同名产物；`--save_original_model` 附带的 `_original.om` 不可执行，需排除。
     """
     om_path = prefix.with_suffix(".om")
-    original_name = prefix.name + "_original.om"
-    produced = [
-        path
-        for path in [om_path, *prefix.parent.glob(prefix.name + "_*.om")]
-        if path.is_file() and path.name != original_name
-    ]
-    fresh = sorted(
-        path
-        for path in produced
-        if path.stat().st_mtime >= since - OM_TIME_TOLERANCE_SECONDS
-    )
+    produced = _om_outputs(prefix)
+    # The timestamp tolerance can also cover unchanged files from a recent build.
+    fresh = []
+    for path, current in produced.items():
+        old = previous.get(path)
+        if (
+            old is not None
+            and os.path.samestat(old, current)
+            and old.st_mtime_ns == current.st_mtime_ns
+            and old.st_ctime_ns == current.st_ctime_ns
+            and old.st_size == current.st_size
+        ):
+            continue
+        if current.st_mtime >= since - OM_TIME_TOLERANCE_SECONDS:
+            fresh.append(path)
+    fresh.sort()
     if not fresh:
         detail = ""
         if produced:

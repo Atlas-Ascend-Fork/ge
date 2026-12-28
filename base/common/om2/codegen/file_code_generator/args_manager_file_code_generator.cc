@@ -370,8 +370,9 @@ MethodDef *ArgsManagerFileCodeGenerator::BuildCopyArgsToDeviceMethod(const Om2Co
       ChkStatus(AclrtMemcpy(dev_args_[i], block_len, host_args_[i].Data(), upload_len, "ACL_MEMCPY_HOST_TO_DEVICE")),
   };
   if (codegen_model.is_need_va2pa) {
-    (void)copy_args_body.emplace_back(ChkStatus(RtDevVA2PA(
-        ast_.CCast("uint64_t", dev_args_[i]), upload_len, ast_.Var("void *", "stream"), ast_.Var("bool", "is_async"))));
+    (void)copy_args_body.emplace_back(
+        ChkStatus(RtDevVA2PA(ast_.Call("PtrToValue", {dev_args_[i]}), upload_len, ast_.Var("void *", "stream"),
+                             ast_.Var("bool", "is_async"))));
   }
   const std::vector<BodyItem> empty_body;
   (void)copy_body.emplace_back(ast_.For(ast_.VarDecl(i, 0), i < args_sizes_.Size(), ast_.PostInc(i),

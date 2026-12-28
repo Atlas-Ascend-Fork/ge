@@ -746,7 +746,7 @@ FunctionDef *KernelTaskCodeBuilder::RenderAssembleAicpuArgs() const {
           MemcpyS(tmp_args.GetPtr(), args_len, args, args_len),
           ast_.VarDecl(aicpu_param_head, ast_.ReinterpretCast("AicpuParamHead *", tmp_args.GetPtr())),
           ast_.Assign(aicpu_param_head.Arrow("extInfoLength"), ast_.StaticCast("uint32_t", ext_info_len)),
-          ast_.VarDecl(ext_info_addr_value, ast_.ReinterpretCast("uint64_t", ext_info_addr)),
+          ast_.VarDecl(ext_info_addr_value, ast_.Call("PtrToValue", {ext_info_addr})),
           MemcpyS(tmp_args.GetPtr() + "kAicpuArgsExtInfoAddrOffset", ast_.Sizeof("uint64_t"),
                   ext_info_addr_value.Addr(), ast_.Sizeof("uint64_t")),
           ast_.VarDecl(addrs_size, ast_.Sizeof("uint64_t") * io_addr.Size()),
@@ -1580,11 +1580,11 @@ std::vector<BodyItem> KernelTaskCodeBuilder::RenderAicpuDispatchSetup(const VarR
   auto v_addr = ast_.Var("", "_addr");
   auto data_t = v_a.Attr("data").Attr("tensor");
 
-  auto resolve_addr = ast_.ReinterpretCast(
-      "uint64_t", ast_.Call("ResolveOpAddr", {v_a.Attr("addr").Attr("mem_src"), v_a.Attr("addr").Attr("index"),
-                                              v_a.Attr("addr").Attr("offset"), ctx.Attr("total_dev_mem_ptr"),
-                                              ctx.Attr("session_scope_mem_ptr"), ctx.Attr("constants"),
-                                              ctx.Attr("var_addrs"), ctx.Attr("ts_mem_ptrs")}));
+  auto resolve_addr = ast_.Call(
+      "PtrToValue", {ast_.Call("ResolveOpAddr", {v_a.Attr("addr").Attr("mem_src"), v_a.Attr("addr").Attr("index"),
+                                                 v_a.Attr("addr").Attr("offset"), ctx.Attr("total_dev_mem_ptr"),
+                                                 ctx.Attr("session_scope_mem_ptr"), ctx.Attr("constants"),
+                                                 ctx.Attr("var_addrs"), ctx.Attr("ts_mem_ptrs")})});
 
   auto build_tensor =
       ast_.Call("BuildTensor", {ast_.ReinterpretCast("void *", v_addr), data_t.Attr("size"), data_t.Attr("data_type"),
@@ -1662,38 +1662,41 @@ std::vector<BodyItem> KernelTaskCodeBuilder::RenderAicpuLaunchAndReport(const Va
   auto launch_kernel_v2_params = ast_.Var("GertModelLaunchKernelV2Params", "aicpu_launch_kernel_v2_params");
   auto launch_params = ast_.Var("GertModelTaskLaunchParams", "aicpu_launch_params");
   auto launch_info = ast_.Var("GertModelTaskLaunchInfo", "aicpu_launch_info");
+  bool is_need_va2pa = false;
+  (void)rtNeedDevVA2PA(&is_need_va2pa);
   return {
       ast_.VarDecl(args_info, ctx.Attr("args_table").Attr("GetArgsInfo")(ast_.Var("", "aicpu_args_idx"))),
       ast_.VarDecl(task_info),
-      ChkStatus(
-          ast_.Call("AssembleOm2TaskInfo", {task_info.Addr(),
-                                            op.Arrow("op_name"),
-                                            aicpu.Attr("op_type"),
-                                            ast_.UInt(0U),
-                                            aicpu.Attr("stream_id"),
-                                            aicpu.Attr("block_dim"),
-                                            ast_.UInt(0U),
-                                            ast_.ReinterpretCast("uintptr_t", args_info.Arrow("dev_addr")),
-                                            args_info.Arrow("size"),
-                                            ast_.Var("", "aicpu_report_inputs").Data(),
-                                            ast_.StaticCast("uint64_t", ast_.Var("", "aicpu_report_inputs").Size()),
-                                            ast_.Var("", "aicpu_report_outputs").Data(),
-                                            ast_.StaticCast("uint32_t", ast_.Var("", "aicpu_report_outputs").Size()),
-                                            Arg(nullptr),
-                                            Arg(nullptr),
-                                            ast_.UInt(0U),
-                                            aicpu.Attr("task_type"),
-                                            stream,
-                                            ast_.UInt(0U),
-                                            ast_.UInt(0U),
-                                            Arg(nullptr),
-                                            ast_.ULong(0U),
-                                            ast_.ULong(0U),
-                                            ast_.ULong(0U),
-                                            ast_.ULong(0U),
-                                            aicpu.Attr("op_impl_mode"),
-                                            aicpu.Attr("prof_ge_task_type"),
-                                            aicpu.Attr("prof_block_dim")})),
+      ChkStatus(ast_.Call(
+          "AssembleOm2TaskInfo",
+          {task_info.Addr(),
+           op.Arrow("op_name"),
+           aicpu.Attr("op_type"),
+           ast_.UInt(0U),
+           aicpu.Attr("stream_id"),
+           aicpu.Attr("block_dim"),
+           ast_.UInt(0U),
+           ast_.Call("PtrToValue", {is_need_va2pa ? args_info.Arrow("host_addr") : args_info.Arrow("dev_addr")}),
+           args_info.Arrow("size"),
+           ast_.Var("", "aicpu_report_inputs").Data(),
+           ast_.StaticCast("uint64_t", ast_.Var("", "aicpu_report_inputs").Size()),
+           ast_.Var("", "aicpu_report_outputs").Data(),
+           ast_.StaticCast("uint32_t", ast_.Var("", "aicpu_report_outputs").Size()),
+           Arg(nullptr),
+           Arg(nullptr),
+           ast_.UInt(0U),
+           aicpu.Attr("task_type"),
+           stream,
+           ast_.UInt(0U),
+           ast_.UInt(0U),
+           Arg(nullptr),
+           ast_.ULong(0U),
+           ast_.ULong(0U),
+           ast_.ULong(0U),
+           ast_.ULong(0U),
+           aicpu.Attr("op_impl_mode"),
+           aicpu.Attr("prof_ge_task_type"),
+           aicpu.Attr("prof_block_dim")})),
       ChkStatus(ast_.Call("aclrtStreamGetId", {task_info.Attr("stream"),
                                                ast_.ReinterpretCast("int32_t *", task_info.Attr("stream_id").Addr())})),
       ast_.Assign(task_info.Attr("kernel_type"), aicpu.Attr("kernel_type")),
@@ -1807,6 +1810,8 @@ std::vector<BodyItem> KernelTaskCodeBuilder::RenderDistribution(const VarRef &op
   auto kernel_params = ast_.Var("GertModelLaunchKernelV2Params", "kernel_params");
   auto launch_params = ast_.Var("GertModelTaskLaunchParams", "launch_params");
   auto launch_info = ast_.Var("GertModelTaskLaunchInfo", "launch_info");
+  bool is_need_va2pa = false;
+  (void)rtNeedDevVA2PA(&is_need_va2pa);
 
   return {
       ast_.VarDecl(
@@ -1822,7 +1827,8 @@ std::vector<BodyItem> KernelTaskCodeBuilder::RenderDistribution(const VarRef &op
                            aicore.Attr("stream_id"),
                            aicore.Attr("block_dim"),
                            ast_.UInt(0U),
-                           ast_.ReinterpretCast("uintptr_t", ast_.Var("", "args_info").Arrow("dev_addr")),
+                           ast_.Call("PtrToValue", {is_need_va2pa ? ast_.Var("", "args_info").Arrow("host_addr")
+                                                                  : ast_.Var("", "args_info").Arrow("dev_addr")}),
                            ast_.Var("", "args_info").Arrow("size"),
                            ast_.Var("", "report_inputs").Data(),
                            ast_.StaticCast("uint64_t", ast_.Var("", "report_inputs").Size()),
@@ -1868,13 +1874,12 @@ std::vector<BodyItem> KernelTaskCodeBuilder::RenderDistribution(const VarRef &op
 
 std::vector<BodyItem> KernelTaskCodeBuilder::HandleInputOutputArg(const VarRef &a, const VarRef &ctx) const {
   return {
-      ast_.Assign(
-          ast_.Var("", "_addr"),
-          ast_.ReinterpretCast("uint64_t",
-                               ast_.Call("ResolveOpAddr", {a.Attr("addr").Attr("mem_src"), a.Attr("addr").Attr("index"),
-                                                           a.Attr("addr").Attr("offset"), ctx.Attr("total_dev_mem_ptr"),
-                                                           ctx.Attr("session_scope_mem_ptr"), ctx.Attr("constants"),
-                                                           ctx.Attr("var_addrs"), ctx.Attr("ts_mem_ptrs")}))),
+      ast_.Assign(ast_.Var("", "_addr"),
+                  ast_.Call("PtrToValue",
+                            {ast_.Call("ResolveOpAddr", {a.Attr("addr").Attr("mem_src"), a.Attr("addr").Attr("index"),
+                                                         a.Attr("addr").Attr("offset"), ctx.Attr("total_dev_mem_ptr"),
+                                                         ctx.Attr("session_scope_mem_ptr"), ctx.Attr("constants"),
+                                                         ctx.Attr("var_addrs"), ctx.Attr("ts_mem_ptrs")})})),
       ast_.Var("", "io_tensors")
           .PushBack(ast_.Call(
               "BuildTensor",
@@ -1894,13 +1899,12 @@ std::vector<BodyItem> KernelTaskCodeBuilder::HandleInputOutputArg(const VarRef &
 
 std::vector<BodyItem> KernelTaskCodeBuilder::HandleWorkspaceArg(const VarRef &a, const VarRef &ctx) const {
   return {
-      ast_.Assign(
-          ast_.Var("", "_addr"),
-          ast_.ReinterpretCast("uint64_t",
-                               ast_.Call("ResolveOpAddr", {a.Attr("addr").Attr("mem_src"), a.Attr("addr").Attr("index"),
-                                                           a.Attr("addr").Attr("offset"), ctx.Attr("total_dev_mem_ptr"),
-                                                           ctx.Attr("session_scope_mem_ptr"), ctx.Attr("constants"),
-                                                           ctx.Attr("var_addrs"), ctx.Attr("ts_mem_ptrs")}))),
+      ast_.Assign(ast_.Var("", "_addr"),
+                  ast_.Call("PtrToValue",
+                            {ast_.Call("ResolveOpAddr", {a.Attr("addr").Attr("mem_src"), a.Attr("addr").Attr("index"),
+                                                         a.Attr("addr").Attr("offset"), ctx.Attr("total_dev_mem_ptr"),
+                                                         ctx.Attr("session_scope_mem_ptr"), ctx.Attr("constants"),
+                                                         ctx.Attr("var_addrs"), ctx.Attr("ts_mem_ptrs")})})),
       ast_.Var("", "report_workspace_addrs").PushBack(ast_.Var("", "_addr")),
       ast_.Var("", "report_workspace_sizes").PushBack(a.Attr("data").Attr("tensor").Attr("size")),
       ast_.Break(),
@@ -1911,7 +1915,7 @@ std::vector<BodyItem> KernelTaskCodeBuilder::HandleLevel1DescArg(const VarRef &a
       ast_.VarDecl(ast_.Var("void *", "_desc"),
                    ctx.Attr("args_table").Attr("GetDevArgAddr")(a.Attr("data").Attr("custom_value"), 0)),
       ChkNotNull(ast_.Var("", "_desc")),
-      ast_.Assign(ast_.Var("", "_addr"), ast_.ReinterpretCast("uint64_t", ast_.Var("", "_desc"))),
+      ast_.Assign(ast_.Var("", "_addr"), ast_.Call("PtrToValue", {ast_.Var("", "_desc")})),
       ast_.Break(),
   };
 }
@@ -1934,7 +1938,7 @@ std::vector<BodyItem> KernelTaskCodeBuilder::HandleFftsAddrArg() const {
   return {
       ast_.VarDecl(ast_.Var("void *", "_ffts"), Arg(nullptr)),
       ChkStatus(ast_.Call("aclrtGetHardwareSyncAddr", {ast_.Var("", "_ffts").Addr()})),
-      ast_.Assign(ast_.Var("", "_addr"), ast_.ReinterpretCast("uint64_t", ast_.Var("", "_ffts"))),
+      ast_.Assign(ast_.Var("", "_addr"), ast_.Call("PtrToValue", {ast_.Var("", "_ffts")})),
       ast_.Break(),
   };
 }
@@ -1945,14 +1949,14 @@ std::vector<BodyItem> KernelTaskCodeBuilder::HandleEventAddrArg(const VarRef &a,
       ChkStatus(ast_.Call("GetEventIdAddr", {ast_.Var("", "_event"), ctx.Attr("event_id_mem_map"),
                                              ast_.StaticCast("uint32_t", a.Attr("data").Attr("custom_value")),
                                              ctx.Attr("dev_dynamic_mem_ptrs")})),
-      ast_.Assign(ast_.Var("", "_addr"), ast_.ReinterpretCast("uint64_t", ast_.Var("", "_event"))),
+      ast_.Assign(ast_.Var("", "_addr"), ast_.Call("PtrToValue", {ast_.Var("", "_event")})),
       ast_.Break(),
   };
 }
 
 std::vector<BodyItem> KernelTaskCodeBuilder::HandleOverflowAddrArg(const VarRef &ctx) const {
   return {
-      ast_.Assign(ast_.Var("", "_addr"), ast_.ReinterpretCast("uint64_t", ctx.Attr("overflow_addr"))),
+      ast_.Assign(ast_.Var("", "_addr"), ast_.Call("PtrToValue", {ctx.Attr("overflow_addr")})),
       ast_.Break(),
   };
 }
@@ -1967,7 +1971,7 @@ std::vector<BodyItem> KernelTaskCodeBuilder::HandleTilingArg(const VarRef &a, co
                                           a.Attr("data").Attr("tiling").Attr("raw_data"),
                                           a.Attr("data").Attr("tiling").Attr("raw_data_len"),
                                           ast_.Var("", "ACL_MEMCPY_HOST_TO_DEVICE")})),
-      ast_.Assign(ast_.Var("", "_addr"), ast_.ReinterpretCast("uint64_t", ast_.Var("", "_tiling"))),
+      ast_.Assign(ast_.Var("", "_addr"), ast_.Call("PtrToValue", {ast_.Var("", "_tiling")})),
       ast_.Break(),
   };
 }

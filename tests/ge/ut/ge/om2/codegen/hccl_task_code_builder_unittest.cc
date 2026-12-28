@@ -282,9 +282,9 @@ TEST_F(UtestHcclTaskCodeBuilder, RenderDistHelper_AndTableFields) {
             dispatch_hccl_code.find("hccl_io_tensors.push_back(BuildTensor("));
   EXPECT_NE(dispatch_hccl_code.find("hccl_report_inputs.push_back(_entry)"), std::string::npos);
   EXPECT_NE(dispatch_hccl_code.find("hccl_report_outputs.push_back(_entry)"), std::string::npos);
-  EXPECT_NE(dispatch_hccl_code.find("reinterpret_cast<uintptr_t>(args_info->dev_addr)"), std::string::npos);
+  EXPECT_NE(dispatch_hccl_code.find("PtrToValue(args_info->host_addr), args_info->size"), std::string::npos);
+  EXPECT_EQ(dispatch_hccl_code.find("reinterpret_cast<uintptr_t>(args_info->dev_addr)"), std::string::npos);
   EXPECT_EQ(dispatch_hccl_code.find("reinterpret_cast<gert::Tensor *>"), std::string::npos);
-  EXPECT_EQ(dispatch_hccl_code.find("reinterpret_cast<uintptr_t>(args_info->host_addr)"), std::string::npos);
   EXPECT_EQ(dispatch_hccl_code.find("rtStreamCreateWithFlags"), std::string::npos);
   EXPECT_EQ(dispatch_hccl_code.find("all_hccl_streams_"), std::string::npos);
   EXPECT_EQ(dispatch_hccl_code.find("hccl_get_store"), std::string::npos);

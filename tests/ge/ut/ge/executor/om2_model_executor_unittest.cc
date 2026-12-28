@@ -32,6 +32,7 @@
 #include "framework/runtime/rt_session.h"
 #include "ge/ge_ir_build.h"
 #include "common/env_path.h"
+#include "common/util/error_manager/error_manager.h"
 #include "framework/common/json_file.h"
 #include "depends/ascendcl/src/ascendcl_stub.h"
 #include "framework/common/zip_archive_writer.h"
@@ -859,6 +860,10 @@ extern "C" int GertModelRunAsync(GertModelHandle model_handle, void *stream, con
   if ((model_handle == nullptr) || (config == nullptr) || (config->input_data == nullptr) || (config->output_data == nullptr)) {
     return 1;
   }
+  const char *forced_ret = std::getenv("OM2_FAKE_RUN_RET");
+  if (forced_ret != nullptr) {
+    return std::stoi(forced_ret);
+  }
   const char *expected_allocator = std::getenv("OM2_EXPECT_RUN_ALLOCATOR");
   if ((expected_allocator != nullptr) &&
       (reinterpret_cast<uintptr_t>(config->external_allocator) != std::stoull(expected_allocator, nullptr, 16))) {
@@ -870,6 +875,10 @@ extern "C" int GertModelRunAsync(GertModelHandle model_handle, void *stream, con
 extern "C" int GertModelRun(GertModelHandle model_handle, const struct GertModelRunConfig *config, struct GertModelRunOutput *output) {
   if ((model_handle == nullptr) || (config == nullptr) || (config->input_data == nullptr) || (config->output_data == nullptr)) {
     return 1;
+  }
+  const char *forced_ret = std::getenv("OM2_FAKE_RUN_RET");
+  if (forced_ret != nullptr) {
+    return std::stoi(forced_ret);
   }
   const char *expected_allocator = std::getenv("OM2_EXPECT_RUN_ALLOCATOR");
   if ((expected_allocator != nullptr) &&
@@ -1442,6 +1451,7 @@ class Om2ModelExecutorUt : public testing::Test {
     unsetenv("OM2_EXPECT_EXTERNAL_RT_MODEL_MODE");
     unsetenv("OM2_CALL_TRACE");
     unsetenv("OM2_FAKE_STREAM_DESC_MODE");
+    unsetenv("OM2_FAKE_RUN_RET");
   }
 
   void TearDown() override {
@@ -1464,6 +1474,7 @@ class Om2ModelExecutorUt : public testing::Test {
     unsetenv("OM2_EXPECT_EXTERNAL_RT_MODEL_MODE");
     unsetenv("OM2_CALL_TRACE");
     unsetenv("OM2_FAKE_STREAM_DESC_MODE");
+    unsetenv("OM2_FAKE_RUN_RET");
     ge::AclRuntimeStub::Reset();
   }
 
@@ -1936,6 +1947,69 @@ class Om2ModelExecutorUt : public testing::Test {
 
     inputs = {&input_tensors[0], &input_tensors[1]};
     outputs = {&output_tensors[0]};
+  }
+
+  // 输入0、输出0 的大小（字节数）由参数指定，按 float 类型构造；输入1 沿用默认大小
+  static void ConstructIoTensorsWithSize(std::vector<gert::Tensor> &input_tensors,
+                                         std::vector<gert::Tensor> &output_tensors, std::vector<gert::Tensor *> &inputs,
+                                         std::vector<gert::Tensor *> &outputs, const size_t input0_size,
+                                         const size_t output0_size) {
+    input_tensors.resize(2);
+    output_tensors.resize(1);
+    TensorCheckUtils::ConstructGertTensor(input_tensors[0], {static_cast<int64_t>(input0_size / 4U)},
+                                          DataType::DT_FLOAT, Format::FORMAT_ND);
+    TensorCheckUtils::ConstructGertTensor(input_tensors[1], {2, 16}, DataType::DT_FLOAT, Format::FORMAT_ND);
+    TensorCheckUtils::ConstructGertTensor(output_tensors[0], {static_cast<int64_t>(output0_size / 4U)},
+                                          DataType::DT_FLOAT, Format::FORMAT_ND);
+
+    inputs = {&input_tensors[0], &input_tensors[1]};
+    outputs = {&output_tensors[0]};
+  }
+
+  // 使用指定 model_meta 的归档，其余条目与默认归档一致
+  static ModelDataHolder MakeArchiveModelData(const std::string &case_suffix, const std::string &model_meta) {
+    PrepareOm2File();
+    gert::GertBuffer model_buf;
+    const auto om_path = PathUtils::Join({test_work_dir_, "meta_" + case_suffix + ".om2"});
+    const auto so_path = PathUtils::Join({test_work_dir_, "fake_runtime", "libg1_om2.so"});
+    gert::ZipArchiveWriter zip_writer(om_path);
+    EXPECT_TRUE(zip_writer.IsMemFileOpened());
+    EXPECT_TRUE(zip_writer.WriteBytes("data/model_0/model_meta.json", model_meta.data(), model_meta.size(), false));
+    const auto op_attr = MakeEmptyOpAttrJson();
+    EXPECT_TRUE(zip_writer.WriteBytes("data/model_0/op_attr.json", op_attr.data(), op_attr.size(), false));
+    EXPECT_TRUE(WriteFileToZip(zip_writer, "data/model_0/runtime/libg1_om2.so", so_path, false));
+    const auto manifest = MakeManifestJson();
+    EXPECT_TRUE(zip_writer.WriteBytes("manifest.json", manifest.data(), manifest.size(), false));
+    const std::string constants_config = "{}";
+    EXPECT_TRUE(zip_writer.WriteBytes("data/model_0/constants_config.json", constants_config.data(),
+                                      constants_config.size(), false));
+    EXPECT_TRUE(zip_writer.SaveModelData(model_buf, false));
+
+    ModelDataHolder holder;
+    holder.model_data.model_data = model_buf.data.get();
+    holder.model_data.model_len = model_buf.length;
+    holder.model_data.om_path = om_path;
+    holder.shared_buffer = model_buf.data;
+    return holder;
+  }
+
+  // 输入0、输出0 的模型大小分别为 input_size、output_size 字节，输入1 的大小保持未知（0）
+  static ModelDataHolder MakeIoSizeArchiveModelData(const std::string &case_suffix, const size_t input_size,
+                                                    const size_t output_size) {
+    std::string model_meta = MakeModelMetaJson();
+    const std::string input_size_field = R"("size": 0)";
+    const auto input_size_pos = model_meta.find(input_size_field);
+    EXPECT_NE(input_size_pos, std::string::npos);
+    if (input_size_pos != std::string::npos) {
+      model_meta.replace(input_size_pos, input_size_field.size(), "\"size\": " + std::to_string(input_size));
+    }
+    const std::string output_size_field = R"("size": 4)";
+    const auto output_size_pos = model_meta.find(output_size_field);
+    EXPECT_NE(output_size_pos, std::string::npos);
+    if (output_size_pos != std::string::npos) {
+      model_meta.replace(output_size_pos, output_size_field.size(), "\"size\": " + std::to_string(output_size));
+    }
+    return MakeArchiveModelData(case_suffix, model_meta);
   }
 
   // 变量初始数据块经 model_meta.json 的 var_weight_file_name 按名寻址（归档里没有独立的变量配置文件）。
@@ -6030,6 +6104,108 @@ TEST_F(Om2ModelExecutorUt, dynamic_plugin_requires_valid_runtime_context_for_onl
   Om2DynamicCreateOutput output;
   EXPECT_NE(gert::Om2DynamicApi::Instance().Create(input, output), SUCCESS);
   EXPECT_EQ(output.context, nullptr);
+}
+
+TEST_F(Om2ModelExecutorUt, run_rejects_input_smaller_than_model_size) {
+  auto holder = MakeIoSizeArchiveModelData("input_small", 1024U, 4U);
+  gert::Om2ModelExecutor executor;
+  ASSERT_EQ(executor.Load(holder.model_data, MakeOm2LoadArg(), 1U), SUCCESS);
+
+  std::vector<gert::Tensor> input_tensors;
+  std::vector<gert::Tensor> output_tensors;
+  std::vector<gert::Tensor *> inputs;
+  std::vector<gert::Tensor *> outputs;
+  // 用户输入为 96 字节，比模型要求的 1024 字节小 64 字节以上
+  ConstructIoTensorsWithSize(input_tensors, output_tensors, inputs, outputs, 96U, 128U);
+  (void)ErrorManager::GetInstance().GetErrorMessage();
+  EXPECT_EQ(executor.Run(inputs, outputs, gert::Om2ModelRunArg{}), ACL_ERROR_GE_PARAM_INVALID);
+  EXPECT_EQ(executor.RunAsync(nullptr, inputs, outputs, gert::Om2ModelRunArg{}), ACL_ERROR_GE_PARAM_INVALID);
+  // 输入偏小时上报输入错误码
+  EXPECT_NE(ErrorManager::GetInstance().GetErrorMessage().find("E13025"), std::string::npos);
+  EXPECT_EQ(executor.GetStepId(), 0U);
+}
+
+TEST_F(Om2ModelExecutorUt, run_rejects_output_smaller_than_model_size) {
+  auto holder = MakeIoSizeArchiveModelData("output_small", 0U, 1024U);
+  gert::Om2ModelExecutor executor;
+  ASSERT_EQ(executor.Load(holder.model_data, MakeOm2LoadArg(), 1U), SUCCESS);
+
+  std::vector<gert::Tensor> input_tensors;
+  std::vector<gert::Tensor> output_tensors;
+  std::vector<gert::Tensor *> inputs;
+  std::vector<gert::Tensor *> outputs;
+  ConstructIoTensorsWithSize(input_tensors, output_tensors, inputs, outputs, 128U, 96U);
+  (void)ErrorManager::GetInstance().GetErrorMessage();
+  EXPECT_EQ(executor.Run(inputs, outputs, gert::Om2ModelRunArg{}), ACL_ERROR_GE_PARAM_INVALID);
+  EXPECT_EQ(executor.RunAsync(nullptr, inputs, outputs, gert::Om2ModelRunArg{}), ACL_ERROR_GE_PARAM_INVALID);
+  // 输出偏小时上报输出错误码，而不是输入错误码
+  const std::string error_message = ErrorManager::GetInstance().GetErrorMessage();
+  EXPECT_NE(error_message.find("E13031"), std::string::npos);
+  EXPECT_EQ(error_message.find("E13025"), std::string::npos);
+  EXPECT_EQ(executor.GetStepId(), 0U);
+}
+
+TEST_F(Om2ModelExecutorUt, run_accepts_user_size_within_align_tolerance_or_bigger) {
+  auto holder = MakeIoSizeArchiveModelData("tolerance", 1024U, 1024U);
+  gert::Om2ModelExecutor executor;
+  ASSERT_EQ(executor.Load(holder.model_data, MakeOm2LoadArg(), 1U), SUCCESS);
+
+  std::vector<gert::Tensor> input_tensors;
+  std::vector<gert::Tensor> output_tensors;
+  std::vector<gert::Tensor *> inputs;
+  std::vector<gert::Tensor *> outputs;
+  // 比模型大小少 32 字节，在 64 字节的对齐容差内
+  ConstructIoTensorsWithSize(input_tensors, output_tensors, inputs, outputs, 992U, 992U);
+  EXPECT_EQ(executor.Run(inputs, outputs, gert::Om2ModelRunArg{}), SUCCESS);
+  // 比模型大小更大，只告警不拦截
+  ConstructIoTensorsWithSize(input_tensors, output_tensors, inputs, outputs, 4096U, 4096U);
+  EXPECT_EQ(executor.Run(inputs, outputs, gert::Om2ModelRunArg{}), SUCCESS);
+  EXPECT_EQ(executor.GetStepId(), 2U);
+}
+
+TEST_F(Om2ModelExecutorUt, run_skips_size_check_for_dynamic_gear_model) {
+  // 动态分档模型记录的是最大档的大小，用户按实际档位传入更小的 buffer 时不能拦截
+  std::string model_meta = MakeModelMetaJsonWithDynamicBatch();
+  const std::string size_field = R"("size": 0)";
+  for (auto pos = model_meta.find(size_field); pos != std::string::npos; pos = model_meta.find(size_field)) {
+    model_meta.replace(pos, size_field.size(), R"("size": 4096)");
+  }
+  auto holder = MakeArchiveModelData("dynamic_gear_size", model_meta);
+  gert::Om2ModelExecutor executor;
+  ASSERT_EQ(executor.Load(holder.model_data, MakeOm2LoadArg(), 1U), SUCCESS);
+  // 该归档只有 1 个输入，假模型 SO 的个数校验不匹配，这里固定执行结果为成功
+  setenv("OM2_FAKE_RUN_RET", "0", 1);
+
+  std::vector<gert::Tensor> input_tensors;
+  std::vector<gert::Tensor> output_tensors;
+  std::vector<gert::Tensor *> inputs;
+  std::vector<gert::Tensor *> outputs;
+  input_tensors.resize(1);
+  output_tensors.resize(1);
+  TensorCheckUtils::ConstructGertTensor(input_tensors[0], {16}, DataType::DT_FLOAT, Format::FORMAT_ND);
+  TensorCheckUtils::ConstructGertTensor(output_tensors[0], {16}, DataType::DT_FLOAT, Format::FORMAT_ND);
+  inputs = {&input_tensors[0]};
+  outputs = {&output_tensors[0]};
+  EXPECT_EQ(executor.Run(inputs, outputs, gert::Om2ModelRunArg{}), SUCCESS);
+  EXPECT_EQ(executor.RunAsync(nullptr, inputs, outputs, gert::Om2ModelRunArg{}), SUCCESS);
+}
+
+TEST_F(Om2ModelExecutorUt, run_skips_size_check_for_zero_user_size) {
+  auto holder = MakeIoSizeArchiveModelData("zero_user_size", 1024U, 1024U);
+  gert::Om2ModelExecutor executor;
+  ASSERT_EQ(executor.Load(holder.model_data, MakeOm2LoadArg(), 1U), SUCCESS);
+
+  std::vector<gert::Tensor> input_tensors;
+  std::vector<gert::Tensor> output_tensors;
+  std::vector<gert::Tensor *> inputs;
+  std::vector<gert::Tensor *> outputs;
+  ConstructIoTensorsWithSize(input_tensors, output_tensors, inputs, outputs, 128U, 128U);
+  // 用户只提供设备地址、未声明长度（0），保持校验前的行为，不拦截
+  input_tensors[0].MutableTensorData().SetSize(0U);
+  output_tensors[0].MutableTensorData().SetSize(0U);
+  EXPECT_EQ(executor.Run(inputs, outputs, gert::Om2ModelRunArg{}), SUCCESS);
+  EXPECT_EQ(executor.RunAsync(nullptr, inputs, outputs, gert::Om2ModelRunArg{}), SUCCESS);
+  EXPECT_EQ(executor.GetStepId(), 2U);
 }
 
 }  // namespace ge

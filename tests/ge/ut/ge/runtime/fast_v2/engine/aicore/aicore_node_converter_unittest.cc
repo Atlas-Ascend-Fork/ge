@@ -10,8 +10,12 @@
 
 #include "engine/aicore/converter/aicore_node_converter.h"
 #include "engine/node_converter_utils.h"
+#include <algorithm>
 #include <gtest/gtest.h>
 #include <thread>
+#include "securec.h"
+#include "exe_graph/lowering/exe_graph_attrs.h"
+#include "exe_graph/runtime/continuous_vector.h"
 #include "engine/aicore/fe_rt2_common.h"
 #include "ge_graph_dsl/graph_dsl.h"
 #include "engine/gelocal/inputs_converter.h"
@@ -369,7 +373,7 @@ TEST_F(AicoreNodeConverterUT, ConvertAtomicAicoreNode) {
 
 TEST_F(AicoreNodeConverterUT, ConvertStaticMemSetAicoreNode) {
   auto graph = ShareGraph::BuildMemSetAicoreGraph();
-  auto root_model = GeModelBuilder(graph).BuildGeRootModel();
+  auto root_model = GeModelBuilder(graph).FakeTbeBin({{"TransData", true}}).BuildGeRootModel();
   auto global_data = GlobalDataFaker(root_model).FakeWithoutHandleAiCore("TransData", true).Build();
   bg::LowerConstDataNode(global_data);
   LowerInput data_input = {{}, {}, &global_data};
@@ -388,6 +392,22 @@ TEST_F(AicoreNodeConverterUT, ConvertStaticMemSetAicoreNode) {
       bg::ValueHolder::PopGraphFrame(ConvertDevMemValueHoldersToValueHolders(ret.out_addrs), ret.order_holders)
           ->GetExecuteGraph();
   ASSERT_NE(execute_graph, nullptr);
+  const auto *atomic_launch =
+      ge::ExecuteGraphUtils::FindFirstNodeMatchType(execute_graph.get(), "AtomicLaunchKernelV2");
+  ASSERT_NE(atomic_launch, nullptr);
+  const auto *workspace_edge = atomic_launch->GetInDataEdgeByIndex(2);
+  ASSERT_NE(workspace_edge, nullptr);
+  const auto *workspace = workspace_edge->src;
+  ASSERT_NE(workspace, nullptr);
+  EXPECT_STREQ(workspace->GetTypePtr(), "Const");
+  ge::Buffer buffer;
+  ASSERT_TRUE(ge::AttrUtils::GetZeroCopyBytes(workspace->GetOpDescBarePtr(), kConstValue, buffer));
+  ASSERT_EQ(buffer.size(), sizeof(ContinuousVector));
+  ContinuousVector empty_workspaces{};
+  ASSERT_EQ(memcpy_s(&empty_workspaces, sizeof(empty_workspaces), buffer.data(), buffer.size()), EOK);
+  EXPECT_EQ(empty_workspaces.GetSize(), 0U);
+  EXPECT_EQ(empty_workspaces.GetCapacity(), 0U);
+  EXPECT_TRUE(std::all_of(buffer.data(), buffer.data() + buffer.size(), [](uint8_t value) { return value == 0U; }));
   // GraphUtils::DumpGEGraph(execute_graph, "", true, "./atomic_exe_graph.txt");
   DumpGraph(execute_graph.get(), "MemSetAiCoreExe");
 }

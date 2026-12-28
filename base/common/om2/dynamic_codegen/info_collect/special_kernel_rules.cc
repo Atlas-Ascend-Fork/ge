@@ -199,6 +199,9 @@ ConstObjectKind GetLaunchObjectKind(const LaunchLayout &layout, size_t port, siz
   if (port == address) {
     return Kind::kTensorData;
   }
+  if ((layout.kernel_type == "AtomicLaunchKernelV2") && (port == workspace) && (count >= layout.prefix + layout.tail)) {
+    return Kind::kTensorDataVector;
+  }
   if ((port == workspace) || (port == kRtArg) || (port == handle) || (layout.atomic && port + 1U == count)) {
     return Kind::kProcessPointer;
   }

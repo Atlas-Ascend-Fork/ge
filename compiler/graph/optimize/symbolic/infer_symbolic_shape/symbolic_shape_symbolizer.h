@@ -35,17 +35,6 @@ class InputShapeSource : public ge::Source {
   size_t dim_idx_;          // 描述symbol来自于data中对应shape的第几个dim
 };
 
-class InputValueSumSource : public ge::Source {
- public:
-  InputValueSumSource(int32_t input_data_idx, ge::DataType dtype) : input_data_idx_(input_data_idx), dtype_(dtype) {}
-
-  [[nodiscard]] std::string GetSourceStr() const override;
-
- private:
-  int32_t input_data_idx_;  // Data的index，描述symbol来自于graph输入中第几个输入data
-  ge::DataType dtype_;      // 描述value的数据类型，用于后续执行时取值
-};
-
 class InputValueElementSource : public ge::Source {
  public:
   InputValueElementSource(int32_t input_data_idx, size_t elem_idx, ge::DataType dtype)

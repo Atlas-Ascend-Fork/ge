@@ -61,6 +61,19 @@ TEST(Om2KernelContractUT, VariableInputContractsFollowTheirRuntimeLayout) {
   EXPECT_EQ(FindBuiltinConstObjectKind("BuildRefTensor", 1U, 3U, 1U), Kind::kTensorData);
   EXPECT_EQ(FindBuiltinConstObjectKind("ExecuteOpLaunch", 1U, 7U, 0U), Kind::kTensor);
 }
+
+TEST(Om2KernelContractUT, OnlyValidAtomicV2WorkspaceAcceptsAnEmptyVector) {
+  EXPECT_EQ(FindBuiltinConstObjectKind("AtomicLaunchKernelV2", 2U, 14U, 0U), Kind::kTensorDataVector);
+  EXPECT_EQ(FindBuiltinConstObjectKind("AtomicLaunchKernelV2", 2U, 16U, 0U), Kind::kTensorDataVector);
+  EXPECT_NE(FindBuiltinConstObjectKind("AtomicLaunchKernelV2", 2U, 13U, 0U), Kind::kTensorDataVector);
+  EXPECT_EQ(FindBuiltinConstObjectKind("AtomicLaunchKernelV2", 9U, 16U, 0U), Kind::kProcessPointer);
+  EXPECT_EQ(FindBuiltinConstObjectKind("AtomicLaunchKernelV2", 11U, 16U, 0U), Kind::kProcessPointer);
+  EXPECT_EQ(FindBuiltinConstObjectKind("AtomicLaunchKernelV2", 12U, 16U, 0U), Kind::kNone);
+  EXPECT_EQ(FindBuiltinConstObjectKind("AtomicLaunchKernelV2", 15U, 16U, 0U), Kind::kProcessPointer);
+  EXPECT_EQ(FindBuiltinConstObjectKind("LaunchKernelV2", 2U, 14U, 0U), Kind::kProcessPointer);
+  EXPECT_EQ(FindBuiltinConstObjectKind("LaunchMixKernelV2", 2U, 18U, 0U), Kind::kProcessPointer);
+  EXPECT_EQ(FindBuiltinConstObjectKind("AtomicLaunchKernelWithFlag", 3U, 14U, 0U), Kind::kProcessPointer);
+}
 }  // namespace
 }  // namespace om2
 }  // namespace gert

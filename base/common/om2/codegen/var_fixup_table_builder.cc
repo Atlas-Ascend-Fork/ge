@@ -200,7 +200,7 @@ Status BuildFixupEntry(VarManager &var_manager, const ComputeGraphPtr &compute_g
     GELOGE(FAILED, "[OM2][Var][Fixup] var=%s get var addr failed, cannot fixate logic addr.", var_name.c_str());
     return FAILED;
   }
-  entry.logic_addr = reinterpret_cast<uint64_t>(dev_ptr);
+  entry.logic_addr = PtrToValue(dev_ptr);
   entry.memory_type = static_cast<uint64_t>(memory_type);
 
   std::vector<uint8_t> init_data;
@@ -216,7 +216,7 @@ Status BuildFixupEntry(VarManager &var_manager, const ComputeGraphPtr &compute_g
     if (op_type == CONSTPLACEHOLDER) {
       uint8_t *const_addr = nullptr;
       GE_ASSERT_SUCCESS(GetConstPlaceHolderAddr(op_desc, const_addr));
-      entry.extern_dev_addr = reinterpret_cast<uint64_t>(const_addr);
+      entry.extern_dev_addr = PtrToValue(const_addr);
     } else if (op_type == CONSTANTOP) {
       init_data = ExtractInitDataFromWeights(op_desc);
     } else if (op_type == VARIABLE) {

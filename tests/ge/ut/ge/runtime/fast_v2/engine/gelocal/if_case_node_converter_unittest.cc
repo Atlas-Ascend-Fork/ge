@@ -352,4 +352,62 @@ TEST_F(IfOrCaseNodeConverterUT, ConvertIf_Success_SubgraphInputPlacementCorrect)
   ASSERT_EQ(ExecuteGraphUtils::FindFirstNodeMatchType(then_exec, "MakeSureTensorAtHostWithoutSync"), nullptr);
   ASSERT_NE(ExecuteGraphUtils::FindFirstNodeMatchType(else_exec, "MakeSureTensorAtHostWithoutSync"), nullptr);
 }
+
+/**
+ * 用例描述：If 节点的输入 shape 为空（输入未连接）时，lowering 失败，不越界访问 input_shapes[0]
+ *
+ * 预置条件：
+ * 1.构造 If 图
+ * 2.构造 input_shapes 为空的 LowerInput
+ *
+ * 测试步骤
+ * 1.调用 LoweringIf
+ *
+ * 预期结果
+ * 1.lowering 失败，输出均为空
+ */
+TEST_F(IfOrCaseNodeConverterUT, ConvertIf_Failed_InputShapesEmpty) {
+  auto main_graph = ShareGraph::IfGraph();
+  ASSERT_NE(main_graph, nullptr);
+  auto if_node = main_graph->FindFirstNodeMatchType("If");
+  ASSERT_NE(if_node, nullptr);
+  auto root_model = GeModelBuilder(main_graph).BuildGeRootModel();
+  auto global_data = GlobalDataFaker(root_model).Build();
+
+  auto if_lower_result = LoweringIf(if_node, LowerInput{{}, {}, &global_data});
+
+  EXPECT_FALSE(if_lower_result.result.IsSuccess());
+  EXPECT_TRUE(if_lower_result.out_shapes.empty());
+  EXPECT_TRUE(if_lower_result.out_addrs.empty());
+  EXPECT_TRUE(if_lower_result.order_holders.empty());
+}
+
+/**
+ * 用例描述：Case 节点的输入 shape 为空（输入未连接）时，lowering 失败，不越界访问 input_shapes[0]
+ *
+ * 预置条件：
+ * 1.构造 Case 图
+ * 2.构造 input_shapes 为空的 LowerInput
+ *
+ * 测试步骤
+ * 1.调用 LoweringCase
+ *
+ * 预期结果
+ * 1.lowering 失败，输出均为空
+ */
+TEST_F(IfOrCaseNodeConverterUT, ConvertCase_Failed_InputShapesEmpty) {
+  auto main_graph = ShareGraph::CaseGraph();
+  ASSERT_NE(main_graph, nullptr);
+  auto case_node = main_graph->FindFirstNodeMatchType("Case");
+  ASSERT_NE(case_node, nullptr);
+  auto root_model = GeModelBuilder(main_graph).BuildGeRootModel();
+  auto global_data = GlobalDataFaker(root_model).Build();
+
+  auto case_lower_result = LoweringCase(case_node, LowerInput{{}, {}, &global_data});
+
+  EXPECT_FALSE(case_lower_result.result.IsSuccess());
+  EXPECT_TRUE(case_lower_result.out_shapes.empty());
+  EXPECT_TRUE(case_lower_result.out_addrs.empty());
+  EXPECT_TRUE(case_lower_result.order_holders.empty());
+}
 }  // namespace gert

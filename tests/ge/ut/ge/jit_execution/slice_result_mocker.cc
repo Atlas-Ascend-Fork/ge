@@ -60,10 +60,10 @@ void MakeAttrPattern1(ShapeEnvAttr &attr) {
 }
 
 void MakeAttrPattern2(ShapeEnvAttr &attr) {
-  auto symbol0 = attr.CreateSymbol(12, MakeShared<InputValueSumSource>(0, DT_INT32));
+  auto symbol0 = attr.CreateSymbol(12, MakeShared<InputValueElementSource>(0, 0, DT_INT32));
   // hint取完全平方数：开方约束Pow(symbol1, 1/2)代入后为精确整数，无理数求值偶发失败会导致guard内容漂移
-  auto symbol1 = attr.CreateSymbol(16, MakeShared<InputValueSumSource>(1, DT_INT32));
-  auto symbol2 = attr.CreateSymbol(18, MakeShared<InputValueSumSource>(2, DT_INT32));
+  auto symbol1 = attr.CreateSymbol(16, MakeShared<InputValueElementSource>(1, 0, DT_INT32));
+  auto symbol2 = attr.CreateSymbol(18, MakeShared<InputValueElementSource>(2, 0, DT_INT32));
 
   auto symbol3 = attr.CreateSymbol(7, MakeShared<InputShapeSource>(3, 0));
   auto symbol4 = attr.CreateSymbol(12, MakeShared<InputShapeSource>(3, 1));

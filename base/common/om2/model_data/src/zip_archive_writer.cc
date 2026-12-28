@@ -16,6 +16,7 @@
 #include <fstream>
 #include <limits>
 #include <memory>
+#include <sys/stat.h>
 #include <vector>
 
 #include "common/checker.h"
@@ -307,11 +308,15 @@ bool ZipArchiveWriter::WriteFile(const std::string &entry_name, const std::strin
     return true;
   }
 
+  struct stat file_stat{};
+  GE_ASSERT_TRUE((stat(src_file_path.c_str(), &file_stat) == 0) && S_ISREG(file_stat.st_mode),
+                 "Source file [%s] does not exist or is not a regular file", src_file_path.c_str());
   std::ifstream fin(src_file_path, std::ios::binary);
   GE_ASSERT_TRUE(fin.is_open(), "Failed to open file [%s]", src_file_path.c_str());
   (void)fin.seekg(0, std::ios::end);
-  const auto file_size = fin.tellg();
-  (void)fin.seekg(0, std::ios::beg);
+  const std::streamoff file_size = static_cast<std::streamoff>(fin.tellg());
+  GE_ASSERT_TRUE((file_size >= 0) && static_cast<bool>(fin.seekg(0, std::ios::beg)),
+                 "Failed to get the size of file [%s] or seek to its beginning", src_file_path.c_str());
 
   zip_fileinfo file_info{};
   const int compression_method = compress ? Z_DEFLATED : Z_BINARY;
@@ -335,7 +340,8 @@ bool ZipArchiveWriter::WriteFile(const std::string &entry_name, const std::strin
                    arc_name_with_prefix.c_str(), ret, remaining);
     remaining -= chunk;
   }
-  GELOGI("Successfully written [%s] to archive, file_size = %zu bytes", src_file_path.c_str(), file_size);
+  GELOGI("Successfully written [%s] to archive, file_size = %lld bytes", src_file_path.c_str(),
+         static_cast<long long>(file_size));
   (void)files_written_.insert(arc_name_with_prefix);
   return true;
 }

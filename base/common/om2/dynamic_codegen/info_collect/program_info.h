@@ -96,7 +96,16 @@ struct CustomConstRestoreDescriptor {
   std::vector<uint8_t> payload;
 };
 
-enum class ConstObjectKind : uint8_t { kNone, kTensor, kTensorData, kShape, kStorageShape, kLaunchIo, kProcessPointer };
+enum class ConstObjectKind : uint8_t {
+  kNone,
+  kTensor,
+  kTensorData,
+  kShape,
+  kStorageShape,
+  kLaunchIo,
+  kProcessPointer,
+  kTensorDataVector  // Serialized TypedContinuousVector<GertTensorData *> object.
+};
 
 struct KernelProgramInfo {
   std::string execution_node_name;

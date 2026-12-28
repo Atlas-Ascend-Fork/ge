@@ -823,8 +823,8 @@ static bg::ValueHolderPtr LaunchStaticAtomic(const ge::NodePtr &node, const Lowe
   (void)ge::AttrUtils::GetInt(node->GetOpDesc(), kLocalMemorySize, local_mem);
   auto local_mem_size = bg::ValueHolder::CreateConst(&local_mem, sizeof(local_mem));
   // 2. atomic node do not have workspace
-  ContinuousVector vec;
-  vec.SetSize(0U);
+  ContinuousVector vec{};
+  vec.Init(0U);
   bg::ValueHolderPtr workspaces_addr = bg::ValueHolder::CreateConst(&vec, sizeof(vec));
   gert::GertTensorData *tensor_data = nullptr;
   auto shapebuffer_addr = bg::ValueHolder::CreateConst(&tensor_data, sizeof(gert::GertTensorData *));

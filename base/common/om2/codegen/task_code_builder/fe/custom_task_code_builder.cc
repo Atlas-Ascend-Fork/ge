@@ -944,35 +944,38 @@ Status CustomTaskCodeBuilder::RenderDispatchCustomKernelAnnotated(const VarRef &
   body.push_back(ast_.BlankLine());
   body.push_back(ast_.Comment("direct kernel launch (refreshed via common args table, no user callback)"));
   body.push_back(ast_.VarDecl(ast_.Var("GertModelTaskDesc", "task_info")));
-  body.push_back(ChkStatus(
-      ast_.Call("AssembleOm2TaskInfo", {ast_.Var("", "task_info").Addr(),
-                                        op.Arrow("op_name"),
-                                        custom.Attr("op_type"),
-                                        ast_.UInt(0U),
-                                        custom.Attr("stream_id"),
-                                        custom.Attr("block_dim"),
-                                        ast_.UInt(0U),
-                                        ast_.ReinterpretCast("uintptr_t", ast_.Var("", "args_info").Arrow("dev_addr")),
-                                        ast_.Var("", "args_info").Arrow("size"),
-                                        ast_.Var("", "report_inputs").Data(),
-                                        ast_.StaticCast("uint64_t", ast_.Var("", "report_inputs").Size()),
-                                        ast_.Var("", "report_outputs").Data(),
-                                        ast_.StaticCast("uint32_t", ast_.Var("", "report_outputs").Size()),
-                                        ast_.Var("", "report_workspace_addrs").Data(),
-                                        ast_.Var("", "report_workspace_sizes").Data(),
-                                        ast_.StaticCast("uint32_t", ast_.Var("", "report_workspace_addrs").Size()),
-                                        custom.Attr("task_type"),
-                                        stream,
-                                        ast_.UInt(0U),
-                                        ast_.UInt(0U),
-                                        Arg(nullptr),
-                                        ast_.ULong(0U),
-                                        ast_.ULong(0U),
-                                        ast_.ULong(0U),
-                                        ast_.ULong(0U),
-                                        custom.Attr("op_impl_mode"),
-                                        custom.Attr("prof_ge_task_type"),
-                                        custom.Attr("block_dim")})));
+  bool is_need_va2pa = false;
+  (void)rtNeedDevVA2PA(&is_need_va2pa);
+  body.push_back(ChkStatus(ast_.Call(
+      "AssembleOm2TaskInfo", {ast_.Var("", "task_info").Addr(),
+                              op.Arrow("op_name"),
+                              custom.Attr("op_type"),
+                              ast_.UInt(0U),
+                              custom.Attr("stream_id"),
+                              custom.Attr("block_dim"),
+                              ast_.UInt(0U),
+                              ast_.Call("PtrToValue", {is_need_va2pa ? ast_.Var("", "args_info").Arrow("host_addr")
+                                                                     : ast_.Var("", "args_info").Arrow("dev_addr")}),
+                              ast_.Var("", "args_info").Arrow("size"),
+                              ast_.Var("", "report_inputs").Data(),
+                              ast_.StaticCast("uint64_t", ast_.Var("", "report_inputs").Size()),
+                              ast_.Var("", "report_outputs").Data(),
+                              ast_.StaticCast("uint32_t", ast_.Var("", "report_outputs").Size()),
+                              ast_.Var("", "report_workspace_addrs").Data(),
+                              ast_.Var("", "report_workspace_sizes").Data(),
+                              ast_.StaticCast("uint32_t", ast_.Var("", "report_workspace_addrs").Size()),
+                              custom.Attr("task_type"),
+                              stream,
+                              ast_.UInt(0U),
+                              ast_.UInt(0U),
+                              Arg(nullptr),
+                              ast_.ULong(0U),
+                              ast_.ULong(0U),
+                              ast_.ULong(0U),
+                              ast_.ULong(0U),
+                              custom.Attr("op_impl_mode"),
+                              custom.Attr("prof_ge_task_type"),
+                              custom.Attr("block_dim")})));
   body.push_back(ChkStatus(ast_.Call(
       "aclrtStreamGetId", {ast_.Var("", "task_info").Attr("stream"),
                            ast_.ReinterpretCast("int32_t *", ast_.Var("", "task_info").Attr("stream_id").Addr())})));
@@ -1176,6 +1179,8 @@ std::vector<BodyItem> CustomTaskCodeBuilder::HandleExecuteCallback(const VarRef 
   auto launch_params = ast_.Var("GertModelTaskLaunchParams", "launch_params");
   auto eager_context = ast_.Var("auto", "eager_context");
   auto eager_execute_op_ptr = ast_.Var("auto", "eager_execute_op_ptr");
+  bool is_need_va2pa = false;
+  (void)rtNeedDevVA2PA(&is_need_va2pa);
 
   return {
       ast_.BlankLine(),
@@ -1189,7 +1194,8 @@ std::vector<BodyItem> CustomTaskCodeBuilder::HandleExecuteCallback(const VarRef 
                            custom.Attr("stream_id"),
                            ast_.UInt(0U),  // block-dim
                            ast_.UInt(0U),
-                           ast_.ReinterpretCast("uintptr_t", ast_.Var("", "args_info").Arrow("dev_addr")),
+                           ast_.Call("PtrToValue", {is_need_va2pa ? ast_.Var("", "args_info").Arrow("host_addr")
+                                                                  : ast_.Var("", "args_info").Arrow("dev_addr")}),
                            ast_.Var("", "args_info").Arrow("size"),
                            ast_.Var("", "report_inputs").Data(),
                            ast_.StaticCast("uint64_t", ast_.Var("", "report_inputs").Size()),
@@ -1233,13 +1239,12 @@ std::vector<BodyItem> CustomTaskCodeBuilder::HandleExecuteCallback(const VarRef 
 std::vector<BodyItem> CustomTaskCodeBuilder::HandleInputOutputArg(const VarRef &a, const VarRef &ctx,
                                                                   const bool need_eager_tensors) const {
   std::vector<BodyItem> body = {
-      ast_.Assign(
-          ast_.Var("", "_addr"),
-          ast_.ReinterpretCast("uint64_t",
-                               ast_.Call("ResolveOpAddr", {a.Attr("addr").Attr("mem_src"), a.Attr("addr").Attr("index"),
-                                                           a.Attr("addr").Attr("offset"), ctx.Attr("total_dev_mem_ptr"),
-                                                           ctx.Attr("session_scope_mem_ptr"), ctx.Attr("constants"),
-                                                           ctx.Attr("var_addrs"), ctx.Attr("ts_mem_ptrs")}))),
+      ast_.Assign(ast_.Var("", "_addr"),
+                  ast_.Call("PtrToValue",
+                            {ast_.Call("ResolveOpAddr", {a.Attr("addr").Attr("mem_src"), a.Attr("addr").Attr("index"),
+                                                         a.Attr("addr").Attr("offset"), ctx.Attr("total_dev_mem_ptr"),
+                                                         ctx.Attr("session_scope_mem_ptr"), ctx.Attr("constants"),
+                                                         ctx.Attr("var_addrs"), ctx.Attr("ts_mem_ptrs")})})),
       ast_.Var("", "io_tensors")
           .PushBack(ast_.Call(
               "BuildTensor",

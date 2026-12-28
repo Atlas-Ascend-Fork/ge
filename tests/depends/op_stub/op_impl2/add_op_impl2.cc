@@ -214,7 +214,6 @@ IMPL_OP(Unsqueeze);
 
 IMPL_OP(FooTestGuard);
 IMPL_OP(FooTest);
-IMPL_OP(Repeat);
 IMPL_OP(Const);
 IMPL_OP(DynamicStitch);
 

@@ -5114,28 +5114,6 @@ TEST_F(SymbolicShapeComputeUT, test_identity_and_cast_symbolic_value) {
   ASSERT_EQ(RunSymbolInferenceTest(cg, {identity_expect, cast_expect}, {}), SUCCESS);
 }
 
-TEST_F(SymbolicShapeComputeUT, test_cast_bool_symbolic_value) {
-  auto input = EsCreateGraphInputWithDetails(graph_, 0, "input", nullptr, C_DataType::C_DT_BOOL, C_Format::C_FORMAT_ND,
-                                             nullptr, 0);
-  auto cast = EsCast(input, DT_INT32);
-  ASSERT_EQ(EsSetGraphOutput(cast, 0), 0);
-  auto graph = std::unique_ptr<Graph>(reinterpret_cast<Graph *>(EsBuildGraphAndReset(graph_)));
-  auto cg = GraphUtilsEx::GetComputeGraph(*graph);
-  ASSERT_NE(cg, nullptr);
-  DataInfo data_info = {FORMAT_ND, DT_BOOL, {2}};
-  ASSERT_EQ(SetNoStorage(cg, "input", data_info, 0), SUCCESS);
-  auto input_attr = cg->FindNode("input")->GetOpDesc()->MutableOutputDesc(0)->GetOrCreateAttrsGroup<SymbolicDescAttr>();
-  ASSERT_NE(input_attr, nullptr);
-  input_attr->symbolic_tensor.SetOriginSymbolShape(gert::SymbolShape({Symbol(2)}));
-  SymbolicInferUtil::SetSymbolicValues(input_attr->symbolic_tensor, std::vector<Expression>{Symbol(0), Symbol(1)});
-  auto cast_node = cg->FindFirstNodeMatchType("Cast");
-  ASSERT_NE(cast_node, nullptr);
-  cast_node->GetOpDesc()->MutableInputDesc(0)->SetDataType(DT_BOOL);
-  cast_node->GetOpDesc()->MutableOutputDesc(0)->SetDataType(DT_INT32);
-  ExpectNodeInfo cast_expect("Cast", {Symbol(2)}, {}, {}, {Symbol(0), Symbol(1)});
-  ASSERT_EQ(RunSymbolInferenceTest(cg, {cast_expect}, {}), SUCCESS);
-}
-
 TEST_F(SymbolicShapeComputeUT, compare_numeric_cast_of_boolean_symbolic_value_falls_back_to_shape_infer) {
   auto data0 = EsCreateGraphInputWithDetails(graph_, 0, "data0", nullptr, C_DataType::C_DT_INT32, C_Format::C_FORMAT_ND,
                                              nullptr, 0);
@@ -6466,6 +6444,120 @@ TEST_F(SymbolicShapeComputeUT, InferShapeForReshapeWithExplicitEmptyValue) {
   EXPECT_EQ(attr->symbolic_tensor.GetOriginSymbolShape(), gert::SymbolShape({Symbol(0)}));
   EXPECT_TRUE(attr->symbolic_tensor.HasValue());
   EXPECT_EQ(attr->symbolic_tensor.GetValueCount(), 0U);
+}
+
+TEST_F(SymbolicShapeComputeUT, infer_numeric_max_of_casted_equal_clip_chain_no_exception) {
+  // Reproduces the bs=1 business pattern:
+  // Data(int32[1,4], host) -> Minimum(1, x) -> Maximum(0, .) -> Equal(1, .)
+  //   -> Cast(BOOL -> INT32) -> Maximum(0, .) -> NetOutput
+  auto data0 = EsCreateGraphInputWithDetails(graph_, 0, "data0", nullptr, C_DataType::C_DT_INT32, C_Format::C_FORMAT_ND,
+                                             nullptr, 0);
+  const int32_t const_one_val = 1;
+  const int32_t const_zero_val = 0;
+  const int64_t const_dims = 1;
+  auto const_one_min = EsCreateConstInt32(graph_, &const_one_val, &const_dims, 1);
+  auto const_zero_clip = EsCreateConstInt32(graph_, &const_zero_val, &const_dims, 1);
+  auto const_one_eq = EsCreateConstInt32(graph_, &const_one_val, &const_dims, 1);
+  auto const_zero_out = EsCreateConstInt32(graph_, &const_zero_val, &const_dims, 1);
+  ASSERT_NE(data0, nullptr);
+  ASSERT_NE(const_one_min, nullptr);
+  ASSERT_NE(const_zero_clip, nullptr);
+  ASSERT_NE(const_one_eq, nullptr);
+  ASSERT_NE(const_zero_out, nullptr);
+
+  auto min_node_t = EsGreaterEqual(const_one_min, data0);
+  auto max_clip_t = EsGreaterEqual(const_zero_clip, min_node_t);
+  auto equal_t = EsGreaterEqual(const_one_eq, max_clip_t);
+  auto cast_t = EsCast(equal_t, DT_INT32);
+  auto max_out_t = EsGreaterEqual(const_zero_out, cast_t);
+  ASSERT_NE(min_node_t, nullptr);
+  ASSERT_NE(max_clip_t, nullptr);
+  ASSERT_NE(equal_t, nullptr);
+  ASSERT_NE(cast_t, nullptr);
+  ASSERT_NE(max_out_t, nullptr);
+  ASSERT_EQ(EsSetGraphOutput(max_out_t, 0), 0);
+
+  auto graph = std::unique_ptr<Graph>(reinterpret_cast<Graph *>(EsBuildGraphAndReset(graph_)));
+  auto cg = GraphUtilsEx::GetComputeGraph(*graph);
+  ASSERT_NE(cg, nullptr);
+  cg->TopologicalSorting();
+
+  const std::vector<const char *> op_types = {"Minimum", "Maximum", "Equal", "Maximum"};
+  size_t op_idx = 0U;
+  NodePtr equal_node;
+  NodePtr cast_node;
+  NodePtr max_out_node;
+  for (const auto &node : cg->GetAllNodes()) {
+    if (node->GetType() == "Cast") {
+      cast_node = node;
+      continue;
+    }
+    if (node->GetType() != "GreaterEqual") {
+      continue;
+    }
+    ASSERT_LT(op_idx, op_types.size());
+    node->GetOpDesc()->SetType(op_types[op_idx]);
+    if (op_idx == 2U) {
+      equal_node = node;
+    } else if (op_idx == 3U) {
+      max_out_node = node;
+    }
+    ++op_idx;
+  }
+  ASSERT_EQ(op_idx, op_types.size());
+  ASSERT_NE(equal_node, nullptr);
+  ASSERT_NE(cast_node, nullptr);
+  ASSERT_NE(max_out_node, nullptr);
+
+  const DataInfo data_info = {FORMAT_ND, DT_INT32, {1, 4}};
+  ASSERT_EQ(SetNoStorage(cg, "data0", data_info, 0), SUCCESS);
+  auto data0_node = cg->FindNode("data0");
+  ASSERT_NE(data0_node, nullptr);
+  data0_node->GetOpDesc()->MutableOutputDesc(0)->SetPlacement(kPlacementHost);
+
+  const GeShape shape_1x4({1, 4});
+  for (const auto &node : cg->GetAllNodes()) {
+    if (node->GetType() == "Minimum" || node->GetType() == "Maximum") {
+      auto desc = node->GetOpDesc();
+      desc->MutableInputDesc(0)->SetDataType(DT_INT32);
+      desc->MutableInputDesc(1)->SetDataType(DT_INT32);
+      desc->MutableOutputDesc(0)->SetDataType(DT_INT32);
+      desc->MutableOutputDesc(0)->SetShape(shape_1x4);
+      desc->MutableOutputDesc(0)->SetOriginShape(shape_1x4);
+    }
+  }
+  equal_node->GetOpDesc()->MutableInputDesc(0)->SetDataType(DT_INT32);
+  equal_node->GetOpDesc()->MutableInputDesc(1)->SetDataType(DT_INT32);
+  equal_node->GetOpDesc()->MutableOutputDesc(0)->SetDataType(DT_BOOL);
+  equal_node->GetOpDesc()->MutableOutputDesc(0)->SetShape(shape_1x4);
+  equal_node->GetOpDesc()->MutableOutputDesc(0)->SetOriginShape(shape_1x4);
+
+  cast_node->GetOpDesc()->MutableInputDesc(0)->SetDataType(DT_BOOL);
+  cast_node->GetOpDesc()->MutableOutputDesc(0)->SetDataType(DT_INT32);
+  cast_node->GetOpDesc()->MutableOutputDesc(0)->SetShape(shape_1x4);
+  cast_node->GetOpDesc()->MutableOutputDesc(0)->SetOriginShape(shape_1x4);
+
+  // 声明最终 Maximum 的输入 1 为值依赖，驱动声明制逆向回溯覆盖整条 Cast/Equal 计算链。
+  const std::string value_input_name = max_out_node->GetOpDesc()->GetValidInputNameByIndex(1);
+  ASSERT_FALSE(value_input_name.empty());
+  max_out_node->GetOpDesc()->SetOpInferDepends({value_input_name});
+
+  auto input_tensor = BuildGeTensor<int32_t, DT_INT32>({1, 4}, {0, 1, 2, -1});
+  input_tensor.MutableTensorDesc().SetPlacement(kPlacementHost);
+  ASSERT_EQ(SymbolicShapeSymbolizer::Symbolize(cg, {input_tensor}), SUCCESS);
+
+  const auto data0_attr = data0_node->GetOpDesc()->GetOutputDesc(0).GetAttrsGroup<SymbolicDescAttr>();
+  ASSERT_NE(data0_attr, nullptr);
+  ASSERT_EQ(data0_attr->symbolic_tensor.GetValueCount(), 4U);
+
+  SymbolicShapeInference ssi;
+  ASSERT_EQ(ssi.Infer(cg), SUCCESS);
+
+  const auto output_attr = max_out_node->GetOpDesc()->GetOutputDesc(0).GetAttrsGroup<SymbolicDescAttr>();
+  ASSERT_NE(output_attr, nullptr);
+  EXPECT_EQ(output_attr->symbolic_tensor.GetOriginSymbolShape(), gert::SymbolShape({Symbol(1), Symbol(4)}));
+  EXPECT_FALSE(output_attr->symbolic_tensor.HasValue());
+  EXPECT_EQ(output_attr->symbolic_tensor.GetValueCount(), 0U);
 }
 
 }  // namespace ge

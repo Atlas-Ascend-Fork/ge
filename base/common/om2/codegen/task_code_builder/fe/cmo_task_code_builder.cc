@@ -77,11 +77,10 @@ Status CmoTaskCodeBuilder::RenderDistHelper(std::vector<DeclNode *> &items) {
   const auto arg_addr = d.Attr("args_info")[ast_.UInt(0)].Attr("addr");
   body.push_back(ast_.Assign(
       ast_.Var("", "cmo_info").Attr("sourceAddr"),
-      ast_.ReinterpretCast(
-          "uint64_t",
-          ast_.Call("ResolveOpAddr", {arg_addr.Attr("mem_src"), arg_addr.Attr("index"), arg_addr.Attr("offset"),
-                                      ctx.Attr("total_dev_mem_ptr"), ctx.Attr("session_scope_mem_ptr"),
-                                      ctx.Attr("constants"), ctx.Attr("var_addrs"), ctx.Attr("ts_mem_ptrs")}))));
+      ast_.Call("PtrToValue", {ast_.Call("ResolveOpAddr",
+                                         {arg_addr.Attr("mem_src"), arg_addr.Attr("index"), arg_addr.Attr("offset"),
+                                          ctx.Attr("total_dev_mem_ptr"), ctx.Attr("session_scope_mem_ptr"),
+                                          ctx.Attr("constants"), ctx.Attr("var_addrs"), ctx.Attr("ts_mem_ptrs")})})));
   body.push_back(ChkStatus(ast_.Call("KernelCmoTaskDistribute", {
                                                                     ast_.Var("", "cmo_info"),
                                                                     ctx.Attr("stream_list")[d.Attr("stream_id")],

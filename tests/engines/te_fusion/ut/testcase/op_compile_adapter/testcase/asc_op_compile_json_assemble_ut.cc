@@ -32,11 +32,85 @@
 #undef private
 #undef public
 #include "assemble_json/te_json_utils.h"
+#include "common/tbe_op_info_cache.h"
+#include "graph/utils/attr_utils.h"
+#include "inc/te_fusion_util_constants.h"
+#include "python_adapter/python_adapter_manager.h"
+#include "te_llt_utils.h"
 
 namespace te {
 namespace fusion {
 using nlohmann::json;
-namespace {}  // namespace
+namespace {
+class AscFusionJsonUT : public testing::Test {
+ protected:
+  void SetUp() override {
+    InitPyHandleStub();
+    ASSERT_TRUE(PythonAdapterManager::Instance().Initialize());
+  }
+
+  void TearDown() override {
+    TbeOpInfoCache::Instance().FinalizeSessionInfo("json_chain_");
+    EXPECT_TRUE(PythonAdapterManager::Instance().Finalize());
+  }
+
+  ge::NodePtr MakeData() {
+    auto desc = std::make_shared<ge::OpDesc>("json_input", "Data");
+    desc->AddOutputDesc(ge::GeTensorDesc(ge::GeShape({2, 16}), ge::FORMAT_ND, ge::DT_FLOAT16));
+    return graph_->AddNode(desc);
+  }
+
+  ge::NodePtr MakeUnary(const std::string &name, const std::string &type) {
+    auto desc = std::make_shared<ge::OpDesc>(name, type);
+    EXPECT_TRUE(ge::AttrUtils::SetStr(desc, ATTR_NAME_OP_PATTERN, "ElemWise"));
+    const ge::GeTensorDesc tensor(ge::GeShape({2, 16}), ge::FORMAT_ND, ge::DT_FLOAT16);
+    desc->AddInputDesc(tensor);
+    desc->AddOutputDesc(tensor);
+    auto node = graph_->AddNode(desc);
+    auto info = std::make_shared<TbeOpInfo>(name, "impl", type, "AiCore");
+    info->SetNode(node);
+    info->AddInput(TbeOpParam(TT_REQ, {TbeOpTensor("x", {2, 16}, "float16", "ND", ATTR_SHAPE_LIST)}));
+    info->AddOutput(TbeOpParam(TT_REQ, {TbeOpTensor("y", {2, 16}, "float16", "ND", ATTR_SHAPE_LIST)}));
+    TbeOpInfoCache::Instance().UpdateTbeOpInfo(name, info);
+    return node;
+  }
+
+  ge::ComputeGraphPtr graph_ = std::make_shared<ge::ComputeGraph>("json_graph");
+};
+}  // namespace
+
+TEST_F(AscFusionJsonUT, prebuild_kernel_name_matches_serialized_name) {
+  auto data = MakeData();
+  auto node = MakeUnary("json_chain_relu", "Relu");
+  ASSERT_EQ(ge::GraphUtils::AddEdge(data->GetOutDataAnchor(0), node->GetInDataAnchor(0)), ge::GRAPH_SUCCESS);
+  std::string encoded;
+  std::string kernel;
+  ASSERT_TRUE(TeJsonAssemble::GeneratePrebuildJsonAndKernelName({node.get()}, encoded, kernel));
+  ASSERT_GT(kernel.size(), 12U);
+  EXPECT_EQ(kernel.find("te_relu_"), 0U);
+  EXPECT_EQ(kernel.substr(kernel.size() - 4), "_pre");
+  EXPECT_EQ(json::parse(encoded).at("fusion_op_name"), kernel);
+}
+
+TEST_F(AscFusionJsonUT, fusion_exports_external_input_once_and_keeps_internal_edge) {
+  auto data = MakeData();
+  auto relu = MakeUnary("json_chain_relu", "Relu");
+  auto abs = MakeUnary("json_chain_abs", "Abs");
+  ASSERT_EQ(ge::GraphUtils::AddEdge(data->GetOutDataAnchor(0), relu->GetInDataAnchor(0)), ge::GRAPH_SUCCESS);
+  ASSERT_EQ(ge::GraphUtils::AddEdge(relu->GetOutDataAnchor(0), abs->GetInDataAnchor(0)), ge::GRAPH_SUCCESS);
+
+  std::string encoded;
+  std::string kernel;
+  ASSERT_TRUE(TeJsonAssemble::GenerateJsonAndKernelName({relu.get(), abs.get()}, true, encoded, kernel));
+  const auto ops = json::parse(encoded).at("op_list");
+  ASSERT_EQ(ops.size(), 3U);
+  EXPECT_EQ(ops.at(0).at("type"), "Data");
+  EXPECT_EQ(ops.at(1).at("type"), "Relu");
+  EXPECT_EQ(ops.at(2).at("type"), "Abs");
+  EXPECT_EQ(ops.at(1).at("input_desc").at(0).at("name"), ops.at(0).at("name"));
+  EXPECT_EQ(ops.at(2).at("input_desc").at(0).at("name"), ops.at(1).at("output_desc").at(0).at("name"));
+  EXPECT_EQ(kernel.find("te_fused_op_relu_abs_"), 0U);
+}
 
 TEST(AscJsonAssembleUT, gen_inputs_link_key_null_node) {
   std::vector<std::string> inputsLinkKeyList;
@@ -99,6 +173,47 @@ TEST(AscJsonAssembleUT, get_peer_outputs_order_without_input) {
   std::map<size_t, int64_t> peerOutputsOrder;
   TeJsonAssemble::GetPeerOutputsOrder(node.get(), allNodes, peerOutputsOrder);
   EXPECT_TRUE(peerOutputsOrder.empty());
+}
+
+TEST_F(AscFusionJsonUT, peer_output_order_for_sub_tracks_producer_ids_instead_of_input_order) {
+  auto left = MakeUnary("json_chain_left", "Relu");
+  auto right = MakeUnary("json_chain_right", "Relu");
+  auto desc = std::make_shared<ge::OpDesc>("sub", "Sub");
+  desc->AddInputDesc(ge::GeTensorDesc());
+  desc->AddInputDesc(ge::GeTensorDesc());
+  auto sub = graph_->AddNode(desc);
+  left->GetOpDesc()->SetId(8);
+  right->GetOpDesc()->SetId(3);
+  ASSERT_EQ(ge::GraphUtils::AddEdge(left->GetOutDataAnchor(0), sub->GetInDataAnchor(0)), ge::GRAPH_SUCCESS);
+  ASSERT_EQ(ge::GraphUtils::AddEdge(right->GetOutDataAnchor(0), sub->GetInDataAnchor(1)), ge::GRAPH_SUCCESS);
+  std::map<size_t, int64_t> order;
+  TeJsonAssemble::GetPeerOutputsOrder(sub.get(), {left.get(), right.get(), sub.get()}, order);
+  ASSERT_EQ(order.size(), 2U);
+  EXPECT_EQ(order.at(0), 1);
+  EXPECT_EQ(order.at(1), 0);
+}
+
+TEST_F(AscFusionJsonUT, superkernel_middle_node_keeps_options_and_optional_input_placeholder) {
+  auto data = MakeData();
+  auto node = MakeUnary("json_chain_abs", "Abs");
+  ASSERT_EQ(ge::GraphUtils::AddEdge(data->GetOutDataAnchor(0), node->GetInDataAnchor(0)), ge::GRAPH_SUCCESS);
+  auto desc = node->GetOpDesc();
+  ASSERT_TRUE(ge::AttrUtils::SetInt(desc, ASCENDC_SPK_CNT, 3));
+  ASSERT_TRUE(ge::AttrUtils::SetInt(desc, ASCENDC_SPK_SUB_ID, 1));
+  ASSERT_TRUE(ge::AttrUtils::SetStr(desc, SPK_OPTIONS, "test_options"));
+  auto info = TbeOpInfoCache::Instance().MutableTbeOpInfoByNode(node.get());
+  ASSERT_NE(info, nullptr);
+  info->AddInput(TbeOpParam(TT_OPT, {}));
+  json result;
+  ASSERT_TRUE(TeJsonAssemble::GenerateJsonByNodes({node.get()}, result));
+  const auto &op = result.at("op_list").at(0);
+  EXPECT_EQ(op.at("super_kernel_sub_loc"), "middle");
+  EXPECT_EQ(op.at(SPK_OPTIONS), "test_options");
+  EXPECT_EQ(op.at(ENABLE_SPK), true);
+  json inputs;
+  ASSERT_TRUE(TeJsonAssemble::GenDatadescJson({node.get()}, inputs));
+  ASSERT_EQ(inputs.size(), 2U);
+  EXPECT_EQ(inputs.at(1).at("output_desc").at(0).at("shape"), "NULL");
 }
 
 TEST(AscJsonAssembleUT, get_peer_outputs_order_add_type) {

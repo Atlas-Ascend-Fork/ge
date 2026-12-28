@@ -9,6 +9,8 @@
  */
 
 #include <gtest/gtest.h>
+#include <mockcpp/mockcpp.hpp>
+#include <mockcpp/ChainingMockHelper.h>
 #include <nlohmann/json.hpp>
 #include <climits>
 #include <cstdlib>
@@ -16,12 +18,16 @@
 #include <fcntl.h>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <string>
 #include <vector>
+#include "ge_common/ge_common_api_types.h"
 #include "graph/compute_graph.h"
+#include "graph/ge_local_context.h"
 #include "graph/ge_tensor.h"
 #include "graph/node.h"
 #include "graph/op_desc.h"
+#include "graph/tuning_utils.h"
 #include "graph/debug/ge_attr_define.h"
 #include "graph/utils/attr_utils.h"
 #include "graph/utils/graph_utils.h"
@@ -32,10 +38,18 @@
 #include "common/fusion_common.h"
 #include "common/tbe_op_info_cache.h"
 #include "compile/te_compile_task_cache.h"
+#include "inc/te_fusion_util_constants.h"
+#include "python_adapter/py_object_utils.h"
+#include "python_adapter/py_wrapper.h"
+#include "te_llt_utils.h"
 
 #define private public
 #define protected public
+#include "common/te_context_utils.h"
 #include "common/te_file_utils.h"
+#include "cache/te_cache_manager.h"
+#include "binary/binary_manager.h"
+#include "common/ops_deliverable_config_manager.h"
 #undef protected
 #undef private
 
@@ -383,6 +397,168 @@ TEST_F(TbeOpInfoCacheCovTest, FuncNameAndByName) {
   EXPECT_EQ(second_info->GetOpCoreType(), "AiCore");
 }
 
+class AscBinaryPathUT : public CovTempDirTest {
+ protected:
+  void SetUp() override {
+    CovTempDirTest::SetUp();
+    auto &config = fe::OpsDeliverableConfigManager::Instance();
+    initialized_ = config.inited_;
+    loaded_ = config.loaded_;
+    paths_.swap(config.deliverable_paths_map_);
+    config.inited_ = true;
+    config.loaded_ = true;
+    config.deliverable_paths_map_["opkernel"] = {Path("kernel/ascend950/ops_nn"), Path("kernel/ascend950/fusion_ops")};
+    config.deliverable_paths_map_["opkernel-config"] = {Path("config/ascend950/ops_nn/"), Path("config/ascend950")};
+  }
+
+  void TearDown() override {
+    auto &config = fe::OpsDeliverableConfigManager::Instance();
+    config.inited_ = initialized_;
+    config.loaded_ = loaded_;
+    paths_.swap(config.deliverable_paths_map_);
+    CovTempDirTest::TearDown();
+  }
+
+  bool initialized_ = false;
+  bool loaded_ = false;
+  std::map<std::string, std::vector<std::string>> paths_;
+  BinaryManager manager_;
+};
+
+TEST_F(AscBinaryPathUT, subpackage_paths_are_indexed_by_prefix_without_version_file) {
+  WriteFile(Path("config/ascend950/ops_nn/binary_info_config.json"), R"({"Relu":{}})");
+  ASSERT_TRUE(manager_.AssembleBuiltinBinaryPathByConfig({{OP_BUILTIN_BINARY_KEY, "6|/kernel/"}}, "ascend950"));
+  ASSERT_EQ(manager_.binaryOppKernelPathByPrefix_.size(), 1U);
+  ASSERT_EQ(manager_.binaryConfigPathByPrefix_.size(), 1U);
+  EXPECT_EQ(manager_.binaryOppKernelPathByPrefix_.at("ops_nn"), Path("kernel/ascend950/ops_nn/"));
+  EXPECT_EQ(manager_.binaryConfigPathByPrefix_.at("ops_nn"), Path("config/ascend950/ops_nn/"));
+  manager_.ParseAllBinaryInfoConfigPath();
+  EXPECT_EQ(manager_.binaryInfoPtrMapByPrefix_.count("ops_nn"), 1U);
+  EXPECT_TRUE(manager_.relocatableBinaryInfoPtrMapByPrefix_.empty());
+  manager_.GetAllBinaryVersionInfo(false);
+  EXPECT_TRUE(manager_.JudgeBinKernelInstalled(false, 6));
+  EXPECT_FALSE(manager_.JudgeBinKernelInstalled(true, 6));
+}
+
+TEST_F(AscBinaryPathUT, incomplete_or_invalid_paths_leave_legacy_lookup_enabled) {
+  const std::map<std::string, std::string> options = {{OP_BUILTIN_BINARY_KEY, "6|/kernel/"}};
+  EXPECT_FALSE(manager_.AssembleBuiltinBinaryPathByConfig(options, "ascend910b"));
+  EXPECT_FALSE(manager_.AssembleBuiltinBinaryPathByConfig({}, "ascend950"));
+  EXPECT_FALSE(manager_.AssembleBuiltinBinaryPathByConfig({{OP_BUILTIN_BINARY_KEY, "6"}}, "ascend950"));
+  auto &paths = fe::OpsDeliverableConfigManager::Instance().deliverable_paths_map_;
+  paths["opkernel"] = {Path("kernel/ascend950/fusion_ops")};
+  paths["opkernel-config"] = {Path("config/ascend950")};
+  EXPECT_FALSE(manager_.AssembleBuiltinBinaryPathByConfig(options, "ascend950"));
+  EXPECT_FALSE(manager_.deliverableOpKernelLoaded_);
+}
+
+TEST_F(CovTempDirTest, BinaryIndexRejectsMalformedAndNonObjectConfig) {
+  BinaryManager manager;
+  const auto dir = Path("ops_nn");
+  WriteFile(dir + "/binary_info_config.json", "[]");
+  WriteFile(dir + "/relocatable_kernel_info_config.json", "{");
+  manager.binaryConfigPathMap_[6] = dir;
+  manager.relocatableBinaryConfigPathMap_[6] = dir;
+  manager.ParseAllBinaryInfoConfigPath();
+  EXPECT_TRUE(manager.binaryInfoPtrMap_.empty());
+  EXPECT_TRUE(manager.relocatableBinaryInfoPtrMap_.empty());
+}
+
+TEST_F(CovTempDirTest, BinaryIndexDiscoversOnlySubpackageDirectories) {
+  ASSERT_TRUE(cov_fs::create_directory(Path("ops_nn")));
+  ASSERT_TRUE(cov_fs::create_directory(Path("fusion_ops")));
+  WriteFile(Path("ops_file"), "not a directory");
+  BinaryInfoBase info;
+  std::vector<std::string> prefixes;
+  info.GetAllOpsPathNamePrefix(root_, prefixes);
+  EXPECT_EQ(prefixes, std::vector<std::string>({"ops_nn"}));
+}
+
+TEST_F(CovTempDirTest, OmReuseRequiresExistingMetadataAndReturnsResolvedPath) {
+  BinaryManager manager;
+  auto task = std::make_shared<OpBuildTask>();
+  const auto path = Path("model.json");
+  EXPECT_FALSE(manager.SetOmBinaryReuseResult(task, path));
+  EXPECT_EQ(task->opRes, nullptr);
+  WriteFile(path, "{}");
+  ASSERT_TRUE(manager.SetOmBinaryReuseResult(task, path));
+  ASSERT_NE(task->opRes, nullptr);
+  EXPECT_EQ(task->opRes->jsonFilePath, path);
+  EXPECT_EQ(task->opRes->compileRetType, CompileResultType::Binary);
+  EXPECT_EQ(task->status, OP_TASK_STATUS::OP_TASK_SUCC);
+}
+
+TEST_F(TeFileUtilsCovTest, ObjectLookupRequiresMetadataAndReferencedBinary) {
+  const auto metadata = Path("relu.json");
+  EXPECT_FALSE(TeFileUtils::IsObjFileExsit("Relu", metadata));
+  WriteFile(metadata, R"({"binFileName":"relu","binFileSuffix":".o"})");
+  EXPECT_FALSE(TeFileUtils::IsObjFileExsit("Relu", metadata));
+  WriteFile(Path("relu.o"), "binary");
+  EXPECT_TRUE(TeFileUtils::IsObjFileExsit("Relu", metadata));
+}
+
+TEST_F(CovTempDirTest, IncompleteCompileResultDoesNotPublishCacheMetadata) {
+  TeCacheManager manager;
+  manager.cache_mode_ = CompileCacheMode::Enable;
+  manager.cache_dir_path_ = Path("cache");
+  ASSERT_TRUE(cov_fs::create_directory(manager.cache_dir_path_));
+  auto result = std::make_shared<CompileResult>();
+  result->binPath = Path("relu.o");
+  result->jsonPath = Path("relu.json");
+  result->headerPath = Path("relu.h");
+  WriteFile(result->jsonPath, R"({"binFileName":"relu"})");
+  EXPECT_FALSE(manager.SetCompileResult(result));
+  EXPECT_FALSE(cov_fs::exists(Path("cache/relu.json")));
+  WriteFile(result->binPath, "binary");
+  EXPECT_FALSE(manager.SetCompileResult(result));
+  EXPECT_FALSE(cov_fs::exists(Path("cache/relu.json")));
+}
+
+TEST_F(CovTempDirTest, CompileCacheCopiesBinaryHeaderAndMetadataOnFirstWrite) {
+  TeCacheManager manager;
+  manager.cache_mode_ = CompileCacheMode::Enable;
+  manager.cache_dir_path_ = Path("cache");
+  ASSERT_TRUE(cov_fs::create_directory(manager.cache_dir_path_));
+  auto result = std::make_shared<CompileResult>();
+  result->binPath = Path("relu.o");
+  result->jsonPath = Path("relu.json");
+  result->headerPath = Path("relu.h");
+  WriteFile(result->binPath, "binary");
+  WriteFile(result->headerPath, "header");
+  WriteFile(result->jsonPath, R"({"binFileName":"relu"})");
+  ASSERT_TRUE(manager.SetCompileResult(result));
+  EXPECT_EQ(manager.MatchCompileCache("relu", false), result);
+  WriteFile(result->binPath, "replacement");
+  EXPECT_TRUE(manager.SetCompileResult(result));
+  const std::map<std::string, std::string> expected = {
+      {"relu.o", "binary"}, {"relu.h", "header"}, {"relu.json", R"({"binFileName":"relu"})"}};
+  for (const auto &entry : expected) {
+    SCOPED_TRACE(entry.first);
+    std::ifstream cached(Path("cache/" + entry.first));
+    std::string contents;
+    ASSERT_TRUE(std::getline(cached, contents));
+    EXPECT_EQ(contents, entry.second);
+  }
+}
+
+TEST_F(TbeOpInfoCacheCovTest, NodeSessionSelectsSecondaryInfoWhenGraphHasNoSession) {
+  auto graph = std::make_shared<ComputeGraph>("generalized_graph");
+  auto desc = std::make_shared<OpDesc>("relu", "Relu");
+  ASSERT_TRUE(ge::AttrUtils::SetStr(desc, ATTR_NAME_SESSION_GRAPH_ID, "node_session"));
+  auto node = graph->AddNode(desc);
+  ASSERT_NE(node, nullptr);
+  auto &cache = TbeOpInfoCache::Instance();
+  auto generalized = std::make_shared<TbeOpInfo>("relu", "", "Relu", "AIcoreEngine");
+  generalized->SetOpCoreType("VectorCore");
+  ASSERT_TRUE(cache.SetSecondTbeOpInfo("node_session_relu", generalized));
+
+  TbeOpInfoPtr selected;
+  ASSERT_TRUE(cache.GetTbeOpInfoByNode(node.get(), selected));
+  ASSERT_EQ(selected, generalized);
+  EXPECT_EQ(selected->GetOpCoreType(), "VectorCore");
+  EXPECT_EQ(cache.GetTbeOpInfoByNode(node.get()), nullptr);
+}
+
 TEST_F(TbeOpInfoCacheCovTest, NodeKeyAndNodeLookup) {
   TbeOpInfoCache &cache = TbeOpInfoCache::Instance();
   std::string key_name;
@@ -650,6 +826,139 @@ TEST_F(CovTempDirTest, FusionCommon_CoverHelpers) {
   list_str.clear();
   GetNodeListStr({node1.get(), nullptr, node2.get()}, list_str);
   EXPECT_NE(list_str.find("[orig1,orig2]"), std::string::npos);
+}
+
+TEST_F(CovTempDirTest, CacheLockFailureRejectsWriterAndAllowsRetry) {
+  MOCKER(TeFileUtils::FcntlLockFileSet).expects(once()).will(returnValue(false));
+  EXPECT_EQ(TeCacheUtils::LockAndOpenCacheFile(root_, "busy"), nullptr);
+  GlobalMockObject::verify();
+
+  FILE *retry = TeCacheUtils::LockAndOpenCacheFile(root_, "busy");
+  ASSERT_NE(retry, nullptr);
+  TeCacheUtils::UnlockAndCloseCacheFile(retry);
+}
+
+TEST(AscCompileContextTest, GraphOptionsControlTuningPathAndJitMode) {
+  auto &context = ge::GetThreadLocalContext();
+  const auto saved = context.GetAllGraphOptions();
+  context.SetGraphOption({{ge::TUNING_PATH, "/tmp/tuning"}, {ge::JIT_COMPILE, "2"}});
+  EXPECT_EQ(TeContextUtils::GetTuningPath(), "/tmp/tuning");
+  EXPECT_EQ(TeContextUtils::GetJitCompile(), JIT_MODE::JIT_AUTO);
+  EXPECT_EQ(TeContextUtils::GetContextValue(ge::JIT_COMPILE, true), "2");
+  for (bool local : {true, false}) {
+    std::string value;
+    EXPECT_TRUE(TeContextUtils::GetContextValue(ge::TUNING_PATH, value, local));
+    EXPECT_EQ(value, "/tmp/tuning");
+    EXPECT_FALSE(TeContextUtils::GetContextValue("ge.missing_compile_option", value, local));
+  }
+  context.SetGraphOption({{ge::TUNING_PATH, ""}, {ge::JIT_COMPILE, "1"}});
+  std::string empty;
+  EXPECT_FALSE(TeContextUtils::GetContextValue(ge::TUNING_PATH, empty));
+  EXPECT_EQ(TeContextUtils::GetJitCompile(), JIT_MODE::JIT_COMPILE_ONLINE);
+  context.SetGraphOption(saved);
+}
+
+class AscCompilePythonTest : public testing::Test {
+ protected:
+  void SetUp() override {
+    InitPyHandleStub();
+    PyWrapper::PyPrintExceptionFunc = nullptr;
+    PyWrapper::PyUploadExceptionFunc = nullptr;
+  }
+
+  void TearDown() override {
+    PyWrapper::PyPrintExceptionFunc = savedPrint_;
+    PyWrapper::PyUploadExceptionFunc = savedUpload_;
+    InitPyHandleStub();
+  }
+
+  PyObject *savedPrint_ = PyWrapper::PyPrintExceptionFunc;
+  PyObject *savedUpload_ = PyWrapper::PyUploadExceptionFunc;
+};
+
+TEST_F(AscCompilePythonTest, MissingLoggerFunctionsPreserveExistingDiagnostics) {
+  auto &handles = HandleManager::Instance();
+  handles.TE_PyObject_GetAttrString = [](PyObject *, const char *) -> PyObject * { return nullptr; };
+  EXPECT_FALSE(PyWrapper::InitPyLogger());
+  static int printed;
+  printed = 0;
+  handles.TE_PyErr_Print = []() { ++printed; };
+  PyWrapper::PrintPyException();
+  std::map<std::string, std::string> args = {{"op_name", "relu"}};
+  PyWrapper::UploadPyException(PyObjectPtr(), args);
+  EXPECT_EQ(printed, 2);
+  EXPECT_EQ(args.size(), 1U);
+  EXPECT_EQ(args.at("op_name"), "relu");
+  EXPECT_EQ(PyWrapper::ImportModule(nullptr), nullptr);
+}
+
+TEST_F(AscCompilePythonTest, ExceptionUploadSkipsInvalidFieldsAndRetainsErrorCode) {
+  ASSERT_TRUE(PyWrapper::InitPyLogger());
+  auto &handles = HandleManager::Instance();
+  handles.TE_PyList_Size = [](PyObject *) -> Py_ssize_t { return 3; };
+  handles.TE_PyList_GetItem = [](PyObject *, Py_ssize_t index) -> PyObject * {
+    static PyObject key;
+    key.msg = index == 1 ? "missing" : "errCode";
+    return index == 0 ? nullptr : &key;
+  };
+  handles.TE_PyDict_GetItem = [](PyObject *, PyObject *key) -> PyObject * {
+    static PyObject value;
+    value.msg = "E80001";
+    return key != nullptr && key->msg == "errCode" ? &value : nullptr;
+  };
+  PyObjectPtr error;
+  std::map<std::string, std::string> args = {{"op_name", "relu"}};
+  PyWrapper::UploadPyException(error, args);
+  EXPECT_EQ(args.size(), 2U);
+  EXPECT_EQ(args.at("op_name"), "relu");
+  EXPECT_EQ(args.at("errCode"), "E80001");
+  PyWrapper::PyErrMessageReport(error);
+
+  handles.TE_PyDict_Keys = [](PyObject *) -> PyObject * { return nullptr; };
+  args.clear();
+  PyWrapper::UploadPyException(error, args);
+  EXPECT_TRUE(args.empty());
+  PyWrapper::PyErrMessageReport(error);
+}
+
+TEST_F(AscCompilePythonTest, InvalidExceptionTuplesDoNotAppendErrors) {
+  PyObject tuple;
+  std::vector<std::map<std::string, std::string>> errors;
+  PyWrapper::UploadPyException(nullptr, errors);
+  PyWrapper::UploadPyException(&tuple, errors);
+  auto &handles = HandleManager::Instance();
+  handles.TE_PyTuple_Size = PyTuple_Size_2_Stub;
+  handles.TE_PyTuple_GetItem = [](PyObject *, Py_ssize_t) -> PyObject * { return nullptr; };
+  PyWrapper::UploadPyException(&tuple, errors);
+  EXPECT_TRUE(errors.empty());
+}
+
+TEST_F(AscCompilePythonTest, InvalidListItemsDoNotReplaceParsedStrings) {
+  auto &handles = HandleManager::Instance();
+  handles.TE_PyList_Size = PyList_Size_1_Stub;
+  PyObjectPtr list(PyList_New(1), PyWrapper::PyObjectDecRef);
+  std::vector<std::string> values;
+  EXPECT_EQ(PyWrapper::PyParseStrList(list, values), 1);
+  handles._PyArg_Parse = PyArg_ParseTuple_Stub_Return_Zero;
+  EXPECT_EQ(PyWrapper::PyParseStrList(list, values), 0);
+  EXPECT_EQ(values, std::vector<std::string>({"op_unique_key"}));
+}
+
+TEST_F(AscCompilePythonTest, VectorCoreOptionOnlyAppliesToOnlineCompilation) {
+  auto info = std::make_shared<TbeOpInfo>("relu", "impl", "Relu", "AiCore");
+  info->SetVectorCoreType(te::VectorCoreType::ENABLE);
+  auto &handles = HandleManager::Instance();
+  handles.TE_PyDict_SetItemString = [](PyObject *, const char *key, PyObject *) {
+    return std::strcmp(key, kEnableVectorCore) == 0 ? -1 : 0;
+  };
+  EXPECT_EQ(PyObjectUtils::GenPyOptionsInfo({info}), nullptr);
+  info->SetOriSingleOpSceneFlag(true);
+  EXPECT_NE(PyObjectUtils::GenPyOptionsInfo({info}), nullptr);
+  EXPECT_NE(PyObjectUtils::GenPyOptionsInfo({}), nullptr);
+  EXPECT_EQ(PyObjectUtils::GenSuperKernelOptionsInfo({{kEnableVectorCore, "true"}}), nullptr);
+  handles.TE_PyDict_New = []() -> PyObject * { return nullptr; };
+  EXPECT_EQ(PyObjectUtils::GenPyOptionsInfo({info}), nullptr);
+  EXPECT_EQ(PyObjectUtils::GenSuperKernelOptionsInfo({}), nullptr);
 }
 
 TEST_F(CovTempDirTest, CacheUtilsAndTaskCache_CoverHelpers) {

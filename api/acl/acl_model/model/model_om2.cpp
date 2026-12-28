@@ -490,8 +490,10 @@ aclError Om2ModelExecuteCommon(uint32_t modelId, const aclmdlDataset *input, acl
   }
 
   // Call executor run with tensor pointers
+  // 静态模型带流执行：与 OM1 口径一致，任务下发到用户流，由 aclmdlExecuteV2ImplOm2 按相同条件同步该流
+  const bool run_with_stream = isAsync || (!executor->IsDynamicModel() && (stream != nullptr));
   ge::Status run_ret = ge::GRAPH_SUCCESS;
-  if (isAsync) {
+  if (run_with_stream) {
     run_ret = executor->RunAsync(stream, inputVec, outputVec, gert::Om2ModelRunArg{});
   } else {
     run_ret = executor->Run(inputVec, outputVec, gert::Om2ModelRunArg{});
@@ -1644,7 +1646,20 @@ aclError aclmdlExecuteV2ImplOm2(uint32_t modelId, const aclmdlDataset *input, ac
     gert::GetOm2ThreadLocalContext().SetEventSyncTimeout(handle->eventSyncTimeout);
   }
 
-  return Om2ModelExecuteCommon(modelId, input, output, false, stream);
+  const aclError ret = Om2ModelExecuteCommon(modelId, input, output, false, stream);
+  // 动态模型不使用用户流，用户流上没有模型任务，不需要同步；此条件须与 Om2ModelExecuteCommon 的下发条件一致
+  auto const executor = acl::AclResourceManagerOm2::GetInstance().GetOm2Executor(modelId);
+  if ((stream == nullptr) || (executor == nullptr) || executor->IsDynamicModel()) {
+    return ret;
+  }
+
+  // 静态模型的任务已按用户流下发（含下发中途失败的情况，与 OM1 一致），返回前同步该流
+  const aclError rtErr = aclrtSynchronizeStreamWithTimeout(stream, handle->streamSyncTimeout);
+  if (rtErr != ACL_SUCCESS) {
+    ACL_LOG_CALL_ERROR("synchronize stream failed, runtime result = %d", static_cast<int32_t>(rtErr));
+    return ACL_GET_ERRCODE_RTS(rtErr);
+  }
+  return ret;
 }
 
 aclError aclmdlExecuteAsyncImplOm2(uint32_t modelId, const aclmdlDataset *input, aclmdlDataset *output,

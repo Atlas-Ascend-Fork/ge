@@ -424,6 +424,7 @@ set(BASE_COMMON_TEST_FILES
     "common/error_report_log_coverage_unittest.cc"
     "common/thread_pool_unittest.cc"
     "common/nano_dbg_data_unittest.cc"
+    "common/nano_davinci_model_unittest.cc"
     "common/nano_model_save_helper_unittest.cc"
     "common/pre_model_save_helper_unittest.cc"
     "common/op_tiling_rt2_unittest.cc"
@@ -478,7 +479,6 @@ set(BASE_COMMON_TEST_FILES
     "om2/dynamic_codegen/cacheable_func_handle_pass_unittest.cc"
     "om2/dynamic_codegen/memory_fast_path_pass_unittest.cc"
     "om2/dynamic_codegen/fuse_codegen_group_pass_unittest.cc"
-    "runtime/fast_v2/lowering/custom_kernel_passes_unittest.cc"
 )
 
 set(OM2_COMPATIBILITY_TEST_FILES

@@ -9,6 +9,7 @@
  */
 
 #include <gtest/gtest.h>
+#include <algorithm>
 
 #include "macro_utils/dt_public_scope.h"
 #include "graph/normal_graph/op_desc_impl.h"
@@ -18,12 +19,15 @@
 #include "engine/aicore/converter/aicore_node_converter.h"
 #include "engine/aicore/converter/aicore_ffts_node_converter.h"
 #include "engine/node_converter_utils.h"
+#include "exe_graph/lowering/exe_graph_attrs.h"
+#include "exe_graph/runtime/continuous_vector.h"
 #include "engine/aicore/converter/aicore_ffts_node_converter.h"
 #include "register/ffts_node_converter_registry.h"
 #include "register/ffts_node_calculater_registry.h"
 #include "ge_graph_dsl/graph_dsl.h"
 #include "engine/gelocal/inputs_converter.h"
 #include "graph/utils/graph_utils.h"
+#include "graph/utils/execute_graph_utils.h"
 #include "common/share_graph.h"
 #include "faker/global_data_faker.h"
 #include "common/bg_test.h"
@@ -297,9 +301,15 @@ TEST_F(AicoreNodeConverterST, ConvertGeneralAicoreNode) {
   gert::GlobalDumper::GetInstance()->SetEnableFlags(0UL);
 }
 
+/**
+ * 用例描述：静态 Atomic 清零 Lowering 生成规范空工作区向量。
+ * 预置条件：构造 MemSet 图，准备 TransData 的静态 TBE bin 和无 handle 的全局数据。
+ * 测试步骤：移除本节点的动态 Atomic 编译信息，执行 Lowering，检查 AtomicLaunchKernelV2 输入[2]。
+ * 预期结果：Lowering 成功，工作区为 Const，长度等于 sizeof(ContinuousVector)，全部字节为零。
+ */
 TEST_F(AicoreNodeConverterST, ConvertStaticMemSetAicoreNode) {
   auto graph = ShareGraph::BuildMemSetAicoreGraph();
-  auto root_model = GeModelBuilder(graph).BuildGeRootModel();
+  auto root_model = GeModelBuilder(graph).FakeTbeBin({{"TransData", true}}).BuildGeRootModel();
   auto global_data = GlobalDataFaker(root_model).FakeWithoutHandleAiCore("TransData", true).Build();
   LowerConstDataNode(global_data);
   LowerInput data_input = {{}, {}, &global_data};
@@ -308,9 +318,11 @@ TEST_F(AicoreNodeConverterST, ConvertStaticMemSetAicoreNode) {
   ASSERT_TRUE(data1_ret.result.IsSuccess());
 
   LowerInput inputs = {data1_ret.out_shapes, data1_ret.out_addrs, &global_data};
-  auto ret = LoweringAiCoreNode(graph->FindNode("trans1"), inputs);
+  auto trans1 = graph->FindNode("trans1");
+  ASSERT_NE(trans1, nullptr);
+  ASSERT_EQ(trans1->GetOpDesc()->DelAttr(optiling::ATOMIC_COMPILE_INFO_JSON), ge::GRAPH_SUCCESS);
+  auto ret = LoweringAiCoreNode(trans1, inputs);
   ASSERT_TRUE(ret.result.IsSuccess());
-  // todo check graph
 
   std::vector<ValueHolderPtr> out_addrs;
   for (const auto &addr : ret.out_addrs) {
@@ -318,6 +330,18 @@ TEST_F(AicoreNodeConverterST, ConvertStaticMemSetAicoreNode) {
   }
   auto execute_graph = bg::ValueHolder::PopGraphFrame(out_addrs, ret.order_holders)->GetExecuteGraph();
   ASSERT_NE(execute_graph, nullptr);
+  const auto *atomic_launch =
+      ge::ExecuteGraphUtils::FindFirstNodeMatchType(execute_graph.get(), "AtomicLaunchKernelV2");
+  ASSERT_NE(atomic_launch, nullptr);
+  const auto *workspace_edge = atomic_launch->GetInDataEdgeByIndex(2);
+  ASSERT_NE(workspace_edge, nullptr);
+  const auto *workspace = workspace_edge->src;
+  ASSERT_NE(workspace, nullptr);
+  ASSERT_STREQ(workspace->GetTypePtr(), "Const");
+  ge::Buffer buffer;
+  ASSERT_TRUE(ge::AttrUtils::GetZeroCopyBytes(workspace->GetOpDescBarePtr(), kConstValue, buffer));
+  ASSERT_EQ(buffer.size(), sizeof(ContinuousVector));
+  EXPECT_TRUE(std::all_of(buffer.data(), buffer.data() + buffer.size(), [](uint8_t value) { return value == 0U; }));
   // GraphUtils::DumpGEGraph(execute_graph, "", true, "./atomic_exe_graph.txt");
   DumpGraph(execute_graph.get(), "MemSetAiCoreExe");
 }
