@@ -2,6 +2,9 @@
 
 ## 产品支持情况
 
+<!-- npu="960" id5001 -->
+- Ascend 960DT系列产品：支持
+<!-- end id5001 -->
 <!-- npu="950" id477 -->
 - Ascend 950PR&950DT系列产品：支持
 <!-- end id477 -->
@@ -29,7 +32,7 @@
 
 调用[aclCreateTensorDesc](aclCreateTensorDesc.md)接口创建tensor描述信息后，可通过aclSetTensorOriginShape接口设置tensor的原始dims信息。
 
-例如，某算子的原始Format为NHWC（原始Shape为4维）或者NDHWC（原始Shape为5维），为了提高数据访问效率，在进行模型转换或者在线构建网络时会自动转换Format，将原始数据Format转化为AI处理器内部计算数据时用的Format（NC1HWC0或者NDC1HWC0），同时进行推导Shape用于内部计算。
+例如，某算子的原始Format为NHWC（原始Shape为4维）或者NDHWC（原始Shape为5维），为了提高数据访问效率，在进行模型转换或者在线构建网络时会自动转换Format，将原始数据Format转化为AI处理器内部计算数据时用的Format（NC1HWC0或者NDC1HWC0），同时推导内部计算所需的Shape。
 
 ## 函数原型
 

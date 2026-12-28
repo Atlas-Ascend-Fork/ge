@@ -2,6 +2,9 @@
 
 ## 产品支持情况
 
+<!-- npu="960" id5001 -->
+- Ascend 960DT系列产品：支持
+<!-- end id5001 -->
 <!-- npu="950" id699 -->
 - Ascend 950PR&950DT系列产品：支持
 <!-- end id699 -->
@@ -55,7 +58,7 @@ aclError aclmdlLoadFromMemWithMem(const void *model, size_t modelSize, uint32_t 
 
 ## 约束说明
 
-<!-- npu="950,A3,910b,910,310p,310b" id1 -->
+<!-- npu="960,950,A3,910b,910,310p,310b" id1 -->
 Ascend EP形态下，model参数处需申请Host上的内存。
 <!-- end id1 -->
 

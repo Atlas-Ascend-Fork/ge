@@ -2,6 +2,9 @@
 
 ## 产品支持情况
 
+<!-- npu="960" id5001 -->
+- Ascend 960DT系列产品：支持
+<!-- end id5001 -->
 <!-- npu="950" id1056 -->
 - Ascend 950PR&950DT系列产品：支持
 <!-- end id1056 -->
@@ -40,7 +43,7 @@ aclError aclmdlBundleGetVarWeightSize(const aclmdlBundleQueryInfo *queryInfo, si
 | 参数名 | 输入/输出 | 说明 |
 | --- | --- | --- |
 | queryInfo | 输入 | 需提前调用[aclmdlBundleCreateQueryInfo](aclmdlBundleCreateQueryInfo.md)接口创建aclmdlBundleQueryInfo类型的数据。 |
-| variableWeightSize | 输出 | 获取模型的可更新权重内存大小。 |
+| variableWeightSize | 输出 | 获取模型的可更新权重内存大小，单位Byte。 |
 
 ## 返回值说明
 
