@@ -27,7 +27,7 @@ const std::uint8_t *GetData() const
 
 | 返回值 | 类型 | 说明 |
 | --- | --- | --- |
-| - | std::uint8_t* | 序列化后的Graph的内存起始位置。 |
+| - | const std::uint8_t* | 序列化后的Graph的内存起始位置。 |
 
 ## 约束说明
 
