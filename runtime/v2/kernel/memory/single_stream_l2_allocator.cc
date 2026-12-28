@@ -58,6 +58,10 @@ GertMemBlock *SingleStreamL2Allocator::Malloc(size_t size) {
 void SingleStreamL2Allocator::Free(GertMemBlock *gert_mem_block) {
   if (gert_mem_block != nullptr) {
     auto multi_stream_mem_block = dynamic_cast<MultiStreamMemBlock *>(gert_mem_block);
+    if (multi_stream_mem_block == nullptr) {
+      GELOGE(ge::FAILED, "Failed to free memory, block is not MultiStreamMemBlock.");
+      return;
+    }
     if (GetPlacement() == kOnDeviceHbm) {
       const int64_t free_size = static_cast<int64_t>(multi_stream_mem_block->GetSize()) * (-1);
       DeviceMemoryRecorder::SetRecorder(multi_stream_mem_block->GetAddr(), free_size);

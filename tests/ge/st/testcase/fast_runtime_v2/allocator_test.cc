@@ -33,6 +33,7 @@
 #include "macro_utils/dt_public_scope.h"
 #include "kernel/memory/caching_mem_allocator.h"
 #include "kernel/memory/single_stream_l2_allocator.h"
+#include "tests/graph_metadef/depends/faker/allocator_faker.h"
 #include "kernel/memory/multi_stream_l2_allocator.h"
 #include "kernel/memory/sink_weight_assigner.h"
 #include "kernel/common_kernel_impl/tiling.h"
@@ -869,6 +870,30 @@ TEST_F(Runtime2AllocatorSystemTest, expandable_memory_allocator_ProcPageRecordBy
   graph_options[ge::STATIC_MEMORY_POLICY] = "0";
   ge::GetThreadLocalContext().SetGraphOption(graph_options);
   dlog_setlevel(GE_MODULE_NAME, 3, 0);  // 为了能走到pa va检查
+}
+
+/**
+ * 用例描述：校验 SingleStreamL2Allocator::Free 在入参不是 MultiStreamMemBlock 时不崩溃并打错误日志
+ * 预置条件：构造 GertRuntimeStub；构造非 MultiStreamMemBlock 的 GertMemBlockFaker
+ * 测试步骤：
+ * 1. 调用 SingleStreamL2Allocator::Free 传入该 block
+ * 2. 检查 slog 是否包含固定错误文案
+ * 预期结果：
+ * 1. Free 不崩溃
+ * 2. 日志中存在 Failed to free memory, block is not MultiStreamMemBlock.
+ */
+TEST_F(Runtime2AllocatorSystemTest, SingleStreamL2Allocator_free_non_multi_stream_block) {
+  GertRuntimeStub runtime_stub;
+  runtime_stub.GetSlogStub().SetLevelInfo();
+  auto caching_mem_allocator = std::make_shared<memory::CachingMemAllocator>(0);
+  memory::SingleStreamL2Allocator single_stream_l2_allocator(caching_mem_allocator.get());
+
+  GertMemBlockFaker block(nullptr);
+  ASSERT_EQ(dynamic_cast<memory::MultiStreamMemBlock *>(&block), nullptr);
+  runtime_stub.GetSlogStub().Clear();
+  single_stream_l2_allocator.Free(&block);
+  ASSERT_TRUE(
+      runtime_stub.GetSlogStub().FindLog(DLOG_ERROR, "Failed to free memory, block is not MultiStreamMemBlock.") >= 0);
 }
 
 }  // namespace gert

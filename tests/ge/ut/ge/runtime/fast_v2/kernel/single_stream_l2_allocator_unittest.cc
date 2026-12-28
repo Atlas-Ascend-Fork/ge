@@ -12,6 +12,7 @@
 #include <gtest/gtest.h>
 #include "stub/gert_runtime_stub.h"
 #include "checker/memory_profiling_log_matcher.h"
+#include "graph_metadef/depends/faker/allocator_faker.h"
 
 namespace gert {
 namespace memory {
@@ -61,6 +62,20 @@ TEST_F(SingleStreamL2AllocatorUT, malloc_tensor_data_success) {
   auto gert_tensor_data = single_stream_l2_allocator.MallocTensorData(100U);
   ASSERT_NE(gert_tensor_data.GetAddr(), nullptr);
   ASSERT_EQ(gert_tensor_data.GetPlacement(), kOnDeviceHbm);
+}
+
+TEST_F(SingleStreamL2AllocatorUT, SingleStreamL2Allocator_free_non_multi_stream_block) {
+  GertRuntimeStub runtime_stub;
+  runtime_stub.GetSlogStub().SetLevelInfo();
+  auto caching_mem_allocator = std::make_shared<CachingMemAllocator>(0);
+  memory::SingleStreamL2Allocator single_stream_l2_allocator(caching_mem_allocator.get());
+
+  GertMemBlockFaker block(nullptr);
+  ASSERT_EQ(dynamic_cast<MultiStreamMemBlock *>(&block), nullptr);
+  runtime_stub.GetSlogStub().Clear();
+  single_stream_l2_allocator.Free(&block);
+  ASSERT_TRUE(
+      runtime_stub.GetSlogStub().FindLog(DLOG_ERROR, "Failed to free memory, block is not MultiStreamMemBlock.") >= 0);
 }
 }  // namespace memory
 }  // namespace gert
