@@ -1306,6 +1306,10 @@ graphStatus GetTransposePerms(const NodePtr &node, std::vector<int64_t> &perm) {
 }
 
 graphStatus LowerTranspose(const NodePtr &node) {
+  if (!ge::AutoFuseConfig::LoweringConfig().experimental_lowering_transpose &&
+      AutofuseUtils::IsLoweringPassForceDisabledByPlatform()) {
+    return PARAM_INVALID;
+  }
   // 暂时添加环境变量控制是否启用
   LOWERING_WARN_RECORD_REASON(
       ge::AutoFuseConfig::LoweringConfig().experimental_lowering_transpose, node,

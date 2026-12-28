@@ -30,6 +30,7 @@
 #include "all_ops_cpp.h"
 #include "esb_graph.h"
 #include "compliant_op_desc_builder.h"
+#include "scoped_autofuse_test_utils.h"
 #include <gtest/gtest.h>
 
 using namespace std;
@@ -5085,6 +5086,139 @@ TEST_F(LoopNodeLoweringUT, AddLayerNormSingletonReductionAxes) {
     }
     EXPECT_NE(kernel.Realize<loop::AscOverrides>("addlayernorm_singleton"), nullptr);
   }
+}
+
+TEST_F(LoopNodeLoweringUT, TransposeLoweringDisabledBySwitchIsSilentOnForceDisablePlatform) {
+  [this]() {
+    auto x = es_graph_->CreateInput(0, "x", nullptr);
+    x.SetSymbolShape({"16", "32", "64"});
+    auto perms = CreateConst(*es_graph_, ge::DT_INT32, {3}, std::vector<int32_t>{1, 0, 2});
+    auto transpose = es::Transpose(x, perms);
+    transpose.SetSymbolShape({"32", "16", "64"});
+    es_graph_->SetOutput(transpose, 0);
+  }();
+  auto graph = es_graph_->Build();
+  auto cg = GraphUtilsEx::GetComputeGraph(*graph);
+  auto transpose = cg->FindNode("Transpose_1");
+  ASSERT_NE(transpose, nullptr);
+  auto &lowering_config = ge::autofuse::AutoFuseConfig::MutableLoweringConfig();
+  lowering_config.experimental_lowering_transpose = false;
+
+  ScopedLogRecorder log;
+  graphStatus ret_on_other_platform = GRAPH_SUCCESS;
+  {
+    const ScopedAutofusePlatformGuard platform("3510");
+    ASSERT_EQ(platform.Status(), ge::SUCCESS);
+    ret_on_other_platform = LoweringManager::Lowering(transpose);
+  }
+  EXPECT_NE(ret_on_other_platform, GRAPH_SUCCESS);
+  EXPECT_EQ(log.Recorder()->CountContains("experimental_lowering_transpose"), 1U);
+
+  log.Recorder()->Clear();
+  graphStatus ret_on_2201 = GRAPH_SUCCESS;
+  {
+    const ScopedAutofusePlatformGuard platform("2201");
+    ASSERT_EQ(platform.Status(), ge::SUCCESS);
+    ret_on_2201 = LoweringManager::Lowering(transpose);
+  }
+  EXPECT_EQ(ret_on_2201, ret_on_other_platform);
+  EXPECT_EQ(log.Recorder()->CountContains("experimental_lowering_transpose"), 0U);
+}
+
+TEST_F(LoopNodeLoweringUT, TransposeLoweringEnabledIsNotBlockedOnForceDisablePlatform) {
+  [this]() {
+    auto x = es_graph_->CreateInput(0, "x", nullptr);
+    x.SetSymbolShape({"16", "32", "64"});
+    auto perms = CreateConst(*es_graph_, ge::DT_INT32, {3}, std::vector<int32_t>{1, 0, 2});
+    auto transpose = es::Transpose(x, perms);
+    transpose.SetSymbolShape({"32", "16", "64"});
+    es_graph_->SetOutput(transpose, 0);
+  }();
+  auto &lowering_config = ge::autofuse::AutoFuseConfig::MutableLoweringConfig();
+  lowering_config.experimental_lowering_transpose = true;
+  auto graph = es_graph_->Build();
+  auto cg = GraphUtilsEx::GetComputeGraph(*graph);
+  auto transpose = cg->FindNode("Transpose_1");
+  ASSERT_NE(transpose, nullptr);
+
+  const ScopedAutofusePlatformGuard platform("2201");
+  ASSERT_EQ(platform.Status(), ge::SUCCESS);
+  ASSERT_EQ(LoweringManager::Lowering(transpose), GRAPH_SUCCESS);
+  auto kernel = ge::loop::GetKernelBox(transpose->GetOutDataAnchor(0));
+  EXPECT_FALSE(kernel.IsExternKernel());
+  lowering_config.experimental_lowering_transpose = false;
+}
+
+namespace {
+ComputeGraphPtr BuildGatherAndSplitVGraph() {
+  es::Graph es_graph("graph");
+  auto gather_data = es_graph.CreateInput(0, "data0", nullptr);
+  gather_data.SetSymbolShape({"s0", "s1", "s2"});
+  auto indices = es_graph.CreateInput(1, "data1", nullptr);
+  indices.SetSymbolShape({"s3", "s4"});
+  auto gather = es::Gather(gather_data, indices);
+  gather.SetSymbolShape({"s3", "s4", "s1", "s2"});
+  es_graph.SetOutput(gather, 0);
+
+  auto split_data = es_graph.CreateInput(2, "data2", nullptr);
+  split_data.SetSymbolShape({"64", "96", "16"});
+  auto size_splits = CreateConst(es_graph, ge::DT_INT64, {3}, std::vector<int64_t>{32, 32, 32});
+  auto split_dim = CreateConst(es_graph, ge::DT_INT64, {1}, std::vector<int64_t>{1});
+  auto split_outputs = es::SplitV(split_data, size_splits, split_dim, 3);
+  int output_index = 1;
+  for (auto output : split_outputs) {
+    output.SetSymbolShape({"64", "32", "16"});
+    es_graph.SetOutput(output.GetEsbTensor(), output_index++);
+  }
+  auto graph = es_graph.Build();
+  return GraphUtilsEx::GetComputeGraph(*graph);
+}
+
+void SetGatherIndicesToInt64(const ComputeGraphPtr &cg) {
+  const auto indices = cg->FindNode("data1");
+  ASSERT_NE(indices, nullptr);
+  auto indices_desc = indices->GetOpDesc()->MutableOutputDesc(0);
+  indices_desc->SetDataType(DT_INT64);
+  indices_desc->SetOriginDataType(DT_INT64);
+}
+}  // namespace
+
+TEST_F(LoopNodeLoweringUT, DisabledSplitAndGatherLoweringLogsHintWhenNotForceDisabled) {
+  auto &lowering_config = ge::autofuse::AutoFuseConfig::MutableLoweringConfig();
+  lowering_config.experimental_lowering_split = false;
+  lowering_config.experimental_lowering_gather = false;
+  const ScopedAutofusePlatformGuard platform("3510");
+  ASSERT_EQ(platform.Status(), ge::SUCCESS);
+
+  const auto cg = BuildGatherAndSplitVGraph();
+  SetGatherIndicesToInt64(cg);
+  ScopedLogRecorder log;
+  ASSERT_EQ(LoweringManager::LoweringGraph(cg), GRAPH_SUCCESS);
+  const auto gather = cg->FindFirstNodeMatchType("Gather");
+  ASSERT_NE(gather, nullptr);
+  EXPECT_TRUE(loop::GetKernelBox(gather->GetOutDataAnchor(0)).IsExternKernel());
+  const auto split = cg->FindFirstNodeMatchType("SplitV");
+  ASSERT_NE(split, nullptr);
+  EXPECT_TRUE(loop::GetKernelBox(split->GetOutDataAnchor(0)).IsExternKernel());
+  EXPECT_EQ(log.Recorder()->CountContains("--autofuse_enable_pass=split"), 3U);
+  EXPECT_EQ(log.Recorder()->CountContains("--autofuse_enable_pass=gather"), 1U);
+}
+
+TEST_F(LoopNodeLoweringUT, DisabledGatherLoweringIsSilentOnForceDisablePlatform) {
+  auto &lowering_config = ge::autofuse::AutoFuseConfig::MutableLoweringConfig();
+  lowering_config.experimental_lowering_gather = false;
+  const ScopedAutofusePlatformGuard platform("2201");
+  ASSERT_EQ(platform.Status(), ge::SUCCESS);
+
+  const auto cg = BuildGatherAndSplitVGraph();
+  SetGatherIndicesToInt64(cg);
+  ScopedLogRecorder log;
+  ASSERT_EQ(LoweringManager::LoweringGraph(cg), GRAPH_SUCCESS);
+  const auto gather = cg->FindFirstNodeMatchType("Gather");
+  ASSERT_NE(gather, nullptr);
+  EXPECT_TRUE(loop::GetKernelBox(gather->GetOutDataAnchor(0)).IsExternKernel());
+  EXPECT_EQ(log.Recorder()->CountContains("--autofuse_enable_pass=gather"), 0U);
+  EXPECT_EQ(log.Recorder()->CountContains("--autofuse_enable_pass=split"), 0U);
 }
 
 }  // namespace ge

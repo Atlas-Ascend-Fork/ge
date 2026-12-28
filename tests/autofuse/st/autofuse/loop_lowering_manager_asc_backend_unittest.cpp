@@ -33,6 +33,7 @@
 #include "esb_graph.h"
 #include "compliant_op_desc_builder.h"
 #include "depends/runtime/src/runtime_stub.h"
+#include "scoped_autofuse_test_utils.h"
 #include <gtest/gtest.h>
 
 using namespace std;
@@ -6169,6 +6170,72 @@ TEST_F(LoopLoweringToAscBackendUT, AscendQuantSqrtModeLoweringToAscBackend) {
   ASSERT_EQ(LoweringManager::Lowering(node), GRAPH_SUCCESS);
   auto kernel = ge::loop::GetKernelBox(node->GetOutDataAnchor(0));
   ASSERT_FALSE(kernel.IsExternKernel());
+}
+
+/**
+ * 用例描述：NpuArch 2201 平台上，transpose/gather/slice/split 的 lowering 开关关闭时，包含 Transpose 和 Slice 的图
+ *           可以正常完成 lowering 并回退为外部 kernel，且不打印开关相关日志。
+ * 预置条件：
+ *   1. Autofuse 平台为 2201，transpose、slice 的 lowering 开关关闭。
+ * 测试步骤：
+ *   1. 构造 Data->Transpose->Abs->Exp->Slice->NetOutput 的图。
+ *   2. 执行 LoweringManager::LoweringGraph 和 LoweringManager::FusedLoopToAscBackendOp。
+ *   3. 检查 Transpose、Slice 节点的 kernel box 和过程中的日志。
+ * 预期结果：
+ *   1. Lowering 各阶段返回成功，Transpose、Slice 节点的 kernel box 为外部 kernel。
+ *   2. 日志中不包含 AUTOFUSE_FLAGS 开启提示、Drop lower result 和 transpose 开关断言失败的日志。
+ */
+TEST_F(LoopLoweringToAscBackendUT, DisabledTransposeAndSliceLoweringIsSilentOnForceDisablePlatform) {
+  const auto build_graph = [] {
+    es::Graph es_graph("graph");
+    auto data = es_graph.CreateInput(0, "data0", nullptr);
+    data.SetSymbolShape({"16", "32", "64"});
+    auto perms = CreateConst(es_graph, ge::DT_INT32, {3}, std::vector<int32_t>{1, 0, 2});
+    auto transpose = es::Transpose(data, perms);
+    transpose.SetSymbolShape({"32", "16", "64"});
+    auto abs = es::Abs(transpose);
+    abs.SetSymbolShape({"32", "16", "64"});
+    auto exp = es::Exp(abs);
+    exp.SetSymbolShape({"32", "16", "64"});
+    auto offset = CreateConst(es_graph, ge::DT_INT64, {3}, std::vector<int64_t>{0, 0, 1});
+    auto size = CreateConst(es_graph, ge::DT_INT32, {3}, std::vector<int32_t>{-1, -1, 32});
+    auto slice = es::Slice(exp, offset, size);
+    slice.SetSymbolShape({"32", "16", "32"});
+    es_graph.SetOutput(slice, 0);
+    auto graph = es_graph.Build();
+    return GraphUtilsEx::GetComputeGraph(*graph);
+  };
+  const auto expect_lowered_as_extern = [](const ComputeGraphPtr &cg) {
+    ASSERT_EQ(LoweringManager::LoweringGraph(cg), GRAPH_SUCCESS);
+    ASSERT_EQ(LoweringManager::FusedLoopToAscBackendOp(cg), GRAPH_SUCCESS);
+    const auto transpose = cg->FindFirstNodeMatchType("Transpose");
+    ASSERT_NE(transpose, nullptr);
+    EXPECT_TRUE(loop::GetKernelBox(transpose->GetOutDataAnchor(0)).IsExternKernel());
+    const auto slice = cg->FindFirstNodeMatchType("Slice");
+    ASSERT_NE(slice, nullptr);
+    EXPECT_TRUE(loop::GetKernelBox(slice->GetOutDataAnchor(0)).IsExternKernel());
+  };
+  auto &lowering_config = AutoFuseConfig::MutableLoweringConfig();
+  lowering_config.experimental_lowering_transpose = false;
+  lowering_config.experimental_lowering_slice = false;
+
+  ScopedLogRecorder log;
+  {
+    const ScopedAutofusePlatformGuard platform("3510");
+    ASSERT_EQ(platform.Status(), ge::SUCCESS);
+    expect_lowered_as_extern(build_graph());
+    EXPECT_GE(log.Recorder()->CountContains("--autofuse_enable_pass=slice"), 1U);
+    EXPECT_GE(log.Recorder()->CountContains("experimental_lowering_transpose"), 1U);
+  }
+
+  log.Recorder()->Clear();
+  {
+    const ScopedAutofusePlatformGuard platform("2201");
+    ASSERT_EQ(platform.Status(), ge::SUCCESS);
+    expect_lowered_as_extern(build_graph());
+    EXPECT_EQ(log.Recorder()->CountContains("--autofuse_enable_pass=slice"), 0U);
+    EXPECT_EQ(log.Recorder()->CountContains("experimental_lowering_transpose"), 0U);
+  }
 }
 
 }  // namespace ge
