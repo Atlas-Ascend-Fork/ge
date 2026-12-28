@@ -14,7 +14,7 @@ unregister_external_allocator(stream: int) -> None
 
 | 参数名 | 输入/输出 | 描述 |
 | --- | --- | --- |
-| stream | 输入 | 图ID。 |
+| stream | 输入 | Stream地址。 |
 
 ## 返回值说明
 
