@@ -1439,6 +1439,14 @@ TEST_F(ControlFlowCodegenUT, DirectSequentialStepsPreserveErrorsTraceAndContextL
   ASSERT_NO_FATAL_FAILURE(CompileDirectSequentialProgram(program, so));
 
   GertRuntimeStub runtime_stub;
+  const auto *funcs = KernelRegistry::GetInstance().FindKernelFuncs("CalcUnalignedTensorSizeFromStorage");
+  ASSERT_NE(funcs, nullptr);
+  auto calc_funcs = *funcs;
+  calc_funcs.trace_printer = [](const KernelContext *) -> std::vector<std::string> {
+    ADD_FAILURE() << "Built-in Exec_* must not invoke the registered trace printer";
+    return {};
+  };
+  runtime_stub.GetKernelStub().SetUp("CalcUnalignedTensorSizeFromStorage", calc_funcs);
   SyncResultProbe sync;
   for (const int level : {DLOG_ERROR, DLOG_INFO}) {
     runtime_stub.GetSlogStub().SetLevel(level);
@@ -1460,6 +1468,241 @@ TEST_F(ControlFlowCodegenUT, DirectSequentialStepsPreserveErrorsTraceAndContextL
       ASSERT_NO_FATAL_FAILURE(CheckDirectFailuresAndRecovery(events, runner, runtime_stub, run, sync, level));
       ASSERT_EQ(runner.Unload(), ACL_SUCCESS);
     }
+  }
+}
+
+struct KernelTraceProbe {
+  size_t runs = 0U;
+  size_t printers = 0U;
+  bool fail = false;
+  bool valid_context = true;
+  std::thread::id caller = std::this_thread::get_id();
+  bool ran_on_worker = false;
+};
+thread_local const KernelContext *last_trace_context = nullptr;
+
+ge::graphStatus RunKernelTraceProbe(KernelContext *context) {
+  auto *probe = context->GetInputValue<KernelTraceProbe *>(0U);
+  ++probe->runs;
+  probe->ran_on_worker = probe->ran_on_worker || (std::this_thread::get_id() != probe->caller);
+  last_trace_context = context;
+  return probe->fail ? ge::GRAPH_PARAM_INVALID : ge::GRAPH_SUCCESS;
+}
+
+std::string KernelTraceHexPayload() {
+  std::string payload;
+  for (size_t byte = 0U; byte < 200U; ++byte) {
+    payload += "0xab ";
+  }
+  return payload;
+}
+
+struct KernelTraceNameCase {
+  std::string name;
+  std::string payload;
+  bool include_node_name;
+};
+
+const std::vector<KernelTraceNameCase> &KernelTraceNameCases() {
+  static const std::vector<KernelTraceNameCase> cases{
+      {std::string(256U, 'b'), "boundary_256_payload: " + std::string(2000U, 'b') + "tail", true},
+      {std::string(257U, 'c'), "boundary_257_payload: " + std::string(2000U, 'c') + "tail", false},
+      {"op[0]", "bracket_pair_payload: " + std::string(2000U, 'd') + "tail", false},
+      {"op]x", "closing_bracket_payload: " + std::string(2000U, 'e') + "tail", false},
+      {"op[a", "opening_bracket_payload: " + std::string(2000U, 'f') + "tail", true}};
+  return cases;
+}
+
+std::vector<std::string> PrintKernelTraceProbe(const KernelContext *context) {
+  auto *probe = context->GetInputValue<KernelTraceProbe *>(0U);
+  ++probe->printers;
+  probe->valid_context = probe->valid_context && (last_trace_context == context);
+  const auto *info = static_cast<const KernelExtendInfo *>(context->GetContext()->kernel_extend_info);
+  const std::string name = info->GetKernelName();
+  if (name == "trace_empty") {
+    return {};
+  }
+  for (const auto &test_case : KernelTraceNameCases()) {
+    if (name == test_case.name) {
+      return {test_case.payload};
+    }
+  }
+  if (name.size() > 1024U) {
+    return {"long node detail", std::string(5000U, 'y') + "tail"};
+  }
+  return {"Tiling cache status: hit\nsecond line",
+          "Tiling address offset 64, Tiling data(200 bytes): " + KernelTraceHexPayload(), "",
+          std::string(5000U, 'x') + "tail"};
+}
+REGISTER_KERNEL(Om2KernelTraceProbe).RunFunc(RunKernelTraceProbe).TracePrinter(PrintKernelTraceProbe);
+REGISTER_KERNEL(Om2KernelTraceAbsent).RunFunc(RunKernelTraceProbe);
+
+void CompileKernelTraceProgram(const size_t threads, GertModelDataFile &so) {
+  ProgramInfo program;
+  control_flow_fixture::InitializeBranchResources(program);
+  program.main.root_region_index = 0U;
+  program.main.regions.resize(1U);
+  std::vector<std::string> names{"trace_details", "trace_empty", "trace_absent", std::string(1200U, 'n')};
+  for (const auto &test_case : KernelTraceNameCases()) {
+    names.push_back(test_case.name);
+  }
+  for (uint32_t i = 0U; i < names.size(); ++i) {
+    KernelProgramInfo kernel;
+    program_body_fixture::UseRegisteredKernel(kernel, i == 2U ? "Om2KernelTraceAbsent" : "Om2KernelTraceProbe", {{0U}});
+    kernel.execution_node_name = names[i];
+    program.main.kernels.push_back(std::move(kernel));
+    program.main.regions[0].steps.push_back(control_flow_fixture::KernelStep(i));
+    if (i > 0U) {
+      program.main.kernel_dependencies.push_back({i - 1U, i});
+    }
+  }
+  ge::GetThreadLocalContext().SetGraphOption(
+      {{"ge.buildConfig", "make -s CXXFLAGS='-std=c++17 -fPIC -O0 -D_GLIBCXX_USE_CXX11_ABI=0'"}});
+  ProgramBodyCodegenOption option;
+  option.model_name = "kernel_trace_" + std::to_string(threads);
+  option.source_file_name = option.model_name + ".cpp";
+  option.makefile_file_name = "Makefile";
+  option.thread_num = threads;
+  ProgramBodyCodegenResult generated;
+  ASSERT_EQ(ProgramBodyCodegen().Generate(program, option, generated), ge::SUCCESS);
+  ASSERT_EQ(
+      ge::Om2Utils::CompileGeneratedCppToSo(generated.artifacts, {option.model_name, option.model_name, 0U}, so, false),
+      ge::SUCCESS);
+}
+
+void ExpectSegmentedTraceMessage(GertRuntimeStub &runtime, const std::string &prefix, const std::string &message) {
+  const std::string header = "OM2 TraceKernelDetails: " + prefix;
+  std::string reconstructed;
+  size_t chunks = 0U;
+  for (const auto &log : runtime.GetSlogStub().GetLogs(DLOG_INFO)) {
+    const auto pos = log.content.find(header);
+    if (pos != std::string::npos) {
+      const auto chunk = log.content.substr(pos + header.size());
+      if (reconstructed.empty() && (chunk.find(message.substr(0U, 16U)) != 0U)) {
+        continue;
+      }
+      EXPECT_EQ(log.content.find("[OM2]"), std::string::npos);
+      EXPECT_EQ(log.content.find("[OM2] RunKernel:"), std::string::npos);
+      reconstructed += chunk;
+      EXPECT_LT(log.content.size(), 1024U);
+      ++chunks;
+      if (reconstructed.size() >= message.size()) {
+        break;
+      }
+    }
+  }
+  EXPECT_GT(chunks, 1U);
+  EXPECT_EQ(reconstructed, message);
+}
+
+void ExpectTraceTilingBytes(GertRuntimeStub &runtime) {
+  const std::string header = "Tiling address offset 64, Tiling data(200 bytes): ";
+  const auto expected = header + KernelTraceHexPayload();
+  std::string reconstructed;
+  size_t chunks = 0U;
+  for (const auto &log : runtime.GetSlogStub().GetLogs(DLOG_INFO)) {
+    if (log.content.find("OM2 TraceKernelDetails: [KernelTrace][trace_details]") == std::string::npos) {
+      continue;
+    }
+    size_t column = 0U;
+    // slog adds [INFO]; file:line, KernelTrace and node supply the other three closing brackets.
+    for (size_t field = 0U; field < 4U; ++field) {
+      const auto bracket = log.content.find(']', column);
+      ASSERT_NE(bracket, std::string::npos);
+      column = bracket + 1U;
+    }
+    const auto payload = log.content.substr(column);
+    if (reconstructed.empty() && (payload.find(header) != 0U)) {
+      continue;
+    }
+    reconstructed += payload;
+    ++chunks;
+    if (reconstructed.size() >= expected.size()) {
+      break;
+    }
+  }
+  ASSERT_EQ(reconstructed, expected);
+  EXPECT_GT(chunks, 1U);
+  size_t bytes = 0U;
+  for (size_t offset = header.size(); offset < reconstructed.size(); offset += 5U) {
+    EXPECT_EQ(reconstructed.substr(offset, 5U), "0xab ");
+    ++bytes;
+  }
+  EXPECT_EQ(bytes, 200U);
+}
+
+void ExpectKernelTraceDetails(GertRuntimeStub &runtime) {
+  const auto logs = runtime.GetSlogStub().GetLogs(DLOG_INFO);
+  const auto count = [&](const std::string &text) {
+    return std::count_if(logs.begin(), logs.end(),
+                         [&](const auto &log) { return log.content.find(text) != std::string::npos; });
+  };
+  for (const auto *name : {"trace_details", "trace_empty", "trace_absent"}) {
+    EXPECT_EQ(count(std::string("[OM2] RunKernel: [KernelTrace][") + name + "]"), 1);
+  }
+  const std::string detail = "OM2 TraceKernelDetails: [KernelTrace][trace_details]";
+  EXPECT_EQ(count(detail + "Tiling cache status: hit"), 1);
+  EXPECT_EQ(count(detail + "second line"), 1);
+  ASSERT_NO_FATAL_FAILURE(ExpectTraceTilingBytes(runtime));
+  EXPECT_EQ(count("OM2 TraceKernelDetails: [KernelTrace][trace_empty]"), 0);
+  EXPECT_EQ(count("OM2 TraceKernelDetails: [KernelTrace][trace_absent]"), 0);
+  EXPECT_EQ(count("[OM2] TraceKernelDetails:"), 0);
+  EXPECT_EQ(count("[KernelTrace][Detail]"), 0);
+  EXPECT_EQ(count("[OM2] RunKernel: [KernelTrace][" + std::string(1200U, 'n') + "]"), 1);
+  EXPECT_EQ(count("[KernelTrace][" + std::string(256U, 'n') + "]"), 0);
+  EXPECT_EQ(count("OM2 TraceKernelDetails: long node detail"), 1);
+  EXPECT_EQ(count("[KernelTraceDetail]"), 0);
+  ExpectSegmentedTraceMessage(runtime, "[KernelTrace][trace_details]", std::string(5000U, 'x') + "tail");
+  ExpectSegmentedTraceMessage(runtime, "", std::string(5000U, 'y') + "tail");
+  for (const auto &test_case : KernelTraceNameCases()) {
+    EXPECT_EQ(count("[OM2] RunKernel: [KernelTrace][" + test_case.name + "]"), 1);
+    const std::string prefix = test_case.include_node_name ? "[KernelTrace][" + test_case.name + "]" : "";
+    EXPECT_EQ(count("OM2 TraceKernelDetails: " + prefix + test_case.payload.substr(0U, 16U)), 1);
+    if (!test_case.include_node_name) {
+      EXPECT_EQ(count("OM2 TraceKernelDetails: [KernelTrace][" + test_case.name.substr(0U, 256U)), 0);
+    }
+    ExpectSegmentedTraceMessage(runtime, prefix, test_case.payload);
+  }
+}
+
+TEST_F(ControlFlowCodegenUT, RegisteredKernelTracePrintsDetailsInSerialAndWorkerThreads) {
+  // slow_test_limit = 10000
+  // Compiles generated model SOs as part of this test.
+  for (const size_t threads : {1U, 3U}) {
+    GertModelDataFile so;
+    ASSERT_NO_FATAL_FAILURE(CompileKernelTraceProgram(threads, so));
+    GertRuntimeStub runtime;
+    runtime.GetSlogStub().SetLevel(DLOG_INFO);
+    KernelTraceProbe probe;
+    ge::om2_test::GeneratedModelRunner runner;
+    ASSERT_TRUE(runner.Open(so)) << runner.Error();
+    GertModelDynamicLoadConfig dynamic;
+    dynamic.rt_session = &probe;
+    GertModelLoadConfig load;
+    load.dynamic_config = &dynamic;
+    ASSERT_EQ(runner.Load(load), ACL_SUCCESS);
+    GertModelRunConfig run;
+    for (const int level : {DLOG_INFO, DLOG_ERROR, DLOG_INFO}) {
+      runtime.GetSlogStub().SetLevel(level);
+      runtime.GetSlogStub().Clear();
+      probe = {};
+      ASSERT_EQ(runner.Run(run), ACL_SUCCESS);
+      EXPECT_EQ(probe.runs, 4U + KernelTraceNameCases().size());
+      EXPECT_EQ(probe.ran_on_worker, threads > 1U);
+      EXPECT_EQ(probe.printers, level == DLOG_INFO ? 3U + KernelTraceNameCases().size() : 0U);
+      EXPECT_TRUE(probe.valid_context);
+      if (level == DLOG_INFO) {
+        ExpectKernelTraceDetails(runtime);
+      }
+    }
+    probe = {};
+    probe.fail = true;
+    runtime.GetSlogStub().Clear();
+    EXPECT_EQ(runner.Run(run), ACL_ERROR_FAILURE);
+    EXPECT_EQ(probe.runs, 1U);
+    EXPECT_EQ(probe.printers, 0U);
+    EXPECT_EQ(runtime.GetSlogStub().FindLog(DLOG_INFO, "[KernelTrace][trace_details]"), -1);
+    ASSERT_EQ(runner.Unload(), ACL_SUCCESS);
   }
 }
 

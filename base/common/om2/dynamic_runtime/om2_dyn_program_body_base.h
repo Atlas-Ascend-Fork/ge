@@ -366,6 +366,8 @@ class OM2_PRIVATE ProgramBodyBase {
     const auto ret = ToAclStatus(entry.fn(entry.context));
     if ((ret == ACL_SUCCESS) && runtime_.kernel_trace_enabled) {
       OM2_LOGI("[KernelTrace][%s]", program[kernel_index].execution_node_name);
+      TraceKernelDetails(&runtime_, program[kernel_index].execution_node_name, program[kernel_index].kernel_type,
+                         entry.context);
     }
     return ret;
   }

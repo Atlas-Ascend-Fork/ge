@@ -10,6 +10,7 @@
 
 #include "runtime/om2_dyn_runtime_internal.h"
 #include <cstring>
+#include "base/log_types.h"
 #include "runtime/om2_dyn_runtime_detail.h"
 #include "runtime/om2_dyn_runtime_init.h"
 
@@ -155,6 +156,54 @@ aclError InitModelDescResource(const GeneratedModelDescDef &model_def, std::uniq
 }
 
 }  // namespace
+void TraceKernelDetails(Runtime *runtime, const char *node_name, const char *kernel_type,
+                        const gert::KernelContext *context) {
+  if ((runtime == nullptr) || (node_name == nullptr) || (kernel_type == nullptr) || (context == nullptr)) {
+    return;
+  }
+  const auto &funcs = AsRuntime(*runtime).kernel_funcs_;
+  const auto iter = funcs.find(kernel_type);
+  if ((iter == funcs.cend()) || (iter->second == nullptr) || (iter->second->trace_printer == nullptr)) {
+    return;
+  }
+  const auto msgs = iter->second->trace_printer(context);
+  if (msgs.empty()) {
+    return;
+  }
+  // Omit oversized or delimiter-containing names so parsers do not see truncated or false kernel nodes.
+  constexpr size_t kMaxNodeNameLength = 256U;
+  // Upper bound for process name, time, module, file:line, PID and TID metadata in the log header.
+  constexpr size_t kLogHeaderUpperBound = 384U;
+  const auto name_length = std::strlen(node_name);
+  const bool include_node_name = (name_length <= kMaxNodeNameLength) && (std::strchr(node_name, ']') == nullptr);
+  const auto header_length =
+      kLogHeaderUpperBound + (include_node_name ? sizeof("OM2 TraceKernelDetails: [KernelTrace][]") + name_length
+                                                : sizeof("OM2 TraceKernelDetails: "));
+  const size_t max_length = MSG_LENGTH > header_length ? MSG_LENGTH - header_length : 1U;
+  for (const auto &msg : msgs) {
+    size_t line_start = 0U;
+    while (line_start < msg.size()) {
+      const auto newline = msg.find('\n', line_start);
+      const auto end = newline == std::string::npos ? msg.size() : newline;
+      for (size_t offset = line_start; offset < end;) {
+        const auto length = std::min(end - offset, max_length);
+        if (include_node_name) {
+          DlogRecord(OM2_MODULE_NAME, DLOG_INFO, "[%s:%d] %" PRIu64 " OM2 TraceKernelDetails: [KernelTrace][%s]%.*s",
+                     DLOG_FILE_NAME, __LINE__, Om2GetTid(), node_name, static_cast<int>(length), msg.data() + offset);
+        } else {
+          DlogRecord(OM2_MODULE_NAME, DLOG_INFO, "[%s:%d] %" PRIu64 " OM2 TraceKernelDetails: %.*s", DLOG_FILE_NAME,
+                     __LINE__, Om2GetTid(), static_cast<int>(length), msg.data() + offset);
+        }
+        offset += length;
+      }
+      if (newline == std::string::npos) {
+        break;
+      }
+      line_start = newline + 1U;
+    }
+  }
+}
+
 OM2_COLD_NOINLINE aclError RuntimeImpl::InitSerializedResources() {
   const auto ret =
       InitComputeNodeResources(kOm2Model.metadata.compute_nodes, compute_node_info_holders_, compute_node_infos_);

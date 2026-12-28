@@ -267,6 +267,8 @@ struct OM2_PRIVATE ExecView {
 struct OM2_PRIVATE Runtime {
   bool kernel_trace_enabled{false};  // INFO enablement sampled once before each execution phase.
 };
+OM2_PRIVATE void TraceKernelDetails(Runtime *runtime, const char *node_name, const char *kernel_type,
+                                    const gert::KernelContext *context);
 OM2_PRIVATE int32_t LoadAicpuBinFile(Runtime &runtime, gert::Chain &output, const char *json_path);
 OM2_PRIVATE int32_t LoadAicpuBinFile(Runtime &runtime, gert::Chain &output, gert::Chain &lease, const char *json_path);
 OM2_PRIVATE int32_t LoadCustAicpuBin(Runtime &runtime, gert::Chain &output, gert::Chain &lease, const char *key);
