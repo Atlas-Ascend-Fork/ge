@@ -1824,7 +1824,7 @@ uint64_t Om2ModelExecutor::GetStepId() const {
 
 aclrtStream Om2ModelExecutor::GetOrCreateProfStream() {
   if (impl_->prof_stream_ == nullptr) {
-    GE_ASSERT_RT_OK(rtStreamCreateWithFlags(&impl_->prof_stream_, 0, RT_STREAM_DEFAULT));
+    GE_ASSERT_RT_OK(rtStreamCreateWithFlags(&impl_->prof_stream_, 0, RT_STREAM_FORBIDDEN_DEFAULT));
   }
   return impl_->prof_stream_;
 }
