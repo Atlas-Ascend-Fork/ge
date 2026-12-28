@@ -291,7 +291,24 @@ MAKE_POINTWISE_INST3(Where);
 
 MAKE_POINTWISE_UNIMPLEMENT_INST4(RandInt64);
 
-MAKE_POINTWISE_DTYPE_INST1(Cast);
+inline LoopVar Cast(const LoopVar &x, ge::DataType data_type, bool auto_inserted = false) {
+  GE_WARN_ASSERT(x.IsValid());
+  LoopKernel kernel = [data_type, auto_inserted](const std::vector<CseVar> &vars) -> CseVar {
+    return Ops()->Cast(vars[0], data_type, auto_inserted);
+  };
+  PrintKernel readable = [data_type](const std::vector<std::string> &var_names) -> std::string {
+    std::stringstream ss;
+    ss << "ops.Cast(" << var_names[0] << ", " << TypeUtils::DataTypeToSerialString(data_type) << ")";
+    return ss.str();
+  };
+  InferDtypeKernel inferdtype = [data_type](const std::vector<DataType> &inputs, std::vector<DataType> &outputs) {
+    outputs.emplace_back(data_type);
+    return AutofuseUtils::CallAscirInferDataType<ascir_op::Cast>(inputs, outputs) == SUCCESS;
+  };
+  return LoopVar(
+      std::make_shared<PointwiseOp>(kernel, std::vector<LoopOpPtr>{x.Op()}, "ops.Cast", readable, inferdtype));
+}
+
 MAKE_POINTWISE_DTYPE_UNIMPLEMENT_INST1(Ceil2Int);
 MAKE_POINTWISE_DTYPE_UNIMPLEMENT_INST1(Floor2Int);
 MAKE_POINTWISE_DTYPE_UNIMPLEMENT_INST1(IndexExpr);

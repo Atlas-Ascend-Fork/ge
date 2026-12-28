@@ -2549,7 +2549,10 @@ REGISTER_LOWERING(Cast) {
   GE_ASSERT_TRUE(ge::AttrUtils::GetInt(node->GetOpDesc(), "dst_type", data_type));
   LOWERING_WARN_RECORD_REASON(static_cast<ge::DataType>(data_type) != ge::DT_BOOL, node,
                               "Dst type does not support bool.");
-  loop::Store(node->GetOutDataAnchor(0), loop::Cast(x, static_cast<ge::DataType>(data_type)));
+  bool auto_inserted = false;
+  (void)AttrUtils::GetBool(node->GetOpDesc(), kAutoFuseInsertedCastAttr, auto_inserted);
+  auto result = loop::Cast(x, static_cast<ge::DataType>(data_type), auto_inserted);
+  loop::Store(node->GetOutDataAnchor(0), result);
   return GRAPH_SUCCESS;
 }
 

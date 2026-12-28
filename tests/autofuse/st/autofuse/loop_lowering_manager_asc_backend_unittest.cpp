@@ -1996,6 +1996,71 @@ TEST_F(LoopLoweringToAscBackendUT, AddLayerNormCastPreservesMaterializedFp16Boun
   EXPECT_GE(materialized_count, 2U);
 }
 
+TEST_F(LoopLoweringToAscBackendUT, CastCseSeparatesAutoInsertedMarker) {
+  loop::AscOverrides overrides("graph");
+  overrides.SetLoopAxis(loop::LoopAxis::FromDims({Symbol(2)}));
+  const auto input = overrides.Scalar("1", DT_FLOAT);
+  const auto normal = overrides.Cast(input, DT_FLOAT16);
+  const auto automatic = overrides.Cast(input, DT_FLOAT16, true);
+  ASSERT_TRUE(normal.IsValid());
+  ASSERT_TRUE(automatic.IsValid());
+  EXPECT_NE(normal, automatic);
+  EXPECT_EQ(normal, overrides.Cast(input, DT_FLOAT16));
+  EXPECT_EQ(normal, overrides.Cast(input, DT_FLOAT16, false));
+  EXPECT_EQ(automatic, overrides.Cast(input, DT_FLOAT16, true));
+  const auto normal_asc = normal.Get<loop::AscVar>();
+  ASSERT_NE(normal_asc, nullptr);
+  EXPECT_FALSE(AttrUtils::HasAttr(normal_asc->Src()->GetOpDesc(), kAutoFuseInsertedCastAttr));
+  const auto asc = automatic.Get<loop::AscVar>();
+  ASSERT_NE(asc, nullptr);
+  bool marked = false;
+  ASSERT_TRUE(AttrUtils::GetBool(asc->Src()->GetOpDesc(), kAutoFuseInsertedCastAttr, marked));
+  EXPECT_TRUE(marked);
+
+  loop::AscOverrides reverse_overrides("reverse_graph");
+  reverse_overrides.SetLoopAxis(loop::LoopAxis::FromDims({Symbol(2)}));
+  const auto reverse_input = reverse_overrides.Scalar("1", DT_FLOAT);
+  const auto reverse_automatic = reverse_overrides.Cast(reverse_input, DT_FLOAT16, true);
+  const auto reverse_normal = reverse_overrides.Cast(reverse_input, DT_FLOAT16);
+  ASSERT_TRUE(reverse_automatic.IsValid());
+  ASSERT_TRUE(reverse_normal.IsValid());
+  EXPECT_NE(reverse_automatic, reverse_normal);
+  const auto reverse_asc = reverse_normal.Get<loop::AscVar>();
+  ASSERT_NE(reverse_asc, nullptr);
+  EXPECT_FALSE(AttrUtils::HasAttr(reverse_asc->Src()->GetOpDesc(), kAutoFuseInsertedCastAttr));
+}
+
+TEST_F(LoopLoweringToAscBackendUT, AutoInsertedCastMarkerSurvivesLowering) {
+  auto input = es_graph_->CreateInput(0, "x", nullptr);
+  input.SetSymbolShape({"32", "64"});
+  auto downcast = es::Cast(input, DT_FLOAT16);
+  downcast.SetSymbolShape({"32", "64"});
+  es_graph_->SetOutput(downcast, 0);
+  auto graph = es_graph_->Build();
+  const auto cg = GraphUtilsEx::GetComputeGraph(*graph);
+  ASSERT_NE(cg, nullptr);
+  const auto cast = cg->FindFirstNodeMatchType("Cast");
+  ASSERT_NE(cast, nullptr);
+  ASSERT_TRUE(AttrUtils::SetBool(cast->GetOpDesc(), kAutoFuseInsertedCastAttr, true));
+  ASSERT_EQ(LoweringManager::LoweringGraph(cg), GRAPH_SUCCESS);
+  ASSERT_EQ(LoweringManager::FusedLoopToAscBackendOp(cg), GRAPH_SUCCESS);
+  bool found_marked_cast = false;
+  for (const auto &node : cg->GetDirectNode()) {
+    const auto attr = node->GetOpDesc()->GetAttrsGroup<AutoFuseAttrs>();
+    if (attr == nullptr || attr->GetAscGraph() == nullptr) {
+      continue;
+    }
+    for (const auto &asc_node : attr->GetAscGraph()->GetAllNodes()) {
+      bool auto_inserted = false;
+      if (asc_node->GetType() == kCastType &&
+          AttrUtils::GetBool(asc_node->GetOpDesc(), kAutoFuseInsertedCastAttr, auto_inserted) && auto_inserted) {
+        found_marked_cast = true;
+      }
+    }
+  }
+  EXPECT_TRUE(found_marked_cast);
+}
+
 TEST_F(LoopLoweringToAscBackendUT, CastExpCastPreservesFp16RoundingBoundaries) {
   auto input = es_graph_->CreateInput(0, "x", nullptr);
   input.SetSymbolShape({"32", "64"});
