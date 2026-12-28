@@ -211,7 +211,7 @@ checkopts()
         THREAD_NUM=$OPTARG
         ;;
       v)
-        VERBOSE="VERBOSE=1"
+        VERBOSE="--verbose"
         ;;
 
       p)
@@ -349,11 +349,11 @@ build_graphengine()
     echo "execute command: cmake ${CMAKE_ARGS} .. failed."
     return 1
   fi
-  make ${VERBOSE} select_targets -j${THREAD_NUM}
+  cmake --build . --target select_targets --parallel "${THREAD_NUM}" ${VERBOSE}
 
   if [ $? -ne 0 ]
   then
-    echo "execute command: make ${VERBOSE} -j${THREAD_NUM} && make install failed."
+    echo "CMake build failed."
     return 1
   fi
   # LLT directly uses build outputs; do not install or generate release packages here.
@@ -485,7 +485,8 @@ if [[ "X$ENABLE_GE_UT" = "Xon" ]] || [[ "X$ENABLE_RT2_UT" = "Xon" ]] || [[ "X$EN
 
       echo "---------------- Dflow Udf UT Run Start ----------------"
       echo "---------------- Dflow dependency build start ----------------"
-      make ${VERBOSE} ge_compiler ge_runner_v2 ut_libge_helper_utest ut_llm_engine_utest -j${THREAD_NUM}
+      cmake --build . --target ge_compiler ge_runner_v2 ut_libge_helper_utest ut_llm_engine_utest \
+        --parallel "${THREAD_NUM}" ${VERBOSE}
       if [[ "$?" -ne 0 ]]; then
         echo "!!! Dflow dependency build failed, PLEASE CHECK YOUR CHANGES !!!"
         exit 1

@@ -147,7 +147,7 @@ checkopts()
         THREAD_NUM=$OPTARG
         ;;
       v)
-        VERBOSE="VERBOSE=1"
+        VERBOSE="--verbose"
         ;;
       p)
         PLATFORM=$OPTARG
@@ -345,14 +345,15 @@ build_air()
         -D ENABLE_LLT_PKG=${ENABLE_LLT_PKG} \
         .. || return 1
   if [ "X$ENABLE_AICPU_LLT" = "Xon" ] || [ "X$ENABLE_FE_LLT" = "Xon" ] || [ "X$ENABLE_TEFUSION_LLT" = "Xon" ] || [ "X$ENABLE_FFTS_LLT" = "Xon" ] || [ "X$ENABLE_DVPP_LLT" = "Xon" ] || [ "X$ENABLE_RTS_LLT" = "Xon" ] || [ "X$ENABLE_HCCE_LLT" = "Xon" ];then
-    make ${VERBOSE} select_targets -j${THREAD_NUM}
+    cmake --build . --target select_targets --parallel "${THREAD_NUM}" ${VERBOSE}
   else
-    make ${VERBOSE} select_targets -j${THREAD_NUM} && make install
+    cmake --build . --target select_targets --parallel "${THREAD_NUM}" ${VERBOSE} &&
+      cmake --build . --target install
   fi
 
   if [ $? -ne 0 ]
   then
-    echo "execute command: make ${VERBOSE} -j${THREAD_NUM} && make install failed."
+    echo "CMake build failed."
     return 1
   fi
   echo "AIR build success!"
