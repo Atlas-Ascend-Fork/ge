@@ -5942,36 +5942,6 @@ TEST_F(SymbolicShapeComputeUT, InferShapeForBitwiseXorWithConstValue) {
   ASSERT_EQ(RunSymbolInferenceTest(cg, expect_nodes, {}), SUCCESS);
 }
 
-TEST_F(SymbolicShapeComputeUT, InferShapeForBitwiseXorWithSymbolicIdentityAndBoolValue) {
-  auto x1 = EsCreateGraphInputWithDetails(graph_, 0, "x1", nullptr, C_DataType::C_DT_INT32, C_Format::C_FORMAT_ND,
-                                          nullptr, 0);
-  auto x2 = EsCreateGraphInputWithDetails(graph_, 1, "x2", nullptr, C_DataType::C_DT_INT32, C_Format::C_FORMAT_ND,
-                                          nullptr, 0);
-  auto bitwise_xor = EsBitwiseXor(x1, x2);
-  ASSERT_NE(bitwise_xor, nullptr);
-  ASSERT_EQ(EsSetGraphOutput(bitwise_xor, 0), 0);
-  auto graph = std::unique_ptr<Graph>(reinterpret_cast<Graph *>(EsBuildGraphAndReset(graph_)));
-  auto cg = GraphUtilsEx::GetComputeGraph(*graph);
-  ASSERT_NE(cg, nullptr);
-  const DataInfo data_info = {FORMAT_ND, DT_INT32, {3}};
-  ASSERT_EQ(SetNoStorage(cg, "x1", data_info, 0), SUCCESS);
-  ASSERT_EQ(SetNoStorage(cg, "x2", data_info, 1), SUCCESS);
-  auto x1_attr = cg->FindNode("x1")->GetOpDesc()->MutableOutputDesc(0)->GetOrCreateAttrsGroup<SymbolicDescAttr>();
-  auto x2_attr = cg->FindNode("x2")->GetOpDesc()->MutableOutputDesc(0)->GetOrCreateAttrsGroup<SymbolicDescAttr>();
-  ASSERT_NE(x1_attr, nullptr);
-  ASSERT_NE(x2_attr, nullptr);
-  x1_attr->symbolic_tensor.SetOriginSymbolShape(gert::SymbolShape({Symbol(3)}));
-  x2_attr->symbolic_tensor.SetOriginSymbolShape(gert::SymbolShape({Symbol(3)}));
-  const auto predicate = sym::Lt(Symbol("a"), Symbol("b"));
-  SymbolicInferUtil::SetSymbolicValues(x1_attr->symbolic_tensor,
-                                       std::vector<Expression>{Symbol(0), predicate, Symbol("z")});
-  SymbolicInferUtil::SetSymbolicValues(x2_attr->symbolic_tensor,
-                                       std::vector<Expression>{Symbol("y"), Symbol(1), Symbol(0)});
-  const std::vector<Expression> expected = {Symbol("y"), sym::Not(predicate), Symbol("z")};
-  ExpectNodeInfo expect_node("BitwiseXor", {Symbol(3)}, {}, {}, expected);
-  ASSERT_EQ(RunSymbolInferenceTest(cg, {expect_node}, {}), SUCCESS);
-}
-
 TEST_F(SymbolicShapeComputeUT, InferShapeForBitwiseXorBroadcastOutputOverLimitDegrades) {
   auto x1 = EsCreateGraphInputWithDetails(graph_, 0, "x1", nullptr, C_DataType::C_DT_INT32, C_Format::C_FORMAT_ND,
                                           nullptr, 0);

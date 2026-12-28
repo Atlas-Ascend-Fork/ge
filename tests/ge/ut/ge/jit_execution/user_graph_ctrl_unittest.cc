@@ -12,6 +12,7 @@
 #include <chrono>
 #include "ge_graph_dsl/graph_dsl.h"
 #include "es_ge_test_ops.h"
+#include "es_ge_test_ops_c.h"
 #include "graph/utils/graph_utils_ex.h"
 #include "jit_execution/user_graph_ctrl.h"
 #include "stub/gert_runtime_stub.h"
@@ -116,6 +117,50 @@ class UserGraphControlUT : public testing::Test {
     ctrl->RunGraphAsync(task);
     EXPECT_EQ(future.get(), SUCCESS);
     return SUCCESS;
+  }
+
+  void RunAsyncAndCheckFailedCallback(UserGraphControl &ctrl, std::vector<gert::Tensor> &inputs) {
+    std::mutex done_mutex;
+    std::condition_variable done_cv;
+    int32_t callback_count = 0;
+    Status callback_status = SUCCESS;
+    bool outputs_empty = false;
+    const RunAsyncCallbackV2 callback = [&](Status status, std::vector<gert::Tensor> &outputs) {
+      const std::lock_guard<std::mutex> lock(done_mutex);
+      ++callback_count;
+      callback_status = status;
+      outputs_empty = outputs.empty();
+      done_cv.notify_all();
+    };
+    auto task = MakeUnique<UserGraphExecution>(0U, inputs, callback, 0);
+    ctrl.RunGraphAsync(task);
+
+    // 先等待首次回调，确保调度线程已将任务提交到 worker 并递增过 in_flight_tasks_
+    bool notified = false;
+    {
+      std::unique_lock<std::mutex> lock(done_mutex);
+      notified = done_cv.wait_for(lock, std::chrono::seconds(5), [&]() { return callback_count > 0; });
+    }
+    // 再等待 worker 排空，确保任何潜在的迟到/二次回调已结束且无并发写
+    bool drained = false;
+    {
+      std::unique_lock<std::mutex> lock(ctrl.in_flight_mutex_);
+      drained =
+          ctrl.in_flight_cv_.wait_for(lock, std::chrono::seconds(3), [&]() { return ctrl.in_flight_tasks_ == 0U; });
+    }
+    EXPECT_TRUE(notified);
+    ASSERT_TRUE(drained);
+    {
+      const std::lock_guard<std::mutex> lock(done_mutex);
+      EXPECT_EQ(callback_count, 1);
+      EXPECT_EQ(callback_status, FAILED);
+      EXPECT_TRUE(outputs_empty);
+    }
+    EXPECT_EQ(ctrl.Finalize(), SUCCESS);
+    {
+      const std::lock_guard<std::mutex> lock(done_mutex);
+      EXPECT_EQ(callback_count, 1);
+    }
   }
 };
 
@@ -834,6 +879,292 @@ TEST_F(UserGraphControlUT, RunGraphAsync_ReleasesTaskResourcesBeforeFinalize) {
         ctrl->in_flight_cv_.wait_for(lock, std::chrono::seconds(3), [&]() { return ctrl->in_flight_tasks_ == 0U; }));
   }
   EXPECT_EQ(ctrl->Finalize(), SUCCESS);
+  EXPECT_EQ(graph_manager.Finalize(), SUCCESS);
+}
+
+TEST_F(UserGraphControlUT, RunGraphAsync_AutoFuseSymEngineException_NotifiesCallbackInsteadOfHang) {
+  // slow_test_limit = 3000，首次执行包含 AutoFuse 符号推导、图编译和模型加载。
+  const auto binary_broadcast_infer = [](Operator &op) -> graphStatus {
+    auto op_desc = OpDescUtils::GetOpDescFromOperator(op);
+    if (op_desc == nullptr) {
+      return GRAPH_FAILED;
+    }
+    const auto x2_desc = op_desc->GetInputDescPtr(1U);
+    auto out_desc = op_desc->MutableOutputDesc(0U);
+    if (x2_desc == nullptr || out_desc == nullptr) {
+      return GRAPH_FAILED;
+    }
+    out_desc->SetShape(x2_desc->GetShape());
+    out_desc->SetOriginShape(x2_desc->GetOriginShape());
+    out_desc->SetDataType(x2_desc->GetDataType());
+    out_desc->SetOriginDataType(x2_desc->GetOriginDataType());
+    return GRAPH_SUCCESS;
+  };
+  const auto equal_infer = [binary_broadcast_infer](Operator &op) -> graphStatus {
+    if (binary_broadcast_infer(op) != GRAPH_SUCCESS) {
+      return GRAPH_FAILED;
+    }
+    auto op_desc = OpDescUtils::GetOpDescFromOperator(op);
+    auto out_desc = op_desc->MutableOutputDesc(0U);
+    out_desc->SetDataType(DT_BOOL);
+    out_desc->SetOriginDataType(DT_BOOL);
+    return GRAPH_SUCCESS;
+  };
+  const auto cast_infer = [](Operator &op) -> graphStatus {
+    auto op_desc = OpDescUtils::GetOpDescFromOperator(op);
+    if (op_desc == nullptr) {
+      return GRAPH_FAILED;
+    }
+    const auto in_desc = op_desc->GetInputDescPtr(0U);
+    auto out_desc = op_desc->MutableOutputDesc(0U);
+    if (in_desc == nullptr || out_desc == nullptr) {
+      return GRAPH_FAILED;
+    }
+    out_desc->SetShape(in_desc->GetShape());
+    out_desc->SetOriginShape(in_desc->GetOriginShape());
+    int64_t dst_type = static_cast<int64_t>(DT_INT32);
+    (void)AttrUtils::GetInt(op_desc, "dst_type", dst_type);
+    const DataType target_dtype = static_cast<DataType>(dst_type);
+    out_desc->SetDataType(target_dtype);
+    out_desc->SetOriginDataType(target_dtype);
+    return GRAPH_SUCCESS;
+  };
+  auto &info_stores = const_cast<std::map<std::string, OpsKernelInfoStorePtr> &>(
+      OpsKernelManager::GetInstance().GetAllOpsKernelInfoStores());
+  const auto install_op = [&info_stores](const EnvInstaller &op) {
+    op.Install();
+    op.InstallTo(info_stores);
+  };
+  install_op(FakeOp("Minimum")
+                 .Inputs({"x1", "x2"})
+                 .Outputs({"y"})
+                 .InfoStoreAndBuilder("AIcoreEngine")
+                 .InferShape(binary_broadcast_infer));
+  install_op(FakeOp("Maximum")
+                 .Inputs({"x1", "x2"})
+                 .Outputs({"y"})
+                 .InfoStoreAndBuilder("AIcoreEngine")
+                 .InferShape(binary_broadcast_infer));
+  install_op(
+      FakeOp("Equal").Inputs({"x1", "x2"}).Outputs({"y"}).InfoStoreAndBuilder("AIcoreEngine").InferShape(equal_infer));
+  install_op(FakeOp("Cast")
+                 .Inputs({"x"})
+                 .Outputs({"y"})
+                 .AttrsDef("dst_type", static_cast<int64_t>(DT_INT32))
+                 .InfoStoreAndBuilder("AIcoreEngine")
+                 .InferShape(cast_infer));
+  OpsKernelManager::GetInstance().RefreshOpsKernelInfo();
+
+  auto *builder = EsCreateGraphBuilder("autofuse_symengine_exc");
+  ASSERT_NE(builder, nullptr);
+  auto *data0 = EsCreateGraphInputWithDetails(builder, 0, "data0", nullptr, C_DataType::C_DT_INT32,
+                                              C_Format::C_FORMAT_ND, nullptr, 0);
+  const int32_t const_one_val = 1;
+  const int32_t const_zero_val = 0;
+  const int64_t const_dims = 1;
+  auto *const_one_min = EsCreateConstInt32(builder, &const_one_val, &const_dims, 1);
+  auto *const_zero_clip = EsCreateConstInt32(builder, &const_zero_val, &const_dims, 1);
+  auto *const_one_eq = EsCreateConstInt32(builder, &const_one_val, &const_dims, 1);
+  auto *const_zero_out = EsCreateConstInt32(builder, &const_zero_val, &const_dims, 1);
+  auto *min_node_t = EsGreaterEqual(const_one_min, data0);
+  auto *max_clip_t = EsGreaterEqual(const_zero_clip, min_node_t);
+  auto *equal_t = EsGreaterEqual(const_one_eq, max_clip_t);
+  auto *cast_t = EsCast(equal_t, DT_INT32);
+  auto *max_out_t = EsGreaterEqual(const_zero_out, cast_t);
+  ASSERT_EQ(EsSetGraphOutput(max_out_t, 0), 0);
+  auto graph = std::unique_ptr<Graph>(reinterpret_cast<Graph *>(EsBuildGraphAndReset(builder)));
+  EsDestroyGraphBuilder(builder);
+  auto compute_graph = GraphUtilsEx::GetComputeGraph(*graph);
+  ASSERT_NE(compute_graph, nullptr);
+  ASSERT_EQ(compute_graph->TopologicalSorting(), GRAPH_SUCCESS);
+
+  const std::vector<const char *> op_types = {"Minimum", "Maximum", "Equal", "Maximum"};
+  size_t op_idx = 0U;
+  NodePtr equal_node;
+  NodePtr cast_node;
+  for (const auto &node : compute_graph->GetAllNodes()) {
+    if (node->GetType() == "Cast") {
+      cast_node = node;
+      continue;
+    }
+    if (node->GetType() != "GreaterEqual") {
+      continue;
+    }
+    ASSERT_LT(op_idx, op_types.size());
+    node->GetOpDesc()->SetType(op_types[op_idx]);
+    if (op_idx == 2U) {
+      equal_node = node;
+    }
+    ++op_idx;
+  }
+  ASSERT_EQ(op_idx, op_types.size());
+  ASSERT_NE(equal_node, nullptr);
+  ASSERT_NE(cast_node, nullptr);
+
+  auto data0_node = compute_graph->FindNode("data0");
+  ASSERT_NE(data0_node, nullptr);
+  const GeShape shape_1x4({1, 4});
+  auto *data0_desc = data0_node->GetOpDesc().get();
+  data0_desc->MutableInputDesc(0U)->SetShape(shape_1x4);
+  data0_desc->MutableInputDesc(0U)->SetOriginShape(shape_1x4);
+  data0_desc->MutableInputDesc(0U)->SetDataType(DT_INT32);
+  data0_desc->MutableInputDesc(0U)->SetOriginDataType(DT_INT32);
+  data0_desc->MutableOutputDesc(0U)->SetShape(shape_1x4);
+  data0_desc->MutableOutputDesc(0U)->SetOriginShape(shape_1x4);
+  data0_desc->MutableOutputDesc(0U)->SetDataType(DT_INT32);
+  data0_desc->MutableOutputDesc(0U)->SetOriginDataType(DT_INT32);
+  data0_desc->MutableOutputDesc(0U)->SetPlacement(kPlacementHost);
+
+  for (const auto &node : compute_graph->GetAllNodes()) {
+    if (node->GetType() == "Minimum" || node->GetType() == "Maximum") {
+      auto desc = node->GetOpDesc();
+      desc->MutableInputDesc(0U)->SetDataType(DT_INT32);
+      desc->MutableInputDesc(1U)->SetDataType(DT_INT32);
+      desc->MutableOutputDesc(0U)->SetDataType(DT_INT32);
+      desc->MutableOutputDesc(0U)->SetShape(shape_1x4);
+      desc->MutableOutputDesc(0U)->SetOriginShape(shape_1x4);
+    }
+  }
+  equal_node->GetOpDesc()->MutableInputDesc(0U)->SetDataType(DT_INT32);
+  equal_node->GetOpDesc()->MutableInputDesc(1U)->SetDataType(DT_INT32);
+  equal_node->GetOpDesc()->MutableOutputDesc(0U)->SetDataType(DT_BOOL);
+  equal_node->GetOpDesc()->MutableOutputDesc(0U)->SetShape(shape_1x4);
+  equal_node->GetOpDesc()->MutableOutputDesc(0U)->SetOriginShape(shape_1x4);
+  cast_node->GetOpDesc()->MutableInputDesc(0U)->SetDataType(DT_BOOL);
+  cast_node->GetOpDesc()->MutableOutputDesc(0U)->SetDataType(DT_INT32);
+  cast_node->GetOpDesc()->MutableOutputDesc(0U)->SetShape(shape_1x4);
+  cast_node->GetOpDesc()->MutableOutputDesc(0U)->SetOriginShape(shape_1x4);
+
+  ModelExecutor model_executor;
+  model_executor.Initialize({}, 0);
+  GraphManager graph_manager;
+  ASSERT_EQ(graph_manager.Initialize({}, &model_executor), SUCCESS);
+  CompileContext compile_context(graph_manager);
+  auto ctrl = MakeUnique<UserGraphControl>(0U, compute_graph, compile_context, graph_manager,
+                                           std::map<std::string, std::string>{});
+  ASSERT_NE(ctrl, nullptr);
+  ASSERT_EQ(ctrl->AddGraphInstance(), SUCCESS);
+
+  std::vector<gert::Tensor> inputs(1U);
+  TensorCheckUtils::ConstructGertTensor(inputs[0], {1, 4}, DT_INT32, FORMAT_ND, gert::TensorPlacement::kOnHost);
+  auto *input_data = reinterpret_cast<int32_t *>(inputs[0].GetAddr());
+  ASSERT_NE(input_data, nullptr);
+  input_data[0] = 0;
+  input_data[1] = 1;
+  input_data[2] = 2;
+  input_data[3] = -1;
+
+  std::mutex done_mutex;
+  std::condition_variable done_cv;
+  bool callback_called = false;
+  Status callback_status = SUCCESS;
+  const RunAsyncCallbackV2 callback = [&](Status status, std::vector<gert::Tensor> &outputs) {
+    (void)outputs;
+    const std::lock_guard<std::mutex> lock(done_mutex);
+    callback_called = true;
+    callback_status = status;
+    done_cv.notify_all();
+  };
+  auto task = MakeUnique<UserGraphExecution>(0U, inputs, callback, 0);
+  ctrl->RunGraphAsync(task);
+
+  bool notified = false;
+  {
+    std::unique_lock<std::mutex> lock(done_mutex);
+    notified = done_cv.wait_for(lock, std::chrono::seconds(5), [&]() { return callback_called; });
+  }
+  EXPECT_TRUE(notified) << "RunGraphAsync callback was never invoked (exception swallowed by packaged_task)";
+  if (notified) {
+    EXPECT_EQ(callback_status, SUCCESS);
+  }
+  EXPECT_EQ(ctrl->Finalize(), SUCCESS);
+  EXPECT_EQ(graph_manager.Finalize(), SUCCESS);
+}
+
+TEST_F(UserGraphControlUT, RunGraphAsync_CompileThrowsException_NotifiesCallbackOnceAndRecovers) {
+  auto &info_stores = const_cast<std::map<std::string, OpsKernelInfoStorePtr> &>(
+      OpsKernelManager::GetInstance().GetAllOpsKernelInfoStores());
+  const auto throw_infer = [](Operator &) -> graphStatus { throw std::runtime_error("mock compile exception"); };
+  const FakeOp throw_op =
+      FakeOp("ThrowInInferOp").Inputs({"x"}).Outputs({"y"}).InfoStoreAndBuilder("AIcoreEngine").InferShape(throw_infer);
+  static_cast<const EnvInstaller &>(throw_op).Install();
+  static_cast<const EnvInstaller &>(throw_op).InstallTo(info_stores);
+  OpsKernelManager::GetInstance().RefreshOpsKernelInfo();
+
+  auto *builder = EsCreateGraphBuilder("throw_in_infer");
+  ASSERT_NE(builder, nullptr);
+  auto *data0 = EsCreateGraphInputWithDetails(builder, 0, "data0", nullptr, C_DataType::C_DT_FLOAT,
+                                              C_Format::C_FORMAT_ND, nullptr, 0);
+  auto *relu_t = EsRelu(data0);
+  ASSERT_EQ(EsSetGraphOutput(relu_t, 0), 0);
+  auto graph = std::unique_ptr<Graph>(reinterpret_cast<Graph *>(EsBuildGraphAndReset(builder)));
+  EsDestroyGraphBuilder(builder);
+  auto compute_graph = GraphUtilsEx::GetComputeGraph(*graph);
+  ASSERT_NE(compute_graph, nullptr);
+  auto throw_node = compute_graph->FindFirstNodeMatchType("Relu");
+  ASSERT_NE(throw_node, nullptr);
+  throw_node->GetOpDesc()->SetType("ThrowInInferOp");
+  const GeShape shape_2x2({2, 2});
+  auto *data0_desc = compute_graph->FindNode("data0")->GetOpDesc().get();
+  data0_desc->MutableInputDesc(0U)->SetShape(shape_2x2);
+  data0_desc->MutableInputDesc(0U)->SetOriginShape(shape_2x2);
+  data0_desc->MutableOutputDesc(0U)->SetShape(shape_2x2);
+  data0_desc->MutableOutputDesc(0U)->SetOriginShape(shape_2x2);
+  throw_node->GetOpDesc()->MutableOutputDesc(0U)->SetShape(shape_2x2);
+  throw_node->GetOpDesc()->MutableOutputDesc(0U)->SetOriginShape(shape_2x2);
+
+  ModelExecutor model_executor;
+  model_executor.Initialize({}, 0);
+  GraphManager graph_manager;
+  ASSERT_EQ(graph_manager.Initialize({}, &model_executor), SUCCESS);
+  CompileContext compile_context(graph_manager);
+  auto ctrl = MakeUnique<UserGraphControl>(0U, compute_graph, compile_context, graph_manager,
+                                           std::map<std::string, std::string>{});
+  ASSERT_NE(ctrl, nullptr);
+  ASSERT_EQ(ctrl->AddGraphInstance(), SUCCESS);
+
+  std::vector<gert::Tensor> inputs(1U);
+  TensorCheckUtils::ConstructGertTensor(inputs[0], {2, 2}, DT_FLOAT, FORMAT_ND, gert::TensorPlacement::kOnHost);
+  RunAsyncAndCheckFailedCallback(*ctrl, inputs);
+  EXPECT_EQ(graph_manager.Finalize(), SUCCESS);
+}
+
+TEST_F(UserGraphControlUT, RunGraphAsync_CompileError_NotifiesCallbackOnceWithFailed) {
+  auto *builder = EsCreateGraphBuilder("unregistered_engine_op");
+  ASSERT_NE(builder, nullptr);
+  auto *data0 = EsCreateGraphInputWithDetails(builder, 0, "data0", nullptr, C_DataType::C_DT_FLOAT,
+                                              C_Format::C_FORMAT_ND, nullptr, 0);
+  auto *relu_t = EsRelu(data0);
+  ASSERT_EQ(EsSetGraphOutput(relu_t, 0), 0);
+  auto graph = std::unique_ptr<Graph>(reinterpret_cast<Graph *>(EsBuildGraphAndReset(builder)));
+  EsDestroyGraphBuilder(builder);
+  auto compute_graph = GraphUtilsEx::GetComputeGraph(*graph);
+  ASSERT_NE(compute_graph, nullptr);
+  auto bad_node = compute_graph->FindFirstNodeMatchType("Relu");
+  ASSERT_NE(bad_node, nullptr);
+  bad_node->GetOpDesc()->SetType("UnregisteredEngineOpForUt");
+  const GeShape shape_2x2({2, 2});
+  auto *data0_desc = compute_graph->FindNode("data0")->GetOpDesc().get();
+  data0_desc->MutableInputDesc(0U)->SetShape(shape_2x2);
+  data0_desc->MutableInputDesc(0U)->SetOriginShape(shape_2x2);
+  data0_desc->MutableOutputDesc(0U)->SetShape(shape_2x2);
+  data0_desc->MutableOutputDesc(0U)->SetOriginShape(shape_2x2);
+  bad_node->GetOpDesc()->MutableOutputDesc(0U)->SetShape(shape_2x2);
+  bad_node->GetOpDesc()->MutableOutputDesc(0U)->SetOriginShape(shape_2x2);
+
+  ModelExecutor model_executor;
+  model_executor.Initialize({}, 0);
+  GraphManager graph_manager;
+  ASSERT_EQ(graph_manager.Initialize({}, &model_executor), SUCCESS);
+  CompileContext compile_context(graph_manager);
+  auto ctrl = MakeUnique<UserGraphControl>(0U, compute_graph, compile_context, graph_manager,
+                                           std::map<std::string, std::string>{});
+  ASSERT_NE(ctrl, nullptr);
+  ASSERT_EQ(ctrl->AddGraphInstance(), SUCCESS);
+
+  std::vector<gert::Tensor> inputs(1U);
+  TensorCheckUtils::ConstructGertTensor(inputs[0], {2, 2}, DT_FLOAT, FORMAT_ND, gert::TensorPlacement::kOnHost);
+  RunAsyncAndCheckFailedCallback(*ctrl, inputs);
   EXPECT_EQ(graph_manager.Finalize(), SUCCESS);
 }
 

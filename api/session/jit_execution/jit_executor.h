@@ -117,8 +117,9 @@ class JitExecutor {
                                      bool need_malloc_output = false);
   Status CopyHostInputsToDevice(UserGraphExecution &execution_task, std::vector<gert::Tensor> &device_gert_tensors,
                                 const std::set<size_t> &keep_on_host_idxs = {});
+  Status RunWithCallbackImpl(UserGraphExecution &task, std::vector<gert::Tensor> &host_tensors);
   Status TryExecuteWithoutProcess(UserGraphExecution &task);
-  Status TryExecuteWithoutProcessWithCallback(UserGraphExecution &task);
+  Status TryExecuteWithoutProcessWithCallback(UserGraphExecution &task, std::vector<gert::Tensor> &host_tensors);
   Status MallocOutputsForStatic(uint32_t guarded_ep_instance_id, const GuardedExecutionPoint *gep,
                                 std::vector<gert::Tensor> &outputs);
   Status GetOrCompileGuardedExecutionPoint(UserGraphExecution &task, const std::vector<gert::Tensor> &compile_inputs,

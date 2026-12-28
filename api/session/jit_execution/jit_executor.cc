@@ -21,25 +21,9 @@
 #include "graph/utils/op_type_utils.h"
 #include "graph/debug/ge_attr_define.h"
 #include "acl/acl_rt.h"
+#include <exception>
 #include <set>
 #include <unordered_set>
-
-#define JIT_ASSERT(exp, tsk, ...)                \
-  do {                                           \
-    bool tmp_ret = (exp);                        \
-    if (!tmp_ret) {                              \
-      std::vector<gert::Tensor> error_outputs;   \
-      if ((tsk.callback) != nullptr) {           \
-        tsk.callback(ge::FAILED, error_outputs); \
-      }                                          \
-      GE_ASSERT_TRUE(tmp_ret, __VA_ARGS__);      \
-      return ::ErrorResult();                    \
-    }                                            \
-  } while (false)
-
-#define JIT_ASSERT_NOTNULL(v, t, ...) JIT_ASSERT(((v) != nullptr), (t), __VA_ARGS__)
-#define JIT_ASSERT_SUCCESS(v, t, ...) JIT_ASSERT(((v) == ge::SUCCESS), (t), __VA_ARGS__)
-#define JIT_ASSERT_RT_OK(v, t, ...) JIT_ASSERT(((v) == 0), (t), __VA_ARGS__)
 
 namespace ge {
 namespace {
@@ -134,9 +118,9 @@ Status JitExecutor::CopyHostInputsToDevice(UserGraphExecution &execution_task,
 
   std::vector<gert::Tensor> to_device_dst;
   std::vector<MemBlock *> to_device_blocks(to_device_src.size(), nullptr);
-  JIT_ASSERT_SUCCESS(TensorTransUtils::TransHostGertTensorsToDevice(*device_allocator_, to_device_src, to_device_dst,
-                                                                    to_device_blocks, input_merge_copy_context_),
-                     execution_task, "TransHostGertTensorsToDevice failed, input num:%zu", to_device_src.size());
+  GE_ASSERT_SUCCESS(TensorTransUtils::TransHostGertTensorsToDevice(*device_allocator_, to_device_src, to_device_dst,
+                                                                   to_device_blocks, input_merge_copy_context_),
+                    "TransHostGertTensorsToDevice failed, input num:%zu", to_device_src.size());
 
   // 将处理后的两组输入映射回原始索引，并保留各自的所有权关系
   device_gert_tensors.resize(inputs.size());
@@ -278,8 +262,8 @@ Status JitExecutor::LoadGraph(UserGraphExecution &task) {
     // 共享锁保护 GuardCheckCache 读与 geps 映射访问，与池线程执行路径互斥
     std::lock_guard<std::mutex> locker(mutex_);
     auto gep = ep->FindGuarded(*task.external_rt_inputs);
-    JIT_ASSERT(JIT_GEP_COMPILED(gep), task, "Guard does not exist or is not compiled, EP[%ld], USER_GRAPH[%u]",
-               ep->GetId(), task.user_graph_id);
+    GE_ASSERT_TRUE(JIT_GEP_COMPILED(gep), "Guard does not exist or is not compiled, EP[%ld], USER_GRAPH[%u]",
+                   ep->GetId(), task.user_graph_id);
     GELOGD("Get GEP[compiled_graph_id:%u] [compiled? %d] of EP[%ld] USER_GRAPH[%u].", gep->GetCompiledGraphId(),
            gep->Compiled(), ep->GetId(), task.user_graph_id);
     auto iter = geps_to_inner_ge_graph_id_.find(gep);
@@ -292,8 +276,28 @@ Status JitExecutor::LoadGraph(UserGraphExecution &task) {
 }
 
 Status JitExecutor::RunWithCallback(UserGraphExecution &&task) {
-  JIT_ASSERT_NOTNULL(task.external_rt_inputs, task);
-  const auto fast_ret = TryExecuteWithoutProcessWithCallback(task);
+  std::vector<gert::Tensor> host_tensors;
+  Status ret = FAILED;
+  try {
+    ret = RunWithCallbackImpl(task, host_tensors);
+  } catch (const std::exception &e) {
+    GELOGE(FAILED, "[JitExecutor][RunWithCallback] UserGraph %u caught exception: %s", task.user_graph_id, e.what());
+  } catch (...) {
+    GELOGE(FAILED, "[JitExecutor][RunWithCallback] UserGraph %u caught unknown exception", task.user_graph_id);
+  }
+  if (task.callback == nullptr) {
+    return ret;
+  }
+  if (ret != SUCCESS) {
+    host_tensors.clear();
+  }
+  task.callback(ret == SUCCESS ? SUCCESS : FAILED, host_tensors);
+  return ret;
+}
+
+Status JitExecutor::RunWithCallbackImpl(UserGraphExecution &task, std::vector<gert::Tensor> &host_tensors) {
+  GE_ASSERT_NOTNULL(task.external_rt_inputs);
+  const Status fast_ret = TryExecuteWithoutProcessWithCallback(task, host_tensors);
   if (fast_ret != ge::UNSUPPORTED) {
     return fast_ret;
   }
@@ -303,25 +307,21 @@ Status JitExecutor::RunWithCallback(UserGraphExecution &&task) {
   std::vector<GeTensor> ge_tensors;  // 首张 EP 的切图输入(仅在 ep 为空、需要 FirstPoint 时使用)
   ep = order_.GetFirstPoint();
   if (ep == nullptr) {
-    JIT_ASSERT_SUCCESS(TensorTransUtils::GertTensors2GeTensors(*task.external_rt_inputs, ge_tensors), task);
-    JIT_ASSERT_SUCCESS(order_.FirstPoint(ge_tensors, ep), task);
+    GE_ASSERT_SUCCESS(TensorTransUtils::GertTensors2GeTensors(*task.external_rt_inputs, ge_tensors));
+    GE_ASSERT_SUCCESS(order_.FirstPoint(ge_tensors, ep));
   }
   GELOGD("Get EP[%ld] of USER_GRAPH[%u]", ep->GetId(), task.user_graph_id);
   // EP0 输入预处理结果：cond/值依赖 need-host 输入保留在 host，其余 H2D 到 device
   std::vector<gert::Tensor> tensors0;
   GE_MAKE_GUARD(free_input_mem, [&task]() { (void)JitInputUtils::FreeInputsAllocByJit(task.inputs_memblocks); });
   // need-host 集合已在 EP0 创建时固化，直接复用，无需每轮加锁/扫图
-  // 失败回调/日志已由 CopyHostInputsToDevice 内的 JIT_ASSERT 完成，这里只透传错误码
-  const Status copy_ret = CopyHostInputsToDevice(task, tensors0, ep->GetSlicedNeedHostIdxs());
-  if (copy_ret != ge::SUCCESS) {
-    return copy_ret;
-  }
+  GE_ASSERT_SUCCESS(CopyHostInputsToDevice(task, tensors0, ep->GetSlicedNeedHostIdxs()));
   GE_MAKE_GUARD(sync_input_merge, [this]() { (void)input_merge_copy_context_.Synchronize(); });
 
   // 当前 EP 的编译/执行输入：首张由 tensors0 构建，并对非 host 的 need 输入(cond ∪ 值依赖)做 sync + D2H，
   // 保证交给 guard 匹配/符号化的 need 输入为 host placement；之后每轮复用上一张 EP 输出 D2H 得到的输入。
   std::vector<gert::Tensor> inputs;
-  JIT_ASSERT_SUCCESS(JitInputUtils::BuildByHostIdxs(tensors0, ep->GetSlicedNeedHostIdxs(), inputs, stream_), task);
+  GE_ASSERT_SUCCESS(JitInputUtils::BuildByHostIdxs(tensors0, ep->GetSlicedNeedHostIdxs(), inputs, stream_));
   std::vector<gert::Tensor> tensors1;  // 输出缓冲(单缓冲复用：inputs 持有上一张输出数据的 share，重置不会误释放)
   auto outputs = &tensors1;
 
@@ -335,27 +335,24 @@ Status JitExecutor::RunWithCallback(UserGraphExecution &&task) {
     // 非最后一张时，为下一张图准备输入：对边界 need 输出(cond ∪ 值依赖)做一次 sync + D2H。
     std::vector<gert::Tensor> next_inputs;
     if (ep->GetRemainingGraph() != nullptr) {
-      JIT_ASSERT_SUCCESS(JitInputUtils::BuildByHostIdxs(*outputs, ep->GetRemainingNeedHostIdxs(), next_inputs, stream_),
-                         task);
+      GE_ASSERT_SUCCESS(JitInputUtils::BuildByHostIdxs(*outputs, ep->GetRemainingNeedHostIdxs(), next_inputs, stream_));
       // 需要切图时，原地把 next_inputs 转成携带 host 值的 GeTensor(ge_tensors 已 resize 到 out_num)
       if (refresh_ge_tensors) {
         for (size_t i = 0U; i < ge_tensors.size(); ++i) {
-          JIT_ASSERT_SUCCESS(TensorTransUtils::GertTensor2GeTensor(next_inputs[i], ge_tensors[i]), task);
+          GE_ASSERT_SUCCESS(TensorTransUtils::GertTensor2GeTensor(next_inputs[i], ge_tensors[i]));
         }
       }
     }
     // 推进到下一张(最后一张时 NextPoint 返回 nullptr，由 while 条件退出)
-    JIT_ASSERT_SUCCESS(order_.NextPoint(*ep, ge_tensors, ep), task);
+    GE_ASSERT_SUCCESS(order_.NextPoint(*ep, ge_tensors, ep));
     if (ep != nullptr) {
       inputs = std::move(next_inputs);
     }
   }
-  JIT_ASSERT_RT_OK(aclrtSynchronizeStream(stream_), task);
+  GE_ASSERT_RT_OK(aclrtSynchronizeStream(stream_));
   input_merge_copy_context_.NotifyStreamSynchronized(stream_);
   GE_CHECK_NOTNULL(task.callback);
-  std::vector<gert::Tensor> host_tensors;  // 最终输出(D2H 后)
   GE_ASSERT_SUCCESS(TensorTransUtils::TransGertTensorsToHost(*outputs, host_tensors));
-  task.callback(SUCCESS, host_tensors);
   return SUCCESS;
 }
 
@@ -466,17 +463,16 @@ Status JitExecutor::GetOrCompileGuardedExecutionPoint(UserGraphExecution &task,
   }
 
   execution_info.gep = ep->FindOrCreateGuarded(compile_inputs);
-  JIT_ASSERT_NOTNULL(execution_info.gep, task);
+  GE_ASSERT_NOTNULL(execution_info.gep);
   if (!execution_info.gep->Compiled()) {
-    JIT_ASSERT_SUCCESS(JitInputUtils::MarkHostTensorInputs(execution_info.gep->GetGraph(), compile_inputs), task);
+    GE_ASSERT_SUCCESS(JitInputUtils::MarkHostTensorInputs(execution_info.gep->GetGraph(), compile_inputs));
   }
   GELOGD("Get GEP[compiled_graph_id:%u] [compiled? %d] of EP[%ld] USER_GRAPH[%u], session_id:%llu.",
          execution_info.gep->GetCompiledGraphId(), execution_info.gep->Compiled(), ep->GetId(), task.user_graph_id,
          task.session_id);
 
-  JIT_ASSERT_SUCCESS(CompileAndLoad(compile_inputs, execution_info.gep, execution_info.instance_id, stream,
-                                    task.load_options, task.session_id, auto_load),
-                     task);
+  GE_ASSERT_SUCCESS(CompileAndLoad(compile_inputs, execution_info.gep, execution_info.instance_id, stream,
+                                   task.load_options, task.session_id, auto_load));
   guarded_execution_cache_[ep] = {true, execution_info.gep->GetCompiledGraphId(), execution_info.instance_id};
   return SUCCESS;
 }
@@ -508,12 +504,13 @@ Status JitExecutor::ProcessAndExecuteGraphAsync(UserGraphExecution &task, const 
   // 由执行器按 host placement 消化（RT2 动态图走 alloc+H2D，静态图走随路拷贝）。
   // 若此处传入原始 device inputs，会形成"编译假设 host、执行传入 device"的 placement 不一致：
   // 真机环境下执行链路按 host 语义消费该输入时解引用 device 地址，导致主进程 coredump。
-  JIT_ASSERT_SUCCESS(
-      graph_manager_.ExecuteGraphWithStreamAsync(execution_info.instance_id, stream, compile_inputs, outputs), task);
+  GE_ASSERT_SUCCESS(
+      graph_manager_.ExecuteGraphWithStreamAsync(execution_info.instance_id, stream, compile_inputs, outputs));
   return SUCCESS;
 }
 
-Status JitExecutor::TryExecuteWithoutProcessWithCallback(UserGraphExecution &task) {
+Status JitExecutor::TryExecuteWithoutProcessWithCallback(UserGraphExecution &task,
+                                                         std::vector<gert::Tensor> &host_tensors) {
   // 快路径可能被派发到未执行过完整路径的池线程(thread_local 设备缓存为空)，后续
   // CopyHostInputsToDevice/ExecuteGraphWithStreamAsync/模型内 UpdateForExecute 的
   // aclrtMemcpyAsync 均依赖当前线程设备上下文，必须先设置，否则 rt 调用失败
@@ -554,27 +551,18 @@ Status JitExecutor::TryExecuteWithoutProcessWithCallback(UserGraphExecution &tas
   // keep_on_host_idxs(cond ∪ value-dependent)与编译时打 host 标的集合一致：这些输入必须以 host
   // placement 传给模型(随路拷贝按 host 语义消费)，其余输入 H2D 到 device
   std::vector<gert::Tensor> device_inputs;
-  const Status copy_ret = CopyHostInputsToDevice(task, device_inputs, keep_on_host_idxs);
-  if (copy_ret != ge::SUCCESS) {
-    // 输入搬运失败是真实错误，不是"快路径不适用"：回调与日志已由 CopyHostInputsToDevice 内的
-    // JIT_ASSERT 完成，这里只释放已分配的 device 内存并透传错误码，避免二次回调。
-    (void)JitInputUtils::FreeInputsAllocByJit(task.inputs_memblocks);
-    return copy_ret;
-  }
   GE_MAKE_GUARD(free_fast_input_mem, [&task]() { (void)JitInputUtils::FreeInputsAllocByJit(task.inputs_memblocks); });
+  GE_ASSERT_SUCCESS(CopyHostInputsToDevice(task, device_inputs, keep_on_host_idxs));
   GE_MAKE_GUARD(sync_fast_input_merge, [this]() { (void)input_merge_copy_context_.Synchronize(); });
 
   std::vector<gert::Tensor> fast_outputs;
   std::vector<GeTensor> unused_ge_tensors;
   PrepareOutputs(*first_ep, fast_outputs, unused_ge_tensors, false);
-  JIT_ASSERT_SUCCESS(graph_manager_.ExecuteGraphWithStreamAsync(instance_id, stream, device_inputs, fast_outputs),
-                     task);
-  JIT_ASSERT_RT_OK(aclrtSynchronizeStream(stream), task);
+  GE_ASSERT_SUCCESS(graph_manager_.ExecuteGraphWithStreamAsync(instance_id, stream, device_inputs, fast_outputs));
+  GE_ASSERT_RT_OK(aclrtSynchronizeStream(stream));
   input_merge_copy_context_.NotifyStreamSynchronized(stream);
   GE_CHECK_NOTNULL(task.callback);
-  std::vector<gert::Tensor> host_tensors;
-  JIT_ASSERT_SUCCESS(TensorTransUtils::TransGertTensorsToHost(fast_outputs, host_tensors), task);
-  task.callback(SUCCESS, host_tensors);
+  GE_ASSERT_SUCCESS(TensorTransUtils::TransGertTensorsToHost(fast_outputs, host_tensors));
   return SUCCESS;
 }
 
@@ -612,9 +600,8 @@ Status JitExecutor::TryExecuteWithoutProcess(UserGraphExecution &task) {
     return ge::UNSUPPORTED;
   }
   GELOGD("Graph id:%u No need Execute with Jit process.", instance_id);
-  JIT_ASSERT_SUCCESS(
-      graph_manager_.ExecuteGraphWithStreamAsync(instance_id, stream, *(task.external_rt_inputs), *(task.rt_outputs)),
-      task);
+  GE_ASSERT_SUCCESS(
+      graph_manager_.ExecuteGraphWithStreamAsync(instance_id, stream, *(task.external_rt_inputs), *(task.rt_outputs)));
   return SUCCESS;
 }
 
