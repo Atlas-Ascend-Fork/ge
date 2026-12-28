@@ -56,12 +56,14 @@ Status ModelDumpManager::SetModelDumpInfo(const ModelDumpInfo &model_info) {
   const char *root_graph_name = (model_info.root_graph_name != nullptr) ? model_info.root_graph_name : "";
   // 模型加载开始时重置 opname_range 状态机（对齐 v1 ModelArgsManager::ParseModelTaskDef 加载前 ResetDumpFsmState）
   dump_op_range_state_->Reset(model_name, root_graph_name);
+  return OpDebugRegister();
+}
 
-  // 如果 Overflow 开关开启，自动注册
-  if (DumpConfig::Instance().IsOverflowDumpEnabled()) {
-    Status ret = overflow_impl_->RegisterForModel(model_info.rt_model_handle);
+Status ModelDumpManager::OpDebugRegister() {
+  if (DumpConfig::Instance().IsOverflowDumpEnabled() && !overflow_impl_->IsOpDebugEnabled()) {
+    Status ret = overflow_impl_->RegisterForModel(model_info_.rt_model_handle);
     if (ret != SUCCESS) {
-      GELOGE(ret, "Overflow register failed for model_id=%u", model_info.model_id);
+      GELOGE(ret, "Overflow register failed for model_id=%u", model_info_.model_id);
       return ret;
     }
     // 将 overflow debug 信息传递给 data_dump_impl，用于构建 Opdebug 算子
@@ -274,7 +276,12 @@ Status ModelDumpManager::DispatchDumpInfo() {
   // Data dump 或 Overflow dump：构建 DumpTransport TLV 载荷并下发到 AICPU
   // Overflow dump 虽然走 Adump 路径写入数据，但仍需下发 Opdebug 算子的信息给 AICPU
   if (DumpConfig::Instance().IsDataDumpEnabled() || DumpConfig::Instance().IsOverflowDumpEnabled()) {
-    return data_dump_impl_->BuildAndLoadDumpTransportInfo(model_info_);
+    const Status ret = data_dump_impl_->BuildAndLoadDumpTransportInfo(model_info_);
+    // 首次下发成功后才有可重发的 overflow 任务。动态关闭时保留登记，模型销毁时再移除。
+    if ((ret == SUCCESS) && overflow_impl_->IsOpDebugEnabled()) {
+      DumpCallbackManager::GetInstance().RegisterModel(*this);
+    }
+    return ret;
   }
 
   return SUCCESS;
@@ -291,9 +298,28 @@ bool ModelDumpManager::GetOpDescInfo(const OpDescInfoId &op_id, OpDescInfo &op_i
   return exception_impl_->GetOpDescInfo(op_id, op_info);
 }
 
+Status ModelDumpManager::ReloadDumpInfo() {
+  GE_CHK_STATUS_RET(OpDebugRegister());
+  return data_dump_impl_->ReloadDumpInfo(model_info_);
+}
+
+Status ModelDumpManager::UnloadDumpInfo() {
+  GE_CHK_STATUS_RET(data_dump_impl_->UnloadDumpInfo());
+  overflow_impl_->UnregisterForModel(model_info_.rt_model_handle);
+  return SUCCESS;
+}
+
 void ModelDumpManager::Clear() {
   GELOGD("Clear: model_id=%u", model_id_);
 
+  if (model_info_.rt_model_handle != nullptr) {
+    DumpCallbackManager::GetInstance().UnregisterModel(*this);
+    if (overflow_impl_->IsOpDebugEnabled()) {
+      (void)data_dump_impl_->UnloadDumpInfo();
+      overflow_impl_->UnregisterForModel(model_info_.rt_model_handle);
+    }
+    model_info_.rt_model_handle = nullptr;
+  }
   if (dump_op_impl_ != nullptr) {
     dump_op_impl_->Clear();
   }
@@ -302,9 +328,6 @@ void ModelDumpManager::Clear() {
   }
   if (exception_impl_ != nullptr) {
     exception_impl_->Clear();
-  }
-  if (overflow_impl_ != nullptr && model_info_.rt_model_handle != nullptr) {
-    overflow_impl_->UnregisterForModel(model_info_.rt_model_handle);
   }
 }
 

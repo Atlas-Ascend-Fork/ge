@@ -142,6 +142,7 @@ set(DISTINCT_GRAPH_LOAD_TEST_FILES
     "executor/executor_utils_unittest.cc"
     "executor/runtime/om2_without_graph_dump_unittest.cc"
     "executor/runtime/om2_dump_unittest.cc"
+    "executor/runtime/om2_dump_switch_unittest.cc"
     "executor/runtime/om2_dump_wire_unittest.cc"
     "executor/runtime/gert_model_executor_callbacks_unittest.cc"
     "executor/runtime/model_rt_var_manager_unittest.cc"

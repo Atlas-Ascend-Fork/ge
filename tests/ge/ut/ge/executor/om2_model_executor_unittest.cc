@@ -35,6 +35,7 @@
 #include "common/util/error_manager/error_manager.h"
 #include "framework/common/json_file.h"
 #include "depends/ascendcl/src/ascendcl_stub.h"
+#include "depends/runtime/src/runtime_stub.h"
 #include "framework/common/zip_archive_writer.h"
 #include "common/path_utils.h"
 #include "graph/utils/file_utils.h"
@@ -2854,6 +2855,54 @@ TEST_F(Om2ModelExecutorUt, load_sch_mode_exclusive_full_sequence_and_injection) 
   EXPECT_EQ(ReadTraceFile(trace_file),
             std::vector<std::string>({"BuildBegin", "SetAttribute:schMode=1", "create", "external_rt_model=0x1",
                                       "BuildEnd", "unload", "Destroy"}));
+}
+
+TEST_F(Om2ModelExecutorUt, debug_unregister_and_free_before_rt_model_destroy) {
+  class DestroyStub : public SchModeRecordingAclRuntimeStub, public RuntimeStub {
+   public:
+    DestroyStub() {
+      RuntimeStub::Install(this);
+    }
+    ~DestroyStub() override {
+      RuntimeStub::UnInstall(this);
+      dump::DumpConfig::Instance().Reset();
+    }
+    rtError_t rtDebugRegister(rtModel_t, uint32_t, const void *addr, uint32_t *, uint32_t *) override {
+      debug_addr = addr;
+      return RT_ERROR_NONE;
+    }
+    rtError_t rtDebugUnRegister(rtModel_t) override {
+      events.emplace_back("unregister");
+      return RT_ERROR_NONE;
+    }
+    aclError aclmdlRIDestroy(aclmdlRI) override {
+      events.emplace_back("destroy");
+      return ACL_SUCCESS;
+    }
+    aclError aclrtFree(void *ptr) override {
+      if ((ptr != nullptr) && (ptr == debug_addr)) {
+        events.emplace_back("free");
+      }
+      return AclRuntimeStub::aclrtFree(ptr);
+    }
+    const void *debug_addr = nullptr;
+    std::vector<std::string> events;
+  } stub;
+  AclRuntimeStubGuard guard(&stub);
+  auto holder = LoadValidModelData();
+  {
+    gert::Om2ModelExecutor executor;
+    ASSERT_EQ(executor.Load(holder.model_data, MakeSchModeLoadArg(1), 1U), SUCCESS);
+    auto *manager = static_cast<dump::ModelDumpManager *>(executor.GetModelDumpManager());
+    ASSERT_NE(manager, nullptr);
+    dump::DumpConfig::Instance().SetOverflowDumpEnabled(true);
+    dump::ModelDumpInfo model{};
+    model.model_id = kTestModelId;
+    model.rt_model_handle = reinterpret_cast<void *>(kFakeRtModelHandleValue);
+    ASSERT_EQ(manager->SetModelDumpInfo(model), SUCCESS);
+    ASSERT_NE(stub.debug_addr, nullptr);
+  }
+  EXPECT_EQ(stub.events, (std::vector<std::string>{"unregister", "free", "destroy"}));
 }
 
 TEST_F(Om2ModelExecutorUt, load_sch_mode_explicit_normal_still_creates_rt_model) {

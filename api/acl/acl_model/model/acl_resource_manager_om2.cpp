@@ -95,13 +95,19 @@ aclError AclResourceManagerOm2::GetOpDescInfo(uint32_t deviceId, uint32_t stream
 }
 
 aclError AclResourceManagerOm2::DeleteOm2Executor(const uint32_t modelId) {
-  const std::lock_guard<std::mutex> locker(mutex_);
-  const auto iter = om2ExecutorMap_.find(modelId);
-  if (iter == om2ExecutorMap_.end()) {
-    ACL_LOG_ERROR("model is not loaded, modelId is %u", modelId);
-    return ACL_ERROR_GE_EXEC_MODEL_ID_INVALID;
+  std::shared_ptr<gert::Om2ModelExecutor> executor;
+  {
+    const std::lock_guard<std::mutex> locker(mutex_);
+    const auto iter = om2ExecutorMap_.find(modelId);
+    if (iter == om2ExecutorMap_.end()) {
+      ACL_LOG_ERROR("model is not loaded, modelId is %u", modelId);
+      return ACL_ERROR_GE_EXEC_MODEL_ID_INVALID;
+    }
+    executor = std::move(iter->second);
+    (void)om2ExecutorMap_.erase(iter);
   }
-  (void)om2ExecutorMap_.erase(iter);
+  // 析构可能触发 dump 卸载码流下发（H2D + AICPU RPC），必须在模型表锁外进行。
+  executor.reset();
   return ACL_SUCCESS;
 }
 

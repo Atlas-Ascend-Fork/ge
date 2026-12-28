@@ -88,6 +88,10 @@ class VISIBILITY_EXPORT ModelDumpManager {
   // Dump 下发接口
   // ========================================================================
   Status DispatchDumpInfo();
+  // 重开溢出检测，由 DumpCallbackManager 串行调用，不能与模型执行并发。
+  [[nodiscard]] Status ReloadDumpInfo();
+  // 先撤销映射，再反注册溢出检测，不能与模型执行或重开并发。
+  [[nodiscard]] Status UnloadDumpInfo();
 
   // 每次模型执行前刷新当前 step 到设备内存，供 AICPU dump kernel 计算 step 落盘目录
   Status UpdateStepId(uint64_t step_id, aclrtStream stream);
@@ -103,6 +107,9 @@ class VISIBILITY_EXPORT ModelDumpManager {
   void Clear();
 
  private:
+  // 首次加载和重开共用，不能与同一模型的反注册并发。
+  [[nodiscard]] Status OpDebugRegister();
+
   // 按算子判定的纯 data dump 条件（全局 data dump 开关 && 算子命中 dump_list/opname_range），
   // 与 overflow 全局开关解耦，供 custom op 张量落盘等需区分"算子命中 data dump"与"仅 overflow 使能"的场景使用。
   bool IsTaskNeedDataDump(const GertModelTaskDesc &task_info) const;
