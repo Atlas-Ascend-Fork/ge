@@ -11,7 +11,7 @@
 ## 函数原型
 
 ```python
-get_owner_builder()
+get_owner_builder() -> GraphBuilder
 ```
 
 ## 参数说明

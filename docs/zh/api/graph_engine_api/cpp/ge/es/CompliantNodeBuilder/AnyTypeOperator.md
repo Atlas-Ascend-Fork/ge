@@ -4,11 +4,16 @@
 
 全量芯片支持。
 
+## 头文件/库文件
+
+- 头文件：\#include <ge/compliant\_node\_builder.h\>
+- 库文件：libeager\_style\_graph\_builder\_base.so、libeager\_style\_graph\_builder\_base\_static.a
+
 ## 功能说明
 
-任意类型操作符类，继承自Operator， 提供了对Operator类中IR相关方法的访问，包括动态输入/输出注册、输入/输出注册、属性注册和子图注册等功能。
+任意类型操作符类，继承自Operator，提供了对Operator类中IR相关方法的访问，包括动态输入/输出注册、输入/输出注册、属性注册和子图注册等功能。
 
-## 构造函数原型
+## 函数原型
 
 ```c++
 AnyTypeOperator(const char_t *name, const char_t *type)

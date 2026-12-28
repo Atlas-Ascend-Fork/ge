@@ -8,7 +8,7 @@
 #include "compliant_node_builder.h"
 ```
 
-## public成员函数
+## Public成员函数
 
 ```c++
 explicit CompliantNodeBuilder(ge::Graph *graph)

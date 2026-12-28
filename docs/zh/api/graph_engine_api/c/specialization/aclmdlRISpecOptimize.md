@@ -28,9 +28,10 @@
 <!-- end id10 -->
 <!-- @ref: ge/res/docs/zh/api/graph_engine_api/c/specialization/aclmdlRISpecOptimize_res.md#id1 -->
 
-## 头文件
+## 头文件/库文件
 
-\#include <aclmodel\_specialization.h\>
+- 头文件：\#include <aclmodel\_specialization.h\>
+- 库文件：libmodel_specialization.so
 
 ## 功能说明
 

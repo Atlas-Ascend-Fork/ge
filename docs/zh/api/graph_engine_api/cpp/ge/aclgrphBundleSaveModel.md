@@ -26,8 +26,8 @@ graphStatus aclgrphBundleSaveModel(const char_t *output_file, const ModelBufferD
 
 | 参数名 | 输入/输出 | 说明 |
 | --- | --- | --- |
+| output_file | 输入 | 保存离线模型的文件名。生成的离线模型文件名会自动以.om后缀结尾，例如ir_build_sample.om或者ir_build_sample_linux_x86_64.om，若om文件名中包含操作系统及架构，则该om文件只能在该操作系统及架构的运行环境中使用。 |
 | model | 输入 | aclgrphBundleBuildModel生成的离线模型缓冲数据。详情请参见[ModelBufferData](ModelBufferData.md)。<br>其中data指向生成的模型数据，length代表该模型的实际大小。 |
-| output_file | 输入 | 保存离线模型的文件名。生成的离线模型文件名会自动以.om后缀结尾，例如ir_build_sample.om或者<br>ir_build_sample_linux_x86_64.om，若om文件名中包含操作系统及架构，则该om文件只能在该操作系统及架构的运行环境中使用。 |
 
 ## 返回值说明
 

@@ -2,18 +2,26 @@
 
 本章节修改只适用于Caffe网络模型。
 
-<!-- npu="960,950,A3,910b" id5 -->
-Caffe框架在如下产品形态已不演进，不保证功能可用：
+<!-- npu="960,950,A3,910b,IPV350" id5 -->
+Caffe框架在如下产品形态已停止演进，不保证功能可用：
 
+<!-- npu="960" id1 -->
 - Ascend 960DT系列产品
+<!-- end id1 -->
+<!-- npu="950" id2 -->
 - Ascend 950PR&950DT系列产品
+<!-- end id2 -->
+<!-- npu="A3" id3 -->
 - Atlas A3系列产品
+<!-- end id3 -->
+<!-- npu="910b" id4 -->
 - Atlas A2系列产品
+<!-- end id4 -->
+<!-- npu="IPV350" id6 -->
+- IPV350
+<!-- end id6 -->
 <!-- end id5 -->
 
-<!-- npu="IPV350" id4 -->
-IPV350：不支持Caffe框架：Caffe框架在该产品形态已不演进，不保证功能可用。
-<!-- end id4 -->
 <!-- @ref: ge/res/docs/zh/user_guides/atc_tools/custom_network_modify_caffe/introduction_res.md#id1 -->
 
 网络的算子可以分为如下几类：

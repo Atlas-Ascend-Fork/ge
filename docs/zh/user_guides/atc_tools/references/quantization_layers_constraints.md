@@ -12,7 +12,7 @@
 <!-- @ref: ge/res/docs/zh/user_guides/atc_tools/references/quantization_layers_constraints_res.md#id1 -->
 
 <!-- npu="A3,910b,IPV350" id17 -->
-- **Caffe框架在如下产品形态已不演进，不保证功能可用：**
+- **Caffe框架在以下产品形态已不演进，不保证功能可用：**
 
     <!-- npu="A3" id3 -->
     Atlas A3系列产品

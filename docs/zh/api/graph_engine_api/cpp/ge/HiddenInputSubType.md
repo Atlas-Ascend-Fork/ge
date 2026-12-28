@@ -1,6 +1,6 @@
 # HiddenInputSubType
 
-ArgDescInfo隐藏输入地址的类型，头文件位于CANN软件安装后文件存储路径下的include/graph/arg\_desc\_info.h。
+ArgDescInfo中隐藏输入地址的类型，头文件位于CANN软件安装后文件存储路径下的include/graph/arg\_desc\_info.h。
 
 ```c++
 enum class HiddenInputSubType {

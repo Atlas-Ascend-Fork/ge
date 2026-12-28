@@ -1,6 +1,6 @@
 # ProfDataTypeConfig
 
-Profiling数据类型配置文件，头文件位于CANN软件安装后文件存储路径下的include/ge/ge\_prof.h。
+Profiling数据类型配置枚举，头文件位于CANN软件安装后文件存储路径下的include/ge/ge\_prof.h。
 
 ```c++
 enum ProfDataTypeConfig {

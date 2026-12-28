@@ -17,9 +17,9 @@
 
 如果指定srcOprt第0个Output为当前算子Input，使用第一个函数原型设置当前算子Input，不需要指定srcOprt的Output名称。
 
-如果指定srcOprt的其它Output为当前算子Input，使用第二个函数原型设置当前算子Input，需要指定srcOprt的Output名称。
+如果指定srcOprt的其他Output为当前算子Input，使用第二个函数原型设置当前算子Input，需要指定srcOprt的Output名称。
 
-如果指定srcOprt的其它Output为当前算子Input，使用第三个函数原型设置当前算子Input，需要指定srcOprt的第index个Output。
+如果指定srcOprt的其他Output为当前算子Input，使用第三个函数原型设置当前算子Input，需要指定srcOprt的第index个Output。
 
 ## 函数原型
 

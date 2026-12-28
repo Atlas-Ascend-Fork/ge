@@ -10,6 +10,7 @@ GE图引擎接口头文件在如下目录：
 - 执行类接口：
   - `${INSTALL_DIR}/include/ge/`
   - `${INSTALL_DIR}/include/graph/`
+  - `${INSTALL_DIR}/include/exe_graph/`
   - `${INSTALL_DIR}/include/external/`
   - `${INSTALL_DIR}/include/acl/`
   - `${INSTALL_DIR}/include/register/`
@@ -35,7 +36,7 @@ GE图引擎接口头文件在如下目录：
 | ge/fusion/pattern_matcher_config.h | 配置PatternMatcher匹配行为。 | libge_compiler.so |
 | ge/fusion/infer_shape_util.h | 融合/替换图的Shape推导辅助接口。 | libge_compiler.so |
 | ge/fusion/pass/decompose_pass.h | 一对多算子分解Pass接口及注册宏。 | libge_compiler.so |
-| ge/fusion/pass/fusion_base_pass.h | 自定义融合Pass纯抽象基类。 | Header-only接口；具体Pass框架消费libge_compiler.so |
+| ge/fusion/pass/fusion_base_pass.h | 自定义融合Pass纯抽象基类。 | Header-only接口；具体由Pass框架运行时消费libge_compiler.so |
 | ge/fusion/pass/fusion_pass_reg.h | 融合Pass注册数据和注册器。 | libge_compiler.so |
 | ge/fusion/pass/pattern_fusion_pass.h | Pattern融合Pass基类和替换流程。 | libge_compiler.so |
 | parser/caffe_parser.h | Caffe模型解析为GE Graph。 | libfmk_parser.so |
@@ -43,7 +44,7 @@ GE图引擎接口头文件在如下目录：
 | parser/tensorflow_parser.h | TensorFlow模型解析为GE Graph。 | libfmk_parser.so |
 | ge/ge_api.h | GE初始化、Session、Graph添加/编译/执行等V1 API。 | libge_runner.so |
 | ge/ge_api_v2.h | GESession、V2图加载与执行接口。 | libge_runner_v2.so |
-| ge/ge_feature_memory.h | 编译结果的Feature Memory描述。 | libge_common_base.so（实际符号归属；上层编译流程同时使用libge_compiler.so） |
+| ge/ge_feature_memory.h | 编译结果的Feature Memory描述。 | 符号位于libge_common_base.so，编译流程同时依赖libge_compiler.so） |
 | ge/ge_graph_compile_summary.h | 编译结果、流分配、外置权重摘要。 | libge_compiler.so |
 | ge/esb_funcs.h | ES构图器C ABI。 | libeager_style_graph_builder_base.so |
 | ge/compliant_node_builder.h | 按IR规范构造节点的链式Builder。 | libeager_style_graph_builder_base.so |
@@ -59,7 +60,7 @@ GE图引擎接口头文件在如下目录：
 | 定义接口的头文件 | 用途 | 对应的库文件 |
 | --- | --- | --- |
 | ge/ge_api_types.h | GE公共状态、张量、图和Session相关类型的聚合入口。 | Header-only聚合头；按实际接口链接 libgraph.so/libgraph_base.so等 |
-| ge/ge_api_error_codes.h | GEAPI 错误码注册与字符串转换接口。 | libge_common_base.so |
+| ge/ge_api_error_codes.h | GE API 错误码注册与字符串转换接口。 | libge_common_base.so |
 | ge/ge_external_weight_desc.h | 外置权重位置、长度和属性描述接口。 | libge_common_base.so |
 | external/ge_common/ge_api_types.h | 兼容旧路径的GE API类型聚合入口。 | Header-only兼容头；按实际接口链接对应库 |
 | external/ge_common/ge_common_api_types.h | GE公共枚举、结构体和基础API类型定义。 | Header-only定义头 |

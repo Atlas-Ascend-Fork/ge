@@ -187,7 +187,7 @@ ATC run success, welcome to the next use.
 
 模型转换时支持指定网络的输入节点、输出节点的DataType、Format、以及转换精度选择等关键参数。
 
-假如，针对TensorFlow框架ResNet50网络模型，要求转换后离线模型的输入数据为Float16类型，指定MaxPoolWithArgmax算子作为输出算子（对应的节点名称为fp32\_vars/MaxPoolWithArgmax），并且指定该输出节点的数据类型为Float16。该场景下就需要分别使用[--input\_fp16\_nodes](../CLI_options/--input_fp16_nodes.md)、[--out\_nodes](../CLI_options/--out_nodes.md)、[--output\_type](../CLI_options/--output_type.md)等参数来实现上述功能。
+例如，针对TensorFlow框架ResNet50网络模型，要求转换后离线模型的输入数据为Float16类型，指定MaxPoolWithArgmax算子作为输出算子（对应的节点名称为fp32\_vars/MaxPoolWithArgmax），并且指定该输出节点的数据类型为Float16。该场景下就需要分别使用[--input\_fp16\_nodes](../CLI_options/--input_fp16_nodes.md)、[--out\_nodes](../CLI_options/--out_nodes.md)、[--output\_type](../CLI_options/--output_type.md)等参数来实现上述功能。
 
 ### 转换方法
 

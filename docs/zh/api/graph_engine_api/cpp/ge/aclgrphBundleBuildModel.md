@@ -47,4 +47,4 @@ struct GraphWithOptions {
 
 ## 调用示例
 
-完整调用示例请参见[调用示例](aclgrphBundleSaveModel.md#调用示例)。
+完整调用示例请参见[aclgrphBundleSaveModel](aclgrphBundleSaveModel.md#调用示例)。
