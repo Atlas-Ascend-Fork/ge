@@ -77,7 +77,7 @@ checkopts()
   ENABLE_FFTS_LLT="off"
   ENABLE_AICPU_LLT="off"
   ENABLE_DVPP_LLT="off"
-  NABLE_RTS_LLT="off"
+  ENABLE_RTS_LLT="off"
   ENABLE_HCCE_LLT="off"
   ENABLE_LLT_COV="off"
   ENABLE_GCOV="false"
