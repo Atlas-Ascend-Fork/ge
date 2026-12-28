@@ -7,7 +7,7 @@
 
 ## 功能说明
 
-将用户基于Stream注册的Allocator销毁，适用于使用用户的内存池场景。
+注销指定Stream上注册的外部Allocator，适用于使用用户内存池的场景。
 
 ## 函数原型
 
@@ -19,7 +19,7 @@ Status UnregisterExternalAllocator(const void *const stream) const
 
 | 参数名 | 输入/输出 | 说明 |
 | --- | --- | --- |
-| stream | 输入 | 指定需要销毁的用户Allocator在哪个流上。 |
+| stream | 输入 | 指定要注销外部Allocator的流。 |
 
 ## 返回值说明
 
