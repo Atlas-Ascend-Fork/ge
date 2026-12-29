@@ -11,7 +11,7 @@
 
 set -e
 
-BASEPATH="$(cd -- "$(dirname -- "$0")/../.." && pwd)"
+BASEPATH="$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)"
 
 # Source common lcov version detection functions
 source "${BASEPATH}/scripts/support_multiple_versions_of_lcov.sh"

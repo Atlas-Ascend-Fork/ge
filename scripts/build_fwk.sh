@@ -11,7 +11,7 @@
 
 set -e
 
-BASEPATH="$(cd -- "$(dirname -- "$0")/.." && pwd)"
+BASEPATH="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 echo "ASCEND_INSTALL_PATH=${ASCEND_INSTALL_PATH}"
 echo "CANN_3RD_LIB_PATH=${CANN_3RD_LIB_PATH}"
 echo "BUILD_METADEF=${BUILD_METADEF}"
