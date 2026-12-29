@@ -226,7 +226,7 @@ build_ascgen-dev() {
   export BUILD_METADEF=${BUILD_METADEF}
   env
 
-  cmake $CMAKE_ARGS ..
+  cmake $CMAKE_ARGS .. || return 1
 
   make ${VERBOSE} -j${THREAD_NUM} autofuse
   if [ $? -ne 0 ]
@@ -278,7 +278,7 @@ build_ut_common () {
     return 1
   fi
 
-  cp ${BUILD_PATH}/tests/autofuse/ut/common/test_common  ${OUTPUT_PATH}
+  cp "${BUILD_PATH}/tests/autofuse/ut/common/test_common" "${OUTPUT_PATH}" || return 1
   RUN_TEST_CASE=${OUTPUT_PATH}/test_common && ${RUN_TEST_CASE}
   if [ $? -ne 0 ]
   then
@@ -298,7 +298,7 @@ build_ut_autofusion() {
     return 1
   fi
 
-  cp ${BUILD_PATH}/tests/autofuse/ut/autofuse/autofusion_ut  ${OUTPUT_PATH}
+  cp "${BUILD_PATH}/tests/autofuse/ut/autofuse/autofusion_ut" "${OUTPUT_PATH}" || return 1
   RUN_TEST_CASE=${OUTPUT_PATH}/autofusion_ut && ${RUN_TEST_CASE}
 
   if [ $? -ne 0 ]
