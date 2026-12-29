@@ -11,7 +11,7 @@
 
 set -e
 
-BASEPATH="$(cd -- "$(dirname -- "$0")/.." && pwd)"
+BASEPATH="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 
 # Source common lcov version detection functions
 source "${BASEPATH}/scripts/support_multiple_versions_of_lcov.sh"
@@ -44,7 +44,7 @@ BUILD_PATH="${BASEPATH}/${BUILD_RELATIVE_PATH}/"
 usage()
 {
   echo "Usage:"
-  echo "bash build_executor_c.sh [-j[n]] [-h] [-v] [-s] [-u] [-c]"
+  echo "bash build_executor_c.sh [-j[n]] [-h] [-v] [-s] [-u] [-c] [-p platform] [-g product]"
   echo ""
   echo "Options:"
   echo "    -h Print usage"
@@ -53,6 +53,8 @@ usage()
   echo "    -j[n] Set the number of threads used for building GE-executor-c, default is 8"
   echo "    -c Build llt with coverage tag"
   echo "    -v Display build command"
+  echo "    -p Set the CMake PLATFORM value"
+  echo "    -g Set the CMake PRODUCT value"
   echo "to be continued ..."
 }
 
@@ -93,11 +95,17 @@ checkopts()
         usage
         exit 0
         ;;
+      p)
+        PLATFORM=$OPTARG
+        ;;
+      g)
+        PRODUCT=$OPTARG
+        ;;
       j)
         THREAD_NUM=$OPTARG
         ;;
       v)
-        VERBOSE="VERBOSE=1"
+        VERBOSE="--verbose"
         ;;
       c)
         ENABLE_LLT_COV="on"
@@ -153,20 +161,23 @@ build_executor_c()
     echo "execute command: cmake ${CMAKE_ARGS} .. failed."
     return 1
   fi
-  make ${VERBOSE} select_targets -j${THREAD_NUM}
+  cmake --build . --target select_targets --parallel "${THREAD_NUM}" ${VERBOSE:+"${VERBOSE}"}
   if [ $? -ne 0 ]
   then
-    echo "execute command: make ${VERBOSE} -j${THREAD_NUM} && make install failed."
+    echo "Failed to build select_targets."
     return 1
   fi
-  make install
+  # In test mode select_targets builds only the test executables.
+  if [[ "$ENABLE_GE_C_LLT" != "on" ]]; then
+    cmake --build . --target install || return 1
+  fi
   echo "GE-executor-c build success!"
 }
 
 generate_inc_coverage() {
   echo "Generating inc coverage, please wait..."
-  rm -rf ${BASEPATH}/diff
-  mk_dir ${BASEPATH}/cov/diff
+  rm -rf "${BASEPATH:?}/cov/diff"
+  mk_dir "${BASEPATH}/cov/diff"
 
   git diff --src-prefix=${BASEPATH}/ --dst-prefix=${BASEPATH}/ HEAD^ > ${BASEPATH}/cov/diff/inc_change_diff.txt
   addlcov --diff ${BASEPATH}/cov/coverage.info ${BASEPATH}/cov/diff/inc_change_diff.txt -o ${BASEPATH}/cov/diff/inc_coverage.info
@@ -174,7 +185,7 @@ generate_inc_coverage() {
 
 g++ -v
 mk_dir ${OUTPUT_PATH}
-build_executor_c || { echo "GE-executor-c build failed."; return; }
+build_executor_c || { echo "GE-executor-c build failed."; exit 1; }
 echo "---------------- GE-executor-c build finished ----------------"
 rm -f ${OUTPUT_PATH}/libgmock*.so
 rm -f ${OUTPUT_PATH}/libgtest*.so
@@ -278,11 +289,7 @@ generate_package()
   tar -zcf ge_executor_lib.tar runtime
 }
 
-if [[ "X$ENABLE_GE_C_UT" = "Xoff" ]] && [[ "X$ENABLE_GE_C_ST" = "Xoff" ]]; then
+if [[ "$ENABLE_GE_C_LLT" != "on" ]]; then
   generate_package
-else
-  cd "${OUTPUT_PATH}"
-  find ./ -name ge_executor_lib.tar -exec rm {} \;
-  tar -zcf ge_executor_lib.tar lib
+  echo "---------------- GE-executor-c package archive generated ----------------"
 fi
-echo "---------------- GE-executor-c package archive generated ----------------"
