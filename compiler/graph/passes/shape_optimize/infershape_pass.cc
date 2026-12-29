@@ -25,6 +25,7 @@
 #include "graph/utils/tensor_utils.h"
 #include "graph/utils/type_utils.h"
 #include "graph/utils/op_desc_utils_ex.h"
+#include "graph/utils/op_type_utils.h"
 
 #include "graph/operator_factory.h"
 #include "graph_metadef/graph/ge_context.h"
@@ -68,6 +69,94 @@ void UpdateShapeAndDType(const GeTensorDescPtr &src, const GeTensorDescPtr &dst)
   dst->SetOriginShapeRange(src_origin_shape_range);
   ge::TensorUtils::SetRealDimCnt(*dst, static_cast<uint32_t>(src->GetShape().GetDims().size()));
 }
+bool IsWhileReferenceInput(const Node &node, uint32_t index) {
+  const auto producer = NodeUtils::GetInDataNodeByIndex(node, static_cast<int32_t>(index));
+  return (producer != nullptr) && OpTypeUtils::IsVarLikeNode(producer->GetType());
+}
+
+using ShapeRange = std::vector<std::pair<int64_t, int64_t>>;
+
+std::pair<int64_t, int64_t> GetWhileDimRange(const GeShape &shape, const ShapeRange &range, size_t index) {
+  const auto dim = shape.GetDim(index);
+  if (dim != UNKNOWN_DIM) {
+    return {dim, dim};
+  }
+  if (range.size() == shape.GetDimNum()) {
+    return range[index];
+  }
+  return {SHAPE_RANGE_LOWER_LIMIT, UNKNOWN_DIM};
+}
+
+ShapeRange MergeWhileLoopRange(const GeShape &input_shape, const ShapeRange &input_range, const GeTensorDesc &body,
+                               const GeShape &merged_shape, bool is_repass, bool &need_repass) {
+  const auto body_shape = body.GetShape();
+  ShapeRange body_range;
+  (void)body.GetShapeRange(body_range);
+  if ((input_shape == body_shape) && input_range.empty() && body_range.empty()) {
+    return {};
+  }
+
+  ShapeRange merged_range;
+  for (size_t i = 0U; i < merged_shape.GetDimNum(); ++i) {
+    const auto merged_dim = merged_shape.GetDim(i);
+    if (merged_dim != UNKNOWN_DIM) {
+      merged_range.emplace_back(merged_dim, merged_dim);
+      continue;
+    }
+    if (input_shape.GetDim(i) != UNKNOWN_DIM) {
+      // A newly dynamic dimension has the same unbounded range as in ShapeRefiner.
+      merged_range.emplace_back(SHAPE_RANGE_LOWER_LIMIT, UNKNOWN_DIM);
+      continue;
+    }
+
+    auto range = GetWhileDimRange(input_shape, input_range, i);
+    const auto next_range = GetWhileDimRange(body_shape, body_range, i);
+    const bool extend_lower = next_range.first < range.first;
+    const bool extend_upper =
+        (range.second != UNKNOWN_DIM) && ((next_range.second == UNKNOWN_DIM) || (next_range.second > range.second));
+    // Widen expanding bounds on a re-pass so an increasing loop variable converges.
+    if (extend_lower) {
+      range.first = is_repass ? SHAPE_RANGE_LOWER_LIMIT : next_range.first;
+    }
+    if (extend_upper) {
+      range.second = is_repass ? UNKNOWN_DIM : next_range.second;
+    }
+    need_repass = need_repass || extend_lower || extend_upper;
+    merged_range.emplace_back(range);
+  }
+  return merged_range;
+}
+
+void UpdateWhileLoopOutput(const GeTensorDesc &input, const GeTensorDescPtr &body, const GeTensorDescPtr &output,
+                           bool is_repass, bool &need_repass) {
+  const auto input_shape = input.GetShape();
+  const auto body_shape = body->GetShape();
+  if ((input_shape == body_shape) && !input_shape.IsUnknownShape()) {
+    UpdateShapeAndDType(body, output);
+    return;
+  }
+
+  // On a re-pass, input refers to the previous output description.
+  ShapeRange input_range;
+  (void)input.GetShapeRange(input_range);
+  UpdateShapeAndDType(body, output);
+  ShapeRefiner::MergeWhileLoopShape(input_shape, body_shape, *output, need_repass);
+  const auto merged_shape = output->GetShape();
+
+  ShapeRange loop_range;
+  if (merged_shape.IsUnknownDimNum()) {
+    need_repass = need_repass || !input_shape.IsUnknownDimNum();
+  } else {
+    loop_range = MergeWhileLoopRange(input_shape, input_range, *body, merged_shape, is_repass, need_repass);
+  }
+  (void)output->SetShapeRange(loop_range);
+  (void)output->SetOriginShapeRange(loop_range);
+  if (!(input_shape == body_shape)) {
+    output->SetOriginShape(merged_shape);
+    TensorUtils::SetRealDimCnt(*output, static_cast<uint32_t>(merged_shape.GetDims().size()));
+  }
+}
+
 std::string GetResourceOpName(const std::string &graph_name, const std::string &op_name) {
   return (graph_name + op_name).c_str();
 }
@@ -344,6 +433,51 @@ graphStatus InferShapePass::UpdateOutputFromSubgraphs(const std::vector<GeTensor
   UpdateShapeAndDType(tmp_dst, dst);
   return GRAPH_SUCCESS;
 }
+GeTensorDescPtr InferShapePass::GetSubgraphInputDesc(const NodePtr &node, uint32_t index) const {
+  if ((node->GetType() == WHILE) && (while_repass_nodes_.count(node) != 0U) && !IsWhileReferenceInput(*node, index)) {
+    return node->GetOpDesc()->MutableOutputDesc(index);
+  }
+  return InferBasePass::GetSubgraphInputDesc(node, index);
+}
+
+graphStatus InferShapePass::UpdateParentNodeContainsSubgraphs(
+    const NodePtr &node, const std::vector<std::vector<GeTensorDescPtr>> &ref_out_tensors) {
+  const auto op_desc = node->GetOpDesc();
+  if (node->GetType() != WHILE || op_desc->HasAttr(ATTR_NAME_BATCH_NUM) ||
+      node->GetAllInDataAnchorsSize() != ref_out_tensors.size() ||
+      std::any_of(ref_out_tensors.begin(), ref_out_tensors.end(),
+                  [](const std::vector<GeTensorDescPtr> &outputs) { return outputs.size() != 1U; })) {
+    return InferBasePass::UpdateParentNodeContainsSubgraphs(node, ref_out_tensors);
+  }
+
+  const bool is_repass = while_repass_nodes_.erase(node) != 0U;
+  bool need_repass = false;
+  for (size_t i = 0U; i < ref_out_tensors.size(); ++i) {
+    const auto output = op_desc->MutableOutputDesc(i);
+    const auto initial = op_desc->MutableInputDesc(i);
+    const auto input = is_repass ? output : initial;
+    const auto &body = ref_out_tensors[i].front();
+    GE_ASSERT_NOTNULL(output);
+    GE_ASSERT_NOTNULL(initial);
+    GE_ASSERT_NOTNULL(body);
+    if (IsWhileReferenceInput(*node, i)) {
+      // SplitVariableIntoSubgraphPass redirects While output consumers to the original variable.
+      UpdateShapeAndDType(body, output);
+      continue;
+    }
+    GE_ASSERT_TRUE(input->GetDataType() == body->GetDataType(),
+                   "While %s loop variable %zu has different input and body output data types.", node->GetNamePtr(), i);
+
+    UpdateWhileLoopOutput(*input, body, output, is_repass, need_repass);
+  }
+
+  if (need_repass) {
+    while_repass_nodes_.insert(node);
+    AddImmediateRePassNode(node);
+  }
+  return GRAPH_SUCCESS;
+}
+
 graphStatus InferShapePass::UpdateOutputFromSubgraphsForMultiDims(const std::vector<GeTensorDescPtr> &src,
                                                                   const GeTensorDescPtr &dst) {
   // check sub_graph shape. Get max for update.

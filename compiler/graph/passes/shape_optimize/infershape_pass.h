@@ -36,6 +36,9 @@ class InferShapePass : public InferBasePass {
   Status OnSuspendNodesLeaked() override;
 
  private:
+  GeTensorDescPtr GetSubgraphInputDesc(const NodePtr &node, uint32_t index) const override;
+  graphStatus UpdateParentNodeContainsSubgraphs(
+      const NodePtr &node, const std::vector<std::vector<GeTensorDescPtr>> &ref_out_tensors) override;
   graphStatus InferShapeAndType(NodePtr &node);
   graphStatus CallInferShapeFunc(NodePtr &node, Operator &op) const;
   bool SameTensorDesc(const GeTensorDescPtr &src, const GeTensorDescPtr &dst) const;
@@ -56,6 +59,7 @@ class InferShapePass : public InferBasePass {
     }
   };
   std::map<std::string, SuspendNodes> graphs_2_suspend_nodes_;
+  OrderedNodeSet while_repass_nodes_;
   // if resource shape changed, use this ctrl to mark graph relied on that resource rebuild
   GraphRebuildStateCtrl *resource_op_access_ctrl_ = nullptr;
   // This mgr belongs to session, give it when create inference context, so that resource op can

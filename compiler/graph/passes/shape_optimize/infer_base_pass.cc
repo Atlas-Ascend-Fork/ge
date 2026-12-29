@@ -190,8 +190,11 @@ bool InferBasePass::CheckSkipUpdateForMultiDims(const OpDescPtr &op_desc) const 
   return false;
 }
 
+GeTensorDescPtr InferBasePass::GetSubgraphInputDesc(const NodePtr &node, uint32_t index) const {
+  return node->GetOpDesc()->MutableInputDesc(index);
+}
+
 graphStatus InferBasePass::UpdateTensorDescToSubgraphData(const NodePtr &node) {
-  auto op_desc = node->GetOpDesc();
   for (const auto &sub_graph : GetCurNodeSubgraphs(node)) {
     for (const auto &node_sub : sub_graph->GetDirectNode()) {
       if (node_sub->GetType() != DATA) {
@@ -220,7 +223,7 @@ graphStatus InferBasePass::UpdateTensorDescToSubgraphData(const NodePtr &node) {
       if (CheckSkipUpdateForMultiDims(data_opdesc)) {
         continue;
       }
-      auto input_desc = op_desc->MutableInputDesc(ref_i);
+      const auto input_desc = GetSubgraphInputDesc(node, static_cast<uint32_t>(ref_i));
       if (input_desc == nullptr) {
         REPORT_INNER_ERR_MSG("E19999",
                              "The ref index(%d) on the data %s on the sub graph %s "

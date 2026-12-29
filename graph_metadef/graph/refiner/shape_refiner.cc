@@ -179,7 +179,6 @@ graphStatus UpdateParentNodeForWhile(const ConstNodePtr &node, std::vector<std::
     // ref_i's data and output tensor shape should be same
     for (auto &tensor : ref_data_tensors[i]) {
       // if the input tensor shares multiple references, the ranges should ensure consistency
-      std::vector<std::pair<int64_t, int64_t>> data_shape_range;
       if (ref_out_tensor.GetDataType() != tensor.GetDataType()) {
         REPORT_INNER_ERR_MSG("E19999", "node[%s] does not support diff dtype or format among all ref output",
                              node->GetName().c_str());
@@ -192,13 +191,7 @@ graphStatus UpdateParentNodeForWhile(const ConstNodePtr &node, std::vector<std::
       if (data_shape.GetDims() != out_shape.GetDims()) {
         GELOGI("After infer, While %s %zu output shape [%s] does not match with input shape [%s]. Need infer again.",
                node->GetName().c_str(), i, out_shape.ToString().c_str(), data_shape.ToString().c_str());
-        if (data_shape.GetDimNum() != out_shape.GetDimNum()) {
-          ref_out_tensor.SetUnknownDimNumShape();
-        } else {
-          SetShapeRangeForWhile(data_shape, out_shape, need_infer_again, data_shape_range);
-          ref_out_tensor.SetShape(data_shape);
-          (void)ref_out_tensor.SetShapeRange(data_shape_range);
-        }
+        ShapeRefiner::MergeWhileLoopShape(data_shape, out_shape, ref_out_tensor, need_infer_again);
       }
     }
     (void)node->GetOpDesc()->UpdateOutputDesc(static_cast<uint32_t>(i), ref_out_tensor);
@@ -730,6 +723,24 @@ GE_FUNC_DEV_VISIBILITY GE_FUNC_HOST_VISIBILITY graphStatus ShapeRefiner::CreateI
   inference_context->SetMarks(marks);
 
   return SUCCESS;
+}
+
+GE_FUNC_DEV_VISIBILITY GE_FUNC_HOST_VISIBILITY void ShapeRefiner::MergeWhileLoopShape(GeShape entry_shape,
+                                                                                      const GeShape &body_shape,
+                                                                                      GeTensorDesc &output,
+                                                                                      bool &need_infer_again) {
+  if (entry_shape == body_shape) {
+    return;
+  }
+  if (entry_shape.IsUnknownDimNum() || body_shape.IsUnknownDimNum() ||
+      (entry_shape.GetDimNum() != body_shape.GetDimNum())) {
+    output.SetUnknownDimNumShape();
+    return;
+  }
+  std::vector<std::pair<int64_t, int64_t>> shape_range;
+  SetShapeRangeForWhile(entry_shape, body_shape, need_infer_again, shape_range);
+  output.SetShape(entry_shape);
+  (void)output.SetShapeRange(shape_range);
 }
 
 graphStatus ShapeRefiner::InferShapeAndType(const ConstNodePtr &node, Operator &op) {

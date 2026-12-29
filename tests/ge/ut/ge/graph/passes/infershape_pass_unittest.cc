@@ -17,6 +17,7 @@
 #include "graph/utils/graph_utils.h"
 #include "graph/operator_factory.h"
 #include "graph/operator_reg.h"
+#include "graph/shape_refiner.h"
 #include "graph_builder_utils.h"
 #include "common/mem_conflict_share_graph.h"
 #include "graph/resource_context_mgr.h"
@@ -580,5 +581,187 @@ TEST_F(UtestGraphInfershapePass, update_tensor_desc_different_shape_range_size) 
 TEST_F(UtestGraphInfershapePass, on_suspend_nodes_leaked_no_suspend) {
   InferShapePass infershape_pass;
   EXPECT_EQ(infershape_pass.OnSuspendNodesLeaked(), SUCCESS);
+}
+
+namespace {
+struct WhileTestSubgraph {
+  ComputeGraphPtr graph;
+  NodePtr input;
+};
+
+using ShapeRange = std::vector<std::pair<int64_t, int64_t>>;
+
+WhileTestSubgraph BuildWhileTestBody(const std::vector<int64_t> &initial_shape, const InferShapeFunc &infer_func,
+                                     bool concat = false) {
+  ut::GraphBuilder body("while_body");
+  auto body_input = body.AddNode("body_input", DATA, 1, 1, FORMAT_ND, DT_FLOAT, initial_shape);
+  auto body_op =
+      body.AddNode("body_op", concat ? "Concat" : "Identity", concat ? 2 : 1, 1, FORMAT_ND, DT_FLOAT, initial_shape);
+  auto body_output = body.AddNode("body_output", NETOUTPUT, 1, 0, FORMAT_ND, DT_FLOAT, initial_shape);
+  EXPECT_TRUE(AttrUtils::SetInt(body_input->GetOpDesc(), ATTR_NAME_PARENT_NODE_INDEX, 0));
+  EXPECT_TRUE(AttrUtils::SetInt(body_output->GetOpDesc()->MutableInputDesc(0), ATTR_NAME_PARENT_NODE_INDEX, 0));
+  body.AddDataEdge(body_input, 0, body_op, 0);
+  if (concat) {
+    body.AddDataEdge(body_input, 0, body_op, 1);
+  }
+  body.AddDataEdge(body_op, 0, body_output, 0);
+  body_op->GetOpDesc()->AddInferFunc(infer_func);
+  return {body.GetGraph(), body_input};
+}
+
+WhileTestSubgraph BuildWhileTestCond(const std::vector<int64_t> &initial_shape) {
+  ut::GraphBuilder cond("while_cond");
+  auto cond_input = cond.AddNode("cond_input", DATA, 1, 1, FORMAT_ND, DT_FLOAT, initial_shape);
+  auto predicate = cond.AddNode("predicate", "Less", 1, 1, FORMAT_ND, DT_BOOL, {});
+  auto cond_output = cond.AddNode("cond_output", NETOUTPUT, 1, 0, FORMAT_ND, DT_BOOL, {});
+  EXPECT_TRUE(AttrUtils::SetInt(cond_input->GetOpDesc(), ATTR_NAME_PARENT_NODE_INDEX, 0));
+  cond.AddDataEdge(cond_input, 0, predicate, 0);
+  cond.AddDataEdge(predicate, 0, cond_output, 0);
+  return {cond.GetGraph(), cond_input};
+}
+
+struct WhileTestGraph {
+  ComputeGraphPtr graph;
+  NodePtr loop;
+  NodePtr output;
+  NodePtr cond_input;
+};
+
+WhileTestGraph BuildWhileTestGraph(const std::vector<int64_t> &initial_shape, const WhileTestSubgraph &body,
+                                   const ShapeRange &initial_range = {}) {
+  const auto cond = BuildWhileTestCond(initial_shape);
+  ut::GraphBuilder root("while_root");
+  auto input = root.AddNode("input", DATA, 0, 1, FORMAT_ND, DT_FLOAT, initial_shape);
+  auto loop = root.AddNode("loop", WHILE, 1, 1, FORMAT_ND, DT_FLOAT, initial_shape);
+  auto output = root.AddNode("output", NETOUTPUT, 1, 0, FORMAT_ND, DT_FLOAT, initial_shape);
+  EXPECT_EQ(input->GetOpDesc()->MutableOutputDesc(0)->SetShapeRange(initial_range), GRAPH_SUCCESS);
+  root.AddDataEdge(input, 0, loop, 0);
+  root.AddDataEdge(loop, 0, output, 0);
+
+  const auto root_graph = root.GetGraph();
+  uint32_t index = 0U;
+  for (const auto &subgraph : {cond.graph, body.graph}) {
+    loop->GetOpDesc()->AddSubgraphName(subgraph->GetName());
+    EXPECT_EQ(loop->GetOpDesc()->SetSubgraphInstanceName(index++, subgraph->GetName()), GRAPH_SUCCESS);
+    subgraph->SetParentNode(loop);
+    subgraph->SetParentGraph(root_graph);
+    EXPECT_EQ(root_graph->AddSubgraph(subgraph->GetName(), subgraph), GRAPH_SUCCESS);
+  }
+  return {root_graph, loop, output, cond.input};
+}
+
+Status RunWhileTestGraph(const WhileTestGraph &test) {
+  InferShapePass infer_shape_pass;
+  GEPass passes(test.graph);
+  return passes.Run({{"InferShapePass", &infer_shape_pass}}, false);
+}
+
+void CheckWhileLoopShape(bool grows) {
+  const std::vector<int64_t> initial_shape{2, 3};
+  std::vector<int64_t> inferred_dims;
+  const auto infer = [grows, &inferred_dims](Operator &op) {
+    const auto op_desc = OpDescUtils::GetOpDescFromOperator(op);
+    auto shape = op_desc->GetInputDesc(0).GetShape();
+    if (grows && shape.GetDim(0) != UNKNOWN_DIM) {
+      (void)shape.SetDim(0, shape.GetDim(0) + op_desc->GetInputDesc(1).GetShape().GetDim(0));
+    }
+    inferred_dims.push_back(shape.GetDim(0));
+    op_desc->MutableOutputDesc(0)->SetShape(shape);
+    return GRAPH_SUCCESS;
+  };
+  const auto body = BuildWhileTestBody(initial_shape, infer, grows);
+  const auto test = BuildWhileTestGraph(initial_shape, body);
+  ASSERT_EQ(RunWhileTestGraph(test), SUCCESS);
+
+  const std::vector<int64_t> expected_shape{grows ? UNKNOWN_DIM : 2, 3};
+  ASSERT_FALSE(inferred_dims.empty());
+  EXPECT_EQ(inferred_dims.front(), grows ? 4 : 2);
+  EXPECT_EQ(inferred_dims.back(), expected_shape.front());
+  EXPECT_EQ(test.loop->GetOpDesc()->GetInputDesc(0).GetShape().GetDims(), initial_shape);
+  EXPECT_EQ(test.loop->GetOpDesc()->GetOutputDesc(0).GetShape().GetDims(), expected_shape);
+  EXPECT_EQ(body.input->GetOpDesc()->GetOutputDesc(0).GetShape().GetDims(), expected_shape);
+  EXPECT_EQ(test.cond_input->GetOpDesc()->GetOutputDesc(0).GetShape().GetDims(), expected_shape);
+  EXPECT_EQ(test.output->GetOpDesc()->GetInputDesc(0).GetShape().GetDims(), expected_shape);
+  if (grows) {
+    const ShapeRange expected_range{{0, UNKNOWN_DIM}, {3, 3}};
+    ShapeRange range;
+    ASSERT_EQ(test.loop->GetOpDesc()->GetOutputDesc(0).GetShapeRange(range), GRAPH_SUCCESS);
+    EXPECT_EQ(range, expected_range);
+  }
+}
+}  // namespace
+
+TEST_F(UtestGraphInfershapePass, while_concat_covers_zero_and_multiple_iterations) {
+  CheckWhileLoopShape(true);
+}
+
+TEST_F(UtestGraphInfershapePass, while_preserves_invariant_shape) {
+  CheckWhileLoopShape(false);
+}
+
+TEST_F(UtestGraphInfershapePass, while_scalar_and_unknown_rank_merge_to_unknown_rank) {
+  const GeShape scalar;
+  const GeShape unknown_rank(UNKNOWN_RANK);
+  GeTensorDesc output(scalar, FORMAT_ND, DT_FLOAT);
+  bool need_repass = false;
+  ShapeRefiner::MergeWhileLoopShape(unknown_rank, scalar, output, need_repass);
+  EXPECT_TRUE(output.GetShape().IsUnknownDimNum());
+}
+
+TEST_F(UtestGraphInfershapePass, while_rank_change_reinfers_cond_and_body) {
+  const std::vector<int64_t> initial_shape{2, 3};
+  const auto body = BuildWhileTestBody(initial_shape, [](Operator &op) {
+    const auto op_desc = OpDescUtils::GetOpDescFromOperator(op);
+    op_desc->MutableOutputDesc(0)->SetShape(GeShape({2, 3, 1}));
+    return GRAPH_SUCCESS;
+  });
+  const auto test = BuildWhileTestGraph(initial_shape, body);
+
+  ASSERT_EQ(RunWhileTestGraph(test), SUCCESS);
+  EXPECT_EQ(test.loop->GetOpDesc()->GetInputDesc(0).GetShape().GetDims(), initial_shape);
+  EXPECT_TRUE(test.loop->GetOpDesc()->GetOutputDesc(0).GetShape().IsUnknownDimNum());
+  EXPECT_TRUE(body.input->GetOpDesc()->GetOutputDesc(0).GetShape().IsUnknownDimNum());
+  EXPECT_TRUE(test.cond_input->GetOpDesc()->GetOutputDesc(0).GetShape().IsUnknownDimNum());
+  EXPECT_TRUE(test.output->GetOpDesc()->GetInputDesc(0).GetShape().IsUnknownDimNum());
+}
+
+TEST_F(UtestGraphInfershapePass, while_range_grows_with_the_same_dynamic_shape) {
+  const std::vector<int64_t> shape{UNKNOWN_DIM, 3};
+  const ShapeRange initial_range{{1, 8}, {3, 3}};
+  std::vector<ShapeRange> inferred_input_ranges;
+  const auto infer = [&inferred_input_ranges](Operator &op) {
+    const auto op_desc = OpDescUtils::GetOpDescFromOperator(op);
+    ShapeRange range;
+    (void)op_desc->GetInputDesc(0).GetShapeRange(range);
+    if (range.size() != 2U) {
+      return GRAPH_FAILED;
+    }
+    inferred_input_ranges.push_back(range);
+    range[0].first *= 2;
+    if (range[0].second != UNKNOWN_DIM) {
+      range[0].second *= 2;
+    }
+    return op_desc->MutableOutputDesc(0)->SetShapeRange(range);
+  };
+  const auto body = BuildWhileTestBody(shape, infer, true);
+  const auto test = BuildWhileTestGraph(shape, body, initial_range);
+
+  ASSERT_EQ(RunWhileTestGraph(test), SUCCESS);
+  const ShapeRange merged_once{{1, 16}, {3, 3}};
+  const ShapeRange widened{{1, UNKNOWN_DIM}, {3, 3}};
+  ASSERT_GE(inferred_input_ranges.size(), 3U);
+  EXPECT_EQ(inferred_input_ranges.front(), initial_range);
+  EXPECT_NE(std::find(inferred_input_ranges.begin(), inferred_input_ranges.end(), merged_once),
+            inferred_input_ranges.end());
+  EXPECT_EQ(inferred_input_ranges.back(), widened);
+
+  const auto &output_desc = test.loop->GetOpDesc()->GetOutputDesc(0);
+  EXPECT_EQ(output_desc.GetShape().GetDims(), shape);
+  ShapeRange output_range;
+  ASSERT_EQ(output_desc.GetShapeRange(output_range), GRAPH_SUCCESS);
+  EXPECT_EQ(output_range, widened);
+  ShapeRange cond_range;
+  ASSERT_EQ(test.cond_input->GetOpDesc()->GetOutputDesc(0).GetShapeRange(cond_range), GRAPH_SUCCESS);
+  EXPECT_EQ(cond_range, widened);
 }
 }  // namespace ge
