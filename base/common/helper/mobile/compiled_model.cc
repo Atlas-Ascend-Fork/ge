@@ -242,7 +242,7 @@ ge::ComputeGraphPtr ConvertComputeGraphToMobile(const ge::ComputeGraphPtr &ori_c
     if (ge::OpTypeUtils::IsGraphOutputNode(node->GetType())) {
       for (size_t i = 0; i < input_offset.size(); i++) {
         if (IsVarMemoryAddr(input_offset[i])) {
-          GELOGI("[Mobile] skip var memory addr in fm size, node: %s, input[%d] offset: %ld", node->GetName().c_str(),
+          GELOGD("[Mobile] skip var memory addr in fm size, node: %s, input[%d] offset: %ld", node->GetName().c_str(),
                  static_cast<int32_t>(i), input_offset[i]);
           continue;
         }
@@ -252,7 +252,7 @@ ge::ComputeGraphPtr ConvertComputeGraphToMobile(const ge::ComputeGraphPtr &ori_c
     } else {
       for (size_t i = 0; i < output_offset.size(); i++) {
         if (IsVarMemoryAddr(output_offset[i])) {
-          GELOGI("[Mobile] skip var memory addr in fm size, node: %s, output[%d] offset: %ld", node->GetName().c_str(),
+          GELOGD("[Mobile] skip var memory addr in fm size, node: %s, output[%d] offset: %ld", node->GetName().c_str(),
                  static_cast<int32_t>(i), output_offset[i]);
           continue;
         }
