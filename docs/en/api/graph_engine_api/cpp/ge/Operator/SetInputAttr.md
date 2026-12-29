@@ -15,7 +15,7 @@ Supported on all chips.
 
 Sets the attribute value of the operator's input tensor attribute.
 
-An operator can have multiple attributes. After the value is set for the first time, the type of the operator attribute value is fixed. The supported types of operator attribute values include:
+An operator can have multiple attributes. When the same attribute name is set repeatedly on the same input tensor, the later setting replaces the earlier value, and the attribute type follows the supported value type passed in the latest call. The supported types of operator attribute values include:
 
 - Integer: accepts integer values of the int64\_t, uint32\_t, and int32\_t types
 
