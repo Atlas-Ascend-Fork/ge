@@ -12,7 +12,7 @@
 #   2. Python ES 构图导出 AIR；
 #   3. pyatc（在当前 python3 进程内运行 ATC，与前后两步共用同一解释器）导入 Python 插件：图编译期调用 compile（BiSheng 编译 kernel），保存 OM 时调用 serialize；
 #   4. 独立 pyacl 进程加载 OM：框架从 OM 内嵌源码恢复 Python 算子并调用 deserialize 恢复 binary，
-#      再用两组数据执行（Python execute 经 pyACL 下发），逐元素校验。
+#      V1 下沉路径在加载期调用 Python execute 录制任务，再用两组数据重放任务并逐元素校验。
 # 第 4 步刻意不带 Python 插件目录，证明执行期依赖的 binary 来自 OM 而不是源码目录。
 # 退出码：0 全部通过，1 构建/执行/校验失败，2 前置环境缺失。
 

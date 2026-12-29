@@ -34,6 +34,8 @@
 - [Ascend Extension for PyTorch](https://gitcode.com/Ascend/pytorch)
 - [Ascend Extension for PyTorch 昇腾社区说明](https://hiascend.com/document/redirect/Pytorch-index)
 
+- 若导入 `pypto` 时提示缺少 `importlib.metadata`，请使用当前 CANN toolkit 支持且提供该模块的 Python 环境。
+
 ## 快速运行
 
 在 `examples/custom_op/host_cpu_ops/host_cpu_add/python` 目录下执行：

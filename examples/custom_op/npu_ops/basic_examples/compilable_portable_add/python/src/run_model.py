@@ -12,9 +12,9 @@
 
 """离线入口的执行步骤：独立 pyacl 进程加载 OM，用两组数据执行并逐元素校验全部 8192 个输出。
 
-框架在加载期从 OM 内嵌源码恢复 Python 算子并调用 deserialize 恢复 binary，之后每次 aclmdlExecute 由
-Python execute 回调经 pyACL 下发 kernel。本进程不设置 Python 插件目录，证明执行期依赖的 binary 来自
-OM 而不是源码目录。
+框架在加载期从 OM 内嵌源码恢复 Python 算子并调用 deserialize 恢复 binary。
+V1 下沉路径在加载期调用 Python execute 录制任务，此后每次 acl.mdl.execute 重放已录制的任务。
+本进程只通过 OPP 根目录加载交付件，算子源码和 binary 由 OM 提供。
 """
 
 import logging

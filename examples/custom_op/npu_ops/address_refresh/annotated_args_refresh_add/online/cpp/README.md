@@ -160,7 +160,7 @@ Task 生成期:
   NoRefreshAddCustom::Execute()
     ├─ RtcKernelLoader::Load()                     -> RTC 编译并加载同一 kernel
     ├─ MallocOutputTensor()
-    ├─ aclrtMalloc() + aclrtMemcpy()               -> 准备 device args
+    ├─ ctx->MallocReadOnlyDevArgs(&args, sizeof(args)) -> 分配只读 device args 并拷贝参数
     └─ aclrtLaunchKernelV2()
 ```
 

@@ -26,7 +26,7 @@ This sample demonstrates how to register Ascend C custom operators and integrate
 ### Framework and Plugins
 
 - Already installed `PyTorch`, `torch_npu` and `TorchAir`.
-- `TorchAir` dependent Python version needs to meet its release requirements.
+- The Python version must meet the TorchAir release requirements. The test script also requires a compatible PyTorch installation that provides `torch._dynamo`.
 
 Reference:
 

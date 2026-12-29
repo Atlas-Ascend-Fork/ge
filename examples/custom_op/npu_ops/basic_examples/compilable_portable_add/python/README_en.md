@@ -39,7 +39,7 @@ The operator takes two contiguous ND float32 tensors of shape `[8192]` and compu
 - Headers and libraries for `ACL`, `GE`, `Graph`, and `Ascend C`, with GE Python custom operator support (`register_op`, `register_op_impl`, Eager `execute`, `compile`, Portable `serialize`/`deserialize`), `gen_esb`, and the ASC CMake toolchain.
 - See the [installation guide](../../../../../../docs/en/quick_install.md) for toolkit and ops package installation.
 - `bisheng` and `llvm-objcopy` (shipped with the CANN toolchain, invoked by the Python `compile` callback).
-- The run-time `execute` callback depends on the `acl` Python package (pyACL) shipped with CANN.
+- The `execute` callback and offline `run_model.py` require the `acl` Python package (pyACL) shipped with CANN. Offline result verification also requires NumPy.
 
 ### Frameworks and plugins
 
@@ -95,7 +95,7 @@ This entry uses its own `build/offline/` directory and does not interfere with t
 1. Build the C++ `REG_OP` deliverables and the ES graph package.
 2. [build_graph.py](src/build_graph.py) exports the AIR with the ES GraphBuilder.
 3. Set `ASCEND_CUSTOM_OPP_PATH=<OPP root>:<Python plugin directory>` and run `python3 -m ge.pyatc`, which runs ATC inside the current `python3` process so the `compile`/`serialize` callbacks share the interpreter used by the other steps. Graph compilation calls the Python `compile` callback (BiSheng compiles the kernel); saving the OM calls `serialize` to write the binary into the OM.
-4. **Keep only the OPP root** (drop the Python plugin directory) and load the OM with `acl.mdl.load_from_file` in a separate pyacl process. The framework restores the operator definition from the Python source embedded in the OM, calls `deserialize` to restore the binary, and then each of the two `aclmdlExecute` calls triggers one Python `execute` launch.
+4. **Keep only the OPP root** (drop the Python plugin directory) and load the OM with `acl.mdl.load_from_file` in a separate pyACL process. The framework restores the operator definition from the Python source embedded in the OM and calls `deserialize` to restore the binary. On the V1 static path, model loading calls Python `execute` once to record the task. Each of the two subsequent `acl.mdl.execute` calls replays the recorded task.
 
 Step 4 deliberately omits the Python plugin directory: the binary used at run time must come from the OM, not from the source tree. On success the terminal ends with:
 
@@ -105,7 +105,7 @@ PASS: 2 cases (first run, second run)
 [INFO] Python eager-compilable Add offline sample PASS (compile+serialize with pyatc, deserialize+execute in pyacl process)
 ```
 
-The script checks that the ATC log contains `PY_EAGER_COMPILE_DONE=1` and `PY_EAGER_SERIALIZE_DONE=1` and **no** launch marker (nothing should execute during compilation), and that the run log contains `PY_EAGER_DESERIALIZE_DONE=1` exactly once, with **no** compile marker (the binary must come from the OM and must not be recompiled). On the V1 static path the `execute` callback runs once at load time to record the task and is then replayed, so its count is reported for reference only. The OM is generated for `Ascend910B1` by default; set `SOC_VERSION` first for other chips.
+The script checks that the ATC log contains `PY_EAGER_COMPILE_DONE=1` and `PY_EAGER_SERIALIZE_DONE=1` and **no** launch marker (nothing should execute during compilation), and that the run log contains `PY_EAGER_DESERIALIZE_DONE=1` exactly once, with **no** compile marker (the binary must come from the OM and must not be recompiled). The script reports the `execute` callback count for reference. The OM is generated for `Ascend910B1` by default; set `SOC_VERSION` first for other chips.
 
 ## Code walkthrough
 
@@ -122,7 +122,7 @@ The script checks that the ATC log contains `PY_EAGER_COMPILE_DONE=1` and `PY_EA
 | Online: first run, second run | The same graph runs two data sets in a row; output count, shape, dtype, format, and all 8192 elements are checked; `compile` exactly once (the `execute` count varies with the execution path and is reported for reference). |
 | Online: reject wrong length, reject wrong dtype | One input has a wrong length or dtype and is rejected by `infer_meta` during graph building of the first `run_graph`; the kernel is never launched. |
 | Offline: pyatc stage | The log contains the `compile` and `serialize` markers and no `execute` marker. |
-| Offline: separate pyacl process | `deserialize` exactly once; on the V1 static path the `execute` callback records the task once at load time and is then replayed; all 8192 outputs checked element by element; no `compile` marker. |
+| Offline: separate pyACL process | `deserialize` runs exactly once. On the V1 static path, `execute` records the task at load time, and each model execution replays the task. The script checks all 8192 outputs and verifies that the `compile` marker is absent. |
 
 This sample uses a fixed length, dtype, and layout and targets GE integration learning. It shares the same mathematical contract and kernel constraints as the C++ sample (no broadcasting, arbitrary length, tail blocks, multiple dtypes, non-ND, or empty inputs). The file cache key of `compile` includes the source, header path, SoC, and NPU architecture; any change triggers recompilation.
 

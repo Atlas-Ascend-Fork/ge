@@ -29,6 +29,7 @@ Main implementation points:
 - The environment provides the required `ACL`, `GE`, and `Graph` headers and libraries.
 - Refer to the [Installation Guide](../../../../../../../docs/en/quick_install.md) to install the toolkit and ops packages.
 - ATC, CMake, Python 3/pip, and an available NPU are required.
+- `run_model.py` requires the `acl` Python package (pyACL) shipped with CANN and NumPy. Check that both are available with `python3 -c 'import acl, numpy'`.
 - `bisheng` and `llvm-objcopy` (shipped with the CANN toolchain, invoked by the Python `compile` callback).
 
 ## Quick Run
@@ -45,6 +46,8 @@ The script performs the following steps:
 2. Runs `build_graph.py` to generate `build/annotated_add.air`.
 3. Invokes `atc`, which imports the Python module, executes `infer_meta`, `compile`, and `declare_launch_args`, and generates `build/annotated_add.om`.
 4. Runs `run_model.py` to load the OM through ACL and execute two rounds with independent datasets.
+
+If ATC reports `Initialize custom and builtin sub-information library failed`, check the preceding FE messages in `build/atc.log` for the sub-library initialization error and verify that the corresponding CANN toolkit and ops package environment is loaded.
 
 On success the terminal prints:
 

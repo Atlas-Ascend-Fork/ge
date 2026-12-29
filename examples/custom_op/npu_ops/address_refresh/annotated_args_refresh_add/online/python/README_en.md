@@ -36,11 +36,14 @@ The C++ `REG_OP` declarations in `proto/add_custom.h` are used only by `gen_esb`
 ### Frameworks and Plugins
 
 - Python 3 and `pip`.
+- `NoRefreshAddCustom` uses the `acl` Python package (pyACL) shipped with CANN to load and launch the kernel. Check that it is available with `python3 -c 'import acl'`.
 - The ES graph-building APIs are provided by the `es_custom` wheel built by this sample. No extra framework plugin is required.
 
 ### Environment Variables
 
 - `ASCEND_HOME_PATH`
+- `ASCENDC_NPU_ARCH` (optional, default `dav-2201`) sets the precompilation target for the no-refresh baseline. If unset, the script accepts the legacy setting `ADD_CUSTOM_NPU_ARCH=3510`.
+- `DEVICE_ID` (optional, default `0`)
 - `run.sh` automatically sets `PYTHONPATH`, `LD_LIBRARY_PATH`, `ASCEND_CUSTOM_OPP_PATH`, `GE_PYTHON_CUSTOM_OP_SOURCE`, and `GE_PYTHON_CUSTOM_OP_BINARY`.
 
 ### Additional Dependencies
@@ -84,7 +87,8 @@ On success the terminal prints something like:
 source ${ASCEND_HOME_PATH}/set_env.sh
 mkdir -p build
 # 1. Compile the Ascend C kernel and extract the binary
-bisheng -c ../cpp/add_custom_kernel/add_custom.asc -o build/add_custom.host.o --npu-arch=dav-2201
+NPU_ARCH="${ASCENDC_NPU_ARCH:-${ADD_CUSTOM_NPU_ARCH:-dav-2201}}"
+bisheng -c ../cpp/add_custom_kernel/add_custom.asc -o build/add_custom.host.o --npu-arch="dav-${NPU_ARCH#dav-}"
 llvm-objcopy -O binary --only-section=.aicore_binary build/add_custom.host.o build/add_custom.aicore.o
 # 2. Build the custom OPP and ES wheel
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -100,7 +104,7 @@ export GE_PYTHON_CUSTOM_OP_BINARY="$(pwd)/build/add_custom.aicore.o"
 DEVICE_ID=0 python3 src/run.py
 ```
 
-The NPU architecture defaults to `dav-2201` and can be overridden with `ADD_CUSTOM_NPU_ARCH`; `DEVICE_ID` defaults to `0`.
+For example, run `ASCENDC_NPU_ARCH=dav-3510 bash run.sh` to compile the baseline kernel for `dav-3510`.
 
 ## Directory Structure and Key Files
 
@@ -201,7 +205,7 @@ If it fails, check first:
 - `ge.graphRunMode` is set to `1` (`PRIORITY_GRAPH`) to ensure the online execution path.
 - The benchmark alternates two sets of device buffers to trigger input/output address changes.
 - The speedup is affected by the NPU model and system load, and is for reference only.
-- The NPU architecture defaults to `dav-2201` (Atlas A2); override it with `ADD_CUSTOM_NPU_ARCH` for other models.
+- The `AnnotatedAddCustom` compile callback reads `NpuArch` from the GE compilation platform.
 
 ## Appendix
 

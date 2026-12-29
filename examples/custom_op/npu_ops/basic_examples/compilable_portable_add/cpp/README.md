@@ -145,6 +145,7 @@ cpp
 ## 构建产物
 
 - `output/op_graph/lib/linux/x86_64/libcust_opapi.so` Linux x86_64 环境下 GE/ATC离线编译使用的自定义算子交付件；aarch64 环境对应 `output/op_graph/lib/linux/aarch64/libcust_opapi.so`。
+  构建时完整链接 CANN 的 `libcustom_op_registry_static.a`，使 OM 加载器可以从该共享库解析算子创建器接口。
 - `output/op_graph/include/add_custom.h` 构图侧可直接使用的 AddCustom proto 头文件，由构建阶段从 `ge/add_custom.h` 复制生成。
 - `output/op_graph/lib/linux/x86_64/add_custom_kernel.cpp` 随交付件一起输出的 kernel 源码文件，供图编译阶段读取；aarch64 环境对应 `output/op_graph/lib/linux/aarch64/add_custom_kernel.cpp`。
 - `output/single_add.air` 构图程序导出的 AIR 文件，作为 ATC离线编译输入。
@@ -171,6 +172,7 @@ PASS: 2 cases (first run, second run)
 - `atc` 是否可用。
 - `output/op_graph/lib/<os>/<arch>/libcust_opapi.so`、`output/op_graph/lib/<os>/<arch>/add_custom_kernel.cpp` 以及 `output/op_graph/include/add_custom.h` 是否已生成。
 - 当前 `soc_version` 是否与实际环境一致，`run.sh` 默认使用 `Ascend910B1`。
+- 若 ATC 报告 `Initialize custom and builtin sub-information library failed`，检查此前的 FE 日志以定位初始化失败的子库，并确认已加载对应的 CANN toolkit 和 ops 包环境。
 
 ## 注意事项 / 限制
 

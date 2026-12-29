@@ -160,7 +160,7 @@ During model loading:
   NoRefreshAddCustom::Execute()
     ├─ RtcKernelLoader::Load()                     -> RTC compiles and loads the shared kernel
     ├─ MallocOutputTensor()
-    ├─ aclrtMalloc() + aclrtMemcpy()               -> Prepare device args
+    ├─ ctx->MallocReadOnlyDevArgs(&args, sizeof(args)) -> Allocate read-only device args and copy the arguments
     └─ aclrtLaunchKernelV2()
 ```
 

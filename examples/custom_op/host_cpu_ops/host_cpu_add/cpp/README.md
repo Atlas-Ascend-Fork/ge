@@ -52,6 +52,7 @@ output values (first 1): 3
 === Scenario2: HostCpu scheduling (Sub + AddCustom + dynamic Sub) ===
 [ShapeInferOp] InferDataType for AddCustom
 [ShapeInferOp] InferShape for AddCustom
+[ShapeInferOp] InferShape for AddCustom
 [HostCpuExecuteOp] Execute for AddCustom
 output shape: [4]
 output values (first 4): 6 8 10 12
@@ -63,6 +64,8 @@ output values (first 4): 6 8 10 12
 output shape: [1024]
 output values (first 10): 6 8 10 12 14 16 18 20 22 24
 ```
+
+场景 2 的 `InferShape` 日志次数随 GE 执行路径变化，以上为一次运行的示例。
 
 ## 场景说明
 
