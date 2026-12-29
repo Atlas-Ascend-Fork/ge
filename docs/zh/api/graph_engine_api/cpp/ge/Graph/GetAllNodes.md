@@ -27,7 +27,7 @@ std::vector<GNode> GetAllNodes() const
 
 | 返回值 | 类型 | 说明 |
 | --- | --- | --- |
-| - | std::vector\<GNode> | 图中的所有节点，按照系统拓扑排序的结果顺序进行输出。 |
+| - | std::vector\<GNode> | 图中的所有节点（包含本图及子图），返回顺序不保证为拓扑排序顺序。 |
 
 ## 约束说明
 
