@@ -38,7 +38,7 @@ usage() {
   echo "    -u, --ut       Build all ut"
   echo "    -m, --module    Option arg, specify the model name to build st or ut, default all"
   echo "    -j<N>            Set the number of threads used for llt, default 8, range 1..2147483647."
-  echo "    -v, --verbose    Echo the command lines executed by make"
+  echo "    -v, --verbose    Show verbose build output"
   echo "    -c, --cov        Build ut with coverage tag"
   echo "                     Please ensure that the environment has correctly installed lcov and gcov."
   echo "                     and the version matched gcc/g++."
@@ -144,7 +144,7 @@ checkopts() {
         shift 2
         ;;
       -v | --verbose)
-        VERBOSE="VERBOSE=1"
+        VERBOSE="--verbose"
         shift
         ;;
       -s | --st)
@@ -228,11 +228,11 @@ build_ascgen-dev() {
 
   cmake $CMAKE_ARGS .. || return 1
 
-  make ${VERBOSE} -j${THREAD_NUM} autofuse
+  cmake --build . --parallel "${THREAD_NUM}" ${VERBOSE:+"${VERBOSE}"} --target "autofuse"
   if [ $? -ne 0 ]
   then
     env
-    echo "execute command: make -j autofuse failed."
+    echo "Failed to build autofuse."
     return 1
   fi
   mk_dir "${METADEF_LIB_PATH}"
@@ -246,12 +246,12 @@ build_test() {
   env
 
   MAKE_TEST_TARGET="test_main"
-  make ${VERBOSE} -j${THREAD_NUM} $MAKE_TEST_TARGET
+  cmake --build . --parallel "${THREAD_NUM}" ${VERBOSE:+"${VERBOSE}"} --target "$MAKE_TEST_TARGET"
 
   if [ $? -ne 0 ]
   then
     env
-    echo "execute command: make -j test_main failed."
+    echo "Failed to build test_main."
     return 1
   fi
 
@@ -271,10 +271,10 @@ build_test() {
 build_ut_common () {
   echo "$(date '+%F %T') create build directory and build test_common";
   cd "${BUILD_PATH}"
-  make ${VERBOSE} -j${THREAD_NUM} test_common
+  cmake --build . --parallel "${THREAD_NUM}" ${VERBOSE:+"${VERBOSE}"} --target "test_common"
   if [ $? -ne 0 ]
   then
-    echo "execute command: make test_common failed."
+    echo "Target test_common failed."
     return 1
   fi
 
@@ -291,10 +291,10 @@ build_ut_common () {
 build_ut_autofusion() {
   echo "$(date '+%F %T') create build directory and build autofusion ut";
   cd "${BUILD_PATH}"
-  make ${VERBOSE} -j${THREAD_NUM} autofusion_ut
+  cmake --build . --parallel "${THREAD_NUM}" ${VERBOSE:+"${VERBOSE}"} --target "autofusion_ut"
   if [ $? -ne 0 ]
   then
-    echo "execute command: make autofusion_ut failed."
+    echo "Target autofusion_ut failed."
     return 1
   fi
 
@@ -313,10 +313,10 @@ build_ut_autofusion() {
 build_st_autofuse() {
   echo "$(date '+%F %T') create build directory and build autofuse st";
   cd "${BUILD_PATH}"
-  make ${VERBOSE} -j${THREAD_NUM} autofusion_st
+  cmake --build . --parallel "${THREAD_NUM}" ${VERBOSE:+"${VERBOSE}"} --target "autofusion_st"
   if [ $? -ne 0 ]
   then
-    echo "execute command: make autofuse_st failed."
+    echo "Target autofuse_st failed."
     return 1
   fi
 
@@ -333,10 +333,10 @@ build_st_autofuse() {
 build_st_common() {
   echo "$(date '+%F %T') create build directory and build common st";
   cd "${BUILD_PATH}"
-  make ${VERBOSE} -j${THREAD_NUM} test_common_st
+  cmake --build . --parallel "${THREAD_NUM}" ${VERBOSE:+"${VERBOSE}"} --target "test_common_st"
   if [ $? -ne 0 ]
   then
-    echo "execute command: make common_st failed."
+    echo "Target common_st failed."
     return 1
   fi
 
