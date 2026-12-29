@@ -28,4 +28,5 @@ add_control_dependency(dst_tensor: TensorHolder, src_tensors: List[TensorHold
 ## 约束说明
 
 - 如果参数类型不正确，抛出TypeError。
+- 如果dst_tensor或src_tensors中包含由其他GraphBuilder创建的TensorHolder，抛出ValueError。
 - 如果添加失败，抛出RuntimeError。

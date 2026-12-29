@@ -27,4 +27,8 @@ set_graph_output(tensor: TensorHolder, output_index: int) -> None
 
 ## 约束说明
 
+如果参数类型不正确，抛出TypeError。
+
 如果设置图输出失败，抛出RuntimeError。
+
+如果tensor由其他GraphBuilder创建，抛出ValueError。
