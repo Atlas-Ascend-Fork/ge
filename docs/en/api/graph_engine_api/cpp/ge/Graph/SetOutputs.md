@@ -22,6 +22,7 @@ Sets the output operators associated with the **Graph**.
 
 ```c++
 Graph &SetOutputs(const std::vector<Operator>& outputs)
+graphStatus SetOutputs(const std::vector<std::pair<GNode, int32_t>> &outputs)
 Graph &SetOutputs(const std::vector<std::pair<Operator, std::vector<size_t>>> &output_indexs)
 Graph &SetOutputs(const std::vector<std::pair<ge::Operator, std::string> > &outputs)
 Graph &SetOutputs(const std::vector<std::pair<ge::Operator, AscendString>> &outputs)
@@ -32,6 +33,7 @@ Graph &SetOutputs(const std::vector<std::pair<ge::Operator, AscendString>> &outp
 | Parameter | Input/Output | Description |
 | --- | --- | --- |
 | outputs | Input | List of output nodes. If an output node contains multiple Outputs, all Outputs return results. The results are returned in the order of the operator list passed to this API, and multiple Outputs are sorted by port index in ascending order. |
+| outputs | Input | Sets graph outputs based on the GNode and its node output index (of the int32_t type) specified by the user. The list order represents the graph output order. |
 | output_indexs | Input | Returns computation results according to the list of operators and their Outputs (described by port index, of the size_t type) specified by the user. The order is consistent with the input order of this API. |
 | outputs | Input | Returns computation results according to the list of operators and their Outputs (described by port name, of the string type) specified by the user. The order is consistent with the input order of this API. |
 
@@ -40,6 +42,7 @@ Graph &SetOutputs(const std::vector<std::pair<ge::Operator, AscendString>> &outp
 | Parameter | Type | Description |
 | --- | --- | --- |
 | - | [Graph](Graph.md)& | Returns the caller itself. |
+| - | graphStatus | GRAPH_SUCCESS: Success.<br>Other values: Failure. |
 
 ## Constraints
 
