@@ -4944,6 +4944,96 @@ TEST_F(SymbolicShapeComputeST, test_range_symbolic_value) {
             std::vector<Expression>({Symbol(2), Symbol(4), Symbol(6)}));
 }
 
+TEST_F(SymbolicShapeComputeST, test_floordiv_with_const_value) {
+  auto x1 = builder_->CreateConst(std::vector<int32_t>{8, 9, 10, 11}, std::vector<int64_t>{4});
+  auto x2 = builder_->CreateConst(std::vector<int32_t>{2, 3, 2, 3}, std::vector<int64_t>{4});
+  auto floor_div = es::FloorDiv(x1, x2);
+  ASSERT_EQ(es::EsGraphBuilder::SetOutput(floor_div, 0), 0);
+  auto graph = builder_->BuildAndReset();
+  auto cg = GraphUtilsEx::GetComputeGraph(*graph);
+  ASSERT_NE(cg, nullptr);
+  SymbolicShapeInference ssi;
+  ASSERT_EQ(ssi.Infer(cg), GRAPH_SUCCESS);
+  auto node = cg->FindFirstNodeMatchType("FloorDiv");
+  ASSERT_NE(node, nullptr);
+  auto attr = node->GetOpDesc()->GetOutputDesc(0).GetAttrsGroup<SymbolicDescAttr>();
+  ASSERT_NE(attr, nullptr);
+  EXPECT_EQ(SymbolicInferUtil::GetSymbolicValues(attr->symbolic_tensor),
+            std::vector<Expression>({Symbol(4), Symbol(3), Symbol(5), Symbol(3)}));
+}
+
+TEST_F(SymbolicShapeComputeST, test_floormod_with_const_value) {
+  auto x1 = builder_->CreateConst(std::vector<int32_t>{8, 9, 10, 11}, std::vector<int64_t>{4});
+  auto x2 = builder_->CreateConst(std::vector<int32_t>{2, 3, 2, 3}, std::vector<int64_t>{4});
+  auto floor_mod = es::FloorMod(x1, x2);
+  ASSERT_EQ(es::EsGraphBuilder::SetOutput(floor_mod, 0), 0);
+  auto graph = builder_->BuildAndReset();
+  auto cg = GraphUtilsEx::GetComputeGraph(*graph);
+  ASSERT_NE(cg, nullptr);
+  SymbolicShapeInference ssi;
+  ASSERT_EQ(ssi.Infer(cg), GRAPH_SUCCESS);
+  auto node = cg->FindFirstNodeMatchType("FloorMod");
+  ASSERT_NE(node, nullptr);
+  auto attr = node->GetOpDesc()->GetOutputDesc(0).GetAttrsGroup<SymbolicDescAttr>();
+  ASSERT_NE(attr, nullptr);
+  EXPECT_EQ(SymbolicInferUtil::GetSymbolicValues(attr->symbolic_tensor),
+            std::vector<Expression>({Symbol(0), Symbol(0), Symbol(0), Symbol(2)}));
+}
+
+TEST_F(SymbolicShapeComputeST, test_floordiv_zero_divisor_degrades) {
+  auto x1 = builder_->CreateConst(std::vector<int32_t>{8, 9, 10, 11}, std::vector<int64_t>{4});
+  auto x2 = builder_->CreateConst(std::vector<int32_t>{2, 0, 2, 3}, std::vector<int64_t>{4});
+  auto floor_div = es::FloorDiv(x1, x2);
+  ASSERT_EQ(es::EsGraphBuilder::SetOutput(floor_div, 0), 0);
+  auto graph = builder_->BuildAndReset();
+  auto cg = GraphUtilsEx::GetComputeGraph(*graph);
+  ASSERT_NE(cg, nullptr);
+  SymbolicShapeInference ssi;
+  ASSERT_EQ(ssi.Infer(cg), GRAPH_SUCCESS);
+  auto node = cg->FindFirstNodeMatchType("FloorDiv");
+  ASSERT_NE(node, nullptr);
+  auto attr = node->GetOpDesc()->GetOutputDesc(0).GetAttrsGroup<SymbolicDescAttr>();
+  if (attr != nullptr) {
+    EXPECT_EQ(attr->symbolic_tensor.GetValueCount(), 0U);
+  }
+}
+
+TEST_F(SymbolicShapeComputeST, test_floormod_zero_divisor_degrades) {
+  auto x1 = builder_->CreateConst(std::vector<int32_t>{8, 9, 10, 11}, std::vector<int64_t>{4});
+  auto x2 = builder_->CreateConst(std::vector<int32_t>{2, 0, 2, 3}, std::vector<int64_t>{4});
+  auto floor_mod = es::FloorMod(x1, x2);
+  ASSERT_EQ(es::EsGraphBuilder::SetOutput(floor_mod, 0), 0);
+  auto graph = builder_->BuildAndReset();
+  auto cg = GraphUtilsEx::GetComputeGraph(*graph);
+  ASSERT_NE(cg, nullptr);
+  SymbolicShapeInference ssi;
+  ASSERT_EQ(ssi.Infer(cg), GRAPH_SUCCESS);
+  auto node = cg->FindFirstNodeMatchType("FloorMod");
+  ASSERT_NE(node, nullptr);
+  auto attr = node->GetOpDesc()->GetOutputDesc(0).GetAttrsGroup<SymbolicDescAttr>();
+  if (attr != nullptr) {
+    EXPECT_EQ(attr->symbolic_tensor.GetValueCount(), 0U);
+  }
+}
+
+TEST_F(SymbolicShapeComputeST, test_floordiv_float_zero_divisor_degrades) {
+  auto x1 = builder_->CreateConst(std::vector<float>{8.0F, 9.0F}, std::vector<int64_t>{2});
+  auto x2 = builder_->CreateConst(std::vector<float>{2.0F, 0.0F}, std::vector<int64_t>{2});
+  auto floor_div = es::FloorDiv(x1, x2);
+  ASSERT_EQ(es::EsGraphBuilder::SetOutput(floor_div, 0), 0);
+  auto graph = builder_->BuildAndReset();
+  auto cg = GraphUtilsEx::GetComputeGraph(*graph);
+  ASSERT_NE(cg, nullptr);
+  SymbolicShapeInference ssi;
+  ASSERT_EQ(ssi.Infer(cg), GRAPH_SUCCESS);
+  auto node = cg->FindFirstNodeMatchType("FloorDiv");
+  ASSERT_NE(node, nullptr);
+  auto attr = node->GetOpDesc()->GetOutputDesc(0).GetAttrsGroup<SymbolicDescAttr>();
+  if (attr != nullptr) {
+    EXPECT_EQ(attr->symbolic_tensor.GetValueCount(), 0U);
+  }
+}
+
 TEST_F(SymbolicShapeComputeST, test_rsqrt_symbolic_value) {
   auto input = builder_->CreateConst(std::vector<int32_t>{4, 16}, std::vector<int64_t>{2});
   auto rsqrt = es::Rsqrt(input);

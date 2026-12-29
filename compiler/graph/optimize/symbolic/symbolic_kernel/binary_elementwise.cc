@@ -7,6 +7,8 @@
  * INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
  * See LICENSE in the root of the software repository for the full text of the License.
  */
+#include <cmath>
+
 #include "common/plugin/ge_make_unique_util.h"
 #include "framework/common/framework_types_internal.h"
 #include "common/util/mem_utils.h"
@@ -21,6 +23,37 @@ namespace {
 constexpr size_t kX1InputIndex = 0UL;
 constexpr size_t kX2InputIndex = 1UL;
 constexpr size_t kOutputIndex = 0UL;
+
+// FloorDiv/FloorMod 符号化前的除数校验：非法除数返回 UNSUPPORTED，避免除零表达式触发符号引擎异常。
+graphStatus CheckFloorDivisor(const gert::InferSymbolComputeContext *context, const Expression &divisor) {
+  // 除数不是编译期常量时无法在编译期判定具体值，只能检查 hint 并生成非零 guard；无法保证非零时降级。
+  if (!divisor.IsConstExpr()) {
+    if (!EXPECT_SYMBOL_NE(divisor, Symbol(0))) {
+      GELOGW("FloorDiv/FloorMod symbolic kernel unsupported: symbolic divisor may be zero, node %s[%s].",
+             context->GetNodeName(), context->GetNodeType());
+      return UNSUPPORTED;
+    }
+    return SUCCESS;
+  }
+  // 常量除数按表达式类型取值：整型判零；浮点/有理数还需排除 NaN/Inf；其他常量类型保守降级。
+  bool is_invalid = false;
+  const auto expr_type = divisor.GetExprType();
+  if (expr_type == ExprType::kExprConstantInteger) {
+    int64_t value = 0L;
+    is_invalid = !divisor.GetConstValue(value) || value == 0L;
+  } else if (expr_type == ExprType::kExprConstantRealDouble || expr_type == ExprType::kExprConstantRation) {
+    double value = 0.0;
+    is_invalid = !divisor.GetConstValue(value) || !std::isfinite(value) || std::fpclassify(value) == FP_ZERO;
+  } else {
+    is_invalid = true;
+  }
+  if (is_invalid) {
+    GELOGW("FloorDiv/FloorMod symbolic kernel unsupported: divisor is invalid or zero, node %s[%s].",
+           context->GetNodeName(), context->GetNodeType());
+    return UNSUPPORTED;
+  }
+  return SUCCESS;
+}
 
 graphStatus BroadcastData(const std::vector<Expression> &src_data, const std::vector<int64_t> &src_shape,
                           const std::vector<int64_t> &dst_shape, std::vector<Expression> &dst_data) {
@@ -156,7 +189,12 @@ graphStatus BinaryElementwiseSymbolicKernelCompute(gert::InferSymbolComputeConte
   std::vector<Expression> output_values;
   output_values.reserve(x1_broadcast.size());
   for (size_t i = 0UL; i < x1_broadcast.size(); ++i) {
-    output_values.push_back(binary_op(x1_broadcast[i], x2_broadcast[i]));
+    Expression output_value;
+    const auto ret = binary_op(x1_broadcast[i], x2_broadcast[i], output_value);
+    if (ret != SUCCESS) {
+      return ret;
+    }
+    output_values.emplace_back(std::move(output_value));
   }
   return SetOutputShapeAndValue(context, output_dims, std::move(output_values));
 }
@@ -174,8 +212,11 @@ graphStatus BinaryElementwiseSymbolicKernelCompute(gert::InferSymbolComputeConte
  */
 graphStatus AddSymbolicKernelCompute(gert::InferSymbolComputeContext *context) {
   GELOGD("Add Symbolic Kernel in, node %s[%s].", context->GetNodeName(), context->GetNodeType());
-  return BinaryElementwiseSymbolicKernelCompute(context,
-                                                [](const Expression &x1, const Expression &x2) { return x1 + x2; });
+  return BinaryElementwiseSymbolicKernelCompute(
+      context, [](const Expression &x1, const Expression &x2, Expression &out) -> graphStatus {
+        out = x1 + x2;
+        return SUCCESS;
+      });
 }
 
 /**
@@ -189,8 +230,11 @@ graphStatus AddSymbolicKernelCompute(gert::InferSymbolComputeContext *context) {
  */
 graphStatus SubSymbolicKernelCompute(gert::InferSymbolComputeContext *context) {
   GELOGD("Sub Symbolic Kernel in, node %s[%s].", context->GetNodeName(), context->GetNodeType());
-  return BinaryElementwiseSymbolicKernelCompute(context,
-                                                [](const Expression &x1, const Expression &x2) { return x1 - x2; });
+  return BinaryElementwiseSymbolicKernelCompute(
+      context, [](const Expression &x1, const Expression &x2, Expression &out) -> graphStatus {
+        out = x1 - x2;
+        return SUCCESS;
+      });
 }
 
 /**
@@ -204,8 +248,11 @@ graphStatus SubSymbolicKernelCompute(gert::InferSymbolComputeContext *context) {
  */
 graphStatus MulSymbolicKernelCompute(gert::InferSymbolComputeContext *context) {
   GELOGD("Mul Symbolic Kernel in, node %s[%s].", context->GetNodeName(), context->GetNodeType());
-  return BinaryElementwiseSymbolicKernelCompute(context,
-                                                [](const Expression &x1, const Expression &x2) { return x1 * x2; });
+  return BinaryElementwiseSymbolicKernelCompute(
+      context, [](const Expression &x1, const Expression &x2, Expression &out) -> graphStatus {
+        out = x1 * x2;
+        return SUCCESS;
+      });
 }
 
 /**
@@ -215,14 +262,21 @@ graphStatus MulSymbolicKernelCompute(gert::InferSymbolComputeContext *context) {
  *          Shape；然后依据stride将两个SymbolicValue映射到输出线性位置，在每个位置构造
  *          x1 - x2*floor(x1/x2) 的精确等价表达式，最后写入输出Shape和SymbolicValue。
  * 【算子约束】输入Shape必须可确定并满足广播规则，两个输入必须存在且长度匹配的SymbolicValue；
- *          除零场景沿用运行期语义，不在符号层拦截。
+ *          逐元素校验除数，常量除数为 0/非有限值或符号除数无法保证非零时返回 UNSUPPORTED 降级。
  * 【举例】x1 Shape=[2,2]、value=[7,8,9,10]，x2 Shape=[1,2]、value=[3,3]时，
  *          输出Shape为[2,2]，输出value为[1,2,0,1]。
  */
 graphStatus FloorModSymbolicKernelCompute(gert::InferSymbolComputeContext *context) {
   GELOGD("FloorMod Symbolic Kernel in, node %s[%s].", context->GetNodeName(), context->GetNodeType());
   return BinaryElementwiseSymbolicKernelCompute(
-      context, [](const Expression &x1, const Expression &x2) { return x1 - x2 * sym::Floor(x1 / x2); });
+      context, [context](const Expression &x1, const Expression &x2, Expression &out) -> graphStatus {
+        const auto ret = CheckFloorDivisor(context, x2);
+        if (ret != SUCCESS) {
+          return ret;
+        }
+        out = x1 - x2 * sym::Floor(x1 / x2);
+        return out.IsValid() ? SUCCESS : UNSUPPORTED;
+      });
 }
 
 REGISTER_SYMBOLIC_KERNEL(Add, AddSymbolicKernelCompute);
@@ -235,14 +289,21 @@ REGISTER_SYMBOLIC_KERNEL(Mul, MulSymbolicKernelCompute);
  * 【推导逻辑】复用二元逐元素框架：按 stride 将两个 SymbolicValue 映射到输出线性位置，
  *          在每个位置构造 floor(x1/x2) 的值表达式。
  * 【算子约束】输入Shape必须可确定并满足广播规则，两个输入必须存在且长度匹配的SymbolicValue；
- *          除零场景沿用运行期语义，不在符号层拦截。
+ *          逐元素校验除数，常量除数为 0/非有限值或符号除数无法保证非零时返回 UNSUPPORTED 降级。
  * 【举例】x1 Shape=[2]、value=[7,8]，x2 Shape=[2]、value=[2,3]时，
  *          输出Shape为[2]，输出value为[3,2]。
  */
 graphStatus FloorDivSymbolicKernelCompute(gert::InferSymbolComputeContext *context) {
   GELOGD("FloorDiv Symbolic Kernel in, node %s[%s].", context->GetNodeName(), context->GetNodeType());
   return BinaryElementwiseSymbolicKernelCompute(
-      context, [](const Expression &x1, const Expression &x2) { return sym::Floor(x1 / x2); });
+      context, [context](const Expression &x1, const Expression &x2, Expression &out) -> graphStatus {
+        const auto ret = CheckFloorDivisor(context, x2);
+        if (ret != SUCCESS) {
+          return ret;
+        }
+        out = sym::Floor(x1 / x2);
+        return out.IsValid() ? SUCCESS : UNSUPPORTED;
+      });
 }
 REGISTER_SYMBOLIC_KERNEL(FloorDiv, FloorDivSymbolicKernelCompute);
 REGISTER_SYMBOLIC_KERNEL(FloorMod, FloorModSymbolicKernelCompute);

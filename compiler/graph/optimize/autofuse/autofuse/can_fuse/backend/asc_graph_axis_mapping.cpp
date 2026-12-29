@@ -954,7 +954,11 @@ Status AscGraphAxisMapping::GetVerticalAxisMapInfo(const NodePtr &node, const in
             node->GetType().c_str(), index, AutofuseUtils::VectorToStr(dims).c_str(),
             AutofuseUtils::VectorToStr(pre_node_axis_info.node_repeats).c_str(),
             AutofuseUtils::VectorToStr(pre_node_axis_info.node_axis).c_str());
-  GE_ASSERT_TRUE(!pre_node_axis_info.node_axis.empty());
+  if (pre_node_axis_info.node_axis.empty()) {
+    GELOGW("get vertical axis map info failed: pre node axis is empty, node %s(%s), index=%d.", node->GetNamePtr(),
+           node->GetType().c_str(), index);
+    return FAILED;
+  }
 
   GE_ASSERT_SUCCESS(
       GetPreNodeAscGraphAttrs(node, index, pre_node_axis_info.graph_axis, pre_node_axis_info.graph_size, asc_node1));

@@ -5900,6 +5900,28 @@ TEST_F(SymbolicShapeComputeUT, InferShapeForFloorModWithConstValue) {
   ASSERT_EQ(RunSymbolInferenceTest(cg, expect_nodes, {}), SUCCESS);
 }
 
+TEST_F(SymbolicShapeComputeUT, InferShapeForFloorModZeroDivisorDegrades) {
+  const std::vector<int32_t> x1_value = {8, 9, 10, 11};
+  const std::vector<int32_t> x2_value = {2, 0, 2, 3};
+  const std::vector<int64_t> dims = {4};
+  auto x1 = EsCreateConstInt32(graph_, x1_value.data(), dims.data(), dims.size());
+  ASSERT_NE(x1, nullptr);
+  auto x2 = EsCreateConstInt32(graph_, x2_value.data(), dims.data(), dims.size());
+  ASSERT_NE(x2, nullptr);
+  auto floor_mod = EsFloorMod(x1, x2);
+  ASSERT_NE(floor_mod, nullptr);
+  ASSERT_EQ(EsSetGraphOutput(floor_mod, 0), 0);
+  auto graph = std::unique_ptr<Graph>(reinterpret_cast<Graph *>(EsBuildGraphAndReset(graph_)));
+  auto cg = GraphUtilsEx::GetComputeGraph(*graph);
+  ASSERT_NE(cg, nullptr);
+  ASSERT_EQ(RunSymbolInferenceTest(cg, {}, {}), SUCCESS);
+  auto floor_mod_node = cg->FindFirstNodeMatchType("FloorMod");
+  ASSERT_NE(floor_mod_node, nullptr);
+  auto attr = floor_mod_node->GetOpDesc()->GetOutputDesc(0).GetAttrsGroup<SymbolicDescAttr>();
+  ASSERT_NE(attr, nullptr);
+  EXPECT_EQ(attr->symbolic_tensor.GetValueCount(), 0U);
+}
+
 TEST_F(SymbolicShapeComputeUT, InferShapeForModWithConstValue) {
   const std::vector<int32_t> x1_value = {7, 8, 9, 10};
   const std::vector<int64_t> x1_dims = {2, 2};
@@ -6019,6 +6041,50 @@ TEST_F(SymbolicShapeComputeUT, InferShapeForFloorDivWithConstValue) {
   expect_nodes.push_back(ExpectNodeInfo("FloorDiv", std::vector<Expression>{Symbol(2), Symbol(2)}, {}, {},
                                         std::vector<Expression>{Symbol(3), Symbol(2), Symbol(4), Symbol(3)}));
   ASSERT_EQ(RunSymbolInferenceTest(cg, expect_nodes, {}), SUCCESS);
+}
+
+TEST_F(SymbolicShapeComputeUT, InferShapeForFloorDivZeroDivisorDegrades) {
+  const std::vector<int32_t> x1_value = {8, 9, 10, 11};
+  const std::vector<int32_t> x2_value = {2, 0, 2, 3};
+  const std::vector<int64_t> dims = {4};
+  auto x1 = EsCreateConstInt32(graph_, x1_value.data(), dims.data(), dims.size());
+  ASSERT_NE(x1, nullptr);
+  auto x2 = EsCreateConstInt32(graph_, x2_value.data(), dims.data(), dims.size());
+  ASSERT_NE(x2, nullptr);
+  auto floor_div = EsFloorDiv(x1, x2);
+  ASSERT_NE(floor_div, nullptr);
+  ASSERT_EQ(EsSetGraphOutput(floor_div, 0), 0);
+  auto graph = std::unique_ptr<Graph>(reinterpret_cast<Graph *>(EsBuildGraphAndReset(graph_)));
+  auto cg = GraphUtilsEx::GetComputeGraph(*graph);
+  ASSERT_NE(cg, nullptr);
+  ASSERT_EQ(RunSymbolInferenceTest(cg, {}, {}), SUCCESS);
+  auto floor_div_node = cg->FindFirstNodeMatchType("FloorDiv");
+  ASSERT_NE(floor_div_node, nullptr);
+  auto attr = floor_div_node->GetOpDesc()->GetOutputDesc(0).GetAttrsGroup<SymbolicDescAttr>();
+  ASSERT_NE(attr, nullptr);
+  EXPECT_EQ(attr->symbolic_tensor.GetValueCount(), 0U);
+}
+
+TEST_F(SymbolicShapeComputeUT, InferShapeForFloorDivFloatZeroDivisorDegrades) {
+  const std::vector<float> x1_value = {8.0F, 9.0F};
+  const std::vector<float> x2_value = {2.0F, 0.0F};
+  const std::vector<int64_t> dims = {2};
+  auto x1 = EsCreateConstFloat(graph_, x1_value.data(), dims.data(), dims.size());
+  ASSERT_NE(x1, nullptr);
+  auto x2 = EsCreateConstFloat(graph_, x2_value.data(), dims.data(), dims.size());
+  ASSERT_NE(x2, nullptr);
+  auto floor_div = EsFloorDiv(x1, x2);
+  ASSERT_NE(floor_div, nullptr);
+  ASSERT_EQ(EsSetGraphOutput(floor_div, 0), 0);
+  auto graph = std::unique_ptr<Graph>(reinterpret_cast<Graph *>(EsBuildGraphAndReset(graph_)));
+  auto cg = GraphUtilsEx::GetComputeGraph(*graph);
+  ASSERT_NE(cg, nullptr);
+  ASSERT_EQ(RunSymbolInferenceTest(cg, {}, {}), SUCCESS);
+  auto floor_div_node = cg->FindFirstNodeMatchType("FloorDiv");
+  ASSERT_NE(floor_div_node, nullptr);
+  auto attr = floor_div_node->GetOpDesc()->GetOutputDesc(0).GetAttrsGroup<SymbolicDescAttr>();
+  ASSERT_NE(attr, nullptr);
+  EXPECT_EQ(attr->symbolic_tensor.GetValueCount(), 0U);
 }
 
 // AddV2 与 Add 同构：广播加法
