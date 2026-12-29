@@ -173,8 +173,8 @@ build_executor_c()
 
 generate_inc_coverage() {
   echo "Generating inc coverage, please wait..."
-  rm -rf ${BASEPATH}/diff
-  mk_dir ${BASEPATH}/cov/diff
+  rm -rf "${BASEPATH:?}/cov/diff"
+  mk_dir "${BASEPATH}/cov/diff"
 
   git diff --src-prefix=${BASEPATH}/ --dst-prefix=${BASEPATH}/ HEAD^ > ${BASEPATH}/cov/diff/inc_change_diff.txt
   addlcov --diff ${BASEPATH}/cov/coverage.info ${BASEPATH}/cov/diff/inc_change_diff.txt -o ${BASEPATH}/cov/diff/inc_coverage.info
