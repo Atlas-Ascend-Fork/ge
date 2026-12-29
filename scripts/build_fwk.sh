@@ -39,7 +39,7 @@ usage()
   echo ""
   echo "Options:"
   echo "    -h Print usage"
-  echo "    -u Only compile ut, not execute"
+  echo "    -u Build and run GE and RT2 unit tests (set ONLY_BUILD=1 to skip execution)"
   echo "    -s Build and execute st"
   echo "    -j[n] Set the number of threads used for building GraphEngine, default is 8"
   echo "    -t Build and execute ut"

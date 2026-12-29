@@ -62,7 +62,7 @@ usage()
   echo "    -s Build and run st"
   echo "    -p Build inference or train"
   echo "    -v Display build command"
-  echo "    -o Only compile ut and st, not execute it , default on"
+  echo "    -o Build selected tests without running them (tests run by default)"
   echo "    -j[n] Set the number of threads used for building AIR, default is 8"
   echo "to be continued ..."
 }
