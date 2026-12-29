@@ -55,7 +55,8 @@ class GuardCheckCache {
    * @param input_tensor
    * @return 返回保存的 ExecutionPointModel 指针，若为nullptr则视为没找到
    */
-  GuardedExecutionPoint *FindGuardedExecutionPoint(const std::vector<gert::Tensor> &input_tensor);
+  GuardedExecutionPoint *FindGuardedExecutionPoint(const std::vector<gert::Tensor> &input_tensor,
+                                                   std::string *miss_reasons = nullptr);
   GuardedExecutionPoint *FindGuardedExecutionPointByCompiledGraphId(uint32_t compiled_graph_id,
                                                                     const std::vector<gert::Tensor> &input_tensor);
 

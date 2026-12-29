@@ -29,11 +29,11 @@ constexpr uint64_t kMaxStringSize = 1024U;
 const std::string kGuardCheckSoName = "libguard_check.so";
 constexpr char_t const *kGuardCheckSoDataResult = "_guard_check_so_data";
 
-bool GuardedExecutionPoint::Match(const std::vector<gert::Tensor> &inputs) const {
-  return matcher_.Match(inputs);
+bool GuardedExecutionPoint::Match(const std::vector<gert::Tensor> &inputs, std::string *miss_reason) const {
+  return matcher_.Match(inputs, miss_reason);
 }
 
-bool GuardCheckFuncCaller::Match(const vector<gert::Tensor> &inputs) const {
+bool GuardCheckFuncCaller::Match(const vector<gert::Tensor> &inputs, std::string *miss_reason) const {
   if (func_ == nullptr) {
     return false;
   }
@@ -42,15 +42,19 @@ bool GuardCheckFuncCaller::Match(const vector<gert::Tensor> &inputs) const {
   // todo remove this transform later
   // CheckGuard() use std::vector<gert::Tensor *> while ExecuteGraphWithStreamAsync() use std::vector<gert::Tensor>
   std::vector<gert::Tensor *> rt_inputs;
+  rt_inputs.reserve(num_tensors);
   for (size_t i = 0U; i < num_tensors; i++) {
     rt_inputs.emplace_back(const_cast<gert::Tensor *>(&inputs[i]));
   }
 
-  char_t reason[kMaxStringSize];
+  char_t reason[kMaxStringSize] = {0};
   GE_TIMESTAMP_START(GuardMatch);
   bool match_result = func_(rt_inputs.data(), num_tensors, reason, kMaxStringSize);
   GE_TIMESTAMP_END(GuardMatch, "GuardMatch");
   if (!match_result) {
+    if (miss_reason != nullptr) {
+      *miss_reason = reason;
+    }
     GELOGI("GuardMiss reason: %s", reason);
   }
   return match_result;
@@ -90,11 +94,15 @@ Status GuardCheckFuncCaller::UnloadGraphCheckFunc() const {
 }
 
 uint32_t GuardedExecutionPoint::GetPriority() const {
-  return priority_;
+  return priority_.load(std::memory_order_relaxed);
 }
 
 void GuardedExecutionPoint::SetPriority(uint32_t userPriority) {
-  priority_ = userPriority;
+  priority_.store(userPriority, std::memory_order_relaxed);
+}
+
+uint32_t GuardedExecutionPoint::IncrementPriority() {
+  return priority_.fetch_add(1U, std::memory_order_relaxed) + 1U;
 }
 
 Status GuardedExecutionPoint::RemoveItem() {

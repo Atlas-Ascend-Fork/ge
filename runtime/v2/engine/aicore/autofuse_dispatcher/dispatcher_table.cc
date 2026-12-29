@@ -39,6 +39,7 @@ void DispatcherTable::CloseGuardSo() {
     (void)close(file_handle_);
     file_handle_ = -1;
   }
+  logged_first_miss_.store(false);
 }
 
 Status DispatcherTable::LoadGuardSo(const std::string &guard_so_data) {
@@ -76,6 +77,10 @@ Status DispatcherTable::LoadGuardSo(const std::string &guard_so_data) {
 }
 
 bool DispatcherTable::Match(const std::vector<gert::Tensor *> &inputs, char_t *reason, size_t reason_size) const {
+  const bool has_reason = reason != nullptr && reason_size > 0U;
+  if (has_reason) {
+    reason[0] = '\0';
+  }
   if (func_ == nullptr) {
     return false;
   }
@@ -85,7 +90,13 @@ bool DispatcherTable::Match(const std::vector<gert::Tensor *> &inputs, char_t *r
   if (hit) {
     GELOGI("guard match hit, take optimized body, num_inputs=%zu.", inputs.size());
   } else {
-    GELOGI("guard match miss, take fallback body, reason: %s", reason);
+    const char *const reason_str = has_reason ? reason : "";
+    if (!logged_first_miss_.exchange(true)) {
+      GEEVENT("[GuardMiss] offline autofuse guard miss, take fallback body, num_inputs=%zu, reason: %s", inputs.size(),
+              reason_str);
+    } else {
+      GELOGI("guard match miss, take fallback body, reason: %s", reason_str);
+    }
   }
   return hit;
 }

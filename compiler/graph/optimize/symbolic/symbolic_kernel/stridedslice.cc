@@ -114,13 +114,13 @@ Status AppendNewAxis(const std::pair<int64_t, int64_t> &ellipsis_mask_range, con
                      StrdedSliceIndexInputs &index_input) {
   const size_t begin_len = index_input.start_indexes.size();
   int64_t new_axis_num = 0;
-  for (size_t i = 0L; i < begin_len; ++i) {
-    if ((static_cast<uint64_t>(new_axis_mask) & (1ULL << i)) > 0) {
+  for (size_t i = 0UL; i < begin_len && i < 64UL; ++i) {
+    if ((static_cast<uint64_t>(new_axis_mask) & (1ULL << i)) != 0ULL) {
       new_axis_num++;
     }
   }
   uint64_t mask_pos = 0ULL;
-  for (size_t i = 0L; i < input_dims.size();) {
+  for (size_t i = 0UL; i < input_dims.size();) {
     // A zero-width ellipsis occupies one mask position but no physical axis. Skip its
     // slot so following new_axis bits are evaluated at their spec positions; otherwise
     // they drift one axis late or fall into the trailing loop at the wrong place.
@@ -129,7 +129,9 @@ Status AppendNewAxis(const std::pair<int64_t, int64_t> &ellipsis_mask_range, con
       mask_pos++;
       continue;
     }
-    if ((static_cast<uint64_t>(new_axis_mask) & (1ULL << mask_pos)) > 0) {
+    const bool is_new_axis_bit =
+        mask_pos < begin_len && mask_pos < 64ULL && (static_cast<uint64_t>(new_axis_mask) & (1ULL << mask_pos)) != 0ULL;
+    if (is_new_axis_bit) {
       if ((IsInEllipsisMaskRange(ellipsis_mask_range, static_cast<int64_t>(input_append_axis_shape.size())))) {
         input_append_axis_shape.emplace_back(input_dims[i++]);
         index_input.is_new_axis.emplace_back(false);
@@ -159,7 +161,8 @@ std::pair<int64_t, int64_t> GetEllipsisMaskRange(const StridedSliceAttr &strided
   int64_t ellipsis_mask_num = input_size + bit_count - slice_dim_num + 1;
   int64_t pos = 0L;
   for (; pos < slice_dim_num; pos++) {
-    if ((static_cast<uint64_t>(strided_slice_attr.ellipsis_mask) & (1 << pos)) > 0) {
+    if (pos < 64L &&
+        (static_cast<uint64_t>(strided_slice_attr.ellipsis_mask) & (1ULL << static_cast<uint64_t>(pos))) != 0ULL) {
       break;
     }
   }
@@ -627,7 +630,7 @@ graphStatus ComputeStridedSliceOutput(gert::InferSymbolComputeContext *context, 
                                       const std::vector<Expression> input_x_symbols) {
   StridedSliceAttr strided_slice_attr;
   GE_ASSERT_SUCCESS(GetStridedSliceMaskAttr(context, strided_slice_attr));
-  HandleMaskConflict(strided_slice_attr);
+  HandleMaskConflict(strided_slice_attr, index_input.start_indexes.size());
   GE_ASSERT_SUCCESS(ValidateSliceSpec(strided_slice_attr, index_input, static_cast<int64_t>(input_x_dims.size())));
   std::pair<int64_t, int64_t> ellipsis_mask_range =
       GetEllipsisMaskRange(strided_slice_attr, static_cast<int64_t>(index_input.start_indexes.size()),

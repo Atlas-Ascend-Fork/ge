@@ -8,6 +8,7 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 
+#include <limits>
 #include <numeric>
 #include "common/util/mem_utils.h"
 #include "common/checker.h"
@@ -31,8 +32,14 @@ Status NormalizeInput(std::vector<Expression> &input_indexes, const std::vector<
   return SUCCESS;
 }
 
-// 如果new_axis_mask和shrink_axis_mask的bit位与ellipsis_mask冲突，则不生效
-void HandleMaskConflict(StridedSliceMaskAttr &mask_attr) {
+// 截断超出 slice spec 长度的高位 mask，并消除 new_axis_mask/shrink_axis_mask 与 ellipsis_mask 的位冲突
+void HandleMaskConflict(StridedSliceMaskAttr &mask_attr, size_t spec_size) {
+  const uint64_t spec_mask = spec_size >= 64U ? std::numeric_limits<uint64_t>::max() : ((1ULL << spec_size) - 1ULL);
+  mask_attr.begin_mask = static_cast<int64_t>(static_cast<uint64_t>(mask_attr.begin_mask) & spec_mask);
+  mask_attr.end_mask = static_cast<int64_t>(static_cast<uint64_t>(mask_attr.end_mask) & spec_mask);
+  mask_attr.ellipsis_mask = static_cast<int64_t>(static_cast<uint64_t>(mask_attr.ellipsis_mask) & spec_mask);
+  mask_attr.new_axis_mask = static_cast<int64_t>(static_cast<uint64_t>(mask_attr.new_axis_mask) & spec_mask);
+  mask_attr.shrink_axis_mask = static_cast<int64_t>(static_cast<uint64_t>(mask_attr.shrink_axis_mask) & spec_mask);
   mask_attr.new_axis_mask = static_cast<int64_t>(
       (static_cast<uint64_t>(mask_attr.new_axis_mask) & static_cast<uint64_t>(mask_attr.ellipsis_mask)) ^
       static_cast<uint64_t>(mask_attr.new_axis_mask));
@@ -63,14 +70,16 @@ Status AppendNewAxis(const std::pair<int64_t, int64_t> &ellipsis_mask_range, con
                      StrdedSliceIndexInputs &index_input) {
   const size_t begin_len = index_input.start_indexes.size();
   int64_t new_axis_num = 0L;
-  for (size_t i = 0U; i < begin_len; ++i) {
-    if ((static_cast<uint64_t>(new_axis_mask) & (1ULL << i)) > 0) {
+  for (size_t i = 0U; i < begin_len && i < 64U; ++i) {
+    if ((static_cast<uint64_t>(new_axis_mask) & (1ULL << i)) != 0ULL) {
       new_axis_num++;
     }
   }
   uint64_t mask_pos = 0U;
   for (size_t i = 0UL; i < input_dims.size();) {
-    if ((static_cast<uint64_t>(new_axis_mask) & (1ULL << mask_pos)) > 0) {
+    const bool is_new_axis_bit =
+        mask_pos < begin_len && mask_pos < 64U && (static_cast<uint64_t>(new_axis_mask) & (1ULL << mask_pos)) != 0ULL;
+    if (is_new_axis_bit) {
       if (IsInEllipsisMaskRange(ellipsis_mask_range, static_cast<int64_t>(input_append_axis_shape.size()))) {
         input_append_axis_shape.emplace_back(input_dims[i++]);
         index_input.is_new_axis.emplace_back(false);
@@ -86,9 +95,10 @@ Status AppendNewAxis(const std::pair<int64_t, int64_t> &ellipsis_mask_range, con
       mask_pos++;
     }
   }
-  if (new_axis_num > 0) {
+  while (new_axis_num > 0L) {
     input_append_axis_shape.emplace_back(Symbol(1));
     index_input.is_new_axis.emplace_back(true);
+    new_axis_num--;
   }
   return SUCCESS;
 }
@@ -99,7 +109,7 @@ std::pair<int64_t, int64_t> GetEllipsisMaskRange(const StridedSliceMaskAttr &mas
   const int64_t ellipsis_mask_num = input_size + bit_count - slice_dim_num + 1;
   int64_t pos = 0L;
   for (; pos < slice_dim_num; pos++) {
-    if ((static_cast<size_t>(mask_attr.ellipsis_mask) & (1 << static_cast<size_t>(pos))) > 0) {
+    if (pos < 64L && (static_cast<uint64_t>(mask_attr.ellipsis_mask) & (1ULL << static_cast<uint64_t>(pos))) != 0ULL) {
       break;
     }
   }
@@ -201,7 +211,7 @@ Status HandleMaskAttr(const std::pair<int64_t, int64_t> &ellipsis_mask_range,
 graphStatus InferShapeStridedSlice(const std::vector<Expression> &input_x_dims, const StridedSliceMaskAttr &mask_attr,
                                    StrdedSliceIndexInputs &index_input) {
   auto stride_slice_attr = mask_attr;
-  HandleMaskConflict(stride_slice_attr);
+  HandleMaskConflict(stride_slice_attr, index_input.start_indexes.size());
   const std::pair<int64_t, int64_t> ellipsis_mask_range =
       GetEllipsisMaskRange(stride_slice_attr, static_cast<int64_t>(index_input.start_indexes.size()),
                            static_cast<int64_t>(input_x_dims.size()));

@@ -11,6 +11,7 @@
 #ifndef AIR_CXX_RUNTIME_V2_ENGINE_AICORE_AUTOFUSE_DISPATCHER_DISPATCHER_TABLE_H_
 #define AIR_CXX_RUNTIME_V2_ENGINE_AICORE_AUTOFUSE_DISPATCHER_DISPATCHER_TABLE_H_
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -49,6 +50,7 @@ class DispatcherTable {
   void *guard_so_handle_{nullptr};   // dlopen 返回
   GuardCheckFuncPtr func_{nullptr};  // dlsym("GuardCheckFunc")
   int32_t file_handle_{-1};          // memfd_create
+  mutable std::atomic<bool> logged_first_miss_{false};
 };
 
 }  // namespace autofuse_dispatcher

@@ -10,6 +10,7 @@
 
 #ifndef AIR_GUARDED_EXECUTION_POINT_H
 #define AIR_GUARDED_EXECUTION_POINT_H
+#include <atomic>
 #include <cstdint>
 #include <iostream>
 #include <array>
@@ -27,7 +28,7 @@ class ExecutionPoint;
 class GuardCheckFuncCaller {
  public:
   GuardCheckFuncCaller() = default;
-  bool Match(const std::vector<gert::Tensor> &inputs) const;
+  bool Match(const std::vector<gert::Tensor> &inputs, std::string *miss_reason = nullptr) const;
   Status LoadGuardCheckFunc(ComputeGraphPtr computeGraphPtr);
   Status UnloadGraphCheckFunc() const;
 
@@ -43,7 +44,7 @@ class GuardedExecutionPoint {
   GuardedExecutionPoint() = delete;
   GuardedExecutionPoint(ExecutionPoint *owner_point) : owner_point_(owner_point) {};
 
-  bool Match(const std::vector<gert::Tensor> &inputs) const;
+  bool Match(const std::vector<gert::Tensor> &inputs, std::string *miss_reason = nullptr) const;
 
   const ExecutionPoint *GetOwnerEp() const {
     return owner_point_;
@@ -67,9 +68,10 @@ class GuardedExecutionPoint {
   Status RemoveItem();
   uint32_t GetPriority() const;
   void SetPriority(uint32_t userPriority);
+  uint32_t IncrementPriority();
 
  private:
-  uint32_t priority_{0U};
+  std::atomic<uint32_t> priority_{0U};
 
   ExecutionPoint *owner_point_;
 

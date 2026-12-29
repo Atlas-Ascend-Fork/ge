@@ -5744,6 +5744,56 @@ TEST_F(SymbolicShapeInferFuncUT, InferSymbolicShapeForBroadcastToMinusOneHintGua
   EXPECT_TRUE(has_minus_one_guard);
 }
 
+TEST_F(SymbolicShapeInferFuncUT, StridedSliceOutOfRangeNewAxisAndShrinkMaskIgnored) {
+  auto func = GetInferFunc("StridedSlice");
+  ASSERT_NE(func, nullptr);
+  ShapeEnvAttr shape_env;
+  ShapeEnvGuarder guarder(&shape_env);
+  const Symbol s0 = shape_env.CreateSymbol(4, MakeShared<InputShapeSource>(0, 0));
+  const Symbol s1 = shape_env.CreateSymbol(6, MakeShared<InputShapeSource>(0, 1));
+  const Symbol s2 = shape_env.CreateSymbol(8, MakeShared<InputShapeSource>(0, 2));
+  const Expression c0 = Symbol(0);
+  const Expression c1 = Symbol(1);
+  const Expression c2 = Symbol(2);
+  const Expression c5 = Symbol(5);
+
+  // 1. Out-of-range new_axis_mask=4 with spec length 2 and input rank 3 must not loop or insert dim 1.
+  InferSymbolShapeContextTestBuilder builder("StridedSlice", "strided_slice_oob_new_axis");
+  BuildStridedSliceInferContext(builder, {s0, s1, s2}, {c0, c1}, {c2, c5}, {c1, c1}, 0, 0, 0, 4, 0);
+  auto infer_context = builder.Build();
+  ASSERT_EQ(func(infer_context), GRAPH_SUCCESS);
+  const gert::SymbolShape *out_shape = infer_context->GetOutputSymbolShape(0);
+  ASSERT_NE(out_shape, nullptr);
+  ASSERT_EQ(out_shape->GetDimNum(), 3U);
+  EXPECT_EQ(out_shape->GetDim(0), c2);
+  EXPECT_EQ(out_shape->GetDim(1), Symbol(4));
+  EXPECT_EQ(out_shape->GetDim(2), s2);
+
+  // 2. With ellipsis_mask=1, out-of-range new_axis_mask=4 must not inflate ellipsis_mask_range.
+  builder.Destroy();
+  BuildStridedSliceInferContext(builder, {s0, s1, s2}, {c0, c1}, {c2, c5}, {c1, c1}, 0, 0, 1, 4, 0);
+  infer_context = builder.Build();
+  ASSERT_EQ(func(infer_context), GRAPH_SUCCESS);
+  out_shape = infer_context->GetOutputSymbolShape(0);
+  ASSERT_NE(out_shape, nullptr);
+  ASSERT_EQ(out_shape->GetDimNum(), 3U);
+  EXPECT_EQ(out_shape->GetDim(0), s0);
+  EXPECT_EQ(out_shape->GetDim(1), s1);
+  EXPECT_EQ(out_shape->GetDim(2), Symbol(4));
+
+  // 3. Out-of-range shrink_axis_mask=4 must not shrink axis 2.
+  builder.Destroy();
+  BuildStridedSliceInferContext(builder, {s0, s1, s2}, {c0, c1}, {c2, c5}, {c1, c1}, 0, 0, 0, 0, 4);
+  infer_context = builder.Build();
+  ASSERT_EQ(func(infer_context), GRAPH_SUCCESS);
+  out_shape = infer_context->GetOutputSymbolShape(0);
+  ASSERT_NE(out_shape, nullptr);
+  ASSERT_EQ(out_shape->GetDimNum(), 3U);
+  EXPECT_EQ(out_shape->GetDim(0), c2);
+  EXPECT_EQ(out_shape->GetDim(1), Symbol(4));
+  EXPECT_EQ(out_shape->GetDim(2), s2);
+}
+
 TEST_F(SymbolicShapeInferFuncUT, InferSymbolicShapeForConfusionSoftmaxGrad) {
   TestForBroadCast("ConfusionSoftmaxGrad", "ConfusionSoftmaxGrad");
 }

@@ -488,4 +488,106 @@ TEST_F(GuardCacheUT, gen_guard_func_verify_run_cost) {
   EXPECT_TRUE(find_log > -1);
   dlog_setlevel(0, 3, 0);
 }
+
+TEST_F(GuardCacheUT, GuardGen_FullCacheMissLogsEventWithReasonAndShapes) {
+  // slow_test_limit = 2000，包含 1 次 Guard SO g++ 编译。
+  gert::GertRuntimeStub runtime_stub;
+  runtime_stub.GetSlogStub().Clear();
+  unsetenv("ASCEND_GLOBAL_LOG_LEVEL");
+  runtime_stub.GetSlogStub().SetLevelInfo();
+  GE_MAKE_GUARD(restore_log_level, []() { dlog_setlevel(0, 3, 0); });
+
+  GuardCodegen codegen;
+  auto ge_graph = std::unique_ptr<Graph>(static_cast<Graph *>(static_cast<void *>(EsBuildGraphAndReset(graph_))));
+  auto compute_graph = GraphUtilsEx::GetComputeGraph(*ge_graph);
+  auto attr = compute_graph->GetOrCreateAttrsGroup<ShapeEnvAttr>();
+  ASSERT_NE(attr, nullptr);
+  ShapeEnvGuarder guard(attr);
+  const auto s0 = attr->CreateSymbol(3, MakeShared<InputShapeSource>(0, 0));
+  const auto s1 = attr->CreateSymbol(3, MakeShared<InputShapeSource>(1, 0));
+  EXPECT_SYMBOL_EQ(s0, s1);
+  ASSERT_EQ(codegen.GuardFuncCodegenAndCompile(compute_graph), ge::GRAPH_SUCCESS);
+
+  std::vector<gert::Tensor> hit_inputs;
+  hit_inputs.emplace_back(make_tensor({3}));
+  hit_inputs.emplace_back(make_tensor({3}));
+  auto *gep0 = guardCheckCache_->FindOrCreateGuarded(hit_inputs);
+  ASSERT_NE(gep0, nullptr);
+  ASSERT_TRUE(gep0->SetCompiled(7U, compute_graph));
+
+  std::vector<gert::Tensor> miss_inputs;
+  miss_inputs.emplace_back(make_tensor({3}));
+  miss_inputs.emplace_back(make_tensor({5}));
+  std::string miss_reasons;
+  EXPECT_EQ(guardCheckCache_->FindGuardedExecutionPoint(miss_inputs, &miss_reasons), nullptr);
+  EXPECT_NE(miss_reasons.find("GEP(7):"), std::string::npos);
+  EXPECT_NE(miss_reasons.find("ExpectEq(s0, s1)"), std::string::npos);
+
+  runtime_stub.GetSlogStub().Clear();
+  auto *gep1 = guardCheckCache_->FindOrCreateGuarded(miss_inputs);
+  ASSERT_NE(gep1, nullptr);
+  bool found_event_log = false;
+  for (const auto &log : runtime_stub.GetSlogStub().GetLogs(DLOG_INFO)) {
+    if (log.content.find("[GuardMiss]") != std::string::npos &&
+        log.content.find("in0:[3], in1:[5]") != std::string::npos &&
+        log.content.find("ExpectEq(s0, s1)") != std::string::npos) {
+      found_event_log = true;
+      break;
+    }
+  }
+  EXPECT_TRUE(found_event_log);
+}
+
+TEST_F(GuardCacheUT, GuardGen_EvictsLowestPriorityNotHotTailAndKeepsDescendingOrder) {
+  // slow_test_limit = 4000，包含 3 次 Guard SO g++ 编译。
+  graph1_ = EsCreateGraphBuilder("Hello1");
+  graph2_ = EsCreateGraphBuilder("Hello2");
+  graph3_ = EsCreateGraphBuilder("Hello3");
+  GE_MAKE_GUARD(destroy_builders, [this]() {
+    EsDestroyGraphBuilder(graph1_);
+    EsDestroyGraphBuilder(graph2_);
+    EsDestroyGraphBuilder(graph3_);
+    graph1_ = nullptr;
+    graph2_ = nullptr;
+    graph3_ = nullptr;
+  });
+  auto graph1 = make_computer_graph1();
+  auto graph2 = make_computer_graph2();
+  auto graph3 = make_computer_graph3();
+
+  std::vector<gert::Tensor> in1;
+  in1.emplace_back(make_tensor({3, 4}));
+  in1.emplace_back(make_tensor({2, 4}));
+  std::vector<gert::Tensor> in2;
+  in2.emplace_back(make_tensor({2, 4}));
+  in2.emplace_back(make_tensor({2, 4}));
+  std::vector<gert::Tensor> in3;
+  in3.emplace_back(make_tensor({1, 4}));
+  in3.emplace_back(make_tensor({2, 4}));
+
+  auto *gep1 = guardCheckCache_->FindOrCreateGuarded(in1);
+  ASSERT_NE(gep1, nullptr);
+  ASSERT_TRUE(gep1->SetCompiled(1U, graph1));
+  // Hit gep1 once so its priority is 1.
+  EXPECT_EQ(guardCheckCache_->FindGuardedExecutionPoint(in1), gep1);
+  EXPECT_EQ(gep1->GetPriority(), 1U);
+
+  auto *gep2 = guardCheckCache_->FindOrCreateGuarded(in2);
+  ASSERT_NE(gep2, nullptr);
+  ASSERT_TRUE(gep2->SetCompiled(2U, graph2));
+  // gep2 is inserted at tail with priority 0; hit it 5 times so it becomes hotter than gep1.
+  for (size_t i = 0U; i < 5U; ++i) {
+    EXPECT_EQ(guardCheckCache_->FindGuardedExecutionPoint(in2), gep2);
+  }
+  EXPECT_EQ(gep2->GetPriority(), 5U);
+
+  // Inserting gep3 must evict gep1 (priority 1), preserving hot tail gep2 (priority 5).
+  auto *gep3 = guardCheckCache_->FindOrCreateGuarded(in3);
+  ASSERT_NE(gep3, nullptr);
+  ASSERT_TRUE(gep3->SetCompiled(3U, graph3));
+  EXPECT_EQ(guardCheckCache_->GetSavedCacheNum(), 2U);
+  EXPECT_EQ(guardCheckCache_->FindGuardedExecutionPoint(in2), gep2);
+  EXPECT_EQ(guardCheckCache_->FindGuardedExecutionPoint(in3), gep3);
+  EXPECT_EQ(guardCheckCache_->FindGuardedExecutionPoint(in1), nullptr);
+}
 }  // namespace ge

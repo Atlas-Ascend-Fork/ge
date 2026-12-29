@@ -372,6 +372,9 @@ TEST_F(AutofuseOfflineRuntimeSt, CheckDualBodyLoadExecutorSetWithGuard) {
   ASSERT_NE(executor_set.guard, nullptr);
   char_t reason[16] = {};
   EXPECT_TRUE(executor_set.guard->Match({}, reason, sizeof(reason)));
+  std::vector<gert::Tensor *> miss_inputs(1U, nullptr);
+  EXPECT_FALSE(executor_set.guard->Match(miss_inputs, reason, sizeof(reason)));
+  EXPECT_FALSE(executor_set.guard->Match(miss_inputs, nullptr, 0U));
 }
 
 TEST_F(AutofuseOfflineRuntimeSt, CheckConvertFallbackWithoutFallback) {

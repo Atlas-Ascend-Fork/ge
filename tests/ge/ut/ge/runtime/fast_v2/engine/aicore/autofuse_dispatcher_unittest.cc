@@ -15,6 +15,7 @@
 #include <unistd.h>
 
 #include "engine/aicore/autofuse_dispatcher/dispatcher_table.h"
+#include "stub/gert_runtime_stub.h"
 
 namespace ge {
 namespace autofuse_dispatcher {
@@ -34,8 +35,9 @@ TEST_F(AutofuseDispatcherTableUT, EmptySoDisablesDispatcher) {
   DispatcherTable table;
   EXPECT_EQ(table.LoadGuardSo(""), ge::GRAPH_SUCCESS);
   std::vector<gert::Tensor *> inputs;
-  char_t reason[16] = {};
+  char_t reason[16] = "stale";
   EXPECT_FALSE(table.Match(inputs, reason, sizeof(reason)));
+  EXPECT_STREQ(reason, "");
 }
 
 TEST_F(AutofuseDispatcherTableUT, InvalidSoLoadFailsAndMatchMiss) {
@@ -58,14 +60,26 @@ TEST_F(AutofuseDispatcherTableUT, LoadAndMatchHit) {
 }
 
 TEST_F(AutofuseDispatcherTableUT, LoadAndMatchMiss) {
+  gert::GertRuntimeStub runtime_stub;
+  runtime_stub.GetSlogStub().SetLevelInfo();
   const auto so_data = ReadFile(GUARD_CHECK_UT_STUB_PATH);
   ASSERT_FALSE(so_data.empty());
 
   DispatcherTable table;
   EXPECT_EQ(table.LoadGuardSo(so_data), ge::GRAPH_SUCCESS);
   std::vector<gert::Tensor *> inputs(1U, nullptr);
-  char_t reason[16] = {};
+  char_t reason[16] = "stale";
   EXPECT_FALSE(table.Match(inputs, reason, sizeof(reason)));
+  EXPECT_FALSE(table.Match(inputs, reason, sizeof(reason)));
+  EXPECT_FALSE(table.Match(inputs, nullptr, 0U));
+
+  char_t zero_size_reason[16] = "stale";
+  runtime_stub.GetSlogStub().Clear();
+  EXPECT_FALSE(table.Match(inputs, zero_size_reason, 0U));
+  EXPECT_STREQ(zero_size_reason, "stale");
+  for (const auto &log : runtime_stub.GetSlogStub().GetLogs(DLOG_INFO)) {
+    EXPECT_EQ(log.content.find("reason: stale"), std::string::npos);
+  }
 }
 
 TEST_F(AutofuseDispatcherTableUT, LoadSoWithoutGuardSymbolFails) {
