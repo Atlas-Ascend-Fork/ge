@@ -39,8 +39,8 @@ ATC 命令行主入口函数。将参数编码后调用底层 C++ ATC 主函数�
 
 | 参数 | 类型 | 必选 | 说明 |
 | :--- | :--- | :---: | :--- |
-| cmdline_argv0 | Optional[str] | 否 | 自定义 argv[0]，即命令行程序名称。若为 None，则使用 `sys.argv[0]`（当 argv[0] 为 `__main__.py` 时自动替换为 `sys.executable + " -m ge.pyatc"`） |
-| args | Optional[List[str]] | 否 | ATC 命令行参数列表。若为 None，则使用 `sys.argv[1:]` |
+| cmdline_argv0 | Optional[str] | 否 | 自定义 argv[0]，即命令行程序名称。若为 None，则沿用整个 `sys.argv`，忽略 args（当 argv[0] 为 `__main__.py` 时自动替换为 `sys.executable + " -m ge.pyatc"`） |
+| args | Optional[List[str]] | 否 | ATC 命令行参数列表，仅在 cmdline_argv0 非 None 时生效；此时 None 表示空参数列表 |
 
 ## 返回值说明
 

@@ -39,8 +39,8 @@ ATC command line main entry function. Encodes parameters and calls underlying C+
 
 | Parameter | Type | Required | Description |
 | :--- | :--- | :---: | :--- |
-| cmdline_argv0 | Optional[str] | No | Custom argv[0], i.e., command line program name. If None, uses `sys.argv[0]` (when argv[0] is `__main__.py`, automatically replaced with `sys.executable + " -m ge.pyatc"`) |
-| args | Optional[List[str]] | No | ATC command line parameter list. If None, uses `sys.argv[1:]` |
+| cmdline_argv0 | Optional[str] | No | Custom argv[0], i.e., command line program name. If None, uses the entire `sys.argv` and ignores args (when argv[0] is `__main__.py`, automatically replaced with `sys.executable + " -m ge.pyatc"`) |
+| args | Optional[List[str]] | No | ATC command line parameter list, used only when cmdline_argv0 is not None. In that mode, None means an empty argument list |
 
 ## Return Value Description
 
