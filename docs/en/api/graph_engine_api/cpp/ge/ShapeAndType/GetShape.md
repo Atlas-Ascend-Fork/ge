@@ -18,7 +18,7 @@ Obtains the **Shape** object of the **ShapeAndType** class.
 ## Prototype
 
 ```c++
-const Shape &GetShape() const
+Shape GetShape() const
 ```
 
 ## Parameters
