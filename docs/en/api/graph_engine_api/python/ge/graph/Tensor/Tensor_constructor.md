@@ -33,7 +33,7 @@ None
 
 ## Constraints
 
-- **data** and file\_path must be provided exclusively.
+- Omit both **data** and file\_path to create a default tensor with Tensor().
 - If both are provided, a **RuntimeError** is raised.
 - **shape** must be a list of integers.
 - The DT\_DOUBLE type is not supported in the Python **Tensor** constructor.
