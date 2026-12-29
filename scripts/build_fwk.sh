@@ -11,7 +11,7 @@
 
 set -e
 
-BASEPATH="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+BASEPATH="$(cd -- "$(dirname -- "$0")/.." && pwd)"
 echo "ASCEND_INSTALL_PATH=${ASCEND_INSTALL_PATH}"
 echo "CANN_3RD_LIB_PATH=${CANN_3RD_LIB_PATH}"
 echo "BUILD_METADEF=${BUILD_METADEF}"
@@ -39,7 +39,7 @@ usage()
   echo ""
   echo "Options:"
   echo "    -h Print usage"
-  echo "    -u Build and run GE and RT2 unit tests (set ONLY_BUILD=1 to skip execution)"
+  echo "    -u Only compile ut, not execute"
   echo "    -s Build and execute st"
   echo "    -j[n] Set the number of threads used for building GraphEngine, default is 8"
   echo "    -t Build and execute ut"
@@ -362,8 +362,8 @@ build_graphengine()
 
 generate_inc_coverage() {
   echo "Generating inc coverage, please wait..."
-  rm -rf "${BASEPATH:?}/cov/diff"
-  mk_dir "${BASEPATH}/cov/diff"
+  rm -rf ${BASEPATH}/diff
+  mk_dir ${BASEPATH}/cov/diff
 
   git diff --src-prefix=${BASEPATH}/ --dst-prefix=${BASEPATH}/ HEAD^ > ${BASEPATH}/cov/diff/inc_change_diff.txt
   addlcov --diff ${BASEPATH}/cov/coverage.info ${BASEPATH}/cov/diff/inc_change_diff.txt -o ${BASEPATH}/cov/diff/inc_coverage.info

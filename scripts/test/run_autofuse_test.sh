@@ -11,7 +11,7 @@
 
 set -e
 
-BASEPATH="$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)"
+BASEPATH="$(cd -- "$(dirname -- "$0")/../.." && pwd)"
 
 # Source common lcov version detection functions
 source "${BASEPATH}/scripts/support_multiple_versions_of_lcov.sh"
@@ -38,7 +38,7 @@ usage() {
   echo "    -u, --ut       Build all ut"
   echo "    -m, --module    Option arg, specify the model name to build st or ut, default all"
   echo "    -j<N>            Set the number of threads used for llt, default 8, range 1..2147483647."
-  echo "    -v, --verbose    Show verbose build output"
+  echo "    -v, --verbose    Echo the command lines executed by make"
   echo "    -c, --cov        Build ut with coverage tag"
   echo "                     Please ensure that the environment has correctly installed lcov and gcov."
   echo "                     and the version matched gcc/g++."
@@ -144,7 +144,7 @@ checkopts() {
         shift 2
         ;;
       -v | --verbose)
-        VERBOSE="--verbose"
+        VERBOSE="VERBOSE=1"
         shift
         ;;
       -s | --st)
@@ -226,13 +226,13 @@ build_ascgen-dev() {
   export BUILD_METADEF=${BUILD_METADEF}
   env
 
-  cmake $CMAKE_ARGS .. || return 1
+  cmake $CMAKE_ARGS ..
 
-  cmake --build . --parallel "${THREAD_NUM}" ${VERBOSE:+"${VERBOSE}"} --target "autofuse"
+  make ${VERBOSE} -j${THREAD_NUM} autofuse
   if [ $? -ne 0 ]
   then
     env
-    echo "Failed to build autofuse."
+    echo "execute command: make -j autofuse failed."
     return 1
   fi
   mk_dir "${METADEF_LIB_PATH}"
@@ -246,12 +246,12 @@ build_test() {
   env
 
   MAKE_TEST_TARGET="test_main"
-  cmake --build . --parallel "${THREAD_NUM}" ${VERBOSE:+"${VERBOSE}"} --target "$MAKE_TEST_TARGET"
+  make ${VERBOSE} -j${THREAD_NUM} $MAKE_TEST_TARGET
 
   if [ $? -ne 0 ]
   then
     env
-    echo "Failed to build test_main."
+    echo "execute command: make -j test_main failed."
     return 1
   fi
 
@@ -271,14 +271,14 @@ build_test() {
 build_ut_common () {
   echo "$(date '+%F %T') create build directory and build test_common";
   cd "${BUILD_PATH}"
-  cmake --build . --parallel "${THREAD_NUM}" ${VERBOSE:+"${VERBOSE}"} --target "test_common"
+  make ${VERBOSE} -j${THREAD_NUM} test_common
   if [ $? -ne 0 ]
   then
-    echo "Target test_common failed."
+    echo "execute command: make test_common failed."
     return 1
   fi
 
-  cp "${BUILD_PATH}/tests/autofuse/ut/common/test_common" "${OUTPUT_PATH}" || return 1
+  cp ${BUILD_PATH}/tests/autofuse/ut/common/test_common  ${OUTPUT_PATH}
   RUN_TEST_CASE=${OUTPUT_PATH}/test_common && ${RUN_TEST_CASE}
   if [ $? -ne 0 ]
   then
@@ -291,14 +291,14 @@ build_ut_common () {
 build_ut_autofusion() {
   echo "$(date '+%F %T') create build directory and build autofusion ut";
   cd "${BUILD_PATH}"
-  cmake --build . --parallel "${THREAD_NUM}" ${VERBOSE:+"${VERBOSE}"} --target "autofusion_ut"
+  make ${VERBOSE} -j${THREAD_NUM} autofusion_ut
   if [ $? -ne 0 ]
   then
-    echo "Target autofusion_ut failed."
+    echo "execute command: make autofusion_ut failed."
     return 1
   fi
 
-  cp "${BUILD_PATH}/tests/autofuse/ut/autofuse/autofusion_ut" "${OUTPUT_PATH}" || return 1
+  cp ${BUILD_PATH}/tests/autofuse/ut/autofuse/autofusion_ut  ${OUTPUT_PATH}
   RUN_TEST_CASE=${OUTPUT_PATH}/autofusion_ut && ${RUN_TEST_CASE}
 
   if [ $? -ne 0 ]
@@ -313,10 +313,10 @@ build_ut_autofusion() {
 build_st_autofuse() {
   echo "$(date '+%F %T') create build directory and build autofuse st";
   cd "${BUILD_PATH}"
-  cmake --build . --parallel "${THREAD_NUM}" ${VERBOSE:+"${VERBOSE}"} --target "autofusion_st"
+  make ${VERBOSE} -j${THREAD_NUM} autofusion_st
   if [ $? -ne 0 ]
   then
-    echo "Target autofuse_st failed."
+    echo "execute command: make autofuse_st failed."
     return 1
   fi
 
@@ -333,10 +333,10 @@ build_st_autofuse() {
 build_st_common() {
   echo "$(date '+%F %T') create build directory and build common st";
   cd "${BUILD_PATH}"
-  cmake --build . --parallel "${THREAD_NUM}" ${VERBOSE:+"${VERBOSE}"} --target "test_common_st"
+  make ${VERBOSE} -j${THREAD_NUM} test_common_st
   if [ $? -ne 0 ]
   then
-    echo "Target common_st failed."
+    echo "execute command: make common_st failed."
     return 1
   fi
 

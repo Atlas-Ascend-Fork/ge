@@ -11,7 +11,7 @@
 
 set -e
 
-BASEPATH="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+BASEPATH="$(cd -- "$(dirname -- "$0")/.." && pwd)"
 
 # Source common lcov version detection functions
 source "${BASEPATH}/scripts/support_multiple_versions_of_lcov.sh"
@@ -47,7 +47,7 @@ echo "AIR_CODE_DIR=${AIR_CODE_DIR}"
 usage()
 {
   echo "Usage:"
-  echo "bash build.sh [-h] [-n] [-a] [-k] [-e] [-f] [-c] [-p] [-v] [-g product] [-r] [-o] [-j[n]]"
+  echo "bash build.sh [-h] [-n] [-a] [-k] [-e] [-f] [-c] [-p] [-v] [-g] [r] [-o] [-j[n]]"
   echo ""
   echo "Options:"
   echo "    -h Print usage"
@@ -61,9 +61,8 @@ usage()
   echo "    -u Build and run ut"
   echo "    -s Build and run st"
   echo "    -p Build inference or train"
-  echo "    -g Set the CMake PRODUCT value"
   echo "    -v Display build command"
-  echo "    -o Build selected tests without running them (tests run by default)"
+  echo "    -o Only compile ut and st, not execute it , default on"
   echo "    -j[n] Set the number of threads used for building AIR, default is 8"
   echo "to be continued ..."
 }
@@ -92,7 +91,7 @@ checkopts()
   CMAKE_BUILD_TYPE="Release"
 
   # Process the options
-  while getopts 'dnftakerchj:vp:g:uswo' opt
+  while getopts 'dnftakerchj:vp:guswo' opt
   do
     OPTARG=$(echo ${OPTARG} | tr '[A-Z]' '[a-z]')
     case "${opt}" in
