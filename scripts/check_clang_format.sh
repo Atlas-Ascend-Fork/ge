@@ -74,6 +74,11 @@ function checkopts()
 # init variable
 # check options
 checkopts "$@"
+if [[ "${mode}" == "lastcommit" ]] && ! git -C "${PROJECT_HOME}" rev-parse --verify --quiet HEAD^ >/dev/null; then
+  echo "Cannot compare the last commit without its parent. Fetch more history or use -a." >&2
+  exit 1
+fi
+
 
 # switch to project root path, which contains clang-format config file '.clang-format'
 pushd "${CURRENT_PATH}"
