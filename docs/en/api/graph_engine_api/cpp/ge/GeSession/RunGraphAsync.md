@@ -39,7 +39,7 @@ using RunAsyncCallbackV2 = std::function<void(Status, std::vector<gert::Tensor> 
 
 | Parameter | Type | Description |
 | --- | --- | --- |
-| - | Status | **GE_CLI_GE_NOT_INITIALIZED**: GE is not initialized.<br>**SUCCESS**: The asynchronous execution of the graph succeeds.<br>**FAILED**: The asynchronous execution of the graph fails. |
+| - | Status | **FAILED**: The asynchronous execution of the graph fails. If GE is not initialized, the GE_CLI_GE_NOT_INITIALIZED error is logged and FAILED is returned.<br>**SUCCESS**: The asynchronous execution of the graph succeeds. |
 
 ## Constraints
 
