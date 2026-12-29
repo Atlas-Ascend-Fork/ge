@@ -47,8 +47,9 @@ class GE_FUNC_VISIBILITY Om2PackageHelper : public ModelSaveHelper {
   Status SaveToOmModel(const GeModelPtr &ge_model, const std::string &output_file, ModelBufferData &model,
                        const GeRootModelPtr &ge_root_model = nullptr) override;
 
-  Status BuildOm2ModelData(const GeModelPtr &ge_model, gert::GertModelData &model_data,
-                           const GeRootModelPtr &ge_root_model = nullptr) const;
+  [[nodiscard]] Status BuildOm2ModelData(const GeModelPtr &ge_model, gert::GertModelData &model_data,
+                                         const GeRootModelPtr &ge_root_model = nullptr,
+                                         const bool is_offline = false) const;
 
   /// @brief 将同一 GeRootModel lowering 后编译打包为单模型 GertModelData，仅成功时发布。
   Status BuildDynamicGertModelData(const GeRootModelPtr &ge_root_model, gert::GertModelData &model_data) const;
@@ -93,9 +94,10 @@ class GE_FUNC_VISIBILITY Om2PackageHelper : public ModelSaveHelper {
   static Status CompileDynamicProgramBody(const std::string &model_name, uint32_t graph_id,
                                           std::vector<gert::GertModelDataFile> &&artifacts,
                                           gert::GertModelDataRuntime &runtime);
-  static Status BuildProgramBody(const GeModelPtr &ge_model, gert::GertModelData &model_data,
-                                 gert::GertModelDataModel &unit,
-                                 std::unique_ptr<gert::GertModelDataFile> &var_weight_slot, const size_t model_index);
+  [[nodiscard]] static Status BuildProgramBody(const GeModelPtr &ge_model, gert::GertModelData &model_data,
+                                               gert::GertModelDataModel &unit,
+                                               std::unique_ptr<gert::GertModelDataFile> &var_weight_slot,
+                                               const size_t model_index, const bool is_offline);
   static Status BuildKernelBinaries(const GeModelPtr &ge_model, gert::GertModelData &model_data);
   static Status BuildModelMeta(const GeModelPtr &ge_model, gert::GertModelDataModel &unit);
   static Status BuildDynamicOutputDescs(const GeModelPtr &ge_model, const std::vector<OpDescPtr> &output_ops,

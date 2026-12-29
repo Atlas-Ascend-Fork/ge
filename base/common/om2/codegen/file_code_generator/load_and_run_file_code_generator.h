@@ -47,8 +47,8 @@ class LoadAndRunFileCodeGenerator : public Om2ModelClassGeneratorBase {
   Status BuildLoadBody(std::vector<BodyItem> &body, const Om2CodegenModel &codegen_model,
                        const std::vector<TaskCodeBuilderPtr> &task_code_builders);
   Status BuildRunBodyImpl(std::vector<BodyItem> &body, const Om2CodegenModel &codegen_model, bool is_async);
-  void BuildRunBodyPhaseInputCopy(std::vector<BodyItem> &body, const std::vector<ModelIoEntry> &entries,
-                                  VarRef exe_stream, bool is_async);
+  void BuildRunBodyPhaseInputCopy(std::vector<BodyItem> &body, const Om2CodegenModel &codegen_model,
+                                  const std::vector<ModelIoEntry> &entries, VarRef exe_stream, bool is_async);
   void BuildRunBodyPhaseModelExecute(std::vector<BodyItem> &body, VarRef exe_stream, bool is_async,
                                      VarRef run_callbacks, bool is_need_va2pa);
   void BuildRunBodyPhaseOutputCopy(std::vector<BodyItem> &body, const std::vector<ModelIoEntry> &entries,
@@ -56,7 +56,7 @@ class LoadAndRunFileCodeGenerator : public Om2ModelClassGeneratorBase {
   void BuildRunBodyDeclareTensorIoVars(std::vector<BodyItem> &body, const std::vector<ModelIoEntry> &entries,
                                        const VarRef &input_data, const VarRef &output_data) const;
   void BuildRunBodyProcessInputsAndAddrRefresh(std::vector<BodyItem> &body, const std::vector<ModelIoEntry> &entries,
-                                               const VarRef &exe_stream, bool is_async);
+                                               const VarRef &exe_stream, bool is_async, bool emit_host_input_code);
   void BuildRunBodyCopyOutputs(std::vector<BodyItem> &body, const std::vector<ModelIoEntry> &entries,
                                const VarRef &exe_stream, bool is_async) const;
   Status BuildCommonHelperFunctions(std::vector<DeclNode *> &items) const;

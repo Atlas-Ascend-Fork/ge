@@ -66,6 +66,8 @@ struct VISIBILITY_EXPORT Om2ModelLoadArg {
   // 动态模型借用的会话，透传给 pbody；调用方保证模型卸载前会话及其变量访问器始终有效。
   // session_ctx 优先提供会话 ID 和外置变量信息；未提供时沿用此会话的信息。
   gert::RtSession *rt_session = nullptr;
+  // host 小输入合并拷贝阈值（字节），由 session 层读取 ge.exec.input_fusion_size 填充，0 表示关闭。
+  uint64_t input_fusion_size = 0U;
 };
 
 struct Om2ModelRunArg {

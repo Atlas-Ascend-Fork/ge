@@ -459,7 +459,7 @@ TEST(Om2AbiStructCompatibility, DynamicLoadConfigLayoutIsFrozen) {
 }
 
 TEST(Om2AbiStructCompatibility, LoadConfigLayoutIsFrozen) {
-  EXPECT_STRUCT_LAYOUT(GertModelLoadConfig, 200U, 8U);
+  EXPECT_STRUCT_LAYOUT(GertModelLoadConfig, 208U, 8U);
   EXPECT_MEMBER_LAYOUT(GertModelLoadConfig, struct_size, uint64_t, 0U);
   EXPECT_MEMBER_LAYOUT(GertModelLoadConfig, bin_files, const char **, 8U);
   EXPECT_MEMBER_LAYOUT(GertModelLoadConfig, bin_data, const void **, 16U);
@@ -485,6 +485,12 @@ TEST(Om2AbiStructCompatibility, LoadConfigLayoutIsFrozen) {
   EXPECT_MEMBER_LAYOUT(GertModelLoadConfig, external_notify_num, uint64_t, 176U);
   EXPECT_MEMBER_LAYOUT(GertModelLoadConfig, external_allocator, void *, 184U);
   EXPECT_MEMBER_LAYOUT(GertModelLoadConfig, dynamic_config, const GertModelDynamicLoadConfig *, 192U);
+  EXPECT_STRUCT_LAYOUT(GertModelLoadOptions, 16U, 8U);
+  EXPECT_MEMBER_LAYOUT(GertModelLoadOptions, struct_size, uint64_t, 0U);
+  EXPECT_MEMBER_LAYOUT(GertModelLoadOptions, input_fusion_size, uint64_t, 8U);
+  EXPECT_NO_IMPLICIT_PADDING(GertModelLoadOptions, sizeof(GertModelLoadOptions::struct_size) +
+                                                       sizeof(GertModelLoadOptions::input_fusion_size));
+  EXPECT_MEMBER_LAYOUT(GertModelLoadConfig, options, const GertModelLoadOptions *, 200U);
   EXPECT_NO_IMPLICIT_PADDING(
       GertModelLoadConfig,
       sizeof(GertModelLoadConfig::struct_size) + sizeof(GertModelLoadConfig::bin_files) +
@@ -499,7 +505,7 @@ TEST(Om2AbiStructCompatibility, LoadConfigLayoutIsFrozen) {
           sizeof(GertModelLoadConfig::external_event_num) + sizeof(GertModelLoadConfig::external_labels) +
           sizeof(GertModelLoadConfig::external_label_num) + sizeof(GertModelLoadConfig::external_notifies) +
           sizeof(GertModelLoadConfig::external_notify_num) + sizeof(GertModelLoadConfig::dynamic_config) +
-          sizeof(GertModelLoadConfig::external_allocator));
+          sizeof(GertModelLoadConfig::external_allocator) + sizeof(GertModelLoadConfig::options));
 }
 
 TEST(Om2AbiStructCompatibility, RunConfigLayoutIsFrozen) {

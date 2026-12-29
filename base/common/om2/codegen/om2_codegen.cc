@@ -58,7 +58,7 @@ CustomCodegenNeeds CollectCustomCodegenNeeds(const gert::GertModelData &model_da
 Status Om2Codegen::Om2CodegenAndCompile(const ge::GeModelPtr &ge_model, const gert::GertModelData &model_data,
                                         gert::GertModelDataModel &unit,
                                         std::unique_ptr<gert::GertModelDataFile> &var_weight_slot,
-                                        const size_t model_index) const {
+                                        const size_t model_index, const bool is_offline) const {
   auto &artifacts = unit.runtime->source_artifacts;
   auto &const_metas = unit.constants_config->consts;
 
@@ -74,7 +74,8 @@ Status Om2Codegen::Om2CodegenAndCompile(const ge::GeModelPtr &ge_model, const ge
   // 变量槽位元数据与 tmp_const_metas 同形：由 builder 产出到调用方持有的局部量，不进 Om2CodegenModel。
   // 它是 BuildVarInputs → BuildVarFixupTable 之间的纯中间量，无任何生成器消费，也不落盘。
   std::vector<VarSlotMeta> tmp_var_metas;
-  GE_ASSERT_SUCCESS(builder.Build(ge_model, task_code_builders, codegen_model, tmp_const_metas, tmp_var_metas));
+  GE_ASSERT_SUCCESS(
+      builder.Build(ge_model, task_code_builders, codegen_model, tmp_const_metas, tmp_var_metas, is_offline));
   // 自定义算子 codegen 策略收集
   const auto custom_needs = CollectCustomCodegenNeeds(model_data, task_code_builders);
   const auto artifact_name = Om2Utils::EscapeArtifactName(ge_model->GetName());

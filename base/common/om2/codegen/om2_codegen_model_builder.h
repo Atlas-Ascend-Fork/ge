@@ -43,7 +43,7 @@ class Om2CodegenModelBuilder {
                                        std::vector<TaskCodeBuilderPtr> &task_builders, Om2CodegenModel &codegen_model);
   Status Build(const GeModelPtr &model, const std::vector<TaskCodeBuilderPtr> &task_builders,
                Om2CodegenModel &codegen_model, std::vector<gert::GertModelDataConstMeta> &const_metas,
-               std::vector<VarSlotMeta> &var_metas);
+               std::vector<VarSlotMeta> &var_metas, const bool is_offline = false);
 
  private:
   Status BuildOpDescLookup(const GeModelPtr &model);
@@ -73,6 +73,7 @@ class Om2CodegenModelBuilder {
   Status GenerateArgsData(const GeModelPtr &model, const std::vector<TaskCodeBuilderPtr> &task_builders,
                           Om2CodegenModel &codegen_model);
   Status ReviseIoRefreshability(Om2CodegenModel &codegen_model);
+  Status PlanHostInputMerge(Om2CodegenModel &codegen_model);
   Status BuildHostArgsOffsets(const std::multimap<uint64_t, uint64_t> &io_addr_offset_map,
                               Om2CodegenModel &codegen_model) const;
   Status CollectConstInputsFromOp(const OpDescPtr &op_desc, Om2CodegenModel &codegen_model,

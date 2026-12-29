@@ -48,6 +48,22 @@ inline const GertModelDynamicLoadConfig *GetDynamicConfig(const GertModelLoadCon
   return value.dynamic_config;
 }
 
+inline const GertModelLoadOptions *GetLoadOptions(const GertModelLoadConfig &value) {
+  if (value.struct_size < offsetof(GertModelLoadConfig, options) + sizeof(value.options)) {
+    return nullptr;
+  }
+  return value.options;
+}
+
+inline uint64_t GetInputFusionSize(const GertModelLoadConfig &value) {
+  const auto *options = GetLoadOptions(value);
+  if (options == nullptr ||
+      options->struct_size < offsetof(GertModelLoadOptions, input_fusion_size) + sizeof(options->input_fusion_size)) {
+    return 0U;
+  }
+  return options->input_fusion_size;
+}
+
 inline const GertModelSharedLibraries *GetSharedLibraries(const GertModelLoadConfig &value) {
   const auto *dynamic = GetDynamicConfig(value);
   if (dynamic == nullptr || dynamic->struct_size < offsetof(GertModelDynamicLoadConfig, shared_libraries) +

@@ -82,6 +82,7 @@ MethodDef *ResourcesFileCodeGenerator::BuildInitResourcesMethod(
     const Om2CodegenModel &codegen_model, const std::vector<TaskCodeBuilderPtr> &task_code_builders) {
   const auto priority = ast_.Var("int32_t", "priority");
   const auto reuse_zero_copy = ast_.Var("uint64_t", "reuse_zero_copy");
+  const auto input_fusion_size = ast_.Var("uint64_t", "input_fusion_size");
   auto external_resources = ast_.Var("const GertModelExternalResources &", "external_resources");
 
   const auto var_slot_num = ast_.Var("const uint32_t", "var_slot_num");
@@ -123,6 +124,12 @@ MethodDef *ResourcesFileCodeGenerator::BuildInitResourcesMethod(
     GE_ASSERT_NOTNULL(task_code_builder);
     GE_ASSERT_SUCCESS(task_code_builder->RenderInitResource(body));
   }
+  // 输入合并拷贝的加载期规划与 pinned 暂存预留：内部所有失败路径均为禁用合并并告警，不阻断加载。
+  // 零拷贝内存复用模式先落成员，供运行期入口拒检使用。
+  if (EmitHostInputCode(codegen_model)) {
+    (void)body.emplace_back(ast_.Assign(ast_.Var("", "is_reuse_zero_copy_"), reuse_zero_copy != 0U));
+    (void)body.emplace_back(ast_.IgnoreOutput(ast_.Call("InitInputMergeBuffers", {input_fusion_size})));
+  }
   // Init() 申请 Host/Device 参数主块（含 reserved 段），失败必须阻断加载，否则后续会用未分配的
   // device args 继续下沉任务。生成 OM2_CHK_STATUS(args_table_.Init())，失败即返回错误码。
   (void)body.emplace_back(ChkStatus(args_table_.Attr("Init")()));
@@ -135,8 +142,11 @@ MethodDef *ResourcesFileCodeGenerator::BuildInitResourcesMethod(
   }
   (void)body.emplace_back(ast_.Call("OM2_LOGI", {ast_.Str("InitResources done")}));
   (void)body.emplace_back(ast_.Return("ACL_SUCCESS"));
-  return ast_.DefineMethod("Om2Model", "InitResources", {priority, reuse_zero_copy, external_resources}, "aclError",
-                           body);
+  std::vector<VarRef> init_resources_params = {priority, reuse_zero_copy, external_resources};
+  if (EmitHostInputCode(codegen_model)) {
+    init_resources_params.push_back(input_fusion_size);
+  }
+  return ast_.DefineMethod("Om2Model", "InitResources", init_resources_params, "aclError", body);
 }
 
 MethodDef *ResourcesFileCodeGenerator::BuildGetStreamListMethod() const {
@@ -396,6 +406,10 @@ MethodDef *ResourcesFileCodeGenerator::BuildReleaseResourcesMethod(const Om2Code
   std::vector<BodyItem> body = {
       ast_.Call("OM2_LOGI", {ast_.Str("ReleaseResources begin")}),
   };
+  if (EmitHostInputCode(codegen_model)) {
+    // host 暂存区不被 device 侧资源引用：先于任何可能提前返回的销毁操作释放，保证失败路径不泄漏
+    (void)body.emplace_back(ast_.IgnoreOutput(ast_.Call("ReleaseInputMergeBuffer", {})));
+  }
   const auto &runtime = codegen_model.runtime;
   if (runtime.has_hccl) {
     BuildReleaseResourcesMethodForHccl(body);

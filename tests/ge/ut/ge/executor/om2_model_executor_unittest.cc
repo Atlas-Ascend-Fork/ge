@@ -541,6 +541,11 @@ struct GertModelVarContext {
   CommitVarDataFunc commit_var_data = nullptr;
 };
 
+struct GertModelLoadOptions {
+  uint64_t struct_size = sizeof(GertModelLoadOptions);
+  uint64_t input_fusion_size = 0;
+};
+
 struct GertModelLoadConfig {
   uint64_t struct_size = sizeof(GertModelLoadConfig);
   const char **bin_files = nullptr;
@@ -566,6 +571,8 @@ struct GertModelLoadConfig {
   void **external_notifies = nullptr;
   uint64_t external_notify_num = 0;
   void *external_allocator = nullptr;
+  void *dynamic_config = nullptr;
+  const struct GertModelLoadOptions *options = nullptr;
 };
 
 struct GertModelRunConfig {
@@ -840,6 +847,18 @@ extern "C" int GertModelLoad(const struct GertModelLoadConfig *config, GertModel
        (reinterpret_cast<uintptr_t>(config->external_allocator) == std::stoull(source_allocator, nullptr, 16)))) {
     return 1;
   }
+  const char *fusion_size = std::getenv("OM2_EXPECT_INPUT_FUSION_SIZE");
+  if ((fusion_size != nullptr) &&
+      ((config->struct_size < offsetof(GertModelLoadConfig, options) + sizeof(config->options)) ||
+       (config->options == nullptr) ||
+       (config->options->input_fusion_size != std::stoull(fusion_size, nullptr, 10)))) {
+    return 1;
+  }
+  const char *reuse_zero_copy = std::getenv("OM2_EXPECT_REUSE_ZERO_COPY");
+  if ((reuse_zero_copy != nullptr) &&
+      (config->reuse_zero_copy != std::stoul(reuse_zero_copy, nullptr, 10))) {
+    return 1;
+  }
   auto *model = new (std::nothrow) om2::FakeModel();
   if (model == nullptr) {
     return 1;
@@ -899,6 +918,13 @@ extern "C" int GertModelUnload(GertModelHandle model_handle, const struct GertMo
     ofs << "unload\n";
   }
   delete static_cast<om2::FakeModel *>(model_handle);
+  return 0;
+}
+
+extern "C" int32_t GertModelRefreshFeatureMap(GertModelHandle model_handle, uintptr_t base_addr) {
+  if ((model_handle == nullptr) || (base_addr == 0U)) {
+    return 1;
+  }
   return 0;
 }
 )";
@@ -1453,10 +1479,12 @@ class Om2ModelExecutorUt : public testing::Test {
     unsetenv("OM2_CALL_TRACE");
     unsetenv("OM2_FAKE_STREAM_DESC_MODE");
     unsetenv("OM2_FAKE_RUN_RET");
+    unsetenv("OM2_EXPECT_INPUT_FUSION_SIZE");
   }
 
   void TearDown() override {
     (void)unsetenv("OM2_FAKE_VAR_NUM");
+    unsetenv("OM2_EXPECT_INPUT_FUSION_SIZE");
     unsetenv("OM2_EXPECT_WORK_PTR_MODE");
     unsetenv("OM2_EXPECT_WORK_PTR_VALUE");
     unsetenv("OM2_EXPECT_CONST0_MODE");
@@ -2168,6 +2196,25 @@ TEST_F(Om2ModelExecutorUt, load_ok) {
   AclRuntimeStub::GetInstance()->ClearDeterministicConfigStub();
   EXPECT_EQ(executor.Load(model_data_holder.model_data, load_arg, 1U), SUCCESS);
   ExpectNoDeterministicWrites("Load");
+}
+
+TEST_F(Om2ModelExecutorUt, load_passes_input_fusion_size_through_load_options) {
+  EnvValueGuard fusion_guard("OM2_EXPECT_INPUT_FUSION_SIZE");
+  (void)setenv("OM2_EXPECT_INPUT_FUSION_SIZE", "4096", 1);
+  auto model_data_holder = LoadValidModelData();
+  gert::Om2ModelExecutor executor;
+  auto load_arg = MakeOm2LoadArg();
+  load_arg.input_fusion_size = 4096U;
+  EXPECT_EQ(executor.Load(model_data_holder.model_data, load_arg, 1U), SUCCESS);
+}
+
+TEST_F(Om2ModelExecutorUt, load_exposes_disabled_input_fusion_options_by_default) {
+  EnvValueGuard fusion_guard("OM2_EXPECT_INPUT_FUSION_SIZE");
+  (void)setenv("OM2_EXPECT_INPUT_FUSION_SIZE", "0", 1);
+  auto model_data_holder = LoadValidModelData();
+  gert::Om2ModelExecutor executor;
+  auto load_arg = MakeOm2LoadArg();
+  EXPECT_EQ(executor.Load(model_data_holder.model_data, load_arg, 1U), SUCCESS);
 }
 
 TEST_F(Om2ModelExecutorUt, ModelManagerForwardsLoadStreamToExistingLoader) {
@@ -6239,7 +6286,9 @@ TEST_F(Om2ModelExecutorUt, run_skips_size_check_for_dynamic_gear_model) {
   EXPECT_EQ(executor.RunAsync(nullptr, inputs, outputs, gert::Om2ModelRunArg{}), SUCCESS);
 }
 
-TEST_F(Om2ModelExecutorUt, run_skips_size_check_for_zero_user_size) {
+// 与 V1（DavinciModel::CheckUserAndModelSize）一致：输入 size 为 0 不豁免，模型所需大小超过对齐容差（64 字节）
+// 时按大小校验报错；host 输入与 device 输入口径相同。输出 size 为 0 不校验（GeTensor 接口的输出未分配内存）
+TEST_F(Om2ModelExecutorUt, run_rejects_zero_user_size_when_model_size_exceeds_align_tolerance) {
   auto holder = MakeIoSizeArchiveModelData("zero_user_size", 1024U, 1024U);
   gert::Om2ModelExecutor executor;
   ASSERT_EQ(executor.Load(holder.model_data, MakeOm2LoadArg(), 1U), SUCCESS);
@@ -6248,13 +6297,113 @@ TEST_F(Om2ModelExecutorUt, run_skips_size_check_for_zero_user_size) {
   std::vector<gert::Tensor> output_tensors;
   std::vector<gert::Tensor *> inputs;
   std::vector<gert::Tensor *> outputs;
-  ConstructIoTensorsWithSize(input_tensors, output_tensors, inputs, outputs, 128U, 128U);
-  // 用户只提供设备地址、未声明长度（0），保持校验前的行为，不拦截
+  ConstructIoTensorsWithSize(input_tensors, output_tensors, inputs, outputs, 1024U, 1024U);
+  input_tensors[0].MutableTensorData().SetSize(0U);
+  (void)ErrorManager::GetInstance().GetErrorMessage();
+  EXPECT_EQ(executor.Run(inputs, outputs, gert::Om2ModelRunArg{}), ACL_ERROR_GE_PARAM_INVALID);
+  EXPECT_EQ(executor.RunAsync(nullptr, inputs, outputs, gert::Om2ModelRunArg{}), ACL_ERROR_GE_PARAM_INVALID);
+  EXPECT_NE(ErrorManager::GetInstance().GetErrorMessage().find("E13025"), std::string::npos);
+  input_tensors[0].SetPlacement(gert::kOnHost);
+  EXPECT_EQ(executor.Run(inputs, outputs, gert::Om2ModelRunArg{}), ACL_ERROR_GE_PARAM_INVALID);
+  EXPECT_EQ(executor.GetStepId(), 0U);
+  // 输出 size 为 0 照旧放行
+  input_tensors[0].MutableTensorData().SetSize(1024U);
+  output_tensors[0].MutableTensorData().SetSize(0U);
+  EXPECT_EQ(executor.Run(inputs, outputs, gert::Om2ModelRunArg{}), SUCCESS);
+  EXPECT_EQ(executor.GetStepId(), 1U);
+}
+
+// 模型所需大小不超过对齐容差（64 字节）时，用户 size 为 0 放行，与 V1 一致
+TEST_F(Om2ModelExecutorUt, run_accepts_zero_user_size_when_model_size_within_align_tolerance) {
+  auto holder = MakeIoSizeArchiveModelData("zero_user_size_small", 32U, 32U);
+  gert::Om2ModelExecutor executor;
+  ASSERT_EQ(executor.Load(holder.model_data, MakeOm2LoadArg(), 1U), SUCCESS);
+
+  std::vector<gert::Tensor> input_tensors;
+  std::vector<gert::Tensor> output_tensors;
+  std::vector<gert::Tensor *> inputs;
+  std::vector<gert::Tensor *> outputs;
+  ConstructIoTensorsWithSize(input_tensors, output_tensors, inputs, outputs, 32U, 32U);
   input_tensors[0].MutableTensorData().SetSize(0U);
   output_tensors[0].MutableTensorData().SetSize(0U);
   EXPECT_EQ(executor.Run(inputs, outputs, gert::Om2ModelRunArg{}), SUCCESS);
   EXPECT_EQ(executor.RunAsync(nullptr, inputs, outputs, gert::Om2ModelRunArg{}), SUCCESS);
   EXPECT_EQ(executor.GetStepId(), 2U);
+}
+
+// 与 V1（DavinciModel::CheckHostPlacementZeroCopyMemory）一致：外置工作内存只覆盖 work_size - zero_copy_size 时，
+// 只拒绝数据需要落进零拷贝区的 host 输入。执行器加载时把 reuse_zero_copy 置位传给模型 SO，由模型 SO 的入口检查
+// 按输入类型拒绝；地址固定的 host 输入落在普通 FM 区，不受影响。
+TEST_F(Om2ModelExecutorUt, load_sets_reuse_zero_copy_when_external_work_memory_excludes_zero_copy) {
+  auto holder = MakeArchiveModelData("host_input_external_short", MakeModelMetaJsonWithZeroCopySize());
+  gert::Om2ModelExecutor executor;
+  auto load_arg = MakeOm2LoadArg();
+  load_arg.work_ptr = reinterpret_cast<void *>(0x12345);
+  load_arg.work_size = 1024U;  // == work_size(2048) - zero_copy_size(1024)
+  EnvValueGuard guard("OM2_EXPECT_REUSE_ZERO_COPY");
+  ASSERT_EQ(setenv("OM2_EXPECT_REUSE_ZERO_COPY", "1", 1), 0);
+  ASSERT_EQ(executor.Load(holder.model_data, load_arg, 1U), SUCCESS);
+}
+
+TEST_F(Om2ModelExecutorUt, load_keeps_reuse_zero_copy_when_external_work_memory_covers_total_size) {
+  auto holder = MakeArchiveModelData("host_input_external_full", MakeModelMetaJsonWithZeroCopySize());
+  gert::Om2ModelExecutor executor;
+  auto load_arg = MakeOm2LoadArg();
+  load_arg.work_ptr = reinterpret_cast<void *>(0x12345);
+  load_arg.work_size = 2048U;  // == work_size，零拷贝区有内存背书
+  EnvValueGuard guard("OM2_EXPECT_REUSE_ZERO_COPY");
+  ASSERT_EQ(setenv("OM2_EXPECT_REUSE_ZERO_COPY", "0", 1), 0);
+  ASSERT_EQ(executor.Load(holder.model_data, load_arg, 1U), SUCCESS);
+
+  std::vector<gert::Tensor> input_tensors;
+  std::vector<gert::Tensor> output_tensors;
+  std::vector<gert::Tensor *> inputs;
+  std::vector<gert::Tensor *> outputs;
+  ConstructIoTensorsWithSize(input_tensors, output_tensors, inputs, outputs, 128U, 128U);
+  input_tensors[0].SetPlacement(gert::kOnHost);
+  EXPECT_EQ(executor.Run(inputs, outputs, gert::Om2ModelRunArg{}), SUCCESS);
+  EXPECT_EQ(executor.RunAsync(nullptr, inputs, outputs, gert::Om2ModelRunArg{}), SUCCESS);
+  EXPECT_EQ(executor.GetStepId(), 2U);
+}
+
+// 工作内存由模型 SO 自己申请时包含零拷贝区，host 输入不受影响
+TEST_F(Om2ModelExecutorUt, run_accepts_host_input_when_work_memory_is_model_owned) {
+  auto holder = MakeArchiveModelData("host_input_model_owned", MakeModelMetaJsonWithZeroCopySize());
+  gert::Om2ModelExecutor executor;
+  ASSERT_EQ(executor.Load(holder.model_data, MakeOm2LoadArg(), 1U), SUCCESS);
+
+  std::vector<gert::Tensor> input_tensors;
+  std::vector<gert::Tensor> output_tensors;
+  std::vector<gert::Tensor *> inputs;
+  std::vector<gert::Tensor *> outputs;
+  ConstructIoTensorsWithSize(input_tensors, output_tensors, inputs, outputs, 128U, 128U);
+  input_tensors[0].SetPlacement(gert::kOnHost);
+  EXPECT_EQ(executor.Run(inputs, outputs, gert::Om2ModelRunArg{}), SUCCESS);
+  EXPECT_EQ(executor.RunAsync(nullptr, inputs, outputs, gert::Om2ModelRunArg{}), SUCCESS);
+  EXPECT_EQ(executor.GetStepId(), 2U);
+}
+
+// 外置工作内存切换基址后，模型 SO 仍按加载期地址搬运 host 输入，原缓冲区可能已被回收，执行前拒绝 host 输入
+TEST_F(Om2ModelExecutorUt, run_rejects_host_input_after_fm_base_refresh_with_external_work_memory) {
+  auto holder = MakeArchiveModelData("host_input_external_refreshed", MakeModelMetaJsonWithZeroCopySize());
+  gert::Om2ModelExecutor executor;
+  auto load_arg = MakeOm2LoadArg();
+  load_arg.work_ptr = reinterpret_cast<void *>(0x12345);
+  load_arg.work_size = 2048U;
+  ASSERT_EQ(executor.Load(holder.model_data, load_arg, 1U), SUCCESS);
+  ASSERT_EQ(executor.UpdateFmMemBases(static_cast<uintptr_t>(0x22222U), 2048U), SUCCESS);
+
+  std::vector<gert::Tensor> input_tensors;
+  std::vector<gert::Tensor> output_tensors;
+  std::vector<gert::Tensor *> inputs;
+  std::vector<gert::Tensor *> outputs;
+  ConstructIoTensorsWithSize(input_tensors, output_tensors, inputs, outputs, 128U, 128U);
+  input_tensors[0].SetPlacement(gert::kOnHost);
+  (void)ErrorManager::GetInstance().GetErrorMessage();
+  EXPECT_EQ(executor.Run(inputs, outputs, gert::Om2ModelRunArg{}), ACL_ERROR_GE_PARAM_INVALID);
+  EXPECT_EQ(executor.RunAsync(nullptr, inputs, outputs, gert::Om2ModelRunArg{}), ACL_ERROR_GE_PARAM_INVALID);
+  EXPECT_NE(ErrorManager::GetInstance().GetErrorMessage().find("E13025"), std::string::npos);
+  EXPECT_EQ(executor.GetStepId(), 0U);
 }
 
 }  // namespace ge

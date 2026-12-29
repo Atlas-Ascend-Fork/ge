@@ -76,6 +76,7 @@ int32_t GertModelLoad(const GertModelLoadConfig *config, GertModelHandle *model_
 | external_notify_num | uint64_t | External notify count |
 | external_allocator | void * | Optional tail field, input; a borrowed `gert::Allocators *` with no ownership transfer. If the caller's structure size does not cover this field or the value is `nullptr`, no external allocator collection is provided |
 | dynamic_config | const GertModelDynamicLoadConfig * | Optional tail field, input. If the caller's structure size does not cover this field or its value is `nullptr`, no dynamic load configuration is provided and existing static loading behavior is preserved. Dynamic models read it according to their resource requirements; see below |
+| options | const GertModelLoadOptions * | Optional tail field, input. If the caller's structure size does not cover this field or its value is `nullptr`, no optional load configuration is provided and every item takes its default value; see below |
 
 - **Parameter structure GertModelLoadCallbacks**:
 
@@ -144,6 +145,29 @@ If the model SO needs them after loading returns, it must create its own copies 
 | GERT_MODEL_SHARED_LIBRARY_AUTOFUSE | 2 | Autofuse library |
 | GERT_MODEL_SHARED_LIBRARY_CUSTOM_OP | 3 | Custom operator library |
 | GERT_MODEL_SHARED_LIBRARY_UNSPECIFIED | 65535 (0xFFFF) | Unspecified purpose; not equivalent to explicitly selecting a registry library |
+
+##### Optional Load Configuration (GertModelLoadOptions)
+
+`GertModelLoadConfig.options` points to `GertModelLoadOptions`, which carries optional configuration applied at load time.
+The outer structure and this structure independently use `struct_size` to determine whether the field exists: when the
+Executor does not provide it (an older size does not cover the `options` field, or the value is `nullptr`), every
+configuration item takes its default value and behavior is identical to that before the structure was introduced.
+This structure is valid only during the `GertModelLoad` call; the model SO reads the scalars only during the call,
+must not retain the pointer, and no ownership is transferred.
+
+| GertModelLoadOptions Field | Type | Description |
+|------|------|------|
+| struct_size | uint64_t | Byte range of the structure provided for this call; initialize to `sizeof(GertModelLoadOptions)` |
+| input_fusion_size | uint64_t | Input, the threshold of the merged copy for small host inputs, in bytes; `0` disables the feature (default), in which case the model SO reserves no buffer for it and host inputs are copied to the device one by one |
+
+`input_fusion_size` is filled in by the Executor after being read from `ge.exec.input_fusion_size`, and takes effect only
+for static-shape models compiled online: at load time the model SO completes candidate selection and reserves the host
+staging buffer; at run time it places the host inputs whose addresses are refreshable and whose sizes do not exceed the
+threshold into the buffer on the host, then transfers them to the zero-copy slots in feature memory with a single H2D
+copy, while the remaining host inputs are copied directly to their own slots. Changing this configuration takes effect
+only after the model is reloaded. When `reuse_zero_copy` is nonzero, the merged copy is disabled, and inputs with
+refreshable addresses must reside in device memory; otherwise the run interfaces of the model SO return
+`ACL_ERROR_GE_PARAM_INVALID`.
 
 #### 2.3 GertModelRun
 

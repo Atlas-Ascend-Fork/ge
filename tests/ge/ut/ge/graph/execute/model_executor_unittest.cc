@@ -2086,7 +2086,8 @@ TEST_F(UtestModelExecutorOm2Test, LoadAndUnload_Success) {
   EXPECT_EQ(model_executor.Finalize(), SUCCESS);
 }
 
-TEST_F(UtestModelExecutorOm2Test, LoadGraph_StaticModel_ReturnsUnsupported) {
+// 静态模型（未设置 Unknown 标志）在 OM2 online 模式下允许加载与卸载：host 输入由模型 SO 原生消化
+TEST_F(UtestModelExecutorOm2Test, LoadGraph_StaticModel_Success) {
   EnableOm2OnlineMode();
 
   ModelExecutor model_executor;
@@ -2095,14 +2096,24 @@ TEST_F(UtestModelExecutorOm2Test, LoadGraph_StaticModel_ReturnsUnsupported) {
   auto compute_graph = MakeShared<ComputeGraph>("static_graph");
   auto ge_root_model = MakeShared<GeRootModel>();
   ASSERT_EQ(ge_root_model->Initialize(compute_graph), SUCCESS);
-  auto graph_node = MakeShared<GraphNode>(3014U);
+
+  GeModelPtr ge_model = MakeShared<GeModel>();
+  ge_model->SetGraph(compute_graph);
+  ge_root_model->SetSubgraphInstanceNameToModel(compute_graph->GetName(), ge_model);
+
+  GraphId graph_id = 3014U;
+  auto graph_node = MakeShared<GraphNode>(graph_id);
   graph_node->SetGeRootModel(ge_root_model);
 
-  EXPECT_EQ(model_executor.LoadGraph(ge_root_model, graph_node), GE_GRAPH_UNSUPPORTED);
+  auto model_data = MakeShared<gert::GertModelData>(MakeOm2ModelDataWithFakeSo(fake_so_path_));
+  ge_root_model->SetOm2ModelData(model_data);
+
+  EXPECT_EQ(model_executor.LoadGraph(ge_root_model, graph_node), SUCCESS);
+  EXPECT_EQ(model_executor.UnloadGraph(ge_root_model, graph_id), SUCCESS);
   EXPECT_EQ(model_executor.Finalize(), SUCCESS);
 }
 
-TEST_F(UtestModelExecutorOm2Test, UnloadGraph_StaticModel_ReturnsUnsupported) {
+TEST_F(UtestModelExecutorOm2Test, UnloadGraph_StaticModelNotLoaded_ReturnsSuccess) {
   EnableOm2OnlineMode();
 
   ModelExecutor model_executor;
@@ -2112,7 +2123,7 @@ TEST_F(UtestModelExecutorOm2Test, UnloadGraph_StaticModel_ReturnsUnsupported) {
   auto ge_root_model = MakeShared<GeRootModel>();
   ASSERT_EQ(ge_root_model->Initialize(compute_graph), SUCCESS);
 
-  EXPECT_EQ(model_executor.UnloadGraph(ge_root_model, 3015U), GE_GRAPH_UNSUPPORTED);
+  EXPECT_EQ(model_executor.UnloadGraph(ge_root_model, 3015U), SUCCESS);
   EXPECT_EQ(model_executor.Finalize(), SUCCESS);
 }
 

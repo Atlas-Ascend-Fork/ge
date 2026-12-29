@@ -76,6 +76,7 @@ int32_t GertModelLoad(const GertModelLoadConfig *config, GertModelHandle *model_
 | external_notify_num | uint64_t | 外部 Notify 个数 |
 | external_allocator | void * | 可选尾字段，输入，借用的 `gert::Allocators *`，不转移所有权；旧尺寸未覆盖该字段或值为 `nullptr` 时表示未提供外部分配器集合 |
 | dynamic_config | const GertModelDynamicLoadConfig * | 可选尾字段，输入；旧尺寸未覆盖或值为 `nullptr` 表示未提供动态加载配置，保持既有静态加载行为。动态模型按实际资源需求读取，见下文 |
+| options | const GertModelLoadOptions * | 可选尾字段，输入；旧尺寸未覆盖该字段或值为 `nullptr` 表示未提供可选加载配置，各项取默认值，见下文 |
 
 - **参数结构体 GertModelLoadCallbacks**：
 
@@ -143,6 +144,24 @@ int32_t GertModelLoad(const GertModelLoadConfig *config, GertModelHandle *model_
 | GERT_MODEL_SHARED_LIBRARY_AUTOFUSE | 2 | Autofuse 库 |
 | GERT_MODEL_SHARED_LIBRARY_CUSTOM_OP | 3 | 自定义算子库 |
 | GERT_MODEL_SHARED_LIBRARY_UNSPECIFIED | 65535（0xFFFF） | 未指定用途，不等同于显式选择注册库 |
+
+##### 可选加载配置（GertModelLoadOptions）
+
+`GertModelLoadConfig.options` 指向 `GertModelLoadOptions`，承载加载期的可选配置。外层与该结构体各自独立按
+`struct_size` 判断字段是否存在：Executor 未提供（旧尺寸未覆盖 `options` 字段或值为 `nullptr`）时，
+各项配置均取默认值，行为与引入该结构体之前一致。该结构体仅在 `GertModelLoad` 调用期间有效，
+模型 SO 只在调用期间读取标量，不得留存指针，所有权不转移。
+
+| GertModelLoadOptions 字段 | 类型 | 说明 |
+|------|------|------|
+| struct_size | uint64_t | 本次提供的结构体字节范围，初始化为 `sizeof(GertModelLoadOptions)` |
+| input_fusion_size | uint64_t | 输入，Host 小输入合并拷贝的阈值，单位字节；`0` 表示关闭（默认值），此时模型 SO 不为该功能预留缓冲，Host 输入逐个拷贝到 Device |
+
+`input_fusion_size` 由 Executor 从 `ge.exec.input_fusion_size` 读取后填入，仅对在线编译的静态 Shape 模型生效：
+模型 SO 在加载期完成候选筛选与 Host 暂存缓冲预留，执行期把地址可刷新、大小不超过阈值的 Host 输入在 Host 侧
+对号入座后以一次 H2D 搬运到 Feature Memory 的零拷贝槽位，其余 Host 输入直接拷贝到各自槽位。
+修改该配置后需重新加载模型才生效。`reuse_zero_copy` 非 `0` 时合并拷贝不启用，且地址可刷新的输入必须位于
+Device 内存，否则模型 SO 的执行接口返回 `ACL_ERROR_GE_PARAM_INVALID`。
 
 #### 2.3 GertModelRun
 

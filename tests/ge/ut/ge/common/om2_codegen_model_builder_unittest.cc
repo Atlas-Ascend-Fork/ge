@@ -3525,4 +3525,84 @@ TEST_F(Om2CodegenModelBuilderUt, MakeAnnotatedCustomFuncHandleKey_ShouldNotColli
   EXPECT_NE(annotated_a_bc, "TfSessionTask");
   EXPECT_EQ(Om2CodegenUtils::MakeAnnotatedCustomFuncHandleKey("A|B", "c"), "__custom_op__|3:A|B|1:c");
 }
+// 描述符表 kind：地址可刷新且 size∈(0,32MB] 且非 host 标记 → MERGEABLE；拷贝模式 → ADDR_FIXED；
+// 其余（host 标记 / 空输入 / 超上限）为 SINGLE；输出行不进表；行序与输入行一致
+TEST_F(Om2CodegenModelBuilderUt, PlanHostInputMerge_KindFollowsRefreshabilitySizeAndHostMark) {
+  Om2CodegenModelBuilder builder;
+  auto &model_adapter = builder.args_manager_.GetModelAdapter();
+  model_adapter.copy_host_input_indexes_.insert(2U);
+
+  Om2CodegenModel doc;
+  doc.model_io.entries = {
+      ModelIoEntry{0U, 0x100000, 0U, true, true, 0, 65536},
+      ModelIoEntry{1U, 0x110000, 1U, true, true, 0, 16384},
+      ModelIoEntry{2U, 0x020000, 2U, true, true, 0, 16384},
+      ModelIoEntry{3U, 0x114000, 3U, true, true, 0, kHostInputMergeMaxBytes + 1},
+      ModelIoEntry{4U, 0x040000, 4U, true, false, 0, 16384},
+      ModelIoEntry{5U, 0x050000, 5U, true, true, 0, 0},
+      ModelIoEntry{6U, 0x060000, 6U, true, true, 0, kHostInputMergeMaxBytes},
+      ModelIoEntry{0U, 0x200000, 0U, false, true, 0, 0},
+  };
+  ASSERT_EQ(builder.PlanHostInputMerge(doc), SUCCESS);
+
+  ASSERT_EQ(doc.input_merge.host_inputs.size(), 7U);
+  const std::vector<HostInputKind> expected_kinds = {HOST_INPUT_MERGEABLE, HOST_INPUT_MERGEABLE,  HOST_INPUT_SINGLE,
+                                                     HOST_INPUT_SINGLE,    HOST_INPUT_ADDR_FIXED, HOST_INPUT_SINGLE,
+                                                     HOST_INPUT_MERGEABLE};
+  for (size_t i = 0U; i < expected_kinds.size(); ++i) {
+    EXPECT_EQ(doc.input_merge.host_inputs[i].kind, expected_kinds[i]) << "row " << i;
+    EXPECT_EQ(doc.input_merge.host_inputs[i].memory_offset, doc.model_io.entries[i].memory_offset) << "row " << i;
+    EXPECT_EQ(doc.input_merge.host_inputs[i].memory_size, doc.model_io.entries[i].memory_size) << "row " << i;
+  }
+}
+
+TEST_F(Om2CodegenModelBuilderUt, PlanHostInputMerge_EmptyInputIsSingle) {
+  Om2CodegenModelBuilder builder;
+  Om2CodegenModel doc;
+  doc.model_io.entries = {
+      ModelIoEntry{0U, 1024, 0U, true, true, 0, 512},
+      ModelIoEntry{1U, 2048, 1U, true, true, 0, 0},
+  };
+  ASSERT_EQ(builder.PlanHostInputMerge(doc), SUCCESS);
+  ASSERT_EQ(doc.input_merge.host_inputs.size(), 2U);
+  EXPECT_EQ(doc.input_merge.host_inputs[0].kind, HOST_INPUT_MERGEABLE);
+  EXPECT_EQ(doc.input_merge.host_inputs[1].kind, HOST_INPUT_SINGLE);
+}
+
+TEST_F(Om2CodegenModelBuilderUt, PlanHostInputMerge_RebuildReplacesStaleTable) {
+  Om2CodegenModelBuilder builder;
+  Om2CodegenModel doc;
+  doc.input_merge.host_inputs = {HostInputEntry{1, 1, HOST_INPUT_MERGEABLE}};
+  doc.model_io.entries = {ModelIoEntry{0U, 1024, 0U, true, false, 0, 0}};
+  ASSERT_EQ(builder.PlanHostInputMerge(doc), SUCCESS);
+  ASSERT_EQ(doc.input_merge.host_inputs.size(), 1U);
+  EXPECT_EQ(doc.input_merge.host_inputs[0].kind, HOST_INPUT_ADDR_FIXED);
+}
+
+TEST_F(Om2CodegenModelBuilderUt, Build_PropagatesIsOfflineAndBuildsTableForRealModel) {
+  GeRootModelPtr ge_root_model = CreateGeRootModelWithAicoreOp();
+  ASSERT_NE(ge_root_model, nullptr);
+  Om2CodegenModel doc;
+  ASSERT_EQ(BuildCodegenModel(ge_root_model, doc), SUCCESS);
+  EXPECT_FALSE(doc.is_offline);
+  ASSERT_EQ(doc.input_merge.host_inputs.size(), doc.model_io.input_count);
+  EXPECT_EQ(doc.input_merge.host_inputs[0].kind, HOST_INPUT_ADDR_FIXED);
+
+  Om2CodegenModel offline_doc;
+  std::vector<TaskCodeBuilderPtr> task_code_builders;
+  ASSERT_EQ(
+      Om2CodegenModelBuilder::CreateTaskCodeBuilders(ge_root_model->GetSubgraphInstanceNameToModel().begin()->second,
+                                                     GetOm2CodegenModelBuilderUtAst(), task_code_builders, offline_doc),
+      SUCCESS);
+  Om2CodegenModelBuilder builder;
+  std::vector<gert::GertModelDataConstMeta> const_metas;
+  std::vector<VarSlotMeta> var_metas;
+  ASSERT_EQ(builder.Build(ge_root_model->GetSubgraphInstanceNameToModel().begin()->second, task_code_builders,
+                          offline_doc, const_metas, var_metas, true),
+            SUCCESS);
+  EXPECT_TRUE(offline_doc.is_offline);
+  // 离线编译产物的输入恒为 device，不构建 host 输入描述符表
+  EXPECT_TRUE(offline_doc.input_merge.host_inputs.empty());
+  EXPECT_NE(offline_doc.model_io.input_count, 0U);
+}
 }  // namespace ge

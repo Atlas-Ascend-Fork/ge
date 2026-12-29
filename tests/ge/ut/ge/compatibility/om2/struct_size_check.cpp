@@ -174,6 +174,39 @@ TEST(Om2ModelDataRuntimeAbiCompatibility, ExecConstArtifactRespectsOldAndPartial
   EXPECT_EQ(gert::GetGertModelExecConstArtifact(runtime), &runtime.exec_const_artifact);
 }
 
+TEST(Om2LoadOptionsAbiCompatibility, OldAndPartialLoadConfigDoNotExposeOptions) {
+  GertModelLoadConfig config;
+  GertModelLoadOptions options;
+  options.input_fusion_size = 4096U;
+  config.options = &options;
+  for (const uint64_t old_size : {200U, 207U}) {
+    config.struct_size = old_size;
+    EXPECT_EQ(gert::om2::GetLoadOptions(config), nullptr);
+    EXPECT_EQ(gert::om2::GetInputFusionSize(config), 0U);
+  }
+}
+
+TEST(Om2LoadOptionsAbiCompatibility, NullOrPartialOptionsDefaultToDisabled) {
+  GertModelLoadConfig config;
+  EXPECT_EQ(gert::om2::GetLoadOptions(config), nullptr);
+  EXPECT_EQ(gert::om2::GetInputFusionSize(config), 0U);
+  GertModelLoadOptions options;
+  options.input_fusion_size = 4096U;
+  config.options = &options;
+  for (const uint64_t size : {0U, 8U, 15U}) {
+    options.struct_size = size;
+    EXPECT_EQ(gert::om2::GetLoadOptions(config), &options);
+    EXPECT_EQ(gert::om2::GetInputFusionSize(config), 0U);
+  }
+  const uint64_t full_sizes[] = {16U, 24U};
+  for (const uint64_t size : full_sizes) {
+    options.struct_size = size;
+    EXPECT_EQ(gert::om2::GetInputFusionSize(config), 4096U);
+  }
+  config.struct_size += sizeof(uint64_t);
+  EXPECT_EQ(gert::om2::GetInputFusionSize(config), 4096U);
+}
+
 TEST(Om2SharedLibraryAbiCompatibility, OptionalListDefaultsAndExplicitEmptyList) {
   GertModelLoadConfig config;
   GertModelDynamicLoadConfig dynamic;

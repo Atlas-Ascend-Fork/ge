@@ -176,11 +176,31 @@ struct ModelIoEntry {
   bool use_active_copy_src{false};
 };
 
+enum HostInputKind : uint32_t {
+  HOST_INPUT_SINGLE = 0U,      // 单独拷贝：H2D 到自己的槽位后刷新 args
+  HOST_INPUT_MERGEABLE = 1U,   // 潜在合并候选：地址可刷新、size 在 (0, 上限] 内、非 host 标记输入
+  HOST_INPUT_ADDR_FIXED = 2U,  // 地址编译期固定（拷贝模式）：槽位位于正常 FM 区，落位后免刷新 args
+};
+
+// host 输入可参与合并的烘焙 size 上限（ge.exec.input_fusion_size 的取值上限）
+constexpr int64_t kHostInputMergeMaxBytes = 32LL * 1024LL * 1024LL;
+
+struct HostInputEntry {
+  int64_t memory_offset{0};
+  int64_t memory_size{0};
+  HostInputKind kind{HOST_INPUT_SINGLE};
+};
+
 struct ModelIoSemantic {
   std::vector<ModelIoEntry> entries;
   std::set<int64_t> io_offsets;
   uint32_t input_count{0U};
   uint32_t output_count{0U};
+};
+
+// 输入合并拷贝的编译期描述：host 输入描述符表，行序与输入索引一致
+struct InputMergeSemantic {
+  std::vector<HostInputEntry> host_inputs;
 };
 
 // Custom Task Callback 刷新：运行期 Tensor 地址来源的最小描述，每项对应一个持久 Tensor。
@@ -417,6 +437,7 @@ struct Om2CodegenModel {
   std::string artifact_name;
   RuntimeResourceSemantic runtime;
   ModelIoSemantic model_io;
+  InputMergeSemantic input_merge;
   KernelRegistrySemantic kernel_registry;
   ArgsTableSemantic args_table;
   std::vector<ConstInputEntry> const_inputs;
@@ -424,7 +445,15 @@ struct Om2CodegenModel {
   VarFixupTable var_fixup;
   uint32_t aicpu_task_count{0U};
   bool is_need_va2pa{false};
+  // 离线编译产物（ACL 部署，输入恒为 device）不发射任何 host 输入相关内容
+  bool is_offline{false};
 };
+
+// host 输入相关内容（类型声明、描述符表、成员，以及 InitInputMergeBuffers / ReleaseInputMergeBuffer /
+// ProcessHostInputs 及其调用点）仅在线编译产物且模型含输入时发射；动态模型不经 codegen。
+inline bool EmitHostInputCode(const Om2CodegenModel &codegen_model) {
+  return !codegen_model.is_offline && (codegen_model.model_io.input_count > 0U);
+}
 
 // shape 维度数的上限（与 OpArgInfo.tensor.shape 数组大小一致）
 constexpr size_t kShapeMaxDims = 8U;
