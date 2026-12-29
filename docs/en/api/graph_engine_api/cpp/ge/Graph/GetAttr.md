@@ -25,7 +25,7 @@ graphStatus GetAttr(const AscendString &name, AttrValue &attr_value) const
 
 | Parameter | Input/Output | Description |
 | --- | --- | --- |
-| name | Output | Attribute name of **Graph**. |
+| name | Input | Name of the Graph attribute to query. |
 | attr_value | Output | Attribute value of **Graph**. |
 
 ## Return Value
