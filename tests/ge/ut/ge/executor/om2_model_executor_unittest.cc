@@ -6286,8 +6286,8 @@ TEST_F(Om2ModelExecutorUt, run_skips_size_check_for_dynamic_gear_model) {
   EXPECT_EQ(executor.RunAsync(nullptr, inputs, outputs, gert::Om2ModelRunArg{}), SUCCESS);
 }
 
-// 与 V1（DavinciModel::CheckUserAndModelSize）一致：输入 size 为 0 不豁免，模型所需大小超过对齐容差（64 字节）
-// 时按大小校验报错；host 输入与 device 输入口径相同。输出 size 为 0 不校验（GeTensor 接口的输出未分配内存）
+// 与 V1（DavinciModel::CheckUserAndModelSize）一致：输入、输出 size 为 0 均不豁免，模型所需大小超过对齐容差（64 字节）
+// 时按大小校验报错；host 输入与 device 输入口径相同。输出偏小上报输出的 E13031
 TEST_F(Om2ModelExecutorUt, run_rejects_zero_user_size_when_model_size_exceeds_align_tolerance) {
   auto holder = MakeIoSizeArchiveModelData("zero_user_size", 1024U, 1024U);
   gert::Om2ModelExecutor executor;
@@ -6306,11 +6306,17 @@ TEST_F(Om2ModelExecutorUt, run_rejects_zero_user_size_when_model_size_exceeds_al
   input_tensors[0].SetPlacement(gert::kOnHost);
   EXPECT_EQ(executor.Run(inputs, outputs, gert::Om2ModelRunArg{}), ACL_ERROR_GE_PARAM_INVALID);
   EXPECT_EQ(executor.GetStepId(), 0U);
-  // 输出 size 为 0 照旧放行
+  // 输出地址有效但 size 为 0 同样拦截，上报输出的 E13031
   input_tensors[0].MutableTensorData().SetSize(1024U);
   output_tensors[0].MutableTensorData().SetSize(0U);
-  EXPECT_EQ(executor.Run(inputs, outputs, gert::Om2ModelRunArg{}), SUCCESS);
-  EXPECT_EQ(executor.GetStepId(), 1U);
+  (void)ErrorManager::GetInstance().GetErrorMessage();
+  EXPECT_EQ(executor.Run(inputs, outputs, gert::Om2ModelRunArg{}), ACL_ERROR_GE_PARAM_INVALID);
+  EXPECT_EQ(executor.RunAsync(nullptr, inputs, outputs, gert::Om2ModelRunArg{}), ACL_ERROR_GE_PARAM_INVALID);
+  EXPECT_NE(ErrorManager::GetInstance().GetErrorMessage().find("E13031"), std::string::npos);
+  // 输出地址为空且 size 为 0（异步执行未分配输出）同样拦截
+  (void)output_tensors[0].MutableTensorData().SetAddr(nullptr, nullptr);
+  EXPECT_EQ(executor.Run(inputs, outputs, gert::Om2ModelRunArg{}), ACL_ERROR_GE_PARAM_INVALID);
+  EXPECT_EQ(executor.GetStepId(), 0U);
 }
 
 // 模型所需大小不超过对齐容差（64 字节）时，用户 size 为 0 放行，与 V1 一致

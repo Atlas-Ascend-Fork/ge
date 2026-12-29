@@ -1475,11 +1475,9 @@ class Om2ModelExecutor::Impl {
       const int64_t model_size = static_cast<int64_t>(descs[i].size);
       const uint64_t user_size = tensors[i]->GetSize();
       // 模型 size 为 0 表示大小未知；用户 size 接近 INT64_MAX 时不比较，避免溢出。
-      // 输出 size 为 0 不校验：GeTensor 接口的输出由调用方传入未分配内存的 Tensor（V1 路径由 PrepareOutput 按模型
-      // 输出大小分配，OM2 在线分支直接转换后使用）。
-      // 输入 size 为 0 不豁免，与 V1 一致：按同一规则判断，模型所需大小超过对齐容差时报错
-      if ((model_size <= 0) || (!is_input && (user_size == 0U)) ||
-          (user_size > static_cast<uint64_t>(INT64_MAX - kDataMemAlignSize))) {
+      // 输入、输出 size 为 0 均不豁免，与 V1 一致：按同一规则判断，模型所需大小超过对齐容差时报错。
+      // 在线路径的输出由 PrepareOm2Outputs 按模型输出大小分配，不会以 size 为 0 传入
+      if ((model_size <= 0) || (user_size > static_cast<uint64_t>(INT64_MAX - kDataMemAlignSize))) {
         continue;
       }
       if (is_input && (i < aipp_infos_.size()) && (aipp_infos_[i] != nullptr) &&
