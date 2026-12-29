@@ -3259,7 +3259,6 @@ TEST_F(ProgramGeneratorUt, GenerateLoadAndRunSource_Ok) {
 
   const std::string expected = R"(#line 1 "g1_load_and_run.cpp"
 #include "g1_internal.h"
-#include "mmpa/mmpa_api.h"
 #include "securec.h"
 
 namespace om2 {
@@ -3305,7 +3304,7 @@ aclError AssembleOm2TaskInfo(GertModelTaskDesc *task_info, const char *op_name, 
   task_info->task_id = task_id;
   task_info->stream_id = stream_id;
   task_info->context_id = 0U;
-  task_info->thread_id = static_cast<uint32_t>(mmGetTid());
+  task_info->thread_id = 0U;
   task_info->block_dim = block_dim;
   task_info->op_desc_id = op_desc_id;
   task_info->args_base = args_base;
@@ -4135,7 +4134,6 @@ TEST_F(ProgramGeneratorUt, GenerateLoadAndRunSource2_Ok) {
 
   const std::string expected = R"(#line 1 "g1_load_and_run.cpp"
 #include "g1_internal.h"
-#include "mmpa/mmpa_api.h"
 #include "securec.h"
 
 namespace om2 {
@@ -4181,7 +4179,7 @@ aclError AssembleOm2TaskInfo(GertModelTaskDesc *task_info, const char *op_name, 
   task_info->task_id = task_id;
   task_info->stream_id = stream_id;
   task_info->context_id = 0U;
-  task_info->thread_id = static_cast<uint32_t>(mmGetTid());
+  task_info->thread_id = 0U;
   task_info->block_dim = block_dim;
   task_info->op_desc_id = op_desc_id;
   task_info->args_base = args_base;
@@ -5071,7 +5069,6 @@ TEST_F(ProgramGeneratorUt, GenerateLoadAndRunSourceForAicpu_Ok) {
 
   const std::string expected = R"(#line 1 "g1_load_and_run.cpp"
 #include "g1_internal.h"
-#include "mmpa/mmpa_api.h"
 #include "securec.h"
 
 namespace om2 {
@@ -5117,7 +5114,7 @@ aclError AssembleOm2TaskInfo(GertModelTaskDesc *task_info, const char *op_name, 
   task_info->task_id = task_id;
   task_info->stream_id = stream_id;
   task_info->context_id = 0U;
-  task_info->thread_id = static_cast<uint32_t>(mmGetTid());
+  task_info->thread_id = 0U;
   task_info->block_dim = block_dim;
   task_info->op_desc_id = op_desc_id;
   task_info->args_base = args_base;
@@ -5982,7 +5979,6 @@ TEST_F(ProgramGeneratorUt, GenerateLoadAndRunSourceForDynamicIo_Ok) {
 
   const std::string expected = R"(#line 1 "g1_load_and_run.cpp"
 #include "g1_internal.h"
-#include "mmpa/mmpa_api.h"
 #include "securec.h"
 
 namespace om2 {
@@ -6028,7 +6024,7 @@ aclError AssembleOm2TaskInfo(GertModelTaskDesc *task_info, const char *op_name, 
   task_info->task_id = task_id;
   task_info->stream_id = stream_id;
   task_info->context_id = 0U;
-  task_info->thread_id = static_cast<uint32_t>(mmGetTid());
+  task_info->thread_id = 0U;
   task_info->block_dim = block_dim;
   task_info->op_desc_id = op_desc_id;
   task_info->args_base = args_base;
@@ -8870,12 +8866,11 @@ TEST_F(ProgramGeneratorUt, GenerateHeaders_ContainsProfilingTypes) {
   const auto &model_api_header = outputs[GeneratedFileIndex::kModelApiHeaderFile];
   const auto &internal_header = outputs[GeneratedFileIndex::kInterfaceHeaderFile];
 
-  // profiling/prof_common.h 与 mmpa/mmpa_api.h 均不被生成代码使用：前者无符号引用，后者仅被 load_and_run.cpp
-  // 使用（mmGetTid）。
+  // profiling/prof_common.h 与 mmpa/mmpa_api.h 均不被生成代码使用。
   EXPECT_EQ(internal_header.find("#include \"profiling/prof_common.h\""), std::string::npos);
   EXPECT_EQ(internal_header.find("#include \"mmpa/mmpa_api.h\""), std::string::npos);
   const auto &load_and_run_source = outputs[GeneratedFileIndex::kLoadingAndRunningFile];
-  EXPECT_NE(load_and_run_source.find("#include \"mmpa/mmpa_api.h\""), std::string::npos);
+  EXPECT_EQ(load_and_run_source.find("#include \"mmpa/mmpa_api.h\""), std::string::npos);
   // GertModelRunCallbacks 和 GertModelRunReportInfo 结构体应该存在
   EXPECT_NE(model_api_header.find("struct GertModelRunCallbacks"), std::string::npos);
   EXPECT_NE(model_api_header.find("struct GertModelRunReportInfo"), std::string::npos);

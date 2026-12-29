@@ -753,7 +753,7 @@ Status ResolveStablePart(StablePartId id, std::string &output) {
           "  task_info->task_id = task_id;\n"
           "  task_info->stream_id = stream_id;\n"
           "  task_info->context_id = 0U;\n"
-          "  task_info->thread_id = static_cast<uint32_t>(mmGetTid());\n"
+          "  task_info->thread_id = 0U;\n"
           "  task_info->block_dim = block_dim;\n"
           "  task_info->op_desc_id = op_desc_id;\n"
           "  task_info->args_base = args_base;\n"

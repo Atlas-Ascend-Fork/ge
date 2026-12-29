@@ -34,6 +34,7 @@
 #include "framework/runtime/dump/model_dump_manager.h"
 #include "framework/runtime/dump/profiling_config.h"
 #include "common/plugin/datatype_util.h"
+#include "mmpa/mmpa_api.h"
 #include "depends/runtime/src/runtime_stub.h"
 #include "depends/ascendcl/src/ascendcl_stub.h"
 #include "aicpu_task_struct.h"
@@ -326,7 +327,6 @@ class Om2DumpWireTest : public Test {
     task.task_id = (1UL << 32U) + 7U;
     task.stream_id = (1UL << 32U) + 8U;
     task.context_id = (1UL << 32U) + 9U;
-    task.thread_id = (1UL << 32U) + 10U;
     task.task_type = static_cast<uint32_t>(ModelTaskType::MODEL_TASK_KERNEL);
     task.inputs = &input;
     task.input_num = 1;
@@ -371,7 +371,7 @@ class Om2DumpWireTest : public Test {
     EXPECT_EQ(info.GetTaskId(), 7U);
     EXPECT_EQ(info.GetStreamId(), 8U);
     EXPECT_EQ(info.GetContextId(), 9U);
-    EXPECT_EQ(info.GetThreadId(), 10U);
+    EXPECT_EQ(info.GetThreadId(), static_cast<uint32_t>(mmGetTid()));
     EXPECT_EQ(info.GetOpName(), "layer1");
     EXPECT_EQ(info.GetOpType(), "Custom");
     // EndGraph/TaskType 是 implicit 且生产者未 Set：Get* 返回默认值 false / kAiCore(=0)

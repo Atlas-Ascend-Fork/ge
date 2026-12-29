@@ -294,7 +294,7 @@ Status ProgramGenerator::GenerateLoadAndRunSource(Om2CodePrinter &code_printer) 
                                ast_.StablePart(StablePartId::kLoadAndRunDumpHelpers, StablePartPlacement::kNamespace));
   anonymous_items.push_back(load_and_run_handler.BuildOpDefTable(codegen_model_, task_code_builder_list_));
   std::vector<DeclNode *> body_items = {ast_.Include(codegen_model_.artifact_name + "_internal.h"),
-                                        ast_.Include("mmpa/mmpa_api.h"), ast_.Include("securec.h")};
+                                        ast_.Include("securec.h")};
   if (needs_custom_base) {
     (void)body_items.emplace_back(ast_.Include("graph/custom_op.h"));
     (void)body_items.emplace_back(ast_.Include("exe_graph/runtime/gert_mem_allocator.h"));

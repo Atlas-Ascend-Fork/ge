@@ -16,6 +16,7 @@
 #include <dump/adump_api.h>
 #include "common/dump/adump_opinfo_builder.h"
 #include "rt_external_kernel.h"
+#include "mmpa/mmpa_api.h"
 #include <limits>
 #include <cstdint>
 #include <sstream>
@@ -271,8 +272,9 @@ Status ExceptionDumpImpl::ReportL0ExceptionDumpInfo(const GertModelTaskDesc &tas
 Status ExceptionDumpImpl::SaveOpInfo(const GertModelTaskDesc &task_info) {
   const char *op_name = (task_info.op_name != nullptr) ? task_info.op_name : "";
   const char *op_type = (task_info.op_type != nullptr) ? task_info.op_type : "";
+  const uint32_t tid = static_cast<uint32_t>(mmGetTid());
   GELOGD("SaveOpInfo: op_name=%s, task_id=%u, stream_id=%u, context_id=%u, device_id=%u, thread_id=%u", op_name,
-         task_info.task_id, task_info.stream_id, task_info.context_id, device_id_, task_info.thread_id);
+         task_info.task_id, task_info.stream_id, task_info.context_id, device_id_, tid);
 
   // 构建 OpDescInfo
   OpDescInfo op_info = {};
@@ -281,7 +283,7 @@ Status ExceptionDumpImpl::SaveOpInfo(const GertModelTaskDesc &task_info) {
   op_info.id.task_id = task_info.task_id;
   op_info.id.stream_id = task_info.stream_id;
   op_info.id.context_id = task_info.context_id;
-  op_info.id.thread_id = task_info.thread_id;
+  op_info.id.thread_id = tid;
   op_info.args = task_info.args_base;
   op_info.args_size = task_info.args_size;
 

@@ -514,7 +514,7 @@ int32_t (*GertModelLaunchFunc)(void *instance_handle, GertModelTaskLaunchInfo *l
 | task_id | uint64_t | 运行时 task ID，Executor 下发完成后回填，供 dump/profiling 关联 |
 | stream_id | uint64_t | 运行时 stream ID |
 | context_id | uint64_t | 运行时 context ID |
-| thread_id | uint64_t | 运行时 thread ID |
+| thread_id | uint64_t | 线程 ID，当前生成代码固定填 0 |
 | block_dim | uint64_t | kernel launch block dim，非 kernel 任务填 0 |
 | op_desc_id | uint64_t | OpDesc ID |
 | args_base | uintptr_t | args buffer 基地址 |

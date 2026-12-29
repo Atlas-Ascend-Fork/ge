@@ -18,6 +18,7 @@
 #include "graph/def_types.h"
 #include "rt_external.h"
 #include "acl/acl_rt.h"
+#include "mmpa/mmpa_api.h"
 
 namespace ge {
 namespace dump {
@@ -146,7 +147,7 @@ void DataDumpImpl::InitDumpInfo(const GertModelTaskDesc &task_info, ModelTaskTyp
   dump_info.task_id = static_cast<uint32_t>(task_info.task_id);
   dump_info.stream_id = static_cast<uint32_t>(task_info.stream_id);
   dump_info.context_id = static_cast<uint32_t>(task_info.context_id);
-  dump_info.thread_id = static_cast<uint32_t>(task_info.thread_id);
+  dump_info.thread_id = static_cast<uint32_t>(mmGetTid());
   dump_info.task_type = task_type;
   dump_info.stream = stream;
   dump_info.is_op_debug = is_op_debug;

@@ -17,6 +17,7 @@
 #include "common/plugin/datatype_util.h"
 #include "rt_external.h"
 #include "acl/acl_rt.h"
+#include "mmpa/mmpa_api.h"
 #include "aicpu_task_struct.h"
 #include <array>
 
@@ -283,7 +284,7 @@ Status DumpOp::SetTaskBasicInfo(const GertModelTaskDesc &task_desc, DumpTransTas
   task->SetTaskId(static_cast<uint32_t>(task_desc.task_id));
   task->SetStreamId(static_cast<uint32_t>(task_desc.stream_id));
   task->SetContextId(static_cast<uint32_t>(task_desc.context_id));
-  task->SetThreadId(static_cast<uint32_t>(task_desc.thread_id));
+  task->SetThreadId(static_cast<uint32_t>(mmGetTid()));
 
   task->SetOpName(op_name);
   task->SetOpType(op_type);
