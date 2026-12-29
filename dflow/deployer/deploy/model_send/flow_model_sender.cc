@@ -11,6 +11,7 @@
 #include "deploy/model_send/flow_model_sender.h"
 #include <fstream>
 #include <algorithm>
+#include <vector>
 #include "common/thread_pool/thread_pool.h"
 #include "graph/ge_context.h"
 #include "graph/debug/ge_attr_define.h"
@@ -202,36 +203,50 @@ Status FlowModelSender::TransferFileConstants(
 
 Status FlowModelSender::TransferWeightWithQ(std::istream &input_stream, int64_t file_constant_size,
                                             const DeployQueueAttr &queue_attr) const {
-  std::string compress_nodes;
-  size_t used_memory = 0U;
-  size_t copy_len_once = 0U;
-  auto file_size = static_cast<size_t>(file_constant_size);
-  const int64_t kBlockSize = 1024 * 1024 * 10;
-  compress_nodes.reserve(kBlockSize);
+  GE_CHK_BOOL_RET_STATUS(file_constant_size >= 0, FAILED, "Invalid file constant size[%ld], must be non-negative.",
+                         file_constant_size);
+  const auto file_size = static_cast<size_t>(file_constant_size);
   input_stream.seekg(0, input_stream.end);
-  int64_t stream_size = input_stream.tellg();
+  const std::streampos end_pos = input_stream.tellg();
+  GE_CHK_BOOL_RET_STATUS((!input_stream.fail()) && (end_pos != std::streampos(-1)), FAILED,
+                         "Failed to get input stream size.");
+  const int64_t stream_size = static_cast<int64_t>(end_pos);
   GE_CHK_BOOL_RET_STATUS(stream_size == file_constant_size, FAILED,
                          "The file size[%ld] is inconsistent with the specified size[%ld] of tensor dec", stream_size,
                          file_constant_size);
   input_stream.seekg(0, input_stream.beg);
+  GE_CHK_BOOL_RET_STATUS(!input_stream.fail(), FAILED, "Failed to seek input stream to beginning.");
+  if (file_size == 0U) {
+    return SUCCESS;
+  }
+
+  constexpr size_t kBlockSize = 1024U * 1024U * 10U;
+  const size_t buffer_size = std::min(file_size, kBlockSize);
+  std::vector<char> compress_nodes(buffer_size);
+  size_t used_memory = 0U;
 
   auto &exchange_service = HeterogeneousExchangeService::GetInstance();
   ExchangeService::ControlInfo control_info{};
   control_info.timeout = kEnqueueTimeout;
-  while ((!input_stream.eof()) && (used_memory != file_size)) {
-    input_stream.read(&compress_nodes[0], kBlockSize);
-    copy_len_once = input_stream.gcount();
-    if (file_size - used_memory < copy_len_once) {
-      copy_len_once = file_size - used_memory;
-    }
+  while ((!input_stream.eof()) && (used_memory < file_size)) {
+    const size_t read_len = std::min(buffer_size, file_size - used_memory);
+    input_stream.read(compress_nodes.data(), static_cast<std::streamsize>(read_len));
+    GE_CHK_BOOL_RET_STATUS(!input_stream.bad(), FAILED, "Failed to read input stream while transferring weight.");
+    const std::streamsize gcount = input_stream.gcount();
+    GE_CHK_BOOL_RET_STATUS(gcount > 0, FAILED, "Failed to read weight data from input stream, read[%zu/%zu] bytes.",
+                           used_memory, file_size);
+    const auto copy_len_once = static_cast<size_t>(gcount);
     used_memory += copy_len_once;
-    GELOGD("Enqueue shared content size[%zu] of total size[%lu] to queue[%u] in device[%d]", copy_len_once,
+    GELOGD("Enqueue shared content size[%zu] of total size[%ld] to queue[%u] in device[%d]", copy_len_once,
            file_constant_size, queue_attr.queue_id, queue_attr.device_id);
-    GE_CHK_STATUS_RET(exchange_service.Enqueue(queue_attr.device_id, queue_attr.queue_id, &compress_nodes[0],
+    GE_CHK_STATUS_RET(exchange_service.Enqueue(queue_attr.device_id, queue_attr.queue_id, compress_nodes.data(),
                                                copy_len_once, control_info),
                       "Failed to enqueue weight, device_id = %d, queue_id = %d", queue_attr.device_id,
                       queue_attr.queue_id);
   }
+  GE_CHK_BOOL_RET_STATUS(used_memory == file_size, FAILED,
+                         "Incomplete weight transfer, transferred[%zu] bytes, expected[%zu] bytes.", used_memory,
+                         file_size);
   return SUCCESS;
 }
 
