@@ -44,7 +44,7 @@ BUILD_PATH="${BASEPATH}/${BUILD_RELATIVE_PATH}/"
 usage()
 {
   echo "Usage:"
-  echo "bash build_executor_c.sh [-j[n]] [-h] [-v] [-s] [-u] [-c]"
+  echo "bash build_executor_c.sh [-j[n]] [-h] [-v] [-s] [-u] [-c] [-p platform] [-g product]"
   echo ""
   echo "Options:"
   echo "    -h Print usage"
@@ -53,6 +53,8 @@ usage()
   echo "    -j[n] Set the number of threads used for building GE-executor-c, default is 8"
   echo "    -c Build llt with coverage tag"
   echo "    -v Display build command"
+  echo "    -p Set the CMake PLATFORM value"
+  echo "    -g Set the CMake PRODUCT value"
   echo "to be continued ..."
 }
 
@@ -92,6 +94,12 @@ checkopts()
       h)
         usage
         exit 0
+        ;;
+      p)
+        PLATFORM=$OPTARG
+        ;;
+      g)
+        PRODUCT=$OPTARG
         ;;
       j)
         THREAD_NUM=$OPTARG
