@@ -15,7 +15,7 @@ Supported on all chips.
 
 Sets the attribute value of an operator attribute.
 
-An operator can have multiple attributes. After the initial value is set, the type of the operator attribute value is fixed. The types of operator attribute values include:
+An operator can have multiple attributes. When the same attribute name is set repeatedly, the new value replaces the old value, and the type can be updated to another supported attribute type. The types of operator attribute values include:
 
 - Integer: accepts integer values of the int64\_t, uint32\_t, and int32\_t types
 
