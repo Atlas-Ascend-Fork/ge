@@ -43,7 +43,7 @@ Operator &SetInput(const char_t *dst_name, uint32_t dst_index, const Operator &s
 | 参数名 | 输入/输出 | 描述 |
 | --- | --- | --- |
 | dst_name | 输入 | 当前算子Input名称。 |
-| src_oprt | 输入 | Input名称为dst_name的输入算子对象。 |
+| src_oprt | 输入 | 提供输出并连接到当前算子名为dst_name的Input的源算子对象。 |
 | src_index | 输入 | src_oprt的第src_index个输出。 |
 | name | 输入 | src_oprt的Output名称。 |
 | index | 输入 | src_oprt的第index个Output。 |
