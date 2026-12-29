@@ -61,7 +61,9 @@
 #include "common/tbe_handle_store/tbe_kernel_store.h"
 #include "common/opskernel/ops_kernel_info_types.h"
 
+#include "stub/gert_runtime_stub.h"
 #include "om2_package_test_utils.h"
+#include "om2_compile_stub.h"
 
 namespace ge {
 using Om2DynamicCodegenUt = om2_test::DynamicPackageTest;
@@ -80,7 +82,13 @@ TEST_F(Om2DynamicCodegenUt, CompileDynamicProgramBodyRejectsInvalidSource) {
 }
 
 TEST_F(Om2DynamicCodegenUt, CompileAndPackageOm2FailureKeepsPreparedResources) {
-  auto graph = std::make_shared<ExecuteGraph>("unprepared");
+  gert::GertRuntimeStub runtime;
+  runtime.StubByNodeTypes({"Rank"});
+  auto graph = gert::ShareGraph::BuildRankGraph();
+  ASSERT_EQ(graph->TopologicalSorting(), GRAPH_SUCCESS);
+  const auto root = gert::GeModelBuilder(graph).BuildGeRootModel();
+  ASSERT_NE(root, nullptr);
+  om2_test::Om2CompileStub compiler(true, FAILED);
   gert::GertModelData data;
   gert::InitGertModelData(data);
   gert::InitGertModelDataUnit(data);
@@ -90,8 +98,8 @@ TEST_F(Om2DynamicCodegenUt, CompileAndPackageOm2FailureKeepsPreparedResources) {
   const auto *original_model = data.models[0].get();
   const auto *original_kernel = data.kernels->binaries[0].get();
   const auto *original_libraries = data.so_bins.get();
-  // 缺少生命周期子图，信息收集失败；公共流程不能重置准备好的模型数据。
-  EXPECT_NE(Om2PackageHelper::CompileAndPackageOm2(graph, "unprepared", 0U, data, {}), SUCCESS);
+  // The public entry prepares and emits the graph, but a failed compiler must not publish partial resources.
+  EXPECT_NE(Om2PackageHelper().BuildDynamicGertModelData(root, data), SUCCESS);
   ASSERT_EQ(data.models.size(), 1U);
   EXPECT_EQ(data.models[0].get(), original_model);
   ASSERT_EQ(data.kernels->binaries.size(), 1U);
@@ -101,10 +109,16 @@ TEST_F(Om2DynamicCodegenUt, CompileAndPackageOm2FailureKeepsPreparedResources) {
 }
 
 namespace {
-constexpr const char *kRuntimeSources[] = {"runtime/om2_dyn_runtime.cc", "runtime/om2_dyn_kernel_context.cc",
-                                           "runtime/om2_dyn_bindings.cc", "runtime/om2_dyn_constants.cc"};
-constexpr const char *kObjectFiles[] = {"om2_dyn_model.o", "om2_dyn_runtime.o", "om2_dyn_kernel_context.o",
-                                        "om2_dyn_bindings.o", "om2_dyn_constants.o"};
+constexpr const char *kRuntimeSources[] = {"runtime/om2_dyn_runtime.cc",
+                                           "runtime/om2_dyn_kernel_context.cc",
+                                           "runtime/om2_dyn_bindings.cc",
+                                           "runtime/om2_dyn_constants.cc",
+
+                                           "runtime/multithread/om2_dyn_planner.cc",
+                                           "runtime/multithread/om2_dyn_load.cc"};
+constexpr const char *kObjectFiles[] = {"om2_dyn_model.o",    "om2_dyn_runtime.o",   "om2_dyn_kernel_context.o",
+                                        "om2_dyn_bindings.o", "om2_dyn_constants.o", "om2_dyn_planner.o",
+                                        "om2_dyn_load.o"};
 
 std::vector<gert::GertModelDataFile> CompilationArtifacts(const std::string &source,
                                                           const std::string &runtime_source = "",
@@ -181,7 +195,7 @@ void ExpectTemporaryObjectsRemoved(const std::filesystem::path &trace) {
     EXPECT_TRUE(objects.insert(path).second);
     EXPECT_FALSE(std::filesystem::exists(path));
   }
-  EXPECT_EQ(objects.size(), 5U);
+  EXPECT_EQ(objects.size(), 7U);
 }
 
 void ExportCompilationObjectPaths(std::vector<gert::GertModelDataFile> &artifacts) {
@@ -215,7 +229,7 @@ int ReadProbe(const gert::GertModelDataFile &artifact) {
 }  // namespace
 
 TEST_F(Om2DynamicCodegenUt, CompilerCommandFailureDoesNotPublishSharedObject) {
-  GetThreadLocalContext().SetGraphOption({{"ge.buildConfig", "false"}});
+  om2_test::Om2CompileStub compiler(true, FAILED);
   auto artifacts = CompilationArtifacts("extern \"C\" int probe() { return 1; }\n");
   gert::GertModelDataRuntime runtime;
   EXPECT_NE(Om2PackageHelper::CompileDynamicProgramBody("tool_failure", 0U, std::move(artifacts), runtime), SUCCESS);
@@ -403,18 +417,27 @@ TEST_F(Om2DynamicCodegenUt, ConcurrentObjectMakefilesDoNotShareObjectFiles) {
 }
 
 TEST_F(Om2DynamicCodegenUt, ObjectMakefileMatchesUnicodeArtifactNamesInDeclaredOrder) {
-  GetThreadLocalContext().SetGraphOption({{"ge.buildConfig", "make -j2 LDLIBS="}});
+  GetThreadLocalContext().SetGraphOption({{"ge.buildConfig", "make -n CXX=false LDLIBS="}});
   for (const std::string model : {"模型甲", "模型 甲"}) {
     SCOPED_TRACE(model);
     auto artifacts = CompilationArtifacts("#include \"om2_model_api.h\"\n#include \"" + model +
                                               "_probe.h\"\n"
                                               "extern int Value(); int Probe() { return Value(); }\n",
                                           "int Value() { return 1; }\n", model);
+    // Dry-run the real rules; this test checks filenames and ordering, not native code execution.
+    auto &makefile = artifacts.back();
+    const std::string contents(reinterpret_cast<const char *>(makefile.data.get()), makefile.data_size);
+    const auto probe_makefile = contents + "\n$(file >$(TARGET),make-rule-probe)\n";
+    makefile.data = gert::GertMakeFileData(probe_makefile.data(), probe_makefile.size());
+    makefile.data_size = probe_makefile.size();
     gert::GertModelDataRuntime runtime;
     ASSERT_EQ(Om2PackageHelper::CompileDynamicProgramBody(model, 0U, std::move(artifacts), runtime), SUCCESS);
     ASSERT_NE(runtime.so_artifact.data, nullptr);
     EXPECT_GT(runtime.so_artifact.data_size, 0U);
-    EXPECT_EQ(runtime.source_artifacts.size(), 8U);
+    EXPECT_EQ(
+        std::string(reinterpret_cast<const char *>(runtime.so_artifact.data.get()), runtime.so_artifact.data_size),
+        "make-rule-probe\n");
+    EXPECT_EQ(runtime.source_artifacts.size(), sizeof(kRuntimeSources) / sizeof(kRuntimeSources[0U]) + 4U);
   }
 }
 

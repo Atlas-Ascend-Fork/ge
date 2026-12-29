@@ -933,6 +933,15 @@ TEST_F(SplitMixedLaunchMemoryUT, ExternalExecuteGraphSkipsOfflineOptimizer) {
   ASSERT_EQ(free_nodes.size(), 1UL);
   EXPECT_TRUE(HasControlEdge(launch[0], free_nodes[0]));
   EXPECT_EQ(main_graph->GetExtAttr<FreeLaunchRelations>(kFreeLaunchRelationsAttr), nullptr);
+  const auto nodes = root_graph->GetAllNodes();
+  ASSERT_EQ(PrepareExecuteGraph(*root_graph, LoweringOption{}, ExecuteGraphPrepareInput{}, result), ge::GRAPH_SUCCESS);
+  EXPECT_FALSE(result.IsDone(PrepareStep::kOptimized));
+  EXPECT_TRUE(result.IsDone(PrepareStep::kSorted));
+  EXPECT_TRUE(result.IsDone(PrepareStep::kPrioritized));
+  EXPECT_EQ(root_graph->GetAllNodes(), nodes);
+  EXPECT_EQ(ge::ExecuteGraphUtils::FindNodesByTypeFromAllNodes(root_graph.get(), "CopyH2D").size(), 1UL);
+  EXPECT_TRUE(HasControlEdge(launch[0], free_nodes[0]));
+  EXPECT_EQ(main_graph->GetExtAttr<FreeLaunchRelations>(kFreeLaunchRelationsAttr), nullptr);
 }
 
 TEST_F(SplitMixedLaunchMemoryUT, OfflineOptimizerPreservesLaunchFreeEdgeForSingleThread) {

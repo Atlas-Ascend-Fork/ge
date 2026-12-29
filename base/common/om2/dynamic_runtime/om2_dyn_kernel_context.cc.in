@@ -212,7 +212,7 @@ OM2_COLD_NOINLINE aclError RuntimeImpl::InitSerializedResources() {
   }
   return InitModelDescResource(kOm2Model.metadata.model_desc, model_desc_holder_, model_desc_);
 }
-aclError RuntimeImpl::ResolveKernelFuncs(const GeneratedArrayRef<KernelDef> &defs) {
+aclError RuntimeImpl::ResolveKernelFuncs(const KernelArrayRef &defs) {
   auto &registry = gert::KernelRegistry::GetInstance();
   for (size_t i = 0U; i < defs.size; ++i) {
     if (defs[i].impl_type != kRunFuncImpl) {
@@ -295,34 +295,7 @@ aclError RuntimeImpl::BindLoadRegistries() {
   return kOk;
 }
 GeneratedArrayRef<uint32_t> RuntimeImpl::Ports(const PortRange &range) const {
-  const auto &ids = kOm2Model.program.chain_ids;
-  return {range.size == 0U ? nullptr : ids.data + range.offset, range.size};
-}
-
-aclError RuntimeImpl::ValidatePorts() const {
-  const auto &program = kOm2Model.program;
-  const auto &ids = program.chain_ids;
-  if ((ids.size != 0U) && (ids.data == nullptr)) {
-    return kFailed;
-  }
-  for (const auto phase : {program.init, program.main, program.deinit}) {
-    if ((phase.size != 0U) && (phase.data == nullptr)) {
-      return kFailed;
-    }
-    for (const auto &kernel : phase) {
-      for (const auto range : {kernel.inputs, kernel.outputs}) {
-        if ((range.offset > ids.size) || (range.size > ids.size - range.offset)) {
-          return kFailed;
-        }
-      }
-    }
-  }
-  for (const auto id : ids) {
-    if (id >= chains_.size()) {
-      return kFailed;
-    }
-  }
-  return kOk;
+  return kOm2Model.program.Ports(range);
 }
 
 bool RuntimeImpl::AlignContextSize(size_t size, size_t alignment, size_t &aligned) {
@@ -376,12 +349,9 @@ aclError RuntimeImpl::InitTensorPaddingSize() {
   return kOk;
 }
 
-bool RuntimeImpl::AssignContextSlot(const GeneratedArrayRef<KernelDef> &defs, size_t index,
-                                    std::vector<ContextSlot> &slots, size_t &arena_size) const {
+bool RuntimeImpl::AssignContextSlot(const KernelArrayRef &defs, size_t index, std::vector<ContextSlot> &slots,
+                                    size_t &arena_size) const {
   constexpr auto kUnassigned = std::numeric_limits<size_t>::max();
-  if (index >= defs.size) {
-    return false;
-  }
   if (slots[index].offset != kUnassigned || defs[index].impl_type != kRunFuncImpl) {
     return true;
   }
@@ -406,8 +376,8 @@ bool RuntimeImpl::AssignContextSlot(const GeneratedArrayRef<KernelDef> &defs, si
   return true;
 }
 
-aclError RuntimeImpl::PlanContextSlots(const GeneratedArrayRef<KernelDef> &defs, uint32_t phase,
-                                       std::vector<ContextSlot> &slots, size_t &arena_size) const {
+aclError RuntimeImpl::PlanContextSlots(const KernelArrayRef &defs, uint32_t phase, std::vector<ContextSlot> &slots,
+                                       size_t &arena_size) const {
   if (phase == kMainKernelPhase) {
     for (const auto &run : plan_.direct_runs) {
       for (size_t i = 0U; i < run.sequence.size; ++i) {
@@ -433,9 +403,6 @@ aclError RuntimeImpl::ConstructKernelContext(const KernelDef &def, const Context
   run_context->output_size = def.outputs.size;
   run_context->output_start = &run_context->values[def.inputs.size];
   if (def.compute_node_index != kNoComputeNode) {
-    if (def.compute_node_index >= compute_node_infos_.size()) {
-      return kFailed;
-    }
     run_context->compute_node_info = const_cast<gert::ComputeNodeInfo *>(compute_node_infos_[def.compute_node_index]);
   }
   // The SDK exposes KernelExtendInfo as a raw context record with deleted constructors.
@@ -460,7 +427,7 @@ aclError RuntimeImpl::ConstructKernelContext(const KernelDef &def, const Context
   return kOk;
 }
 
-OM2_COLD_NOINLINE aclError RuntimeImpl::InitContexts(const GeneratedArrayRef<KernelDef> &defs, uint32_t phase) {
+OM2_COLD_NOINLINE aclError RuntimeImpl::InitContexts(const KernelArrayRef &defs, uint32_t phase) {
   static_assert(std::is_trivially_destructible<gert::KernelContext>::value, "arena context needs explicit teardown");
   static_assert(std::is_trivially_destructible<gert::KernelExtendInfo>::value,
                 "arena metadata needs explicit teardown");
@@ -494,9 +461,6 @@ OM2_COLD_NOINLINE aclError RuntimeImpl::InitContexts(const GeneratedArrayRef<Ker
 }
 
 aclError RuntimeImpl::CreateContextOutput(const KernelDef &def) {
-  if ((def.impl_type != kRunFuncImpl) || (def.output_policy != kOutputsCreator)) {
-    return kOk;
-  }
   auto &entry = kernels_.at(def.execution_node_name);
   if ((entry.funcs->outputs_creator != nullptr) &&
       (entry.funcs->outputs_creator(nullptr, entry.context) != ge::GRAPH_SUCCESS)) {
@@ -505,34 +469,36 @@ aclError RuntimeImpl::CreateContextOutput(const KernelDef &def) {
   return kOk;
 }
 
-OM2_COLD_NOINLINE aclError RuntimeImpl::InitGeneratedOutputs() {
+OM2_COLD_NOINLINE aclError RuntimeImpl::InitGeneratedPhaseOutputs(bool is_main, size_t &cursor) {
   const auto &actions = plan_.output_actions;
-  if (actions.size != 0U && actions.data == nullptr) {
-    return kFailed;
-  }
-  for (const auto &action : actions) {
-    const auto &defs = action.is_main ? kOm2Model.program.main : kOm2Model.program.init;
-    if (action.index >= defs.size) {
-      return kFailed;
+  const auto &defs = is_main ? kOm2Model.program.main : kOm2Model.program.init;
+  for (size_t index = 0U; index < defs.size; ++index) {
+    const auto kernel = defs[index];
+    aclError ret = kOk;
+    if (kernel.output_policy == kOutputsCreator && kernel.impl_type == kRunFuncImpl) {
+      ret = CreateContextOutput(kernel);
+    } else if (kernel.output_policy == kCodegenOutput) {
+      ret = InitOutputAction(actions[cursor++], kernel);
     }
-    const auto &kernel = defs[action.index];
-    const auto ret = InitOutputAction(action, kernel);
     if (OM2_UNLIKELY(ret != kOk)) {
-      return LogOm2Failure(ret, kernel.execution_node_name, action.is_main ? "main" : "init", action.index);
+      return LogOm2Failure(ret, kernel.execution_node_name, is_main ? "main" : "init", index);
+    }
+  }
+  return kOk;
+}
+
+OM2_COLD_NOINLINE aclError RuntimeImpl::InitGeneratedOutputs() {
+  size_t cursor = 0U;
+  for (const bool is_main : {false, true}) {
+    const auto ret = InitGeneratedPhaseOutputs(is_main, cursor);
+    if (ret != kOk) {
+      return ret;
     }
   }
   return kOk;
 }
 
 aclError RuntimeImpl::InitOutputAction(const OutputInitAction &action, const KernelDef &kernel) {
-  if (action.slot == 0U) {
-    return kernel.output_policy == kOutputsCreator ? CreateContextOutput(kernel) : kFailed;
-  }
-  if (kernel.output_policy != kCodegenOutput ||
-      action.slot >= sizeof(kOutputInitializers) / sizeof(kOutputInitializers[0]) ||
-      kOutputInitializers[action.slot] == nullptr) {
-    return kFailed;
-  }
   const auto fn = kOutputInitializers[action.slot];
   if (action.per_output) {
     for (const auto id : Ports(kernel.outputs)) {
@@ -543,7 +509,7 @@ aclError RuntimeImpl::InitOutputAction(const OutputInitAction &action, const Ker
     }
     return kOk;
   }
-  return action.chain < chains_.size() ? fn(chains_[action.chain], action.argument) : kFailed;
+  return fn(chains_[action.chain], action.argument);
 }
 
 }  // namespace om2

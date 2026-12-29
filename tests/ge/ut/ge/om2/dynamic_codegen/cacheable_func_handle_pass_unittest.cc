@@ -392,20 +392,67 @@ void CheckCachedResolveSource(const ResolveOptions &options, const ProgramBodyCo
   EXPECT_EQ(resolver_assets, 1U);
   EXPECT_EQ(source.find(kCreateResolveOutput), std::string::npos);
   if (options.threads > 1U) {
-    EXPECT_NE(source.find("main_fused_w2_"), std::string::npos);
-    EXPECT_NE(source.find("GeOm2RunStaticWorkerPool(worker_pool_"), std::string::npos);
+    EXPECT_EQ(source.find("main_fused_w"), std::string::npos);
+    EXPECT_NE(source.find("multithread::MultiThreadScheduleDesc kMultiThreadScheduleDesc"), std::string::npos);
+    EXPECT_NE(source.find("WorkerPoolAdapter"), std::string::npos);
   } else if (!options.inspect_previous_output) {
-    EXPECT_NE(source.find("main_fused_r0_s1\", false"), std::string::npos);
+    EXPECT_NE(source.find("main_fused_r0_s1\""), std::string::npos);
   }
   EXPECT_EQ(source.find("aclError RunKernelImplM1()"), std::string::npos);
-  EXPECT_NE(source.find("std::array<ResolveCache, 1U> resolve_caches_{};"), std::string::npos);
-  EXPECT_NE(source.find("chains_[" + std::to_string(options.inspect_previous_output ? 6U : 7U) +
-                        "U + i].Set(&resolve_caches_[i], nullptr)"),
-            std::string::npos);
+  EXPECT_NE(source.find("std::vector<ResolveCache> resolve_caches_;"), std::string::npos);
+  EXPECT_NE(source.find("const auto base = plan_->bindings->private_chain_base;"), std::string::npos);
+  EXPECT_NE(source.find("resolve_caches_.resize(model_.chains.count - base);"), std::string::npos);
+  EXPECT_NE(source.find("chains_[base + i].Set(&resolve_caches_[i], nullptr)"), std::string::npos);
   EXPECT_EQ(source.find("FuncHandleCacheSlot"), std::string::npos);
   EXPECT_EQ(source.find("kBoundCacheSlots"), std::string::npos);
   EXPECT_NE(source.find("(*binding[7U].chain), " + std::string(options.const_name ? "true" : "false") + ")"),
             std::string::npos);
+}
+
+void AddDefaultCreatorEvidence(ProgramBodyCodegenResult &generated) {
+  for (auto &artifact : generated.artifacts) {
+    if (std::string(GertGetStr(artifact.file_name)) != "runtime/om2_dyn_kernel_context.cc") {
+      continue;
+    }
+    std::string source(reinterpret_cast<const char *>(artifact.data.get()), artifact.data_size);
+    const std::string call = "entry.funcs->outputs_creator(nullptr, entry.context)";
+    const auto offset = source.find(call);
+    ASSERT_NE(offset, std::string::npos);
+    source.replace(offset, call.size(), "(++g_default_creator_calls, " + call + ")");
+    source.insert(0U, "#include <cstdint>\nnamespace om2 { uint32_t g_default_creator_calls = 0U; }\n");
+    source += R"PROBE(
+extern "C" __attribute__((visibility("default"))) uint32_t Om2DefaultCreatorCalls() {
+  return om2::g_default_creator_calls;
+}
+)PROBE";
+    artifact.data = GertMakeFileData(source.data(), source.size());
+    artifact.data_size = source.size();
+    return;
+  }
+  FAIL() << "Generated kernel context TU is missing";
+}
+
+void CheckDefaultCreatorExecution(const ProgramInfo &program, const ProgramBodyCodegenOption &option,
+                                  ProgramBodyCodegenResult &generated) {
+  ASSERT_NO_FATAL_FAILURE(AddDefaultCreatorEvidence(generated));
+  GertModelDataFile so;
+  ASSERT_EQ(
+      ge::Om2Utils::CompileGeneratedCppToSo(generated.artifacts, {option.model_name, option.model_name, 0U}, so, false),
+      ge::SUCCESS);
+  ge::om2_test::GeneratedModelRunner runner;
+  ASSERT_TRUE(runner.Open(so)) << runner.Error();
+  std::array<uintptr_t, 8U> values{};
+  GertModelDynamicLoadConfig dynamic;
+  dynamic.rt_session = values.data();
+  dynamic.exec_const_data = program.exec_const_blob.data();
+  dynamic.exec_const_size = program.exec_const_blob.size();
+  GertModelLoadConfig load;
+  load.dynamic_config = &dynamic;
+  ASSERT_EQ(runner.Load(load), ACL_SUCCESS);
+  const auto calls = runner.GetSymbol<uint32_t (*)()>("Om2DefaultCreatorCalls");
+  ASSERT_NE(calls, nullptr);
+  EXPECT_EQ(calls(), 1U);
+  EXPECT_EQ(runner.Unload(), ACL_SUCCESS);
 }
 
 void BuildResolveSo(const ResolveOptions &options, ProgramInfo &program, GertModelDataFile &so) {
@@ -416,23 +463,25 @@ void BuildResolveSo(const ResolveOptions &options, ProgramInfo &program, GertMod
   codegen.model_name = "cacheable_func_handle";
   codegen.source_file_name = "cacheable_func_handle.cpp";
   codegen.makefile_file_name = "Makefile";
-  codegen.thread_num = options.threads;
+  codegen.reserved_thread_num = options.threads;
   ProgramBodyCodegenResult generated;
   ASSERT_EQ(ProgramBodyCodegen().Generate(program, codegen, generated), ge::SUCCESS);
-  bool has_creator_call = false;
   for (const auto &artifact : generated.artifacts) {
     const std::string source(reinterpret_cast<const char *>(artifact.data.get()), artifact.data_size);
     EXPECT_EQ(source.find("func_handle_cache_[0U]"), std::string::npos);
     EXPECT_EQ(source.find("ResolveCachedFuncHandle"), std::string::npos);
-    has_creator_call = has_creator_call || source.find(kCreateResolveOutput) != std::string::npos;
+    EXPECT_EQ(source.find(kCreateResolveOutput), std::string::npos);
   }
-  EXPECT_TRUE(has_creator_call);
+  ASSERT_NO_FATAL_FAILURE(CheckDefaultCreatorExecution(program, codegen, generated));
 
-  ASSERT_EQ(ProgramOptimizer(ProgramOptimizeOption{options.threads}).Run(program), ge::SUCCESS);
+  ASSERT_EQ(ProgramOptimizer(ProgramOptimizeOption{options.threads > 1U ? ProgramOptimizeMode::kMultithread
+                                                                        : ProgramOptimizeMode::kSerial})
+                .Run(program),
+            ge::SUCCESS);
   ASSERT_EQ(PrivateChainCount(program), 1U);
   ASSERT_NO_FATAL_FAILURE(
       ExpectRewrite(main.kernels[1U], static_cast<uint32_t>(program.chains.size() - 1U), options.const_name));
-  ASSERT_EQ(ProgramBodyCodegen().Generate(program, codegen, generated), ge::SUCCESS);
+  ASSERT_EQ(program_body_fixture::GenerateLoadFixture(program, codegen, generated, options.threads > 1U), ge::SUCCESS);
   ASSERT_NO_FATAL_FAILURE(CheckCachedResolveSource(options, generated));
   ASSERT_EQ(ge::Om2Utils::CompileGeneratedCppToSo(generated.artifacts, {codegen.model_name, codegen.model_name, 0U}, so,
                                                   false),
@@ -756,7 +805,7 @@ TEST_F(CacheableFuncHandleSoUT, LookupErrorsAndNullResultsPreservePreviousHandle
   // slow_test_limit = 9000
   // Compiles generated model SOs as part of this test.
   GertRuntimeStub runtime;
-  runtime.GetSlogStub().SetLevel(DLOG_INFO);
+  runtime.GetSlogStub().SetLevel(DLOG_DEBUG);
   for (const bool by_name : {false, true}) {
     SCOPED_TRACE(by_name);
     FuncLookupObserver lookup;
@@ -774,10 +823,12 @@ TEST_F(CacheableFuncHandleSoUT, LookupErrorsAndNullResultsPreservePreviousHandle
     ASSERT_EQ(invocation.Load(runner, program), ACL_SUCCESS);
     runtime.GetSlogStub().Clear();
     ASSERT_EQ(runner.Run(GertModelRunConfig{}), ACL_SUCCESS);
-    const auto logs = runtime.GetSlogStub().GetLogs(DLOG_INFO);
-    EXPECT_EQ(std::count_if(
-                  logs.begin(), logs.end(),
-                  [](const auto &log) { return log.content.find("[KernelTrace][resolve_1]") != std::string::npos; }),
+    const auto logs = runtime.GetSlogStub().GetLogs(DLOG_DEBUG);
+    EXPECT_EQ(std::count_if(logs.begin(), logs.end(),
+                            [](const auto &log) {
+                              return log.content.find("[KernelTrace][End]") != std::string::npos &&
+                                     log.content.find("[resolve_1]") != std::string::npos;
+                            }),
               1);
     ASSERT_EQ(lookup.calls.size(), 1U);
     const auto first = invocation.Output();
@@ -844,11 +895,12 @@ TEST_F(CacheableFuncHandleSoUT, UnloadReloadAndOtherInstancesHaveIndependentSlot
   EXPECT_EQ(second_runner.Unload(), ACL_SUCCESS);
 }
 
-TEST_F(CacheableFuncHandleSoUT, FusedThreeWorkersResolveOnNormalLaneAndCacheHits) {
+TEST_F(CacheableFuncHandleSoUT, LoadThreeWorkersResolveOnNormalLaneAndCacheHits) {
+  const ge::om2_test::ScopedEnvVar workers("MAX_RUNTIME_CORE_NUMBER", "3");
   // slow_test_limit = 5000
   // Compiles generated model SOs as part of this test.
   GertRuntimeStub runtime(std::make_unique<RuntimeStubImpl>(), true, nullptr);
-  runtime.GetSlogStub().SetLevel(DLOG_INFO);
+  runtime.GetSlogStub().SetLevel(DLOG_DEBUG);
   FuncLookupObserver lookup;
   ProgramInfo program;
   GertModelDataFile so;
@@ -864,8 +916,8 @@ TEST_F(CacheableFuncHandleSoUT, FusedThreeWorkersResolveOnNormalLaneAndCacheHits
   ASSERT_EQ(runner.Run(GertModelRunConfig{}), ACL_SUCCESS);
   ASSERT_EQ(runner.Run(GertModelRunConfig{}), ACL_SUCCESS);
   ASSERT_EQ(lookup.calls.size(), 1U);
-  EXPECT_EQ(runtime.GetSlogStub().FindLog(DLOG_INFO, "[KernelTrace][resolve_1]"), -1);
-  EXPECT_EQ(runtime.GetSlogStub().FindLog(DLOG_INFO, "[KernelTrace][copy_resolved_handle_2]"), -1);
+  EXPECT_NE(runtime.GetSlogStub().FindLog(DLOG_DEBUG, "[type=ResolveKernelFuncHandle][resolve_1]"), -1);
+  EXPECT_NE(runtime.GetSlogStub().FindLog(DLOG_DEBUG, "[copy_resolved_handle_2]"), -1);
   EXPECT_NE(lookup.calls[0U].thread, std::this_thread::get_id());
   EXPECT_EQ(invocation.Output(), lookup.HandleForCall(0U));
   EXPECT_EQ(runner.Unload(), ACL_SUCCESS);

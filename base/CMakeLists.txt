@@ -198,10 +198,13 @@ endforeach()
 file(APPEND "${OM2_VAR_MGR_RESOURCE}"
      "  };\n  return kSources;\n}\n}  // namespace ge\n")
 list(APPEND OM2_GENERATOR_SRCS "${OM2_VAR_MGR_RESOURCE}")
-# Runtime assets shipped with dynamic OM2; four runtime sources compile independently in the package.
+# Runtime assets shipped with dynamic OM2; preserve the original five hot objects before the two Load-only units.
 set(OM2_DYNAMIC_RUNTIME_RESOURCE "${CMAKE_CURRENT_BINARY_DIR}/om2_dynamic_runtime_resource.cc")
 set(_om2_dynamic_runtime "${CMAKE_CURRENT_SOURCE_DIR}/common/om2/dynamic_runtime")
 set(OM2_DYNAMIC_RUNTIME_ASSETS
+    "multithread/om2_dyn_worker_pool.h|runtime/multithread/om2_dyn_worker_pool.h|kFixed|kNone"
+    "multithread/om2_dyn_multithread_schedule.h|runtime/multithread/om2_dyn_multithread_schedule.h|kFixed|kNone"
+    "om2_dyn_diagnostics.h|runtime/om2_dyn_diagnostics.h|kFixed|kNone"
     "om2_dyn_runtime_api.h|runtime/om2_dyn_runtime_api.h|kFixed|kModelPreamble"
     "om2_dyn_common.h.in|runtime/om2_dyn_common.h|kFixed|kModelPreamble"
     "om2_dyn_runtime_internal.h.in|runtime/om2_dyn_runtime_internal.h|kFixed|kNone"
@@ -211,8 +214,10 @@ set(OM2_DYNAMIC_RUNTIME_ASSETS
     "om2_dyn_kernel_context.cc.in|runtime/om2_dyn_kernel_context.cc|kFixed|kNone"
     "om2_dyn_bindings.cc.in|runtime/om2_dyn_bindings.cc|kFixed|kNone"
     "om2_dyn_constants.cc.in|runtime/om2_dyn_constants.cc|kFixed|kNone"
+    "multithread/om2_dyn_planner.cc.in|runtime/multithread/om2_dyn_planner.cc|kFixed|kNone"
+    "multithread/om2_dyn_load.cc.in|runtime/multithread/om2_dyn_load.cc|kFixed|kNone"
     "register/kernel_registry.h.in|register/kernel_registry.h|kFixed|kNone"
-    "om2_dyn_program_body_mt.h|runtime/om2_dyn_program_body_mt.h|kModel|kModelBase")
+    "multithread/om2_dyn_program_body_mt.h|runtime/multithread/om2_dyn_program_body_mt.h|kModel|kModelBase")
 file(GLOB _om2_kernel_headers CONFIGURE_DEPENDS RELATIVE "${_om2_dynamic_runtime}"
      "${_om2_dynamic_runtime}/kernel/*.h")
 foreach(_om2_kernel IN LISTS _om2_kernel_headers)
@@ -264,7 +269,7 @@ endif()
 if(NOT _om2_previous_runtime_content STREQUAL _om2_dynamic_runtime_content)
   file(WRITE "${OM2_DYNAMIC_RUNTIME_RESOURCE}" "${_om2_dynamic_runtime_content}")
 endif()
-string(APPEND _om2_dynamic_metadata "}\ninline constexpr std::array<std::pair<std::string_view, std::string_view>, ${_om2_dynamic_source_count}U> kDynamicRuntimeSourceMetadata{{\n${_om2_dynamic_sources}}};\n} }\n#endif\n")
+string(APPEND _om2_dynamic_metadata "}\nconstexpr std::array<std::pair<std::string_view, std::string_view>, ${_om2_dynamic_source_count}U> kDynamicRuntimeSourceMetadata{{\n${_om2_dynamic_sources}}};\n} }\n#endif\n")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/om2_dynamic_asset_metadata.h" CONTENT "${_om2_dynamic_metadata}")
 list(APPEND OM2_GENERATOR_SRCS "${OM2_DYNAMIC_RUNTIME_RESOURCE}")
 

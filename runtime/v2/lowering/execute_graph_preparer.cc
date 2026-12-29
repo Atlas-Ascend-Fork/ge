@@ -51,6 +51,12 @@ ge::graphStatus GetMainGraphNodes(ge::ExecuteGraph &graph, std::vector<ge::FastN
 }
 }  // namespace
 
+ge::graphStatus RunExecuteGraphPasses(ge::ExecuteGraph &graph, const LoweringOption &option,
+                                      MainToInitNodeMap equivalant_nodes, ExecuteGraphPassGroup group) {
+  GE_ASSERT_TRUE(group == ExecuteGraphPassGroup::kCommonOnly || group == ExecuteGraphPassGroup::kMultiThreadOnly);
+  return bg::OfflineOptimizer(option, std::move(equivalant_nodes), group).Run(&graph);
+}
+
 ge::graphStatus CollectIndexesToComputeNodeId(const std::vector<ge::FastNode *> &nodes, const size_t compute_node_num,
                                               std::vector<int64_t> &indexes_to_compute_node_id) {
   std::vector<int64_t> collected(compute_node_num, -1);

@@ -92,6 +92,12 @@ class GeneratedModelRunner {
            Resolve("GertModelRunAsync", run_async_) && Resolve("GertModelUnload", unload_);
   }
 
+  template <typename T>
+  T GetSymbol(const char *name) {
+    T function = nullptr;
+    return Resolve(name, function) ? function : nullptr;
+  }
+
   const std::string &Error() const {
     return error_;
   }

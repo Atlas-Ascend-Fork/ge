@@ -18,6 +18,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <vector>
 #include "exe_graph/lowering/exe_graph_attrs.h"
@@ -700,6 +701,14 @@ void RunGatherConcurrently(DeterministicGatherAcl &acl, const GeRootModelPtr &fi
   EXPECT_EQ(context_writes, 2U);
 }
 
+std::set<std::string> GatherTaskIds() {
+  std::set<std::string> result;
+  for (const auto &entry : std::filesystem::directory_iterator("/proc/self/task")) {
+    result.insert(entry.path().filename().string());
+  }
+  return result;
+}
+
 void RunSharedGatherModel(DeterministicGatherAcl &acl, const GeRootModelPtr &root) {
   DeterministicGatherResources secondary(90288U);
   ASSERT_EQ(VarManager::Instance(secondary.session_id)->Init(0U, secondary.session_id, 0U, 0U), SUCCESS);
@@ -710,7 +719,19 @@ void RunSharedGatherModel(DeterministicGatherAcl &acl, const GeRootModelPtr &roo
   second_root->SetOm2ModelData(root->GetOm2ModelData());
   GraphNodePtr second_node;
   const auto writes_before_load = acl.GetSysParamSetRecords().size();
-  ASSERT_NO_FATAL_FAILURE(LoadGatherModel(secondary.executor, second_root, 1940U, true, second_node));
+  const auto tasks_before = GatherTaskIds();
+  {
+    // Reuse the same compiled artifact while selecting a different instance schedule at Load.
+    om2_test::ScopedEnvVar workers("MAX_RUNTIME_CORE_NUMBER", "3");
+    om2_test::ScopedEnvVar multistream("ENABLE_DYNAMIC_SHAPE_MULTI_STREAM", "0");
+    ASSERT_NO_FATAL_FAILURE(LoadGatherModel(secondary.executor, second_root, 1940U, true, second_node));
+  }
+  EXPECT_EQ(second_root->GetOm2ModelData().get(), root->GetOm2ModelData().get());
+  const auto tasks_after = GatherTaskIds();
+  std::vector<std::string> workers;
+  std::set_difference(tasks_after.begin(), tasks_after.end(), tasks_before.begin(), tasks_before.end(),
+                      std::back_inserter(workers));
+  ASSERT_EQ(workers.size(), 3U);
   EXPECT_EQ(acl.GetSysParamSetRecords().size(), writes_before_load);
 
   ASSERT_EQ(aclrtCreateContext(&secondary.contexts[0], 0), ACL_SUCCESS);
@@ -718,7 +739,13 @@ void RunSharedGatherModel(DeterministicGatherAcl &acl, const GeRootModelPtr &roo
   ASSERT_EQ(aclrtCreateStream(&secondary.streams[0]), ACL_SUCCESS);
   ASSERT_EQ(aclrtCreateStream(&secondary.streams[1]), ACL_SUCCESS);
   ASSERT_NO_FATAL_FAILURE(RunGatherConcurrently(acl, root, second_root, secondary.streams, secondary.contexts));
+  for (const auto &worker : workers) {
+    EXPECT_TRUE(std::filesystem::exists("/proc/self/task/" + worker));
+  }
   ASSERT_EQ(secondary.executor.UnloadGraph(second_root, second_node->GetGraphId()), SUCCESS);
+  for (const auto &worker : workers) {
+    EXPECT_FALSE(std::filesystem::exists("/proc/self/task/" + worker));
+  }
 }
 
 void ConfigureGatherRoot(const GeRootModelPtr &root, const GatherRunConfig &config) {
@@ -736,7 +763,7 @@ void ConfigureGatherRoot(const GeRootModelPtr &root, const GatherRunConfig &conf
 /**
  * 用例描述：对照 RT2 和动态 OM2 的在线控核、确定性配置与输出。
  * 预置条件：GatherShapes 真实 lowering、打包与执行，流和确定性 API 使用记录桩。
- * 测试步骤：连续执行控核与 L2、未配置、显式 L0 的模型。两个独立 OM2 实例复用 L2 产物并发执行。
+ * 测试步骤：连续执行控核与 L2、未配置、显式 L0 的模型。两个独立 OM2 实例复用 L2 产物，以串行/3 worker 选档并发执行。
  * 预期结果：空输出可填充，两个 shape 和 run flag 正确。流核数逐轮配对，未配置保留 L2，L0 清零。
  *           并发实例各自在独立流与 Context 上成功，均读取 L2。
  */

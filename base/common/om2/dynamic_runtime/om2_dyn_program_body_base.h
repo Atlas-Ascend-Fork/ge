@@ -13,9 +13,11 @@
 
 #include "runtime/om2_dyn_runtime_api.h"
 #include "runtime/om2_dyn_common.h"
+#include "runtime/om2_dyn_diagnostics.h"
 #include "exe_graph/runtime/kernel_context.h"
 #include "graph/error_codes.h"
 
+#include <algorithm>
 #include <array>
 #include <limits>
 #include <memory>
@@ -41,12 +43,63 @@ inline aclError ToAclStatus(const ge::graphStatus status) {
 
 }  // namespace
 
+// Each callback is shared by the serial and MT table roots of the same execution class.
+template <typename Body, bool Trace>
+struct OM2_PRIVATE BodyExecCallbacks {
+  static int32_t Create(Runtime &runtime, const ExecView &view, Body *&exec) {
+    auto candidate = std::make_unique<Body>(runtime, view);
+    candidate->InitExecCalls();
+    candidate->template InitSparseImpls<Trace>();
+    OM2_ASSERT_SUCCESS(candidate->template InitMainDirectSteps<Trace>());
+    exec = candidate.release();
+    return kOk;
+  }
+  static int32_t Init(Body &exec) {
+    return exec.template RunInitProgram<Trace>();
+  }
+  static int32_t Main(Body &exec, void *stream) {
+    if constexpr (Trace) {
+      exec.BeginTraceRound();
+    }
+    exec.run_stream_ = stream;
+    const auto ret = exec.template RunMainProgram<Trace>();
+    exec.run_stream_ = nullptr;
+    return ret;
+  }
+  static int32_t DeInit(Body &exec) {
+    return exec.template RunDeInitProgram<Trace>();
+  }
+};
+
+template <typename Body>
+struct OM2_PRIVATE BodyCommonCallbacks {
+  static void Destroy(Body *exec) {
+    delete exec;
+  }
+  static void Describe(Body &exec, const LoadSelection &choice) {
+    exec.DescribeLoad(choice);
+  }
+};
+
+template <typename Body, bool Trace>
+constexpr ExecOps MakeBodyExecOps() {
+  return {BodyExecCallbacks<Body, Trace>::Create,
+          BodyExecCallbacks<Body, Trace>::Init,
+          BodyExecCallbacks<Body, Trace>::Main,
+          BodyExecCallbacks<Body, Trace>::DeInit,
+          StartSerialExec,
+          StopSerialExec,
+          BodyCommonCallbacks<Body>::Destroy,
+          BodyCommonCallbacks<Body>::Describe};
+}
+
 // Tables supplies the model's static roots; Body supplies its execution methods.
 template <typename Body, typename Tables>
 class OM2_PRIVATE ProgramBodyBase {
  public:
+  template <bool Trace = false>
   static constexpr Plan MakePlan(GeneratedArrayRef<OutputInitAction> output_actions, bool calibrate_tensor_padding) {
-    return Plan{
+    Plan plan{
         &Tables::kOm2Model,
         {Tables::kMainDirectRuns.empty() ? nullptr : Tables::kMainDirectRuns.data(), Tables::kMainDirectRuns.size()},
         {{Tables::kExecConstEntries.empty() ? nullptr : Tables::kExecConstEntries.data(),
@@ -55,39 +108,17 @@ class OM2_PRIVATE ProgramBodyBase {
          Tables::kExecConstHash,
          Tables::kExecConstArenaSize},
         output_actions,
-        {
-            [](Runtime &runtime, const ExecView &view, Body *&exec) -> int32_t {
-              auto candidate = std::make_unique<Body>(runtime, view);
-              OM2_ASSERT_SUCCESS(candidate->InitExecCalls());
-#if !OM2_MODEL_MULTITHREAD
-              OM2_ASSERT_SUCCESS(candidate->InitMainDirectSteps());
-#endif
-              exec = candidate.release();
-              return kOk;
-            },
-            [](Body &exec) -> int32_t { return exec.RunInitProgram(); },
-            [](Body &exec, void *stream) -> int32_t {
-              exec.run_stream_ = stream;
-              const auto ret = exec.RunMainProgram();
-              exec.run_stream_ = nullptr;
-              return ret;
-            },
-            [](Body &exec) -> int32_t { return exec.RunDeInitProgram(); },
-#if OM2_MODEL_MULTITHREAD
-            [](Body &exec) -> int32_t { return exec.InitMainWorkerPool(); },
-            [](Body &exec) { exec.DestroyMainWorkerPool(); },
-#else
-            [](Body &) -> int32_t { return kOk; },
-            [](Body &) {},
-#endif
-            [](Body *exec) { delete exec; },
-        },
+        MakeBodyExecOps<Body, Trace>(),
         calibrate_tensor_padding};
+    plan.root_region = Tables::kRootRegion;
+    return plan;
   }
 
   ProgramBodyBase(Runtime &runtime, const ExecView &view)
       : runtime_(runtime),
         chains_(view.chains),
+        plan_(view.plan),
+        model_(*view.plan->model),
         tensor_padding_size_(view.tensor_padding),
         kernel_entries_{{{view.phase_entries[0], view.phase_counts[0]},
                          {view.phase_entries[1], view.phase_counts[1]},
@@ -95,15 +126,19 @@ class OM2_PRIVATE ProgramBodyBase {
 
   Runtime &runtime_;
   gert::Chain *chains_;
+  const Plan *const plan_;
+  const Om2ModelDef &model_;
   uint64_t tensor_padding_size_;
   std::array<GeneratedArrayRef<RunEntry>, 3U> kernel_entries_;
   void *run_stream_{nullptr};
-  struct ExecCallDef {
-    size_t chain_offset;    // Index of the first chain ID for this call in kExecCallChainIds.
-    size_t chain_count;     // First-seen unique chain count; local chains occupy slots and aliases reuse slots.
-    const char *node_name;  // Original node name or generated fused-group diagnostic name.
-    bool trace;             // true for a single node; false for fused groups.
-  };
+  uint64_t trace_round_{0U};
+  void BeginTraceRound() {
+    ++trace_round_;
+  }
+  void TraceBranch(uint32_t region, uint32_t step, uint32_t selector, uint32_t value, uint32_t branch) const {
+    TraceModelBranch(runtime_, trace_round_, region, step, selector, value, branch);
+  }
+  using ExecCallDef = ::om2::ExecCallDef;
   union alignas(gert::KernelContext) BoundArg {
     Body *self;                     // First slot in each call block: owning model body.
     const ExecCallDef *definition;  // Second slot in each call block: this call definition.
@@ -113,48 +148,41 @@ class OM2_PRIVATE ProgramBodyBase {
 
   std::vector<BoundArg> bound_args_;
 
-  aclError InitExecCalls() {
-    bound_args_.resize(Self().kBoundArgCount);
-    size_t chain_cursor = 0U;
-    size_t arg_cursor = 0U;
-    for (size_t i = 0U; i < Self().kExecCalls.size(); ++i) {
-      const auto &call = Self().kExecCalls[i];
-      if (call.chain_offset != chain_cursor || call.chain_count > Self().kExecCallChainIds.size() - chain_cursor ||
-          arg_cursor > bound_args_.size() || 2U > bound_args_.size() - arg_cursor) {
-        return kFailed;
-      }
-      const size_t remaining = bound_args_.size() - arg_cursor - 2U;
-      if (call.chain_count > remaining) {
-        return kFailed;
-      }
-      auto *const args = bound_args_.data() + arg_cursor;
+  BoundArg *CallArgs(size_t call_id) {
+    const auto &call = plan_->bindings->calls[call_id];
+    return bound_args_.data() + 2U * call_id + call.chain_offset;
+  }
+
+  void InitExecCalls() {
+    const auto &bindings = *plan_->bindings;
+    bound_args_.resize(bindings.arg_count);
+    for (size_t i = 0U; i < bindings.calls.size; ++i) {
+      const auto &call = bindings.calls[i];
+      auto *args = CallArgs(i);
       args[0U].self = static_cast<Body *>(this);
       args[1U].definition = &call;
       for (size_t j = 0U; j < call.chain_count; ++j) {
-        const auto id = Self().kExecCallChainIds[call.chain_offset + j];
-        if (id >= Tables::kOm2Model.chains.count) {
-          return kFailed;
-        }
-        args[2U + j].chain = &chains_[id];
+        args[2U + j].chain = &chains_[bindings.chain_ids[call.chain_offset + j]];
       }
-      chain_cursor += call.chain_count;
-      arg_cursor += 2U + call.chain_count;
     }
-    if (chain_cursor != Self().kExecCallChainIds.size() || arg_cursor != bound_args_.size()) {
-      return kFailed;
-    }
-    return kOk;
   }
 
   static aclError CheckBoundOpFailure(const BoundArg *args, aclError ret) {
     return LogOm2Failure(ret, args[1U].definition->node_name);
   }
 
-  static void TraceBoundOp(const BoundArg *args) {
-    const auto *name = args[1U].definition->node_name;
-    if (args[1U].definition->trace) {
-      OM2_LOGI("[KernelTrace][%s]", name);
-    }
+  void DescribeLoad(const LoadSelection &choice) const {
+    DescribeSerialLoad(runtime_, choice);
+  }
+
+  void TraceKernel(uint32_t phase, uint32_t index, bool begin) const {
+    TraceModelKernel(runtime_, model_, trace_round_, phase, index, begin);
+  }
+
+  static void TraceBoundMember(const BoundArg *args, size_t member, bool begin) {
+    const auto &call = *args[1U].definition;
+    const auto index = call.members.size == 0U ? call.kernel_index : call.members[member];
+    static_cast<const Body *>(args[0U].self)->TraceKernel(call.phase, index, begin);
   }
 
   static ge::graphStatus EncodeBoundOpStatus(aclError ret) {
@@ -178,12 +206,8 @@ class OM2_PRIVATE ProgramBodyBase {
     if (ret != kOk) {
       return CheckBoundOpFailure(args, ret);
     }
-    if (runtime_.kernel_trace_enabled) {
-      TraceBoundOp(args);
-    }
     return kOk;
   }
-#if !OM2_MODEL_MULTITHREAD
   struct DirectStep {
     RunKernelFunc fn{nullptr};          // Single registered or built-in entry point.
     gert::KernelContext *ctx{nullptr};  // Registered context or a bound-argument block.
@@ -198,64 +222,52 @@ class OM2_PRIVATE ProgramBodyBase {
     size_t offset;  // First entry in the flattened direct-step vector.
     size_t count;   // Number of executable steps in this schedule slice.
   };
-  struct DirectImplDef {
-    uint32_t index;    // Main kernel index, or 0x40000000 + fused-group index.
-    uint32_t binding;  // Index of the first BoundArg for this call in bound_args_.
-    RunKernelFunc fn;  // Shared built-in Exec_* entry point.
-  };
+  using DirectImplDef = BoundImplDef;
 
+  aclError AppendMainDirectStep(uint8_t op, uint32_t index, GeneratedArrayRef<RunEntry> entries,
+                                GeneratedArrayRef<BoundImplDef> impls) {
+    auto original_index = index;
+    if (op == 0U) {
+      const auto &entry = entries[index];
+      if (entry.fn == nullptr || entry.context == nullptr) {
+        return kFailed;
+      }
+      main_direct_steps_.push_back({entry.fn, entry.context});
+    } else {
+      const auto &impl = impls[index];
+      original_index = impl.index;
+      auto *context = reinterpret_cast<gert::KernelContext *>(CallArgs(impl.call_id));
+      main_direct_steps_.push_back({impl.fn, context});
+    }
+    main_direct_step_meta_.push_back({original_index, op});
+    return kOk;
+  }
+
+  template <bool Trace = false>
   aclError InitMainDirectSteps() {
     const auto &entries = kernel_entries_[kMainKernelPhase];
+    const auto runs = plan_->direct_runs;
+    const auto &bindings = *plan_->bindings;
+    const auto impls = Trace ? bindings.debug_direct_impls : bindings.direct_impls;
+    main_run_slices_.resize(runs.size);
     size_t step_count = 0U;
-    for (const auto &run : Tables::kMainDirectRuns) {
-      for (size_t i = 0U; i < run.sequence.size; ++i) {
-        step_count += run.ops[i] != 2U;
-      }
+    for (const auto &run : runs) {
+      step_count += run.sequence.size;
     }
     main_direct_steps_.reserve(step_count);
     main_direct_step_meta_.reserve(step_count);
-    for (size_t run_id = 0U; run_id < Tables::kMainDirectRuns.size(); ++run_id) {
-      const auto &run = Tables::kMainDirectRuns[run_id];
+    for (size_t run_id = 0U; run_id < runs.size; ++run_id) {
+      const auto &run = runs[run_id];
       const auto offset = main_direct_steps_.size();
       for (size_t i = 0U; i < run.sequence.size; ++i) {
-        const auto op = run.ops[i];
-        const auto index = run.sequence[i];
-        auto original_index = index;
-        if (op == 2U) {
-          continue;
+        const auto ret = AppendMainDirectStep(run.ops[i], run.sequence[i], entries, impls);
+        if (ret != kOk) {
+          return ret;
         }
-        if (op == 0U) {
-          if (index >= entries.size) {
-            return kFailed;
-          }
-          const auto &entry = entries[index];
-          if ((entry.fn == nullptr) || (entry.context == nullptr)) {
-            return kFailed;
-          }
-          main_direct_steps_.push_back({entry.fn, entry.context});
-        } else {
-          if (index >= Self().kMainDirectImpls.size()) {
-            return kFailed;
-          }
-          const auto &impl = Self().kMainDirectImpls[index];
-          original_index = impl.index;
-          if (impl.binding > bound_args_.size() || 2U > bound_args_.size() - impl.binding) {
-            return kFailed;
-          }
-          auto *context = reinterpret_cast<gert::KernelContext *>(&bound_args_[impl.binding]);
-          main_direct_steps_.push_back({impl.fn, context});
-        }
-        main_direct_step_meta_.push_back({original_index, op});
       }
       main_run_slices_[run_id] = {offset, main_direct_steps_.size() - offset};
     }
     return kOk;
-  }
-
-  static aclError LogDirectStepFailure(uint32_t index, aclError ret) {
-    (void)std::fprintf(stderr, "[OM2][ProgramBody] RunKernel failed, phase=%u index=%u ret=%d\n", kMainKernelPhase,
-                       index, static_cast<int32_t>(ret));
-    return ret;
   }
 
   OM2_COLD_NOINLINE aclError HandleDirectStepFailure(size_t step_idx, ge::graphStatus status) const {
@@ -264,16 +276,16 @@ class OM2_PRIVATE ProgramBodyBase {
                          ? ToAclStatus(status)
                          : CheckBoundOpFailure(reinterpret_cast<const BoundArg *>(main_direct_steps_[step_idx].ctx),
                                                DecodeBoundOpStatus(status));
-    return LogDirectStepFailure(meta.index, ret);
+    return LogOm2Failure(ret, kMainKernelPhase, meta.index);
   }
 
   OM2_COLD_NOINLINE aclError RunMainDirectStepsTrace(size_t offset, size_t count) {
     for (size_t i = 0U; i < count; ++i) {
       const auto &meta = main_direct_step_meta_[offset + i];
       if (meta.op == 0U) {
-        const auto ret = RunKernel(kMainKernelPhase, meta.index);
+        const auto ret = RunKernel<true>(kMainKernelPhase, meta.index);
         if (ret != kOk) {
-          return LogDirectStepFailure(meta.index, ret);
+          return LogOm2Failure(ret, kMainKernelPhase, meta.index);
         }
       } else {
         const auto &step = main_direct_steps_[offset + i];
@@ -281,17 +293,17 @@ class OM2_PRIVATE ProgramBodyBase {
         if (status != ge::GRAPH_SUCCESS) {
           return HandleDirectStepFailure(offset + i, status);
         }
-        TraceBoundOp(reinterpret_cast<const BoundArg *>(step.ctx));
       }
     }
     return kOk;
   }
 
+  template <bool Trace = false>
   aclError RunMainDirectSteps(size_t offset, size_t count) {
     if (count == 0U) {
       return kOk;
     }
-    if (OM2_UNLIKELY(runtime_.kernel_trace_enabled)) {
+    if constexpr (Trace) {
       return RunMainDirectStepsTrace(offset, count);
     }
     const DirectStep *const steps = main_direct_steps_.data() + offset;
@@ -306,68 +318,88 @@ class OM2_PRIVATE ProgramBodyBase {
 
   std::vector<DirectStep> main_direct_steps_;
   std::vector<DirectStepMeta> main_direct_step_meta_;
-  std::array<DirectRunSlice, Tables::kMainDirectRuns.size()> main_run_slices_{};
+  std::vector<DirectRunSlice> main_run_slices_;
 
-#endif
+  // Only Load allocates these tables. Run keeps its original phase/kernel-ID direct access.
+  std::array<std::vector<DirectStep>, 3U> bound_phase_impls_;
 
-  aclError RunKernelImplDispatch(uint32_t, uint32_t) {
-    return kFailed;
+  void InitSparsePhase(size_t phase, KernelArrayRef kernels, GeneratedArrayRef<SparseImplDef> records,
+                       GeneratedArrayRef<RunKernelFunc> functions) {
+    if (records.size == 0U) {
+      return;
+    }
+    auto &dense = bound_phase_impls_[phase];
+    dense.resize(kernels.size, DirectStep{nullptr, nullptr});
+    for (const auto &record : records) {
+      dense[record.index] = {functions[record.function],
+                             reinterpret_cast<gert::KernelContext *>(CallArgs(record.call_id))};
+    }
   }
 
-  aclError RunLifecycleKernels(uint32_t phase, GeneratedArrayRef<KernelDef> kernels) {
-    if (kernels.size > UINT32_MAX) {
-      return kFailed;
+  template <bool Trace = false>
+  void InitSparseImpls() {
+    const auto &bindings = *plan_->bindings;
+    const auto functions = Trace ? bindings.debug_functions : bindings.normal_functions;
+    const auto &program = model_.program;
+    const KernelArrayRef kernels[] = {program.init, program.main, program.deinit};
+    for (size_t phase = 0U; phase < 3U; ++phase) {
+      InitSparsePhase(phase, kernels[phase], bindings.phase_impls[phase], functions);
     }
+  }
+
+  template <bool Trace = false>
+  aclError RunKernelImplDispatch(uint32_t phase, uint32_t index) {
+    const auto &step = bound_phase_impls_[phase][index];
+    return FinishBoundOp(reinterpret_cast<const BoundArg *>(step.ctx), step.fn(step.ctx));
+  }
+
+  template <bool Trace = false>
+  aclError RunLifecycleKernels(uint32_t phase, KernelArrayRef kernels) {
     for (uint32_t index = 0U; index < kernels.size; ++index) {
       const auto impl = kernels[index].impl_type;
       if (impl == kEmptyImpl) {
         continue;
       }
-      const auto ret = impl == kRunFuncImpl   ? RunKernel(phase, index)
-                       : impl == kCodegenImpl ? Self().RunKernelImplDispatch(phase, index)
-                                              : kFailed;
+      const auto ret = impl == kRunFuncImpl ? RunKernel<Trace>(phase, index)
+                                            : Self().template RunKernelImplDispatch<Trace>(phase, index);
       if (ret != kOk) {
-        (void)std::fprintf(stderr, "[OM2][ProgramBody] RunKernel failed, phase=%u index=%u ret=%d\n", phase, index,
-                           static_cast<int32_t>(ret));
-        return ret;
+        return LogOm2Failure(ret, phase, index);
       }
     }
     return kOk;
   }
 
+  template <bool Trace = false>
   aclError RunKernelSequence(const uint32_t phase, const uint8_t *const ops, const uint32_t *const sequence,
                              const size_t count) {
     for (size_t index = 0U; index < count; ++index) {
       if (ops[index] == 2U) {
         continue;
       }
-      const aclError ret =
-          (ops[index] == 0U) ? RunKernel(phase, sequence[index]) : Self().RunKernelImplDispatch(phase, sequence[index]);
+      const aclError ret = (ops[index] == 0U) ? RunKernel<Trace>(phase, sequence[index])
+                                              : Self().template RunKernelImplDispatch<Trace>(phase, sequence[index]);
       if (ret != kOk) {
-        (void)std::fprintf(stderr, "[OM2][ProgramBody] RunKernel failed, phase=%u index=%u ret=%d\n", phase,
-                           sequence[index], static_cast<int32_t>(ret));
-        return ret;
+        return LogOm2Failure(ret, phase, sequence[index]);
       }
     }
     return kOk;
   }
 
+  template <bool Trace = false>
   aclError RunKernel(const uint32_t phase, const uint32_t kernel_index) {
     const auto &entry = kernel_entries_[phase][kernel_index];
-    const auto &program = phase == kInitKernelPhase ? Tables::kOm2Model.program.init
-                                                    : (phase == kMainKernelPhase ? Tables::kOm2Model.program.main
-                                                                                 : Tables::kOm2Model.program.deinit);
-    if (runtime_.kernel_trace_enabled) {
-      OM2_LOGI("[KernelTrace][Begin][phase=%u][index=%u][%s][func=0x%llx][context=%p]", phase, kernel_index,
-               program[kernel_index].execution_node_name,
-               static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(entry.fn)),
-               static_cast<void *>(entry.context));
+    if constexpr (Trace) {
+      TraceKernel(phase, kernel_index, true);
     }
     const auto ret = ToAclStatus(entry.fn(entry.context));
-    if ((ret == ACL_SUCCESS) && runtime_.kernel_trace_enabled) {
-      OM2_LOGI("[KernelTrace][%s]", program[kernel_index].execution_node_name);
-      TraceKernelDetails(&runtime_, program[kernel_index].execution_node_name, program[kernel_index].kernel_type,
-                         entry.context);
+    if constexpr (Trace) {
+      if (ret == kOk) {
+        TraceKernel(phase, kernel_index, false);
+        const KernelArrayRef phases[] = {model_.program.init, model_.program.main, model_.program.deinit};
+        const auto &def = phases[phase][kernel_index];
+        OM2_LOGI_SAMPLED("[KernelTrace][%s]", def.execution_node_name);
+        TraceKernelDetails(&runtime_, def.execution_node_name, def.RegistryKey(), entry.context);
+      }
     }
     return ret;
   }
@@ -375,6 +407,9 @@ class OM2_PRIVATE ProgramBodyBase {
  private:
   Body &Self() {
     return *static_cast<Body *>(this);
+  }
+  const Body &Self() const {
+    return *static_cast<const Body *>(this);
   }
 };
 }  // namespace om2

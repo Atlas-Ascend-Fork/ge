@@ -16,6 +16,8 @@
 #include "exe_graph/lowering/exe_graph_attrs.h"
 #include "common/om2/dynamic_codegen/info_collect/kernel_code_builder.h"
 #include "common/om2/dynamic_codegen/info_collect/common_collector_utils.h"
+#include "common/om2/dynamic_codegen/execute_graph_dependencies.h"
+#include "common/om2/dynamic_codegen/multithread_schedule_desc.h"
 #include "framework/common/gert_model_data_utils.h"
 #include "exe_graph/runtime/runtime_tensor.h"
 #include "faker/kernel_run_context_facker.h"
@@ -198,8 +200,8 @@ void ExpectResourceFailure(const std::shared_ptr<ExecuteGraph> &graph, const cha
   runtime_stub.GetSlogStub().Clear();
   EXPECT_NE(Om2PackageHelper().BuildGertModelDataFromGraph(*facade, data), SUCCESS);
   EXPECT_NE(runtime_stub.GetSlogStub().FindLog(DLOG_ERROR, expected_log), -1);
-  // Resource binding happens after the public graph has been split in place.
-  EXPECT_EQ(graph->GetAllSubgraphs().size(), 3U);
+  // Resource binding operates on private views, including on failure.
+  EXPECT_EQ(graph->GetAllSubgraphs().size(), 0U);
   EXPECT_EQ(data.manifest.get(), manifest);
   EXPECT_EQ(data.manifest->model_num, 19U);
   ASSERT_EQ(data.models.size(), 1U);
@@ -592,7 +594,9 @@ TEST(Om2GraphPackageHelperUT, IgnoresExternalComputeNodeIndexBeforeScheduling) {
   ASSERT_NE(facade, nullptr);
   gert::GertModelData data;
   ASSERT_EQ(Om2PackageHelper().BuildGertModelDataFromGraph(*facade, data), SUCCESS);
-  EXPECT_FALSE(node->GetOpDescBarePtr()->HasAttr(gert::kComputeNodeIndex));
+  int64_t caller_index = 0;
+  ASSERT_TRUE(AttrUtils::GetInt(node->GetOpDescBarePtr(), gert::kComputeNodeIndex, caller_index));
+  EXPECT_EQ(caller_index, -1);  // Only the private copies discard this untrusted index.
 }
 
 TEST(Om2GraphPackageHelperUT, ExternalExecuteGraphDoesNotSetModelStreamCoreLimits) {
@@ -671,6 +675,116 @@ TEST(Om2GraphPackageHelperUT, CustomOutputsCreatorFallsBackToNodeNameOnly) {
   EXPECT_EQ(funcs->outputs_creator(unknown, context), GRAPH_FAILED);
   ASSERT_EQ(funcs->outputs_creator(node, context), GRAPH_SUCCESS);
   EXPECT_EQ(holder.value_holder[0].GetValue<int64_t>(), 11);
+}
+
+namespace {
+void ExpectRejectedExternalSourceUnchanged(const std::shared_ptr<ExecuteGraph> &source) {
+  const auto facade = GraphUtilsEx::ExecuteGraph2Graph(source);
+  ASSERT_NE(facade, nullptr);
+  const auto count = source->GetAllNodes().size();
+  const auto subgraphs = source->GetAllSubgraphs().size();
+  const auto *parent = source->GetParentGraphBarePtr();
+  const auto *parent_node = source->GetParentNodeBarePtr();
+  gert::GertModelData data;
+  gert::InitGertModelData(data);
+  gert::InitGertModelDataUnit(data);
+  data.manifest->model_num = 19U;
+  const auto *manifest = data.manifest.get();
+  const auto *unit = data.models[0].get();
+  EXPECT_NE(Om2PackageHelper().BuildGertModelDataFromGraph(*facade, data), SUCCESS);
+  EXPECT_EQ(source->GetAllNodes().size(), count);
+  EXPECT_EQ(source->GetAllSubgraphs().size(), subgraphs);
+  EXPECT_EQ(source->GetParentGraphBarePtr(), parent);
+  EXPECT_EQ(source->GetParentNodeBarePtr(), parent_node);
+  EXPECT_EQ(data.manifest.get(), manifest);
+  EXPECT_EQ(data.manifest->model_num, 19U);
+  ASSERT_EQ(data.models.size(), 1U);
+  EXPECT_EQ(data.models[0].get(), unit);
+  EXPECT_TRUE(data.models[0]->runtime->source_artifacts.empty());
+}
+}  // namespace
+
+TEST(Om2GraphPackageHelperUT, RejectsNonRootCallerWithoutSourceOpBeforeFirstCopy) {
+  gert::GertRuntimeStub stub;
+  om2_test::Om2CompileStub compiler(false);
+  for (uint32_t parents : {1U, 2U, 3U}) {
+    SCOPED_TRACE(parents);
+    auto parent = std::make_shared<ExecuteGraph>("parent");
+    auto *call = parent->AddNode(std::make_shared<OpDesc>("call", "PartitionedCall"));
+    ASSERT_NE(call, nullptr);
+    auto source = std::make_shared<ExecuteGraph>("child");
+    ASSERT_NO_FATAL_FAILURE(SetEmptyModelIo(*source));
+    ASSERT_NO_FATAL_FAILURE(AddModelOutput(source));
+    ASSERT_NE(source->AddNode(std::make_shared<OpDesc>("effect", "NoOp")), nullptr);
+    if ((parents & 1U) != 0U) {
+      source->SetParentGraph(parent.get());
+    }
+    if ((parents & 2U) != 0U) {
+      source->SetParentNode(call);
+    }
+    for (const auto *node : source->GetAllNodes()) {
+      EXPECT_FALSE(node->GetOpDescBarePtr()->HasAttr(gert::attr::kSourceOp));
+    }
+    stub.GetSlogStub().Clear();
+    ASSERT_NO_FATAL_FAILURE(ExpectRejectedExternalSourceUnchanged(source));
+    EXPECT_NE(stub.GetSlogStub().FindLog(DLOG_ERROR, "Stage split requires a root execution graph"), -1);
+  }
+}
+
+namespace {
+void AddCustomBuiltinReleasePair(const std::shared_ptr<ExecuteGraph> &graph, const char *name, const char *category) {
+  const std::string names[] = {std::string(name) + "_resource", name};
+  const char *types[] = {"AllocMemHbm", "FreeMemory"};
+  std::vector<FastNode *> nodes;
+  for (size_t i = 0U; i < 2U; ++i) {
+    auto desc = std::make_shared<OpDesc>(names[i], types[i]);
+    ASSERT_TRUE(AttrUtils::SetStr(desc, gert::attr::kStage, "main"));
+    ASSERT_TRUE(AttrUtils::SetStr(desc, gert::attr::kCustomKernelSoPath, FAKE_CUSTOM_OP_CONFLICT_SO_A_PATH));
+    ASSERT_TRUE(AttrUtils::SetStr(desc, gert::attr::kCustomRunFuncSymbol, "GetFakeCustomOpSoMark"));
+    ASSERT_TRUE(AttrUtils::SetStr(desc, gert::attr::kCustomKernelCategory, i == 0U ? "memory" : category));
+    if (i == 0U) {
+      ASSERT_EQ(desc->AddOutputDesc(GeTensorDesc()), GRAPH_SUCCESS);
+    } else {
+      ASSERT_EQ(desc->AddInputDesc(GeTensorDesc()), GRAPH_SUCCESS);
+    }
+    nodes.push_back(graph->AddNode(desc));
+    ASSERT_NE(nodes.back(), nullptr);
+  }
+  ASSERT_NE(graph->AddEdge(nodes[0U], 0, nodes[1U], 0), nullptr);
+}
+
+}  // namespace
+
+TEST(Om2GraphPackageHelperUT, CustomBuiltinTypesKeepNameRegistrationAndRolesInBothViews) {
+  gert::GertRuntimeStub runtime;
+  const om2_test::ScopedEnvVar streams("ENABLE_DYNAMIC_SHAPE_MULTI_STREAM", "0");
+  auto graph = std::make_shared<ExecuteGraph>("custom_builtin_metadata");
+  ASSERT_NO_FATAL_FAILURE(SetEmptyModelIo(*graph));
+  const char *names[] = {"Om2CustomBuiltinLaunch", "Om2CustomBuiltinMemory"};
+  const char *categories[] = {"launch", "memory"};
+  for (size_t i = 0U; i < 2U; ++i) {
+    ASSERT_NO_FATAL_FAILURE(AddCustomBuiltinReleasePair(graph, names[i], categories[i]));
+  }
+  ASSERT_NO_FATAL_FAILURE(AddModelOutput(graph));
+  const auto facade = GraphUtilsEx::ExecuteGraph2Graph(graph);
+  ASSERT_NE(facade, nullptr);
+  om2_test::Om2CompileStub compiler;
+  gert::GertModelData data;
+  ASSERT_EQ(Om2PackageHelper().BuildGertModelDataFromGraph(*facade, data), SUCCESS);
+  std::string_view body;
+  ASSERT_NO_FATAL_FAILURE(om2_test::GetGeneratedProgramBodySource(data, body));
+  EXPECT_NE(body.find("const Plan kMtPlan"), std::string_view::npos);
+  std::string_view planner;
+  ASSERT_NO_FATAL_FAILURE(om2_test::GetGeneratedSource(data, "runtime/multithread/om2_dyn_planner.cc", planner));
+  for (const auto *name : names) {
+    const auto row = planner.find(std::string("\"") + name + "\", \"FreeMemory\"");
+    ASSERT_NE(row, std::string_view::npos);
+    const auto end = planner.find('\n', row);
+    EXPECT_NE(planner.substr(row, end - row).find("kRunFuncImpl"), std::string_view::npos);
+    EXPECT_NE(planner.substr(row, end - row).find("true}"), std::string_view::npos);
+  }
+  EXPECT_NE(planner.find("multithread::InputRole::kMemory"), std::string_view::npos);
+  EXPECT_NE(planner.find("multithread::InputRole::kLaunch"), std::string_view::npos);
 }
 
 }  // namespace ge

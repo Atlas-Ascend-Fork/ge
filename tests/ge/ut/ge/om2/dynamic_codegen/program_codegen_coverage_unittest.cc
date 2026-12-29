@@ -9,6 +9,7 @@
  */
 #include "common/om2/dynamic_codegen/makefile_emitter.h"
 #include "common/om2/dynamic_codegen/plan_emitter.h"
+#include "common/om2/dynamic_runtime/om2_dyn_runtime_api.h"
 #include "common/om2/dynamic_codegen/prepare/gert_source_op_json.h"
 #include "exe_graph/runtime/compute_node_info.h"
 #include "graph/fast_graph/gert_graph_attributes.h"
@@ -54,19 +55,6 @@ void GeneratedArtifactText(const ProgramBodyCodegenResult &result, std::string_v
   ASSERT_NE(file->data, nullptr);
   ASSERT_GT(file->data_size, 0U);
   text.assign(reinterpret_cast<const char *>(file->data.get()), file->data_size);
-}
-
-void ExpectGuardedSubmissionWait(const std::string &mt) {
-  const auto guard = mt.find("#if defined(OM2_MODEL_MT_SUBMISSIONS)\n    required_launch_progress_ = 0U;");
-  ASSERT_NE(guard, std::string::npos);
-  const auto fallback = mt.find("#else", guard);
-  ASSERT_NE(fallback, std::string::npos);
-  EXPECT_LT(mt.find("GeOm2RunStaticWorkerPoolWithSubmissionWait(worker_pool_", guard), fallback);
-  EXPECT_LT(mt.find("this->run_stream_, &RunMainWorkerEntry", guard), fallback);
-  EXPECT_LT(mt.find("&WaitForMainLaunchSubmissions, static_cast<Body *>(this)", guard), fallback);
-  EXPECT_NE(mt.find("GeOm2RunStaticWorkerPool(worker_pool_", fallback), std::string::npos);
-  EXPECT_NE(mt.find("#if defined(OM2_MODEL_MT_SUBMISSIONS)\n  static uint32_t WaitForMainLaunchSubmissions"),
-            std::string::npos);
 }
 
 ProgramInfo ConstantProgram() {
@@ -124,8 +112,8 @@ TEST(ProgramCodegenCoverage, EmitsCustomRestoreFunctionAndParsedTensorData) {
       {"process_local_pointer", "&InitProcessLocalPointerConst,"},
       {"null_pointer", "&InitNullPointerConst,"},
       {"CustomRestore", "&CustomRestore,"},
-      {"gert_tensor_data", "TensorDataObjectConstDef kPlanArray0[] = {{0ULL, 0ULL, 0}};"},
-      {"gert_tensor_data_object", "TensorDataObjectConstDef kPlanArray0[] = {{0ULL, 0ULL, 0}};"}};
+      {"gert_tensor_data", "TensorDataObjectConstDef kSharedArray0[] = {{0ULL, 0ULL, 0}};"},
+      {"gert_tensor_data_object", "TensorDataObjectConstDef kSharedArray0[] = {{0ULL, 0ULL, 0}};"}};
   for (const auto &item : cases) {
     auto program = ConstantProgram();
     const auto payload = item.first == "gert_tensor_data_object" ? "0,0,0" : "0,0,0,-1";
@@ -136,7 +124,8 @@ TEST(ProgramCodegenCoverage, EmitsCustomRestoreFunctionAndParsedTensorData) {
     if (item.first == "gert_tensor_data" || item.first == "gert_tensor_data_object") {
       const auto constructor =
           item.first == "gert_tensor_data" ? "InitGertTensorDataConst" : "InitTensorDataObjectConst";
-      EXPECT_NE(GeneratedText(result).find("&" + std::string(constructor) + ", kPlanArray0"), std::string::npos);
+      EXPECT_NE(GeneratedText(result).find("&" + std::string(constructor) + ", ::om2::shared_data::kSharedArray0"),
+                std::string::npos);
     }
   }
 }
@@ -162,9 +151,9 @@ TEST(ProgramCodegenCoverage, DeduplicatesOnlyExplicitReadonlyLeavesByCompleteKey
     EXPECT_EQ(arrays.DeclareLeaf(leaf.first, "", 0U), "nullptr");
     EXPECT_EQ(arrays.LeafRef(leaf.first, "", 0U), "{nullptr, 0U}");
   }
-  EXPECT_NE(arrays.Declare("MutableRecord", "{1U}"), arrays.Declare("MutableRecord", "{1U}"));
-  EXPECT_NE(arrays.Ref("Wrapper", "{1U}", 1U), arrays.Ref("Wrapper", "{1U}", 1U));
-  EXPECT_EQ(arrays.Source().find("[] = {};"), std::string::npos);
+  EXPECT_EQ(arrays.Declare("MutableRecord", "{1U}", 1U), arrays.Declare("MutableRecord", "{1U}", 1U));
+  EXPECT_EQ(arrays.Ref("Wrapper", "{1U}", 1U), arrays.Ref("Wrapper", "{1U}", 1U));
+  EXPECT_EQ((arrays.MovedSource() + arrays.LocalSource()).find("[] = {};"), std::string::npos);
 }
 
 std::pair<std::string, std::string> EmitSevenShapeLeaves(const codegen_detail::ModelIoCodegenInfo &io) {
@@ -173,7 +162,7 @@ std::pair<std::string, std::string> EmitSevenShapeLeaves(const codegen_detail::M
   codegen_detail::PlanArrays arrays;
   std::string metadata;
   codegen_detail::EmitStructuredResources(model, {0U}, {}, metadata, arrays);
-  return {metadata, arrays.Source()};
+  return {metadata, (arrays.MovedSource() + arrays.LocalSource())};
 }
 
 TEST(ProgramCodegenCoverage, PoolsSevenShapeDimensionsWithoutMergingIndependentRanks) {
@@ -192,12 +181,12 @@ TEST(ProgramCodegenCoverage, PoolsSevenShapeDimensionsWithoutMergingIndependentR
   const auto first = EmitSevenShapeLeaves(io);
   EXPECT_EQ(first, EmitSevenShapeLeaves(io));
   const auto &source = first.second;
-  EXPECT_NE(source.find("int64_t kPlanArray0[] = {1LL, 2LL, };"), std::string::npos);
-  EXPECT_NE(source.find("int64_t kPlanArray1[] = {-1LL, 3LL, };"), std::string::npos);
-  EXPECT_NE(source.find("int64_t kPlanArray2[] = {1LL, 2LL, 4LL, };"), std::string::npos);
-  EXPECT_EQ(source.find("const int64_t kPlanArray3"), std::string::npos);
-  EXPECT_NE(source.find("{kPlanArray1, 2U, 2U}"), std::string::npos);
-  EXPECT_NE(source.find("{kPlanArray1, 2U, 1U}"), std::string::npos);
+  EXPECT_NE(source.find("int64_t kSharedArray0[] = {1LL, 2LL, };"), std::string::npos);
+  EXPECT_NE(source.find("int64_t kSharedArray1[] = {-1LL, 3LL, };"), std::string::npos);
+  EXPECT_NE(source.find("int64_t kSharedArray2[] = {1LL, 2LL, 4LL, };"), std::string::npos);
+  EXPECT_EQ(source.find("const int64_t kSharedArray3"), std::string::npos);
+  EXPECT_NE(source.find("{::om2::shared_data::kSharedArray1, 2U, 2U}"), std::string::npos);
+  EXPECT_NE(source.find("{::om2::shared_data::kSharedArray1, 2U, 1U}"), std::string::npos);
   EXPECT_NE(source.find("{nullptr, 0U, 0U}"), std::string::npos);
   EXPECT_NE(source.find("{nullptr, 0U, static_cast<size_t>(-1)}"), std::string::npos);
 }
@@ -328,7 +317,7 @@ void CheckRestoredLeafSharing(const ProgramBodyCodegenResult &generated, const s
   std::string source;
   ASSERT_NO_FATAL_FAILURE(GeneratedArtifactText(generated, name, source));
   for (const auto *type : {"uint8_t", "GeneratedTensorDescDef", "GeneratedAnchorDef", "int64_t"}) {
-    const auto declaration = "const " + std::string(type) + " kPlanArray";
+    const auto declaration = "const " + std::string(type) + " kSharedArray";
     const auto first = source.find(declaration);
     ASSERT_NE(first, std::string::npos) << type;
     EXPECT_EQ(source.find(declaration, first + declaration.size()), std::string::npos) << type;
@@ -467,8 +456,8 @@ TEST(ProgramCodegenCoverage, EmitsBinaryCustomPayloadAndEscapedString) {
   program.custom_const_chains = {descriptor};
   ProgramBodyCodegenResult result;
   ASSERT_EQ(ProgramBodyCodegen().Generate(program, CoverageOptions(), result), ge::SUCCESS);
-  EXPECT_NE(GeneratedText(result).find("&CustomBytes, kPlanArray0"), std::string::npos);
-  EXPECT_NE(GeneratedText(result).find("uint8_t kPlanArray0[] = {2U, 4U, 255U, };"), std::string::npos);
+  EXPECT_NE(GeneratedText(result).find("&CustomBytes, ::om2::shared_data::kSharedArray0"), std::string::npos);
+  EXPECT_NE(GeneratedText(result).find("uint8_t kSharedArray0[] = {2U, 4U, 255U, };"), std::string::npos);
   program.custom_const_chains = {StringRestore("CustomRestore", "quote\" slash\\ line\n")};
   ASSERT_EQ(ProgramBodyCodegen().Generate(program, CoverageOptions(), result), ge::SUCCESS);
   EXPECT_NE(GeneratedText(result).find("quote\\\" slash\\\\ line\\n"), std::string::npos);
@@ -486,11 +475,13 @@ TEST(ProgramCodegenCoverage, EmitsExecConstTableAlongsideCustomRestore) {
   ASSERT_EQ(ProgramBodyCodegen().Generate(program, CoverageOptions(), result), ge::SUCCESS);
   const auto text = GeneratedText(result);
   EXPECT_NE(text.find("&InitNullPointerConst, "), std::string::npos);
-  EXPECT_NE(text.find("kExecConstEntries{{\n    {1U, 0ULL, 0ULL, 4ULL, false, true}"), std::string::npos);
+  EXPECT_NE(text.find("{1U, 0ULL, 0ULL, 4ULL, false, true}"), std::string::npos);
   EXPECT_NE(text.find("kExecConstTotalSize = " + std::to_string(program.exec_const_blob.size()) + "ULL"),
             std::string::npos);
   EXPECT_NE(text.find("kExecConstHash = " + std::to_string(program.exec_const_hash) + "ULL"), std::string::npos);
-  EXPECT_EQ(text.find("123456789"), std::string::npos);
+  std::string model_source;
+  ASSERT_NO_FATAL_FAILURE(GeneratedArtifactText(result, CoverageOptions().source_file_name, model_source));
+  EXPECT_EQ(model_source.find("123456789"), std::string::npos);
 }
 
 KernelProgramInfo ShapeIdentityProducer() {
@@ -608,8 +599,8 @@ TEST(ProgramCodegenCoverage, KeepsIndependentOccurrenceOfFusedKernel) {
   const auto text = GeneratedText(result);
   EXPECT_NE(text.find("static ge::graphStatus Exec_PointFromInputs("), std::string::npos);
   EXPECT_NE(text.find("static ge::graphStatus Exec_Fused2_PointFromInputs("), std::string::npos);
-  EXPECT_NE(text.find("{0U, 0U, &Exec_PointFromInputs}"), std::string::npos);
-  EXPECT_NE(text.find("{1073741824U, 4U, &Exec_Fused2_PointFromInputs}"), std::string::npos);
+  EXPECT_NE(text.find("{0U, 0U, &Exec_PointFromInputs<false>}"), std::string::npos);
+  EXPECT_NE(text.find("{1073741824U, 1U, &Exec_Fused2_PointFromInputs<false>}"), std::string::npos);
   EXPECT_NE(text.find("kMainSequenceOps[] = {1U,0U,1U,};"), std::string::npos);
   EXPECT_NE(text.find("std::array<DirectImplDef, 2U>"), std::string::npos);
 }
@@ -768,7 +759,7 @@ TEST(ProgramCodegenCoverage, RejectsInvalidStaticRequirementsWithoutArtifacts) {
       RequireRuntimeAsset("runtime/om2_dyn_runtime_detail.h"),
       RequireModelAsset("runtime/om2_dyn_program_body_base.h"),
       RequireModelAsset("runtime/om2_dyn_runtime_internal.h"),
-      RequireModelAsset("runtime/om2_dyn_program_body_mt.h"),
+      RequireModelAsset("runtime/multithread/om2_dyn_program_body_mt.h"),
       RequireModelAsset("runtime/kernel/om2_dyn_memory.h"),
       RequireRuntimeAsset("runtime/kernel/om2_dyn_calc_tensor_size.h"),
       RequireRuntimeAsset("runtime/om2_dyn_runtime.cc.in"),
@@ -912,7 +903,8 @@ TEST(ProgramCodegenCoverage, SharedExecutionKeyPreservesCacheAliasesAndLocalGlob
   EXPECT_NE(model.exec_calls[0U].body, model.exec_calls[3U].body);
   EXPECT_EQ(model.exec_calls[1U].chain_ids, (std::vector<uint32_t>{5U, 6U, 7U, 8U, 9U, 12U}));
   EXPECT_EQ(model.exec_calls[2U].chain_ids, (std::vector<uint32_t>{0U, 1U, 2U, 3U, 4U, 12U, 13U}));
-  EXPECT_NE(codegen_detail::EmitBoundExecSupport(model).find("local_chain_4"), std::string::npos);
+  codegen_detail::SharedPlanData shared;
+  EXPECT_NE(codegen_detail::EmitViewExecBindings(model, "", true, shared).find("local_chain_4"), std::string::npos);
 }
 
 TEST(ProgramCodegenCoverage, SharedExecutionKeyKeepsStaticParameterBoundaries) {
@@ -975,7 +967,7 @@ TEST(ProgramCodegenCoverage, SharesAbsoluteRenumberingsButSeparatesAliasesAndSan
   EXPECT_NE(text.find("Exec_PointFromInputs_2"), std::string::npos);
 }
 
-TEST(ProgramCodegenCoverage, FusedCommentsPreserveEscapedMemberOrderAndBindingLabels) {
+TEST(ProgramCodegenCoverage, FusedDefinitionsPreserveEscapedMemberOrderAndBindingLabels) {
   auto program = FusionProgram();
   program.main.kernels[0U].execution_node_name = "first\r\nlast\\";
   program.main.kernels[1U].execution_node_name = "second\\suffix\\";
@@ -983,20 +975,14 @@ TEST(ProgramCodegenCoverage, FusedCommentsPreserveEscapedMemberOrderAndBindingLa
   ProgramBodyCodegenResult result;
   ASSERT_EQ(ProgramBodyCodegen().Generate(program, CoverageOptions(), result), ge::SUCCESS);
   const auto text = GeneratedText(result);
-  const auto first = text.find(R"(// member 0: first\r\nlast\\.)");
-  const auto second = text.find(R"(// member 1: second\\suffix\\.)");
+  const auto first = text.find(R"("first\r\nlast\\",)");
+  const auto second = text.find(R"("second\\suffix\\",)");
   ASSERT_NE(first, std::string::npos);
   ASSERT_NE(second, std::string::npos);
   EXPECT_LT(first, second);
-  const auto chains = text.find("kExecCallChainIds{{");
-  const auto calls = text.find("kExecCalls{{");
-  ASSERT_NE(chains, std::string::npos);
-  ASSERT_NE(calls, std::string::npos);
-  EXPECT_LT(chains, first);
-  EXPECT_LT(second, calls);
   EXPECT_NE(text.find("main_fused_r0_s0 -> Exec_Fused2_PointFromInputs."), std::string::npos);
   EXPECT_NE(text.find("local_chain_1"), std::string::npos);
-  EXPECT_EQ(text.find("// member 0: first\r\n"), std::string::npos);
+  EXPECT_EQ(text.find("// member "), std::string::npos);
 }
 
 TEST(ProgramCodegenCoverage, KeepsSharedIntermediateGlobal) {
@@ -1014,18 +1000,24 @@ TEST(ProgramCodegenCoverage, EmitsMultithreadPlanForDependentOwnKernels) {
   auto program = FusionProgram();
   program.main.plan_type = ProgramPlanType::kStructuredTopological;
   auto option = CoverageOptions();
-  option.thread_num = 2U;
+  option.reserved_thread_num = 256U;  // The compile-time slot is ignored.
   ProgramBodyCodegenResult result;
-  ASSERT_EQ(ProgramBodyCodegen().Generate(program, option, result), ge::SUCCESS);
+  ASSERT_EQ(program_body_fixture::GenerateLoadFixture(program, option, result), ge::SUCCESS);
   const auto text = GeneratedText(result);
-  EXPECT_NE(text.find("Exec_"), std::string::npos);
-  EXPECT_NE(text.find("producer"), std::string::npos);
-  EXPECT_NE(text.find("consumer"), std::string::npos);
-  EXPECT_NE(text.find("constexpr size_t kMainWorkerCount = 2U;"), std::string::npos);
-  EXPECT_NE(text.find("MtRow{MtOp::kRunKernelImpl,"), std::string::npos);
+  EXPECT_NE(text.find("multithread::MultiThreadScheduleDesc kMultiThreadScheduleDesc"), std::string::npos);
+  EXPECT_EQ(text.find("kMainWorkerCount"), std::string::npos);
+  EXPECT_EQ(text.find("ScheduleRow{ScheduleOp::"), std::string::npos);
+  for (const size_t n : {2U, 3U}) {
+    ::om2::multithread::MultiThreadSchedule schedule;
+    ASSERT_TRUE(program_body_fixture::BuildFixtureSchedule(program, n, schedule));
+    ASSERT_EQ(schedule.worker_types.size(), n);
+    EXPECT_EQ(std::count_if(schedule.rows.begin(), schedule.rows.end(),
+                            [](const auto &row) { return row.op == ::om2::multithread::ScheduleOp::kRunKernelImpl; }),
+              2);
+  }
 }
 
-TEST(ProgramCodegenCoverage, KeepsAnObservedFusionTailPublishedAndItsOutputGlobal) {
+TEST(ProgramCodegenCoverage, PublishesObservedWorkerTailAndKeepsItsOutputGlobal) {
   auto program = FusionProgram();
   program.main.plan_type = ProgramPlanType::kStructuredTopological;
   program.chains.push_back({3U, ChainSourceKind::kKernelOutput});
@@ -1045,15 +1037,20 @@ TEST(ProgramCodegenCoverage, KeepsAnObservedFusionTailPublishedAndItsOutputGloba
   program.main.kernel_dependencies.insert(program.main.kernel_dependencies.end(), {{1U, 2U}, {1U, 3U}});
 
   auto option = CoverageOptions();
-  option.thread_num = 3U;
+  option.reserved_thread_num = 3U;
   ProgramBodyCodegenResult result;
-  ASSERT_EQ(ProgramBodyCodegen().Generate(program, option, result), ge::SUCCESS);
+  ASSERT_EQ(program_body_fixture::GenerateLoadFixture(program, option, result), ge::SUCCESS);
   const auto text = GeneratedText(result);
-  EXPECT_NE(text.find("gert::Chain local_chain_1{}"), std::string::npos);
-  EXPECT_EQ(text.find("gert::Chain local_chain_2{}"), std::string::npos);
-  EXPECT_NE(text.find("MtRow{MtOp::kRunKernelImpl, 1073741824U, 0U, 2U}"), std::string::npos);
-  EXPECT_NE(text.find("MtRow{MtOp::kRunKernelImpl, 2U, 0U, 0U}"), std::string::npos);
-  EXPECT_NE(text.find("MtRow{MtOp::kWait, 2U, 2U, 3U}"), std::string::npos);
+  EXPECT_EQ(text.find("main_fused_w"), std::string::npos);
+  EXPECT_EQ(text.find("local_chain_"), std::string::npos);
+  ::om2::multithread::MultiThreadSchedule schedule;
+  ASSERT_TRUE(program_body_fixture::BuildFixtureSchedule(program, 3U, schedule));
+  EXPECT_TRUE(std::any_of(schedule.rows.begin(), schedule.rows.end(), [](const auto &row) {
+    return row.op == ::om2::multithread::ScheduleOp::kRunKernelImpl && row.a == 1U && row.c != 0U;
+  }));
+  EXPECT_TRUE(std::any_of(schedule.rows.begin(), schedule.rows.end(), [](const auto &row) {
+    return row.op == ::om2::multithread::ScheduleOp::kWait && row.a == 2U && row.b == 2U;
+  }));
 }
 
 TEST(ProgramCodegenCoverage, EmitsSubmissionWaitOnlyForTheMultithreadPlan) {
@@ -1066,24 +1063,18 @@ TEST(ProgramCodegenCoverage, EmitsSubmissionWaitOnlyForTheMultithreadPlan) {
   program.main.kernels[1].impl_type = KernelImplType::kRunFuncImpl;
   program.main.restored_launch_free_edges = {{0U, 1U}};
   auto option = CoverageOptions();
-  for (const size_t threads : {1U, 3U}) {
-    SCOPED_TRACE(threads);
-    option.thread_num = threads;
-    ProgramBodyCodegenResult result;
-    ASSERT_EQ(ProgramBodyCodegen().Generate(program, option, result), ge::SUCCESS);
-    const auto text = GeneratedText(result);
-    std::string model;
-    ASSERT_NO_FATAL_FAILURE(GeneratedArtifactText(result, option.source_file_name, model));
-    EXPECT_EQ(model.find("#define OM2_MODEL_MT_SUBMISSIONS 1") != std::string::npos, threads == 3U);
-    EXPECT_EQ(model.find("#include \"runtime/om2_dyn_program_body_mt.h\"") != std::string::npos, threads == 3U);
-    if (threads == 3U) {
-      std::string mt;
-      ASSERT_NO_FATAL_FAILURE(GeneratedArtifactText(result, "runtime/om2_dyn_program_body_mt.h", mt));
-      ASSERT_NO_FATAL_FAILURE(ExpectGuardedSubmissionWait(mt));
-      EXPECT_NE(text.find("MtRow{MtOp::kRunKernel, 0U, 0U, 1U}"), std::string::npos);
-      EXPECT_NE(text.find("MtRow{MtOp::kRunKernel, 1U, 1U, 0U}"), std::string::npos);
-      EXPECT_EQ(text.find("MtRow{MtOp::kWait,"), std::string::npos);
-    }
+  ProgramBodyCodegenResult serial, dual;
+  ASSERT_EQ(ProgramBodyCodegen().Generate(program, option, serial), ge::SUCCESS);
+  ASSERT_EQ(program_body_fixture::GenerateLoadFixture(program, option, dual), ge::SUCCESS);
+  EXPECT_EQ(GeneratedText(serial).find("#define OM2_RUNTIME_HAS_MT 1"), std::string::npos);
+  EXPECT_NE(GeneratedText(dual).find("#define OM2_RUNTIME_HAS_MT 1"), std::string::npos);
+  for (const size_t n : {2U, 3U}) {
+    ::om2::multithread::MultiThreadSchedule schedule;
+    ASSERT_TRUE(program_body_fixture::BuildFixtureSchedule(program, n, schedule));
+    EXPECT_TRUE(schedule.RequiresSubmissionWait());
+    EXPECT_TRUE(std::any_of(schedule.rows.begin(), schedule.rows.end(), [](const auto &row) {
+      return row.op == ::om2::multithread::ScheduleOp::kRunKernel && row.a == 1U && row.b != 0U;
+    }));
   }
 }
 
@@ -1098,7 +1089,7 @@ TEST(ProgramCodegenCoverage, EmitsBinaryBindingsAndOrdersRuntimeSlotsBySourceInd
   ProgramBodyCodegenResult result;
   ASSERT_EQ(ProgramBodyCodegen().Generate(program, CoverageOptions(), result), ge::SUCCESS);
   const auto text = GeneratedText(result);
-  EXPECT_NE(text.find("uint32_t kPlanArray0[] = {1U, 0U, };"), std::string::npos);
+  EXPECT_NE(text.find("uint32_t kSharedArray0[] = {1U, 0U, };"), std::string::npos);
   EXPECT_NE(text.find("{2U, \"aicore\\\"binary\", false}"), std::string::npos);
   EXPECT_NE(text.find("{3U, \"ge_binary\", true}"), std::string::npos);
   EXPECT_NE(text.find("#include \"graph/op_kernel_bin.h\""), std::string::npos);
@@ -1173,34 +1164,26 @@ TEST(ProgramCodegenCoverage, RejectsKernelExtendStringIndicesOutsideResourceBuff
 }
 
 TEST(ProgramCodegenCoverage, PreservesCrossWorkerDependencyWaitsWithoutLocalizingChain) {
-  auto option = CoverageOptions();
-  option.thread_num = 4U;
   auto program = FusionProgram();
   program.main.plan_type = ProgramPlanType::kStructuredTopological;
   ProgramBodyCodegenResult result;
-  ASSERT_EQ(ProgramBodyCodegen().Generate(program, option, result), ge::SUCCESS);
+  ASSERT_EQ(program_body_fixture::GenerateLoadFixture(program, CoverageOptions(), result), ge::SUCCESS);
   const auto text = GeneratedText(result);
-  EXPECT_NE(text.find("MtRow{MtOp::kWait,"), std::string::npos);
-  EXPECT_NE(text.find("MtRow{MtOp::kRunKernelImpl, 0U, 0U, 1U}"), std::string::npos);
-  EXPECT_NE(text.find("MtRow{MtOp::kRunKernelImpl, 1U, 0U, 0U}"), std::string::npos);
-  EXPECT_NE(text.find("struct alignas(64) AlignedWorkerProgress"), std::string::npos);
-  EXPECT_NE(text.find("struct alignas(64) AlignedWorkerError"), std::string::npos);
-  EXPECT_NE(text.find("constexpr size_t kMainWorkerCount = 4U;"), std::string::npos);
-  EXPECT_NE(text.find("std::array<AlignedWorkerProgress, Tables::kMainWorkerCount> worker_progress_"),
-            std::string::npos);
-  EXPECT_NE(text.find("AlignedWorkerError worker_error_"), std::string::npos);
-  EXPECT_NE(text.find("if (step->c != 0U)"), std::string::npos);
-  EXPECT_NE(text.find("worker_progress_[worker_lane].value.store(step->c, std::memory_order_release)"),
-            std::string::npos);
-  EXPECT_NE(text.find("if (spin <= 256U)"), std::string::npos);
-  EXPECT_NE(text.find("asm volatile(\"yield\" ::: \"memory\");"), std::string::npos);
-  EXPECT_NE(text.find("__builtin_ia32_pause();"), std::string::npos);
-  EXPECT_NE(text.find("std::this_thread::yield();"), std::string::npos);
-  EXPECT_NE(text.find("const aclError wait_error = worker_error_.value.load(std::memory_order_relaxed)"),
-            std::string::npos);
-  EXPECT_NE(text.find("const aclError prior_error = worker_error_.value.load(std::memory_order_relaxed)"),
-            std::string::npos);
   EXPECT_EQ(text.find("gert::Chain local_chain_1{};"), std::string::npos);
+  EXPECT_EQ(text.find("kMainWorkerCount"), std::string::npos);
+  EXPECT_NE(text.find("WaitLaneProgress"), std::string::npos);
+  for (const size_t n : {2U, 3U, 4U}) {
+    ::om2::multithread::MultiThreadSchedule schedule;
+    ASSERT_TRUE(program_body_fixture::BuildFixtureSchedule(program, n, schedule));
+    ASSERT_EQ(schedule.worker_types.size(), n);
+    EXPECT_EQ(std::any_of(schedule.rows.begin(), schedule.rows.end(),
+                          [](const auto &row) { return row.op == ::om2::multithread::ScheduleOp::kWait; }),
+              n > 3U);  // With N2/N3 both NORMAL kernels share one lane.
+
+    EXPECT_EQ(std::count_if(schedule.rows.begin(), schedule.rows.end(),
+                            [](const auto &row) { return row.op == ::om2::multithread::ScheduleOp::kRunKernelImpl; }),
+              2);
+  }
 }
 
 TEST(ProgramCodegenCoverage, EmitsOutputCreationAndRejectsMissingCodeBuilder) {
@@ -1215,8 +1198,9 @@ TEST(ProgramCodegenCoverage, EmitsOutputCreationAndRejectsMissingCodeBuilder) {
   ASSERT_EQ(ProgramBodyCodegen().Generate(program, CoverageOptions(), result), ge::SUCCESS);
   const auto text = GeneratedText(result);
   EXPECT_NE(text.find("&builtin::InitLightweightIdentityOutput"), std::string::npos);
-  EXPECT_NE(text.find("{0U, true, false, 1U, 0U, 0U}"), std::string::npos);
-  EXPECT_NE(text.find("{1U, true, true, 0U, 0U, 0U}"), std::string::npos);
+  EXPECT_EQ(text.find("{0U, true, false, 1U, 0U, 0U}"), std::string::npos);
+  EXPECT_NE(text.find("kRunFuncImpl, kOutputsCreator"), std::string::npos);
+  EXPECT_NE(text.find("{1U, true, 0U, 0U}"), std::string::npos);
   EXPECT_EQ(text.find("gert::Chain local_chain_1{};"), std::string::npos);
   program.main.kernels[0].code_builder.reset();
   EXPECT_NE(ProgramBodyCodegen().Generate(program, CoverageOptions(), result), ge::SUCCESS);
@@ -1243,24 +1227,24 @@ ProgramInfo IslandProgram() {
   return program;
 }
 
-TEST(ProgramCodegenCoverage, GeneratesFusedIfIslandForSerialAndMultithreadExecution) {
-  for (const auto threads : {1U, 2U}) {
-    auto option = CoverageOptions();
-    option.thread_num = threads;
-    ProgramBodyCodegenResult result;
-    auto program = IslandProgram();
-    ASSERT_EQ(ProgramOptimizer(ProgramOptimizeOption{threads}).Run(program), ge::SUCCESS);
-    ASSERT_EQ(ProgramBodyCodegen().Generate(program, option, result), ge::SUCCESS);
-    const auto text = GeneratedText(result);
-    EXPECT_NE(text.find("switch (chains_[1U].GetValue<uint32_t>())"), std::string::npos);
-    EXPECT_NE(text.find("gert::Chain local_chain_1{};"), std::string::npos);
-    if (threads > 1U) {
-      EXPECT_NE(text.find("MtRow{MtOp::kRunIsland,"), std::string::npos);
-      EXPECT_NE(text.find("case 0U: return RunMainStructuredIsland0();"), std::string::npos);
-      std::string mt;
-      ASSERT_NO_FATAL_FAILURE(GeneratedArtifactText(result, "runtime/om2_dyn_program_body_mt.h", mt));
-      EXPECT_NE(mt.find("kernel_ret = Self().RunMainIsland(step->a);"), std::string::npos);
-    }
+TEST(ProgramCodegenCoverage, KeepsSerialFusedIfIslandAndMaterializesUnfusedMtRows) {
+  ProgramVariants variants;
+  variants.serial = IslandProgram();
+  variants.multithread = std::make_unique<ProgramInfo>(variants.serial);
+  ASSERT_EQ(ProgramOptimizer(ProgramOptimizeOption{ProgramOptimizeMode::kSerial}).Run(variants.serial), ge::SUCCESS);
+  ASSERT_EQ(ProgramOptimizer(ProgramOptimizeOption{ProgramOptimizeMode::kMultithread}).Run(*variants.multithread),
+            ge::SUCCESS);
+  ProgramVariantsCodegenResult result;
+  ASSERT_EQ(ProgramBodyCodegen().Generate(variants, CoverageOptions(), result), ge::SUCCESS);
+  const auto text = GeneratedText(result);
+  EXPECT_NE(text.find("switch (chains_[1U].GetValue<uint32_t>())"), std::string::npos);
+  EXPECT_NE(text.find("gert::Chain local_chain_1{};"), std::string::npos);
+  EXPECT_EQ(text.find("main_fused_w"), std::string::npos);
+  for (const size_t n : {2U, 3U}) {
+    ::om2::multithread::MultiThreadSchedule schedule;
+    ASSERT_TRUE(program_body_fixture::BuildFixtureSchedule(*variants.multithread, n, schedule));
+    EXPECT_TRUE(std::any_of(schedule.rows.begin(), schedule.rows.end(),
+                            [](const auto &row) { return row.op == ::om2::multithread::ScheduleOp::kRunIsland; }));
   }
 }
 
@@ -1378,7 +1362,8 @@ TEST(ProgramCodegenCoverage, FileListKeepsPackageOrderAndRequiresExactRuntimeCom
   ASSERT_EQ(files.front().path, kRuntimeInitHeader);
   ASSERT_EQ(files.back().path, "om2_model_api.h");
   EXPECT_EQ(files[files.size() - 2U].path, "main.cpp");
-  EXPECT_EQ(sources.Includes(SourceIncludeStage::kModelBase), "#include \"runtime/om2_dyn_program_body_mt.h\"\n");
+  EXPECT_EQ(sources.Includes(SourceIncludeStage::kModelBase),
+            "#include \"runtime/multithread/om2_dyn_program_body_mt.h\"\n");
   ASSERT_FALSE(EmitDynamicMakefile("main", sources).empty());
   GeneratedProgramSources reversed;
   for (auto file = files.rbegin(); file != files.rend(); ++file) {
@@ -1392,6 +1377,37 @@ TEST(ProgramCodegenCoverage, FileListKeepsPackageOrderAndRequiresExactRuntimeCom
     }
   }
   EXPECT_TRUE(EmitDynamicMakefile("main", missing).empty());
+}
+
+TEST(ProgramCodegenCoverage, SerialAndDualViewsKeepSevenSourcesAndOneLoadImplementation) {
+  for (const bool multithread : {false, true}) {
+    SCOPED_TRACE(multithread);
+    RuntimeSourceRequirements requirements;
+    GeneratedProgramSources sources;
+    ASSERT_TRUE(requirements.Finalize(sources, "main.cpp", multithread));
+    std::vector<std::string> runtime_sources;
+    for (const auto &file : sources.Files()) {
+      if (file.role == GeneratedFileRole::kRuntimeSource) {
+        runtime_sources.push_back(file.path);
+      }
+    }
+    EXPECT_EQ(runtime_sources, (std::vector<std::string>{
+                                   "runtime/om2_dyn_runtime.cc", "runtime/om2_dyn_kernel_context.cc",
+                                   "runtime/om2_dyn_bindings.cc", "runtime/om2_dyn_constants.cc",
+                                   "runtime/multithread/om2_dyn_planner.cc", "runtime/multithread/om2_dyn_load.cc"}));
+    const auto *diagnostics = sources.Find("runtime/multithread/om2_dyn_load.cc");
+    ASSERT_NE(diagnostics, nullptr);
+    EXPECT_EQ(diagnostics->View().find("#define OM2_LOAD_HAS_MT 1") != std::string_view::npos, multithread);
+    for (const auto &omitted : runtime_sources) {
+      GeneratedProgramSources incomplete;
+      for (const auto &file : sources.Files()) {
+        if (file.path != omitted) {
+          ASSERT_TRUE(incomplete.Add(file.path, file.role, file.body, file.include_stage));
+        }
+      }
+      EXPECT_TRUE(EmitDynamicMakefile("main", incomplete).empty()) << omitted;
+    }
+  }
 }
 
 TEST(ProgramCodegenCoverage, DataCallRejectsInvalidIdentifiersAndOperandCounts) {
@@ -1495,7 +1511,8 @@ TEST(ProgramCodegenCoverage, SharesOneDirectBodyAcrossAllPhasesAndKeepsFirstSema
   EXPECT_EQ(model.init.front().exec_call_index, 0U);
   EXPECT_EQ(model.main.front().exec_call_index, 1U);
   EXPECT_EQ(model.deinit.front().exec_call_index, 2U);
-  const auto text = codegen_detail::EmitBoundExecSupport(model) + codegen_detail::EmitKernelImplSupport(model);
+  codegen_detail::SharedPlanData shared;
+  const auto text = codegen_detail::EmitViewExecBindings(model, "", true, shared) + shared.MovedSource();
   EXPECT_NE(text.find("static ge::graphStatus Exec_FirstAlias(gert::KernelContext *raw)"), std::string::npos);
   EXPECT_EQ(text.find("SharedThunk"), std::string::npos);
   EXPECT_EQ(text.find("binding[0U].self"), std::string::npos);
@@ -1532,11 +1549,13 @@ void CheckDecimalStatusRun(GertRuntimeStub &runtime, ge::om2_test::GeneratedMode
   const auto ret = runner.Run(GertModelRunConfig{});
   const auto errors = testing::internal::GetCapturedStderr();
   EXPECT_EQ(ret, expected);
-  const auto logs = runtime.GetSlogStub().GetLogs(DLOG_INFO);
-  EXPECT_EQ(std::count_if(
-                logs.begin(), logs.end(),
-                [](const auto &log) { return log.content.find("[KernelTrace][status%n\"node]") != std::string::npos; }),
-            expected == ACL_SUCCESS && level == DLOG_INFO ? 1 : 0);
+  const auto logs = runtime.GetSlogStub().GetLogs(DLOG_DEBUG);
+  EXPECT_EQ(std::count_if(logs.begin(), logs.end(),
+                          [](const auto &log) {
+                            return log.content.find("[KernelTrace][End]") != std::string::npos &&
+                                   log.content.find("[status%n\"node]") != std::string::npos;
+                          }),
+            expected == ACL_SUCCESS && level == DLOG_DEBUG ? 1 : 0);
   const std::string diagnostic = "status%n\"node failed, ret=" + std::to_string(expected);
   if (expected != ACL_SUCCESS) {
     const auto first = errors.find(diagnostic);
@@ -1549,9 +1568,9 @@ void CheckDecimalStatusRun(GertRuntimeStub &runtime, ge::om2_test::GeneratedMode
 
 class BoundStatusSoUT : public ge::om2_test::DynamicPackageTest,
                         public testing::WithParamInterface<std::pair<bool, KernelReturnPolicy>> {};
-TEST_P(BoundStatusSoUT, PreservesSignedForwardErrorsAndSamplesInfoWithoutSuccessTraceOnFailure) {
+TEST_P(BoundStatusSoUT, PreservesSignedForwardErrorsAndSamplesDebugWithoutSuccessEndOnFailure) {
   // slow_test_limit = 10000
-  // Compiles one real five-TU model to exercise signed returns and recovery at both optimization levels.
+  // Compiles one real nine-TU model to exercise signed returns and recovery at both optimization levels.
   GertRuntimeStub runtime;
   const auto param = GetParam();
   const auto header = ge::EnvPath().GetAirBasePath() + "/tests/ge/ut/ge/om2/dynamic_codegen/bound_status_probe.h";
@@ -1574,8 +1593,9 @@ TEST_P(BoundStatusSoUT, PreservesSignedForwardErrorsAndSamplesInfoWithoutSuccess
   dynamic.rt_session = buffer;
   GertModelLoadConfig load;
   load.dynamic_config = &dynamic;
-  ASSERT_EQ(runner.Load(load), ACL_SUCCESS);
-  for (const auto level : {DLOG_ERROR, DLOG_INFO}) {
+  for (const auto level : {DLOG_ERROR, DLOG_DEBUG}) {
+    runtime.GetSlogStub().SetLevel(level);
+    ASSERT_EQ(runner.Load(load), ACL_SUCCESS);
     for (const auto error :
          {std::numeric_limits<int32_t>::min(), -456731, 456731, std::numeric_limits<int32_t>::max()}) {
       const auto value = std::to_string(error);
@@ -1584,14 +1604,134 @@ TEST_P(BoundStatusSoUT, PreservesSignedForwardErrorsAndSamplesInfoWithoutSuccess
                                 param.second == KernelReturnPolicy::kForward ? error : ACL_ERROR_FAILURE, level));
     }
     ASSERT_NO_FATAL_FAILURE(CheckDecimalStatusRun(runtime, runner, buffer, "0", ACL_SUCCESS, level));
+    ASSERT_EQ(runner.Unload(), ACL_SUCCESS);
   }
-  ASSERT_EQ(runner.Unload(), ACL_SUCCESS);
 }
 INSTANTIATE_TEST_SUITE_P(OptimizationAndPolicy, BoundStatusSoUT,
                          testing::Values(std::make_pair(false, KernelReturnPolicy::kForward),
                                          std::make_pair(true, KernelReturnPolicy::kForward),
                                          std::make_pair(false, KernelReturnPolicy::kNormalize),
                                          std::make_pair(true, KernelReturnPolicy::kNormalize)));
+
+TEST(ProgramCodegenCoverage, SharedPlanDataInternsCompleteDependencyContent) {
+  codegen_detail::SharedPlanData shared;
+  auto &serial = shared;
+  auto &mt = shared;
+  const auto first = serial.LeafRef("uint32_t", "1U, 2U,", 2U);
+  const auto second = mt.LeafRef("uint32_t", "1U, 2U,", 2U);
+  EXPECT_EQ(first, second);
+  EXPECT_EQ(serial.Ref("GeneratedArrayRef<uint32_t>", first, 1U), mt.Ref("GeneratedArrayRef<uint32_t>", second, 1U));
+  const auto different = mt.LeafRef("uint32_t", "2U, 1U,", 2U);
+  EXPECT_NE(first, different);
+  EXPECT_NE(serial.Ref("GeneratedArrayRef<uint32_t>", first, 1U), mt.Ref("GeneratedArrayRef<uint32_t>", different, 1U));
+  EXPECT_NE(shared.MovedSource().find("1U, 2U,"), std::string::npos);
+  EXPECT_EQ(shared.MovedSource().find("1U, 2U,", shared.MovedSource().find("1U, 2U,") + 1U), std::string::npos);
+}
+
+TEST(ProgramCodegenCoverage, SharedPlanDataKeepsTypeLengthAndStorageDistinct) {
+  codegen_detail::SharedPlanData shared;
+  const auto original = shared.Declare("uint32_t", "1U,", 1U);
+  EXPECT_EQ(original, shared.Declare("uint32_t", "1U,", 1U));
+  EXPECT_NE(original, shared.Declare("int32_t", "1U,", 1U));
+  EXPECT_NE(original, shared.Declare("uint32_t", "1U,", 2U));
+  EXPECT_NE(original, shared.Declare("uint32_t", "1U,", 1U, true));
+  EXPECT_EQ(shared.MovedSource(),
+            "const uint32_t kSharedArray0[] = {1U,};\n"
+            "const int32_t kSharedArray1[] = {1U,};\n"
+            "const uint32_t kSharedArray2[] = {1U,};\n"
+            "const std::array<uint32_t, 1U> kSharedArray3{{1U,}};\n");
+  EXPECT_TRUE(shared.LocalSource().empty());
+}
+
+TEST(ProgramCodegenCoverage, SharedInitPortsKeepOriginalLogicalOffsetsAndEmptyRanges) {
+  const uint32_t prefix[] = {4U, 7U};
+  const uint32_t suffix[] = {9U, 1U, 8U};
+  ::om2::ProgramDef program{{suffix, 3U}, {}, {}, {}, {prefix, 2U}};
+  EXPECT_EQ(program.Ports({0U, 2U}).data, prefix);
+  EXPECT_EQ(program.Ports({2U, 3U}).data, suffix);
+  EXPECT_EQ(program.Ports({3U, 1U})[0U], 1U);
+  EXPECT_EQ(program.Ports({5U, 0U}).data, nullptr);
+  EXPECT_EQ(program.Ports({5U, 0U}).size, 0U);
+}
+
+TEST(ProgramCodegenCoverage, LegacyPortStorageRetainsOneContiguousTable) {
+  const uint32_t ids[] = {7U, 4U, 2U};
+  const ::om2::ProgramDef program{{ids, 3U}, {}, {}, {}};
+  EXPECT_EQ(program.Ports({1U, 2U}).data, ids + 1U);
+  EXPECT_EQ(program.Ports({1U, 2U})[1U], 2U);
+}
+
+TEST(ProgramCodegenCoverage, PlainKernelEmissionRetainsLogicalPortsAndReadableNames) {
+  codegen_detail::DynamicProgramModel model;
+  model.graph_chain_count = 3U;
+  codegen_detail::DynamicKernelCodegenInfo kernel{};
+  kernel.execution_node_name = "name\\with\ncontrol";
+  kernel.kernel_type = "SameType";
+  kernel.compute_node_index = kInvalidProgramIndex;
+  kernel.inputs = {2U, 1U};
+  kernel.outputs = {0U};
+  model.init = {kernel};
+  model.main = {kernel};
+  codegen_detail::SharedPlanData shared;
+  codegen_detail::SharedPlanData source;
+  const auto result = codegen_detail::EmitProgramInitializer(model, shared);
+  ASSERT_FALSE(result.empty());
+  const auto moved = shared.MovedSource();
+  EXPECT_NE(moved.find("const KernelDef"), std::string::npos);
+  EXPECT_NE(moved.find("SameType"), std::string::npos);
+  EXPECT_NE(moved.find("name\\\\with\\ncontrol"), std::string::npos);
+  EXPECT_EQ(moved.find("CompactKernelDef"), std::string::npos);
+}
+
+TEST(ProgramCodegenCoverage, EmitsNativeCustomIdentityInPlainKernelRecords) {
+  for (const bool custom : {false, true}) {
+    codegen_detail::DynamicProgramModel model;
+    codegen_detail::DynamicKernelCodegenInfo kernel{};
+    kernel.execution_node_name = "registered_name";
+    kernel.kernel_type = "FreeMemory";
+    kernel.compute_node_index = kInvalidProgramIndex;
+    kernel.impl_type = KernelImplType::kRunFuncImpl;
+    kernel.output_policy = OutputCreatePolicy::kGraphBound;
+    kernel.is_custom_kernel = custom;
+    model.main.push_back(kernel);
+    codegen_detail::SharedPlanData wide;
+    ASSERT_FALSE(codegen_detail::EmitProgramInitializer(model, wide).empty());
+    EXPECT_NE((wide.MovedSource() + wide.LocalSource()).find("const KernelDef"), std::string::npos);
+    EXPECT_NE((wide.MovedSource() + wide.LocalSource())
+                  .find(custom ? "kRunFuncImpl, kGraphBound, true}" : "kRunFuncImpl, kGraphBound, false}"),
+              std::string::npos);
+  }
+}
+
+TEST(ProgramCodegenCoverage, PlainKernelEmissionRejectsMalformedPortsAndEnums) {
+  codegen_detail::DynamicProgramModel model;
+  model.graph_chain_count = 1U;
+  model.main.resize(1U);
+  model.main[0U].outputs = {1U};
+  codegen_detail::SharedPlanData source;
+  EXPECT_TRUE(codegen_detail::EmitProgramInitializer(model, source).empty());
+  model.main[0U].outputs = {0U};
+  model.main[0U].impl_type = static_cast<KernelImplType>(UINT32_MAX);
+  EXPECT_TRUE(codegen_detail::EmitProgramInitializer(model, source).empty());
+}
+
+TEST(ProgramCodegenCoverage, ColdSharedTablesLeaveInitializerCallbacksInModel) {
+  codegen_detail::SharedPlanData shared;
+  const auto plain = shared.Declare("uint32_t", "7U,", 1U);
+  const auto callback =
+      shared.Declare("CustomConstChainDef", "{0U, nullptr, &LocalInitializer, nullptr},", 1U, false, /*local=*/true);
+  const auto moved = shared.Declare("NewPlainType", "{9U},", 1U);
+  const auto local = shared.Declare("NewPlainType", "{9U},", 1U, false, /*local=*/true);
+  EXPECT_NE(moved, local);
+  EXPECT_NE(shared.MovedSource().find("NewPlainType"), std::string::npos);
+  EXPECT_NE(shared.LocalSource().find("NewPlainType"), std::string::npos);
+  EXPECT_NE(plain, callback);
+  EXPECT_NE(shared.MovedSource().find("7U,"), std::string::npos);
+  EXPECT_EQ(shared.MovedSource().find("LocalInitializer"), std::string::npos);
+  EXPECT_NE(shared.LocalSource().find("LocalInitializer"), std::string::npos);
+  EXPECT_NE(shared.Declarations().find("extern OM2_PRIVATE const uint32_t"), std::string::npos);
+  EXPECT_EQ(shared.Declarations().find("CustomConstChainDef"), std::string::npos);
+}
 
 }  // namespace
 }  // namespace om2

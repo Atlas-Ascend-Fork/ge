@@ -9,6 +9,9 @@
  */
 
 #include "runtime/om2_dyn_runtime_api.h"
+#if defined(OM2_RUNTIME_HAS_MT)
+#include "runtime/multithread/om2_dyn_multithread_schedule.h"
+#endif
 #include "runtime/om2_dyn_common.h"
 #include "om2_model_api_utils.h"
 #include "acl/acl_rt.h"
@@ -44,6 +47,22 @@ constexpr size_t kMaxSoSize = 1024U * 1024U * 1024U;
 constexpr uint32_t kInitKernelPhase = 0U;
 constexpr uint32_t kMainKernelPhase = 1U;
 constexpr uint32_t kDeInitKernelPhase = 2U;
+#if defined(OM2_RUNTIME_PLAN_SET)
+OM2_PRIVATE aclError ParseRequestedWorkers(size_t &workers, LoadSelection &choice);
+OM2_PRIVATE bool WantsMultithread(size_t workers, LoadSelection &choice);
+#endif
+#if defined(OM2_RUNTIME_HAS_MT)
+struct OM2_PRIVATE SelectedPlan {
+  explicit SelectedPlan(const Plan &source) : plan(source) {}
+  Plan plan;
+  multithread::MultiThreadSchedule schedule;
+  Om2ModelDef model{};
+  std::vector<KernelDef> main;
+};
+OM2_PRIVATE bool HasBuiltin(const char *type);
+OM2_PRIVATE aclError SelectLoadPlan(size_t workers, LoadSelection &choice, std::unique_ptr<SelectedPlan> &selected);
+#endif
+
 class OM2_PRIVATE ScopeGuard {
  public:
   ScopeGuard(const ScopeGuard &) = delete;

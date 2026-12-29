@@ -14,68 +14,80 @@
 #include <sstream>
 #include <map>
 #include <utility>
+#include <tuple>
 #include "common/om2/dynamic_codegen/program_codegen_model.h"
 #include "common/om2/dynamic_codegen/runtime_source_emitter.h"
+#include "common/om2/dynamic_codegen/multithread_schedule_desc.h"
 
 namespace gert {
 namespace om2 {
 namespace codegen_detail {
 
-class PlanArrays {
+// Values contain canonical references returned by this pool, so parents compare their
+// complete dependency content as well as their own fields. Ordered full keys preserve
+// equality even when two values have the same size or a hash would collide.
+class SharedPlanData {
  public:
-  std::string Declare(const char *type, const std::string &values) {
-    const auto symbol = "kPlanArray" + std::to_string(next_++);
-    out_.append("const ").append(type).append(" ").append(symbol).append("[] = {");
-    out_.append(values).append("};\n");
-    return symbol;
-  }
-
-  std::string Ref(const char *type, const std::string &values, const size_t count) {
-    if (count == 0U) {
-      return "{nullptr, 0U}";
+  std::string Declare(const char *type, const std::string &values, size_t count, bool std_array = false,
+                      bool local = false) {
+    const Key key{std_array, local, count, type, values};
+    const auto found = arrays_.find(key);
+    if (found != arrays_.end()) {
+      return found->second;
     }
-    return "{" + Declare(type, values) + ", " + std::to_string(count) + "U}";
-  }
-
-  std::string DeclareLeaf(const char *type, std::string values, size_t count) {
-    if (count == 0U) {
-      return "nullptr";
+    const auto symbol = "kSharedArray" + std::to_string(arrays_.size());
+    auto &source = local ? local_ : moved_;
+    if (std_array) {
+      source.append("const std::array<").append(type).append(", ").append(std::to_string(count));
+      source.append("U> ").append(symbol).append("{{").append(values).append("}};\n");
+    } else {
+      source.append("const ").append(type).append(" ").append(symbol).append("[] = {");
+      source.append(values).append("};\n");
     }
-    const auto inserted = leaves_.try_emplace(LeafKey{count, type, std::move(values)});
-    if (inserted.second) {
-      inserted.first->second = Declare(type, inserted.first->first.values);
+    if (!local) {
+      declarations_.append("extern OM2_PRIVATE const ");
+      if (std_array) {
+        declarations_.append("std::array<").append(type).append(", ").append(std::to_string(count)).append("U> ");
+        declarations_.append(symbol).append(";\n");
+      } else {
+        declarations_.append(type).append(" ").append(symbol).append("[").append(std::to_string(count)).append("U];\n");
+      }
     }
-    return inserted.first->second;
+    const auto reference = "::om2::shared_data::" + symbol;
+    arrays_.emplace(key, reference);
+    return reference;
   }
 
-  std::string LeafRef(const char *type, std::string values, size_t count) {
-    return "{" + DeclareLeaf(type, std::move(values), count) + ", " + std::to_string(count) + "U}";
+  std::string Ref(const char *type, const std::string &values, size_t count, bool local = false) {
+    return count == 0U ? "{nullptr, 0U}"
+                       : "{" + Declare(type, values, count, false, local) + ", " + std::to_string(count) + "U}";
+  }
+  std::string DeclareLeaf(const char *type, const std::string &values, size_t count, bool local = false) {
+    return count == 0U ? "nullptr" : Declare(type, values, count, false, local);
+  }
+  std::string LeafRef(const char *type, const std::string &values, size_t count) {
+    return "{" + DeclareLeaf(type, values, count) + ", " + std::to_string(count) + "U}";
   }
 
-  const std::string &Source() const {
-    return out_;
+  const std::string &Declarations() const {
+    return declarations_;
+  }
+  const std::string &MovedSource() const {
+    return moved_;
+  }
+  const std::string &LocalSource() const {
+    return local_;
   }
 
  private:
-  struct LeafKey {
-    size_t count;
-    std::string type;
-    std::string values;
-    bool operator<(const LeafKey &other) const {
-      if (count != other.count) {
-        return count < other.count;
-      }
-      if (values.size() != other.values.size()) {
-        return values.size() < other.values.size();
-      }
-      const auto order = type.compare(other.type);
-      return order != 0 ? order < 0 : values < other.values;
-    }
-  };
-  std::map<LeafKey, std::string> leaves_;
-  size_t next_ = 0U;
-  std::string out_;
+  using Key = std::tuple<bool, bool, size_t, std::string, std::string>;
+  std::map<Key, std::string> arrays_;
+  std::string declarations_;
+  std::string moved_;
+  std::string local_;
 };
+
+using PlanArrays = SharedPlanData;
 
 std::string EscapeForStringLiteral(const std::string &value);
 
@@ -91,7 +103,9 @@ std::string EmitCustomConstChainRef(const DynamicProgramModel &program_model, Pl
 ge::graphStatus CollectHostTensorBindings(const DynamicProgramModel &program_model,
                                           std::vector<HostTensorBindingCodegenInfo> &bindings);
 
-std::string EmitProgramInitializer(const DynamicProgramModel &model, std::ostringstream &source);
+std::string EmitProgramInitializer(const DynamicProgramModel &model, SharedPlanData &shared);
+
+std::string EmitMultiThreadScheduleDesc(const MultiThreadScheduleDescStorage &input, PlanArrays &arrays);
 
 struct RuntimeBindingSources {
   std::vector<uint32_t> stream_chains;
@@ -110,9 +124,15 @@ struct RuntimeBindingSources {
 
 std::string EmitRuntimeBindingInitializer(const RuntimeBindingSources &bindings, PlanArrays &arrays);
 
-std::string EmitExecConstTable(const DynamicProgramModel &model);
+std::string EmitExecConstTable(const DynamicProgramModel &model, SharedPlanData &shared);
 
-std::string EmitLoadOutputInit(const DynamicProgramModel &model, std::string &view, std::string &initializers);
+struct OutputInitializerSlots {
+  std::map<std::string, uint32_t> symbols;
+  std::string functions;
+  std::string Source() const;
+};
+std::string EmitLoadOutputInit(const DynamicProgramModel &model, std::string &view, OutputInitializerSlots &slots,
+                               const std::string &name);
 
 }  // namespace codegen_detail
 }  // namespace om2

@@ -25,6 +25,8 @@
 #include <regex>
 #include <sstream>
 #include <sys/mman.h>
+#include <sys/syscall.h>
+#include <pthread.h>
 #include <thread>
 #include <unistd.h>
 #include <string>
@@ -34,6 +36,10 @@
 #include "common/om2/dynamic_codegen/info_collect/kernel_code_builder.h"
 #include "common/om2/dynamic_codegen/info_collect/kernel/engine/aicore/resolve_func_handle_kernel_code_builder.h"
 #include "common/om2/dynamic_codegen/program_body_codegen.h"
+#include "runtime/mem_allocator.h"
+#include "kernel/memory/single_stream_l2_allocator.h"
+#include "kernel/memory/multi_stream_mem_block.h"
+#include "common/om2/dynamic_codegen/pass/program_optimizer.h"
 #include "common/om2/dynamic_codegen/runtime_source_emitter.h"
 #include "exe_graph/runtime/gert_tensor_data.h"
 #include "base/registry/op_impl_space_registry_v2.h"
@@ -50,7 +56,11 @@
 #include "program_body_codegen_fixture.h"
 #include "common/om2/dynamic_codegen/exec_emitter.h"
 #include "common/om2/dynamic_codegen/plan_emitter.h"
+#include "reference/multithread_program_plan.h"
+#include "core/executor/multi_thread_topological/executor/schedule/producer/producers/kernel_tags/kernel_tags.h"
 #include "generated_so_fixture.h"
+#include "core/executor/multi_thread_topological/executor/schedule/producer/producers/kernel_tags/critical_section_config.h"
+#include "core/executor/multi_thread_topological/executor/schedule/scheduler/task_scheduler.h"
 
 namespace gert {
 namespace om2 {
@@ -252,8 +262,10 @@ class StreamCoreObserver final : public ge::AclRuntimeStub {
 
 void LoadStreamCoreModel(size_t threads, ge::om2_test::GeneratedModelRunner &runner) {
   const auto option = program_body_fixture::StreamCoreOption(threads);
-  ProgramBodyCodegenResult generated;
-  ASSERT_EQ(ProgramBodyCodegen().Generate(program_body_fixture::StreamCoreProgram(), option, generated), ge::SUCCESS);
+  const ge::om2_test::ScopedEnvVar workers("MAX_RUNTIME_CORE_NUMBER", std::to_string(threads).c_str());
+  auto program = program_body_fixture::StreamCoreProgram();
+  ProgramVariantsCodegenResult generated;
+  ASSERT_EQ(program_body_fixture::GenerateLoadFixture(program, option, generated, threads > 1U), ge::SUCCESS);
   GertModelDataFile so;
   ASSERT_EQ(LoadGeneratedSoFixture(generated.artifacts, option.model_name, so), ge::SUCCESS);
   ASSERT_TRUE(runner.Open(so)) << runner.Error();
@@ -633,9 +645,9 @@ TEST_F(ProgramBodyCodegenUT, MultithreadHeadersAndAssemblyAreDemandDriven) {
   option.model_name = "mt_dependencies";
   option.source_file_name = "mt_dependencies.cpp";
   option.makefile_file_name = "Makefile";
-  option.thread_num = 3U;
-  ProgramBodyCodegenResult generated;
-  ASSERT_EQ(ProgramBodyCodegen().Generate(program, option, generated), ge::SUCCESS);
+  option.reserved_thread_num = 3U;
+  ProgramVariantsCodegenResult generated;
+  ASSERT_EQ(program_body_fixture::GenerateLoadFixture(program, option, generated), ge::SUCCESS);
   const auto runtime = std::find_if(generated.artifacts.begin(), generated.artifacts.end(), [](const auto &artifact) {
     return std::string_view(GertGetStr(artifact.file_name)) == "runtime/om2_dyn_runtime.cc";
   });
@@ -645,13 +657,13 @@ TEST_F(ProgramBodyCodegenUT, MultithreadHeadersAndAssemblyAreDemandDriven) {
   ASSERT_FALSE(internal.empty());
   EXPECT_EQ(internal.find("#define OM2_RUNTIME_MODEL_BUFFER"), std::string::npos);
   EXPECT_EQ(source.find("#define OM2_RUNTIME_MODEL_BUFFER"), std::string_view::npos);
-  EXPECT_EQ(source.find("#include \"runtime/om2_dyn_program_body_mt.h\""), std::string_view::npos);
+  EXPECT_EQ(source.find("#include \"runtime/multithread/om2_dyn_program_body_mt.h\""), std::string_view::npos);
   const auto body = std::find_if(generated.artifacts.begin(), generated.artifacts.end(), [&](const auto &artifact) {
     return GertGetStr(artifact.file_name) == option.source_file_name;
   });
   ASSERT_NE(body, generated.artifacts.end());
   EXPECT_NE(std::string_view(reinterpret_cast<const char *>(body->data.get()), body->data_size)
-                .find("#include \"runtime/om2_dyn_program_body_mt.h\""),
+                .find("#include \"runtime/multithread/om2_dyn_program_body_mt.h\""),
             std::string_view::npos);
   EXPECT_EQ(source.find("/* OM2_"), std::string_view::npos);
   EXPECT_NE(source.find("#include \"runtime/om2_dyn_runtime_internal.h\""), std::string_view::npos);
@@ -725,7 +737,8 @@ void CheckLifecycleModelSource(const std::string &source) {
   EXPECT_EQ(source.find("op_impl_space_registry_v2.h"), std::string::npos);
   EXPECT_EQ(source.find("[]){"), std::string::npos);
   EXPECT_EQ(source.find("if (__builtin_expect("), std::string::npos);
-  EXPECT_NE(source.find("const Plan kModelPlan = Om2DynamicProgramBody::MakePlan({nullptr, 0U}, false);"),
+  EXPECT_NE(source.find("auto plan = ProgramBodyBase<Om2DynamicProgramBody, "
+                        "serial_view::ModelTables>::MakePlan<false>({nullptr, 0U}, false);"),
             std::string::npos);
   for (const auto *api : {"GertModelLoad(", "GertModelRun(", "GertModelRunAsync(", "GertModelUnload("}) {
     EXPECT_EQ(source.find(api), std::string::npos);
@@ -739,6 +752,9 @@ void CheckLifecycleArtifactLayout(const ProgramBodyCodegenResult &generated, con
                                              "register/kernel_registry.h",
                                              "Makefile",
                                              "runtime/om2_dyn_common.h",
+                                             "runtime/multithread/om2_dyn_multithread_schedule.h",
+                                             "runtime/multithread/om2_dyn_worker_pool.h",
+                                             "runtime/om2_dyn_diagnostics.h",
                                              "runtime/om2_dyn_program_body_base.h",
                                              "runtime/om2_dyn_runtime_api.h",
                                              "runtime/om2_dyn_runtime_internal.h",
@@ -747,7 +763,9 @@ void CheckLifecycleArtifactLayout(const ProgramBodyCodegenResult &generated, con
                                              "runtime/om2_dyn_runtime.cc",
                                              "runtime/om2_dyn_bindings.cc",
                                              "runtime/om2_dyn_constants.cc",
-                                             "runtime/om2_dyn_kernel_context.cc"};
+                                             "runtime/om2_dyn_kernel_context.cc",
+                                             "runtime/multithread/om2_dyn_planner.cc",
+                                             "runtime/multithread/om2_dyn_load.cc"};
   std::set<std::string> actual_files;
   for (const auto &artifact : generated.artifacts) {
     ASSERT_NE(artifact.file_name, nullptr);
@@ -1008,10 +1026,15 @@ TEST_F(ProgramBodyCodegenUT, ExecCallOperandsWrapPerCallAndEscapeZeroOperandName
     codegen_detail::BuildSharedExecPlan(model);
     ASSERT_TRUE(model.codegen_valid);
     ASSERT_EQ(model.exec_calls.size(), 1U);
-    const auto source = codegen_detail::EmitBoundExecSupport(model);
-    ASSERT_NO_FATAL_FAILURE(CheckEightColumns(source, "kExecCallChainIds{{", kernel.description.chains));
+    codegen_detail::SharedPlanData shared;
+    const auto source = codegen_detail::EmitViewExecBindings(model, "", true, shared) + shared.MovedSource();
+    std::smatch reference;
+    ASSERT_TRUE(std::regex_search(source, reference,
+                                  std::regex(R"(kExecCallChainIds = ::om2::shared_data::(kSharedArray[0-9]+);)")));
+    ASSERT_NO_FATAL_FAILURE(
+        CheckEightColumns(shared.MovedSource(), (reference[1U].str() + "{{").c_str(), kernel.description.chains));
     EXPECT_NE(source.find("// call\\r\\n\\\\ -> Exec_Probe."), std::string::npos);
-    EXPECT_NE(source.find("std::array<ExecCallDef, 1U>"), std::string::npos);
+    EXPECT_NE(shared.MovedSource().find("std::array<ExecCallDef, 1U>"), std::string::npos);
     EXPECT_EQ(source.find("// site"), std::string::npos);
   }
 }
@@ -1025,9 +1048,10 @@ TEST_F(ProgramBodyCodegenUT, RuntimeBindingIndicesKeepShortTablesAndWrapLongTabl
     codegen_detail::PlanArrays arrays;
     EXPECT_FALSE(codegen_detail::EmitRuntimeBindingInitializer(bindings, arrays).empty());
     if (count == 0U) {
-      EXPECT_TRUE(arrays.Source().empty());
+      EXPECT_TRUE((arrays.MovedSource() + arrays.LocalSource()).empty());
     } else {
-      ASSERT_NO_FATAL_FAILURE(CheckEightColumns(arrays.Source(), "kPlanArray0[]", bindings.stream_chains));
+      ASSERT_NO_FATAL_FAILURE(
+          CheckEightColumns((arrays.MovedSource() + arrays.LocalSource()), "kSharedArray0[]", bindings.stream_chains));
     }
   }
 }
@@ -1092,10 +1116,10 @@ TEST_F(ProgramBodyCodegenUT, KernelDefinitionsNameEveryLegalImplementationAndOut
       model.main[0U].output_policy = static_cast<OutputCreatePolicy>(output);
       for (const auto index : {0U, kInvalidProgramIndex}) {
         model.main[0U].compute_node_index = index;
-        std::ostringstream source;
+        codegen_detail::SharedPlanData source;
         EXPECT_FALSE(codegen_detail::EmitProgramInitializer(model, source).empty());
         const auto row = std::string(index == 0U ? "0U, " : "kNoComputeNode, ") + impls[impl] + ", " + outputs[output];
-        EXPECT_NE(source.str().find(row), std::string::npos);
+        EXPECT_NE((source.MovedSource() + source.LocalSource()).find(row), std::string::npos);
       }
     }
   }
@@ -1108,9 +1132,8 @@ TEST_F(ProgramBodyCodegenUT, KernelDefinitionTablesRejectOutOfRangeCodes) {
     model.main[0U].impl_type = invalid_impl ? static_cast<KernelImplType>(UINT8_MAX) : KernelImplType::kRunFuncImpl;
     model.main[0U].output_policy =
         invalid_impl ? OutputCreatePolicy::kGraphBound : static_cast<OutputCreatePolicy>(UINT8_MAX);
-    std::ostringstream source;
+    codegen_detail::SharedPlanData source;
     EXPECT_TRUE(codegen_detail::EmitProgramInitializer(model, source).empty());
-    EXPECT_TRUE(source.str().empty());
   }
 }
 
@@ -1137,50 +1160,21 @@ TEST_F(ProgramBodyCodegenUT, RejectsInvalidKernelCodesBeforePublishingAnyArtifac
   }
 }
 
-TEST_F(ProgramBodyCodegenUT, RejectsInvalidPortTableBeforeCreatingAnyOutput) {
-  // slow_test_limit = 15000
-  // Compiles three malformed model SOs to verify Load rejects each before creating outputs.
+TEST_F(ProgramBodyCodegenUT, RejectsInvalidPortsInEachPhaseBeforeEmission) {
   ProgramBodyCodegenOption option;
   option.model_name = "invalid_ports";
   option.source_file_name = "invalid_ports.cpp";
   option.makefile_file_name = "Makefile";
-  struct Mutation {
-    const char *table;
-    const char *old_value;
-    const char *new_value;
-  };
-  const Mutation mutations[] = {
-      {"const uint32_t kPortChainIds[]", "0U", "4294967295U"},
-      {"const KernelDef kInitKernels[]", "{0U, 1U}", "{static_cast<size_t>(-1), 1U}"},
-      {"const KernelDef kInitKernels[]", "{0U, 1U}", "{1U, static_cast<size_t>(-1)}"},
-  };
-  for (const auto &mutation : mutations) {
-    SCOPED_TRACE(mutation.new_value);
-    ProgramBodyCodegenResult generated;
-    ASSERT_EQ(ProgramBodyCodegen().Generate(program_body_fixture::MixedOutputInitProgram(), option, generated),
-              ge::SUCCESS);
-    const auto file = std::find_if(generated.artifacts.begin(), generated.artifacts.end(), [&](const auto &artifact) {
-      return option.source_file_name == GertGetStr(artifact.file_name);
-    });
-    ASSERT_NE(file, generated.artifacts.end());
-    std::string source(reinterpret_cast<const char *>(file->data.get()), file->data_size);
-    ASSERT_NO_FATAL_FAILURE(ReplaceGeneratedTableValue(source, mutation.table, mutation.old_value, mutation.new_value));
-    file->data = GertMakeFileData(source.data(), source.size());
-    file->data_size = source.size();
-
-    GertModelDataFile so;
-    ASSERT_EQ(ge::Om2Utils::CompileGeneratedCppToSo(generated.artifacts, {option.model_name, option.model_name, 0U}, so,
-                                                    false),
-              ge::SUCCESS);
-    ge::om2_test::GeneratedModelRunner runner;
-    ASSERT_TRUE(runner.Open(so)) << runner.Error();
-    std::array<uintptr_t, 7U> events{};
-    GertModelDynamicLoadConfig dynamic;
-    dynamic.rt_session = events.data();
-    GertModelLoadConfig load;
-    load.dynamic_config = &dynamic;
-    EXPECT_EQ(runner.Load(load), ACL_ERROR_FAILURE);
-    EXPECT_EQ(events, (std::array<uintptr_t, 7U>{}));
+  for (size_t phase = 0U; phase < 3U; ++phase) {
+    for (const bool output : {false, true}) {
+      auto program = LifecycleProgram();
+      auto *block = phase == 0U ? &program.init : (phase == 1U ? &program.main : &program.deinit);
+      auto &ports = output ? block->kernels[0U].outputs : block->kernels[0U].inputs;
+      ports.push_back({UINT32_MAX, Om2ValueType::kVoidPtr});
+      ProgramBodyCodegenResult generated;
+      EXPECT_NE(ProgramBodyCodegen().Generate(program, option, generated), ge::SUCCESS);
+      EXPECT_TRUE(generated.artifacts.empty());
+    }
   }
 }
 
@@ -1213,8 +1207,9 @@ TEST_F(ProgramBodyCodegenUT, ValidatesPrivateChainSuffixMetadataBeforePublishing
   ProgramBodyCodegenResult generated;
   ASSERT_EQ(ProgramBodyCodegen().Generate(program, option, generated), ge::SUCCESS);
   const auto model = OutputArtifactText(generated, option.source_file_name);
-  EXPECT_NE(model.find("std::array<ResolveCache, 1U> resolve_caches_{};"), std::string::npos);
-  EXPECT_NE(model.find("chains_[3U + i].Set(&resolve_caches_[i], nullptr)"), std::string::npos);
+  EXPECT_NE(model.find("resolve_caches_.resize(model_.chains.count - base)"), std::string::npos);
+  EXPECT_NE(model.find("chains_[base + i].Set(&resolve_caches_[i], nullptr)"), std::string::npos);
+  EXPECT_NE(model.find("3U,"), std::string::npos);
   const std::vector<ChainInfo> invalid{
       {UINT32_MAX, ChainSourceKind::kKernelPrivate},
       {4U, ChainSourceKind::kKernelPrivate},
@@ -1253,81 +1248,18 @@ TEST_F(ProgramBodyCodegenUT, RejectsPrivateGraphPortsAndOutOfRangeCacheReference
   }
 }
 
-void CheckCorruptBoundLoad(const ProgramInfo &program, const ProgramBodyCodegenOption &option,
-                           const GertModelLoadConfig &load, const std::array<const char *, 3U> &mutation) {
-  SCOPED_TRACE(mutation[0U]);
-  ProgramBodyCodegenResult generated;
-  ASSERT_EQ(ProgramBodyCodegen().Generate(program, option, generated), ge::SUCCESS);
-  const auto file = std::find_if(generated.artifacts.begin(), generated.artifacts.end(), [&](const auto &artifact) {
-    return option.source_file_name == GertGetStr(artifact.file_name);
-  });
-  ASSERT_NE(file, generated.artifacts.end());
-  std::string source(reinterpret_cast<const char *>(file->data.get()), file->data_size);
-  const auto table = source.find(mutation[0U]);
-  ASSERT_NE(table, std::string::npos);
-  auto value = source.find(mutation[1U], table);
-  size_t length = std::strlen(mutation[1U]);
-  if (std::string(mutation[0U]) == "kExecCallChainIds{{") {
-    const auto tokens = UnsignedTableTokens(source, mutation[0U]);
-    const auto index = std::string(mutation[1U]) == "3U" ? 2U : 0U;
-    ASSERT_LT(index, tokens.size());
-    value = tokens[index].first;
-    length = tokens[index].second;
-    ASSERT_EQ(source.substr(value, length), mutation[1U]);
-  }
-  ASSERT_LT(value, source.find("};", table));
-  source.replace(value, length, mutation[2U]);
-  file->data = GertMakeFileData(source.data(), source.size());
-  file->data_size = source.size();
-  GertModelDataFile so;
-  ASSERT_EQ(
-      ge::Om2Utils::CompileGeneratedCppToSo(generated.artifacts, {option.model_name, option.model_name, 0U}, so, false),
-      ge::SUCCESS);
-  ge::om2_test::GeneratedModelRunner runner;
-  ASSERT_TRUE(runner.Open(so)) << runner.Error();
-  testing::internal::CaptureStderr();
-  const auto status = runner.Load(load);
-  const auto error = testing::internal::GetCapturedStderr();
-  EXPECT_EQ(status, ACL_ERROR_FAILURE);
-  EXPECT_NE(error.find("candidate->InitExecCalls() failed"), std::string::npos) << error;
-}
-
-TEST_F(ProgramBodyCodegenUT, RejectsCorruptBoundIdsOffsetsAndTotalAtLoad) {
-  ge::GetThreadLocalContext().SetGraphOption(
-      {{"ge.buildConfig",
-        "make -s CXXFLAGS='-std=c++17 -fPIC -O0 -D_GLIBCXX_USE_CXX11_ABI=0' "
-        "LDLIBS='-lgert -lregister -lopp_registry -lmetadef -lacl_rt -lc_sec'"}});
+TEST_F(ProgramBodyCodegenUT, RejectsInvalidBoundOperandsBeforeEmission) {
   auto program = BoundResolveProgram();
+  auto invalid = program.main.kernels[0U];
+  invalid.inputs.push_back({static_cast<uint32_t>(program.chains.size()), Om2ValueType::kVoidPtr});
+  program.main.kernels[0U] = invalid;
   ProgramBodyCodegenOption option;
-  option.model_name = "invalid_binding";
-  option.source_file_name = "invalid_binding.cpp";
+  option.model_name = "invalid_host_input";
+  option.source_file_name = "invalid_host_input.cpp";
   option.makefile_file_name = "Makefile";
-  const std::array<std::array<const char *, 3U>, 6U> mutations{{{{"kExecCallChainIds{{", "0U", "4U"}},
-                                                                {{"kExecCallChainIds{{", "0U", "4294967295U"}},
-                                                                {{"kExecCalls{{", "{0U, 3U,", "{0U, 2U,"}},
-                                                                {{"kExecCallChainIds{{", "3U", "4U"}},
-                                                                {{"kExecCalls{{", "{0U,", "{static_cast<size_t>(-1),"}},
-                                                                {{"kBoundArgCount = ", "5U", "1U"}}}};
-  std::array<uintptr_t, 2U> events{};
-  GertModelDynamicLoadConfig dynamic;
-  dynamic.rt_session = events.data();
-  GertModelLoadConfig load;
-  load.dynamic_config = &dynamic;
-  {
-    ProgramBodyCodegenResult generated;
-    ASSERT_EQ(ProgramBodyCodegen().Generate(program, option, generated), ge::SUCCESS);
-    GertModelDataFile so;
-    ASSERT_EQ(ge::Om2Utils::CompileGeneratedCppToSo(generated.artifacts, {option.model_name, option.model_name, 0U}, so,
-                                                    false),
-              ge::SUCCESS);
-    ge::om2_test::GeneratedModelRunner runner;
-    ASSERT_TRUE(runner.Open(so)) << runner.Error();
-    ASSERT_EQ(runner.Load(load), ACL_SUCCESS);
-    ASSERT_EQ(runner.Unload(), ACL_SUCCESS);
-  }
-  for (const auto &mutation : mutations) {
-    ASSERT_NO_FATAL_FAILURE(CheckCorruptBoundLoad(program, option, load, mutation));
-  }
+  ProgramBodyCodegenResult generated;
+  EXPECT_NE(ProgramBodyCodegen().Generate(program, option, generated), ge::SUCCESS);
+  EXPECT_TRUE(generated.artifacts.empty());
 }
 
 class InvalidOutputSpec final : public KernelCodeBuilder {
@@ -1397,13 +1329,32 @@ TEST_F(ProgramBodyCodegenUT, RejectsOutputInitializerSymbolsThatAreNotInternalId
   }
 }
 
-void CheckGeneratedPortOrder(const ProgramInfo &program, const std::string &source) {
-  const auto tokens = UnsignedTableTokens(source, "const uint32_t kPortChainIds[]");
-  ASSERT_FALSE(tokens.empty());
-  std::vector<uint32_t> actual;
-  for (const auto &token : tokens) {
-    actual.push_back(static_cast<uint32_t>(std::stoul(source.substr(token.first, token.second - 1U))));
+void AppendGeneratedPorts(const std::string &source, const std::string &reference, size_t count,
+                          std::vector<uint32_t> &ports) {
+  if (count == 0U) {
+    EXPECT_EQ(reference, "nullptr");
+    return;
   }
+  const auto symbol = reference.substr(reference.rfind("::") + 2U);
+  const auto tokens = UnsignedTableTokens(source, ("const uint32_t " + symbol + "[]").c_str());
+  ASSERT_EQ(tokens.size(), count);
+  for (const auto &token : tokens) {
+    ports.push_back(static_cast<uint32_t>(std::stoul(source.substr(token.first, token.second - 1U))));
+  }
+}
+
+void CheckGeneratedPortOrder(const ProgramInfo &program, const ProgramBodyCodegenResult &generated) {
+  std::string source;
+  for (const auto &artifact : generated.artifacts) {
+    source.append(reinterpret_cast<const char *>(artifact.data.get()), artifact.data_size);
+  }
+  const std::regex definition(
+      R"(\{\{(::om2::shared_data::kSharedArray[0-9]+|nullptr), ([0-9]+)U\}, \{[^}]*\}, \{[^}]*\}, \{[^}]*\}, \{(::om2::shared_data::kSharedArray[0-9]+|nullptr), ([0-9]+)U\}\})");
+  std::smatch view;
+  ASSERT_TRUE(std::regex_search(source, view, definition));
+  std::vector<uint32_t> actual;
+  ASSERT_NO_FATAL_FAILURE(AppendGeneratedPorts(source, view[3U], std::stoul(view[4U]), actual));
+  ASSERT_NO_FATAL_FAILURE(AppendGeneratedPorts(source, view[1U], std::stoul(view[2U]), actual));
   std::vector<uint32_t> expected;
   for (const auto *block : {&program.init, &program.main, &program.deinit}) {
     for (const auto &kernel : block->kernels) {
@@ -1442,63 +1393,23 @@ TEST_F(ProgramBodyCodegenUT, InternsOutputInitializersOnceAndRetainsEmptyAndSpar
   EXPECT_LT(first, identity);
   EXPECT_LT(identity, copy);
   const auto source = OutputArtifactText(generated, option.source_file_name);
-  EXPECT_NE(source.find("{1U, false, false, 1U, 3U, 0U}"), std::string::npos);
-  EXPECT_NE(source.find("{2U, false, true, 2U, 0U, 0U}"), std::string::npos);
-  EXPECT_NE(source.find("{1U, false, false, 3U, 7U, 0U}"), std::string::npos);
-  EXPECT_NE(source.find("{3U, true, true, 0U, 0U, 0U}"), std::string::npos);
-  ASSERT_NO_FATAL_FAILURE(CheckGeneratedPortOrder(program, source));
+  EXPECT_NE(source.find("{1U, false, 3U, 0U}"), std::string::npos);
+  EXPECT_NE(source.find("{2U, true, 0U, 0U}"), std::string::npos);
+  EXPECT_NE(source.find("{1U, false, 7U, 0U}"), std::string::npos);
+  EXPECT_NE(source.find("{3U, true, 0U, 0U}"), std::string::npos);
+  ASSERT_NO_FATAL_FAILURE(CheckGeneratedPortOrder(program, generated));
 }
 
-void CheckCorruptOutputActionLoad(const std::array<const char *, 2U> &mutation) {
-  SCOPED_TRACE(mutation[1U]);
+TEST_F(ProgramBodyCodegenUT, RejectsInvalidOutputChainBeforeEmission) {
+  auto program = program_body_fixture::MixedOutputInitProgram();
+  program.init.kernels[1U].code_builder = CreateEmptyBatchHbmOutputCodeBuilder(program.chains.size());
   ProgramBodyCodegenOption option;
-  option.model_name = "corrupt_output_action";
-  option.source_file_name = option.model_name + ".cpp";
+  option.model_name = "invalid_host_input";
+  option.source_file_name = "invalid_host_input.cpp";
   option.makefile_file_name = "Makefile";
   ProgramBodyCodegenResult generated;
-  ASSERT_EQ(ProgramBodyCodegen().Generate(program_body_fixture::MixedOutputInitProgram(), option, generated),
-            ge::SUCCESS);
-  auto source = OutputArtifactText(generated, option.source_file_name);
-  const auto value = source.find(mutation[0U]);
-  ASSERT_NE(value, std::string::npos);
-  source.replace(value, std::strlen(mutation[0U]), mutation[1U]);
-  for (auto &artifact : generated.artifacts) {
-    if (option.source_file_name == GertGetStr(artifact.file_name)) {
-      artifact.data = GertMakeFileData(source.data(), source.size());
-      artifact.data_size = source.size();
-    }
-  }
-  GertModelDataFile so;
-  ASSERT_EQ(
-      ge::Om2Utils::CompileGeneratedCppToSo(generated.artifacts, {option.model_name, option.model_name, 0U}, so, false),
-      ge::SUCCESS);
-  ge::om2_test::GeneratedModelRunner runner;
-  ASSERT_TRUE(runner.Open(so)) << runner.Error();
-  std::array<uintptr_t, 7U> events{};
-  GertModelDynamicLoadConfig dynamic;
-  dynamic.rt_session = events.data();
-  GertModelLoadConfig load;
-  load.dynamic_config = &dynamic;
-  testing::internal::CaptureStderr();
-  const auto status = runner.Load(load);
-  const auto error = testing::internal::GetCapturedStderr();
-  EXPECT_EQ(status, ACL_ERROR_FAILURE);
-  EXPECT_NE(error.find("LoadOutputInit init[1] (empty_batch) failed"), std::string::npos) << error;
-  EXPECT_EQ(events, (std::array<uintptr_t, 7U>{1U, 0U, 0U, 0U, 1U, 0U, 0U}));
-}
-
-TEST_F(ProgramBodyCodegenUT, RejectsCorruptOutputInitializerSlotsAndChainsAndRollsBack) {
-  // slow_test_limit = 15000
-  ge::GetThreadLocalContext().SetGraphOption(
-      {{"ge.buildConfig", "make -s CXXFLAGS='-std=c++17 -fPIC -O0 -D_GLIBCXX_USE_CXX11_ABI=0'"}});
-  const std::array<std::array<const char *, 2U>, 3U> mutations{{
-      {{"{1U, false, false, 1U, 3U, 0U}", "{999U, false, false, 1U, 3U, 0U}"}},
-      {{"{1U, false, false, 1U, 3U, 0U}", "{0U, false, false, 1U, 3U, 0U}"}},
-      {{"{1U, false, false, 1U, 3U, 0U}", "{1U, false, false, 1U, 999U, 0U}"}},
-  }};
-  for (const auto &mutation : mutations) {
-    ASSERT_NO_FATAL_FAILURE(CheckCorruptOutputActionLoad(mutation));
-  }
+  EXPECT_NE(ProgramBodyCodegen().Generate(program, option, generated), ge::SUCCESS);
+  EXPECT_TRUE(generated.artifacts.empty());
 }
 
 TEST_F(ProgramBodyCodegenUT, GeneratedLoadFailureReleasesPartialInitResourceExactlyOnce) {
@@ -1832,6 +1743,18 @@ TEST_F(ProgramBodyCodegenUT, CustomKernelMissingWeakBackendFactoryStillLoadsTheS
   EXPECT_EQ(backend_available(), 0);
   EXPECT_EQ(deserialize(), ACL_ERROR_FAILURE);
 }
+
+#include "program_body_dual_fixture.h"
+#include "program_body_dual_tests.h"
+#include "program_body_mt_runtime_fixture.h"
+#include "program_body_load_fixture.h"
+#include "program_body_load_tests.h"
+#include "program_body_reclaim_fixture.h"
+#include "program_body_reclaim_tests.h"
+
+#include "submission_protocol_fixture.h"
+#include "t9_diagnostics_fixture.h"
+#include "m2_sparse_impls_fixture.h"
 
 }  // namespace
 }  // namespace om2

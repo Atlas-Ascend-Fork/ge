@@ -140,7 +140,7 @@ size_t ElideRedundantSyncStreams(ProgramBlock &main, const std::vector<size_t> &
 
 ge::Status SyncStreamElidePass::Run(ProgramInfo &program_info, const ProgramOptimizeOption &option, bool &changed) {
   changed = false;
-  if (option.thread_num > 1U) {
+  if (option.IsMultithread()) {
     return ge::SUCCESS;
   }
   auto &main = program_info.main;

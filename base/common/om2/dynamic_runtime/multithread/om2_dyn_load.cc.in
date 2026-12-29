@@ -1,0 +1,518 @@
+/**
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * This program is free software, you can redistribute it and/or modify it under the terms and conditions of
+ * CANN Open Software License Agreement Version 2.0 (the "License").
+ * Please refer to the License for details. You may not use this file except in compliance with the License.
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
+ * INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
+ * See LICENSE in the root of the software repository for the full text of the License.
+ */
+
+#if !defined(OM2_LOAD_HAS_MT) || OM2_LOAD_HAS_MT
+#if __has_include("om2_dyn_multithread_schedule.h")
+#include "om2_dyn_multithread_schedule.h"
+#include "../om2_dyn_runtime_api.h"
+#else
+#include "runtime/multithread/om2_dyn_multithread_schedule.h"
+#include "runtime/om2_dyn_runtime_api.h"
+#endif
+#include <algorithm>
+#include <utility>
+
+namespace om2 {
+namespace multithread {
+namespace {
+constexpr uint32_t kAbsent = UINT32_MAX;
+struct InputWait {
+  uint32_t lane;
+  uint32_t progress;
+};
+struct InputSpot {
+  ScheduleRow row;
+  uint32_t lane;
+  uint32_t progress;
+  uint32_t root;
+  std::vector<InputWait> waits{};
+  bool publish = false;
+};
+struct InputPlacement {
+  uint32_t actual = kAbsent;
+  uint32_t root = kAbsent;
+};
+struct ScheduleInput {
+  const MultiThreadScheduleDesc &input;
+  const KernelArrayRef &main;
+  size_t n;
+  MultiThreadSchedule result;
+  std::vector<InputSpot> spots;
+  std::vector<InputPlacement> placements;
+  std::vector<uint32_t> representatives;
+  std::vector<uint32_t> root_first;
+  std::vector<uint32_t> root_dispatch;
+  std::vector<uint8_t> active_exits;
+  std::vector<std::vector<uint32_t>> spans;
+  uint32_t mode;
+  uint32_t root_count;
+  size_t pair_count;
+  explicit ScheduleInput(const MultiThreadScheduleDesc &source, const KernelArrayRef &kernels, size_t workers)
+      : input(source),
+        main(kernels),
+        n(workers),
+        mode(InputMode(workers)),
+        root_count(source.control == nullptr ? static_cast<uint32_t>(kernels.size) : source.control->root_count),
+        pair_count(source.edges.size() / (source.wide_edges ? 2U : 1U)) {}
+  uint32_t RootWord(uint32_t root) const {
+    return input.control == nullptr || input.control->order.empty() ? root : input.control->order[root];
+  }
+  uint32_t Lane(uint32_t kernel, size_t &normal) const {
+    const auto role = InputWorkerRole(input.roles[kernel], n == 3U);
+    return role == WorkerType::MEMORY
+               ? 0U
+               : (role == WorkerType::LAUNCH || n == 2U ? 1U : static_cast<uint32_t>(2U + normal++ % (n - 2U)));
+  }
+  uint32_t Selector() const {
+    return n == 2U ? 1U : 2U;
+  }
+};
+
+uint32_t AppendInputSpot(ScheduleInput &ctx, size_t span, uint32_t lane, uint32_t progress, uint32_t root,
+                         ScheduleOp op, uint32_t argument) {
+  const auto index = static_cast<uint32_t>(ctx.spots.size());
+  ctx.spots.push_back({{op, argument, 0U, 0U}, lane, progress, root});
+  ctx.spans[span].push_back(index);
+  return index;
+}
+
+void AppendInputKernel(ScheduleInput &ctx, uint32_t kernel, uint32_t root, size_t span_base, size_t &normal,
+                       std::vector<uint32_t> &progress) {
+  const auto impl = ctx.main[kernel].impl_type;
+  const auto lane = ctx.Lane(kernel, normal);
+  const auto spot = AppendInputSpot(ctx, span_base + lane, lane, ++progress[lane], root,
+                                    impl == kCodegenImpl ? ScheduleOp::kRunKernelImpl : ScheduleOp::kRunKernel, kernel);
+  const auto root_spot = span_base == 0U ? spot : ctx.root_first[root] + lane;
+  ctx.placements[kernel] = {spot, root_spot};
+}
+
+void AppendInputIsland(ScheduleInput &ctx, uint32_t root, const InputIf &info, std::vector<uint32_t> &progress) {
+  const auto lane = ctx.Selector();
+  const auto spot = AppendInputSpot(ctx, lane, lane, ++progress[lane], root, ScheduleOp::kRunIsland, root);
+  ctx.representatives[root] = spot;
+  for (uint32_t b = 0U; b < info.alternative_count; ++b) {
+    const auto &branch = ctx.input.control->alternatives[info.alternative_begin + b];
+    for (uint32_t i = 0U; i < branch.member_count; ++i) {
+      const auto id = ctx.input.control->order[branch.member_begin + i];
+      ctx.placements[id] = {spot, spot};
+    }
+  }
+}
+
+void AppendInputAlternatives(ScheduleInput &ctx, uint32_t root, const InputIf &info, const std::vector<uint32_t> &base,
+                             std::vector<uint32_t> &exit) {
+  for (uint32_t b = 0U; b < info.alternative_count; ++b) {
+    const auto &branch = ctx.input.control->alternatives[info.alternative_begin + b];
+    ctx.result.alternatives.push_back({branch.selector_value, branch.region});
+    const auto span_base = ctx.spans.size();
+    ctx.spans.resize(span_base + ctx.n);
+    auto progress = base;
+    size_t normal = 0U;
+    for (uint32_t i = 0U; i < branch.member_count; ++i) {
+      const auto id = ctx.input.control->order[branch.member_begin + i];
+      AppendInputKernel(ctx, id, root, span_base, normal, progress);
+      ctx.active_exits[ctx.root_dispatch[root] * ctx.n + ctx.spots[ctx.placements[id].actual].lane] = 1U;
+    }
+    for (size_t lane = 0U; lane < ctx.n; ++lane) {
+      exit[lane] = std::max(exit[lane], progress[lane]);
+    }
+  }
+}
+
+void AppendInputDispatch(ScheduleInput &ctx, uint32_t root, const InputIf &info, std::vector<uint32_t> &progress) {
+  const auto selector = ctx.Selector();
+  const auto dispatch = static_cast<uint32_t>(ctx.result.dispatches.size());
+  ctx.root_dispatch[root] = dispatch;
+  const auto alt_begin = ctx.result.alternatives.size();
+  BranchDispatch def{root,
+                     info.condition_region,
+                     info.selector_chain,
+                     selector,
+                     ++progress[selector],
+                     ctx.result.exit_progress.size(),
+                     alt_begin * ctx.n,
+                     {static_cast<uint32_t>(alt_begin), info.alternative_count}};
+  ctx.active_exits.resize(ctx.active_exits.size() + ctx.n, 0U);
+  ctx.active_exits[dispatch * ctx.n + selector] = 1U;
+  ctx.root_first[root] = static_cast<uint32_t>(ctx.spots.size());
+  for (uint32_t lane = 0U; lane < ctx.n; ++lane) {
+    AppendInputSpot(ctx, lane, lane, 0U, root, ScheduleOp::kRunBranchDispatch, dispatch);
+  }
+  ctx.representatives[root] = ctx.root_first[root] + selector;
+  auto exit = progress;
+  AppendInputAlternatives(ctx, root, info, progress, exit);
+  for (uint32_t lane = 0U; lane < ctx.n; ++lane) {
+    ctx.spots[ctx.root_first[root] + lane].progress = ++exit[lane];
+  }
+  ctx.result.dispatches.push_back(def);
+  ctx.result.exit_progress.insert(ctx.result.exit_progress.end(), exit.begin(), exit.end());
+  ctx.result.launch_worker_index = 1U;
+  progress = std::move(exit);
+}
+
+void AssignInputPositions(ScheduleInput &ctx) {
+  ctx.spans.resize(ctx.n);
+  ctx.representatives.assign(ctx.root_count, kAbsent);
+  ctx.root_first.assign(ctx.root_count, kAbsent);
+  ctx.root_dispatch.assign(ctx.root_count, kAbsent);
+  ctx.result.worker_types.resize(ctx.n, 0U);
+  ctx.result.worker_types[0U] = 1U;
+  if (ctx.n >= 3U) {
+    ctx.result.worker_types[1U] = 2U;
+  }
+  std::vector<uint32_t> progress(ctx.n, 0U);
+  size_t normal = 0U;
+  for (uint32_t root = 0U; root < ctx.root_count; ++root) {
+    const auto word = ctx.RootWord(root);
+    if ((word & kInputControlBit) == 0U) {
+      AppendInputKernel(ctx, word, root, 0U, normal, progress);
+      ctx.representatives[root] = ctx.placements[word].actual;
+      continue;
+    }
+    const auto index = word & ~kInputControlBit;
+    const auto &info = ctx.input.control->ifs[index];
+    if ((info.dispatch_modes & ctx.mode) != 0U) {
+      AppendInputDispatch(ctx, root, info, progress);
+    } else {
+      AppendInputIsland(ctx, root, info, progress);
+    }
+  }
+}
+
+void InputWaitFor(ScheduleInput &ctx, uint32_t source, uint32_t target) {
+  if (ctx.spots[source].lane != ctx.spots[target].lane) {
+    ctx.spots[target].waits.push_back({ctx.spots[source].lane, ctx.spots[source].progress});
+  }
+}
+void InputSubmission(ScheduleInput &ctx, uint32_t source, uint32_t target) {
+  ctx.spots[source].publish = true;
+  ctx.spots[target].row.b = std::max(ctx.spots[target].row.b, ctx.spots[source].progress);
+  ctx.result.launch_worker_index = ctx.spots[source].lane;
+}
+
+uint32_t InputEndpointSpot(const ScheduleInput &ctx, uint32_t value, InputEndpoint kind) {
+  if (kind == InputEndpoint::kKernel || kind == InputEndpoint::kRootKernel) {
+    const auto &place = ctx.placements[value];
+    return kind == InputEndpoint::kKernel ? place.actual : place.root;
+  }
+  return ctx.representatives[value];
+}
+
+void ApplyInputEdge(ScheduleInput &ctx, uint32_t source, uint32_t target, const InputGroup &group) {
+  const auto action = static_cast<InputAction>(group.action);
+  const auto source_kind = static_cast<InputEndpoint>(group.source_kind);
+  const auto target_kind = static_cast<InputEndpoint>(group.target_kind);
+  const auto target_spot = InputEndpointSpot(ctx, target, target_kind);
+  const auto source_spot = InputEndpointSpot(ctx, source, source_kind);
+  const bool exits = source_kind == InputEndpoint::kActiveExits && ctx.root_dispatch[source] != kAbsent;
+  if (action == InputAction::kSubmit) {
+    InputSubmission(ctx, source_spot, target_spot);
+    ++ctx.result.removed_launch_free_edges;
+    return;
+  }
+  if (!exits) {
+    if (action != InputAction::kSkipAt3) {
+      InputWaitFor(ctx, source_spot, target_spot);
+    }
+    return;
+  }
+  const auto dispatch = ctx.root_dispatch[source];
+  for (uint32_t lane = 0U; lane < ctx.n; ++lane) {
+    if (ctx.active_exits[dispatch * ctx.n + lane] == 0U || (action == InputAction::kSkipAt3 && lane < 2U)) {
+      continue;
+    }
+    const auto from = ctx.root_first[source] + lane;
+    if (action == InputAction::kLaunchFreeAt3 && lane == 1U) {
+      InputSubmission(ctx, from, target_spot);
+      ++ctx.result.deferred_branch_free_edges;
+    } else {
+      InputWaitFor(ctx, from, target_spot);
+    }
+  }
+}
+
+void ApplyInputRange(ScheduleInput &ctx, size_t begin, size_t end, const InputGroup &group) {
+  if ((group.modes & ctx.mode) == 0U) {
+    return;
+  }
+  const bool wide = ctx.input.wide_edges;
+  for (size_t i = begin; i < end; ++i) {
+    const auto first = ctx.input.edges[wide ? 2U * i : i];
+    const auto source = wide ? first : first >> 16U;
+    const auto target = wide ? ctx.input.edges[2U * i + 1U] : first & UINT16_MAX;
+    ApplyInputEdge(ctx, source, target, group);
+  }
+}
+
+void ApplyInputEdges(ScheduleInput &ctx) {
+  const auto common = ctx.input.control == nullptr ? ctx.pair_count : ctx.input.control->common_edge_end;
+  ApplyInputRange(ctx, 0U, ctx.input.hard_count, kHardInputGroup);
+  ApplyInputRange(ctx, ctx.input.hard_count, common, kSubmitInputGroup);
+  size_t begin = common;
+  if (ctx.input.control != nullptr) {
+    for (const auto &group : ctx.input.control->groups) {
+      ApplyInputRange(ctx, begin, group.edge_end, group);
+      begin = group.edge_end;
+    }
+    const auto range = ctx.n == 3U ? ctx.input.control->hold_at_three : ctx.input.control->hold_after_three;
+    if (ctx.n >= 3U) {
+      for (uint32_t i = 0U; i < range.count; ++i) {
+        const auto value = ctx.input.control->hold[range.offset + i];
+        ctx.result.hold_overrides.push_back(value & kInputIndexMask);
+      }
+    }
+  }
+}
+
+void AddInputIslandBarriers(ScheduleInput &ctx) {
+  std::vector<uint32_t> latest(ctx.n, kAbsent);
+  uint32_t island = kAbsent;
+  for (uint32_t root = 0U; root < ctx.root_count; ++root) {
+    const auto representative = ctx.representatives[root];
+    if (ctx.spots[representative].row.op == ScheduleOp::kRunIsland) {
+      for (const auto source : latest) {
+        if (source != kAbsent) {
+          InputWaitFor(ctx, source, representative);
+        }
+      }
+      island = representative;
+    } else if (island != kAbsent) {
+      InputWaitFor(ctx, island, representative);
+    }
+    if (ctx.root_dispatch[root] != kAbsent) {
+      for (uint32_t lane = 0U; lane < ctx.n; ++lane) {
+        latest[lane] = ctx.root_first[root] + lane;
+      }
+    } else {
+      latest[ctx.spots[representative].lane] = representative;
+    }
+  }
+}
+
+void PruneInputSpot(InputSpot &spot, std::vector<uint32_t> &satisfied) {
+  std::sort(spot.waits.begin(), spot.waits.end(), [](const InputWait &a, const InputWait &b) {
+    return a.lane != b.lane ? a.lane < b.lane : a.progress > b.progress;
+  });
+  size_t kept = 0U;
+  for (const auto &wait : spot.waits) {
+    if (wait.progress > satisfied[wait.lane]) {
+      satisfied[wait.lane] = wait.progress;
+      spot.waits[kept++] = wait;
+    }
+  }
+  spot.waits.resize(kept);
+}
+
+void PruneInputWaits(ScheduleInput &ctx) {
+  for (uint32_t lane = 0U; lane < ctx.n; ++lane) {
+    std::vector<uint32_t> satisfied(ctx.n, 0U);
+    for (const auto index : ctx.spans[lane]) {
+      auto &spot = ctx.spots[index];
+      PruneInputSpot(spot, satisfied);
+      if (spot.row.op != ScheduleOp::kRunBranchDispatch) {
+        continue;
+      }
+      const auto &dispatch = ctx.result.dispatches[spot.row.a];
+      if (lane != dispatch.selector_worker_index) {
+        satisfied[dispatch.selector_worker_index] =
+            std::max(satisfied[dispatch.selector_worker_index], dispatch.enter_progress);
+      }
+      std::vector<uint32_t> common(ctx.n, UINT32_MAX);
+      for (uint32_t b = 0U; b < dispatch.alternatives.count; ++b) {
+        auto branch = satisfied;
+        const auto span = ctx.n + (dispatch.alternatives.offset + b) * ctx.n + lane;
+        for (const auto member : ctx.spans[span]) {
+          PruneInputSpot(ctx.spots[member], branch);
+        }
+        for (size_t source = 0U; source < ctx.n; ++source) {
+          common[source] = std::min(common[source], branch[source]);
+        }
+      }
+      satisfied = std::move(common);
+    }
+  }
+}
+
+void EmitInputRows(ScheduleInput &ctx) {
+  std::vector<size_t> offsets(ctx.n + 1U, 0U);
+  size_t row_count = 0U;
+  for (const auto &spot : ctx.spots) {
+    row_count += 1U + spot.waits.size();
+    offsets[spot.lane + 1U] = std::max(offsets[spot.lane + 1U], size_t{spot.progress});
+  }
+  for (size_t i = 1U; i <= ctx.n; ++i) {
+    offsets[i] += offsets[i - 1U] + 1U;
+  }
+  std::vector<uint8_t> observed(offsets.back(), 0U);
+  for (const auto &spot : ctx.spots) {
+    for (const auto &wait : spot.waits) {
+      observed[offsets[wait.lane] + wait.progress] = 1U;
+    }
+    if (spot.publish) {
+      observed[offsets[spot.lane] + spot.progress] = 1U;
+    }
+  }
+  ctx.result.rows.reserve(row_count);
+  for (size_t span = 0U; span < ctx.spans.size(); ++span) {
+    auto &row_offsets = span < ctx.n ? ctx.result.worker_offsets : ctx.result.branch_offsets;
+    row_offsets.push_back(ctx.result.rows.size());
+    for (const auto index : ctx.spans[span]) {
+      const auto &spot = ctx.spots[index];
+      const bool kernel = spot.row.op == ScheduleOp::kRunKernel || spot.row.op == ScheduleOp::kRunKernelImpl;
+      const auto diagnostic = kernel ? spot.row.a : kInputControlBit | spot.root;
+      for (const auto &wait : spot.waits) {
+        ctx.result.rows.push_back({ScheduleOp::kWait, wait.lane, wait.progress, diagnostic});
+      }
+      auto row = spot.row;
+      if (row.op == ScheduleOp::kRunIsland || observed[offsets[spot.lane] + spot.progress] != 0U) {
+        row.c = spot.progress;
+      }
+      ctx.result.rows.push_back(row);
+    }
+    if (span + 1U == ctx.n) {
+      ctx.result.worker_offsets.push_back(ctx.result.rows.size());
+    }
+  }
+  if (ctx.spans.size() > ctx.n) {
+    ctx.result.branch_offsets.push_back(ctx.result.rows.size());
+  }
+}
+}  // namespace
+
+BuildStatus BuildMultiThreadSchedule(const MultiThreadScheduleDesc &input, const KernelArrayRef &main, size_t workers,
+                                     MultiThreadSchedule &output, Diagnostic &diagnostic) {
+  output = {};
+  diagnostic = {};
+  if (workers < 2U || workers > kMaxOm2Workers) {
+    diagnostic.reason = "worker count";
+    return BuildStatus::kUnsupported;
+  }
+  ScheduleInput ctx(input, main, workers);
+  ctx.placements.resize(main.size);
+  AssignInputPositions(ctx);
+  ApplyInputEdges(ctx);
+  if (input.control != nullptr && !input.control->ifs.empty()) {
+    AddInputIslandBarriers(ctx);
+  }
+  PruneInputWaits(ctx);
+  EmitInputRows(ctx);
+  output = std::move(ctx.result);
+  return BuildStatus::kOk;
+}
+}  // namespace multithread
+}  // namespace om2
+
+#endif
+
+#if defined(OM2_LOAD_HAS_MT)
+#include "runtime/om2_dyn_diagnostics.h"
+#include "runtime/om2_dyn_common.h"
+#include <algorithm>
+#include <string>
+
+namespace om2 {
+namespace {
+struct LoadDiagnostics {
+  const Runtime &runtime;
+  const Om2ModelDef *model{nullptr};
+  const multithread::MultiThreadSchedule *schedule{nullptr};
+  void LogPlan(const LoadSelection &choice) const {
+    constexpr const char *reasons[] = {"requested_serial",          "load_multi_stream",
+                                       "model_multi_stream",        "missing_mt_view",
+                                       "missing_pool_lifecycle",    "unsupported_schedule",
+                                       "missing_pool_run",          "missing_submission_wait_run",
+                                       "missing_effective_builtin", "none",
+                                       "legacy_serial_model"};
+    OM2_LOGI_SAMPLED("[LoadPlan] model_id=%" PRIu64 " instance=%" PRIu64
+                     " requested_threads=%d mode=%s workers=%zu fallback_reason=%s",
+                     runtime.log_model_id, runtime.log_instance_id, choice.requested_threads,
+                     choice.worker_count == 0U ? "serial" : "multithread", choice.worker_count,
+                     reasons[static_cast<size_t>(choice.reason)]);
+  }
+#if OM2_LOAD_HAS_MT
+  std::string TaskName(const multithread::ScheduleRow &row) const {
+    if (row.op == multithread::ScheduleOp::kRunIsland) {
+      return "Island [root_step=" + std::to_string(row.a) + "]";
+    }
+    if (row.op == multithread::ScheduleOp::kRunBranchDispatch) {
+      return "BranchDispatch [dispatch=" + std::to_string(row.a) + "]";
+    }
+    const auto &kernel = model->program.main[row.a];
+    return std::string(kernel.RegistryKey()) + " [id=" + std::to_string(row.a) +
+           ", node=" + kernel.execution_node_name + "]";
+  }
+  void LogTask(size_t lane, const multithread::ScheduleRow &row, uint32_t progress, const std::string &branch,
+               const std::string &waits) const {
+    constexpr const char *roles[] = {"NORMAL", "MEMORY", "LAUNCH"};
+    std::string dependencies;
+    if (!waits.empty()) {
+      dependencies = " wait=[" + waits + "]";
+    }
+    if (row.b != 0U) {
+      dependencies += " wait_launch=[worker" + std::to_string(schedule->launch_worker_index) + " task " +
+                      std::to_string(row.b) + "]";
+    }
+    OM2_LOGD_SAMPLED("[LoadTask] instance=%" PRIu64 " worker=%zu(%s) task %u: %s%s%s", runtime.log_instance_id, lane,
+                     roles[schedule->worker_types[lane]], progress, TaskName(row).c_str(), branch.c_str(),
+                     dependencies.c_str());
+  }
+  void LogRows(size_t lane, size_t begin, size_t end, uint32_t progress, const std::string &branch) const {
+    std::string waits;
+    for (size_t i = begin; i < end; ++i) {
+      const auto &row = schedule->rows[i];
+      if (row.op == multithread::ScheduleOp::kWait) {
+        waits += (waits.empty() ? "" : ", ") + std::string("worker") + std::to_string(row.a) + " task " +
+                 std::to_string(row.b);
+        continue;
+      }
+      const auto *dispatch =
+          row.op == multithread::ScheduleOp::kRunBranchDispatch ? &schedule->dispatches[row.a] : nullptr;
+      const auto base =
+          dispatch != nullptr && lane == dispatch->selector_worker_index ? dispatch->enter_progress : progress;
+      progress = dispatch != nullptr ? schedule->exit_progress[dispatch->exit_progress_offset + lane] : progress + 1U;
+      LogTask(lane, row, progress, branch, waits);
+      waits.clear();
+      if (dispatch != nullptr) {
+        for (size_t b = 0U; b < dispatch->alternatives.count; ++b) {
+          const auto offset = dispatch->branch_offset_index + b * schedule->worker_types.size() + lane;
+          const auto value = schedule->alternatives[dispatch->alternatives.offset + b].selector_value;
+          LogRows(lane, schedule->branch_offsets[offset], schedule->branch_offsets[offset + 1U], base,
+                  " branch(dispatch=" + std::to_string(row.a) + ", value=" + std::to_string(value) + ")");
+        }
+      }
+    }
+  }
+#endif
+};
+}  // namespace
+
+void DescribeSerialLoad(const Runtime &runtime, const LoadSelection &choice) {
+  LoadDiagnostics{runtime}.LogPlan(choice);
+}
+#if OM2_LOAD_HAS_MT
+void DescribeMultithreadLoad(const Runtime &runtime, const Om2ModelDef &model, const LoadSelection &choice,
+                             const multithread::MultiThreadSchedule &schedule) {
+  const LoadDiagnostics log{runtime, &model, &schedule};
+  log.LogPlan(choice);
+  if (!Om2IsLogEnable(DLOG_DEBUG)) {
+    return;
+  }
+  const auto n = schedule.worker_types.size();
+  for (size_t lane = 0U; lane < n; ++lane) {
+    log.LogRows(lane, schedule.worker_offsets[lane], schedule.worker_offsets[lane + 1U], 0U, "");
+  }
+}
+#endif
+int32_t StartSerialExec(Exec &) {
+  return ACL_SUCCESS;
+}
+void StopSerialExec(Exec &) {}
+}  // namespace om2
+#endif

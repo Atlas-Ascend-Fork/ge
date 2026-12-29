@@ -10,7 +10,9 @@
 
 #include "runtime/om2_dyn_runtime_internal.h"
 #include "runtime/om2_dyn_runtime_detail.h"
+#include "runtime/om2_dyn_diagnostics.h"
 #include <set>
+#include <atomic>
 
 namespace om2 {
 template <typename T>
@@ -151,36 +153,56 @@ struct OM2_PRIVATE StreamCoreLimitGuard {
   }
 };
 #endif
-RuntimeImpl::RuntimeImpl(const Plan &plan) : chains_(plan.model->chains.count), plan_(plan), kOm2Model(*plan.model) {}
+RuntimeImpl::RuntimeImpl(const Plan &plan)
+    : chains_(plan.model->chains.count), plan_(plan), exec_ops_(&plan.exec), kOm2Model(*plan.model) {}
+
+#if defined(OM2_RUNTIME_HAS_MT)
+RuntimeImpl::RuntimeImpl(std::unique_ptr<SelectedPlan> selected)
+    : selected_plan_(std::move(selected)),
+      chains_(selected_plan_->plan.model->chains.count),
+      plan_(selected_plan_->plan),
+      exec_ops_(&plan_.exec),
+      kOm2Model(*plan_.model) {}
+#endif
 
 RuntimeImpl::~RuntimeImpl() {
   ReleaseValues();
 }
 
 ExecView RuntimeImpl::ExecutionView() {
-  return {chains_.data(),
-          {run_entries_[0].data(), run_entries_[1].data(), run_entries_[2].data()},
-          {run_entries_[0].size(), run_entries_[1].size(), run_entries_[2].size()},
-          tensor_padding_size_};
+  ExecView view{chains_.data(),
+                {run_entries_[0].data(), run_entries_[1].data(), run_entries_[2].data()},
+                {run_entries_[0].size(), run_entries_[1].size(), run_entries_[2].size()},
+                tensor_padding_size_,
+                &plan_};
+#if defined(OM2_RUNTIME_HAS_MT)
+  view.schedule = selected_plan_ == nullptr ? nullptr : &selected_plan_->schedule;
+#endif
+  return view;
 }
 
 OM2_COLD_NOINLINE aclError RuntimeImpl::Load(const GertModelLoadConfig &config) {
   if (state_ != State::kCreated) {
     return kFailed;
   }
-  kernel_trace_enabled = Om2IsLogEnable(DLOG_INFO);
-  if (kernel_trace_enabled) {
-    OM2_LOGI("[KernelTrace] Start model tracing.");
+  const bool log_assignment = Om2IsLogEnable(DLOG_INFO);
+  const bool trace = Om2IsLogEnable(DLOG_DEBUG);
+  if (trace && plan_.debug_exec != nullptr) {
+    exec_ops_ = plan_.debug_exec;
   }
   ParsedLoadConfig parsed;
   OM2_ASSERT_SUCCESS(ParseLoadConfig(kOm2Model, config, parsed));
   instance_handle_ = config.instance_handle;
   model_id_ = config.model_id;
+  if (log_assignment || trace) {
+    static std::atomic<uint64_t> next_instance{1U};
+    log_instance_id = next_instance.fetch_add(1U, std::memory_order_relaxed);
+    log_model_id = model_id_;
+  }
   OM2_DISMISSABLE_GUARD(load_failure, [this]() {
     state_ = State::kFailed;
     ReleaseValues();
   });
-  OM2_ASSERT_SUCCESS(ValidatePorts());
   OM2_ASSERT_SUCCESS(InitSerializedResources());
   OM2_ASSERT_SUCCESS(BuildSpaceRegistries(parsed.libraries.data(), parsed.libraries.size()));
   OM2_ASSERT_SUCCESS(RestoreCustomOpBinaries(parsed.binaries.data(), parsed.binaries.size()));
@@ -192,6 +214,13 @@ OM2_COLD_NOINLINE aclError RuntimeImpl::Load(const GertModelLoadConfig &config) 
   OM2_ASSERT_SUCCESS(
       exec_constants_.Initialize(plan_.exec_const, chains_, parsed.exec_const_data, parsed.exec_const_size));
   OM2_ASSERT_SUCCESS(BindLoadValues(parsed));
+  OM2_ASSERT_SUCCESS(InitializeSelectedExec(log_assignment));
+  state_ = State::kLoaded;
+  OM2_DISMISS_GUARD(load_failure);
+  return kOk;
+}
+
+OM2_COLD_NOINLINE aclError RuntimeImpl::InitializeSelectedExec(bool log_assignment) {
   OM2_ASSERT_SUCCESS(InitContexts(kOm2Model.program.init, kInitKernelPhase));
   OM2_ASSERT_SUCCESS(InitContexts(kOm2Model.program.main, kMainKernelPhase));
   OM2_ASSERT_SUCCESS(InitContexts(kOm2Model.program.deinit, kDeInitKernelPhase));
@@ -199,16 +228,19 @@ OM2_COLD_NOINLINE aclError RuntimeImpl::Load(const GertModelLoadConfig &config) 
     OM2_ASSERT_SUCCESS(InitTensorPaddingSize());
   }
   const auto view = ExecutionView();
-  OM2_ASSERT_SUCCESS(plan_.exec.create(*this, view, exec_));
+  OM2_ASSERT_SUCCESS(exec_ops_->create(*this, view, exec_));
   OM2_ASSERT_SUCCESS(InitGeneratedOutputs());
-  OM2_ASSERT_SUCCESS(plan_.exec.init(*exec_));
+  OM2_ASSERT_SUCCESS(exec_ops_->init(*exec_));
+  init_completed_ = true;
   // Main may run on another stream, so initialization must finish before Load returns.
   OM2_ASSERT_SUCCESS(stream_notify_resources_.Synchronize());
-  OM2_ASSERT_SUCCESS(plan_.exec.start(*exec_));
-  state_ = State::kLoaded;
-  OM2_DISMISS_GUARD(load_failure);
-  if (kernel_trace_enabled) {
-    OM2_LOGI("[KernelTrace] End model tracing.");
+  OM2_ASSERT_SUCCESS(exec_ops_->start(*exec_));
+  if (log_assignment) {
+    try {
+      exec_ops_->describe(*exec_, load_selection_);
+    } catch (...) {
+      OM2_LOGW("OM2 load diagnostics unavailable");
+    }
   }
   return kOk;
 }
@@ -216,10 +248,6 @@ OM2_COLD_NOINLINE aclError RuntimeImpl::Load(const GertModelLoadConfig &config) 
 inline aclError RuntimeImpl::PrepareRunStream(aclrtStream stream) {
   OM2_ASSERT_SUCCESS(stream_notify_resources_.BindRunStream(stream));
   run_stream_ = stream;
-  kernel_trace_enabled = Om2IsLogEnable(DLOG_INFO);
-  if (kernel_trace_enabled) {
-    OM2_LOGI("[KernelTrace] Start model tracing.");
-  }
 #define OM2_ASSERT_SETUP(expr) OM2_ASSERT_SUCCESS(expr)
 #if defined(OM2_RUNTIME_DETERMINISTIC_LEVEL)
   OM2_ASSERT_SETUP(aclrtSetSysParamOpt(ACL_OPT_DETERMINISTIC, OM2_RUNTIME_DETERMINISTIC_LEVEL));
@@ -261,7 +289,7 @@ aclError RuntimeImpl::RunAsync(aclrtStream stream, const GertModelRunConfig &con
       (void)callbacks->report_run_info_preprocess(instance_handle_, &report);
     }
     BindRunValues(parsed);
-    run_ret = plan_.exec.main(*exec_, stream);
+    run_ret = exec_ops_->main(*exec_, stream);
   }
   if (!is_async) {
     const aclError sync_ret =
@@ -276,9 +304,6 @@ aclError RuntimeImpl::RunAsync(aclrtStream stream, const GertModelRunConfig &con
        offsetof(GertModelRunCallbacks, report_run_info_postprocess) + sizeof(callbacks->report_run_info_postprocess)) &&
       (callbacks->report_run_info_postprocess != nullptr)) {
     (void)callbacks->report_run_info_postprocess(instance_handle_, &report);
-  }
-  if (kernel_trace_enabled) {
-    OM2_LOGI("[KernelTrace] End model tracing.");
   }
   return run_ret;
 }
@@ -300,9 +325,9 @@ OM2_COLD_NOINLINE aclError RuntimeImpl::Destroy() {
     (void)aclrtSynchronizeStream(sync_run_stream_);
   }
   (void)stream_notify_resources_.Synchronize();
-  if (state_ == State::kLoaded) {
-    kernel_trace_enabled = Om2IsLogEnable(DLOG_INFO);
-    (void)plan_.exec.deinit(*exec_);
+  if (init_completed_) {
+    (void)exec_ops_->deinit(*exec_);
+    init_completed_ = false;
   }
   state_ = State::kDestroyed;
   ReleaseValues();
@@ -311,7 +336,7 @@ OM2_COLD_NOINLINE aclError RuntimeImpl::Destroy() {
 
 void RuntimeImpl::StopExec() {
   if (exec_ != nullptr) {
-    plan_.exec.stop(*exec_);
+    exec_ops_->stop(*exec_);
   }
 }
 
@@ -321,6 +346,10 @@ OM2_COLD_NOINLINE void RuntimeImpl::ReleaseValues() {
     (void)aclrtSynchronizeStream(sync_run_stream_);
   }
   (void)stream_notify_resources_.Synchronize();
+  if (init_completed_ && exec_ != nullptr) {
+    (void)exec_ops_->deinit(*exec_);
+    init_completed_ = false;
+  }
 #if defined(OM2_RUNTIME_AICPU)
   // Also covers partial Init failures, for which the deinit program did not run.
   for (auto it = cust_aicpu_bin_resources_.begin(); it != cust_aicpu_bin_resources_.end();) {
@@ -340,7 +369,7 @@ OM2_COLD_NOINLINE void RuntimeImpl::ReleaseValues() {
   }
   exec_constants_.Reset();
   if (exec_ != nullptr) {
-    plan_.exec.destroy(exec_);
+    exec_ops_->destroy(exec_);
     exec_ = nullptr;
   }
   for (auto &entries : run_entries_) {
@@ -583,6 +612,61 @@ OM2_COLD_NOINLINE aclError RuntimeImpl::BuildSpaceRegistries(const SharedLibrary
   return kOk;
 }
 
+#if defined(OM2_RUNTIME_HAS_MT)
+bool HasBuiltin(const char *type) {
+  const auto *funcs = gert::KernelRegistry::GetInstance().FindKernelFuncs(type);
+  return funcs != nullptr && funcs->run_func != nullptr;
+}
+#endif
+
+// DEBUG-only formatting: keep in the O2 runtime translation unit.
+namespace {
+void TraceText(const char *value, char *buffer, size_t capacity) noexcept {
+  constexpr char kHex[] = "0123456789abcdef";
+  size_t used = 0U;
+  if (value == nullptr) {
+    value = "<null>";
+  }
+  for (const auto *p = reinterpret_cast<const unsigned char *>(value); *p != 0U; ++p) {
+    const bool escaped = *p < 32U || *p >= 127U || *p == '\\';
+    const size_t count = escaped ? 4U : 1U;
+    if (used + count >= capacity) {
+      break;
+    }
+    if (escaped) {
+      buffer[used++] = '\\';
+      buffer[used++] = 'x';
+      buffer[used++] = kHex[*p >> 4U];
+      buffer[used++] = kHex[*p & 15U];
+    } else {
+      buffer[used++] = static_cast<char>(*p);
+    }
+  }
+  buffer[used] = '\0';
+}
+}  // namespace
+
+void TraceModelKernel(const Runtime &runtime, const Om2ModelDef &model, uint64_t round, uint32_t phase, uint32_t index,
+                      bool begin) {
+  const auto &program = model.program;
+  const auto &defs = phase == 0U ? program.init : (phase == 1U ? program.main : program.deinit);
+  const auto &kernel = defs[index];
+  char type[96]{};
+  char name[128]{};
+  TraceText(kernel.kernel_type, type, sizeof(type));
+  TraceText(kernel.execution_node_name, name, sizeof(name));
+  OM2_LOGD_SAMPLED(
+      "[KernelTrace][%s] model_id=%" PRIu64 " instance=%" PRIu64 " round=%" PRIu64 " [phase=%u][index=%u][type=%s][%s]",
+      begin ? "Begin" : "End", runtime.log_model_id, runtime.log_instance_id, round, phase, index, type, name);
+}
+
+void TraceModelBranch(const Runtime &runtime, uint64_t round, uint32_t region, uint32_t step, uint32_t selector,
+                      uint32_t value, uint32_t branch) {
+  OM2_LOGD_SAMPLED("[BranchTrace] model_id=%" PRIu64 " instance=%" PRIu64 " round=%" PRIu64
+                   " region=%u step=%u selector_chain=%u value=%u branch_region=%u",
+                   runtime.log_model_id, runtime.log_instance_id, round, region, step, selector, value, branch);
+}
+
 }  // namespace om2
 
 extern "C" OM2_EXPORT int32_t GertModelLoad(const GertModelLoadConfig *config, GertModelHandle *model_handle,
@@ -594,7 +678,33 @@ extern "C" OM2_EXPORT int32_t GertModelLoad(const GertModelLoadConfig *config, G
   if (config == nullptr || om2::kModelPlan.model == nullptr) {
     return ACL_ERROR_FAILURE;
   }
+#if defined(OM2_RUNTIME_PLAN_SET)
+  if (config->struct_size < offsetof(GertModelLoadConfig, external_notify_num) + sizeof(config->external_notify_num)) {
+    return ACL_ERROR_FAILURE;
+  }
+  size_t workers = 1U;
+  om2::LoadSelection choice;
+  const auto parse = om2::ParseRequestedWorkers(workers, choice);
+  const bool want_mt = parse == ACL_SUCCESS && om2::WantsMultithread(workers, choice);
+  if (parse != ACL_SUCCESS) {
+    return parse;
+  }
+#if defined(OM2_RUNTIME_HAS_MT)
+  std::unique_ptr<om2::SelectedPlan> selected;
+  const auto selection = want_mt ? om2::SelectLoadPlan(workers, choice, selected) : ACL_SUCCESS;
+  if (selection != ACL_SUCCESS) {
+    return selection;
+  }
+  auto runtime = selected == nullptr ? std::make_unique<om2::RuntimeImpl>(*om2::kModelPlans.serial)
+                                     : std::make_unique<om2::RuntimeImpl>(std::move(selected));
+#else
+  (void)want_mt;
+  auto runtime = std::make_unique<om2::RuntimeImpl>(*om2::kModelPlans.serial);
+#endif
+  runtime->load_selection_ = choice;
+#else
   auto runtime = std::make_unique<om2::RuntimeImpl>(om2::kModelPlan);
+#endif
   const auto ret = runtime->Load(*config);
   if (ret == ACL_SUCCESS) {
     *model_handle = static_cast<om2::Runtime *>(runtime.release());

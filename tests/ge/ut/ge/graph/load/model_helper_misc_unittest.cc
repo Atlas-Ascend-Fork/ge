@@ -10,18 +10,34 @@
 
 #include <gtest/gtest.h>
 
+#include <memory>
+#include <string>
 #include <vector>
 
+#include "common/helper/model_save_utils.h"
+#include "common/model/ge_model.h"
+#include "common/model/ge_root_model.h"
+#include "common/plugin/plugin_manager.h"
 #include "common/share_graph.h"
 #define private public
 #include "framework/common/helper/model_helper.h"
 #undef private
 #include "framework/common/framework_types_internal.h"
+#include "graph/utils/attr_utils.h"
 #include "graph/utils/graph_utils_ex.h"
 #include "stub/gert_runtime_stub.h"
 
 namespace ge {
 namespace {
+
+class TestableModelHelperMisc final : public ModelHelper {
+ public:
+  TestableModelHelperMisc() {
+    model_ = std::make_shared<GeModel>();
+    root_model_ = std::make_shared<GeRootModel>();
+  }
+  using ModelHelper::model_;
+};
 
 class UtestModelHelperMisc : public testing::Test {
  protected:
@@ -30,17 +46,20 @@ class UtestModelHelperMisc : public testing::Test {
 };
 
 TEST_F(UtestModelHelperMisc, CheckOsCpuInfoAndOppVersion_Success) {
-  ModelHelper model_helper;
-  std::vector<char> data(256);
-  ModelFileHeader *file_header = reinterpret_cast<ModelFileHeader *>(data.data());
-  file_header->need_check_os_cpu_info = static_cast<uint8_t>(OsCpuInfoCheckTyep::NO_CHECK);
-  model_helper.file_header_ = file_header;
+  TestableModelHelperMisc model_helper;
+  ModelFileHeader file_header{};
+  file_header.need_check_os_cpu_info = static_cast<uint8_t>(OsCpuInfoCheckTyep::NO_CHECK);
+  model_helper.file_header_ = &file_header;
   model_helper.is_unknown_shape_model_ = true;
   gert::GertRuntimeStub stub;
   stub.GetSlogStub().Clear();
   stub.GetSlogStub().SetLevelDebug();
+  std::string opp_version;
+  (void)GetOppVersion(opp_version);
+  ASSERT_TRUE(AttrUtils::SetStr(*model_helper.model_, "opp_version", opp_version));
   EXPECT_EQ(model_helper.CheckOsCpuInfoAndOppVersion(), SUCCESS);
-  ASSERT_TRUE(stub.GetSlogStub().FindLog(DLOG_DEBUG, "Check opp version[] success") >= 0);
+  const std::string expected_log = "Check opp version[" + opp_version + "] success";
+  ASSERT_TRUE(stub.GetSlogStub().FindLog(DLOG_DEBUG, expected_log.c_str()) >= 0);
 }
 
 TEST_F(UtestModelHelperMisc, UpdateSessionGraphId) {
@@ -128,15 +147,20 @@ TEST_F(UtestModelHelperMisc, CheckOsCpuInfoAndOppVersion_NeedCheck) {
 #if defined(__aarch64__) || defined(__arm64__)
   GTEST_SKIP() << "Model helper dump dependency is unavailable on native arm64";
 #endif
-  ModelHelper model_helper;
-  std::vector<char> data(256);
-  ModelFileHeader *file_header = reinterpret_cast<ModelFileHeader *>(data.data());
-  file_header->need_check_os_cpu_info = static_cast<uint8_t>(OsCpuInfoCheckTyep::NEED_CHECK);
-  model_helper.file_header_ = file_header;
+  TestableModelHelperMisc model_helper;
+  ModelFileHeader file_header{};
+  file_header.need_check_os_cpu_info = static_cast<uint8_t>(OsCpuInfoCheckTyep::NEED_CHECK);
+  model_helper.file_header_ = &file_header;
   model_helper.is_unknown_shape_model_ = true;
   gert::GertRuntimeStub stub;
   stub.GetSlogStub().Clear();
-  EXPECT_NE(model_helper.CheckOsCpuInfoAndOppVersion(), SUCCESS);
+  std::string current_os;
+  std::string current_cpu;
+  PluginManager::GetCurEnvPackageOsAndCpuType(current_os, current_cpu);
+  ASSERT_TRUE(AttrUtils::SetStr(*model_helper.model_, "host_env_os", current_os + "_mismatched_model_os"));
+  EXPECT_EQ(model_helper.CheckOsCpuInfoAndOppVersion(), FAILED);
+  EXPECT_GE(stub.GetSlogStub().FindLog(DLOG_ERROR, "The os/cpu type of the model does not match the current system"),
+            0);
 }
 
 TEST_F(UtestModelHelperMisc, SaveOriginalGraphToOmModel_EmptyOutputFile) {

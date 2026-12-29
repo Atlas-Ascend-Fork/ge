@@ -79,6 +79,13 @@ class ModelDescHolder {
   std::vector<std::string> out_node_name_;
 };
 
+struct ExecuteGraphVariantRequest {
+  using Builder = ge::graphStatus (*)(const ge::ExecuteGraph &, const ModelDesc &, const LoweringOption &,
+                                      ge::ExecuteGraphPtr &);
+  Builder build = nullptr;
+  ge::ExecuteGraphPtr extra;
+};
+
 class VISIBILITY_EXPORT ModelConverter {
  public:
   struct Args {
@@ -102,6 +109,8 @@ class VISIBILITY_EXPORT ModelConverter {
   ge::ExecuteGraphPtr ConvertGeModelToExecuteGraph(const ge::GeRootModelPtr &root_model) {
     return ConvertGeModelToExecuteGraph(root_model, {});
   }
+  ge::ExecuteGraphPtr ConvertGeModelToExecuteGraph(const ge::GeRootModelPtr &root_model, const Args &args,
+                                                   bool is_fallback, ExecuteGraphVariantRequest *request);
   // autofuse 离线双执行体：为原始兜底执行体（根 + 子图）单独 lowering。
   // fallback_models 为空或无兜底根（kFallbackModelKey）时返回 nullptr，调用方据此走单执行体。
   ge::ExecuteGraphPtr ConvertFallbackModelToExecuteGraph(const ge::GeRootModelPtr &root_model,

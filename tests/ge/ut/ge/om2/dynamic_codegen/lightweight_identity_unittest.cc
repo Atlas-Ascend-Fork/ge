@@ -23,6 +23,7 @@
 #include <utility>
 #include <vector>
 
+#include "common/gert_model_data_utils.h"
 #include "common/om2/dynamic_codegen/info_collect/exec_const_packer.h"
 #include "common/om2/dynamic_codegen/pass/program_optimizer.h"
 #include "common/om2/dynamic_codegen/prepare/gert_metadata_preparer.h"
@@ -246,9 +247,11 @@ class IdentityModelRunner {
     load_ = reinterpret_cast<decltype(load_)>(dlsym(library_, "GertModelLoad"));
     run_ = reinterpret_cast<decltype(run_)>(dlsym(library_, "GertModelRun"));
     unload_ = reinterpret_cast<decltype(unload_)>(dlsym(library_, "GertModelUnload"));
+    evidence_ = reinterpret_cast<decltype(evidence_)>(dlsym(library_, "Om2IdentityLoadEvidence"));
     ASSERT_NE(load_, nullptr);
     ASSERT_NE(run_, nullptr);
     ASSERT_NE(unload_, nullptr);
+    ASSERT_NE(evidence_, nullptr);
   }
   aclError Load(const ProgramInfo &program, void **io) {
     GertModelDynamicLoadConfig dynamic;
@@ -265,6 +268,9 @@ class IdentityModelRunner {
     GertModelRunOutput output;
     return run_(model_, &config, &output);
   }
+  uint32_t LoadEvidence() const {
+    return evidence_(model_);
+  }
   aclError Unload() {
     GertModelUnloadConfig config;
     GertModelUnloadOutput output;
@@ -279,6 +285,7 @@ class IdentityModelRunner {
   decltype(&GertModelLoad) load_ = nullptr;
   decltype(&GertModelRun) run_ = nullptr;
   decltype(&GertModelUnload) unload_ = nullptr;
+  uint32_t (*evidence_)(GertModelHandle) = nullptr;
 };
 
 void WriteIdentityAuditFile(const GertModelDataFile &so, char *path) {
@@ -431,6 +438,36 @@ void PrepareIdentityProgram(ProgramInfo &program, kernel::BuildTensorAttr &attr)
   ASSERT_NO_FATAL_FAILURE(BuildIdentityGraph(program, attr));
 }
 
+void AddIdentityLoadEvidence(ProgramBodyCodegenResult &generated) {
+  for (auto &artifact : generated.artifacts) {
+    if (std::string(GertGetStr(artifact.file_name)) != "runtime/om2_dyn_runtime.cc") {
+      continue;
+    }
+    std::string source(reinterpret_cast<const char *>(artifact.data.get()), artifact.data_size);
+    source += R"PROBE(
+extern "C" OM2_EXPORT uint32_t Om2IdentityLoadEvidence(GertModelHandle handle) {
+  auto &runtime = om2::AsRuntime(*static_cast<om2::Runtime *>(handle));
+  const auto &main = runtime.kOm2Model.program.main;
+  if (main.size < 5U || runtime.chains_.size() < 9U) { return 0U; }
+  uint32_t flags = 0U;
+  for (uint32_t i = 0U; i < 2U; ++i) {
+    const auto kernel = main[3U + i];
+    if (kernel.impl_type == om2::kRunFuncImpl && kernel.output_policy == om2::kOutputsCreator) { flags |= 1U << i; }
+  }
+  for (uint32_t i = 0U; i < 3U; ++i) {
+    auto &chain = runtime.chains_[6U + i];
+    if (chain.GetValue<void *>() != nullptr && chain.HasDeleter()) { flags |= 4U << i; }
+  }
+  return flags;
+}
+)PROBE";
+    artifact.data = GertMakeFileData(source.data(), source.size());
+    artifact.data_size = source.size();
+    return;
+  }
+  FAIL() << "Generated runtime TU is missing";
+}
+
 void CompileIdentityProgram(ProgramInfo &program, size_t threads, bool release, GertModelDataFile &so) {
   auto &main = program.main;
   const std::string optimization = release ? "-O2 -fvisibility=hidden" : "-O0";
@@ -442,9 +479,9 @@ void CompileIdentityProgram(ProgramInfo &program, size_t threads, bool release, 
   option.model_name = "lightweight_identity_probe";
   option.source_file_name = option.model_name + ".cpp";
   option.makefile_file_name = "Makefile";
-  option.thread_num = threads;
+  option.reserved_thread_num = threads;
   ProgramBodyCodegenResult generated;
-  ASSERT_EQ(ProgramBodyCodegen().Generate(program, option, generated), ge::SUCCESS);
+  ASSERT_EQ(program_body_fixture::GenerateLoadFixture(program, option, generated, threads > 1U), ge::SUCCESS);
   std::string source;
   for (const auto &artifact : generated.artifacts) {
     source.append(reinterpret_cast<const char *>(artifact.data.get()), artifact.data_size);
@@ -453,9 +490,11 @@ void CompileIdentityProgram(ProgramInfo &program, size_t threads, bool release, 
   EXPECT_EQ(main.kernels[4U].impl_type, KernelImplType::kRunFuncImpl);
   EXPECT_EQ(main.kernels[4U].output_policy, OutputCreatePolicy::kOutputsCreator);
   EXPECT_TRUE(main.kernels[4U].require_compute_node_info);
-  EXPECT_NE(source.find("{0U, true, false, 3U, 0U, 0U}"), std::string::npos);
-  EXPECT_NE(source.find("{0U, true, false, 4U, 0U, 0U}"), std::string::npos);
+  // Native creator actions are reconstructed from decoded policies instead of stored slot-zero records.
+  EXPECT_EQ(source.find("{0U, true, false, 3U, 0U, 0U}"), std::string::npos);
+  EXPECT_EQ(source.find("{0U, true, false, 4U, 0U, 0U}"), std::string::npos);
   EXPECT_EQ(source.find("ShareFrom("), std::string::npos);
+  ASSERT_NO_FATAL_FAILURE(AddIdentityLoadEvidence(generated));
   ASSERT_EQ(
       ge::Om2Utils::CompileGeneratedCppToSo(generated.artifacts, {option.model_name, option.model_name, 0U}, so, false),
       ge::SUCCESS);
@@ -474,6 +513,8 @@ void ExecuteIdentityProgram(ProgramInfo &program, const kernel::BuildTensorAttr 
   IdentityModelRunner runner;
   ASSERT_NO_FATAL_FAILURE(runner.Open(so));
   ASSERT_EQ(runner.Load(program, reinterpret_cast<void **>(events.data())), ACL_SUCCESS);
+  // Before any Run, both native policies decode correctly and all creator-owned outputs exist.
+  EXPECT_EQ(runner.LoadEvidence(), 31U);
 
   EXPECT_NE(runner.Run(), ACL_SUCCESS);
   events[0U] = reinterpret_cast<uintptr_t>(&shape);
@@ -488,6 +529,7 @@ void ExecuteIdentityProgram(ProgramInfo &program, const kernel::BuildTensorAttr 
   EXPECT_EQ(first_block.GetCount(0), 1U);
   EXPECT_EQ(second_block.GetCount(0), 1U);
   ASSERT_EQ(runner.Load(program, reinterpret_cast<void **>(events.data())), ACL_SUCCESS);
+  EXPECT_EQ(runner.LoadEvidence(), 31U);
   events[1U] = reinterpret_cast<uintptr_t>(&first);
   ASSERT_EQ(runner.Run(), ACL_SUCCESS);
   EXPECT_EQ(first_block.GetCount(0), 3U);
@@ -502,6 +544,7 @@ void ExecuteIdentityProgram(ProgramInfo &program, const kernel::BuildTensorAttr 
 }
 
 TEST_P(LightweightIdentityUT, GeneratedSoPreservesShapesAddressOwnershipAndBorrowedChainsAcrossRuns) {
+  const ge::om2_test::ScopedEnvVar workers("MAX_RUNTIME_CORE_NUMBER", std::to_string(std::get<0>(GetParam())).c_str());
   GertRuntimeStub stub;
   auto program = program_body_fixture::RegistryBindingProgram(false);
   kernel::BuildTensorAttr attr{};
@@ -585,7 +628,11 @@ TEST_P(LightweightIdentityUT, PointPreservesOldDeleterBorrowingSelfAliasAndEmpty
     }
   }
   const auto threads = std::get<0>(GetParam());
-  ASSERT_EQ(ProgramOptimizer(ProgramOptimizeOption{threads}).Run(program), ge::SUCCESS);
+  const ge::om2_test::ScopedEnvVar workers("MAX_RUNTIME_CORE_NUMBER", std::to_string(threads).c_str());
+  ASSERT_EQ(ProgramOptimizer(
+                ProgramOptimizeOption{threads > 1U ? ProgramOptimizeMode::kMultithread : ProgramOptimizeMode::kSerial})
+                .Run(program),
+            ge::SUCCESS);
   const std::string flags = std::get<1>(GetParam()) ? "-O2 -fvisibility=hidden" : "-O0";
   ge::GetThreadLocalContext().SetGraphOption(
       {{"ge.buildConfig", "make -s CXXFLAGS='-std=c++17 -fPIC " + flags +
@@ -595,9 +642,9 @@ TEST_P(LightweightIdentityUT, PointPreservesOldDeleterBorrowingSelfAliasAndEmpty
   option.model_name = "point_ownership";
   option.source_file_name = "point_ownership.cpp";
   option.makefile_file_name = "Makefile";
-  option.thread_num = threads;
+  option.reserved_thread_num = threads;
   ProgramBodyCodegenResult generated;
-  ASSERT_EQ(ProgramBodyCodegen().Generate(program, option, generated), ge::SUCCESS);
+  ASSERT_EQ(program_body_fixture::GenerateLoadFixture(program, option, generated, threads > 1U), ge::SUCCESS);
   for (const auto &artifact : generated.artifacts) {
     const std::string_view source(reinterpret_cast<const char *>(artifact.data.get()), artifact.data_size);
     EXPECT_EQ(source.find("PointInputPairs"), std::string_view::npos);

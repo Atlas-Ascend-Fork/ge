@@ -259,7 +259,7 @@ void CompileGatherProgram(ProgramInfo &program, GertModelDataFile &so) {
     source.append(reinterpret_cast<const char *>(artifact.data.get()), artifact.data_size);
   }
   const size_t size = program.main.kernels[1U].code_builder->GetOutputInitSpec().argument;
-  EXPECT_NE(source.find("{1U, true, false, 1U, 3U, " + std::to_string(size) + "U}"), std::string::npos);
+  EXPECT_NE(source.find("{1U, false, 3U, " + std::to_string(size) + "U}"), std::string::npos);
   EXPECT_EQ(source.find("InitInlineGertTensorDataOutput"), std::string::npos);
   ASSERT_EQ(
       ge::Om2Utils::CompileGeneratedCppToSo(generated.artifacts, {option.model_name, option.model_name, 0U}, so, false),

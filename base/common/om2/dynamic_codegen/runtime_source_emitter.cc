@@ -151,10 +151,14 @@ bool RuntimeSourceRequirements::Finalize(GeneratedProgramSources &sources, std::
   for (size_t i = 0U; i < count; ++i) {
     if (fixed[i].owner == DynamicRuntimeAssetOwner::kFixed ||
         (multithread && fixed[i].path == asset_paths::om2_dyn_program_body_mt)) {
+      std::variant<std::string_view, std::string> body = fixed[i].source;
+      if (fixed[i].path == asset_paths::om2_dyn_load) {
+        body = std::string("#define OM2_LOAD_HAS_MT ") + (multithread ? "1\n" : "0\n") + std::string(fixed[i].source);
+      }
       if ((fixed[i].path == asset_paths::om2_dyn_program_body_mt &&
            fixed[i].owner != DynamicRuntimeAssetOwner::kModel) ||
           fixed[i].source.empty() ||
-          !sources.Add(fixed[i].path, fixed[i].role, fixed[i].source,
+          !sources.Add(fixed[i].path, fixed[i].role, std::move(body),
                        multithread && fixed[i].path == asset_paths::om2_dyn_program_body_base
                            ? SourceIncludeStage::kNone
                            : fixed[i].include_stage)) {

@@ -1,0 +1,141 @@
+/**
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * This program is free software, you can redistribute it and/or modify it under the terms and conditions of
+ * CANN Open Software License Agreement Version 2.0 (the "License").
+ * Please refer to the License for details. You may not use this file except in compliance with the License.
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
+ * INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
+ * See LICENSE in the root of the software repository for the full text of the License.
+ */
+
+#include "runtime/om2_dyn_runtime_internal.h"
+#if defined(OM2_RUNTIME_PLAN_SET)
+#include "runtime/multithread/om2_dyn_multithread_schedule.h"
+#include <cerrno>
+#include <cstring>
+#include <cstdlib>
+#endif
+#if defined(OM2_RUNTIME_HAS_MT)
+#include "runtime/multithread/om2_dyn_multithread_schedule.h"
+#include "runtime/multithread/om2_dyn_worker_pool.h"
+#endif
+
+namespace om2 {
+#if defined(OM2_RUNTIME_PLAN_SET)
+aclError ParseRequestedWorkers(size_t &workers, LoadSelection &choice) {
+  workers = 1U;
+  const auto *raw = std::getenv("MAX_RUNTIME_CORE_NUMBER");
+  if (raw == nullptr) {
+    return kOk;
+  }
+  errno = 0;
+  char *end = nullptr;
+  const long value = std::strtol(raw, &end, 10);
+  if (errno == ERANGE || end == raw || *end != '\0' || value < INT32_MIN || value > INT32_MAX ||
+      value > static_cast<long>(multithread::kMaxOm2Workers)) {
+    (void)std::fprintf(stderr, "[OM2] Invalid MAX_RUNTIME_CORE_NUMBER, expected int32 <= %zu: %s\n",
+                       multithread::kMaxOm2Workers, raw);
+    return ACL_ERROR_INVALID_PARAM;
+  }
+  choice.requested_threads = static_cast<int32_t>(value);
+  if (value >= 2) {
+    workers = static_cast<size_t>(value);
+  }
+  return kOk;
+}
+bool WantsMultithread(size_t workers, LoadSelection &choice) {
+  if (workers < 2U) {
+    choice.reason = LoadFallbackReason::kRequestedSerial;
+    return false;
+  }
+  const auto *multi_stream = std::getenv("ENABLE_DYNAMIC_SHAPE_MULTI_STREAM");
+  if (multi_stream != nullptr && std::strcmp(multi_stream, "1") == 0) {
+    choice.reason = LoadFallbackReason::kLoadMultistream;
+    return false;
+  }
+  const auto model_multistream = [](const Plan &plan) {
+    const auto &resources = plan.model->metadata.model_desc;
+    return resources.reusable_stream_num > 1U || resources.attached_stream_num != 0U;
+  };
+  if (model_multistream(*kModelPlans.serial) ||
+      (kModelPlans.multithread != nullptr && model_multistream(*kModelPlans.multithread))) {
+    choice.reason = LoadFallbackReason::kModelMultistream;
+    return false;
+  }
+  if (kModelPlans.multithread == nullptr || kModelPlans.input == nullptr) {
+    choice.reason = LoadFallbackReason::kMissingView;
+    return false;
+  }
+  return true;
+}
+
+#endif
+
+#if defined(OM2_RUNTIME_HAS_MT)
+namespace {
+void BindHoldAddrOverrides(SelectedPlan &selected, const Plan &source,
+                           const multithread::MultiThreadScheduleDesc &input, size_t workers) {
+  selected.model = *source.model;
+  const auto &program = source.model->program;
+  const KernelArrayRef kernels = program.main;
+  selected.main.assign(kernels.begin(), kernels.end());
+  const auto range = workers == 3U ? input.control->hold_at_three : input.control->hold_after_three;
+  static constexpr const char *hold_types[] = {"FreeMemoryHoldAddr", "FreeMemHbmHoldAddr", "FreeBatchHbmHoldAddr"};
+  for (uint32_t i = 0U; i < range.count; ++i) {
+    const auto encoded = input.control->hold[range.offset + i];
+    const auto index = encoded & multithread::kInputIndexMask;
+    const auto kind = (encoded >> 30U) - 1U;
+    auto &kernel = selected.main[index];
+    kernel.kernel_type = hold_types[kind];
+  }
+  // The owner, array, model, and Plan have their final storage before publishing borrowed pointers.
+  selected.model.program.main = {selected.main.data(), selected.main.size()};
+  selected.plan.model = &selected.model;
+}
+}  // namespace
+
+aclError SelectLoadPlan(size_t workers, LoadSelection &choice, std::unique_ptr<SelectedPlan> &selected) {
+  selected.reset();
+  const auto *mt_plan = kModelPlans.multithread;
+  if (!WorkerPoolAdapter::ProbeLifecycle()) {
+    choice.reason = LoadFallbackReason::kMissingLifecycle;
+    return kOk;
+  }
+  const auto &input = *kModelPlans.input;
+  auto candidate = std::make_unique<SelectedPlan>(*mt_plan);
+  multithread::Diagnostic diagnostic;
+  const auto status = multithread::BuildMultiThreadSchedule(input, mt_plan->model->program.main, workers,
+                                                            candidate->schedule, diagnostic);
+  if (status == multithread::BuildStatus::kUnsupported) {
+    choice.reason = LoadFallbackReason::kUnsupported;
+    return kOk;
+  }
+  if (status != multithread::BuildStatus::kOk) {
+    (void)std::fprintf(stderr, "[OM2] MT schedule failed status=%u workers=%zu: %s\n", static_cast<uint32_t>(status),
+                       workers, diagnostic.reason == nullptr ? "" : diagnostic.reason);
+    return kFailed;
+  }
+  if (!WorkerPoolAdapter::Probe(candidate->schedule.RequiresSubmissionWait())) {
+    choice.reason = candidate->schedule.RequiresSubmissionWait() ? LoadFallbackReason::kMissingSubmissionRun
+                                                                 : LoadFallbackReason::kMissingRun;
+    return kOk;
+  }
+  if (!candidate->schedule.hold_overrides.empty()) {
+    BindHoldAddrOverrides(*candidate, *mt_plan, input, workers);
+  }
+  const size_t mode = workers == 2U ? 0U : (workers == 3U ? 1U : 2U);
+  const auto &required = candidate->plan.required_builtins[mode];
+  for (const auto *type : required) {
+    if (!HasBuiltin(type)) {
+      choice.reason = LoadFallbackReason::kMissingBuiltin;
+      return kOk;
+    }
+  }
+  choice.worker_count = workers;
+  choice.reason = LoadFallbackReason::kNone;
+  selected = std::move(candidate);
+  return kOk;
+}
+#endif
+
+}  // namespace om2
