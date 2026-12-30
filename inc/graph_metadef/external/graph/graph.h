@@ -124,10 +124,10 @@ class GE_FUNC_DEV_VISIBILITY GE_FUNC_HOST_VISIBILITY Graph {
   graphStatus GetName(AscendString &name) const;
 
   ///
-  /// Set is need train iteration.
-  /// If set true, it means this graph need to be run iteration some
-  /// times(according variant "npu_runconfig/iterations_per_loop").
-  /// @param need_iteration need_iteration:whether to set iteration or not
+  /// Marks whether the compute graph needs iterative execution.
+  /// Only compute graphs support this API. Calling it on a graph constructed
+  /// with C_GRAPH_EXECUTE reports E18888 and does not set the iteration flag.
+  /// @param need_iteration Whether to enable iterative execution.
   ///
   void SetNeedIteration(bool need_iteration);
 
