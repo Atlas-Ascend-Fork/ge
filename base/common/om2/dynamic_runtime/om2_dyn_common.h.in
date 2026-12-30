@@ -45,6 +45,12 @@ OM2_PRIVATE inline OM2_COLD_NOINLINE aclError LogOm2Failure(const aclError ret, 
   (void)std::fflush(stderr);
   return ret;
 }
+OM2_PRIVATE inline OM2_COLD_NOINLINE aclError LogOm2Failure(const aclError ret, uint32_t phase, uint32_t index) {
+  (void)std::fprintf(stderr, "[OM2][ProgramBody] RunKernel failed, phase=%u index=%u ret=%d\n", phase, index,
+                     static_cast<int32_t>(ret));
+  (void)std::fflush(stderr);
+  return ret;
+}
 }  // namespace om2
 
 #define OM2_ASSERT_SUCCESS(expr)                   \
@@ -54,3 +60,11 @@ OM2_PRIVATE inline OM2_COLD_NOINLINE aclError LogOm2Failure(const aclError ret, 
       return ::om2::LogOm2Failure(om2_ret, #expr); \
     }                                              \
   } while (false)
+
+// Only called after Load sampled the corresponding level; never re-query it on Run.
+#define OM2_LOGD_SAMPLED(fmt, ...)                                                                                    \
+  DlogRecord(OM2_MODULE_NAME, DLOG_DEBUG, "[%s:%d] %" PRIu64 " [%s] %s: " fmt, DLOG_FILE_NAME, __LINE__, Om2GetTid(), \
+             OM2_LOG_HEADER, __FUNCTION__, ##__VA_ARGS__)
+#define OM2_LOGI_SAMPLED(fmt, ...)                                                                                   \
+  DlogRecord(OM2_MODULE_NAME, DLOG_INFO, "[%s:%d] %" PRIu64 " [%s] %s: " fmt, DLOG_FILE_NAME, __LINE__, Om2GetTid(), \
+             OM2_LOG_HEADER, __FUNCTION__, ##__VA_ARGS__)

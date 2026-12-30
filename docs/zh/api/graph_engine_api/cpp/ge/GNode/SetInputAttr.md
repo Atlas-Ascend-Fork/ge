@@ -11,7 +11,7 @@
 
 ## 功能说明
 
-设置Graph的输入属性，泛型属性接口，属性类型为attr\_value。
+设置当前GNode指定输入端口的属性，泛型属性接口，属性类型为AttrValue。
 
 ## 函数原型
 
@@ -24,7 +24,7 @@ graphStatus SetInputAttr(const AscendString &name, uint32_t input_index, const A
 | 参数名 | 输入/输出 | 说明 |
 | --- | --- | --- |
 | name | 输入 | 输入属性名。 |
-| input_index | 输入 | 输入节点索引。 |
+| input_index | 输入 | 输入端口索引。 |
 | attr_value | 输入 | 输入的属性值。 |
 
 ## 返回值说明

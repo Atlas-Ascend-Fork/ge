@@ -30,6 +30,7 @@
 #include "loop_op_overrides.h"
 #include "ascir_ops.h"
 #include "utils/autofuse_utils.h"
+#include "can_fuse/backend/backend_utils.h"
 
 namespace ge {
 namespace ascir_op = af::ascir_op;
@@ -981,13 +982,17 @@ class AscOverrides final : public OpOverrides {
     GE_WARN_ASSERT(false, "RandInt64 %s", CseKey<UnimplementOp>(x1, x2, x3, x4).c_str());
   }
 
-  CseVar Cast(const CseVar &x, ge::DataType dst_type) override {
-    const auto cse_key = CseKey<ascir_op::Cast>(x, dst_type);
+  CseVar Cast(const CseVar &x, ge::DataType dst_type, bool auto_inserted = false) override {
+    const auto cse_key = CseKey<ascir_op::Cast>(x, dst_type) + (auto_inserted ? ":auto_inserted" : "");
     auto cached_var = LookUp(cse_key);
     if (cached_var.IsValid()) {
       return cached_var;
     }
     auto op = MakeAscVar<ascir_op::Cast>(dst_type, x);
+    if (auto_inserted) {
+      GE_WARN_ASSERT(op.Src() != nullptr);
+      GE_WARN_ASSERT(AttrUtils::SetBool(op.Src()->GetOpDesc(), kAutoFuseInsertedCastAttr, true));
+    }
     return MakeCse(cse_key, op);
   }
 

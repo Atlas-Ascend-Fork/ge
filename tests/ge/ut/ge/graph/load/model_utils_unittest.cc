@@ -99,6 +99,16 @@ TEST_F(UtestModelUtils, get_rt_address_and_mem_type) {
   VarManager::Instance(runtime_param.session_id)->Destroy();
 }
 
+TEST_F(UtestModelUtils, init_runtime_params_session_id_above_int64_max) {
+  const uint64_t session_id = 0x8000000000000001ULL;
+  std::shared_ptr<ge::GeModel> ge_model = std::make_shared<ge::GeModel>();
+  (void)AttrUtils::SetInt(ge_model, MODEL_ATTR_SESSION_ID, static_cast<int64_t>(session_id));
+
+  RuntimeParam runtime_param;
+  EXPECT_EQ(ModelUtils::InitRuntimeParams(ge_model, runtime_param, 0U), SUCCESS);
+  EXPECT_EQ(runtime_param.session_id, session_id);
+}
+
 TEST_F(UtestModelUtils, get_var_addr_rdma_hbm) {
   uint8_t test = 2;
   uint8_t *pf = &test;

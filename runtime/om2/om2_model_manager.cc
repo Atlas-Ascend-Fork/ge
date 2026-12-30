@@ -10,6 +10,9 @@
 
 #include "om2_model_manager.h"
 
+#include <utility>
+#include <vector>
+
 #include "common/ge_common/debug/ge_log.h"
 #include "common/ge_common/ge_inner_error_codes.h"
 #include "common/checker.h"
@@ -67,32 +70,43 @@ ge::Status Om2ModelManager::RunModel(const uint32_t model_id, void *const stream
 }
 
 ge::Status Om2ModelManager::UnloadModel(uint32_t model_id) {
-  const std::lock_guard<std::mutex> lock(mutex_);
-  const auto iter = model_map_.find(model_id);
-  if (iter == model_map_.end()) {
-    GELOGI("[OM2] Model %u not found, return SUCCESS (idempotent)", model_id);
-    return SUCCESS;
+  std::shared_ptr<gert::Om2ModelExecutor> executor;
+  {
+    const std::lock_guard<std::mutex> lock(mutex_);
+    const auto iter = model_map_.find(model_id);
+    if (iter == model_map_.end()) {
+      GELOGI("[OM2] Model %u not found, return SUCCESS (idempotent)", model_id);
+      return SUCCESS;
+    }
+    executor = std::move(iter->second);
+    model_map_.erase(iter);
   }
-
-  model_map_.erase(iter);
+  // 析构可能触发 dump 卸载码流下发（H2D + AICPU RPC），必须在锁外进行，避免阻塞并发加载/执行。
+  executor.reset();
   GELOGI("[OM2] Unload model %u success", model_id);
   return SUCCESS;
 }
 
 ge::Status Om2ModelManager::UnloadSessionModels(uint64_t session_id) {
-  const std::lock_guard<std::mutex> lock(mutex_);
-  bool device_selected = false;
-  for (auto it = model_map_.begin(); it != model_map_.end();) {
-    if (it->second->SessionId() != session_id) {
-      ++it;
-      continue;
+  std::vector<std::shared_ptr<gert::Om2ModelExecutor>> executors;
+  {
+    const std::lock_guard<std::mutex> lock(mutex_);
+    bool device_selected = false;
+    for (auto it = model_map_.begin(); it != model_map_.end();) {
+      if (it->second->SessionId() != session_id) {
+        ++it;
+        continue;
+      }
+      if (!device_selected) {
+        GE_CHK_STATUS_RET(ModelUtils::SetDevice(GetContext().DeviceId()), "[OM2] Set device failed during finalize.");
+        device_selected = true;
+      }
+      executors.emplace_back(std::move(it->second));
+      it = model_map_.erase(it);
     }
-    if (!device_selected) {
-      GE_CHK_STATUS_RET(ModelUtils::SetDevice(GetContext().DeviceId()), "[OM2] Set device failed during finalize.");
-      device_selected = true;
-    }
-    it = model_map_.erase(it);
   }
+  // 同上：锁外析构，避免 dump 卸载 RPC 阻塞并发加载/执行。
+  executors.clear();
   return SUCCESS;
 }
 

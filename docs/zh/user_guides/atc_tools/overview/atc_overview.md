@@ -51,7 +51,7 @@
 
     由于数据只能线性存储，因此这四个维度有对应的顺序。不同深度学习框架会按照不同的顺序存储特征图数据，比如Caffe，排列顺序为\[Batch, Channels, Height, Width\]，即NCHW；TensorFlow中，排列顺序为\[Batch, Height, Width, Channels\]，即NHWC。
 
-    如下图所示，以一张格式为RGB的图片为例，NCHW中，C排列在外层，每个通道内，像素紧挨在一起，实际存储的是“RRRRRRGGGGGGBBBBBB”，即同一通道的所有像素值顺序存储在一起；而NHWC中C排列在最内层，每个通道内，像素间隔挨在一起，实际存储的则是“RGBRGBRGBRGBRGBRGB”，即多个通道的同一位置的像素值顺序存储在一起。
+    如下图所示，以一张格式为RGB的图片为例，NCHW中，C排列在外层，实际存储的是“RRRRRRGGGGGGBBBBBB”，即同一通道的所有像素值顺序存储在一起；而NHWC中C排列在最内层，实际存储的则是“RGBRGBRGBRGBRGBRGB”，即多个通道的同一位置的像素值顺序存储在一起。
 
     ![NCHW和NHWC示意图](../figures/nchw_and_nhwc.png)
 
@@ -147,7 +147,7 @@ ATC工具运行前需要准备环境和模型，本节给出ATC工具的运行�
 
     1. 调用框架Parser功能，将主流框架的模型格式转换成CANN模型格式。
     2. 图准备阶段：该阶段会完成原图优化以及Infershape推导（设置算子输出的shape和dtype）等功能。
-    3. 图拆分阶段：GE（Graph Engine，图引擎）根据引擎拆分多个子图。
+    3. 图拆分阶段：GE（Graph Engine，图引擎）根据引擎拆分为多个子图。
     4. 图优化阶段：GE将拆分后的子图进行优化，优化时按照当前子图流程对AI Core算子进行预编译和UB（Unified Buffer）融合，然后根据算子信息库中算子信息找到算子实现将其编译成算子kernel（算子的\*.o与\*.json），最后将优化后子图返回给GE。优化后的子图合并为整图，再进行整图优化。
 
         <!-- npu="960,950" id1 -->

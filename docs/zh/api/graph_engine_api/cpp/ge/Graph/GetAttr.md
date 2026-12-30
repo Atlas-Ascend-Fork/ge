@@ -23,7 +23,7 @@ graphStatus GetAttr(const AscendString &name, AttrValue &attr_value) const
 
 | 参数名 | 输入/输出 | 说明 |
 | --- | --- | --- |
-| name | 输出 | 返回Graph的属性名称。 |
+| name | 输入 | 待查询的Graph属性名称。 |
 | attr_value | 输出 | 返回Graph的属性值。 |
 
 ## 返回值说明

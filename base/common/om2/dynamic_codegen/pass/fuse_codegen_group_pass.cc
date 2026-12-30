@@ -154,7 +154,7 @@ void PlanSerialFusedGroups(const ProgramInfo &program_info, std::vector<SerialFu
 
 ge::Status FuseCodegenGroupPass::Run(ProgramInfo &program_info, const ProgramOptimizeOption &option, bool &changed) {
   changed = false;
-  if (option.thread_num > 1U) {
+  if (option.IsMultithread()) {
     return ge::SUCCESS;
   }
   std::vector<SerialFusedGroupPlan> groups;

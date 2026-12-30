@@ -481,6 +481,15 @@ struct GertModelDynamicLoadConfig {
 };
 
 /**
+ * @brief GertModelLoad 的可选加载配置容器。
+ * @since 1.0（兼容扩展，GERT_EXECUTOR_VERSION 未抬升）。
+ */
+struct GertModelLoadOptions {
+  uint64_t struct_size = sizeof(GertModelLoadOptions);  // 布局变化时更新。
+  uint64_t input_fusion_size = 0;                       // 输入，host 小输入合并拷贝的阈值（字节），0 表示关闭。
+};
+
+/**
  * @brief GertModelLoad 的加载参数。
  */
 struct GertModelLoadConfig {
@@ -509,6 +518,7 @@ struct GertModelLoadConfig {
   uint64_t external_notify_num = 0;                            // 输入，外部 Notify 个数。
   void *external_allocator = nullptr;                          // 输入，借用的 gert::Allocators 集合。
   const GertModelDynamicLoadConfig *dynamic_config = nullptr;  // 输入，可选动态加载配置。
+  const GertModelLoadOptions *options = nullptr;               // 输入，可选加载配置，nullptr 表示全部采用默认值。
 };
 
 /**

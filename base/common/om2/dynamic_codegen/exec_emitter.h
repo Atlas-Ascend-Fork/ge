@@ -28,9 +28,10 @@ struct DirectMainRuns {
     if (!names.empty()) {
       out << "\n";
     }
-    for (const auto &name : names) {
+    for (size_t i = 0U; i < names.size(); ++i) {
+      const auto &name = names[i];
       if (name.empty()) {
-        out << "    { nullptr, {nullptr, 0U} },\n";
+        out << "    {nullptr, {nullptr, 0U}},\n";
       } else {
         out << "    {" << name << "Ops, {" << name << ", sizeof(" << name << ") / sizeof(" << name << "[0])}},\n";
       }
@@ -40,21 +41,21 @@ struct DirectMainRuns {
   }
 };
 
-void BuildSharedExecPlan(DynamicProgramModel &model);
-std::string EmitBoundExecSupport(const DynamicProgramModel &model);
+class SharedPlanData;
 
-std::vector<FusedGroupInfo> AnalyzeFusableGroups(const DynamicProgramModel &model);
+void BuildSharedExecPlan(DynamicProgramModel &model);
+void MergeSharedExecBodies(DynamicProgramModel &serial, DynamicProgramModel &mt);
+std::string EmitViewExecBindings(const DynamicProgramModel &model, const std::string &prefix, bool emit_bodies,
+                                 SharedPlanData &shared);
+bool EmitUnboundMtEntries(const DynamicProgramModel &model, std::string &output);
+
+std::vector<FusedGroupInfo> AnalyzeFusableGroups(const DynamicProgramModel &model,
+                                                 const std::vector<SerialFusedGroupPlan> &plans);
 
 void CollectFusedMemberKernels(const std::vector<FusedGroupInfo> &groups, const DynamicProgramModel &model,
                                std::set<uint32_t> &members);
 
 bool EmitMainProgramCalls(const DynamicProgramModel &program_model, DirectMainRuns &runs, std::string &output);
-
-std::string EmitKernelImplSupport(const DynamicProgramModel &program_model);
-
-std::string EmitMultiThreadProgramConfig(const DynamicProgramModel &program_model);
-
-std::string EmitMultiThreadProgramSupport(const DynamicProgramModel &program_model);
 
 }  // namespace codegen_detail
 }  // namespace om2

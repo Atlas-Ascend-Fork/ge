@@ -29,6 +29,8 @@ class ShapeRefiner {
   static graphStatus DoInferShapeAndTypeForRunning(const ConstNodePtr &node, Operator &op, const bool before_subgraph);
   static graphStatus InferShapeAndTypeForRunning(const NodePtr &node, Operator &op, const bool before_subgraph);
   static void ClearContextMap();
+  static void MergeWhileLoopShape(GeShape entry_shape, const GeShape &body_shape, GeTensorDesc &output,
+                                  bool &need_infer_again);
   static graphStatus CreateInferenceContext(const NodePtr &node, InferenceContextPtr &inference_context);
   static graphStatus CreateInferenceContext(const NodePtr &node, ResourceContextMgr *const resource_context_mgr,
                                             InferenceContextPtr &inference_context);

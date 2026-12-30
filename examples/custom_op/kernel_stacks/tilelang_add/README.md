@@ -95,9 +95,9 @@ bash run.sh
 
 `run.sh` 依次执行 3 个步骤：
 
-1. 构建 `libcust_opapi.so` 和 `tilelang_add_session_run`，将 `add_custom_kernel.py` 安装到 OPP 包
-2. 确认 kernel 源码已在 OPP 包中
-3. 运行测试程序（`CompileGraph` 触发 TileLang 在线编译，然后执行并校验精度）
+1. 构建 `libcust_opapi.so` 和 `tilelang_add_session_run`，安装 OPP 包并确认其中包含 `add_custom_kernel.py`。
+2. 运行测试程序，由 `CompileGraph` 触发 TileLang 在线编译，然后执行并校验精度。
+3. 打印样例运行完成的消息。
 
 > **注意**：本样例不在 `run.sh` 中预编译 TileLang kernel。kernel 编译发生在 `session_run` 调用 `CompileGraph` 时，由 GE 回调 `CompilableOp::Compile` 触发。
 
@@ -106,9 +106,10 @@ bash run.sh
 ```text
 [INFO] Step 1/3: build custom op library and session_run
 ...
+[INFO] kernel source installed in OPP package.
 [INFO] Step 2/3: run session test (CompileGraph triggers TileLang online compilation)
 CompileGraph (triggers TileLang online compilation)...
-Compiling TileLang kernel: python3 ".../add_custom_kernel.py" 4096 "/tmp/tilelang_XXXXXX.so" 2>&1
+Compiling TileLang kernel (same-machine NPU required)
 Kernel .so saved to: ...
 TileLang kernel compiled and loaded, key=4096, so=...
 Precision check passed, max_error=0

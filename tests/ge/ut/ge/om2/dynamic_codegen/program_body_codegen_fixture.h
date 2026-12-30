@@ -35,6 +35,8 @@
 #include "common/om2/dynamic_codegen/info_collect/kernel/memory/memory_kernel_code_builder.h"
 #include "common/om2/dynamic_codegen/program_body_codegen.h"
 #include "common/om2/codegen/emitter/stable_parts/stable_part_provider.h"
+#include "common/om2/dynamic_codegen/multithread_schedule_desc.h"
+#include "common/om2/dynamic_runtime/om2_dyn_runtime_api.h"
 #include "exe_graph/lowering/buffer_pool.h"
 #include "common/om2/dynamic_codegen/prepare/model_desc_builder.h"
 #include "depends/ascendcl/src/ascendcl_stub.h"
@@ -44,6 +46,43 @@
 namespace gert {
 namespace om2 {
 namespace program_body_fixture {
+// Test-only adapter: compilation chooses available views; Load chooses worker count.
+inline ge::Status GenerateLoadFixture(ProgramInfo &program, const ProgramBodyCodegenOption &option,
+                                      ProgramVariantsCodegenResult &generated, const bool include_mt = true) {
+  ProgramVariants variants;
+  variants.serial = program;
+  if (include_mt) {
+    variants.multithread = std::make_unique<ProgramInfo>(program);
+  }
+  const auto status = ProgramBodyCodegen().Generate(variants, option, generated);
+  if (status == ge::SUCCESS) {
+    program.exec_const_blob = generated.exec_const_blob;
+  }
+  return status;
+}
+inline ge::Status GenerateLoadFixture(ProgramInfo &program, const ProgramBodyCodegenOption &option,
+                                      ProgramBodyCodegenResult &generated, const bool include_mt = true) {
+  ProgramVariantsCodegenResult variants;
+  const auto status = GenerateLoadFixture(program, option, variants, include_mt);
+  generated.artifacts = std::move(variants.artifacts);
+  return status;
+}
+inline bool BuildFixtureSchedule(const ProgramInfo &program, const size_t workers,
+                                 ::om2::multithread::MultiThreadSchedule &schedule) {
+  MultiThreadScheduleDescStorage input;
+  if (BuildMultiThreadScheduleDesc(program.main, input) != ge::GRAPH_SUCCESS) {
+    return false;
+  }
+  std::vector<::om2::KernelDef> main(program.main.kernels.size());
+  for (size_t i = 0U; i < main.size(); ++i) {
+    main[i].impl_type = static_cast<uint32_t>(program.main.kernels[i].impl_type);
+  }
+  ::om2::multithread::MultiThreadScheduleDescControl control{};
+  ::om2::multithread::Diagnostic diagnostic;
+  return ::om2::multithread::BuildMultiThreadSchedule(input.View(control),
+                                                      ::om2::KernelArrayRef{main.data(), main.size()}, workers,
+                                                      schedule, diagnostic) == ::om2::multithread::BuildStatus::kOk;
+}
 inline ge::graphStatus LifecycleInit(KernelContext *context) {
   auto *events = context->GetInputValue<uintptr_t *>(0U);
   if (events == nullptr) {
@@ -275,7 +314,7 @@ inline ProgramBodyCodegenOption StreamCoreOption(const size_t threads, const boo
   option.model_name = "stream_core_" + std::to_string(threads) + (enable_limits ? "" : "_disabled");
   option.source_file_name = option.model_name + ".cpp";
   option.makefile_file_name = "Makefile";
-  option.thread_num = threads;
+  option.reserved_thread_num = threads;
   if (enable_limits) {
     option.stream_cube_cores = 10;
     option.stream_vector_cores = 20;

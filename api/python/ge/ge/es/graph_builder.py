@@ -804,6 +804,8 @@ class GraphBuilder:
             raise TypeError("Attribute name must be a string")
         if not isinstance(value, int):
             raise TypeError("Value must be an integer")
+        if tensor.get_owner_builder() is not self:
+            raise ValueError("Tensor must belong to this GraphBuilder")
 
         if (
             esb_lib.EsSetInt64AttrForTensor(
@@ -836,6 +838,8 @@ class GraphBuilder:
             raise TypeError("Attribute name must be a string")
         if not isinstance(value, str):
             raise TypeError("Value must be a string")
+        if tensor.get_owner_builder() is not self:
+            raise ValueError("Tensor must belong to this GraphBuilder")
 
         if (
             esb_lib.EsSetStringAttrForTensor(
@@ -871,6 +875,8 @@ class GraphBuilder:
             raise TypeError("Attribute name must be a string")
         if not isinstance(value, bool):
             raise TypeError("Value must be a boolean")
+        if tensor.get_owner_builder() is not self:
+            raise ValueError("Tensor must belong to this GraphBuilder")
 
         if (
             esb_lib.EsSetBoolAttrForTensor(
@@ -903,6 +909,8 @@ class GraphBuilder:
             raise TypeError("Attribute name must be a string")
         if not isinstance(value, int):
             raise TypeError("Value must be an integer")
+        if tensor.get_owner_builder() is not self:
+            raise ValueError("Tensor must belong to this GraphBuilder")
 
         if (
             esb_lib.EsSetInt64AttrForNode(
@@ -935,6 +943,8 @@ class GraphBuilder:
             raise TypeError("Attribute name must be a string")
         if not isinstance(value, str):
             raise TypeError("Value must be a string")
+        if tensor.get_owner_builder() is not self:
+            raise ValueError("Tensor must belong to this GraphBuilder")
 
         if (
             esb_lib.EsSetStringAttrForNode(
@@ -967,6 +977,8 @@ class GraphBuilder:
             raise TypeError("Attribute name must be a string")
         if not isinstance(value, bool):
             raise TypeError("Value must be a boolean")
+        if tensor.get_owner_builder() is not self:
+            raise ValueError("Tensor must belong to this GraphBuilder")
 
         if (
             esb_lib.EsSetBoolAttrForNode(
@@ -998,6 +1010,17 @@ class GraphBuilder:
             raise TypeError("src_tensors must be a list")
         if not all(isinstance(tensor, TensorHolder) for tensor in src_tensors):
             raise TypeError("src_tensors must be a list of TensorHolder")
+        if dst_tensor.get_owner_builder() is not self:
+            raise ValueError(
+                "Cannot add control dependency: tensors from different GraphBuilders "
+                f"('{self.name}' vs '{dst_tensor.get_owner_builder().name}')"
+            )
+        for tensor in src_tensors:
+            if tensor.get_owner_builder() is not self:
+                raise ValueError(
+                    "Cannot add control dependency: tensors from different GraphBuilders "
+                    f"('{self.name}' vs '{tensor.get_owner_builder().name}')"
+                )
         raw_src_tensors = [tensor._handle for tensor in src_tensors]
         raw_src_array = (EsCTensorHolderPtr * len(raw_src_tensors))(*raw_src_tensors)
         raw_dst_tensor = dst_tensor._handle

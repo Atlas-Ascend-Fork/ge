@@ -18,7 +18,6 @@
 #include <vector>
 #include "common/om2/dynamic_codegen/program_body_codegen.h"
 #include "common/om2/dynamic_codegen/info_collect/kernel_code_builder.h"
-#include "common/om2/dynamic_codegen/multithread_program_plan.h"
 
 namespace gert {
 namespace om2 {
@@ -115,8 +114,8 @@ struct StructuredResourceCodegenInfo {
 // A fused group merges a consecutive run of own (kCodegenImpl) kernels in one region into a
 // single generated function.  Chains with a single producer and a single consumer inside the
 // group are re-bound to stack-local Chain objects, removing the global chains_[] access for
-// those transfers.  Dispatch uses kFusedDispatchBase | group ordinal so the shared
-// RunKernelImplDispatch switch can address fused units without occupying kernel indexes.
+// those transfers. Serial fused groups use kFusedDispatchBase | group ordinal as their
+// identity for binding and error reporting, without occupying original kernel indexes.
 constexpr uint32_t kFusedDispatchBase = 0x40000000U;
 
 struct FusedGroupInfo {
@@ -124,11 +123,6 @@ struct FusedGroupInfo {
   uint32_t region_index = kInvalidProgramIndex;
   size_t step_begin = 0U;  // inclusive, index into region steps
   size_t step_end = 0U;    // exclusive
-  // MultiThread anchor: consecutive kernel units inside one worker lane.
-  bool from_multithread = false;
-  size_t worker_index = 0U;
-  size_t unit_begin = 0U;  // inclusive, index into worker units
-  size_t unit_end = 0U;    // exclusive
   uint32_t fused_dispatch_index = kInvalidProgramIndex;
   std::set<uint32_t> localized_chains;
   std::string group_name;
@@ -144,11 +138,11 @@ struct SharedExecBody {
 
 struct ExecCall {
   uint32_t body;                    // Index into shared_bodies.
-  uint32_t arg_offset;              // Index of this call's first BoundArg in bound_args_.
   std::vector<uint32_t> chain_ids;  // Original chain IDs deduplicated in first-seen order, including local chains.
-  std::vector<std::string> member_names;  // Fused members only, in execution order.
-  std::string node_name;                  // Original node name or generated fused-group diagnostic name.
-  bool trace;                             // true for a single node; false for fused groups.
+  std::string node_name;            // Original node name or generated fused-group diagnostic name.
+  uint32_t phase{0U};
+  uint32_t kernel_index{0U};
+  std::vector<uint32_t> member_indices;  // Fused RT2 kernels in exact execution order.
 };
 
 struct DynamicProgramModel {
@@ -169,11 +163,7 @@ struct DynamicProgramModel {
   ProgramPlanType main_plan_type = ProgramPlanType::kSequential;
   std::vector<ProgramRegion> main_regions;
   uint32_t main_root_region_index = kInvalidProgramIndex;
-  MultiThreadProgramPlan main_multithread_plan;
-  bool main_multithread_enabled = false;
-  std::set<std::pair<size_t, uint32_t>> observed_progress;
   std::vector<FusedGroupInfo> main_fused_groups;
-  std::vector<SerialFusedGroupPlan> serial_fused_groups;
   std::set<uint32_t> main_fused_member_kernels;
   StructuredResourceCodegenInfo structured_resources;
   bool structured_resources_valid = false;

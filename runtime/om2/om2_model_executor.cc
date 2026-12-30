@@ -769,7 +769,11 @@ class Om2ModelExecutor::Impl {
     config.instance_handle = static_cast<void *>(owner_);
     config.callbacks = &callbacks;
     config.priority = load_arg.priority;
-    config.reuse_zero_copy = load_arg.reuse_zero_copy ? 1U : 0U;
+    // 与 V1（DavinciModel::CheckHostPlacementZeroCopyMemory）一致：只拒绝数据需要落进零拷贝区的 host 输入。
+    // 外置工作内存不含零拷贝区时置位 reuse_zero_copy，由模型 SO 按输入类型拒绝：地址可刷新的 host 输入被拒绝，
+    // 地址固定的 host 输入落在普通 FM 区，不受影响。
+    const bool zero_copy_excluded = (load_arg.work_ptr != nullptr) && (load_arg.work_size < model_meta_info_.work_size);
+    config.reuse_zero_copy = (load_arg.reuse_zero_copy || zero_copy_excluded) ? 1U : 0U;
     config.external_rt_model = run_model_info_.external_rt_model;
     if (dynamic_context_ != nullptr) {
       GE_ASSERT_SUCCESS(Om2DynamicApi::Instance().PrepareLoad(dynamic_context_, config));
@@ -778,6 +782,11 @@ class Om2ModelExecutor::Impl {
           load_arg.external_allocator == nullptr ? nullptr : std::make_shared<Allocators>(*load_arg.external_allocator);
       config.external_allocator = load_allocators_.get();
     }
+    GertModelLoadOptions load_options{};
+    load_options.input_fusion_size = load_arg.input_fusion_size;
+    config.options = &load_options;
+    GELOGI("[OM2][InputMergeCopy] model_id=%u, load options input_fusion_size=%" PRIu64 ".", load_arg.model_id,
+           load_options.input_fusion_size);
     GE_ASSERT_SUCCESS(run_model_info_.load_func(&config, &run_model_info_.model_handle, nullptr));
     GE_ASSERT_NOTNULL(run_model_info_.model_handle);
     run_model_info_.load_priority = load_arg.priority;
@@ -926,6 +935,7 @@ class Om2ModelExecutor::Impl {
     GE_ASSERT_TRUE(has_model_);
     GE_ASSERT_NOTNULL(run_model_info_.run_func);
     GE_CHK_STATUS_RET_NOLOG(CheckUserIoSize(inputs, outputs));
+    GE_CHK_STATUS_RET_NOLOG(CheckHostInputBacking(inputs));
     int32_t timeout = GetOm2ThreadLocalContext().StreamSyncTimeout();
     GertModelRunCallbacks run_callbacks;
     GertModelRunConfig config;
@@ -946,6 +956,7 @@ class Om2ModelExecutor::Impl {
     GE_ASSERT_TRUE(has_model_);
     GE_ASSERT_NOTNULL(run_model_info_.run_async_func);
     GE_CHK_STATUS_RET_NOLOG(CheckUserIoSize(inputs, outputs));
+    GE_CHK_STATUS_RET_NOLOG(CheckHostInputBacking(inputs));
     GertModelRunCallbacks run_callbacks;
     GertModelRunConfig config;
     GE_ASSERT_SUCCESS(BuildRunConfig(inputs, outputs, 0, run_callbacks, config, run_arg));
@@ -968,6 +979,7 @@ class Om2ModelExecutor::Impl {
     GE_ASSERT_NOTNULL(run_model_info_.refresh_feature_map_func, "[OM2][FeatureMap] Refresh interface is unavailable.");
     GE_ASSERT_NOTNULL(run_model_info_.model_handle);
     GE_ASSERT_SUCCESS(run_model_info_.refresh_feature_map_func(run_model_info_.model_handle, mem_base));
+    fm_base_refreshed_ = true;
     return ge::SUCCESS;
   }
 
@@ -1462,10 +1474,10 @@ class Om2ModelExecutor::Impl {
     for (size_t i = 0U; (i < tensors.size()) && (i < descs.size()); ++i) {
       const int64_t model_size = static_cast<int64_t>(descs[i].size);
       const uint64_t user_size = tensors[i]->GetSize();
-      // 模型 size 为 0 表示大小未知；用户 size 为 0 表示未声明长度，保持校验前的行为不拦截；
-      // 用户 size 接近 INT64_MAX 时不比较，避免溢出
-      if ((model_size <= 0) || (user_size == 0U) ||
-          (user_size > static_cast<uint64_t>(INT64_MAX - kDataMemAlignSize))) {
+      // 模型 size 为 0 表示大小未知；用户 size 接近 INT64_MAX 时不比较，避免溢出。
+      // 输入、输出 size 为 0 均不豁免，与 V1 一致：按同一规则判断，模型所需大小超过对齐容差时报错。
+      // 在线路径的输出由 PrepareOm2Outputs 按模型输出大小分配，不会以 size 为 0 传入
+      if ((model_size <= 0) || (user_size > static_cast<uint64_t>(INT64_MAX - kDataMemAlignSize))) {
         continue;
       }
       if (is_input && (i < aipp_infos_.size()) && (aipp_infos_[i] != nullptr) &&
@@ -1495,6 +1507,29 @@ class Om2ModelExecutor::Impl {
                is_input ? "input" : "output", i, size, kDataMemAlignSize, model_size);
         return ACL_ERROR_GE_PARAM_INVALID;
       }
+    }
+    return ge::SUCCESS;
+  }
+
+  // FM 基址切换后，模型 SO 仍按加载期地址搬运 host 输入，原缓冲区可能已被回收：工作内存外置的静态模型执行前拒绝
+  // host 输入。外置工作内存不含零拷贝区的情况在加载时通过 reuse_zero_copy 交给模型 SO 按输入类型拒绝（见
+  // CreateModelFromStruct）。动态模型不做此校验。
+  ge::Status CheckHostInputBacking(const std::vector<gert::Tensor *> &inputs) const {
+    if (!external_work_memory_ || !fm_base_refreshed_ || (dynamic_context_ != nullptr) ||
+        (model_meta_info_.dynamic_type != static_cast<int32_t>(ge::FIXED))) {
+      return ge::SUCCESS;
+    }
+    for (size_t i = 0U; i < inputs.size(); ++i) {
+      if (!gert::TensorPlacementUtils::IsOnHost(inputs[i]->GetPlacement())) {
+        continue;
+      }
+      const std::string reason = "The feature memory base was updated after the model was loaded, and host input " +
+                                 std::to_string(i) + " would be copied to the address captured at load time";
+      REPORT_PREDEFINED_ERR_MSG("E13025", std::vector<const char *>({"reason"}),
+                                std::vector<const char *>({reason.c_str()}));
+      GELOGE(ACL_ERROR_GE_PARAM_INVALID,
+             "[Check][Param] input[%zu] is host memory while the feature memory base was refreshed.", i);
+      return ACL_ERROR_GE_PARAM_INVALID;
     }
     return ge::SUCCESS;
   }
@@ -1605,6 +1640,10 @@ class Om2ModelExecutor::Impl {
   int32_t device_id_ = -1;
   uint64_t session_id_ = 0U;
   bool has_model_ = false;
+  // 工作内存是否由外部提供（load_arg.work_ptr）
+  bool external_work_memory_ = false;
+  // 加载后是否切换过 FM 基址：模型 SO 仍按加载期地址搬运 host 输入
+  bool fm_base_refreshed_ = false;
   uint64_t step_id_ = 0U;
   // 静态模型借用的 allocator 集合保活至模型资源释放完成。
   std::shared_ptr<Allocators> load_allocators_;
@@ -1693,6 +1732,8 @@ ge::Status Om2ModelExecutor::Load(const gert::GertModelData &model_data, const O
   if (check_work_size_ret != ge::SUCCESS) {
     return check_work_size_ret;
   }
+  impl_->external_work_memory_ = (effective_load_arg.work_ptr != nullptr);
+  impl_->fm_base_refreshed_ = false;
   GE_ASSERT_SUCCESS(impl_->LoadSharedObject());
   GE_ASSERT_SUCCESS(impl_->ResolveSymbols());
   GE_ASSERT_SUCCESS(impl_->CreateDumpManager(effective_load_arg));
@@ -1824,7 +1865,7 @@ uint64_t Om2ModelExecutor::GetStepId() const {
 
 aclrtStream Om2ModelExecutor::GetOrCreateProfStream() {
   if (impl_->prof_stream_ == nullptr) {
-    GE_ASSERT_RT_OK(rtStreamCreateWithFlags(&impl_->prof_stream_, 0, RT_STREAM_DEFAULT));
+    GE_ASSERT_RT_OK(rtStreamCreateWithFlags(&impl_->prof_stream_, 0, RT_STREAM_FORBIDDEN_DEFAULT));
   }
   return impl_->prof_stream_;
 }

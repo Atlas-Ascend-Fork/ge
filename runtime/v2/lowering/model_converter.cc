@@ -612,6 +612,16 @@ bool PrepareFallbackRootModel(const ge::GeRootModelPtr &root_model,
 
 ge::ExecuteGraphPtr ModelConverter::ConvertGeModelToExecuteGraph(const ge::GeRootModelPtr &root_model, const Args &args,
                                                                  const bool is_fallback) {
+  return ConvertGeModelToExecuteGraph(root_model, args, is_fallback, nullptr);
+}
+
+ge::ExecuteGraphPtr ModelConverter::ConvertGeModelToExecuteGraph(const ge::GeRootModelPtr &root_model, const Args &args,
+                                                                 const bool is_fallback,
+                                                                 ExecuteGraphVariantRequest *request) {
+  if (request != nullptr) {
+    request->extra.reset();
+    GE_ASSERT_TRUE(request->build != nullptr && !is_fallback && args.for_om2);
+  }
   if ((root_model == nullptr) || (root_model->GetRootGraph() == nullptr)) {
     return nullptr;
   }
@@ -685,7 +695,7 @@ ge::ExecuteGraphPtr ModelConverter::ConvertGeModelToExecuteGraph(const ge::GeRoo
   }
   auto graph = GraphConverter()
                    .SetModelDescHolder(&model_desc_holder_)
-                   .ConvertComputeGraphToExecuteGraph(flatten_graph, args.option, global_data);
+                   .ConvertComputeGraphToExecuteGraph(flatten_graph, args.option, global_data, request);
   GE_ASSERT_NOTNULL(graph, "Failed lowering compute graph %s", flatten_graph->GetName().c_str());
   ge::DumpGraph(graph.get(), "ExecuteGraphAfterSplit");
   return graph;

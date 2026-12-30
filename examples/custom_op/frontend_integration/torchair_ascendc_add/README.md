@@ -25,7 +25,7 @@
 
 ### 框架与插件
 
-- 已安装 `PyTorch`、`torch_npu` 和 `TorchAir`。
+- 已安装版本相互兼容的 `PyTorch`、`torch_npu` 和 `TorchAir`。测试脚本需要能导入 `torch._dynamo`。
 - `TorchAir` 依赖的 Python 版本需满足其发布要求。
 
 参考：

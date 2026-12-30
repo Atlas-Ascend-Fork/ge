@@ -214,9 +214,9 @@ TEST(MemoryFastPathPassUT, ThreeThreadsBypassPassAndRetainHoldAddrKernels) {
   }
   MemoryFastPathPass pass;
   bool changed = true;
-  ASSERT_EQ(pass.Run(program, ProgramOptimizeOption{3U}, changed), ge::SUCCESS);
+  ASSERT_EQ(pass.Run(program, ProgramOptimizeOption{ProgramOptimizeMode::kMultithread}, changed), ge::SUCCESS);
   EXPECT_FALSE(changed);
-  ASSERT_EQ(ProgramOptimizer(ProgramOptimizeOption{3U}).Run(program), ge::SUCCESS);
+  ASSERT_EQ(ProgramOptimizer(ProgramOptimizeOption{ProgramOptimizeMode::kMultithread}).Run(program), ge::SUCCESS);
   for (const auto &kernel : program.main.kernels) {
     EXPECT_EQ(kernel.impl_type, KernelImplType::kRunFuncImpl);
     EXPECT_EQ(kernel.code_builder, nullptr);
@@ -555,9 +555,9 @@ TEST_F(MemoryFastPathSoUT, ConstantEmptyBatchHasNoRuntimeStepsAndPublishesEmptyV
   EXPECT_EQ(program.main.kernels[1U].impl_type, KernelImplType::kEmptyImpl);
   EXPECT_EQ(source.find("aclError RunKernelImplM0()"), std::string::npos);
   EXPECT_EQ(source.find("aclError RunKernelImplM1()"), std::string::npos);
-  EXPECT_NE(source.find("{1U, true, false, 0U, 3U, 0U}"), std::string::npos);
+  EXPECT_NE(source.find("{1U, false, 3U, 0U}"), std::string::npos);
   EXPECT_EQ(source.find("{0U, true, false, 1U, 0U, 0U}"), std::string::npos);
-  EXPECT_NE(source.find("MakePlan({kOutputInitActions, 1U}"), std::string::npos);
+  EXPECT_NE(source.find("MakePlan<false>({serial_view::kOutputInitActions, 1U}"), std::string::npos);
   EXPECT_EQ(source.find("if (AllocLightweightBatchHbm("), std::string::npos);
   std::array<size_t, 3U> result{99U, 99U, 99U};
   std::array<void *, 3U> io{nullptr, nullptr, result.data()};
@@ -583,8 +583,8 @@ TEST_F(MemoryFastPathSoUT, EntirelyPrunedMainLoadsAndRunsWithZeroDirectSteps) {
   ASSERT_NO_FATAL_FAILURE(Compile(program, so, source));
   EXPECT_EQ(source.find("kMainSequenceOps[]"), std::string::npos);
   EXPECT_EQ(source.find("kMainSequence[]"), std::string::npos);
-  EXPECT_NE(source.find("{ nullptr, {nullptr, 0U} }"), std::string::npos);
-  EXPECT_NE(source.find("{1U, true, false, 0U, 3U, 0U}"), std::string::npos);
+  EXPECT_NE(source.find("{nullptr, {nullptr, 0U}}"), std::string::npos);
+  EXPECT_NE(source.find("{1U, false, 3U, 0U}"), std::string::npos);
   std::array<void *, 3U> io{};
   MemoryModelRunner runner;
   ASSERT_NO_FATAL_FAILURE(runner.Open(so));
@@ -776,7 +776,7 @@ TEST_F(MemoryFastPathSoUT, FreeMemoryTensorAndBatchFuseWithCalcAndRejectNullInpu
   GertModelDataFile so;
   std::string source;
   ASSERT_NO_FATAL_FAILURE(Compile(program, so, source));
-  EXPECT_NE(source.find("main_fused_r0_s1\", false"), std::string::npos);
+  EXPECT_NE(source.find("main_fused_r0_s1\""), std::string::npos);
   for (size_t index = 1U; index < 5U; ++index) {
     EXPECT_EQ(source.find("aclError RunKernelImplM" + std::to_string(index) + "()"), std::string::npos);
   }
@@ -843,5 +843,23 @@ TEST(MemoryFastPathPassUT, PreservesCustomAllocAndFreeKernelsIncludingEmptyBatch
   }
 }
 }  // namespace
+
+TEST(MemoryFastPathPassUT, ExplicitViewModeKeepsSerialOptimizationSeparateFromMt) {
+  auto serial = NewMemoryProgram();
+  auto mt = NewMemoryProgram();
+  AppendMemoryKernel(serial.main, MemoryKernel("FreeMemory"));
+  AppendMemoryKernel(mt.main, MemoryKernel("FreeMemory"));
+  ProgramOptimizeOption serial_option;
+  serial_option.mode = ProgramOptimizeMode::kSerial;
+  ProgramOptimizeOption mt_option;
+  mt_option.mode = ProgramOptimizeMode::kMultithread;
+  ASSERT_EQ(ProgramOptimizer(serial_option).Run(serial), ge::SUCCESS);
+  ASSERT_EQ(ProgramOptimizer(mt_option).Run(mt), ge::SUCCESS);
+  EXPECT_EQ(serial.main.kernels[0U].impl_type, KernelImplType::kCodegenImpl);
+  EXPECT_EQ(mt.main.kernels[0U].impl_type, KernelImplType::kRunFuncImpl);
+  EXPECT_EQ(mt.main.kernels[0U].code_builder, nullptr);
+  EXPECT_TRUE(serial.has_serial_fused_groups);
+  EXPECT_FALSE(mt.has_serial_fused_groups);
+}
 }  // namespace om2
 }  // namespace gert

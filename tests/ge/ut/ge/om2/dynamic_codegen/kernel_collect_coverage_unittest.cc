@@ -359,7 +359,7 @@ TEST_F(Om2KernelCollectCoverageUT, AicpuEmptyFilePathsCompileAcrossTusAndTraceNa
   // Compiles a real dual-TU SO before checking model execution and Trace.
   const auto graph_options = ge::GetThreadLocalContext().GetAllGraphOptions();
   GertRuntimeStub runtime;
-  runtime.GetSlogStub().SetLevel(DLOG_INFO);
+  runtime.GetSlogStub().SetLevel(DLOG_DEBUG);
   auto program = program_body_fixture::RegistryBindingProgram(false);
   program.main.kernels.clear();
   program.main.regions[0U].steps.clear();
@@ -392,10 +392,12 @@ TEST_F(Om2KernelCollectCoverageUT, AicpuEmptyFilePathsCompileAcrossTusAndTraceNa
   ASSERT_EQ(runner.Load(load), ACL_SUCCESS);
   runtime.GetSlogStub().Clear();
   ASSERT_EQ(runner.Run(GertModelRunConfig{}), ACL_SUCCESS);
-  const auto logs = runtime.GetSlogStub().GetLogs(DLOG_INFO);
-  EXPECT_EQ(std::count_if(
-                logs.begin(), logs.end(),
-                [&](const auto &log) { return log.content.find("[KernelTrace][" + name + "]") != std::string::npos; }),
+  const auto logs = runtime.GetSlogStub().GetLogs(DLOG_DEBUG);
+  EXPECT_EQ(std::count_if(logs.begin(), logs.end(),
+                          [&](const auto &log) {
+                            return log.content.find("[KernelTrace][End]") != std::string::npos &&
+                                   log.content.find("[aicpu %s %n \"quoted\" \\x5c]") != std::string::npos;
+                          }),
             1);
   ASSERT_EQ(runner.Unload(), ACL_SUCCESS);
   EXPECT_EQ(ge::GetThreadLocalContext().GetAllGraphOptions(), graph_options);
@@ -404,7 +406,7 @@ TEST_F(Om2KernelCollectCoverageUT, AicpuEmptyFilePathsCompileAcrossTusAndTraceNa
 TEST_F(Om2KernelCollectCoverageUT, RepeatedAicpuNodesShareOneBodyAndExecuteEveryBinding) {
   // slow_test_limit = 10000
   GertRuntimeStub runtime;
-  runtime.GetSlogStub().SetLevel(DLOG_INFO);
+  runtime.GetSlogStub().SetLevel(DLOG_DEBUG);
   ProgramInfo program;
   ASSERT_NO_FATAL_FAILURE(BuildRepeatedAicpuInitializers(program));
   ProgramBodyCodegenOption option;
@@ -433,11 +435,14 @@ TEST_F(Om2KernelCollectCoverageUT, RepeatedAicpuNodesShareOneBodyAndExecuteEvery
   load.dynamic_config = &dynamic;
   runtime.GetSlogStub().Clear();
   ASSERT_EQ(runner.Load(load), ACL_SUCCESS);
-  const auto logs = runtime.GetSlogStub().GetLogs(DLOG_INFO);
+  const auto logs = runtime.GetSlogStub().GetLogs(DLOG_DEBUG);
   for (uint32_t i = 0U; i < 4U; ++i) {
-    const auto name = "[KernelTrace][aicpu_cc_" + std::to_string(i) + "]";
+    const auto name = "[aicpu_cc_" + std::to_string(i) + "]";
     EXPECT_EQ(std::count_if(logs.begin(), logs.end(),
-                            [&](const auto &log) { return log.content.find(name) != std::string::npos; }),
+                            [&](const auto &log) {
+                              return log.content.find("[KernelTrace][End]") != std::string::npos &&
+                                     log.content.find(name) != std::string::npos;
+                            }),
               1);
   }
   ASSERT_EQ(runner.Run(GertModelRunConfig{}), ACL_SUCCESS);

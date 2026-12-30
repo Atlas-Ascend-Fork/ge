@@ -13,7 +13,7 @@ Supported on all chips.
 
 ## Description
 
-Sets the output attributes of a **Graph**. This is a generic attribute API whose attribute type is **attr\_value**.
+Sets an attribute on the specified output port of this GNode. This is a generic attribute API whose attribute type is `AttrValue`.
 
 ## Prototype
 
@@ -26,7 +26,7 @@ graphStatus SetOutputAttr(const AscendString &name, uint32_t output_index, const
 | Parameter | Input/Output | Description |
 | --- | --- | --- |
 | name | Input | Output attribute name. |
-| output_index | Input | Output node index. |
+| output_index | Input | Output port index. |
 | attr_value | Input | Output attribute value. |
 
 ## Return Value

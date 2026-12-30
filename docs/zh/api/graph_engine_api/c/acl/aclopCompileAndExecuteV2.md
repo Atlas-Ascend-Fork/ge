@@ -2,6 +2,9 @@
 
 ## 产品支持情况
 
+<!-- npu="960" id5001 -->
+- Ascend 960DT系列产品：不支持
+<!-- end id5001 -->
 <!-- npu="950" id309 -->
 - Ascend 950PR&950DT系列产品：不支持
 <!-- end id309 -->
@@ -78,11 +81,11 @@ aclrtStream stream)
 
 - 编译、执行有constant输入的算子时，需要先调用[aclSetTensorConst](aclSetTensorConst.md)接口设置constant输入。
 
-    <!-- npu="950,A3,910b,910,310p,310b" id1 -->
+    <!-- npu="960,950,A3,910b,910,310p,310b" id1 -->
     对于算子有constant输入的场景，如果未调用[aclSetTensorConst](aclSetTensorConst.md)接口设置constant输入，则需调用[aclSetTensorPlaceMent](aclSetTensorPlaceMent.md)设置TensorDesc的placement属性，将memType设置为Host内存。
     <!-- end id1 -->
 
-<!-- npu="950,A3,910b,910,310p,310b" id2 -->
+<!-- npu="960,950,A3,910b,910,310p,310b" id2 -->
 - 在执行单算子时，一般要求用户传入的输入/输出tensor数据是存放在Device内存的，比如两个tensor相加的场景。但是，也存在部分算子，除了将featureMap、weight等Device内存中的tensor数据作为输入外，还需tensor shape信息、learningRate、tensor的dims信息等通常在Host内存中的tensor数据也作为输入，此时，用户不需要额外将这些Host内存中的tensor数据拷贝到Device上作为输入，只需要调用[aclSetTensorPlaceMent](aclSetTensorPlaceMent.md)接口设置对应TensorDesc的placement属性为Host内存，在执行单算子时，设置了placement属性为Host内存的TensorDesc，其对应的tensor数据必须存放在Host内存中，接口内部会自动将Host上的tensor数据拷贝到Device上。
 <!-- end id2 -->
 - 对于动态Shape的算子，无法明确算子输出Shape时，可调用[aclopInferShape](aclopInferShape.md)接口获取算子的输出Shape：

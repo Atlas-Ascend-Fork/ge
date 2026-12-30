@@ -402,7 +402,7 @@ TEST_F(AttrUtilsUt, SetGetIntOk) {
   EXPECT_FALSE(AttrUtils::GetInt(op_desc, "bcd", ui32));
 }
 
-TEST_F(AttrUtilsUt, SetGetInt_NegativeToUnsigned) {
+TEST_F(AttrUtilsUt, SetGetInt_Uint64RestoreByBitPattern) {
   auto op_desc = std::make_shared<OpDesc>();
 
   EXPECT_TRUE(AttrUtils::SetInt(op_desc, "abc", -1));
@@ -413,10 +413,16 @@ TEST_F(AttrUtilsUt, SetGetInt_NegativeToUnsigned) {
 
   EXPECT_TRUE(AttrUtils::GetInt(op_desc, "abc", i64));
   EXPECT_EQ(i64, -1);
-  EXPECT_FALSE(AttrUtils::GetInt(op_desc, "abc", ui64));
-  EXPECT_EQ(ui64, 0U);
+  EXPECT_TRUE(AttrUtils::GetInt(op_desc, "abc", ui64));
+  EXPECT_EQ(ui64, static_cast<uint64_t>(-1));
   EXPECT_FALSE(AttrUtils::GetInt(op_desc, "abc", ui32));
   EXPECT_EQ(ui32, 0U);
+
+  const uint64_t session_id = 0x8000000000000001ULL;
+  EXPECT_TRUE(AttrUtils::SetInt(op_desc, "session_id", static_cast<int64_t>(session_id)));
+  uint64_t session_id_out = 0U;
+  EXPECT_TRUE(AttrUtils::GetInt(op_desc, "session_id", session_id_out));
+  EXPECT_EQ(session_id_out, session_id);
 }
 
 TEST_F(AttrUtilsUt, SetGetInt_ExceedsLimit) {

@@ -19,8 +19,13 @@
 
 namespace gert {
 namespace om2 {
+enum class ProgramOptimizeMode : size_t { kSerial = 1U, kMultithread = 2U };
+
 struct ProgramOptimizeOption {
-  size_t thread_num = 1U;
+  ProgramOptimizeMode mode = ProgramOptimizeMode::kSerial;
+  bool IsMultithread() const {
+    return mode == ProgramOptimizeMode::kMultithread;
+  }
 };
 
 class ProgramPass {

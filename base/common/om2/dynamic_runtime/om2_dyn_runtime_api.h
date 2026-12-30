@@ -67,18 +67,30 @@ struct OM2_PRIVATE KernelDef {
   uint32_t impl_type;               // Execution mode: kEmptyImpl, kRunFuncImpl or kCodegenImpl.
   // Load-time output initialization policy, independent of impl_type.
   uint32_t output_policy;
-  bool is_custom_kernel;
+  bool is_custom_kernel{false};
 
   const char *RegistryKey() const {
     return is_custom_kernel ? execution_node_name : kernel_type;
   }
 };
 
+using KernelArrayRef = GeneratedArrayRef<KernelDef>;
+
 struct OM2_PRIVATE ProgramDef {
   GeneratedArrayRef<uint32_t> chain_ids;  // Global chain IDs; Init/Main/DeInit kernels contribute inputs then outputs.
-  GeneratedArrayRef<KernelDef> init;      // Init kernel definitions in original index order.
-  GeneratedArrayRef<KernelDef> main;      // Main kernel definitions by index; scheduling is stored separately.
-  GeneratedArrayRef<KernelDef> deinit;    // DeInit kernel definitions in original index order.
+  KernelArrayRef init{};                  // Init kernel definitions in original index order.
+  KernelArrayRef main{};                  // Main kernel definitions by index; scheduling is stored separately.
+  KernelArrayRef deinit{};                // DeInit kernel definitions in original index order.
+  GeneratedArrayRef<uint32_t> init_chain_ids{nullptr, 0U};  // Optional shared prefix; chain_ids is then the suffix.
+
+  GeneratedArrayRef<uint32_t> Ports(PortRange range) const {
+    if (range.size == 0U) {
+      return {nullptr, 0U};
+    }
+    const auto &part = range.offset < init_chain_ids.size ? init_chain_ids : chain_ids;
+    const size_t offset = range.offset < init_chain_ids.size ? range.offset : range.offset - init_chain_ids.size;
+    return {part.data + offset, range.size};
+  }
 };
 
 struct OM2_PRIVATE RuntimeBindingDef {
@@ -256,17 +268,28 @@ OM2_PRIVATE int32_t BuildLightweightRefTensor(const gert::Chain &shape_chain, co
                                               const gert::Chain &attr_chain, gert::Chain &output);
 OM2_PRIVATE int32_t CopyLightweightIdentityPairs(const LightweightChainPair *pairs, size_t count);
 
+struct Plan;
+namespace multithread {
+struct MultiThreadScheduleDesc;
+struct MultiThreadSchedule;
+}  // namespace multithread
+
 struct OM2_PRIVATE ExecView {
   gert::Chain *chains;  // Runtime-owned global chain storage.
   // Init/Main/DeInit entries by original KernelDef index; non-registered entries are empty.
   const RunEntry *phase_entries[3];
-  size_t phase_counts[3];   // Full KernelDef table sizes in Init/Main/DeInit order.
-  uint64_t tensor_padding;  // Calibrated extra bytes for aligned Calc operations.
+  size_t phase_counts[3];     // Full KernelDef table sizes in Init/Main/DeInit order.
+  uint64_t tensor_padding;    // Calibrated extra bytes for aligned Calc operations.
+  const Plan *plan{nullptr};  // Stable selected plan; the stack ExecView itself is never retained.
+  const multithread::MultiThreadSchedule *schedule{nullptr};  // Frozen instance-owned table, absent for serial.
 };
 
 struct OM2_PRIVATE Runtime {
-  bool kernel_trace_enabled{false};  // INFO enablement sampled once before each execution phase.
+  uint64_t log_model_id{0U};
+  uint64_t log_instance_id{0U};
 };
+OM2_PRIVATE void TraceKernelDetails(Runtime *runtime, const char *node_name, const char *kernel_type,
+                                    const gert::KernelContext *context);
 OM2_PRIVATE int32_t LoadAicpuBinFile(Runtime &runtime, gert::Chain &output, const char *json_path);
 OM2_PRIVATE int32_t LoadAicpuBinFile(Runtime &runtime, gert::Chain &output, gert::Chain &lease, const char *json_path);
 OM2_PRIVATE int32_t LoadCustAicpuBin(Runtime &runtime, gert::Chain &output, gert::Chain &lease, const char *key);
@@ -275,14 +298,13 @@ class OM2_PRIVATE Om2DynamicProgramBody;
 using Exec = Om2DynamicProgramBody;
 
 struct OM2_PRIVATE OutputInitAction {
-  uint32_t slot;    // 0=outputs_creator; >=1 indexes the model-local runtime initializer table.
-  bool is_main;     // true selects Main; false selects Init.
+  uint32_t slot;    // 1-based index into the model-local runtime initializer table.
   bool per_output;  // Apply the initializer to each output port instead of one chain.
-  size_t index;     // Kernel index within the selected phase.
   size_t chain;     // Destination chain only when slot != 0 and per_output is false.
   size_t argument;  // Initializer-specific extra parameter (for example, a fixed vector size).
 };
 
+struct OM2_PRIVATE LoadSelection;
 struct OM2_PRIVATE ExecOps {
   int32_t (*create)(Runtime &, const ExecView &, Exec *&);  // Create and bind the model body; publish only on success.
   int32_t (*init)(Exec &);                                  // Run Init kernels.
@@ -291,6 +313,56 @@ struct OM2_PRIVATE ExecOps {
   int32_t (*start)(Exec &);                                 // Start optional Main workers.
   void (*stop)(Exec &);                                     // Stop optional Main workers.
   void (*destroy)(Exec *);                                  // Destroy the model body after runtime chain cleanup.
+  void (*describe)(Exec &, const LoadSelection &);          // INFO-only, after Init sync and worker start.
+};
+
+enum class LoadFallbackReason : uint8_t {
+  kRequestedSerial,
+  kLoadMultistream,
+  kModelMultistream,
+  kMissingView,
+  kMissingLifecycle,
+  kUnsupported,
+  kMissingRun,
+  kMissingSubmissionRun,
+  kMissingBuiltin,
+  kNone,
+  kLegacyModel
+};
+struct OM2_PRIVATE LoadSelection {
+  int32_t requested_threads{1};
+  size_t worker_count{0U};
+  LoadFallbackReason reason{LoadFallbackReason::kLegacyModel};
+};
+
+struct OM2_PRIVATE ExecCallDef {
+  size_t chain_offset;
+  size_t chain_count;
+  const char *node_name;
+  uint32_t phase{0U};
+  uint32_t kernel_index{0U};
+  GeneratedArrayRef<uint32_t> members{nullptr, 0U};
+};
+struct OM2_PRIVATE BoundImplDef {
+  uint32_t index;    // Original kernel index; direct runs use the table's compact index instead.
+  uint32_t call_id;  // Index in this view's ExecBindings::calls.
+  RunKernelFunc fn;
+};
+struct OM2_PRIVATE SparseImplDef {
+  uint32_t index;     // Original kernel ID in this phase, never a compact dispatch ID.
+  uint32_t call_id;   // Index in this view's calls, independent of the other view.
+  uint32_t function;  // Typed function dictionary index shared by normal/debug records.
+};
+struct OM2_PRIVATE ExecBindings {
+  GeneratedArrayRef<uint32_t> chain_ids;
+  GeneratedArrayRef<ExecCallDef> calls;
+  size_t arg_count;
+  GeneratedArrayRef<SparseImplDef> phase_impls[3];  // Sparse records; Load binds a selected dense table.
+  GeneratedArrayRef<BoundImplDef> direct_impls;     // Compact serial Main implementations, including fused groups.
+  size_t private_chain_base;
+  GeneratedArrayRef<BoundImplDef> debug_direct_impls{nullptr, 0U};
+  GeneratedArrayRef<RunKernelFunc> normal_functions{nullptr, 0U};
+  GeneratedArrayRef<RunKernelFunc> debug_functions{nullptr, 0U};
 };
 
 struct OM2_PRIVATE Plan {
@@ -300,9 +372,19 @@ struct OM2_PRIVATE Plan {
   GeneratedArrayRef<OutputInitAction> output_actions;  // Load-time initialization actions in Init then Main order.
   ExecOps exec;                                        // Model-specific execution callbacks.
   bool calibrate_tensor_padding;                       // Calibrate padding before initializing an aligned Calc body.
+  const ExecBindings *bindings{nullptr};  // Optional view-specific binding tables; absent in legacy generated models.
+  GeneratedArrayRef<const char *> required_builtins[3]{};  // Effective MT-only RunFunc types for N=2, 3, 4+.
+  const ExecOps *debug_exec{nullptr};  // Load selects instance callbacks without mutating this Plan.
+  uint32_t root_region{UINT32_MAX};
 };
 
+struct OM2_PRIVATE PlanSet {
+  const Plan *serial;
+  const Plan *multithread;
+  const multithread::MultiThreadScheduleDesc *input;
+};
 extern OM2_PRIVATE const Plan kModelPlan;
+extern OM2_PRIVATE const PlanSet kModelPlans;
 
 OM2_PRIVATE int32_t InitModelBufferDataConst(gert::Chain &chain, const void *definition);
 OM2_PRIVATE int32_t InitProcessLocalPointerConst(gert::Chain &chain, const void *definition);

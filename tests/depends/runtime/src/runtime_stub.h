@@ -252,6 +252,21 @@ class RuntimeStub {
     return RT_ERROR_NONE;
   }
 
+  virtual rtError_t rtDebugRegister(rtModel_t model, uint32_t flag, const void *addr, uint32_t *streamId,
+                                    uint32_t *taskId) {
+    (void)model;
+    (void)flag;
+    (void)addr;
+    (void)streamId;
+    (void)taskId;
+    return RT_ERROR_NONE;
+  }
+
+  virtual rtError_t rtDebugUnRegister(rtModel_t model) {
+    (void)model;
+    return RT_ERROR_NONE;
+  }
+
   virtual rtError_t rtStreamTaskClean(rtStream_t stm) {
     (void)stm;
     return RT_ERROR_NONE;

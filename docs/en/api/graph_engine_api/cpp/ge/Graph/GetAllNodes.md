@@ -29,7 +29,7 @@ None
 
 | Parameter | Type | Description |
 | --- | --- | --- |
-| - | std::vector\<GNode> | All nodes in the graph, output in system topology order. |
+| - | std::vector\<GNode> | All nodes in the graph, including the nodes of this graph and its subgraphs. The return order is not guaranteed to be in topological sort order. |
 
 ## Constraints
 

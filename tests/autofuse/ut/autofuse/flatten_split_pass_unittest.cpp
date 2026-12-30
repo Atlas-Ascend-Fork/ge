@@ -24,6 +24,7 @@
 #include "pattern_fusion/flatten_split_pass.h"
 #include "pattern_fusion/pattern_fusion.h"
 #include "graph_metadef/graph/debug/ge_util.h"
+#include "scoped_autofuse_test_utils.h"
 #include <gtest/gtest.h>
 
 using namespace std;
@@ -259,5 +260,25 @@ TEST_F(FlattenSplitPassUT, RunPatternFusionIntegration) {
   graph->TopologicalSorting();
   PatternFusion pattern_fusion;
   EXPECT_EQ(pattern_fusion.RunAllPatternFusion(graph), ge::GRAPH_SUCCESS);
+}
+
+TEST_F(FlattenSplitPassUT, RunSplitDisabledLogsHintOnlyWhenNotForceDisabled) {
+  ge::autofuse::AutoFuseConfig::MutableLoweringConfig().experimental_lowering_split = false;
+  ComputeGraphPtr graph = std::make_shared<ComputeGraph>("test_disabled_hint");
+  ScopedLogRecorder log;
+  {
+    const ScopedAutofusePlatformGuard platform("3510");
+    ASSERT_EQ(platform.Status(), ge::SUCCESS);
+    EXPECT_EQ(FlattenSplitPass::Run(graph), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(log.Recorder()->CountContains("you can enable split by setting AUTOFUSE_FLAGS"), 1U);
+  }
+
+  log.Recorder()->Clear();
+  {
+    const ScopedAutofusePlatformGuard platform("2201");
+    ASSERT_EQ(platform.Status(), ge::SUCCESS);
+    EXPECT_EQ(FlattenSplitPass::Run(graph), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(log.Recorder()->CountContains("AUTOFUSE_FLAGS"), 0U);
+  }
 }
 }  // namespace ge

@@ -731,7 +731,7 @@ Status Om2PackageHelper::SaveToOmModel(const GeModelPtr &ge_model, const std::st
   GE_ASSERT_TRUE(!output_file.empty(), "[OM2] Empty path of the output file is invalid");
 
   gert::GertModelData model_data;
-  GE_ASSERT_SUCCESS(BuildOm2ModelData(ge_model, model_data, ge_root_model));
+  GE_ASSERT_SUCCESS(BuildOm2ModelData(ge_model, model_data, ge_root_model, true));
 
   const std::string writer_path = (!is_offline_ && !ge_model->GetName().empty()) ? ge_model->GetName() : output_file;
   GE_ASSERT_SUCCESS(gert::SerializeGertModelData(model_data, model, is_offline_, writer_path));
@@ -793,11 +793,11 @@ Status Om2PackageHelper::ExtractVisualJson(const void *model_data, size_t model_
 Status Om2PackageHelper::BuildProgramBody(const GeModelPtr &ge_model, gert::GertModelData &model_data,
                                           gert::GertModelDataModel &unit,
                                           std::unique_ptr<gert::GertModelDataFile> &var_weight_slot,
-                                          const size_t model_index) {
+                                          const size_t model_index, const bool is_offline) {
   GELOGI("[OM2] Begin to build program body");
   auto &body = *unit.runtime;
   Om2Codegen codegen;
-  GE_ASSERT_SUCCESS(codegen.Om2CodegenAndCompile(ge_model, model_data, unit, var_weight_slot, model_index));
+  GE_ASSERT_SUCCESS(codegen.Om2CodegenAndCompile(ge_model, model_data, unit, var_weight_slot, model_index, is_offline));
   GE_ASSERT_TRUE(!body.source_artifacts.empty());
 
   for (const auto &artifact : body.source_artifacts) {
@@ -1139,7 +1139,7 @@ Status CheckCustomKernelCapabilities(const GeModelPtr &ge_model, const GeRootMod
 }  // namespace
 
 Status Om2PackageHelper::BuildOm2ModelData(const GeModelPtr &ge_model, gert::GertModelData &model_data,
-                                           const GeRootModelPtr &ge_root_model) const {
+                                           const GeRootModelPtr &ge_root_model, const bool is_offline) const {
   GE_ASSERT_NOTNULL(ge_model, "[OM2] ge_model is nullptr");
 
   // 入口统一分配目录聚合结构（多次构建追加模型时仅首次分配）
@@ -1169,7 +1169,8 @@ Status Om2PackageHelper::BuildOm2ModelData(const GeModelPtr &ge_model, gert::Ger
                     ge_model->GetName().c_str());
   GE_ASSERT_SUCCESS(BuildCustomKernelBinaries(ge_root_model, model_data));
   GE_ASSERT_SUCCESS(BuildCustomSharedLibs(ge_root_model, model_data));
-  GE_ASSERT_SUCCESS(BuildProgramBody(ge_model, model_data, unit, model_data.variables->var_weight_data[0], 0UL));
+  GE_ASSERT_SUCCESS(
+      BuildProgramBody(ge_model, model_data, unit, model_data.variables->var_weight_data[0], 0UL, is_offline));
   GE_ASSERT_SUCCESS(BuildKernelBinaries(ge_model, model_data));
   GE_ASSERT_SUCCESS(BuildModelMeta(ge_model, unit));
   GE_ASSERT_SUCCESS(BuildConstantsData(ge_model, unit, model_data.constants->constants_data[0], 0UL));

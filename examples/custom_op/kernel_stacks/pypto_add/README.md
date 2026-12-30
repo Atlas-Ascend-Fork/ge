@@ -7,7 +7,7 @@
 - 编译方式：`JIT`（首次 execute 回调编译，进程内缓存复用）
 - 模型下沉能力：`不涉及`
 - 核心链路：`PyPTO kernel -> Python 自定义算子 execute 回调 -> torchair 零拷贝桥接 -> GE 图执行`
-- 与其他 sample 的区别：本样例把 PyPTO JIT kernel 接入 GE 自定义算子的 Python `execute` 回调，不编译任何 `.so` 或 kernel binary，也不涉及模型下沉。
+- 构建阶段生成 OPP 注册库和 ES 共享库。运行时走 RT2 动态执行路径，由 GE 自定义算子的 Python `execute` 回调调用 `@pypto.jit` 编译并执行设备 kernel。
 
 本样例注册 `PyptoAddCustom` 自定义算子：`@register_op` 注册原型和 `infer_meta`，`@register_op_impl` 注册 schema-bound `execute(x, y)` 实现。执行时 execute 回调通过 GE `EagerOpExecutionContext` 申请输出 Tensor，把输入/输出 device 地址经 torchair `as_torch_tensors` 零拷贝包装为 torch Tensor，再调用 `@pypto.jit` 定义的 Add kernel。PyPTO kernel 在首次 execute 回调时 JIT 编译，后续执行复用进程内编译缓存。
 
@@ -42,6 +42,7 @@
 ### 额外依赖
 
 - `cmake`、Python 3/`pip`
+- 若导入 `pypto` 时提示缺少 `importlib.metadata`，请使用当前 CANN toolkit 支持且提供该模块的 Python 环境。
 
 ## 快速运行
 
@@ -56,7 +57,7 @@ bash run.sh
 
 `run.sh` 会自动完成构建、安装和在线执行：
 
-1. 构建 custom OPP 注册库和 ES Python 构图接口（产物全部位于 `build/` 下）。
+1. 构建 custom OPP 注册库和 ES Python 构图接口。OPP 注册库输出到 `output/`，ES 共享库和 Python 构图产物输出到 `build/`。
 2. 运行 `src/run.py`：构建 `PyptoAddCustom` 图并在线执行，PyPTO kernel 在首次执行时编译。
 
 若运行成功，终端会打印类似：

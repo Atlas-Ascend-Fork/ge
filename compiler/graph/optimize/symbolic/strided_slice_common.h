@@ -28,8 +28,22 @@ struct StridedSliceAttr {
   int64_t shrink_axis_mask{0};
 };
 
-// 如果new_axis_mask和shrink_axis_mask的bit位与ellipsis_mask冲突，则不生效
-inline void HandleMaskConflict(StridedSliceAttr &strided_slice_attr) {
+inline uint64_t GetSliceSpecMask(size_t spec_size) {
+  return spec_size >= 64U ? std::numeric_limits<uint64_t>::max() : ((1ULL << spec_size) - 1ULL);
+}
+
+// 截断超出 slice spec 长度的高位 mask，并消除 new_axis_mask/shrink_axis_mask 与 ellipsis_mask 的位冲突
+inline void HandleMaskConflict(StridedSliceAttr &strided_slice_attr, size_t spec_size) {
+  const uint64_t spec_mask = GetSliceSpecMask(spec_size);
+  strided_slice_attr.begin_mask =
+      static_cast<int64_t>(static_cast<uint64_t>(strided_slice_attr.begin_mask) & spec_mask);
+  strided_slice_attr.end_mask = static_cast<int64_t>(static_cast<uint64_t>(strided_slice_attr.end_mask) & spec_mask);
+  strided_slice_attr.ellipsis_mask =
+      static_cast<int64_t>(static_cast<uint64_t>(strided_slice_attr.ellipsis_mask) & spec_mask);
+  strided_slice_attr.new_axis_mask =
+      static_cast<int64_t>(static_cast<uint64_t>(strided_slice_attr.new_axis_mask) & spec_mask);
+  strided_slice_attr.shrink_axis_mask =
+      static_cast<int64_t>(static_cast<uint64_t>(strided_slice_attr.shrink_axis_mask) & spec_mask);
   strided_slice_attr.new_axis_mask = ((static_cast<uint64_t>(strided_slice_attr.new_axis_mask) &
                                        static_cast<uint64_t>(strided_slice_attr.ellipsis_mask)) ^
                                       static_cast<uint64_t>(strided_slice_attr.new_axis_mask));
@@ -68,7 +82,7 @@ inline Status ValidateSliceSpecCommon(const size_t start_size, const size_t end_
                  end_size);
   GE_ASSERT_TRUE(start_size == strides_size, "start_index size: %zu should equal to strides_index size: %zu",
                  start_size, strides_size);
-  const uint64_t spec_mask = start_size >= 64U ? std::numeric_limits<uint64_t>::max() : ((1ULL << start_size) - 1ULL);
+  const uint64_t spec_mask = GetSliceSpecMask(start_size);
   const uint64_t ellipsis = static_cast<uint64_t>(attr.ellipsis_mask) & spec_mask;
   GE_ASSERT_TRUE(ellipsis == 0ULL || (ellipsis & (ellipsis - 1ULL)) == 0ULL,
                  "StridedSlice allows at most one ellipsis.");

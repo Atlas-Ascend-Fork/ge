@@ -103,6 +103,7 @@ int32_t DumpCallbackManager::DisableDumpCallback(uint64_t dumpSwitch, const char
   (void)size;
   GELOGI("Disable dump callback triggered, dumpSwitch=%lu", dumpSwitch);
 
+  const std::lock_guard<std::mutex> guard(GetInstance().lock_);
   Status ret = HandleDisableDump();
   if (ret == SUCCESS) {
     GELOGI("Disable dump callback processed successfully");
@@ -147,10 +148,40 @@ Status DumpCallbackManager::HandleEnableDump(const char *dumpData, int32_t size)
 }
 
 Status DumpCallbackManager::HandleDisableDump() {
+  auto &manager = GetInstance();
+  manager.dump_switch_ = 0U;
+  manager.dump_config_data_.clear();
+  manager.config_parsed_ = false;
   DumpConfig &dumpConfig = DumpConfig::Instance();
   dumpConfig.Reset();
-  GELOGI("Disable dump configuration successfully");
-  return SUCCESS;
+  Status ret = SUCCESS;
+  for (auto *model : manager.models_) {
+    int32_t device_id = -1;
+    const bool need_set_device = (aclrtGetDevice(&device_id) != ACL_SUCCESS) || (device_id < 0);
+    if (need_set_device) {
+      device_id = static_cast<int32_t>(model->GetModelDumpInfo().device_id);
+      const aclError set_ret = aclrtSetDevice(device_id);
+      if (set_ret != ACL_SUCCESS) {
+        GELOGE(RT_FAILED, "aclrtSetDevice failed, device_id=%d, ret=%d.", device_id, set_ret);
+        ret = FAILED;
+        continue;
+      }
+    }
+    if (model->UnloadDumpInfo() != SUCCESS) {
+      ret = FAILED;
+    }
+    if (need_set_device) {
+      const aclError reset_ret = aclrtResetDevice(device_id);
+      if (reset_ret != ACL_SUCCESS) {
+        GELOGE(RT_FAILED, "aclrtResetDevice failed, device_id=%d, ret=%d.", device_id, reset_ret);
+        ret = FAILED;
+      }
+    }
+  }
+  if (ret == SUCCESS) {
+    GELOGI("Disable dump configuration successfully");
+  }
+  return ret;
 }
 
 Status DumpCallbackManager::HandleDumpExceptionConfig() {
@@ -165,17 +196,58 @@ Status DumpCallbackManager::HandleDumpDebugConfig() {
 
 int32_t DumpCallbackManager::SetDumpConfig(uint64_t dumpSwitch, const char *dumpData, int32_t size) {
   std::lock_guard<std::mutex> g(lock_);
-  // if config not change, do nothing
-  if ((dump_switch_ == dumpSwitch) && (dump_config_data_ == std::string(dumpData, size))) {
-    GELOGI("Dump config is same as old config, do nothing");
-    return SUCCESS;
+  std::string config = ((dumpData != nullptr) && (size > 0)) ? std::string(dumpData, size) : std::string();
+  int32_t ret = ADUMP_SUCCESS;
+  if (!config.empty() && !models_.empty()) {
+    // 已加载模型重开时不会再经过 Load，直接复用原有配置解析。
+    auto &dumpConfig = DumpConfig::Instance();
+    const std::string previous_path = dumpConfig.GetDumpPath();
+    try {
+      if (dumpConfig.ParseAndValidate(dumpData, size) != SUCCESS) {
+        return ADUMP_FAILED;
+      }
+    } catch (const nlohmann::json::exception &e) {
+      GELOGE(ACL_GE_INVALID_DUMP_CONFIG, "Invalid dump config, json error id=%d.", e.id);
+      return ADUMP_FAILED;
+    }
+    if (!dumpConfig.NeedDump()) {
+      // 忽略无效开关时恢复原配置。重新解析会生成时间戳，路径沿用原值。
+      if (HandleEnableDump(dump_config_data_.c_str(), dump_config_data_.size()) != SUCCESS) {
+        return ADUMP_FAILED;
+      }
+      dumpConfig.SetDumpPath(previous_path);
+      return ADUMP_SUCCESS;
+    }
+    if (dumpConfig.GetDumpStatus() == GE_DUMP_STATUS_OFF && dumpConfig.GetDumpDebug() == GE_DUMP_STATUS_OFF) {
+      return (HandleDisableDump() == SUCCESS) ? ADUMP_SUCCESS : ADUMP_FAILED;
+    }
+    if (dumpConfig.GetDumpDebug() == GE_DUMP_STATUS_ON && dumpConfig.GetDumpScene().empty()) {
+      for (auto *model : models_) {
+        if (model->ReloadDumpInfo() != SUCCESS) {
+          ret = ADUMP_FAILED;
+        }
+      }
+    }
   }
-  // update dump config
-  dump_switch_ = dumpSwitch;
-  dump_config_data_ = std::string(dumpData, size);
-  config_parsed_ = false;
-  GELOGI("Dump config is updated successfully, dumpSwitch=%lu, size=%d.", dumpSwitch, size);
-  return SUCCESS;
+
+  // 配置合法即暂存，单模型失败单独报告；相同配置也可重试未完成的切换。
+  if ((dump_switch_ != dumpSwitch) || (dump_config_data_ != config)) {
+    dump_switch_ = dumpSwitch;
+    dump_config_data_.swap(config);
+    config_parsed_ = false;
+    GELOGI("Dump config is updated successfully, dumpSwitch=%lu, size=%d.", dumpSwitch, size);
+  }
+  return ret;
+}
+
+void DumpCallbackManager::RegisterModel(ModelDumpManager &model) {
+  const std::lock_guard<std::mutex> guard(lock_);
+  (void)models_.insert(&model);
+}
+
+void DumpCallbackManager::UnregisterModel(ModelDumpManager &model) {
+  const std::lock_guard<std::mutex> guard(lock_);
+  (void)models_.erase(&model);
 }
 
 int32_t DumpCallbackManager::ParseDumpConfig() {

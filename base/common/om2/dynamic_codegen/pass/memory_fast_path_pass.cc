@@ -160,7 +160,7 @@ void RewriteFreeKernels(ProgramBlock &main, const MemoryChainStats &stats,
 
 ge::Status MemoryFastPathPass::Run(ProgramInfo &program_info, const ProgramOptimizeOption &option, bool &changed) {
   changed = false;
-  if (option.thread_num > 1U) {
+  if (option.IsMultithread()) {
     return ge::SUCCESS;
   }
   // 1. Collect kernel reference counts and chain sources and writers.

@@ -12,11 +12,18 @@
 
 #include <algorithm>
 #include <memory>
+#include <sstream>
+#include <stdexcept>
+#include <regex>
 #include <utility>
 #include <vector>
 
 #include "common/om2/dynamic_codegen/execute_graph_dependencies.h"
-#include "common/om2/dynamic_codegen/multithread_program_plan.h"
+#include <array>
+#include "reference/legacy_rows.h"
+#include "common/om2/dynamic_codegen/multithread_schedule_desc.h"
+#include "common/om2/dynamic_runtime/om2_dyn_runtime_api.h"
+#include "reference/multithread_program_plan.h"
 #include "core/executor/multi_thread_topological/execution_data/free_launch_relation.h"
 
 namespace gert {
@@ -1086,5 +1093,303 @@ TEST(MultithreadProgramPlanTest, IntersectsUnequalBranchProgressBeforePruningRoo
   }
 }
 
+namespace {
+legacy_rows::DynamicProgramModel LegacyRowModel(const ProgramBlock &program, const MultiThreadProgramPlan &plan) {
+  legacy_rows::DynamicProgramModel model;
+  model.main_multithread_plan = plan;
+  model.main_regions = program.regions;
+  model.main_root_region_index = program.root_region_index;
+  model.main.resize(program.kernels.size());
+  for (size_t i = 0U; i < program.kernels.size(); ++i) {
+    model.main[i].impl_type = program.kernels[i].impl_type;
+  }
+  // Supply the omitted selector metadata in the abstract serial-island fixture.
+  for (auto &region : model.main_regions) {
+    for (auto &step : region.steps) {
+      if (step.kind == ProgramStepKind::kIf && step.if_info.selector_value_type != Om2ValueType::kUInt32T) {
+        step.if_info.selector_chain_index = 0U;
+        step.if_info.selector_value_type = Om2ValueType::kUInt32T;
+        uint32_t value = 0U;
+        for (auto &branch : step.if_info.branches) {
+          branch.selector_value = value++;
+        }
+      }
+    }
+  }
+  const auto observe = [&model](const std::vector<StaticWorkerPlan> &workers) {
+    for (size_t lane = 0U; lane < workers.size(); ++lane) {
+      for (const auto &unit : workers[lane].units) {
+        if (unit.publishes_launch_progress) {
+          model.observed_progress.emplace(lane, unit.progress);
+        }
+        for (const auto &wait : unit.waits) {
+          model.observed_progress.emplace(wait.worker_index, wait.progress);
+        }
+      }
+    }
+  };
+  observe(plan.workers);
+  for (const auto &dispatch : plan.branch_dispatches) {
+    for (const auto &branch : dispatch.branches) {
+      observe(branch.workers);
+    }
+  }
+  return model;
+}
+std::vector<size_t> LegacyOffsets(const std::string &source, const char *name) {
+  const auto name_offset = source.find(name);
+  if (name_offset == std::string::npos) {
+    return {};
+  }
+  const auto begin = source.find('{', name_offset);
+  const auto end = source.find('}', begin);
+  const auto text = source.substr(begin, end - begin);
+  const std::regex number("([0-9]+)U");
+  std::vector<size_t> offsets;
+  for (std::sregex_iterator i(text.begin(), text.end(), number), last; i != last; ++i) {
+    offsets.push_back(std::stoull((*i)[1U]));
+  }
+  return offsets;
+}
+void ExpectLegacyRows(const std::string &source, const ::om2::multithread::MultiThreadSchedule &schedule) {
+  const std::regex row("ScheduleRow\\{ScheduleOp::([a-zA-Z]+), ([0-9]+)U, ([0-9]+)U, ([0-9]+)U\\}");
+  const std::vector<std::string> ops = {"kWait", "kRunKernel", "kRunIsland", "kRunKernelImpl", "kRunBranchDispatch"};
+  size_t index = 0U;
+  for (std::sregex_iterator i(source.begin(), source.end(), row), last; i != last; ++i) {
+    ASSERT_LT(index, schedule.rows.size());
+    const auto &actual = schedule.rows[index++];
+    EXPECT_EQ(ops.at(static_cast<size_t>(actual.op)), (*i)[1U]);
+    EXPECT_EQ(actual.a, std::stoul((*i)[2U]));
+    EXPECT_EQ(actual.b, std::stoul((*i)[3U]));
+    EXPECT_EQ(actual.c, std::stoul((*i)[4U]));
+  }
+  EXPECT_EQ(index, schedule.rows.size());
+  EXPECT_EQ(LegacyOffsets(source, "kWmtWorkerOffsets[]"), schedule.worker_offsets);
+  EXPECT_EQ(LegacyOffsets(source, "kWmtBranchOffsets[]"), schedule.branch_offsets);
+}
+}  // namespace
+
+namespace {
+using LegacyRowFixtures = std::vector<std::pair<ProgramBlock, std::vector<ExecTaskType>>>;
+LegacyRowFixtures BuildLegacyRowFixtures() {
+  auto linear = LinearProgram(12U);
+  linear.kernels[3U].impl_type = KernelImplType::kCodegenImpl;
+  LegacyRowFixtures fixtures;
+  fixtures.emplace_back(linear, std::vector<ExecTaskType>(12U, ExecTaskType::NORMAL));
+  fixtures.emplace_back(IfIslandProgram(), std::vector<ExecTaskType>(5U, ExecTaskType::NORMAL));
+  fixtures.emplace_back(BranchControlledFreeProgram(), BranchControlledFreeTypes());
+  auto selector_producers = DeviceOrderDispatchProgram();
+  // The same selector has two producers outside its condition regions. The
+  // second If must observe both earlier lanes even when control waits relax.
+  selector_producers.kernels[0U].outputs.push_back({42U, Om2ValueType::kUInt32T});
+  selector_producers.kernels[16U].outputs.push_back({42U, Om2ValueType::kUInt32T});
+  fixtures.emplace_back(selector_producers, DeviceOrderDispatchTypes());
+  // Keep restored pairs only inside the first dispatch while retaining the post-dispatch Free.
+  auto deferred = BranchControlledFreeProgram();
+  deferred.restored_launch_free_edges = {deferred.restored_launch_free_edges[0U],
+                                         deferred.restored_launch_free_edges[1U]};
+  fixtures.emplace_back(deferred, BranchControlledFreeTypes());
+  return fixtures;
+}
+
+void ExpectDispatchLayout(const MultiThreadProgramPlan &legacy, const ::om2::multithread::MultiThreadSchedule &schedule,
+                          size_t n) {
+  ASSERT_EQ(schedule.dispatches.size(), legacy.branch_dispatches.size());
+  size_t alternative_offset = 0U;
+  for (size_t d = 0U; d < schedule.dispatches.size(); ++d) {
+    const auto &actual = schedule.dispatches[d];
+    const auto &expected = legacy.branch_dispatches[d];
+    EXPECT_EQ(actual.exit_progress_offset, d * n);
+    EXPECT_EQ(actual.branch_offset_index, alternative_offset * n);
+    EXPECT_EQ(actual.alternatives.offset, alternative_offset);
+    EXPECT_EQ(actual.alternatives.count, expected.branches.size());
+    alternative_offset += expected.branches.size();
+    EXPECT_EQ(actual.root_step_index, expected.root_step_index);
+    EXPECT_EQ(actual.condition_region_index, expected.condition_region_index);
+    EXPECT_EQ(actual.selector_chain_index, expected.selector_chain_index);
+    EXPECT_EQ(actual.selector_worker_index, expected.selector_worker_index);
+    EXPECT_EQ(actual.enter_progress, expected.enter_progress);
+    for (size_t lane = 0U; lane < n; ++lane) {
+      EXPECT_EQ(schedule.worker_types[lane], static_cast<uint32_t>(legacy.workers[lane].type));
+      EXPECT_EQ(schedule.exit_progress[actual.exit_progress_offset + lane], expected.exit_progress[lane]);
+    }
+    for (size_t b = 0U; b < expected.branches.size(); ++b) {
+      EXPECT_EQ(schedule.alternatives[actual.alternatives.offset + b].selector_value,
+                expected.branches[b].selector_value);
+      EXPECT_EQ(schedule.alternatives[actual.alternatives.offset + b].region_index, expected.branches[b].region_index);
+    }
+  }
+}
+}  // namespace
+
+}  // namespace om2
+}  // namespace gert
+
+#include "mt_input_test_cases.h"
+
+namespace gert {
+namespace om2 {
+namespace {
+void BuildInputScheduleForTest(const ProgramBlock &program, size_t workers,
+                               ::om2::multithread::MultiThreadSchedule &schedule) {
+  MultiThreadScheduleDescStorage storage;
+  ASSERT_EQ(BuildMultiThreadScheduleDesc(program, storage), ge::GRAPH_SUCCESS);
+  ::om2::multithread::MultiThreadScheduleDescControl control{};
+  const auto input = storage.View(control);
+  std::vector<::om2::KernelDef> definitions(program.kernels.size());
+  for (size_t i = 0U; i < definitions.size(); ++i) {
+    definitions[i].impl_type = static_cast<uint32_t>(program.kernels[i].impl_type);
+  }
+  ::om2::multithread::Diagnostic diagnostic;
+  ASSERT_EQ(::om2::multithread::BuildMultiThreadSchedule(input, {definitions.data(), definitions.size()}, workers,
+                                                         schedule, diagnostic),
+            ::om2::multithread::BuildStatus::kOk)
+      << diagnostic.reason;
+}
+
+void ExpectHostInputRejected(const ProgramBlock &program, MultiThreadScheduleDescStorage &storage) {
+  EXPECT_NE(BuildMultiThreadScheduleDesc(program, storage), ge::GRAPH_SUCCESS);
+  EXPECT_TRUE(storage.roles.empty());
+  EXPECT_TRUE(storage.edges.empty());
+  EXPECT_TRUE(storage.order.empty());
+}
+}  // namespace
+
+TEST(MtRuntimePlannerTest, RejectsWhileAndResetsOutputBeforeReuse) {
+  const auto valid = LegalInputFixture(BranchControlledFreeProgram(), BranchControlledFreeTypes());
+  MultiThreadScheduleDescStorage storage;
+  ASSERT_EQ(BuildMultiThreadScheduleDesc(valid, storage), ge::GRAPH_SUCCESS);
+  auto program = valid;
+  program.regions[0U].steps[1U].kind = ProgramStepKind::kWhile;
+  ASSERT_NO_FATAL_FAILURE(ExpectHostInputRejected(program, storage));
+  ASSERT_EQ(BuildMultiThreadScheduleDesc(valid, storage), ge::GRAPH_SUCCESS);
+  ::om2::multithread::MultiThreadSchedule schedule;
+  ASSERT_NO_FATAL_FAILURE(BuildInputScheduleForTest(valid, 3U, schedule));
+  EXPECT_EQ(schedule.worker_types.size(), 3U);
+}
+
+TEST(MtRuntimePlannerTest, AppliesNormalAtThreeWithoutChangingOtherCounts) {
+  auto program = LinearProgram(1U);
+  program.kernels[0U].kernel_type = "BuildTensor";
+  for (size_t workers : {2U, 3U, 4U, 5U, 10U, 17U, 256U}) {
+    ::om2::multithread::MultiThreadSchedule schedule;
+    ASSERT_NO_FATAL_FAILURE(BuildInputScheduleForTest(program, workers, schedule));
+    const size_t lane = workers == 3U ? 2U : 0U;
+    EXPECT_EQ(schedule.worker_offsets[lane + 1U] - schedule.worker_offsets[lane], 1U);
+    EXPECT_EQ(schedule.worker_types.size(), workers);
+  }
+}
+
+TEST(MtRuntimeRowsTest, RejectsInvalidWorkersAndAcceptsEmptyInput) {
+  ::om2::multithread::MultiThreadSchedule schedule;
+  ::om2::multithread::Diagnostic diagnostic;
+  ::om2::multithread::MultiThreadScheduleDesc input{};
+  for (size_t workers : std::array<size_t, 4U>{0U, 1U, 257U, UINT32_MAX}) {
+    EXPECT_EQ(::om2::multithread::BuildMultiThreadSchedule(input, {}, workers, schedule, diagnostic),
+              ::om2::multithread::BuildStatus::kUnsupported);
+    EXPECT_TRUE(schedule.rows.empty());
+  }
+  EXPECT_EQ(::om2::multithread::BuildMultiThreadSchedule(input, {}, 256U, schedule, diagnostic),
+            ::om2::multithread::BuildStatus::kOk);
+  EXPECT_EQ(schedule.worker_offsets.size(), 257U);
+}
+
+TEST(MtRuntimeRowsTest, KeepsIncompatibleFreeBehindDispatch) {
+  for (const bool custom : {false, true}) {
+    auto program = LegalInputFixture(BranchControlledFreeProgram(), BranchControlledFreeTypes());
+    program.kernels[15U].impl_type = custom ? KernelImplType::kRunFuncImpl : KernelImplType::kCodegenImpl;
+    program.kernels[15U].is_custom_kernel = custom;
+    program.kernels[15U].execution_node_name = "FreeMemory";
+    ::om2::multithread::MultiThreadSchedule schedule;
+    ASSERT_NO_FATAL_FAILURE(BuildInputScheduleForTest(program, 3U, schedule));
+    EXPECT_TRUE(schedule.hold_overrides.empty());
+    EXPECT_TRUE(std::any_of(
+        schedule.rows.begin() + schedule.worker_offsets[0U], schedule.rows.begin() + schedule.worker_offsets[1U],
+        [](const auto &row) { return row.op == ::om2::multithread::ScheduleOp::kWait && row.a == 1U; }));
+  }
+}
+
+TEST(MtRuntimeRowsTest, SubmissionWaitUsesEitherDeferredCounterIndependently) {
+  for (const size_t removed : {0U, 1U}) {
+    for (const size_t deferred : {0U, 1U}) {
+      ::om2::multithread::MultiThreadSchedule schedule;
+      schedule.removed_launch_free_edges = removed;
+      schedule.deferred_branch_free_edges = deferred;
+      EXPECT_EQ(schedule.RequiresSubmissionWait(), removed != 0U || deferred != 0U);
+    }
+  }
+}
+
+TEST(MtRuntimePlannerTest, KeepsOmittedEmptyDefinitions) {
+  auto program = LegalInputFixture(LinearProgram(3U), std::vector<ExecTaskType>(3U, ExecTaskType::NORMAL));
+  program.regions[0U].steps.resize(2U);
+  program.kernels[2U].impl_type = KernelImplType::kEmptyImpl;
+  ::om2::multithread::MultiThreadSchedule schedule;
+  ASSERT_NO_FATAL_FAILURE(BuildInputScheduleForTest(program, 3U, schedule));
+  EXPECT_EQ(schedule.rows.size(), 2U);
+}
+
+TEST(MtRuntimePlannerTest, DeduplicatesRestoredEdgesWithoutAllocatingBySelectorValue) {
+  auto program = LinearProgram(2U);
+  program.kernels[0U].kernel_type = "ExecuteOpLaunch";
+  program.kernels[1U].kernel_type = "FreeMemoryHoldAddr";
+  program.kernel_dependencies = {{0U, 1U}, {0U, 1U}};
+  program.restored_launch_free_edges = program.kernel_dependencies;
+  ::om2::multithread::MultiThreadSchedule schedule;
+  ASSERT_NO_FATAL_FAILURE(BuildInputScheduleForTest(program, 3U, schedule));
+  EXPECT_EQ(schedule.removed_launch_free_edges, 1U);
+  EXPECT_TRUE(schedule.RequiresSubmissionWait());
+  auto branched = LegalInputFixture(BranchControlledFreeProgram(), BranchControlledFreeTypes());
+  auto &branches = branched.regions[0U].steps[1U].if_info.branches;
+  ASSERT_GE(branches.size(), 2U);
+  branches[0U].selector_value = UINT32_MAX;
+  ASSERT_NO_FATAL_FAILURE(BuildInputScheduleForTest(branched, 3U, schedule));
+  EXPECT_TRUE(std::any_of(schedule.alternatives.begin(), schedule.alternatives.end(),
+                          [](const auto &branch) { return branch.selector_value == UINT32_MAX; }));
+}
+
+TEST(MtRuntimePlannerTest, RetainsRepeatedChainProducersAndTheirDistinctEarlierLanes) {
+  auto program = DeviceOrderDispatchProgram();
+  program.kernels[0U].outputs.push_back({42U, Om2ValueType::kUInt32T});
+  program.kernels[0U].outputs.push_back({42U, Om2ValueType::kUInt32T});
+  program.kernels[16U].outputs.push_back({42U, Om2ValueType::kUInt32T});
+  program = LegalInputFixture(std::move(program), DeviceOrderDispatchTypes());
+  for (size_t workers : {2U, 3U, 10U, 256U}) {
+    ::om2::multithread::MultiThreadSchedule schedule;
+    ASSERT_NO_FATAL_FAILURE(BuildInputScheduleForTest(program, workers, schedule));
+    ASSERT_NO_FATAL_FAILURE(ExpectInputSchedule(program, schedule, workers));
+  }
+}
+
+TEST(MtRuntimePlannerTest, MatchesShortIslandsSeparatedByMixedWorkerChainsAtEveryWorkerCount) {
+  // slow_test_limit = 60000
+  auto program = LinearProgram(20U);
+  program.plan_type = ProgramPlanType::kStructuredTopologicalPriority;
+  program.regions[0U].steps.clear();
+  std::vector<ExecTaskType> types(20U, ExecTaskType::NORMAL);
+  for (uint32_t base = 0U; base < 20U; base += 5U) {
+    program.regions[0U].steps.push_back(KernelStep(base));
+    ProgramStep island;
+    island.kind = ProgramStepKind::kIf;
+    island.condition_region_index = static_cast<uint32_t>(program.regions.size());
+    island.if_info.has_inner_data_control_edges = true;
+    program.regions.emplace_back();
+    program.regions.back().steps = {KernelStep(base + 1U)};
+    for (uint32_t branch = 0U; branch < 2U; ++branch) {
+      IfProgramInfo::Branch alternative;
+      alternative.selector_value = branch;
+      alternative.region_index = static_cast<uint32_t>(program.regions.size());
+      island.if_info.branches.push_back(alternative);
+      program.regions.emplace_back();
+      program.regions.back().steps = {KernelStep(base + 2U + branch)};
+    }
+    program.regions[0U].steps.push_back(island);
+    program.regions[0U].steps.push_back(KernelStep(base + 4U));
+    types[base] = base % 2U == 0U ? ExecTaskType::MEMORY : ExecTaskType::LAUNCH;
+    types[base + 4U] = base % 2U == 0U ? ExecTaskType::LAUNCH : ExecTaskType::NORMAL;
+    program.kernel_dependencies.push_back({base + 2U, base + 4U});
+  }
+  ASSERT_NO_FATAL_FAILURE(CompareInputAtEveryN(LegalInputFixture(std::move(program), types)));
+}
 }  // namespace om2
 }  // namespace gert

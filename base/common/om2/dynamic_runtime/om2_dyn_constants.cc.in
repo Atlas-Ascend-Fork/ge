@@ -326,12 +326,15 @@ aclError ExecConstants::Bind(const ExecConstPlan &plan, std::vector<gert::Chain>
 }
 OM2_COLD_NOINLINE aclError ExecConstants::Initialize(const ExecConstPlan &plan, std::vector<gert::Chain> &chains_,
                                                      const void *blob_data, uint64_t blob_size) {
-  if (plan.entries.size == 0U) {
+  if (plan.entries.size == 0U && plan.size == 0U && blob_size == 0U) {
     return kOk;
   }
   const auto ret = Validate(plan, blob_data, blob_size);
   if (ret != kOk) {
     return ret;
+  }
+  if (plan.entries.size == 0U) {
+    return kOk;
   }
   uint8_t *arena_base = nullptr;
   const auto allocate_ret = Allocate(plan, arena_base);

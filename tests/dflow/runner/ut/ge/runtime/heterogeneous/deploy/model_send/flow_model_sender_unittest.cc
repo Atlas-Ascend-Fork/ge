@@ -9,6 +9,7 @@
  */
 
 #include <gtest/gtest.h>
+#include <sstream>
 #include "graph/debug/ge_attr_define.h"
 #include "macro_utils/dt_public_scope.h"
 #include "deploy/model_send/flow_model_sender.h"
@@ -131,5 +132,56 @@ TEST_F(FlowModelSenderTest, BuildDeployPlanOptions) {
   EXPECT_EQ(request.options().global_options_size(), 2);
   EXPECT_EQ(request.options().session_options_size(), 1);
   EXPECT_EQ(request.options().graph_options_size(), 1);
+}
+
+TEST_F(FlowModelSenderTest, TransferWeightWithQInvalidSizeAndStream) {
+  class FailingReadStreamBuf : public std::streambuf {
+   protected:
+    pos_type seekoff(off_type off, std::ios_base::seekdir dir,
+                     std::ios_base::openmode which = std::ios_base::in | std::ios_base::out) override {
+      (void)which;
+      if (dir == std::ios_base::end) {
+        pos_ = pos_type(4 + off);
+        return pos_;
+      }
+      if (dir == std::ios_base::beg) {
+        pos_ = pos_type(off);
+        return pos_;
+      }
+      if (dir == std::ios_base::cur) {
+        pos_ = pos_ + off;
+        return pos_;
+      }
+      return pos_type(off_type(-1));
+    }
+
+    int_type underflow() override {
+      return traits_type::eof();
+    }
+
+   private:
+    pos_type pos_{0};
+  };
+
+  FlowModelSender flow_model_sender;
+  DeployQueueAttr queue_attr{};
+
+  std::istringstream valid_stream("abcd");
+  EXPECT_EQ(flow_model_sender.TransferWeightWithQ(valid_stream, -1, queue_attr), FAILED);
+
+  std::istringstream bad_stream("abcd");
+  bad_stream.setstate(std::ios::badbit);
+  EXPECT_EQ(flow_model_sender.TransferWeightWithQ(bad_stream, -1, queue_attr), FAILED);
+  EXPECT_EQ(flow_model_sender.TransferWeightWithQ(bad_stream, 0, queue_attr), FAILED);
+
+  std::istringstream mismatch_stream("abcd");
+  EXPECT_EQ(flow_model_sender.TransferWeightWithQ(mismatch_stream, 8, queue_attr), FAILED);
+
+  std::istringstream empty_stream("");
+  EXPECT_EQ(flow_model_sender.TransferWeightWithQ(empty_stream, 0, queue_attr), SUCCESS);
+
+  FailingReadStreamBuf failing_buf;
+  std::istream failing_stream(&failing_buf);
+  EXPECT_EQ(flow_model_sender.TransferWeightWithQ(failing_stream, 4, queue_attr), FAILED);
 }
 }  // namespace ge

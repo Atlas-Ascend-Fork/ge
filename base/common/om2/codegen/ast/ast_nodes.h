@@ -120,6 +120,18 @@ enum class StablePartId : uint8_t {
   // Om2Model::UpdateCustomOpHostArgs 的定义。它是 Om2Model 成员，须落在 namespace om2（非匿名），
   // 但与 kOpDefs / CustomTaskState 同处一个编译单元，故仍能访问匿名命名空间内的实体。
   kUpdateCustomOpHostArgs,
+  // UpdateCustomOpHostArgs 的 host 输入变体：模型输入位于 host 时，回调与其他算子共用设备槽位地址。
+  // 仅在发射 host 输入消化代码的产物中选用；其余产物的文本保持不变。
+  kUpdateCustomOpHostArgsWithHostInput,
+  // host 输入合并拷贝：描述符表的行类型与 flags 枚举（_internal.h，仅在线编译产物发射）。
+  kHostInputTypes,
+  // Om2Model::InitInputMergeBuffers / ReleaseInputMergeBuffer 的定义（_resources.cpp，仅在线编译产物发射）。
+  kInputMergeResources,
+  // Om2Model::ProcessHostInputs 及其文件内 static 子函数（_load_and_run.cpp，仅在线编译产物发射）。
+  kProcessHostInputs,
+  // GertModelLoad 的两个变体：发射 host 输入消化代码的产物多出 load options 的两级 struct_size 门控读取。
+  kGertModelLoadApi,
+  kGertModelLoadApiOnline,
   kVarMgrDecls,
   kVarTransAdapter,
   kCustomKernelDeserializer,

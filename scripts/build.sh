@@ -11,7 +11,7 @@
 
 set -e
 
-BASEPATH="$(cd -- "$(dirname -- "$0")/.." && pwd)"
+BASEPATH="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 
 # Source common lcov version detection functions
 source "${BASEPATH}/scripts/support_multiple_versions_of_lcov.sh"
@@ -47,7 +47,7 @@ echo "AIR_CODE_DIR=${AIR_CODE_DIR}"
 usage()
 {
   echo "Usage:"
-  echo "bash build.sh [-h] [-n] [-a] [-k] [-e] [-f] [-c] [-p] [-v] [-g] [r] [-o] [-j[n]]"
+  echo "bash build.sh [-h] [-n] [-a] [-k] [-e] [-f] [-c] [-p] [-v] [-g product] [-r] [-o] [-j[n]]"
   echo ""
   echo "Options:"
   echo "    -h Print usage"
@@ -61,8 +61,9 @@ usage()
   echo "    -u Build and run ut"
   echo "    -s Build and run st"
   echo "    -p Build inference or train"
+  echo "    -g Set the CMake PRODUCT value"
   echo "    -v Display build command"
-  echo "    -o Only compile ut and st, not execute it , default on"
+  echo "    -o Build selected tests without running them (tests run by default)"
   echo "    -j[n] Set the number of threads used for building AIR, default is 8"
   echo "to be continued ..."
 }
@@ -77,7 +78,7 @@ checkopts()
   ENABLE_FFTS_LLT="off"
   ENABLE_AICPU_LLT="off"
   ENABLE_DVPP_LLT="off"
-  NABLE_RTS_LLT="off"
+  ENABLE_RTS_LLT="off"
   ENABLE_HCCE_LLT="off"
   ENABLE_LLT_COV="off"
   ENABLE_GCOV="false"
@@ -91,7 +92,7 @@ checkopts()
   CMAKE_BUILD_TYPE="Release"
 
   # Process the options
-  while getopts 'dnftakerchj:vp:guswo' opt
+  while getopts 'dnftakerchj:vp:g:uswo' opt
   do
     OPTARG=$(echo ${OPTARG} | tr '[A-Z]' '[a-z]')
     case "${opt}" in
@@ -147,7 +148,7 @@ checkopts()
         THREAD_NUM=$OPTARG
         ;;
       v)
-        VERBOSE="VERBOSE=1"
+        VERBOSE="--verbose"
         ;;
       p)
         PLATFORM=$OPTARG
@@ -345,14 +346,15 @@ build_air()
         -D ENABLE_LLT_PKG=${ENABLE_LLT_PKG} \
         .. || return 1
   if [ "X$ENABLE_AICPU_LLT" = "Xon" ] || [ "X$ENABLE_FE_LLT" = "Xon" ] || [ "X$ENABLE_TEFUSION_LLT" = "Xon" ] || [ "X$ENABLE_FFTS_LLT" = "Xon" ] || [ "X$ENABLE_DVPP_LLT" = "Xon" ] || [ "X$ENABLE_RTS_LLT" = "Xon" ] || [ "X$ENABLE_HCCE_LLT" = "Xon" ];then
-    make ${VERBOSE} select_targets -j${THREAD_NUM}
+    cmake --build . --target select_targets --parallel "${THREAD_NUM}" ${VERBOSE}
   else
-    make ${VERBOSE} select_targets -j${THREAD_NUM} && make install
+    cmake --build . --target select_targets --parallel "${THREAD_NUM}" ${VERBOSE} &&
+      cmake --build . --target install
   fi
 
   if [ $? -ne 0 ]
   then
-    echo "execute command: make ${VERBOSE} -j${THREAD_NUM} && make install failed."
+    echo "CMake build failed."
     return 1
   fi
   echo "AIR build success!"

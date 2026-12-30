@@ -15,6 +15,15 @@
 #include <string_view>
 #include <cstdint>
 #include <cstring>
+#include <cstdlib>
+#include <fstream>
+#include <set>
+#include <dirent.h>
+#include <spawn.h>
+#include <sys/wait.h>
+#include <cerrno>
+#include <unistd.h>
+#include <iterator>
 #include <initializer_list>
 #include <map>
 #include <string>
@@ -696,13 +705,140 @@ TEST_F(Om2DynamicGeWeightGeneratorST, TwoNonemptyModelsConsumeOwnWeightsAndAggre
 // F-01 route ST: the two real Host Shape branches read different parent
 // inputs. Different ranks and values make branch selection observable through
 // the generated model's output, rather than through names in generated source.
-TEST_F(Om2DynamicGeWeightGeneratorST, GeneratedIfSelectsDifferentHostInputsAcrossRuns) {
-  // slow_test_limit = 3000
-  // End-to-end execution includes compiling generated model SOs.
-  GetThreadLocalContext().SetGraphOption(
-      {{"ge.buildConfig", "make -s CXXFLAGS='-std=c++17 -fPIC -O0 -D_GLIBCXX_USE_CXX11_ABI=0'"}});
-  gert::GertRuntimeStub runtime_stub;
-  auto graph = gert::ShareGraph::IfGraph();
+namespace {
+// Each child starts with the same lowering name counter; no source normalization is allowed.
+std::vector<std::string> IfCompileChildEnvironment(const std::string &root, const char *value) {
+  std::vector<std::string> child_environment;
+  for (char **entry = environ; *entry != nullptr; ++entry) {
+    const std::string variable(*entry);
+    const auto key = variable.substr(0U, variable.find('='));
+    if (key == "GTEST_TOTAL_SHARDS" || key == "GTEST_SHARD_INDEX" || key == "GTEST_SHARD_STATUS_FILE" ||
+        key == "GTEST_REPEAT" || key == "GE_OM2_TEST_MATRIX_OUTPUT" || key == "GE_OM2_TEST_MATRIX_CHILD_N") {
+      continue;
+    }
+    child_environment.push_back(variable);
+  }
+  child_environment.push_back("GTEST_REPEAT=1");
+  child_environment.push_back("GE_OM2_TEST_MATRIX_OUTPUT=" + root);
+  child_environment.push_back(std::string("GE_OM2_TEST_MATRIX_CHILD_N=") + value);
+  return child_environment;
+}
+
+void CheckIsolatedIfCompileEnvironments() {
+  char path[] = "/tmp/om2_t8_ge_matrix_XXXXXX";
+  ASSERT_NE(mkdtemp(path), nullptr);
+  const std::string root(path);
+  std::vector<std::vector<uint8_t>> reference;
+  for (const char *value : {"unset", "1", "3", "invalid"}) {
+    std::array<std::string, 4U> args{
+        "/proc/self/exe",
+        "--gtest_filter=Om2DynamicGeWeightGeneratorST.GeneratedIfSelectsDifferentHostInputsAcrossRuns",
+        "--gtest_output=xml:" + root + "/" + value + ".xml", "--gtest_repeat=1"};
+    char *argv[] = {args[0].data(), args[1].data(), args[2].data(), args[3].data(), nullptr};
+    auto child_environment = IfCompileChildEnvironment(root, value);
+    std::vector<char *> envp;
+    for (auto &entry : child_environment) {
+      envp.push_back(entry.data());
+    }
+    envp.push_back(nullptr);
+    pid_t pid = -1;
+    ASSERT_EQ(posix_spawn(&pid, "/proc/self/exe", nullptr, nullptr, argv, envp.data()), 0);
+    int status = 0;
+    pid_t waited;
+    do {
+      waited = waitpid(pid, &status, 0);
+    } while (waited == -1 && errno == EINTR);
+    ASSERT_EQ(waited, pid);
+    ASSERT_TRUE(WIFEXITED(status));
+    ASSERT_EQ(WEXITSTATUS(status), 0) << value << " artifacts: " << root;
+    std::vector<std::vector<uint8_t>> files;
+    for (const char *name : {"source.bin", "exec_const.bin", "manifest.bin"}) {
+      const std::string file = root + "/" + value + "." + name;
+      std::ifstream input(file, std::ios::binary);
+      ASSERT_TRUE(input.good()) << file;
+      files.emplace_back(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
+    }
+    if (reference.empty()) {
+      reference = files;
+    } else {
+      EXPECT_EQ(files, reference) << value << " artifacts: " << root;
+    }
+  }
+  testing::Test::RecordProperty("compile_matrix_artifacts", root);
+}
+
+void WriteIfCompileSnapshot(const gert::GertModelData &data, const std::string &tag) {
+  const char *output = std::getenv("GE_OM2_TEST_MATRIX_OUTPUT");
+  ASSERT_NE(output, nullptr);
+  const std::string prefix = std::string(output) + "/" + tag + ".";
+  std::ofstream sources(prefix + "source.bin", std::ios::binary);
+  const auto write = [](std::ostream &file, const void *bytes, uint64_t size) {
+    file.write(reinterpret_cast<const char *>(&size), sizeof(size));
+    if (size != 0U) {
+      file.write(static_cast<const char *>(bytes), size);
+    }
+  };
+  const auto &runtime = *data.models[0]->runtime;
+  for (const auto &file : runtime.source_artifacts) {
+    const auto *name = gert::GertGetStr(file.file_name);
+    write(sources, name, std::strlen(name));
+    write(sources, file.data.get(), file.data_size);
+  }
+  ASSERT_TRUE(sources.good());
+  std::ofstream constants(prefix + "exec_const.bin", std::ios::binary);
+  if (runtime.exec_const_artifact.data_size != 0U) {
+    constants.write(reinterpret_cast<const char *>(runtime.exec_const_artifact.data.get()),
+                    runtime.exec_const_artifact.data_size);
+  }
+  ASSERT_TRUE(constants.good());
+  std::ofstream manifest(prefix + "manifest.bin", std::ios::binary);
+  const auto *version = gert::GertGetStr(data.manifest->compatibility.required_executor_version);
+  write(manifest, version, std::strlen(version));
+  for (const auto &feature : data.manifest->compatibility.used_features) {
+    const auto *name = gert::GertGetStr(feature.first);
+    const auto *value = gert::GertGetStr(feature.second);
+    write(manifest, name, std::strlen(name));
+    write(manifest, value, std::strlen(value));
+  }
+  ASSERT_TRUE(manifest.good());
+}
+
+std::set<std::string> ProcessThreadIds() {
+  std::set<std::string> ids;
+  DIR *directory = opendir("/proc/self/task");
+  if (directory == nullptr) {
+    return ids;
+  }
+  while (const auto *entry = readdir(directory)) {
+    if (entry->d_name[0] != '.') {
+      ids.emplace(entry->d_name);
+    }
+  }
+  (void)closedir(directory);
+  return ids;
+}
+void ConfigureHostIfBranch(const ComputeGraphPtr &graph, bool then_branch, const GeTensorDesc &input_desc,
+                           const GeTensorDesc &result_desc) {
+  auto subgraph = graph->GetSubgraph(then_branch ? "then" : "else");
+  ASSERT_NE(subgraph, nullptr);
+  subgraph->SetGraphUnknownFlag(true);
+  auto data = subgraph->FindNode("data")->GetOpDesc();
+  ASSERT_TRUE(AttrUtils::SetInt(data, ATTR_NAME_PARENT_NODE_INDEX, then_branch ? 1 : 2));
+  ASSERT_EQ(data->UpdateInputDesc(0U, input_desc), GRAPH_SUCCESS);
+  ASSERT_EQ(data->UpdateOutputDesc(0U, input_desc), GRAPH_SUCCESS);
+  auto shape = subgraph->FindNode("shape")->GetOpDesc();
+  OpDescUtilsEx::SetType(shape, "Shape");
+  ASSERT_TRUE(AttrUtils::SetInt(shape, "dtype", DT_INT64));
+  ASSERT_EQ(shape->UpdateInputDesc(0U, input_desc), GRAPH_SUCCESS);
+  ASSERT_EQ(shape->UpdateOutputDesc(0U, result_desc), GRAPH_SUCCESS);
+  auto output = subgraph->FindNode("NetOutput")->GetOpDesc();
+  ASSERT_EQ(output->UpdateInputDesc(0U, result_desc), GRAPH_SUCCESS);
+  ASSERT_TRUE(AttrUtils::SetInt(output->MutableInputDesc(0U), ATTR_NAME_PARENT_NODE_INDEX, 0));
+  ASSERT_EQ(subgraph->TopologicalSorting(), GRAPH_SUCCESS);
+}
+
+void PrepareHostIfGraph(ComputeGraphPtr &graph) {
+  graph = gert::ShareGraph::IfGraph();
   ASSERT_NE(graph, nullptr);
   const GeTensorDesc condition_desc(GeShape(std::vector<int64_t>{}), FORMAT_ND, DT_BOOL);
   const GeTensorDesc first_desc(GeShape({-1, -1, -1, -1}), FORMAT_ND, DT_FLOAT);
@@ -734,29 +870,113 @@ TEST_F(Om2DynamicGeWeightGeneratorST, GeneratedIfSelectsDifferentHostInputsAcros
   ASSERT_EQ(GraphUtils::AddEdge(second_data->GetOutDataAnchor(0), branch->GetInDataAnchor(2)), GRAPH_SUCCESS);
   ASSERT_EQ(graph->FindNode("NetOutput")->GetOpDesc()->UpdateInputDesc(0U, result_desc), GRAPH_SUCCESS);
   for (const bool then_branch : {true, false}) {
-    auto subgraph = graph->GetSubgraph(then_branch ? "then" : "else");
-    ASSERT_NE(subgraph, nullptr);
-    subgraph->SetGraphUnknownFlag(true);
     const auto &input_desc = then_branch ? first_desc : second_desc;
-    auto data = subgraph->FindNode("data")->GetOpDesc();
-    ASSERT_TRUE(AttrUtils::SetInt(data, ATTR_NAME_PARENT_NODE_INDEX, then_branch ? 1 : 2));
-    ASSERT_EQ(data->UpdateInputDesc(0U, input_desc), GRAPH_SUCCESS);
-    ASSERT_EQ(data->UpdateOutputDesc(0U, input_desc), GRAPH_SUCCESS);
-    auto shape = subgraph->FindNode("shape")->GetOpDesc();
-    OpDescUtilsEx::SetType(shape, "Shape");
-    ASSERT_TRUE(AttrUtils::SetInt(shape, "dtype", DT_INT64));
-    ASSERT_EQ(shape->UpdateInputDesc(0U, input_desc), GRAPH_SUCCESS);
-    ASSERT_EQ(shape->UpdateOutputDesc(0U, result_desc), GRAPH_SUCCESS);
-    auto output = subgraph->FindNode("NetOutput")->GetOpDesc();
-    ASSERT_EQ(output->UpdateInputDesc(0U, result_desc), GRAPH_SUCCESS);
-    ASSERT_TRUE(AttrUtils::SetInt(output->MutableInputDesc(0U), ATTR_NAME_PARENT_NODE_INDEX, 0));
-    ASSERT_EQ(subgraph->TopologicalSorting(), GRAPH_SUCCESS);
+    ASSERT_NO_FATAL_FAILURE(ConfigureHostIfBranch(graph, then_branch, input_desc, result_desc));
   }
   ASSERT_EQ(graph->TopologicalSorting(), GRAPH_SUCCESS);
+}
+
+void RunAndCheckIfBranch(om2_test::GeneratedModelRunner &runner, bool choose_first) {
+  auto condition = gert::TensorFaker()
+                       .Shape({})
+                       .Placement(gert::kOnHost)
+                       .DataType(DT_BOOL)
+                       .Value<uint8_t>({static_cast<uint8_t>(choose_first)})
+                       .Build();
+  auto first = gert::TensorFaker().Shape({2, 3, 4, 5}).Placement(gert::kOnHost).DataType(DT_FLOAT).Build();
+  auto second = gert::TensorFaker().Shape({7, 11}).Placement(gert::kOnHost).DataType(DT_FLOAT).Build();
+  auto output = gert::TensorFaker()
+                    .Shape({4})
+                    .Placement(gert::kOnHost)
+                    .DataType(DT_INT64)
+                    .Value<int64_t>({-777, -777, -777, -777})
+                    .Build();
+  gert::Tensor *inputs[] = {condition.GetTensor(), first.GetTensor(), second.GetTensor()};
+  gert::Tensor *outputs[] = {output.GetTensor()};
+  GertModelRunConfig run;
+  run.input_count = 3U;
+  run.input_data = inputs;
+  run.output_count = 1U;
+  run.output_data = outputs;
+  ASSERT_EQ(runner.Run(run), ACL_SUCCESS);
+  const std::vector<int64_t> expected = choose_first ? std::vector<int64_t>{2, 3, 4, 5} : std::vector<int64_t>{7, 11};
+  const auto *actual = output.GetTensor();
+  EXPECT_EQ(actual->GetDataType(), DT_INT64);
+  ASSERT_EQ(actual->GetStorageShape().GetDimNum(), 1U);
+  EXPECT_EQ(actual->GetStorageShape().GetDim(0U), static_cast<int64_t>(expected.size()));
+  ASSERT_EQ(actual->GetOriginShape().GetDimNum(), 1U);
+  EXPECT_EQ(actual->GetOriginShape().GetDim(0U), static_cast<int64_t>(expected.size()));
+  ASSERT_NE(actual->GetData<int64_t>(), nullptr);
+  for (size_t i = 0U; i < expected.size(); ++i) {
+    EXPECT_EQ(actual->GetData<int64_t>()[i], expected[i]);
+  }
+}
+
+void RunRestoredIfModel(const gert::GertModelData &restored, const std::vector<const char *> &load_counts) {
+  gert::RtSession session;
+  struct SessionCleanup {
+    gert::RtSession &session;
+    ~SessionCleanup() {
+      session.DestroyResources();
+    }
+  } session_cleanup{session};
+  for (const char *load_n : load_counts) {
+    SCOPED_TRACE(load_n == nullptr ? "unset" : load_n);
+    om2_test::ScopedEnvVar load_env("MAX_RUNTIME_CORE_NUMBER", load_n == nullptr ? "" : load_n);
+    if (load_n == nullptr) {
+      ASSERT_EQ(unsetenv("MAX_RUNTIME_CORE_NUMBER"), 0);
+    }
+    om2_test::GeneratedModelRunner runner;
+    ASSERT_TRUE(runner.Open(*restored.models[0U]->runtime)) << runner.Error();
+    GertModelDynamicLoadConfig dynamic_config;
+    GertModelLoadConfig load;
+    load.dynamic_config = &dynamic_config;
+    dynamic_config.rt_session = &session;
+    const auto before = ProcessThreadIds();
+    ASSERT_FALSE(before.empty());
+    ASSERT_EQ(runner.Load(load), ACL_SUCCESS);
+    if (load_n == nullptr || std::string(load_n) != "invalid") {
+      const size_t n = load_n == nullptr ? 1U : static_cast<size_t>(std::stoi(load_n));
+      const auto after = ProcessThreadIds();
+      std::vector<std::string> added;
+      std::set_difference(after.begin(), after.end(), before.begin(), before.end(), std::back_inserter(added));
+      EXPECT_EQ(added.size(), n >= 2U ? n : 0U) << "actual worker creation must match selected N";
+    }
+    for (const bool choose_first : {true, false, true, false}) {
+      ASSERT_NO_FATAL_FAILURE(RunAndCheckIfBranch(runner, choose_first));
+    }
+    ASSERT_EQ(runner.Unload(), ACL_SUCCESS);
+  }  // Load counts
+}
+}  // namespace
+
+TEST_F(Om2DynamicGeWeightGeneratorST, GeneratedIfSelectsDifferentHostInputsAcrossRuns) {
+  // slow_test_limit = 30000
+  // End-to-end execution includes compiling generated model SOs.
+  const char *raw_child = std::getenv("GE_OM2_TEST_MATRIX_CHILD_N");
+  if (raw_child == nullptr) {
+    ASSERT_NO_FATAL_FAILURE(CheckIsolatedIfCompileEnvironments());
+    return;
+  }
+  const std::string child_n(raw_child);
+  const char *compile_n = child_n == "unset" ? nullptr : child_n.c_str();
+  const om2_test::ScopedEnvVar compile_env("MAX_RUNTIME_CORE_NUMBER", compile_n == nullptr ? "" : compile_n);
+  if (compile_n == nullptr) {
+    ASSERT_EQ(unsetenv("MAX_RUNTIME_CORE_NUMBER"), 0);
+  }
+
+  GetThreadLocalContext().SetGraphOption(
+      {{"ge.buildConfig", "make -s CXXFLAGS='-std=c++17 -fPIC -O0 -D_GLIBCXX_USE_CXX11_ABI=0'"}});
+  const om2_test::ScopedEnvVar streams("ENABLE_DYNAMIC_SHAPE_MULTI_STREAM", "0");
+  gert::GertRuntimeStub runtime_stub;
+  ComputeGraphPtr graph;
+  ASSERT_NO_FATAL_FAILURE(PrepareHostIfGraph(graph));
   auto root = gert::GeModelBuilder(graph).BuildGeRootModel();
   ASSERT_NE(root, nullptr);
   gert::GertModelData built;
   ASSERT_EQ(Om2PackageHelper().BuildDynamicGertModelData(root, built), SUCCESS);
+  ASSERT_NO_FATAL_FAILURE(WriteIfCompileSnapshot(built, child_n));
+  EXPECT_STREQ(gert::GERT_EXECUTOR_VERSION, "1.0");
   ModelBufferData archive;
   ASSERT_EQ(gert::SerializeGertModelData(built, archive, false), SUCCESS);
   ASSERT_NE(archive.data, nullptr);
@@ -765,56 +985,33 @@ TEST_F(Om2DynamicGeWeightGeneratorST, GeneratedIfSelectsDifferentHostInputsAcros
             SUCCESS);
   ASSERT_EQ(restored.models.size(), 1U);
   ASSERT_NE(restored.models[0U]->runtime, nullptr);
-  gert::RtSession session;
-  struct SessionCleanup {
-    gert::RtSession &session;
-    ~SessionCleanup() {
-      session.DestroyResources();
-    }
-  } session_cleanup{session};
-  om2_test::GeneratedModelRunner runner;
-  ASSERT_TRUE(runner.Open(*restored.models[0U]->runtime)) << runner.Error();
-  GertModelDynamicLoadConfig dynamic_config;
-  GertModelLoadConfig load;
-  load.dynamic_config = &dynamic_config;
-  dynamic_config.rt_session = &session;
-  ASSERT_EQ(runner.Load(load), ACL_SUCCESS);
-  for (const bool choose_first : {true, false, true, false}) {
-    auto condition = gert::TensorFaker()
-                         .Shape({})
-                         .Placement(gert::kOnHost)
-                         .DataType(DT_BOOL)
-                         .Value<uint8_t>({static_cast<uint8_t>(choose_first)})
-                         .Build();
-    auto first = gert::TensorFaker().Shape({2, 3, 4, 5}).Placement(gert::kOnHost).DataType(DT_FLOAT).Build();
-    auto second = gert::TensorFaker().Shape({7, 11}).Placement(gert::kOnHost).DataType(DT_FLOAT).Build();
-    auto output = gert::TensorFaker()
-                      .Shape({4})
-                      .Placement(gert::kOnHost)
-                      .DataType(DT_INT64)
-                      .Value<int64_t>({-777, -777, -777, -777})
-                      .Build();
-    gert::Tensor *inputs[] = {condition.GetTensor(), first.GetTensor(), second.GetTensor()};
-    gert::Tensor *outputs[] = {output.GetTensor()};
-    GertModelRunConfig run;
-    run.input_count = 3U;
-    run.input_data = inputs;
-    run.output_count = 1U;
-    run.output_data = outputs;
-    ASSERT_EQ(runner.Run(run), ACL_SUCCESS);
-    const std::vector<int64_t> expected = choose_first ? std::vector<int64_t>{2, 3, 4, 5} : std::vector<int64_t>{7, 11};
-    const auto *actual = output.GetTensor();
-    EXPECT_EQ(actual->GetDataType(), DT_INT64);
-    ASSERT_EQ(actual->GetStorageShape().GetDimNum(), 1U);
-    EXPECT_EQ(actual->GetStorageShape().GetDim(0U), static_cast<int64_t>(expected.size()));
-    ASSERT_EQ(actual->GetOriginShape().GetDimNum(), 1U);
-    EXPECT_EQ(actual->GetOriginShape().GetDim(0U), static_cast<int64_t>(expected.size()));
-    ASSERT_NE(actual->GetData<int64_t>(), nullptr);
-    for (size_t i = 0U; i < expected.size(); ++i) {
-      EXPECT_EQ(actual->GetData<int64_t>()[i], expected[i]);
-    }
+  ASSERT_NO_FATAL_FAILURE(RunRestoredIfModel(restored, {nullptr, "1", "2", "3", "4", "5", "10"}));
+}
+
+/**
+ * 用例描述：固定旧 GE If 归档在当前运行库上交替执行两个 Host 分支。
+ * 预置条件：GE_OM2_LEGACY_ARTIFACT_ROOT 提供固定 ee9 的只读归档。
+ * 测试步骤：还原旧 N=1/3/10，非法新 Load 环境下执行 true/false/true/false 并卸载。
+ * 预期结果：旧实例保持专编语义，两分支 shape 值正确，生命周期成功。
+ */
+TEST_F(Om2DynamicGeWeightGeneratorST, FrozenOldIfArchivesRunWithCurrentExecutorLibraries) {
+  // slow_test_limit = 5000
+  const char *root = std::getenv("GE_OM2_LEGACY_ARTIFACT_ROOT");
+  if (root == nullptr) {
+    GTEST_SKIP() << "Set the frozen T0b artifact root for old-model compatibility";
   }
-  ASSERT_EQ(runner.Unload(), ACL_SUCCESS);
+  gert::GertRuntimeStub runtime_stub;
+  for (const char *n : {"1", "3", "10"}) {
+    const std::string path = std::string(root) + "/A/ge_if/N" + n + "/model.archive";
+    std::ifstream input(path, std::ios::binary);
+    ASSERT_TRUE(input.good()) << path;
+    const std::vector<uint8_t> archive((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+    ASSERT_FALSE(archive.empty());
+    gert::GertModelData restored;
+    ASSERT_EQ(gert::DeserializeGertModelData(archive.data(), archive.size(), &restored), SUCCESS);
+    ASSERT_EQ(restored.models.size(), 1U);
+    ASSERT_NO_FATAL_FAILURE(RunRestoredIfModel(restored, {"invalid"}));
+  }
 }
 
 INSTANTIATE_TEST_SUITE_P(RootGeModelPresentOrAbsent, Om2DynamicGeGeneratorST, testing::Bool());

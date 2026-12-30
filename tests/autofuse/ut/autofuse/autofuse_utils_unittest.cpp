@@ -23,6 +23,7 @@
 #include "attribute_group/attr_group_shape_env.h"
 #include "ascgen_log.h"
 #include "ge_graph_dsl/graph_dsl.h"
+#include "scoped_autofuse_test_utils.h"
 
 namespace ge {
 class AutofuseUtilsTest : public testing::Test {
@@ -878,6 +879,20 @@ TEST_F(AutofuseUtilsTest, GetDumpGraphPrefixAndCreateDir_ok) {
   unsetenv(kExperimentalAutofusionDumpOriginGraph);
   unsetenv(kDumpGraphLevel);
   unsetenv(kDumpGEGraph);
+}
+
+TEST_F(AutofuseUtilsTest, IsLoweringPassForceDisabledByPlatformReturnsTrueOnNpuArch2201) {
+  const ScopedAutofusePlatformGuard platform("2201");
+  ASSERT_EQ(platform.Status(), ge::SUCCESS);
+
+  EXPECT_TRUE(AutofuseUtils::IsLoweringPassForceDisabledByPlatform());
+}
+
+TEST_F(AutofuseUtilsTest, IsLoweringPassForceDisabledByPlatformReturnsFalseOnOtherNpuArch) {
+  const ScopedAutofusePlatformGuard platform("3510");
+  ASSERT_EQ(platform.Status(), ge::SUCCESS);
+
+  EXPECT_FALSE(AutofuseUtils::IsLoweringPassForceDisabledByPlatform());
 }
 
 }  // namespace ge

@@ -272,11 +272,11 @@ TEST(FuseCodegenGroupPassUT, MultiThreadBypassesSerialPlanning) {
   AppendGenerated(program.main);
   FuseCodegenGroupPass pass;
   bool changed = true;
-  ASSERT_EQ(pass.Run(program, ProgramOptimizeOption{3U}, changed), ge::SUCCESS);
+  ASSERT_EQ(pass.Run(program, ProgramOptimizeOption{ProgramOptimizeMode::kMultithread}, changed), ge::SUCCESS);
   EXPECT_FALSE(changed);
   EXPECT_FALSE(program.has_serial_fused_groups);
   EXPECT_TRUE(program.serial_fused_groups.empty());
-  ASSERT_EQ(ProgramOptimizer(ProgramOptimizeOption{3U}).Run(program), ge::SUCCESS);
+  ASSERT_EQ(ProgramOptimizer(ProgramOptimizeOption{ProgramOptimizeMode::kMultithread}).Run(program), ge::SUCCESS);
   EXPECT_FALSE(program.has_serial_fused_groups);
   EXPECT_TRUE(program.serial_fused_groups.empty());
 }
@@ -498,8 +498,7 @@ void GenerateFuseAcrossEmptyBatch(ProgramInfo &program, const bool with_sync, Pr
             std::string::npos);
   EXPECT_NE(source.find("gert::Chain local_chain_1{};"), std::string::npos);
   EXPECT_EQ(source.find("gert::Chain local_chain_2{};"), std::string::npos);
-  EXPECT_NE(source.find(with_sync ? "{1U, true, false, 4U, 3U, 0U}" : "{1U, true, false, 2U, 3U, 0U}"),
-            std::string::npos);
+  EXPECT_NE(source.find(with_sync ? "{1U, false, 3U, 0U}" : "{1U, false, 3U, 0U}"), std::string::npos);
   for (size_t i = 0U; i < program.main.kernels.size(); ++i) {
     EXPECT_EQ(source.find("aclError RunKernelImplM" + std::to_string(i) + "()"), std::string::npos);
   }

@@ -12,9 +12,11 @@
 #define GE_FRAMEWORK_RUNTIME_DUMP_DUMP_CALLBACK_MANAGER_H_
 
 #include <cstdint>
+#include <set>
 #include <string>
 #include <mutex>
 #include "common/ge_common/ge_types.h"
+#include "framework/runtime/dump/model_dump_manager.h"
 #include "ge/ge_api_error_codes.h"
 
 namespace ge {
@@ -26,6 +28,10 @@ class DumpCallbackManager {
   static Status GlobalInit();
   bool RegisterDumpCallbacks(uint32_t module_id) const;
   int32_t ParseDumpConfig();
+  // 线程安全。登记模型时不接管所有权，销毁前须调用 UnregisterModel。
+  void RegisterModel(ModelDumpManager &model);
+  // 线程安全。移除模型时等待正在遍历模型的回调结束。
+  void UnregisterModel(ModelDumpManager &model);
 
  private:
   DumpCallbackManager() = default;
@@ -48,6 +54,8 @@ class DumpCallbackManager {
 
   int32_t SetDumpConfig(uint64_t dumpSwitch, const char *dumpData, int32_t size);
 
+  // 仅索引成功下发过 overflow 任务的模型。开关遍历和摘除共用 lock_，摘除后才能销毁模型。
+  std::set<ModelDumpManager *> models_;
   std::mutex lock_;
   bool config_parsed_ = false;
   uint64_t dump_switch_ = 0;

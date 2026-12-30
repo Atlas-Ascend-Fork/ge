@@ -20,6 +20,7 @@
 
 ```c++
 Graph &SetOutputs(const std::vector<Operator>& outputs)
+graphStatus SetOutputs(const std::vector<std::pair<GNode, int32_t>> &outputs)
 Graph &SetOutputs(const std::vector<std::pair<Operator, std::vector<size_t>>> &output_indexs)
 Graph &SetOutputs(const std::vector<std::pair<ge::Operator, std::string> > &outputs)
 Graph &SetOutputs(const std::vector<std::pair<ge::Operator, AscendString>> &outputs)
@@ -30,6 +31,7 @@ Graph &SetOutputs(const std::vector<std::pair<ge::Operator, AscendString>> &outp
 | 参数名 | 输入/输出 | 说明 |
 | --- | --- | --- |
 | outputs | 输入 | 输出节点列表，如果输出节点中有多个Output，则表示所有Output均返回结果，结果返回顺序按照此接口入参算子列表顺序，多个Output按照端口index从小到大排序。 |
+| outputs | 输入 | 按照用户指定的GNode及其节点输出索引（int32_t类型）设置图输出，列表顺序代表图输出顺序。 |
 | output_indexs | 输入 | 按照用户指定的算子及其Output（端口index描述，size_t类型）列表返回计算结果。顺序与此接口入参顺序一致。 |
 | outputs | 输入 | 按照用户指定的算子及其Output（端口名字描述，string类型）列表返回计算结果。顺序与此接口入参顺序一致。 |
 
@@ -38,6 +40,7 @@ Graph &SetOutputs(const std::vector<std::pair<ge::Operator, AscendString>> &outp
 | 返回值 | 类型 | 说明 |
 | --- | --- | --- |
 | - | [Graph](Graph.md)& | 返回调用者本身。 |
+| - | graphStatus | GRAPH_SUCCESS：设置成功<br>其他值：设置失败 |
 
 ## 约束说明
 

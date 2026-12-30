@@ -29,7 +29,7 @@ None
 
 | Parameter | Type | Description |
 | --- | --- | --- |
-| - | std::uint8_t* | Memory start address of the serialized Graph. |
+| - | const std::uint8_t* | Memory start address of the serialized Graph. |
 
 ## Constraints
 

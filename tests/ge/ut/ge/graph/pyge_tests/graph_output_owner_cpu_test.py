@@ -246,3 +246,72 @@ def test_arithmetic_result_preserves_scopes_and_restores_context(
     invoke()
     assert len(received_attributes) == int(has_attrs)
     assert native.EsAddControlEdge.call_count == int(has_controls)
+
+
+_ATTRIBUTE_SETTERS = [
+    ("EsSetInt64AttrForTensor", "set_tensor_attr_int64", 1),
+    ("EsSetStringAttrForTensor", "set_tensor_attr_string", "value"),
+    ("EsSetBoolAttrForTensor", "set_tensor_attr_bool", True),
+    ("EsSetInt64AttrForNode", "set_node_attr_int64", 1),
+    ("EsSetStringAttrForNode", "set_node_attr_string", "value"),
+    ("EsSetBoolAttrForNode", "set_node_attr_bool", True),
+]
+
+
+def test_foreign_tensor_attribute_is_rejected_before_native_call(builder_api):
+    api, native = builder_api
+    source = api.GraphBuilder("source")
+    receiver = api.GraphBuilder("receiver")
+    tensor = source.create_input(0)
+    for native_name, method, value in _ATTRIBUTE_SETTERS:
+        native_method = Mock(return_value=0)
+        setattr(native, native_name, native_method)
+        with pytest.raises(ValueError, match="belong"):
+            getattr(receiver, method)(tensor, "attr", value)
+        native_method.assert_not_called()
+
+
+def test_same_builder_tensor_attribute_reaches_native_boundary(builder_api):
+    api, native = builder_api
+    builder = api.GraphBuilder("local")
+    tensor = builder.create_input(0)
+    for native_name, method, value in _ATTRIBUTE_SETTERS:
+        native_method = Mock(return_value=0)
+        setattr(native, native_name, native_method)
+        assert getattr(builder, method)(tensor, "attr", value) is None
+        native_method.assert_called_once()
+
+
+def test_foreign_control_dependency_is_rejected_before_native_call(builder_api):
+    api, native = builder_api
+    source = api.GraphBuilder("source")
+    receiver = api.GraphBuilder("receiver")
+    foreign = source.create_input(0)
+    local_dst = receiver.create_input(0)
+    local_src = receiver.create_input(1)
+    native.EsAddControlEdge = Mock(return_value=0)
+
+    with pytest.raises(ValueError, match="different GraphBuilders"):
+        receiver.add_control_dependency(foreign, [local_src])
+    native.EsAddControlEdge.assert_not_called()
+
+    with pytest.raises(ValueError, match="different GraphBuilders"):
+        receiver.add_control_dependency(local_dst, [local_src, foreign])
+    native.EsAddControlEdge.assert_not_called()
+
+
+def test_same_builder_control_dependency_reaches_native_boundary(builder_api):
+    api, native = builder_api
+    builder = api.GraphBuilder("local")
+    dst = builder.create_input(0)
+    src0 = builder.create_input(1)
+    src1 = builder.create_input(2)
+    native.EsAddControlEdge = Mock(return_value=0)
+
+    assert builder.add_control_dependency(dst, [src0, src1]) is None
+    native.EsAddControlEdge.assert_called_once()
+    destination, sources, count = native.EsAddControlEdge.call_args.args
+    assert destination is dst._as_parameter_
+    assert count == 2
+    assert sources[0] == src0._as_parameter_.value
+    assert sources[1] == src1._as_parameter_.value

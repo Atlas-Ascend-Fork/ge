@@ -11,6 +11,7 @@
 #ifndef AIR_CXX_RUNTIME_V2_LOWERING_PASS_OFFLINE_OPTIMIZER_H_
 #define AIR_CXX_RUNTIME_V2_LOWERING_PASS_OFFLINE_OPTIMIZER_H_
 #include "runtime/gert_api.h"
+#include "lowering/execute_graph_preparer.h"
 #include "base_optimizer.h"
 #include "model_out_tensor_zero_copy.h"
 #include "common/plugin/ge_make_unique_util.h"
@@ -27,15 +28,17 @@ namespace gert {
 namespace bg {
 class OfflineOptimizer {
  public:
-  explicit OfflineOptimizer(const LoweringOption &option, const LoweringGlobalData &global_data)
+  explicit OfflineOptimizer(const LoweringOption &option, const LoweringGlobalData &global_data,
+                            ExecuteGraphPassGroup mode = ExecuteGraphPassGroup::kDefault)
       : optimize_option_(option) {
-    Build(ge::MakeUnique<ConstantExpressionMotion>(&global_data));
+    Build(ge::MakeUnique<ConstantExpressionMotion>(&global_data), mode);
   }
 
-  // OM2 外部执行图入口，CEM 保留显式声明的 Main 阶段节点。
-  explicit OfflineOptimizer(const LoweringOption &option, EquivalantNodesFromMainToInit equivalant_nodes)
+  // 外部执行图入口，CEM 保留显式声明的 Main 阶段节点。
+  explicit OfflineOptimizer(const LoweringOption &option, EquivalantNodesFromMainToInit equivalant_nodes,
+                            ExecuteGraphPassGroup mode = ExecuteGraphPassGroup::kDefault)
       : optimize_option_(option) {
-    Build(ge::MakeUnique<ConstantExpressionMotion>(std::move(equivalant_nodes)));
+    Build(ge::MakeUnique<ConstantExpressionMotion>(std::move(equivalant_nodes)), mode);
   }
 
   ge::graphStatus Run(ge::ExecuteGraph *graph) {
@@ -44,14 +47,17 @@ class OfflineOptimizer {
   }
 
  private:
-  void Build(std::unique_ptr<Pass> cem) {
-    AddPass("ZeroCopy", ge::MakeUnique<ModelOutTensorZeroCopy>());
-    AddPass("CEM", std::move(cem));
-    AddPass("CopyFlowLaunch", ge::MakeUnique<CopyFlowLaunchFuse>());
-    AddPass("TrustOutTensor", ge::MakeUnique<TrustOutTensor>());
-    // todo 这里不应该调用引擎的头文件，整改掉
-    AddPass("AicpuFuseHostInputs", ge::MakeUnique<AicpuHostInputsFusePass>());
-    if (IsEnableRt2MultiThread()) {
+  void Build(std::unique_ptr<Pass> cem, ExecuteGraphPassGroup mode) {
+    if (mode != ExecuteGraphPassGroup::kMultiThreadOnly) {
+      AddPass("ZeroCopy", ge::MakeUnique<ModelOutTensorZeroCopy>());
+      AddPass("CEM", std::move(cem));
+      AddPass("CopyFlowLaunch", ge::MakeUnique<CopyFlowLaunchFuse>());
+      AddPass("TrustOutTensor", ge::MakeUnique<TrustOutTensor>());
+      // todo 这里不应该调用引擎的头文件，整改掉
+      AddPass("AicpuFuseHostInputs", ge::MakeUnique<AicpuHostInputsFusePass>());
+    }
+    if (mode == ExecuteGraphPassGroup::kMultiThreadOnly ||
+        (mode == ExecuteGraphPassGroup::kDefault && IsEnableRt2MultiThread())) {
       // Split separates memory materialization from launch before launch-to-free edges are removed.
       AddOncePass("SplitMixedLaunchMemory", ge::MakeUnique<SplitMixedLaunchMemory>());
       AddOncePass("RemoveLaunchFreeEdge", ge::MakeUnique<RemoveLaunchFreeEdge>());

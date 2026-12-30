@@ -337,17 +337,18 @@ TEST_F(Om2OnlineModelExecutorTest, Finalize_Om2OptionErasedByLoadGraph_UsesOm2Un
 }
 
 /**
- * 用例描述：OM2 online 模式拒绝静态模型的加载和卸载
+ * 用例描述：OM2 online 模式允许静态模型的加载和卸载（host 输入由模型 SO 原生消化）
  * 预置条件：
  *   1. 设置 ge.modelFormat=7
- *   2. 构造一个静态 GeRootModel
+ *   2. 构造一个静态 GeRootModel（不设置 Unknown 标志）并挂载 OM2 模型数据
  * 测试步骤：
  *   1. 调用 ModelExecutor::LoadGraph
- *   2. 调用 ModelExecutor::UnloadGraph
+ *   2. 调用 ModelExecutor::RunGraph，输入位于 host 内存
+ *   3. 调用 ModelExecutor::UnloadGraph
  * 预期结果：
- *   1. 两个接口均返回 GE_GRAPH_UNSUPPORTED
+ *   1. 三个接口均返回 SUCCESS
  */
-TEST_F(Om2OnlineModelExecutorTest, StaticModel_ReturnsUnsupportedInOm2OnlineMode) {
+TEST_F(Om2OnlineModelExecutorTest, StaticModel_LoadRunUnload_Success) {
   GraphOptionsGuard guard;
   EnableOm2OnlineMode();
 
@@ -355,13 +356,36 @@ TEST_F(Om2OnlineModelExecutorTest, StaticModel_ReturnsUnsupportedInOm2OnlineMode
   ASSERT_EQ(model_executor.Initialize({}, 0), SUCCESS);
 
   auto compute_graph = std::make_shared<ComputeGraph>("static_graph");
-  auto ge_root_model = std::make_shared<GeRootModel>();
+  GeRootModelPtr ge_root_model = std::make_shared<GeRootModel>();
   ASSERT_EQ(ge_root_model->Initialize(compute_graph), SUCCESS);
-  auto graph_node = std::make_shared<GraphNode>(5014U);
+
+  GeModelPtr ge_model = std::make_shared<GeModel>();
+  ge_model->SetGraph(compute_graph);
+  ge_root_model->SetSubgraphInstanceNameToModel(compute_graph->GetName(), ge_model);
+
+  GraphId graph_id = 5014U;
+  GraphNodePtr graph_node = std::make_shared<GraphNode>(graph_id);
   graph_node->SetGeRootModel(ge_root_model);
 
-  EXPECT_EQ(model_executor.LoadGraph(ge_root_model, graph_node), GE_GRAPH_UNSUPPORTED);
-  EXPECT_EQ(model_executor.UnloadGraph(ge_root_model, 5014U), GE_GRAPH_UNSUPPORTED);
+  auto model_data = std::make_shared<gert::GertModelData>(MakeOm2ModelDataWithFakeSo(fake_so_path_));
+  ge_root_model->SetOm2ModelData(model_data);
+
+  EXPECT_EQ(model_executor.LoadGraph(ge_root_model, graph_node), SUCCESS);
+
+  std::vector<uint8_t> data(16U, 0U);
+  gert::Tensor host_input;
+  host_input.SetPlacement(gert::kOnHost);
+  host_input.SetData(gert::TensorData(data.data(), nullptr, data.size(), gert::kOnHost));
+  gert::Tensor output;
+  output.SetPlacement(gert::kOnDeviceHbm);
+  output.SetData(gert::TensorData(data.data(), nullptr, data.size(), gert::kOnDeviceHbm));
+  std::vector<gert::Tensor> inputs;
+  inputs.push_back(std::move(host_input));
+  std::vector<gert::Tensor> outputs;
+  outputs.push_back(std::move(output));
+  EXPECT_EQ(model_executor.RunGraph(graph_node, graph_id, inputs, outputs), SUCCESS);
+
+  EXPECT_EQ(model_executor.UnloadGraph(ge_root_model, graph_id), SUCCESS);
   EXPECT_EQ(model_executor.Finalize(), SUCCESS);
 }
 

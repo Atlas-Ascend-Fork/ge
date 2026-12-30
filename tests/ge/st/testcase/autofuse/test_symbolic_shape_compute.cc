@@ -4944,6 +4944,96 @@ TEST_F(SymbolicShapeComputeST, test_range_symbolic_value) {
             std::vector<Expression>({Symbol(2), Symbol(4), Symbol(6)}));
 }
 
+TEST_F(SymbolicShapeComputeST, test_floordiv_with_const_value) {
+  auto x1 = builder_->CreateConst(std::vector<int32_t>{8, 9, 10, 11}, std::vector<int64_t>{4});
+  auto x2 = builder_->CreateConst(std::vector<int32_t>{2, 3, 2, 3}, std::vector<int64_t>{4});
+  auto floor_div = es::FloorDiv(x1, x2);
+  ASSERT_EQ(es::EsGraphBuilder::SetOutput(floor_div, 0), 0);
+  auto graph = builder_->BuildAndReset();
+  auto cg = GraphUtilsEx::GetComputeGraph(*graph);
+  ASSERT_NE(cg, nullptr);
+  SymbolicShapeInference ssi;
+  ASSERT_EQ(ssi.Infer(cg), GRAPH_SUCCESS);
+  auto node = cg->FindFirstNodeMatchType("FloorDiv");
+  ASSERT_NE(node, nullptr);
+  auto attr = node->GetOpDesc()->GetOutputDesc(0).GetAttrsGroup<SymbolicDescAttr>();
+  ASSERT_NE(attr, nullptr);
+  EXPECT_EQ(SymbolicInferUtil::GetSymbolicValues(attr->symbolic_tensor),
+            std::vector<Expression>({Symbol(4), Symbol(3), Symbol(5), Symbol(3)}));
+}
+
+TEST_F(SymbolicShapeComputeST, test_floormod_with_const_value) {
+  auto x1 = builder_->CreateConst(std::vector<int32_t>{8, 9, 10, 11}, std::vector<int64_t>{4});
+  auto x2 = builder_->CreateConst(std::vector<int32_t>{2, 3, 2, 3}, std::vector<int64_t>{4});
+  auto floor_mod = es::FloorMod(x1, x2);
+  ASSERT_EQ(es::EsGraphBuilder::SetOutput(floor_mod, 0), 0);
+  auto graph = builder_->BuildAndReset();
+  auto cg = GraphUtilsEx::GetComputeGraph(*graph);
+  ASSERT_NE(cg, nullptr);
+  SymbolicShapeInference ssi;
+  ASSERT_EQ(ssi.Infer(cg), GRAPH_SUCCESS);
+  auto node = cg->FindFirstNodeMatchType("FloorMod");
+  ASSERT_NE(node, nullptr);
+  auto attr = node->GetOpDesc()->GetOutputDesc(0).GetAttrsGroup<SymbolicDescAttr>();
+  ASSERT_NE(attr, nullptr);
+  EXPECT_EQ(SymbolicInferUtil::GetSymbolicValues(attr->symbolic_tensor),
+            std::vector<Expression>({Symbol(0), Symbol(0), Symbol(0), Symbol(2)}));
+}
+
+TEST_F(SymbolicShapeComputeST, test_floordiv_zero_divisor_degrades) {
+  auto x1 = builder_->CreateConst(std::vector<int32_t>{8, 9, 10, 11}, std::vector<int64_t>{4});
+  auto x2 = builder_->CreateConst(std::vector<int32_t>{2, 0, 2, 3}, std::vector<int64_t>{4});
+  auto floor_div = es::FloorDiv(x1, x2);
+  ASSERT_EQ(es::EsGraphBuilder::SetOutput(floor_div, 0), 0);
+  auto graph = builder_->BuildAndReset();
+  auto cg = GraphUtilsEx::GetComputeGraph(*graph);
+  ASSERT_NE(cg, nullptr);
+  SymbolicShapeInference ssi;
+  ASSERT_EQ(ssi.Infer(cg), GRAPH_SUCCESS);
+  auto node = cg->FindFirstNodeMatchType("FloorDiv");
+  ASSERT_NE(node, nullptr);
+  auto attr = node->GetOpDesc()->GetOutputDesc(0).GetAttrsGroup<SymbolicDescAttr>();
+  if (attr != nullptr) {
+    EXPECT_EQ(attr->symbolic_tensor.GetValueCount(), 0U);
+  }
+}
+
+TEST_F(SymbolicShapeComputeST, test_floormod_zero_divisor_degrades) {
+  auto x1 = builder_->CreateConst(std::vector<int32_t>{8, 9, 10, 11}, std::vector<int64_t>{4});
+  auto x2 = builder_->CreateConst(std::vector<int32_t>{2, 0, 2, 3}, std::vector<int64_t>{4});
+  auto floor_mod = es::FloorMod(x1, x2);
+  ASSERT_EQ(es::EsGraphBuilder::SetOutput(floor_mod, 0), 0);
+  auto graph = builder_->BuildAndReset();
+  auto cg = GraphUtilsEx::GetComputeGraph(*graph);
+  ASSERT_NE(cg, nullptr);
+  SymbolicShapeInference ssi;
+  ASSERT_EQ(ssi.Infer(cg), GRAPH_SUCCESS);
+  auto node = cg->FindFirstNodeMatchType("FloorMod");
+  ASSERT_NE(node, nullptr);
+  auto attr = node->GetOpDesc()->GetOutputDesc(0).GetAttrsGroup<SymbolicDescAttr>();
+  if (attr != nullptr) {
+    EXPECT_EQ(attr->symbolic_tensor.GetValueCount(), 0U);
+  }
+}
+
+TEST_F(SymbolicShapeComputeST, test_floordiv_float_zero_divisor_degrades) {
+  auto x1 = builder_->CreateConst(std::vector<float>{8.0F, 9.0F}, std::vector<int64_t>{2});
+  auto x2 = builder_->CreateConst(std::vector<float>{2.0F, 0.0F}, std::vector<int64_t>{2});
+  auto floor_div = es::FloorDiv(x1, x2);
+  ASSERT_EQ(es::EsGraphBuilder::SetOutput(floor_div, 0), 0);
+  auto graph = builder_->BuildAndReset();
+  auto cg = GraphUtilsEx::GetComputeGraph(*graph);
+  ASSERT_NE(cg, nullptr);
+  SymbolicShapeInference ssi;
+  ASSERT_EQ(ssi.Infer(cg), GRAPH_SUCCESS);
+  auto node = cg->FindFirstNodeMatchType("FloorDiv");
+  ASSERT_NE(node, nullptr);
+  auto attr = node->GetOpDesc()->GetOutputDesc(0).GetAttrsGroup<SymbolicDescAttr>();
+  if (attr != nullptr) {
+    EXPECT_EQ(attr->symbolic_tensor.GetValueCount(), 0U);
+  }
+}
+
 TEST_F(SymbolicShapeComputeST, test_rsqrt_symbolic_value) {
   auto input = builder_->CreateConst(std::vector<int32_t>{4, 16}, std::vector<int64_t>{2});
   auto rsqrt = es::Rsqrt(input);
@@ -5028,30 +5118,51 @@ TEST_F(SymbolicShapeComputeST, test_binary_symbolic_kernels) {
   auto rhs = builder_->CreateConst(std::vector<int32_t>{2, 5, 4}, std::vector<int64_t>{3});
   ASSERT_NE(lhs.GetCTensorHolder(), nullptr);
   ASSERT_NE(rhs.GetCTensorHolder(), nullptr);
-  auto output = es::GreaterEqual(lhs, rhs);
-  ASSERT_NE(output.GetCTensorHolder(), nullptr);
-  ASSERT_EQ(es::EsGraphBuilder::SetOutput(output, 0), 0);
+  auto greater_equal = es::GreaterEqual(lhs, rhs);
+  auto less_equal = es::GreaterEqual(lhs, rhs);
+  auto not_equal = es::GreaterEqual(lhs, rhs);
+  auto greater = es::GreaterEqual(lhs, rhs);
+  ASSERT_NE(greater_equal.GetCTensorHolder(), nullptr);
+  ASSERT_NE(less_equal.GetCTensorHolder(), nullptr);
+  ASSERT_NE(not_equal.GetCTensorHolder(), nullptr);
+  ASSERT_NE(greater.GetCTensorHolder(), nullptr);
+  NodeAdapter::GNode2Node(*less_equal.GetProducer())->GetOpDesc()->SetType("LessEqual");
+  NodeAdapter::GNode2Node(*not_equal.GetProducer())->GetOpDesc()->SetType("NotEqual");
+  NodeAdapter::GNode2Node(*greater.GetProducer())->GetOpDesc()->SetType("Greater");
+  ASSERT_EQ(es::EsGraphBuilder::SetOutput(greater_equal, 0), 0);
+  ASSERT_EQ(es::EsGraphBuilder::SetOutput(less_equal, 1), 0);
+  ASSERT_EQ(es::EsGraphBuilder::SetOutput(not_equal, 2), 0);
+  ASSERT_EQ(es::EsGraphBuilder::SetOutput(greater, 3), 0);
   auto graph = builder_->BuildAndReset();
   auto cg = GraphUtilsEx::GetComputeGraph(*graph);
   ASSERT_NE(cg, nullptr);
   SymbolicShapeInference ssi;
   ASSERT_EQ(ssi.Infer(cg), ge::SUCCESS);
-  auto node = cg->FindFirstNodeMatchType(GREATEREQUAL);
-  ASSERT_NE(node, nullptr);
-  auto attr = node->GetOpDesc()->GetOutputDesc(0).GetAttrsGroup<SymbolicDescAttr>();
-  ASSERT_NE(attr, nullptr);
-  const std::vector<Expression> expect_shape = {Symbol(2), Symbol(3)};
-  EXPECT_EQ(SymbolicInferUtil::GetSymbolDims(attr->symbolic_tensor.GetOriginSymbolShape()), expect_shape);
   const auto one = Symbol(1);
   const auto two = Symbol(2);
   const auto three = Symbol(3);
   const auto four = Symbol(4);
   const auto five = Symbol(5);
   const auto six = Symbol(6);
-  const std::vector<Expression> expected_values = {sym::Ge(one, two),  sym::Ge(two, five),  sym::Ge(three, four),
-                                                   sym::Ge(four, two), sym::Ge(five, five), sym::Ge(six, four)};
-  const auto result_value = SymbolicInferUtil::GetSymbolicValues(attr->symbolic_tensor);
-  EXPECT_EQ(result_value, expected_values);
+  const std::vector<std::string> target_types = {GREATEREQUAL, "LessEqual", "NotEqual", "Greater"};
+  const std::vector<std::vector<Expression>> expected_values = {
+      {sym::Ge(one, two), sym::Ge(two, five), sym::Ge(three, four), sym::Ge(four, two), sym::Ge(five, five),
+       sym::Ge(six, four)},
+      {sym::Le(one, two), sym::Le(two, five), sym::Le(three, four), sym::Le(four, two), sym::Le(five, five),
+       sym::Le(six, four)},
+      {sym::Ne(one, two), sym::Ne(two, five), sym::Ne(three, four), sym::Ne(four, two), sym::Ne(five, five),
+       sym::Ne(six, four)},
+      {sym::Gt(one, two), sym::Gt(two, five), sym::Gt(three, four), sym::Gt(four, two), sym::Gt(five, five),
+       sym::Gt(six, four)}};
+  const std::vector<Expression> expect_shape = {Symbol(2), Symbol(3)};
+  for (size_t i = 0U; i < target_types.size(); ++i) {
+    auto node = cg->FindFirstNodeMatchType(target_types[i]);
+    ASSERT_NE(node, nullptr);
+    auto attr = node->GetOpDesc()->GetOutputDesc(0).GetAttrsGroup<SymbolicDescAttr>();
+    ASSERT_NE(attr, nullptr);
+    EXPECT_EQ(SymbolicInferUtil::GetSymbolDims(attr->symbolic_tensor.GetOriginSymbolShape()), expect_shape);
+    EXPECT_EQ(SymbolicInferUtil::GetSymbolicValues(attr->symbolic_tensor), expected_values[i]);
+  }
 }
 
 TEST_F(SymbolicShapeComputeST, test_mod_and_bitwise_xor_symbolic_values) {
@@ -5086,72 +5197,6 @@ TEST_F(SymbolicShapeComputeST, test_mod_and_bitwise_xor_symbolic_values) {
   ASSERT_NE(xor_attr, nullptr);
   EXPECT_EQ(SymbolicInferUtil::GetSymbolicValues(xor_attr->symbolic_tensor),
             std::vector<Expression>({Symbol(-2), Symbol(4), Symbol(9), Symbol(10)}));
-}
-
-/**
- * 用例描述：验证 BitwiseXor 对符号操作数的零恒等、布尔取反以及不支持表达式的降级。
- * 预置条件：
- *   1. 两个 Data 输入使用静态 Shape，直接注入整数、符号及布尔表达式 SymbolicValue。
- * 测试步骤：
- *   1. 构造 BitwiseXor 图并执行符号推导。
- *   2. 分别覆盖零在左右输入、布尔表达式在左右输入，以及两个非常量整数符号输入。
- *   3. 检查输出 SymbolicValue。
- * 预期结果：
- *   1. 与 0 异或保留另一操作数，布尔表达式与 1 异或生成 Not 表达式。
- *   2. 不支持的符号组合不生成 SymbolicValue，整体推导成功。
- */
-TEST_F(SymbolicShapeComputeST, test_bitwise_xor_symbolic_identity_bool_and_unsupported) {
-  auto run_case = [this](const std::vector<Expression> &x1_values, const std::vector<Expression> &x2_values,
-                         const std::vector<Expression> &expected_values) {
-    builder_ = std::make_unique<ge::es::EsGraphBuilder>("Hello");
-    auto x1 = builder_->CreateInput(0, "x1");
-    auto x2 = builder_->CreateInput(1, "x2");
-    auto bitwise_xor = es::BitwiseXor(x1, x2);
-    ASSERT_EQ(es::EsGraphBuilder::SetOutput(bitwise_xor, 0), 0);
-    auto graph = builder_->BuildAndReset();
-    auto cg = GraphUtilsEx::GetComputeGraph(*graph);
-    ASSERT_NE(cg, nullptr);
-
-    const auto dim = static_cast<int64_t>(x1_values.size());
-    const GeShape shape({dim});
-    for (size_t i = 0U; i < 2U; ++i) {
-      auto data_node = cg->FindNode(i == 0U ? "x1" : "x2");
-      ASSERT_NE(data_node, nullptr);
-      auto op_desc = data_node->GetOpDesc();
-      for (size_t desc_index = 0U; desc_index < op_desc->GetInputsSize(); ++desc_index) {
-        op_desc->MutableInputDesc(desc_index)->SetShape(shape);
-        op_desc->MutableInputDesc(desc_index)->SetOriginShape(shape);
-        op_desc->MutableInputDesc(desc_index)->SetDataType(DT_INT32);
-      }
-      for (size_t desc_index = 0U; desc_index < op_desc->GetOutputsSize(); ++desc_index) {
-        op_desc->MutableOutputDesc(desc_index)->SetShape(shape);
-        op_desc->MutableOutputDesc(desc_index)->SetOriginShape(shape);
-        op_desc->MutableOutputDesc(desc_index)->SetDataType(DT_INT32);
-      }
-      auto attr = op_desc->MutableOutputDesc(0)->GetOrCreateAttrsGroup<SymbolicDescAttr>();
-      ASSERT_NE(attr, nullptr);
-      attr->symbolic_tensor.SetOriginSymbolShape(gert::SymbolShape({Symbol(dim)}));
-      SymbolicInferUtil::SetSymbolicValues(attr->symbolic_tensor, i == 0U ? x1_values : x2_values);
-    }
-
-    SymbolicShapeInference ssi;
-    ASSERT_EQ(ssi.Infer(cg), ge::SUCCESS);
-    auto xor_node = cg->FindFirstNodeMatchType("BitwiseXor");
-    ASSERT_NE(xor_node, nullptr);
-    auto attr = xor_node->GetOpDesc()->GetOutputDesc(0).GetAttrsGroup<SymbolicDescAttr>();
-    ASSERT_NE(attr, nullptr);
-    if (expected_values.empty()) {
-      EXPECT_EQ(attr->symbolic_tensor.GetValueCount(), 0U);
-    } else {
-      EXPECT_EQ(SymbolicInferUtil::GetSymbolicValues(attr->symbolic_tensor), expected_values);
-    }
-  };
-
-  const auto predicate = sym::Lt(Symbol("a"), Symbol("b"));
-  run_case({Symbol(0), predicate, Symbol("z")}, {Symbol("y"), Symbol(1), Symbol(0)},
-           {Symbol("y"), sym::Not(predicate), Symbol("z")});
-  run_case({Symbol(1)}, {predicate}, {sym::Not(predicate)});
-  run_case({Symbol("x")}, {Symbol("y")}, {});
 }
 
 /**

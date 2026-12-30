@@ -18,7 +18,7 @@
 
 您需要根据实际使用的acl接口来include依赖的文件，各头文件的用途如下表所示。
 
-acl接口的头文件在“$\{INSTALL\_DIR\}/include/”目录下，库文件在“$\{INSTALL\_DIR\}/lib64/”目录下。$\{INSTALL\_DIR\}请替换为CANN软件安装后文件存储路径。以root用户安装为例，安装后文件默认存储路径为：/usr/local/Ascend/cann。
+acl接口的头文件在`${INSTALL_DIR}/include/`目录下，库文件在`${INSTALL_DIR}/lib64/`目录下。`${INSTALL_DIR}`请替换为CANN软件安装后文件存储路径。以root用户安装为例，安装后文件默认存储路径为：/usr/local/Ascend/cann。
 
 **表 2**  头文件列表
 

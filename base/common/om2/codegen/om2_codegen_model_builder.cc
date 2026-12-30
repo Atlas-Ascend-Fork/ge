@@ -305,7 +305,7 @@ Status Om2CodegenModelBuilder::CreateTaskCodeBuilders(const GeModelPtr &model, A
 Status Om2CodegenModelBuilder::Build(const GeModelPtr &model, const std::vector<TaskCodeBuilderPtr> &task_builders,
                                      Om2CodegenModel &codegen_model,
                                      std::vector<gert::GertModelDataConstMeta> &const_metas,
-                                     std::vector<VarSlotMeta> &var_metas) {
+                                     std::vector<VarSlotMeta> &var_metas, const bool is_offline) {
   op_desc_by_index_.clear();
   op_id_to_input_edges_.clear();
   weight_offset_to_varname_.clear();
@@ -314,6 +314,7 @@ Status Om2CodegenModelBuilder::Build(const GeModelPtr &model, const std::vector<
   op_index_to_count_map_.clear();
   const_metas.clear();
   var_metas.clear();
+  codegen_model.is_offline = is_offline;
   GE_ASSERT_SUCCESS(BuildOpDescLookup(model));
   GE_ASSERT_SUCCESS(BuildOpInputEdges(model));
   GE_ASSERT_SUCCESS(BuildModelInfo(model, codegen_model));
@@ -325,6 +326,7 @@ Status Om2CodegenModelBuilder::Build(const GeModelPtr &model, const std::vector<
   GE_ASSERT_SUCCESS(BuildKernelRegistry(model, task_builders, codegen_model));
   GE_ASSERT_SUCCESS(GenerateArgsData(model, task_builders, codegen_model));
   GE_ASSERT_SUCCESS(ReviseIoRefreshability(codegen_model));
+  GE_ASSERT_SUCCESS(PlanHostInputMerge(codegen_model));
   GE_ASSERT_SUCCESS(BuildTaskSemantics(model, task_builders, codegen_model));
   GE_ASSERT_SUCCESS(AggregateArgsTable(task_builders, codegen_model));
   GE_ASSERT_SUCCESS(BuildVA2PAInfo(codegen_model));
@@ -1223,6 +1225,33 @@ Status Om2CodegenModelBuilder::ReviseIoRefreshability(Om2CodegenModel &codegen_m
     entry.is_addr_refreshable = false;
     GELOGI("[OM2] io index %u is not addr refreshable, use copy mode.", entry.index);
   }
+  return SUCCESS;
+}
+
+Status Om2CodegenModelBuilder::PlanHostInputMerge(Om2CodegenModel &codegen_model) {
+  const auto &copy_host_input_indexes = args_manager_.GetModelAdapter().GetCopyHostInputIndexes();
+  auto &host_inputs = codegen_model.input_merge.host_inputs;
+  host_inputs.clear();
+  if (codegen_model.is_offline) {
+    // 离线编译产物的输入恒为 device，不构建 host 输入描述符表
+    return SUCCESS;
+  }
+  size_t mergeable_count = 0U;
+  for (const auto &entry : codegen_model.model_io.entries) {
+    if (!entry.is_input) {
+      continue;
+    }
+    HostInputEntry host_input{entry.memory_offset, entry.memory_size, HOST_INPUT_SINGLE};
+    if (!entry.is_addr_refreshable) {
+      host_input.kind = HOST_INPUT_ADDR_FIXED;
+    } else if ((entry.memory_size > 0) && (entry.memory_size <= kHostInputMergeMaxBytes) &&
+               (copy_host_input_indexes.count(entry.index) == 0U)) {
+      host_input.kind = HOST_INPUT_MERGEABLE;
+      ++mergeable_count;
+    }
+    host_inputs.emplace_back(host_input);
+  }
+  GELOGI("[OM2][InputMergeCopy] host input table rows %zu, mergeable rows %zu.", host_inputs.size(), mergeable_count);
   return SUCCESS;
 }
 

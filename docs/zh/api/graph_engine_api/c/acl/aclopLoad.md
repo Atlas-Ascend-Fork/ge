@@ -2,6 +2,9 @@
 
 ## 产品支持情况
 
+<!-- npu="960" id5001 -->
+- Ascend 960DT系列产品：不支持
+<!-- end id5001 -->
 <!-- npu="950" id797 -->
 - Ascend 950PR&950DT系列产品：不支持
 <!-- end id797 -->
@@ -50,12 +53,12 @@ aclError aclopLoad(const void *model,  size_t modelSize)
 
 模型加载环境中的算子库版本需与模型编译环境的算子库版本一致，否则在加载算子时会报错。可通过\$\{INSTALL\_DIR\}/opp/version.info文件中的version字段查看算子库版本。\$\{INSTALL\_DIR\}请替换为CANN软件安装后文件存储路径。以root用户安装为例，安装后文件默认存储路径为：/usr/local/Ascend/cann。
 
-<!-- npu="950,A3,910b,910,310p,310b" id1 -->
+<!-- npu="960,950,A3,910b,910,310p,310b" id1 -->
 在加载前，请先根据单算子om文件的大小评估内存空间是否足够，内存空间不足，会导致应用程序异常。针对不同产品型号，一个进程内正在执行的算子的最大个数上限不同：
 <!-- end id1 -->
 
-<!-- npu="950,A3,910b" id2 -->
-- 对于Ascend 950PR&950DT系列产品、Atlas A3系列产品、Atlas A2系列产品，最大个数为2000000。
+<!-- npu="960,950,A3,910b" id2 -->
+- 对于Ascend 960DT系列产品、Ascend 950PR&950DT系列产品、Atlas A3系列产品、Atlas A2系列产品，最大个数为2000000。
 <!-- end id2 -->
 <!-- npu="910,310b" id3 -->
 - 对于Atlas 200I/500 A2推理产品、Atlas训练系列产品，最大个数为40000000。

@@ -23,11 +23,16 @@
 
 namespace gert {
 namespace om2 {
+struct ProgramVariants {
+  ProgramInfo serial;
+  std::unique_ptr<ProgramInfo> multithread;
+};
+
 struct ProgramBodyCodegenOption {
   std::string model_name;
   std::string source_file_name;
   std::string makefile_file_name;
-  size_t thread_num = 1U;
+  size_t reserved_thread_num = 1U;  // Layout compatibility only; never interpreted.
   int32_t stream_cube_cores = -1;
   int32_t stream_vector_cores = -1;
   bool set_deterministic_level = false;
@@ -38,8 +43,14 @@ struct ProgramBodyCodegenResult {
   std::vector<gert::GertModelDataFile> artifacts;
 };
 
+struct ProgramVariantsCodegenResult : ProgramBodyCodegenResult {
+  std::vector<uint8_t> exec_const_blob;  // The dual-view generator owns the one merged package payload.
+};
+
 class ProgramBodyCodegen {
  public:
+  ge::Status Generate(const ProgramVariants &programs, const ProgramBodyCodegenOption &option,
+                      ProgramVariantsCodegenResult &result) const;
   ge::Status Generate(const ProgramInfo &program_info, const ProgramBodyCodegenOption &option,
                       ProgramBodyCodegenResult &result) const;
 };

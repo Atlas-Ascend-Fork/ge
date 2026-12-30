@@ -72,7 +72,7 @@ struct ExecuteGraphPrepareResult {
   }
 };
 
-// 当前供 OM2 准备执行图；原 RT2 lowering 不调用此入口。
+// 准备根执行图；原 RT2 lowering 不调用此入口。
 // 对一张根执行图执行优化、拓扑排序和优先级计算，并记录有效进度。
 // 已完成步骤不重复执行：优化 pass 有副作用，重复运行会重复迁移节点。
 // 两条重载分别接收外部图信息和 GE lowering 上下文。外部执行图跳过优化。
@@ -82,6 +82,12 @@ VISIBILITY_EXPORT ge::graphStatus PrepareExecuteGraph(ge::ExecuteGraph &graph, c
 VISIBILITY_EXPORT ge::graphStatus PrepareExecuteGraph(ge::ExecuteGraph &graph, const LoweringOption &option,
                                                       const LoweringGlobalData &global_data,
                                                       const bg::GraphFrame &frame, ExecuteGraphPrepareResult &result);
+
+enum class ExecuteGraphPassGroup : uint8_t { kDefault, kCommonOnly, kMultiThreadOnly };
+
+VISIBILITY_EXPORT ge::graphStatus RunExecuteGraphPasses(ge::ExecuteGraph &graph, const LoweringOption &option,
+                                                        MainToInitNodeMap equivalant_nodes,
+                                                        ExecuteGraphPassGroup group);
 
 // 按执行图节点上的 kComputeNodeIndex 计算「下标 → 计算节点 topo 序」映射。
 // 未出现的下标保留 -1，由优先级计算按拓扑关系补充。

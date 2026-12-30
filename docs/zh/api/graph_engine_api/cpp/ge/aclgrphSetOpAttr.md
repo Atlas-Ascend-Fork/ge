@@ -37,7 +37,7 @@ Opname2
 …
 ```
 
-weight压缩文件格式为：
+权重压缩文件格式为：
 
 ```text
 Opname1;Opname2

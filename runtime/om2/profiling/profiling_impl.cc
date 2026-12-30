@@ -216,12 +216,13 @@ Status ProfilingImpl::SaveTaskInfo(const GertModelTaskDesc &task_info, const Mod
     return SUCCESS;
   }
 
+  const uint32_t tid = static_cast<uint32_t>(mmGetTid());
   GELOGD(
       "Save OM2 profiling task info, op_name=%s, op_type=%s, task_type=%u, task_id=%u, stream_id=%u, "
       "block_dim=%u, input_num=%llu, output_num=%u, workspace_num=%u, context_id=%u, thread_id=%u",
       op_name, task_info.op_type != nullptr ? task_info.op_type : "", task_info.task_type, task_info.task_id,
       task_info.stream_id, task_info.block_dim, static_cast<unsigned long long>(task_info.input_num),
-      task_info.output_num, task_info.workspace_num, task_info.context_id, task_info.thread_id);
+      task_info.output_num, task_info.workspace_num, task_info.context_id, tid);
   TaskDescInfo task_desc_info{};
   uint32_t prof_task_type = static_cast<uint32_t>(MSPROF_GE_TASK_TYPE_INVALID);
   GE_CHK_STATUS_RET(BuildTaskDescInfo(task_info, model_info, task_desc_info, prof_task_type));
@@ -230,14 +231,13 @@ Status ProfilingImpl::SaveTaskInfo(const GertModelTaskDesc &task_info, const Mod
            task_info.task_type);
     return SUCCESS;
   }
-  GE_CHK_STATUS_RET(
-      ReportTaskDescInfo(task_desc_info, prof_task_type, task_info.thread_id, GetOpImplModeSafe(task_info)));
+  GE_CHK_STATUS_RET(ReportTaskDescInfo(task_desc_info, prof_task_type, tid, GetOpImplModeSafe(task_info)));
   GE_CHK_STATUS_RET(ReportFusionOpInfo(task_info, model_info.model_id));
   // 对齐 OM1(davinci_model.cc SaveProfilingInfo)：FFTS+ mix 任务需上报 ctx_id(0) 与算子名的映射，
   // msprof 分析侧依赖该映射解析 task_time 中 MIX_AIC/MIX_AIV 行的算子名
   if ((prof_task_type == static_cast<uint32_t>(MSPROF_GE_TASK_TYPE_MIX_AIC)) ||
       (prof_task_type == static_cast<uint32_t>(MSPROF_GE_TASK_TYPE_MIX_AIV))) {
-    GE_CHK_STATUS_RET(ReportContextIdInfo(task_desc_info, task_info.thread_id));
+    GE_CHK_STATUS_RET(ReportContextIdInfo(task_desc_info, tid));
   }
   GE_CHK_STATUS_RET(ReportLaunchInfo(task_info, task_desc_info.prof_time), "ReportLaunchInfo failed");
   return SUCCESS;
@@ -471,7 +471,7 @@ Status ProfilingImpl::ReportLaunchInfo(const GertModelTaskDesc &task_info, uint6
   api.beginTime = task_info.launch_begin;
   api.endTime = prof_time;
   api.itemId = MsprofGetHashId(op_name, strlen(op_name));
-  api.threadId = task_info.thread_id;
+  api.threadId = static_cast<uint32_t>(mmGetTid());
   GELOGD("[OM2][Prof] ReportLaunchInfo: op_name=%s, beginTime=%lu, endTime=%lu, itemId=%lu, threadId=%u", op_name,
          api.beginTime, api.endTime, api.itemId, api.threadId);
   return CheckMsprofRet(MsprofReportApi(kNonAgingFlag, &api), "ReportLaunchInfo", op_name);
@@ -485,7 +485,7 @@ Status ProfilingImpl::ReportFusionOpInfo(const GertModelTaskDesc &task_info, uin
   const char *op_name = (task_info.op_name != nullptr) ? task_info.op_name : "";
   const std::vector<std::string> origin_op_names = SplitFusionOpNames(task_info.original_op_names);
   const uint64_t prof_time = MsprofSysCycleTime();
-  const uint32_t tid = task_info.thread_id;
+  const uint32_t tid = static_cast<uint32_t>(mmGetTid());
   const uint64_t op_name_hash = MsprofGetHashId(op_name, strlen(op_name));
   const size_t total_op_num = origin_op_names.size();
 

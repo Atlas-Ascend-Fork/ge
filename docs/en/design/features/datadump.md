@@ -278,6 +278,19 @@ In static graphs, HCCL operators are specially handled. You cannot determine the
 - Configuration changes take effect in next iteration. Tasks currently executing are not affected
 - Dynamic switch does not affect dump information already on device. You need to reload for changes to take effect
 
+#### OM2 Path (`runtime/om2/dump/`)
+
+Models loaded with overflow enabled can stop and resume dumping between executions. Wait for the previous execution to finish and serialize switches with model loading.
+
+1. **Receive configuration**. Adump passes the switch and raw configuration to `DumpCallbackManager`. When no model can resume, Enable only stages this input. Both standalone and Bundle entries call `ParseDumpConfigBeforeLoad` before `Load` to reset and parse the latest configuration. Loading does not resend other models' mappings.
+2. **Load**. `ModelDumpManager::SetModelDumpInfo` registers detection according to the configuration. The manager collects tasks during loading and joins the set in `DumpCallbackManager` only after `DispatchDumpInfo` sends a mapping containing `Node_OpDebug` successfully. Models loaded without overflow have no mapping to resend.
+3. **Disable**. Disable clears the staged switch, raw configuration and parsed values. For a loaded mapping, the manager sends `flag=0` before calling `rtDebugUnRegister`. The manager then releases the 2048-byte detection and 8-byte P2P buffers. The set entry, task list and step address remain available. TLV represents zero by omitting the flag.
+4. **Re-enable**. When models are registered, Enable uses the existing `DumpConfig::ParseAndValidate` and iterates over the models. Initial load and re-enable share `OpDebugRegister`. It calls `RegisterForModel` only when detection is inactive and passes the new identifiers and address to `DataDumpImpl`. Models with a loaded mapping skip resubmission. Otherwise, the manager updates the cached path and step range. `BuildAndLoadDumpTransportInfo` rebuilds the mapping from saved tasks and the existing step address. `BuildOpDebugTask` adds the new detection task and `ExecuteLoadDumpInfo` submits the mapping with `flag=1`.
+5. **Handle errors**. If Disable fails to unload a mapping, the model keeps its detection resources. The callback continues with the other models and returns failure. A caller can retry Disable. Enable does not retry a failed Disable. If RT fails to unregister detection, the existing cleanup code logs a warning and frees both buffers.
+6. **Destroy**. Before deleting the model, `Om2DumpManagerDestroy` calls `Clear` to remove the model from the callback manager and wait for active callbacks. If detection is still registered, cleanup attempts to unload the mapping, then unregisters detection and releases resources. Models with only data dump enabled release resources without sending an unload request.
+
+`DumpCallbackManager::lock_` serializes registration, removal and callback traversal. The set does not own models. Model tables release executors outside their locks. Reload uses the caller's device. Disable temporarily selects the model device only when the current device is invalid.
+
 ---
 
 ### Logging and Boundary Determination
@@ -345,5 +358,9 @@ This facilitates quick problem localization.
 | `common/dump/dump_manager.{h,cc}`          | Global dump configuration management        |
 | `common/dump/dump_properties.{h,cc}`       | dump configuration storage            |
 | `common/dump/exception_dumper.{h,cc}`      | Exception dump implementation            |
+| `runtime/om2/dump/dump_callback_manager.cc` | Receives Adump callbacks and tracks OM2 models that can resume overflow dumping |
+| `runtime/om2/dump/model_dump_manager.cc` | OM2 model-level dump management and runtime Reload/Unload |
+| `runtime/om2/dump/data_dump_impl.cc`       | OM2 dump TLV payload build and dispatch |
+| `runtime/om2/dump/overflow_dump_impl.cc`   | OM2 overflow detection registration and buffer management |
 
 ---

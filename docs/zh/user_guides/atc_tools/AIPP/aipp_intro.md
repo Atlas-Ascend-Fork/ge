@@ -52,7 +52,7 @@ AIPP功能中的改变图像尺寸操作由Crop（抠图）、Padding（补边�
 
 如果有配置AIPP，无论静态AIPP还是动态AIPP，最终生成离线模型的输入大小（即input\_size）均会被Crop、Padding等操作影响。本节给出对模型输入大小的约束说明。
 
-假设模型的Batch数量为N（如果为动态batch场景，N为最大档位数的取值），模型输入图片的宽为src\_image\_size\_w，高为src\_image\_size\_h，最后模型输入的Size的计算公式如下所示。
+假设模型的Batch数量为N（如果为动态batch场景，N为最大档位的取值），模型输入图片的宽为src\_image\_size\_w，高为src\_image\_size\_h，最后模型输入的Size的计算公式如下所示。
 
 ### 静态AIPP对模型输入大小的校验
 

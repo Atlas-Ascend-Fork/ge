@@ -25,8 +25,8 @@ graphStatus aclgrphGenerateForOp(const AscendString &json_path, std::vector<Grap
 | 参数名 | 输入/输出 | 说明 |
 | --- | --- | --- |
 | op_type | 输入 | 算子类型。 |
-| inputs | 输入 | 算子的输入Tensor格式列表。 |
-| outputs | 输入 | 算子的输出Tensor格式列表。 |
+| inputs | 输入 | 算子的输入TensorDesc格式列表。 |
+| outputs | 输入 | 算子的输出TensorDesc格式列表。 |
 | json_path | 输入 | 单算子的JSON文件路径。 |
 | graph | 输出 | 生成的Graph。 |
 | graphs | 输出 | 生成的Graph列表。 |

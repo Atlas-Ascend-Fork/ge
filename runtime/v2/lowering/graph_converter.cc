@@ -32,6 +32,8 @@
 #include "exe_graph/lowering/data_dependent_interpreter.h"
 #include "common/compile_profiling/ge_call_wrapper.h"
 #include "node_priority_calculator.h"
+#include "execute_graph_preparer.h"
+#include "graph/utils/fast_node_utils.h"
 #include "graph_builder/multi_stream/bg_event.h"
 #include "graph/fast_graph/edge.h"
 #include "graph/fast_graph/execute_graph.h"
@@ -854,7 +856,18 @@ const LowerResult *ConvertComputeSubgraphToExecuteGraph(const ge::ComputeGraphPt
 ge::ExecuteGraphPtr GraphConverter::ConvertComputeGraphToExecuteGraph(const ge::ComputeGraphPtr &graph,
                                                                       const LoweringOption &optimize_option,
                                                                       LoweringGlobalData &global_data) const {
+  return ConvertComputeGraphToExecuteGraph(graph, optimize_option, global_data, nullptr);
+}
+
+ge::ExecuteGraphPtr GraphConverter::ConvertComputeGraphToExecuteGraph(const ge::ComputeGraphPtr &graph,
+                                                                      const LoweringOption &optimize_option,
+                                                                      LoweringGlobalData &global_data,
+                                                                      ExecuteGraphVariantRequest *request) const {
   GE_MAKE_GUARD(clear_graph_frame, []() { bg::ValueHolder::ClearGraphFrameResource(); });
+  if (request != nullptr) {
+    request->extra.reset();
+    GE_ASSERT_NOTNULL(request->build);
+  }
   GE_TIMESTAMP_START(ConvertComputeGraphToExecuteGraphAll);
   GE_ASSERT_NOTNULL(graph);
   GE_DUMP(graph, "ComputeGraphBeforeLowering");
@@ -881,9 +894,15 @@ ge::ExecuteGraphPtr GraphConverter::ConvertComputeGraphToExecuteGraph(const ge::
   ge::DumpGraph(exe_graph.get(), "ExeGraphBeforeOptimize");
 
   GE_TIMESTAMP_START(RunAllPass);
-  GE_ASSERT_SUCCESS(bg::OfflineOptimizer(optimize_option, global_data).Run(exe_graph.get()));
+  const auto group = request == nullptr ? ExecuteGraphPassGroup::kDefault : ExecuteGraphPassGroup::kCommonOnly;
+  GE_ASSERT_SUCCESS(bg::OfflineOptimizer(optimize_option, global_data, group).Run(exe_graph.get()));
   GE_TIMESTAMP_EVENT_END(RunAllPass, "ConvertComputeGraphToExecuteGraph::RunAllPass");
 
+  ge::ExecuteGraphPtr extra;
+  if (request != nullptr) {
+    GE_ASSERT_SUCCESS(request->build(*exe_graph, model_desc_holder_->GetModelDesc(), optimize_option, extra));
+    GE_ASSERT_TRUE(extra != exe_graph);
+  }
   GE_TIMESTAMP_START(TopologicalSorting);
   GE_ASSERT_SUCCESS(exe_graph->TopologicalSorting());
   GE_TIMESTAMP_EVENT_END(TopologicalSorting, "ConvertComputeGraphToExecuteGraph::TopologicalSorting");
@@ -903,7 +922,29 @@ ge::ExecuteGraphPtr GraphConverter::ConvertComputeGraphToExecuteGraph(const ge::
   GE_ASSERT_SUCCESS(ValidateExeGraph(main_graph_nodes));
   // todo 这个extattr会被删除，因为compute graph无法序列化，删除后通过其他方式传给subscriber
   exe_graph->SetExtAttr(kComputeGraph, graph);
+  if (extra != nullptr) {
+    auto *extra_main = ge::FastNodeUtils::GetSubgraphFromNode(
+        ge::ExecuteGraphUtils::FindFirstNodeMatchType(extra.get(), GetExecuteGraphTypeStr(ExecuteGraphType::kMain)),
+        0U);
+    GE_ASSERT_NOTNULL(extra_main);
+    GE_TIMESTAMP_START(TopologicalSorting);
+    GE_ASSERT_SUCCESS(extra->TopologicalSorting());
+    GE_TIMESTAMP_EVENT_END(TopologicalSorting, "ConvertComputeGraphToExecuteGraph::TopologicalSorting");
+    const auto extra_root_nodes = extra->GetAllNodes();
+    const auto extra_main_nodes = extra_main->GetAllNodes();
+    GE_TIMESTAMP_START(CalculatePriority);
+    GE_ASSERT_SUCCESS(
+        bg::NodePriorityCalculator(*root_frame).CalcNodeExecutionPriorities(extra_main_nodes, extra_root_nodes.size()));
+    GE_TIMESTAMP_EVENT_END(CalculatePriority, "ConvertComputeGraphToExecuteGraph::CalculatePriority");
+    GE_TIMESTAMP_START(AppendGraphLevelData);
+    GE_ASSERT_SUCCESS(AppendGraphLevelData(*root_frame, graph, extra.get(), extra_root_nodes));
+    GE_TIMESTAMP_EVENT_END(AppendGraphLevelData, "ConvertComputeGraphToExecuteGraph::AppendGraphLevelData");
+    GE_ASSERT_SUCCESS(ValidateExeGraph(extra_main_nodes));
+    extra->SetExtAttr(kComputeGraph, graph);
+    request->extra = std::move(extra);
+  }
   GE_TIMESTAMP_EVENT_END(ConvertComputeGraphToExecuteGraphAll, "ConvertComputeGraphToExecuteGraph::All");
   return exe_graph;
 }
+
 }  // namespace gert

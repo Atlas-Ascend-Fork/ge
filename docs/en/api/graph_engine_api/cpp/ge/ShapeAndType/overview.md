@@ -17,7 +17,7 @@ ShapeAndType()
 ~ShapeAndType()
 ShapeAndType(const Shape &shape, DataType data_type)
 void SetShape(const Shape &shape)
-const Shape &GetShape() const
+Shape GetShape() const
 void SetType(DataType data_type)
 DataType GetDataType() const
 ```

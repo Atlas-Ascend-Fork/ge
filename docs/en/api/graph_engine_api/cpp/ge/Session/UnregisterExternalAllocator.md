@@ -9,7 +9,7 @@
 
 ## Description
 
-Destroys the **Allocator** registered by the user based on **Stream**. This applies to scenarios where the user's memory pool is used.
+Unregisters the external **Allocator** for the specified **Stream**. This applies to scenarios where the user's memory pool is used.
 
 ## Prototype
 
@@ -21,7 +21,7 @@ Status UnregisterExternalAllocator(const void *const stream) const
 
 | Name | Input/Output | Description |
 | --- | --- | --- |
-| stream | Input | Stream on which the user Allocator to be destroyed resides. |
+| stream | Input | Stream on which to unregister the external Allocator. |
 
 ## Return Value
 

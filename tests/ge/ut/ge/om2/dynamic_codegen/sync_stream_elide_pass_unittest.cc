@@ -18,6 +18,11 @@
 #include "register/kernel_registry.h"
 #include "depends/slog/src/slog_stub.h"
 
+static_assert(_GLIBCXX_USE_CXX11_ABI == 0, "These layout checks require the real ABI0 target");
+static_assert(sizeof(gert::om2::ProgramOptimizeOption) == 8U, "Optimizer option ABI0 layout");
+static_assert(sizeof(gert::om2::ProgramOptimizer) == 32U, "Optimizer ABI0 layout");
+static_assert(offsetof(gert::om2::ProgramOptimizer, passes_) == 8U, "Optimizer pass vector offset");
+
 namespace gert {
 namespace om2 {
 namespace {
@@ -89,7 +94,11 @@ class SyncProgram {
 
   void Optimize(const bool expected_changed, const size_t threads = 1U) {
     bool changed = !expected_changed;
-    ASSERT_EQ(SyncStreamElidePass().Run(program, ProgramOptimizeOption{threads}, changed), ge::SUCCESS);
+    ASSERT_EQ(SyncStreamElidePass().Run(program,
+                                        ProgramOptimizeOption{threads > 1U ? ProgramOptimizeMode::kMultithread
+                                                                           : ProgramOptimizeMode::kSerial},
+                                        changed),
+              ge::SUCCESS);
     EXPECT_EQ(changed, expected_changed);
   }
 
@@ -370,7 +379,7 @@ class RecordingPass final : public ProgramPass {
   }
 
   ge::Status Run(ProgramInfo &program, const ProgramOptimizeOption &option, bool &changed) override {
-    EXPECT_EQ(option.thread_num, 3U);
+    EXPECT_EQ(option.mode, ProgramOptimizeMode::kMultithread);
     EXPECT_FALSE(changed);
     observed_.push_back(program.exec_const_hash);
     changed = program.exec_const_hash != next_value_;
@@ -386,7 +395,7 @@ class RecordingPass final : public ProgramPass {
 
 TEST(ProgramOptimizerUT, RunsAddedPassesInOrderAndResetsChangedForEachPass) {
   std::vector<uint64_t> observed;
-  ProgramOptimizer optimizer(ProgramOptimizeOption{3U});
+  ProgramOptimizer optimizer(ProgramOptimizeOption{ProgramOptimizeMode::kMultithread});
   optimizer.AddPass(std::make_unique<RecordingPass>(observed, 13U, ge::SUCCESS));
   optimizer.AddPass(std::make_unique<RecordingPass>(observed, 13U, ge::SUCCESS));
   optimizer.AddPass(std::make_unique<RecordingPass>(observed, 17U, ge::SUCCESS));
@@ -398,7 +407,7 @@ TEST(ProgramOptimizerUT, RunsAddedPassesInOrderAndResetsChangedForEachPass) {
 
 TEST(ProgramOptimizerUT, ReturnsOriginalPassErrorAndStopsBeforeFollowingPass) {
   std::vector<uint64_t> observed;
-  ProgramOptimizer optimizer(ProgramOptimizeOption{3U});
+  ProgramOptimizer optimizer(ProgramOptimizeOption{ProgramOptimizeMode::kMultithread});
   optimizer.AddPass(std::make_unique<RecordingPass>(observed, 13U, ge::SUCCESS));
   optimizer.AddPass(std::make_unique<RecordingPass>(observed, 17U, ge::PARAM_INVALID));
   optimizer.AddPass(std::make_unique<RecordingPass>(observed, 31U, ge::SUCCESS));

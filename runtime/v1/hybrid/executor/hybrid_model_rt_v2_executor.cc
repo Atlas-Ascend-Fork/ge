@@ -1252,8 +1252,8 @@ Status HybridModelRtV2Executor::CheckGuard() {
     return ge::SUCCESS;
   }
   GELOGI("Start Check guard");
-  char_t reason[kMaxStringSize];
-  GE_ASSERT_TRUE(guard_check_info_.guard_check_func(rt_inputs_.data(), rt_inputs_.size(), reason, kMaxStringSize),
+  char_t reason[kMaxStringSize] = {0};
+  GE_ASSERT_TRUE(guard_check_info_.guard_check_func(rt_inputs_.data(), rt_inputs_.size(), reason, kMaxStringSize), "%s",
                  reason);
   return SUCCESS;
 }

@@ -125,6 +125,13 @@ Status ProgramGenerator::GenerateInterfaceHeader(Om2CodePrinter &code_printer) {
       ast_.Field("constexpr int32_t", "OUTPUT_NUM", static_cast<int32_t>(codegen_model_.model_io.output_count)),
       ast_.Field("constexpr size_t", "kModelWorkSize", ast_.ULong(codegen_model_.runtime.total_mem_size)),
       ast_.Field("constexpr size_t", "kModelZeroCopySize", ast_.ULong(codegen_model_.runtime.zero_copy_size)),
+  };
+  if (EmitHostInputCode(codegen_model_)) {
+    // host 输入描述符表的类型与数据：仅在线编译且模型含输入时发射，离线产物不含任何 host 输入内容
+    om2_items.push_back(ast_.StablePart(StablePartId::kHostInputTypes, StablePartPlacement::kNamespace));
+    om2_items.push_back(interface_handler.BuildHostInputTable(codegen_model_));
+  }
+  const std::vector<DeclNode *> common_items = {
       interface_handler.BuildAclrtMallocFunction(),
       interface_handler.BuildBinDataInfoStruct(),
       interface_handler.BuildAicpuParamHeadStruct(),
@@ -134,6 +141,7 @@ Status ProgramGenerator::GenerateInterfaceHeader(Om2CodePrinter &code_printer) {
       interface_handler.BuildArgsRefreshInfoStruct(),
       ast_.StablePart(StablePartId::kScopeGuard, StablePartPlacement::kNamespace),
   };
+  (void)om2_items.insert(om2_items.end(), common_items.begin(), common_items.end());
   // Custom Task Callback 私有参数区：仅在模型含 Callback 任务时发射 ReservedSegmentRuntime 与
   // Om2ArgsTable 的 reserved 成员/方法，保证不含 Callback 的模型生成结果逐字节不变。
   const bool has_reserved = codegen_model_.args_table.has_reserved_args_table;
@@ -165,6 +173,10 @@ Status ProgramGenerator::GenerateResourcesSource(Om2CodePrinter &code_printer) {
     // TS 内存块大小表放在资源文件的最前面。不含 TS 内存块的模型不生成，因为空的常量数组不合法。
     resources_items.insert(resources_items.begin(), resources_handler.BuildTsMemBlockSizesDecl(codegen_model_.runtime));
   }
+  const bool emit_host_input_code = EmitHostInputCode(codegen_model_);
+  if (emit_host_input_code) {
+    resources_items.push_back(ast_.StablePart(StablePartId::kInputMergeResources, StablePartPlacement::kNamespace));
+  }
   if (codegen_model_.runtime.has_label_switch) {
     resources_items.push_back(ast_.StablePart(StablePartId::kCreateLabelListForLabelSwitch));
   }
@@ -175,6 +187,10 @@ Status ProgramGenerator::GenerateResourcesSource(Om2CodePrinter &code_printer) {
       ast_.Include(codegen_model_.artifact_name + "_internal.h"),
       ast_.Space(),
   };
+  if (emit_host_input_code) {
+    // InitInputMergeBuffers 以 memset_s 清零 pinned 暂存
+    file_items.push_back(ast_.Include("securec.h"));
+  }
   if (HasVariables(codegen_model_.var_fixup)) {
     // var_mgr.cpp 是独立编译单元，其两个入口不进 _internal.h，故在此声明。
     // 无变量时那个文件不生成，声明与 InitResources 里的调用点按同一判据一并裁掉，
@@ -278,7 +294,7 @@ Status ProgramGenerator::GenerateLoadAndRunSource(Om2CodePrinter &code_printer) 
                                ast_.StablePart(StablePartId::kLoadAndRunDumpHelpers, StablePartPlacement::kNamespace));
   anonymous_items.push_back(load_and_run_handler.BuildOpDefTable(codegen_model_, task_code_builder_list_));
   std::vector<DeclNode *> body_items = {ast_.Include(codegen_model_.artifact_name + "_internal.h"),
-                                        ast_.Include("mmpa/mmpa_api.h"), ast_.Include("securec.h")};
+                                        ast_.Include("securec.h")};
   if (needs_custom_base) {
     (void)body_items.emplace_back(ast_.Include("graph/custom_op.h"));
     (void)body_items.emplace_back(ast_.Include("exe_graph/runtime/gert_mem_allocator.h"));
@@ -301,10 +317,21 @@ Status ProgramGenerator::GenerateLoadAndRunSource(Om2CodePrinter &code_printer) 
       load_and_run_handler.BuildRunAsyncMethod(codegen_model_),
       load_and_run_handler.BuildRunMethod(codegen_model_),
   };
+  if (EmitHostInputCode(codegen_model_)) {
+    om2_method_items.push_back(ast_.StablePart(StablePartId::kProcessHostInputs, StablePartPlacement::kNamespace));
+  }
   if (needs_custom_callback && has_reserved) {
-    om2_method_items.push_back(ast_.StablePart(StablePartId::kUpdateCustomOpHostArgs, StablePartPlacement::kNamespace));
+    // 发射 host 输入消化代码的产物让回调自定义算子与其他算子共用 host 输入的设备槽位地址，其余产物保持原文本。
+    om2_method_items.push_back(ast_.StablePart(EmitHostInputCode(codegen_model_)
+                                                   ? StablePartId::kUpdateCustomOpHostArgsWithHostInput
+                                                   : StablePartId::kUpdateCustomOpHostArgs,
+                                               StablePartPlacement::kNamespace));
   }
   (void)body_items.emplace_back(ast_.Namespace("om2", om2_method_items));
+  // GertModelLoad：发射 host 输入消化代码的产物读取 load options 中的合并阈值，其余产物保持原文本。
+  // 两个 GertModelLoad 文本末尾不带空行，与后续部件之间的空行由发射器在相邻顶层声明间补齐。
+  (void)body_items.emplace_back(ast_.StablePart(
+      EmitHostInputCode(codegen_model_) ? StablePartId::kGertModelLoadApiOnline : StablePartId::kGertModelLoadApi));
   (void)body_items.emplace_back(ast_.StablePart(StablePartId::kLoadAndRunExternalApis));
   (void)body_items.emplace_back(ast_.ExternBlock("C", load_and_run_handler.BuildQueryResourceApis(codegen_model_)));
   auto *translation_unit = ast_.File(body_items);

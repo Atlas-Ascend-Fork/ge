@@ -16,7 +16,7 @@ unregister_external_allocator(stream: int) -> None
 
 | Parameter | Input/Output | Description |
 | --- | --- | --- |
-| **stream** | Input | Graph ID. |
+| **stream** | Input | Stream address. |
 
 ## Return Value
 

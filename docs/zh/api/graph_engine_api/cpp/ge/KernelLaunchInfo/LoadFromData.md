@@ -21,7 +21,7 @@ static KernelLaunchInfo LoadFromData(const gert::ExeResGenerationContext *contex
 
 ## 参数说明
 
-| 参数 | 输入/输出 | 说明 |
+| 参数名 | 输入/输出 | 说明 |
 | --- | --- | --- |
 | context | 输入 | GenerateTask函数的入参，保存了算子的基础信息。 |
 | data | 输入 | KernelLaunchInfo序列化后的结果。 |

@@ -29,6 +29,7 @@ Python 装饰器注册原型和 infer_meta
 - 当前环境具备 `ACL`、`GE`、`Graph` 相关头文件与库。
 - 参考 [安装指导](../../../../../../../docs/zh/quick_install.md) 完成 toolkit 和 ops 包安装。
 - 需要 ATC、CMake、Python 3/pip 和可用 NPU。
+- `run_model.py` 依赖 CANN 自带的 `acl` Python 包（pyACL）和 NumPy。运行前可用 `python3 -c 'import acl, numpy'` 检查。
 - `bisheng`、`llvm-objcopy`（CANN 工具链自带，由 Python `compile` 回调调用）。
 
 ## 快速运行
@@ -45,6 +46,8 @@ bash run.sh
 2. 运行 `build_graph.py` 生成 `build/annotated_add.air`。
 3. 调用 `atc` 导入 Python 模块，执行 `infer_meta`、`compile` 和 `declare_launch_args`，生成 `build/annotated_add.om`。
 4. 运行 `run_model.py` 通过 ACL 加载 OM，分两轮独立数据集执行。
+
+若 ATC 报告 `Initialize custom and builtin sub-information library failed`，检查 `build/atc.log` 中此前的 FE 日志以定位初始化失败的子库，并确认已加载对应的 CANN toolkit 和 ops 包环境。
 
 运行成功时，终端应打印：
 

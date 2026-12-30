@@ -40,6 +40,9 @@ class GraphConverter {
                                                         LoweringGlobalData &global_data) const {
     return ConvertComputeGraphToExecuteGraph(graph, {}, global_data);
   }
+  ge::ExecuteGraphPtr ConvertComputeGraphToExecuteGraph(const ge::ComputeGraphPtr &graph, const LoweringOption &option,
+                                                        LoweringGlobalData &global_data,
+                                                        ExecuteGraphVariantRequest *request) const;
   GraphConverter &SetModelDescHolder(ModelDescHolder *model_desc_holder) {
     model_desc_holder_ = model_desc_holder;
     return *this;

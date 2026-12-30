@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cinttypes>
 #include <memory>
+#include <sstream>
 
 #include "framework/common/debug/ge_log.h"
 #include "guard_cache.h"
@@ -18,20 +19,42 @@
 #include "graph_metadef/common/ge_common/util.h"
 #include "common/checker.h"
 #include "base/err_msg.h"
+#include "formats/utils/formats_trans_utils.h"
 
 using namespace ge;
 
-GuardedExecutionPoint *GuardCheckCache::FindGuardedExecutionPoint(const std::vector<gert::Tensor> &input_tensor) {
+namespace {
+std::string FormatInputShapes(const std::vector<gert::Tensor> &inputs) {
+  std::ostringstream oss;
+  for (size_t i = 0U; i < inputs.size(); ++i) {
+    if (i > 0U) {
+      oss << ", ";
+    }
+    oss << "in" << i << ":[" << formats::GertShapeToString(inputs[i].GetOriginShape()) << "]";
+  }
+  return oss.str();
+}
+}  // namespace
+
+GuardedExecutionPoint *GuardCheckCache::FindGuardedExecutionPoint(const std::vector<gert::Tensor> &input_tensor,
+                                                                  std::string *miss_reasons) {
   int64_t ep_id = -1;
   if (owner_point_) {
     ep_id = owner_point_->GetId();
   }
   for (auto &item : cache_models_) {
-    auto result = item->Match(input_tensor);
+    std::string reason;
+    auto result = item->Match(input_tensor, (miss_reasons != nullptr) ? &reason : nullptr);
     if (result) {
       GELOGI("Get EP[%ld] hint GEP(%u) and priority is (%u)", ep_id, item->GetCompiledGraphId(), item->GetPriority());
-      item->SetPriority(item->GetPriority() + 1);
+      (void)item->IncrementPriority();
       return item.get();
+    }
+    if (miss_reasons != nullptr && !reason.empty()) {
+      if (!miss_reasons->empty()) {
+        *miss_reasons += "; ";
+      }
+      *miss_reasons += "GEP(" + std::to_string(item->GetCompiledGraphId()) + "):" + reason;
     }
   }
   GELOGI("There is no hint GEP in EP[%ld] cache size(%" PRIu64 ")", ep_id, cache_models_.size());
@@ -45,7 +68,7 @@ GuardedExecutionPoint *GuardCheckCache::FindGuardedExecutionPointByCompiledGraph
       continue;
     }
     if (item->Match(input_tensor)) {
-      item->SetPriority(item->GetPriority() + 1);
+      (void)item->IncrementPriority();
       return item.get();
     }
   }
@@ -57,12 +80,18 @@ uint32_t GuardCheckCache::GetSavedCacheNum() const {
 }
 
 GuardedExecutionPoint *GuardCheckCache::FindOrCreateGuarded(const std::vector<gert::Tensor> &inputs) {
-  GuardedExecutionPoint *gep = FindGuardedExecutionPoint(inputs);
+  std::string miss_reasons;
+  GuardedExecutionPoint *gep = FindGuardedExecutionPoint(inputs, &miss_reasons);
   if (gep) {
     return gep;
   }
 
-  REPORT_INNER_ERR_MSG("W29999", "There is no hint GEP, cache size(%" PRIu64 "). Guard miss reason in info log",
+  if (!cache_models_.empty()) {
+    const int64_t ep_id = (owner_point_ != nullptr) ? owner_point_->GetId() : -1L;
+    GEEVENT("[GuardMiss] EP[%ld] cache_size=%" PRIu64 ", inputs={%s}, reasons={%s}, trigger recompile.", ep_id,
+            cache_models_.size(), FormatInputShapes(inputs).c_str(), miss_reasons.c_str());
+  }
+  REPORT_INNER_ERR_MSG("W29999", "There is no hint GEP, cache size(%" PRIu64 "). Guard miss reason in run/info log",
                        cache_models_.size());
   gep = new GuardedExecutionPoint(owner_point_);
   GE_ASSERT_SUCCESS(AddCompiledCompiledGraph(gep));
@@ -79,9 +108,16 @@ Status GuardCheckCache::AddCompiledCompiledGraph(GuardedExecutionPoint *gep) {
   GE_ASSERT_SUCCESS(gep->CopySlicedGraph());
 
   if (max_cache_count_ <= cache_models_.size()) {
-    auto &lastItem = cache_models_.back();
-    lastItem->RemoveItem();
-    cache_models_.pop_back();
+    const auto min_it = std::min_element(
+        cache_models_.begin(), cache_models_.end(),
+        [](const std::unique_ptr<ge::GuardedExecutionPoint> &a, const std::unique_ptr<ge::GuardedExecutionPoint> &b) {
+          return a->GetPriority() < b->GetPriority();
+        });
+    if (min_it != cache_models_.end()) {
+      std::iter_swap(min_it, std::prev(cache_models_.end()));
+      (void)cache_models_.back()->RemoveItem();
+      cache_models_.pop_back();
+    }
   }
 
   cache_models_.emplace_back(gep);

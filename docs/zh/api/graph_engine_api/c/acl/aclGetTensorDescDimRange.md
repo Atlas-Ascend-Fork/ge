@@ -2,6 +2,9 @@
 
 ## 产品支持情况
 
+<!-- npu="960" id5001 -->
+- Ascend 960DT系列产品：支持
+<!-- end id5001 -->
 <!-- npu="950" id692 -->
 - Ascend 950PR&950DT系列产品：支持
 <!-- end id692 -->
@@ -42,7 +45,7 @@ aclError aclGetTensorDescDimRange(const aclTensorDesc *desc, size_t index, size_
 | 参数名 | 输入/输出 | 说明 |
 | --- | --- | --- |
 | desc | 输入 | aclTensorDesc类型的指针。<br>需提前调用[aclCreateTensorDesc](aclCreateTensorDesc.md)接口创建aclTensorDesc类型。 |
-| index | 输入 | 指定获取第几个维度的大小，index值从0开始。<br>用户调用[aclGetTensorDescNumDims](aclGetTensorDescNumDims.md)接口获取shape维度个数，这个Index的取值范围：[0, (shape维度个数-1)]。 |
+| index | 输入 | 指定获取第几个维度的大小，index值从0开始。<br>用户调用[aclGetTensorDescNumDims](aclGetTensorDescNumDims.md)接口获取shape维度个数，这个index的取值范围：[0, (shape维度个数-1)]。 |
 | dimRangeNum | 输入 | dimRange的长度，该值必须大于等于2。 |
 | dimRange | 输出 | tensor描述中index指定维度的Shape范围。<br>dimRange是一个数组，数组的第一个元素值表示Shape范围的最小值，第二个元素值表示Shape范围的最大值。该数组中仅前2个元素值有效。<br>当dimRange数组的值为[1,-1]时，表示全Shape范围。 |
 

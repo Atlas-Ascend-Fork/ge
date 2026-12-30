@@ -11,6 +11,7 @@
 #include "common/om2/dynamic_codegen/exec_emitter.h"
 
 #include <algorithm>
+#include <array>
 #include <limits>
 #include <map>
 #include <set>
@@ -94,7 +95,8 @@ bool EmitRegionRunCalls(const DynamicProgramModel &program_model, const uint32_t
 
 bool EmitIfRunCalls(const DynamicProgramModel &program_model, const ProgramStep &step, const size_t indent,
                     std::unordered_set<uint32_t> &active_regions, std::ostringstream &calls,
-                    DirectMainRuns *direct_runs = nullptr) {
+                    DirectMainRuns *direct_runs = nullptr, uint32_t region = kInvalidProgramIndex,
+                    uint32_t step_index = kInvalidProgramIndex) {
   if ((step.if_info.selector_chain_index >= program_model.graph_chain_count) ||
       (step.if_info.selector_value_type != Om2ValueType::kUInt32T)) {
     return false;
@@ -114,7 +116,10 @@ bool EmitIfRunCalls(const DynamicProgramModel &program_model, const ProgramStep 
     if (!selector_values.insert(branch.selector_value).second) {
       return false;
     }
-    calls << current_indent << "  case " << branch.selector_value << "U:\n";
+    calls << current_indent << "  case " << branch.selector_value << "U:\n"
+          << current_indent << "    if constexpr (Trace) { TraceBranch(" << region << "U, " << step_index << "U, "
+          << step.if_info.selector_chain_index << "U, " << branch.selector_value << "U, " << branch.region_index
+          << "U); }\n";
     if (!EmitRegionRunCalls(program_model, branch.region_index, indent + 4U, active_regions, calls, direct_runs)) {
       return false;
     }
@@ -134,18 +139,10 @@ bool EmitRegionKernelOps(const DynamicProgramModel &program_model, uint32_t loca
     if ((step.kind != ProgramStepKind::kKernel) || (step.kernel_index >= program_model.main.size())) {
       return false;
     }
-    const FusedGroupInfo *group = nullptr;
-    if (FusedStepRole(program_model, local_region_index, index, &group) == 0) {
-      continue;  // fused member: covered by the fused row emitted at the group start
-    }
     if (!ops_first) {
       calls << ", ";
     }
     ops_first = false;
-    if (group != nullptr) {
-      calls << "1U";
-      continue;
-    }
     const auto &kernel = program_model.main[step.kernel_index];
     calls << ((kernel.impl_type == KernelImplType::kCodegenImpl)
                   ? "1U"
@@ -170,7 +167,7 @@ bool EmitRegionKernelRun(const DynamicProgramModel &program_model, const uint32_
                          *direct_runs)) {
       return false;
     }
-    calls << current_indent << "OM2_ASSERT_SUCCESS(RunMainDirectSteps(main_run_slices_[" << run_id
+    calls << current_indent << "OM2_ASSERT_SUCCESS(RunMainDirectSteps<Trace>(main_run_slices_[" << run_id
           << "U].offset, main_run_slices_[" << run_id << "U].count));\n";
     return true;
   }
@@ -181,20 +178,15 @@ bool EmitRegionKernelRun(const DynamicProgramModel &program_model, const uint32_
   calls << "};\n" << current_indent << "static constexpr uint32_t " << seq_name << "[] = {";
   bool seq_first = true;
   for (size_t index = run_begin; index < run_end; ++index) {
-    const FusedGroupInfo *group = nullptr;
-    const int role = FusedStepRole(program_model, local_region_index, index, &group);
-    if (role == 0) {
-      continue;
-    }
     if (!seq_first) {
       calls << ", ";
     }
     seq_first = false;
-    calls << ((role == 1) ? group->fused_dispatch_index : steps[index].kernel_index) << "U";
+    calls << steps[index].kernel_index << "U";
   }
   calls << "};\n"
-        << current_indent << "OM2_ASSERT_SUCCESS(RunKernelSequence(kMainKernelPhase, " << ops_name << ", " << seq_name
-        << ", ArraySize(" << seq_name << ")));\n";
+        << current_indent << "OM2_ASSERT_SUCCESS(RunKernelSequence<Trace>(kMainKernelPhase, " << ops_name << ", "
+        << seq_name << ", ArraySize(" << seq_name << ")));\n";
   return true;
 }
 
@@ -236,7 +228,8 @@ bool EmitRegionRunCalls(const DynamicProgramModel &program_model, const uint32_t
     if (step.kind != ProgramStepKind::kIf) {
       return false;
     }
-    if (!EmitIfRunCalls(program_model, step, indent, active_regions, calls, direct_runs)) {
+    if (!EmitIfRunCalls(program_model, step, indent, active_regions, calls, direct_runs, region_index,
+                        static_cast<uint32_t>(step_index))) {
       return false;
     }
   }
@@ -259,7 +252,7 @@ bool EmitSequentialMainCalls(const DynamicProgramModel &model, DirectMainRuns &r
       !AppendDirectRun(model, model.main_root_region_index, 0U, steps.size(), "kMainSequence", runs)) {
     return false;
   }
-  output = "    OM2_ASSERT_SUCCESS(RunMainDirectSteps(0U, main_direct_steps_.size()));\n";
+  output = "    OM2_ASSERT_SUCCESS(RunMainDirectSteps<Trace>(0U, main_direct_steps_.size()));\n";
   return true;
 }
 
@@ -286,27 +279,12 @@ bool EmitMainProgramCalls(const DynamicProgramModel &program_model, DirectMainRu
   return false;
 }
 
-enum class MtRowOp : uint32_t {
-  kWait = 0U,
-  kRunKernel = 1U,
-  kRunIsland = 2U,
-  kRunKernelImpl = 3U,
-  kRunBranchDispatch = 4U
-};
-
-struct GeneratedMtRow {
-  MtRowOp op = MtRowOp::kWait;
-  uint32_t a = 0U;
-  uint32_t b = 0U;
-  uint32_t c = 0U;
-};
-
-std::string EmitDirectImpls(const DynamicProgramModel &model) {
+std::string EmitDirectImpls(const DynamicProgramModel &model, bool debug = false) {
   std::ostringstream entries;
   const auto append = [&](uint32_t dispatch, uint32_t call) {
     const auto &binding = model.exec_calls[call];
-    entries << "    {" << dispatch << "U, " << binding.arg_offset << "U, &" << model.shared_bodies[binding.body].symbol
-            << "},  // " << EscapeForStringLiteral(binding.node_name) << ".\n";
+    entries << "    {" << dispatch << "U, " << call << "U, &" << model.shared_bodies[binding.body].symbol
+            << (debug ? "<true>" : "<false>") << "},  // " << EscapeForStringLiteral(binding.node_name) << ".\n";
   };
   for (size_t i = 0U; i < model.main.size(); ++i) {
     if (model.main[i].impl_type == KernelImplType::kCodegenImpl &&
@@ -317,345 +295,36 @@ std::string EmitDirectImpls(const DynamicProgramModel &model) {
   for (const auto &group : model.main_fused_groups) {
     append(group.fused_dispatch_index, group.exec_call_index);
   }
-  return "  static constexpr std::array<DirectImplDef, " + std::to_string(model.direct_impl_indices.size()) +
-         "U> kMainDirectImpls{{\n" + entries.str() + "  }};\n";
+  return "  static constexpr std::array<DirectImplDef, " + std::to_string(model.direct_impl_indices.size()) + "U> " +
+         (debug ? "kDebugMainDirectImpls" : "kMainDirectImpls") + "{{\n" + entries.str() + "  }};\n";
 }
 
 namespace {
-struct KernelImplPhase {
-  const char *phase_expr;
-  const std::vector<DynamicKernelCodegenInfo> *kernels;
-};
-
-std::vector<size_t> CollectKernelImplIndexes(const DynamicProgramModel &program_model, const KernelImplPhase &phase) {
-  std::vector<size_t> indexes;
-  for (size_t index = 0U; index < phase.kernels->size(); ++index) {
-    const auto &kernel = (*phase.kernels)[index];
-    if (kernel.impl_type != KernelImplType::kCodegenImpl) {
-      continue;
-    }
-    if ((phase.kernels == &program_model.main) &&
-        (program_model.main_fused_member_kernels.count(static_cast<uint32_t>(index)) != 0U)) {
-      continue;  // fused member: emitted once inside its fused function only
-    }
-    indexes.push_back(index);
-  }
-  return indexes;
-}
-
-void EmitKernelImplDispatch(const DynamicProgramModel &program_model, const KernelImplPhase *phases,
-                            const std::vector<std::vector<size_t>> &impl_indexes, std::ostream &out) {
-  out << "  aclError RunKernelImplDispatch(const uint32_t phase, const uint32_t kernel_index) {\n";
-  for (size_t phase_index = 0U; phase_index < 3U; ++phase_index) {
-    if ((phase_index == 1U) && !program_model.main_multithread_enabled) {
-      continue;
-    }
-    const bool phase_has_fused = (phase_index == 1U) && !program_model.main_fused_groups.empty();
-    if (impl_indexes[phase_index].empty() && !phase_has_fused) {
-      continue;
-    }
-    out << "    if (phase == " << phases[phase_index].phase_expr << ") {\n"
-        << "      switch (kernel_index) {\n";
-    const auto emit_case = [&](uint32_t index, uint32_t call_index) {
-      const auto &call = program_model.exec_calls[call_index];
-      out << "        case " << index << "U:\n"
-          << "          return FinishBoundOp(&bound_args_[" << call.arg_offset << "U], "
-          << program_model.shared_bodies[call.body].symbol << "(reinterpret_cast<gert::KernelContext *>(&bound_args_["
-          << call.arg_offset << "U])));\n";
-    };
-    for (const size_t index : impl_indexes[phase_index]) {
-      emit_case(static_cast<uint32_t>(index), (*phases[phase_index].kernels)[index].exec_call_index);
-    }
-    if (phase_has_fused) {
-      for (const auto &group : program_model.main_fused_groups) {
-        emit_case(group.fused_dispatch_index, group.exec_call_index);
-      }
-    }
-    out << "        default:\n"
-        << "          break;\n"
-        << "      }\n"
-        << "    }\n";
-  }
-  out << "    return kFailed;\n"
-      << "  }\n\n";
-}
-
-}  // namespace
-
-std::string EmitKernelImplSupport(const DynamicProgramModel &program_model) {
-  const KernelImplPhase phases[] = {
-      {"kInitKernelPhase", &program_model.init},
-      {"kMainKernelPhase", &program_model.main},
-      {"kDeInitKernelPhase", &program_model.deinit},
-  };
-  std::vector<std::vector<size_t>> impl_indexes;
-  std::ostringstream out;
-  bool has_any = program_model.main_multithread_enabled && !program_model.main_fused_groups.empty();
-  for (const auto &phase : phases) {
-    auto indexes = phase.kernels == &program_model.main && !program_model.main_multithread_enabled
-                       ? std::vector<size_t>{}
-                       : CollectKernelImplIndexes(program_model, phase);
-    has_any = has_any || !indexes.empty();
-    impl_indexes.push_back(std::move(indexes));
-  }
-  if (!has_any) {
-    return {};
-  }
-  EmitKernelImplDispatch(program_model, phases, impl_indexes, out);
-  return out.str();
-}
-
-namespace {
-struct FusionChainUses {
-  std::unordered_map<uint32_t, uint32_t> producer;
-  std::unordered_map<uint32_t, uint32_t> consumer;
-  std::set<uint32_t> excluded;
-
-  bool IsLocalizable(uint32_t chain) const {
-    return excluded.count(chain) == 0U && producer.count(chain) != 0U && producer.at(chain) == 1U &&
-           consumer.count(chain) != 0U && consumer.at(chain) == 1U;
-  }
-};
-
-FusionChainUses CollectFusionChainUses(const DynamicProgramModel &model) {
-  FusionChainUses uses;
-  for (const auto &chain : model.chains) {
-    if (chain.source_kind != ChainSourceKind::kKernelOutput) {
-      uses.excluded.insert(chain.index);  // covers model I/O, constants, runtime bindings
-    }
-  }
-  // Codegen-created output objects live on global chains_[]; a local Chain would strand them.
-  for (const auto *phase : {&model.init, &model.main, &model.deinit}) {
-    for (const auto &kernel : *phase) {
-      for (const auto &input : kernel.inputs) {
-        ++uses.consumer[input];
-      }
-      for (const auto &output : kernel.outputs) {
-        ++uses.producer[output];
-        if (kernel.output_policy == OutputCreatePolicy::kCodegenImpl) {
-          uses.excluded.insert(output);
-        }
-      }
-    }
-  }
-  for (const auto &region : model.main_regions) {
-    for (const auto &step : region.steps) {
-      if (step.kind == ProgramStepKind::kIf) {
-        uses.excluded.insert(step.if_info.selector_chain_index);
-      }
-    }
-  }
-  return uses;
-}
-
-bool LinkAdjacentKernelChains(const DynamicKernelCodegenInfo &producer, const DynamicKernelCodegenInfo &consumer,
-                              const FusionChainUses &uses, std::set<uint32_t> &localized) {
-  if (producer.impl_type != KernelImplType::kCodegenImpl || consumer.impl_type != KernelImplType::kCodegenImpl) {
-    return false;
-  }
-  bool linked = false;
-  for (const auto &output : producer.outputs) {
-    if (!uses.IsLocalizable(output)) {
-      continue;
-    }
-    for (const auto &input : consumer.inputs) {
-      if (input == output) {
-        localized.insert(output);
-        linked = true;
-      }
-    }
-  }
-  return linked;
-}
-
-std::set<uint32_t> CollectSequentialIfRegions(const DynamicProgramModel &model) {
-  // Under MultiThread the root region's flat kernel runs are consumed by the worker schedule
-  // table, so region-based fusion there would race with MT-based fusion; only If sub-regions
-  // (executed sequentially inside islands) keep the region-based form.
-  std::set<uint32_t> if_sub_regions;
-  for (const auto &region : model.main_regions) {
-    for (const auto &step : region.steps) {
-      if (step.kind != ProgramStepKind::kIf) {
-        continue;
-      }
-      const auto condition_region = (step.condition_region_index != kInvalidProgramIndex)
-                                        ? step.condition_region_index
-                                        : step.if_info.condition_region_index;
-      if (condition_region != kInvalidProgramIndex) {
-        if_sub_regions.insert(condition_region);
-      }
-      for (const auto &branch : step.if_info.branches) {
-        if_sub_regions.insert(branch.region_index);
-      }
-    }
-  }
-  for (const auto &dispatch : model.main_multithread_plan.branch_dispatches) {
-    if_sub_regions.erase(dispatch.condition_region_index);
-    for (const auto &branch : dispatch.branches) {
-      if_sub_regions.erase(branch.region_index);
-    }
-  }
-  return if_sub_regions;
-}
-
-void AnalyzeIslandFusableGroups(const DynamicProgramModel &model, const FusionChainUses &uses,
-                                const std::set<uint32_t> &if_sub_regions, std::vector<FusedGroupInfo> &groups) {
-  for (uint32_t region_index = 0U; region_index < model.main_regions.size(); ++region_index) {
-    if (if_sub_regions.count(region_index) == 0U) {
-      continue;
-    }
-    const auto &region = model.main_regions[region_index];
-    size_t run_begin = 0U;
-    auto flush_run = [&model, region_index, &groups, &uses](const size_t begin, const size_t end) {
-      if (end - begin < 2U) {
-        return;
-      }
-      const auto &region = model.main_regions[region_index];
-      // MT islands keep the linked-chain rule.
-      size_t group_begin = begin;
-      while (group_begin < end) {
-        size_t group_end = group_begin + 1U;
-        std::set<uint32_t> localized;
-        while (group_end < end) {
-          const auto &producer = model.main[region.steps[group_end - 1U].kernel_index];
-          const auto &consumer = model.main[region.steps[group_end].kernel_index];
-          const bool linked = LinkAdjacentKernelChains(producer, consumer, uses, localized);
-          if (!linked) {
-            break;
-          }
-          ++group_end;
-        }
-        if (group_end - group_begin >= 2U) {
-          FusedGroupInfo group;
-          group.region_index = region_index;
-          group.step_begin = group_begin;
-          group.step_end = group_end;
-          group.localized_chains = std::move(localized);
-          groups.push_back(std::move(group));
-        }
-        group_begin = group_end;
-      }
-    };
-    size_t step = 0U;
-    while (step < region.steps.size()) {
-      if (region.steps[step].kind != ProgramStepKind::kKernel) {
-        flush_run(run_begin, step);
-        run_begin = step + 1U;
-      }
-      ++step;
-    }
-    flush_run(run_begin, region.steps.size());
-  }
-}
-
-bool CoversWorkerWaits(const PlannedExecutionUnit &head, const PlannedExecutionUnit &consumer) {
-  return std::all_of(consumer.waits.cbegin(), consumer.waits.cend(), [&](const WorkerProgressRequirement &required) {
-    return std::any_of(head.waits.cbegin(), head.waits.cend(), [&](const WorkerProgressRequirement &wait) {
-      return wait.worker_index == required.worker_index && wait.progress >= required.progress;
-    });
-  });
-}
-
-void AnalyzeWorkerFusableGroups(const DynamicProgramModel &model, const FusionChainUses &uses,
-                                std::vector<FusedGroupInfo> &groups) {
-  if (model.main_multithread_enabled) {
-    // MT fusion works on the scheduled worker units: consecutive own-kernel units on one lane
-    // can fuse only when no intermediate progress is observed by another lane (a fused unit
-    // publishes only its last member's progress, so any wait on an earlier member would hang).
-    for (size_t worker_index = 0U; worker_index < model.main_multithread_plan.workers.size(); ++worker_index) {
-      const auto &units = model.main_multithread_plan.workers[worker_index].units;
-      size_t group_begin = 0U;
-      while (group_begin < units.size()) {
-        size_t group_end = group_begin + 1U;
-        std::set<uint32_t> localized;
-        while (group_end < units.size()) {
-          const auto &producer_unit = units[group_end - 1U];
-          const auto &consumer_unit = units[group_end];
-          if (producer_unit.required_launch_progress != 0U ||
-              model.observed_progress.count({worker_index, producer_unit.progress}) != 0U) {
-            break;  // intermediate progress and submission-wait updates must stay observable
-          }
-          // The submission wait proof relies on cross-lane waits pointing forward in
-          // program order. A fused row must not hoist a new wait ahead of its first member.
-          if (model.main_multithread_plan.RequiresSubmissionWait() &&
-              !CoversWorkerWaits(units[group_begin], consumer_unit)) {
-            break;
-          }
-          bool linked = false;
-          if ((producer_unit.kind == ExecutionUnitKind::kKernel) &&
-              (consumer_unit.kind == ExecutionUnitKind::kKernel)) {
-            const auto &producer = model.main[producer_unit.kernel_index];
-            const auto &consumer = model.main[consumer_unit.kernel_index];
-            linked = LinkAdjacentKernelChains(producer, consumer, uses, localized);
-          }
-          if (!linked) {
-            break;
-          }
-          ++group_end;
-        }
-        if (group_end - group_begin >= 2U) {
-          FusedGroupInfo group;
-          group.from_multithread = true;
-          group.worker_index = worker_index;
-          group.unit_begin = group_begin;
-          group.unit_end = group_end;
-          group.localized_chains = std::move(localized);
-          groups.push_back(std::move(group));
-        }
-        group_begin = group_end;
-      }
-    }
-  }
-}
-
 void CollectFusedGroupMembers(const DynamicProgramModel &model, FusedGroupInfo &group) {
-  auto &kernel_indexes = group.kernel_indexes;
-  if (group.from_multithread) {
-    const auto &units = model.main_multithread_plan.workers[group.worker_index].units;
-    for (size_t unit = group.unit_begin; unit < group.unit_end; ++unit) {
-      kernel_indexes.push_back(units[unit].kernel_index);
+  const auto &region = model.main_regions[group.region_index];
+  for (size_t step = group.step_begin; step < group.step_end; ++step) {
+    const auto index = region.steps[step].kernel_index;
+    if (model.main[index].impl_type != KernelImplType::kEmptyImpl) {
+      group.kernel_indexes.push_back(index);
     }
-    group.group_name = "main_fused_w" + std::to_string(group.worker_index) + "_u" + std::to_string(group.unit_begin);
-  } else {
-    const auto &region = model.main_regions[group.region_index];
-    for (size_t step = group.step_begin; step < group.step_end; ++step) {
-      const auto index = region.steps[step].kernel_index;
-      if (model.main[index].impl_type != KernelImplType::kEmptyImpl) {
-        kernel_indexes.push_back(index);
-      }
-    }
-    group.group_name = "main_fused_r" + std::to_string(group.region_index) + "_s" + std::to_string(group.step_begin);
   }
+  group.group_name = "main_fused_r" + std::to_string(group.region_index) + "_s" + std::to_string(group.step_begin);
 }
-
 }  // namespace
 
-// MT retains its lane/progress-based fusion rules independently of the serial plan.
-std::vector<FusedGroupInfo> AnalyzeMultithreadFusableGroups(const DynamicProgramModel &model) {
-  std::vector<FusedGroupInfo> groups;
-  const auto uses = CollectFusionChainUses(model);
-  const auto if_sub_regions = CollectSequentialIfRegions(model);
-  AnalyzeIslandFusableGroups(model, uses, if_sub_regions, groups);
-  AnalyzeWorkerFusableGroups(model, uses, groups);
-  return groups;
-}
-
-std::vector<FusedGroupInfo> AnalyzeFusableGroups(const DynamicProgramModel &model) {
+std::vector<FusedGroupInfo> AnalyzeFusableGroups(const DynamicProgramModel &model,
+                                                 const std::vector<SerialFusedGroupPlan> &plans) {
   std::vector<FusedGroupInfo> groups;
   if (model.main_regions.empty()) {
     return groups;
   }
-  if (model.main_multithread_enabled) {
-    groups = AnalyzeMultithreadFusableGroups(model);
-  } else {
-    for (const auto &plan : model.serial_fused_groups) {
-      FusedGroupInfo group;
-      group.region_index = plan.region_index;
-      group.step_begin = plan.step_begin;
-      group.step_end = plan.step_end;
-      group.localized_chains.insert(plan.localized_chains.begin(), plan.localized_chains.end());
-      groups.push_back(std::move(group));
-    }
+  for (const auto &plan : plans) {
+    FusedGroupInfo group;
+    group.region_index = plan.region_index;
+    group.step_begin = plan.step_begin;
+    group.step_end = plan.step_end;
+    group.localized_chains.insert(plan.localized_chains.begin(), plan.localized_chains.end());
+    groups.push_back(std::move(group));
   }
 
   std::vector<FusedGroupInfo> valid_groups;
@@ -683,28 +352,10 @@ void CollectFusedMemberKernels(const std::vector<FusedGroupInfo> &groups, const 
   std::vector<size_t> total(model.main.size(), 0U);
   std::vector<size_t> fused(model.main.size(), 0U);
   for (uint32_t region = 0U; region < model.main_regions.size(); ++region) {
-    if (model.main_multithread_enabled && region == model.main_root_region_index) {
-      continue;
-    }
     for (const auto &step : model.main_regions[region].steps) {
       if (step.kind == ProgramStepKind::kKernel && step.kernel_index < total.size()) {
         ++total[step.kernel_index];
       }
-    }
-  }
-  const auto count_workers = [&total](const std::vector<StaticWorkerPlan> &workers) {
-    for (const auto &worker : workers) {
-      for (const auto &unit : worker.units) {
-        if (unit.kind == ExecutionUnitKind::kKernel && unit.kernel_index < total.size()) {
-          ++total[unit.kernel_index];
-        }
-      }
-    }
-  };
-  count_workers(model.main_multithread_plan.workers);
-  for (const auto &dispatch : model.main_multithread_plan.branch_dispatches) {
-    for (const auto &branch : dispatch.branches) {
-      count_workers(branch.workers);
     }
   }
   for (const auto &group : groups) {
@@ -718,300 +369,6 @@ void CollectFusedMemberKernels(const std::vector<FusedGroupInfo> &groups, const 
       members.insert(index);
     }
   }
-}
-
-bool EmitBranchDispatch(const DynamicProgramModel &model, const PlannedBranchDispatch &dispatch, size_t dispatch_index,
-                        size_t offset_base, std::ostringstream &methods) {
-  if (dispatch.selector_chain_index >= model.graph_chain_count) {
-    return false;
-  }
-  methods << "  aclError RunMainBranchDispatch" << dispatch_index << "(size_t worker_lane) {\n"
-          << "    if (worker_lane == " << dispatch.selector_worker_index << "U) {\n";
-  if (dispatch.condition_region_index != kInvalidProgramIndex) {
-    std::unordered_set<uint32_t> active_regions;
-    if (!EmitRegionRunCalls(model, dispatch.condition_region_index, 6U, active_regions, methods)) {
-      return false;
-    }
-  }
-  methods << "      switch (chains_[" << dispatch.selector_chain_index << "U].GetValue<uint32_t>()) {\n";
-  for (size_t b = 0U; b < dispatch.branches.size(); ++b) {
-    methods << "        case " << dispatch.branches[b].selector_value << "U: selected_branch_[" << dispatch_index
-            << "U] = " << b << "U; break;\n";
-  }
-  methods << "        default: return kFailed;\n"
-          << "      }\n"
-          << "      worker_progress_[worker_lane].value.store(" << dispatch.enter_progress
-          << "U, std::memory_order_release);\n"
-          << "    } else {\n"
-          << "      const auto ret = WaitLaneProgress(" << dispatch.selector_worker_index << "U, "
-          << dispatch.enter_progress << "U, (1U << 31) | " << dispatch_index << "U);\n"
-          << "      if (ret != kOk) { return ret; }\n"
-          << "    }\n"
-          << "    switch (selected_branch_[" << dispatch_index << "U]) {\n";
-  for (size_t b = 0U; b < dispatch.branches.size(); ++b) {
-    methods << "      case " << b << "U: {\n"
-            << "        const size_t offset = " << offset_base << "U + worker_lane;\n"
-            << "        return RunMainWorkerSteps(worker_lane, kWmtRows + kWmtBranchOffsets[offset],\n"
-            << "                                  kWmtRows + kWmtBranchOffsets[offset + 1U]);\n"
-            << "      }\n";
-    offset_base += dispatch.branches[b].workers.size();
-  }
-  methods << "      default: return kFailed;\n"
-          << "    }\n"
-          << "  }\n\n";
-  return true;
-}
-
-namespace {
-struct MtSupportTables {
-  std::vector<GeneratedMtRow> rows;
-  std::vector<size_t> worker_offsets;
-  std::vector<size_t> branch_offsets;
-  std::unordered_set<uint32_t> island_cases;
-};
-
-uint32_t PublishedProgress(const DynamicProgramModel &program_model, size_t lane, uint32_t progress) {
-  return program_model.observed_progress.count({lane, progress}) != 0U ? progress : 0U;
-}
-
-bool AppendMtKernel(const DynamicProgramModel &program_model, MtSupportTables &tables, size_t lane,
-                    const PlannedExecutionUnit &unit) {
-  auto &rows = tables.rows;
-  if (unit.kernel_index >= program_model.main.size()) {
-    return false;
-  }
-  const auto &kernel = program_model.main[unit.kernel_index];
-  auto op = MtRowOp::kRunKernel;
-  if (kernel.impl_type == KernelImplType::kCodegenImpl) {
-    op = MtRowOp::kRunKernelImpl;
-  } else if (kernel.impl_type != KernelImplType::kRunFuncImpl) {
-    return false;
-  }
-  rows.push_back(
-      {op, unit.kernel_index, unit.required_launch_progress, PublishedProgress(program_model, lane, unit.progress)});
-  return true;
-}
-
-void AppendMtWaits(MtSupportTables &tables, const PlannedExecutionUnit &unit, uint32_t unit_id) {
-  auto &rows = tables.rows;
-  for (const auto &wait : unit.waits) {
-    rows.push_back({MtRowOp::kWait, static_cast<uint32_t>(wait.worker_index), wait.progress, unit_id});
-  }
-}
-
-bool EmitMtIslandSupport(const DynamicProgramModel &program_model, std::ostringstream &methods) {
-  for (const auto &worker : program_model.main_multithread_plan.workers) {
-    for (const auto &unit : worker.units) {
-      if (unit.kind != ExecutionUnitKind::kStructuredIsland) {
-        continue;
-      }
-      if (unit.root_step_index >= program_model.main_regions[program_model.main_root_region_index].steps.size()) {
-        return false;
-      }
-      const auto &step = program_model.main_regions[program_model.main_root_region_index].steps[unit.root_step_index];
-      if (step.kind != ProgramStepKind::kIf) {
-        return false;
-      }
-      methods << "  aclError RunMainStructuredIsland" << unit.root_step_index << "() {\n";
-      std::unordered_set<uint32_t> active_regions;
-      if (!EmitIfRunCalls(program_model, step, 4U, active_regions, methods)) {
-        return false;
-      }
-      methods << "    return kOk;\n"
-              << "  }\n\n";
-    }
-  }
-  return true;
-}
-
-void AppendMtFusedKernelRows(const DynamicProgramModel &program_model, MtSupportTables &tables, size_t worker_index,
-                             const FusedGroupInfo &group, uint32_t unit_id) {
-  auto &rows = tables.rows;
-  const auto &worker = program_model.main_multithread_plan.workers[worker_index];
-  // The fused unit is atomic: every member's cross-lane waits must hold before it starts
-  // (merged per lane to the max progress), and it publishes only the last member's
-  // original progress so other lanes keep working.
-  std::map<size_t, uint32_t> merged_waits;
-  for (size_t member = group.unit_begin; member < group.unit_end; ++member) {
-    for (const auto &wait : worker.units[member].waits) {
-      auto &required = merged_waits[wait.worker_index];
-      required = std::max(required, wait.progress);
-    }
-  }
-  for (const auto &wait : merged_waits) {
-    rows.push_back(GeneratedMtRow{MtRowOp::kWait, static_cast<uint32_t>(wait.first), wait.second, unit_id});
-  }
-  rows.push_back(GeneratedMtRow{
-      MtRowOp::kRunKernelImpl, group.fused_dispatch_index, worker.units[group.unit_end - 1U].required_launch_progress,
-      PublishedProgress(program_model, worker_index, worker.units[group.unit_end - 1U].progress)});
-}
-
-int FusedWorkerUnitRole(const DynamicProgramModel &program_model, size_t worker_index, size_t unit_index,
-                        const FusedGroupInfo **out_group) {
-  for (const auto &group : program_model.main_fused_groups) {
-    if (!group.from_multithread || (group.worker_index != worker_index) || (unit_index < group.unit_begin) ||
-        (unit_index >= group.unit_end)) {
-      continue;
-    }
-    const bool is_start = (unit_index == group.unit_begin);
-    if (is_start && (out_group != nullptr)) {
-      *out_group = &group;
-    }
-    return is_start ? 1 : 0;
-  }
-  return -1;
-}
-
-bool CollectMtWorkerRows(const DynamicProgramModel &program_model, MtSupportTables &tables) {
-  auto &rows = tables.rows;
-  auto &worker_offsets = tables.worker_offsets;
-  auto &island_cases = tables.island_cases;
-  for (size_t worker_index = 0U; worker_index < program_model.main_multithread_plan.workers.size(); ++worker_index) {
-    const auto &worker = program_model.main_multithread_plan.workers[worker_index];
-    worker_offsets.push_back(rows.size());
-    for (size_t local_index = 0U; local_index < worker.units.size(); ++local_index) {
-      const auto &unit = worker.units[local_index];
-      const uint32_t unit_id =
-          (unit.kind == ExecutionUnitKind::kKernel) ? unit.kernel_index : ((1U << 31) | unit.root_step_index);
-      const FusedGroupInfo *fused_group = nullptr;
-      const int fused_role = FusedWorkerUnitRole(program_model, worker_index, local_index, &fused_group);
-      if (fused_role == 0) {
-        continue;  // fused member: covered by the fused row emitted at the group start
-      }
-      if (fused_group != nullptr) {
-        AppendMtFusedKernelRows(program_model, tables, worker_index, *fused_group, unit_id);
-        continue;
-      }
-      AppendMtWaits(tables, unit, unit_id);
-      if (unit.kind == ExecutionUnitKind::kKernel) {
-        if (!AppendMtKernel(program_model, tables, worker_index, unit)) {
-          return false;
-        }
-      } else if (unit.kind == ExecutionUnitKind::kBranchDispatch) {
-        rows.push_back({MtRowOp::kRunBranchDispatch, unit.dispatch_index, 0U,
-                        PublishedProgress(program_model, worker_index, unit.progress)});
-      } else {
-        if (unit.root_step_index >= program_model.main_regions[program_model.main_root_region_index].steps.size()) {
-          return false;
-        }
-        island_cases.insert(unit.root_step_index);
-        rows.push_back(GeneratedMtRow{MtRowOp::kRunIsland, unit.root_step_index, 0U, unit.progress});
-      }
-    }
-  }
-  worker_offsets.push_back(rows.size());
-
-  return true;
-}
-
-bool CollectMtBranchRows(const DynamicProgramModel &program_model, MtSupportTables &tables,
-                         std::ostringstream &methods) {
-  auto &rows = tables.rows;
-  auto &branch_offsets = tables.branch_offsets;
-  const auto &dispatches = program_model.main_multithread_plan.branch_dispatches;
-  for (size_t d = 0U; d < dispatches.size(); ++d) {
-    if (!EmitBranchDispatch(program_model, dispatches[d], d, branch_offsets.size(), methods)) {
-      return false;
-    }
-    for (const auto &branch : dispatches[d].branches) {
-      for (size_t lane = 0U; lane < branch.workers.size(); ++lane) {
-        branch_offsets.push_back(rows.size());
-        for (const auto &unit : branch.workers[lane].units) {
-          AppendMtWaits(tables, unit, unit.kernel_index);
-          if (!AppendMtKernel(program_model, tables, lane, unit)) {
-            return false;
-          }
-        }
-      }
-    }
-  }
-  return true;
-}
-
-void EmitMtStaticTables(const MtSupportTables &tables, std::ostream &methods) {
-  auto &rows = tables.rows;
-  auto &worker_offsets = tables.worker_offsets;
-  auto &branch_offsets = tables.branch_offsets;
-  if (!branch_offsets.empty()) {
-    methods << "  static constexpr size_t kWmtBranchOffsets[] = {";
-    for (const auto offset : branch_offsets) {
-      methods << offset << "U, ";
-    }
-    methods << rows.size() << "U};\n";
-  }
-
-  methods << "  static constexpr MtRow kWmtRows[] = {\n";
-  constexpr const char *op_names[] = {"kWait", "kRunKernel", "kRunIsland", "kRunKernelImpl", "kRunBranchDispatch"};
-  for (const auto &row : rows) {
-    methods << "    MtRow{MtOp::" << op_names[static_cast<size_t>(row.op)] << ", " << row.a << "U, " << row.b << "U, "
-            << row.c << "U},\n";
-  }
-  methods << "  };\n"
-          << "  static constexpr size_t kWmtWorkerOffsets[] = {";
-  for (size_t worker_index = 0U; worker_index < worker_offsets.size(); ++worker_index) {
-    if (worker_index > 0U) {
-      methods << ", ";
-    }
-    methods << worker_offsets[worker_index] << "U";
-  }
-  methods << "};\n";
-}
-
-void EmitMtDispatch(const DynamicProgramModel &program_model, const MtSupportTables &tables, std::ostream &methods) {
-  methods << "  aclError RunMainIsland(const uint32_t index) {\n    switch (index) {\n";
-  for (const uint32_t root_step_index : tables.island_cases) {
-    methods << "      case " << root_step_index << "U: return RunMainStructuredIsland" << root_step_index << "();\n";
-  }
-  methods << "      default: return kFailed;\n    }\n  }\n\n";
-  const auto &dispatches = program_model.main_multithread_plan.branch_dispatches;
-  if (!dispatches.empty()) {
-    methods << "  aclError RunMainBranch(const uint32_t index, const size_t worker_lane) {\n    switch (index) {\n";
-    for (size_t d = 0U; d < dispatches.size(); ++d) {
-      methods << "      case " << d << "U: return RunMainBranchDispatch" << d << "(worker_lane);\n";
-    }
-    methods << "      default: return kFailed;\n    }\n  }\n\n";
-  }
-}
-
-}  // namespace
-
-std::string EmitMultiThreadProgramConfig(const DynamicProgramModel &program_model) {
-  if (!program_model.main_multithread_enabled) {
-    return {};
-  }
-  const auto &plan = program_model.main_multithread_plan;
-  std::ostringstream out;
-  out << "  static constexpr size_t kMainWorkerCount = " << plan.workers.size() << "U;\n"
-      << "  static constexpr uint32_t kMainWorkerTypes[] = {";
-  for (size_t i = 0U; i < plan.workers.size(); ++i) {
-    if (i > 0U) {
-      out << ", ";
-    }
-    out << static_cast<uint32_t>(plan.workers[i].type) << "U";
-  }
-  out << "};\n";
-  if (!plan.branch_dispatches.empty()) {
-    out << "  static constexpr size_t kMainBranchCount = " << plan.branch_dispatches.size() << "U;\n";
-  }
-  if (plan.RequiresSubmissionWait()) {
-    out << "  static constexpr size_t kMainLaunchWorkerIndex = " << plan.launch_worker_index << "U;\n";
-  }
-  return out.str();
-}
-
-std::string EmitMultiThreadProgramSupport(const DynamicProgramModel &program_model) {
-  if (!program_model.main_multithread_enabled) {
-    return {};
-  }
-  std::ostringstream methods;
-  MtSupportTables tables;
-  if (!EmitMtIslandSupport(program_model, methods) || !CollectMtWorkerRows(program_model, tables) ||
-      !CollectMtBranchRows(program_model, tables, methods)) {
-    return {};
-  }
-  EmitMtStaticTables(tables, methods);
-  EmitMtDispatch(program_model, tables, methods);
-  return methods.str();
 }
 
 namespace {
@@ -1041,9 +398,7 @@ bool NormalizeSharedBody(const std::vector<const DynamicKernelCodegenInfo *> &ke
     if (!IsValidKernelDesc(kernel->description)) {
       return false;
     }
-    if (kernels.size() > 1U) {
-      call.member_names.push_back(kernel->execution_node_name);
-    }
+
     auto op = kernel->description;
     for (auto &id : op.chains) {
       const auto inserted = chain_ids.emplace(id, static_cast<uint32_t>(chain_ids.size()));
@@ -1066,7 +421,7 @@ struct SharedExecPlanBuilder {
   size_t arg_count = 0U;
 
   uint32_t Add(const std::vector<const DynamicKernelCodegenInfo *> &kernels, const std::set<uint32_t> &locals,
-               const std::string &name, bool trace) {
+               const std::string &name, uint32_t phase, uint32_t kernel_index, std::vector<uint32_t> members = {}) {
     if (model.exec_calls.size() >= UINT32_MAX || model.shared_bodies.size() >= UINT32_MAX) {
       model.codegen_valid = false;
       return kInvalidProgramIndex;
@@ -1074,10 +429,10 @@ struct SharedExecPlanBuilder {
     SharedExecBody body;
     ExecCall call{};
     call.node_name = name;
-    call.trace = trace;
-    if (kernels.size() > 1U) {
-      call.member_names.reserve(kernels.size());
-    }
+    call.phase = phase;
+    call.kernel_index = kernel_index;
+    call.member_indices = std::move(members);
+
     if (!NormalizeSharedBody(kernels, locals, body, call, model.graph_chain_count)) {
       return kInvalidProgramIndex;
     }
@@ -1090,7 +445,6 @@ struct SharedExecPlanBuilder {
       model.codegen_valid = false;
       return kInvalidProgramIndex;
     }
-    call.arg_offset = static_cast<uint32_t>(arg_count);
     arg_count += count;
     const auto key = SharedBodyKey(body);
     const auto inserted = bodies.emplace(key, static_cast<uint32_t>(model.shared_bodies.size()));
@@ -1150,19 +504,18 @@ void BuildSharedExecPlan(DynamicProgramModel &model) {
     model.codegen_valid = false;
     return;
   }
-  if (!model.main_multithread_enabled) {
-    for (size_t i = 0U; i < model.main.size(); ++i) {
-      if (model.main[i].impl_type == KernelImplType::kCodegenImpl &&
-          model.main_fused_member_kernels.count(static_cast<uint32_t>(i)) == 0U) {
-        model.direct_impl_indices.emplace(static_cast<uint32_t>(i),
-                                          static_cast<uint32_t>(model.direct_impl_indices.size()));
-      }
-    }
-    for (const auto &group : model.main_fused_groups) {
-      model.direct_impl_indices.emplace(group.fused_dispatch_index,
+  for (size_t i = 0U; i < model.main.size(); ++i) {
+    if (model.main[i].impl_type == KernelImplType::kCodegenImpl &&
+        model.main_fused_member_kernels.count(static_cast<uint32_t>(i)) == 0U) {
+      model.direct_impl_indices.emplace(static_cast<uint32_t>(i),
                                         static_cast<uint32_t>(model.direct_impl_indices.size()));
     }
   }
+  for (const auto &group : model.main_fused_groups) {
+    model.direct_impl_indices.emplace(group.fused_dispatch_index,
+                                      static_cast<uint32_t>(model.direct_impl_indices.size()));
+  }
+  uint32_t phase_index = 0U;
   for (auto *phase : {&model.init, &model.main, &model.deinit}) {
     for (size_t i = 0U; i < phase->size(); ++i) {
       auto &kernel = (*phase)[i];
@@ -1170,18 +523,21 @@ void BuildSharedExecPlan(DynamicProgramModel &model) {
           (phase == &model.main && model.main_fused_member_kernels.count(static_cast<uint32_t>(i)) != 0U)) {
         continue;
       }
-      kernel.exec_call_index = builder.Add({&kernel}, {}, kernel.execution_node_name, true);
+      kernel.exec_call_index =
+          builder.Add({&kernel}, {}, kernel.execution_node_name, phase_index, static_cast<uint32_t>(i));
       if (kernel.exec_call_index == kInvalidProgramIndex) {
         model.codegen_valid = false;
       }
     }
+    ++phase_index;
   }
   for (auto &group : model.main_fused_groups) {
     std::vector<const DynamicKernelCodegenInfo *> kernels;
     for (const auto i : group.kernel_indexes) {
       kernels.push_back(&model.main[i]);
     }
-    group.exec_call_index = builder.Add(kernels, group.localized_chains, group.group_name, false);
+    group.exec_call_index = builder.Add(kernels, group.localized_chains, group.group_name, 1U,
+                                        group.fused_dispatch_index, group.kernel_indexes);
     if (group.exec_call_index == kInvalidProgramIndex) {
       model.codegen_valid = false;
     }
@@ -1190,18 +546,33 @@ void BuildSharedExecPlan(DynamicProgramModel &model) {
 }
 
 namespace {
-void EmitBoundExecTables(const DynamicProgramModel &model, std::ostream &out) {
+std::string EmitExecArray(const char *type, const std::string &values, size_t count, const std::string &name,
+                          SharedPlanData &shared, std::ostream &out) {
+  const auto reference = shared.Declare(type, values, count, true);
+  out << "  inline static constexpr const auto &" << name << " = " << reference << ";\n";
+  return reference;
+}
+
+void EmitBoundExecTables(const DynamicProgramModel &model, std::ostream &out, const std::string &prefix,
+                         SharedPlanData &shared) {
   std::ostringstream chain_ids;
   std::ostringstream calls;
   size_t chain_count = 0U;
+  size_t member_count = 0U;
+  std::ostringstream members;
+  for (const auto &call : model.exec_calls) {
+    for (const auto member : call.member_indices) {
+      members << " " << member << "U,";
+    }
+    member_count += call.member_indices.size();
+  }
+  const auto member_reference =
+      EmitExecArray("uint32_t", members.str(), member_count, "k" + prefix + "ExecMembers", shared, out);
+  size_t member_offset = 0U;
   for (const auto &call : model.exec_calls) {
     const auto &body = model.shared_bodies[call.body];
     const auto escaped_name = EscapeForStringLiteral(call.node_name);
-    if (call.member_names.size() > 1U) {
-      for (size_t member = 0U; member < call.member_names.size(); ++member) {
-        chain_ids << "    // member " << member << ": " << EscapeForStringLiteral(call.member_names[member]) << ".\n";
-      }
-    }
+
     for (size_t j = 0U; j < call.chain_ids.size(); ++j) {
       chain_ids << (j % 8U == 0U ? "    " : " ") << call.chain_ids[j] << "U,";
       if ((j + 1U) % 8U == 0U && j + 1U != call.chain_ids.size()) {
@@ -1210,20 +581,26 @@ void EmitBoundExecTables(const DynamicProgramModel &model, std::ostream &out) {
     }
     // A final period keeps names inside one physical comment line, even for zero-chain calls.
     chain_ids << (call.chain_ids.empty() ? "    // " : "  // ") << escaped_name << " -> " << body.symbol << ".\n";
-    calls << "    {" << chain_count << "U, " << call.chain_ids.size() << "U, \"" << escaped_name << "\", "
-          << (call.trace ? "true" : "false") << "},\n";
+    calls << "    {" << chain_count << "U, " << call.chain_ids.size() << "U, \"" << escaped_name << "\", " << call.phase
+          << "U, " << call.kernel_index << "U, "
+          << (call.member_indices.empty() ? "{nullptr, 0U}"
+                                          : "{" + member_reference + ".data() + " + std::to_string(member_offset) +
+                                                "U, " + std::to_string(call.member_indices.size()) + "U}")
+          << "},\n";
+    member_offset += call.member_indices.size();
     chain_count += call.chain_ids.size();
   }
-  out << "  static constexpr std::array<uint32_t, " << chain_count << "U> kExecCallChainIds{{\n"
-      << chain_ids.str() << "  }};\n"
-      << "  static constexpr std::array<ExecCallDef, " << model.exec_calls.size() << "U> kExecCalls{{\n"
-      << calls.str() << "  }};\n"
-      << "  static constexpr size_t kBoundArgCount = " << 2U * model.exec_calls.size() + chain_count << "U;\n";
+  EmitExecArray("uint32_t", "\n" + chain_ids.str() + "  ", chain_count, "k" + prefix + "ExecCallChainIds", shared, out);
+  EmitExecArray("ExecCallDef", "\n" + calls.str() + "  ", model.exec_calls.size(), "k" + prefix + "ExecCalls", shared,
+                out);
+  out << "  static constexpr size_t k" << prefix << "BoundArgCount = " << 2U * model.exec_calls.size() + chain_count
+      << "U;\n";
 }
 
 bool EmitSharedExecBodies(const DynamicProgramModel &model, std::ostream &out) {
   for (const auto &body : model.shared_bodies) {
-    out << "  static ge::graphStatus " << body.symbol << "(gert::KernelContext *raw) {\n"
+    out << "  template <bool Trace = false>\n  static ge::graphStatus " << body.symbol
+        << "(gert::KernelContext *raw) {\n"
         << "    const auto *binding = reinterpret_cast<const BoundArg *>(raw);\n    (void)binding;\n";
     if (std::any_of(body.ops.begin(), body.ops.end(), KernelNeedsSelf)) {
       out << "    const auto *self = binding[0U].self;\n";
@@ -1231,7 +608,8 @@ bool EmitSharedExecBodies(const DynamicProgramModel &model, std::ostream &out) {
     for (const auto local : body.local_chains) {
       out << "    gert::Chain local_chain_" << local << "{};\n";
     }
-    for (const auto &op : body.ops) {
+    for (size_t member = 0U; member < body.ops.size(); ++member) {
+      const auto &op = body.ops[member];
       std::vector<std::string> chains;
       for (const auto id : op.chains) {
         chains.push_back(body.local_chains.count(id) != 0U ? "local_chain_" + std::to_string(id)
@@ -1241,7 +619,20 @@ bool EmitSharedExecBodies(const DynamicProgramModel &model, std::ostream &out) {
       if (rendered.empty()) {
         return false;
       }
-      out << "    {\n" << rendered << "    }\n";
+      out << "    if constexpr (Trace) {\n"
+          << "      TraceBoundMember(binding, " << member << "U, true);\n"
+          << "      const auto status = [&]() -> ge::graphStatus {\n"
+          << rendered;
+      if (op.return_policy != KernelReturnPolicy::kForward) {
+        out << "        return ge::GRAPH_SUCCESS;\n";
+      }
+      out << "      }();\n"
+          << "      if (status != ge::GRAPH_SUCCESS) { return status; }\n"
+          << "      TraceBoundMember(binding, " << member << "U, false);\n";
+      if (op.return_policy == KernelReturnPolicy::kForward) {
+        out << "      return status;\n";
+      }
+      out << "    } else {\n" << rendered << "    }\n";
     }
     if (body.ops.back().return_policy != KernelReturnPolicy::kForward) {
       out << "    return ge::GRAPH_SUCCESS;\n";
@@ -1253,16 +644,179 @@ bool EmitSharedExecBodies(const DynamicProgramModel &model, std::ostream &out) {
 
 }  // namespace
 
-std::string EmitBoundExecSupport(const DynamicProgramModel &model) {
+void MergeSharedExecBodies(DynamicProgramModel &serial, DynamicProgramModel &mt) {
+  std::vector<SharedExecBody> shared;
+  std::map<std::string, uint32_t> ids;
+  for (auto *model : {&serial, &mt}) {
+    std::vector<uint32_t> mapping;
+    for (const auto &body : model->shared_bodies) {
+      const auto inserted = ids.emplace(SharedBodyKey(body), static_cast<uint32_t>(shared.size()));
+      if (inserted.second) {
+        shared.push_back(body);
+        // BuildSharedExecPlan already assigned names; assign the combined dictionary once more.
+        shared.back().symbol.erase(0U, 5U);
+      }
+      mapping.push_back(inserted.first->second);
+    }
+    for (auto &call : model->exec_calls) {
+      call.body = mapping[call.body];
+    }
+  }
+  AssignSharedBodyNames(shared);
+  serial.shared_bodies = shared;
+  mt.shared_bodies = std::move(shared);
+}
+
+namespace {
+struct SparseImplPlan {
+  std::array<std::vector<std::array<uint32_t, 3U>>, 3U> phases;
+  std::vector<uint32_t> bodies;
+};
+
+bool BuildSparseImplPlan(const DynamicProgramModel &model, bool serial, SparseImplPlan &plan) {
+  std::map<uint32_t, uint32_t> dictionary;
+  size_t phase = 0U;
+  for (const auto *kernels : {&model.init, &model.main, &model.deinit}) {
+    auto &records = plan.phases[phase++];
+    if (serial && kernels == &model.main) {
+      continue;
+    }
+    if (kernels->size() > UINT32_MAX) {
+      return false;
+    }
+    for (uint32_t index = 0U; index < kernels->size(); ++index) {
+      const auto &kernel = (*kernels)[index];
+      if (kernel.impl_type != KernelImplType::kCodegenImpl || kernel.exec_call_index == kInvalidProgramIndex) {
+        continue;
+      }
+      if (kernel.exec_call_index >= model.exec_calls.size()) {
+        return false;
+      }
+      const auto &call = model.exec_calls[kernel.exec_call_index];
+      if (call.body >= model.shared_bodies.size() || plan.bodies.size() >= UINT32_MAX) {
+        return false;
+      }
+      const auto inserted = dictionary.emplace(call.body, static_cast<uint32_t>(plan.bodies.size()));
+      if (inserted.second) {
+        plan.bodies.push_back(call.body);
+      }
+      records.push_back({index, kernel.exec_call_index, inserted.first->second});
+    }
+  }
+  return true;
+}
+
+void EmitSparseImplTables(const SparseImplPlan &plan, const std::string &prefix, std::ostringstream &out,
+                          SharedPlanData &shared) {
+  const char *phases[] = {"Init", "Main", "Deinit"};
+  for (size_t phase = 0U; phase < 3U; ++phase) {
+    if (prefix.empty() && phase == 1U) {
+      continue;
+    }
+    const auto &records = plan.phases[phase];
+    std::ostringstream values;
+    for (const auto &record : records) {
+      values << "    {" << record[0] << "U, " << record[1] << "U, " << record[2] << "U},\n";
+    }
+    EmitExecArray("SparseImplDef", "\n" + values.str() + "  ", records.size(), "k" + prefix + phases[phase] + "Impls",
+                  shared, out);
+  }
+}
+
+void EmitImplFunctionDictionary(const DynamicProgramModel &model, const SparseImplPlan &plan, const std::string &prefix,
+                                std::ostringstream &out) {
+  for (const bool debug : {false, true}) {
+    out << "  static constexpr std::array<RunKernelFunc, " << plan.bodies.size() << "U> k" << prefix
+        << (debug ? "Debug" : "") << "ImplFunctions{{\n";
+    for (const auto body : plan.bodies) {
+      out << "    &" << model.shared_bodies[body].symbol << (debug ? "<true>" : "<false>") << ",\n";
+    }
+    out << "  }};\n";
+  }
+}
+
+void EmitSparseBindingsRoot(const DynamicProgramModel &model, const std::string &prefix, std::ostringstream &out) {
+  const auto ref = [](const std::string &name) { return "{" + name + ".data(), " + name + ".size()}"; };
+  const char *phases[] = {"Init", "Main", "Deinit"};
+  out << "  inline static const ExecBindings k" << prefix << "Bindings = {\n    "
+      << ref("k" + prefix + "ExecCallChainIds") << ", " << ref("k" + prefix + "ExecCalls") << ", k" << prefix
+      << "BoundArgCount,\n    {";
+  for (const auto *name : phases) {
+    out << (prefix.empty() && std::string(name) == "Main" ? "{nullptr, 0U}" : ref("k" + prefix + name + "Impls"))
+        << ",";
+  }
+  out << "}, " << (prefix.empty() ? ref("kMainDirectImpls") : "{nullptr, 0U}") << ", " << model.graph_chain_count
+      << "U, ";
+  out << (prefix.empty() ? ref("kDebugMainDirectImpls") : "{nullptr, 0U}") << ",\n    "
+      << ref("k" + prefix + "ImplFunctions") << ", " << ref("k" + prefix + "DebugImplFunctions") << "\n  };\n";
+}
+}  // namespace
+
+std::string EmitViewExecBindings(const DynamicProgramModel &model, const std::string &prefix, bool emit_bodies,
+                                 SharedPlanData &shared) {
   std::ostringstream out;
-  EmitBoundExecTables(model, out);
-  if (!EmitSharedExecBodies(model, out)) {
+  EmitBoundExecTables(model, out, prefix, shared);
+  if (emit_bodies && !EmitSharedExecBodies(model, out)) {
     return {};
   }
-  if (!model.main_multithread_enabled) {
-    out << EmitDirectImpls(model);
+  SparseImplPlan plan;
+  if (!BuildSparseImplPlan(model, prefix.empty(), plan)) {
+    return {};
   }
+  EmitSparseImplTables(plan, prefix, out, shared);
+  EmitImplFunctionDictionary(model, plan, prefix, out);
+  if (prefix.empty()) {
+    out << EmitDirectImpls(model) << EmitDirectImpls(model, true);
+  }
+  EmitSparseBindingsRoot(model, prefix, out);
   return out.str();
+}
+
+bool EmitUnboundMtEntries(const DynamicProgramModel &model, std::string &output) {
+  if (model.main_root_region_index >= model.main_regions.size() || !model.main_fused_groups.empty()) {
+    return false;
+  }
+  std::ostringstream out;
+  const auto &steps = model.main_regions[model.main_root_region_index].steps;
+  for (size_t i = 0U; i < steps.size(); ++i) {
+    const auto &step = steps[i];
+    if (step.kind != ProgramStepKind::kIf) {
+      continue;
+    }
+    std::unordered_set<uint32_t> active;
+    out << "  template <bool Trace = false>\n  aclError RunMtConditionS" << i << "() {\n";
+    const auto region = step.condition_region_index != kInvalidProgramIndex ? step.condition_region_index
+                                                                            : step.if_info.condition_region_index;
+    if (region != kInvalidProgramIndex && !EmitRegionRunCalls(model, region, 4U, active, out)) {
+      return false;
+    }
+    out << "    return kOk;\n  }\n  template <bool Trace = false>\n  aclError RunMtIslandS" << i << "() {\n";
+    if (!EmitIfRunCalls(model, step, 4U, active, out, nullptr, model.main_root_region_index,
+                        static_cast<uint32_t>(i))) {
+      return false;
+    }
+    out << "    return kOk;\n  }\n";
+  }
+  for (const auto *kind : {"Condition", "Island"}) {
+    out << "  template <bool Trace = false>\n  aclError RunMt" << kind
+        << "(uint32_t root_step) {\n    switch (root_step) {\n";
+    for (size_t i = 0U; i < steps.size(); ++i) {
+      if (steps[i].kind == ProgramStepKind::kIf) {
+        out << "      case " << i << "U: return RunMt" << kind << "S" << i << "<Trace>();\n";
+      }
+    }
+    out << "      default: return kFailed;\n    }\n  }\n";
+  }
+  out << "  aclError ReadMtSelector(uint32_t root_step, uint32_t &value) const {\n    switch (root_step) {\n";
+  for (size_t i = 0U; i < steps.size(); ++i) {
+    if (steps[i].kind == ProgramStepKind::kIf) {
+      out << "      case " << i << "U: value = chains_[" << steps[i].if_info.selector_chain_index
+          << "U].GetValue<uint32_t>(); return kOk;\n";
+    }
+  }
+  out << "      default: return kFailed;\n    }\n  }\n";
+  output = out.str();
+  return true;
 }
 
 }  // namespace codegen_detail

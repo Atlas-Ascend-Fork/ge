@@ -45,7 +45,7 @@ Operator &SetInput(const char_t *dst_name, uint32_t dst_index, const Operator &s
 | Name | Input/Output | Description |
 | --- | --- | --- |
 | dst_name | Input | Name of the Input of the current operator. |
-| src_oprt | Input | Input operator object whose Input name is dst_name. |
+| src_oprt | Input | Source operator object that provides the output connected to the current operator's Input named dst_name. |
 | src_index | Input | The src_index-th output of src_oprt. |
 | name | Input | Output name of src_oprt. |
 | index | Input | The index-th Output of src_oprt. |

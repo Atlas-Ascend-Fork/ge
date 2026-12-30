@@ -37,7 +37,7 @@ using RunAsyncCallbackV2 = std::function<void(Status, std::vector<gert::Tensor> 
 
 | 返回值 | 类型 | 说明 |
 | --- | --- | --- |
-| - | Status | GE_CLI_GE_NOT_INITIALIZED：GE未初始化。<br>SUCCESS：异步运行图成功。<br>FAILED：异步运行图失败。 |
+| - | Status | FAILED：异步运行图失败。若GE未初始化，函数记录GE_CLI_GE_NOT_INITIALIZED错误并返回FAILED。<br>SUCCESS：异步运行图成功。 |
 
 ## 约束说明
 

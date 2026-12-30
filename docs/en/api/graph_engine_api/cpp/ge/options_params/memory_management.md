@@ -61,6 +61,8 @@ Configuration changes of this parameter take effect the next time the model is l
 
 This parameter can be configured together with `ge.inputBatchCpy`: inputs that meet the merge conditions are merged and copied first, and the remaining inputs are then copied according to the configuration of `ge.inputBatchCpy`.
 
+Static shape models in OM2 online mode (`ge.modelFormat=7`) also read this threshold: the merged copy of host inputs is planned when the model is loaded and takes effect for host inputs passed through `RunGraph`, `RunGraphWithStream`, and `ExecuteGraphWithStream`. Reload the model after changing the value. The merged copy is disabled when `ge.exec.reuseZeroCopyMemory=1`.
+
 **Configuration example:**
 
 ```c++

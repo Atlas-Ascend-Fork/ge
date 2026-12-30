@@ -28,7 +28,7 @@
 
         ```bash
         source /usr/local/Ascend/cann/set_env.sh
-        #若CANN Toolkit开发套件包和ops算子包在非昇腾设备上安装，则如下环境变量必须执行，用于设置动态链接库所在路径，否则无需执行
+        #若CANN Toolkit开发套件包和ops算子包在非昇腾设备上安装，则必须设置如下环境变量，用于设置动态链接库所在路径，否则无需执行
         export LD_LIBRARY_PATH=/usr/local/Ascend/cann/<arch>-linux/devlib:$LD_LIBRARY_PATH
         ```
 
@@ -53,8 +53,8 @@
     2. 保存文件后，执行**source \~/.bashrc**使环境变量生效。
 
 2. **可选环境变量**
-    1. 日志落盘、打屏与重定向。
-        <!-- npu="960,950,A3,910b,910,310p,310b" id1 -->
+    <!-- npu="960,950,A3,910b,910,310p,310b" id1 -->
+    - 日志落盘、打屏与重定向。
         - **日志落盘**：
 
             atc命令执行过程中，日志默认落盘到如下路径：
@@ -66,12 +66,8 @@
             - $HOME/ascend/log/**run**/plog/plog-_pid_\_\*.log：运行日志。
             - $HOME/ascend/log/**security**/plog/plog-_pid_\_\*.log：安全日志。
 
-            *pid*代表进程ID，“\*”表示该日志文件创建时的时间戳。
+            _pid_代表进程ID，“\*”表示该日志文件创建时的时间戳。
 
-        <!-- end id1 -->
-        <!-- @ref: ge/res/docs/zh/user_guides/atc_tools/overview/environment_setup_res.md#id2 -->
-
-        <!-- npu="960,950,A3,910b,910,310p,310b" id2 -->
         - **日志打屏**：
 
             atc命令执行过程中，日志默认不打屏，如需打屏显示，则请：
@@ -85,17 +81,27 @@
             - atc模型转换命令中，设置[--log](../CLI_options/--log.md)参数（不能设置为null）。
 
             关于日志的更多信息请参见《[日志参考](https://gitcode.com/cann/runtime/blob/master/docs/zh/log_ref/README.md)》。
-        <!-- end id2 -->
 
         - **日志重定向**：
 
-            如果不想日志落盘，而是重定向到文件，则模型转换前需要设置上述的日志打屏环境变量，并且atc命令需要设置[--log](../CLI_options/--log.md)参数（不能设置为null），样例如下，`xxx`请替换为实际参数。
+            如果希望日志不落盘而是重定向到文件，需在模型转换前设置上述日志打屏环境变量，同时在atc命令中设置[--log](../CLI_options/--log.md)参数（不可设置为null），样例如下，`xxx`请替换为实际参数。
 
             ```bash
             atc xxx --log=debug >log.txt
             ```
+    <!-- end id1 -->
+    <!-- npu="IPV350" id2 -->
+    - IPV350场景日志重定向
 
-    2. 开启**算子并行编译**功能。
+        如果希望日志不落盘而是重定向到文件，需在atc命令中设置[--log](../CLI_options/--log.md)参数（不可设置为null），样例如下，`xxx`请替换为实际参数。
+
+        ```bash
+        atc xxx --log=debug >log.txt
+        ```
+    <!-- end id2 -->
+    <!-- @ref: ge/res/docs/zh/user_guides/atc_tools/overview/environment_setup_res.md#id2 -->
+
+    - 开启**算子并行编译**功能。
 
         若网络模型较大，模型转换过程中，可设置如下环境变量，开启算子的并行编译功能。
 
@@ -107,7 +113,7 @@
 
         在安装AI处理器的环境中执行“**npu-smi info -l**”命令，回显信息中的Total Count即为对应的个数。
 
-    3. 打印模型转换过程中**各阶段的图描述信息**。
+    - 打印模型转换过程中**各阶段的图描述信息**。
 
         ```bash
         export DUMP_GE_GRAPH=1
@@ -148,4 +154,4 @@
 
         上述每个文件对应模型编译过程中的一个步骤，每个文件中包括完成该步骤所涉及的所有算子，关于dump图的详细信息请参见[dump图详细信息](../references/dump_graph_details.md)。
 
-    4. **更多可选环境变量请参见**《[环境变量参考](https://gitcode.com/cann/docs/blob/master/docs/zh/env-vars/README.md)》。
+    - **更多可选环境变量请参见**《[环境变量参考](https://gitcode.com/cann/docs/blob/master/docs/zh/env-vars/README.md)》。

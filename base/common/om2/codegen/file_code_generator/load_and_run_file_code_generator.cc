@@ -308,7 +308,7 @@ Status LoadAndRunFileCodeGenerator::BuildRunBodyImpl(std::vector<BodyItem> &body
       ast_.Call("OM2_LOGD", {ast_.Str("stepId=%lu refreshed to device, addr=%p"), step_id_, step_id_dev_addr_}));
 
   // Phase 1: InputCopy
-  BuildRunBodyPhaseInputCopy(body, codegen_model.model_io.entries, exe_stream, is_async);
+  BuildRunBodyPhaseInputCopy(body, codegen_model, codegen_model.model_io.entries, exe_stream, is_async);
 
   // Phase 2: ModelExecute + callbacks
   BuildRunBodyPhaseModelExecute(body, exe_stream, is_async, run_callbacks, codegen_model.is_need_va2pa);
@@ -325,13 +325,23 @@ Status LoadAndRunFileCodeGenerator::BuildRunBodyImpl(std::vector<BodyItem> &body
 }
 
 void LoadAndRunFileCodeGenerator::BuildRunBodyPhaseInputCopy(std::vector<BodyItem> &body,
+                                                             const Om2CodegenModel &codegen_model,
                                                              const std::vector<ModelIoEntry> &entries,
                                                              VarRef exe_stream, bool is_async) {
   auto input_data = ast_.Var("void **", "input_data");
   auto output_data = ast_.Var("void **", "output_data");
 
   BuildRunBodyDeclareTensorIoVars(body, entries, input_data, output_data);
-  BuildRunBodyProcessInputsAndAddrRefresh(body, entries, exe_stream, is_async);
+  const bool emit_host_input_code = EmitHostInputCode(codegen_model);
+  // host 输入搬运固定方法：先于逐 entry 刷新，只搬数据；随后逐 entry 刷新按输入位置选择槽位地址或用户地址。
+  // 与 V1 一致按执行模式选择同步或异步拷贝接口：异步模式把执行流透传给模型 SO，流为空时使用默认流
+  if (emit_host_input_code) {
+    auto host_input_data = ast_.Var("gert::Tensor **", "input_data");
+    body.push_back(ChkStatus(
+        ast_.Call("ProcessHostInputs",
+                  {host_input_data, is_async ? Arg(exe_stream) : Arg(ast_.Var("", "nullptr")), Arg(is_async)})));
+  }
+  BuildRunBodyProcessInputsAndAddrRefresh(body, entries, exe_stream, is_async, emit_host_input_code);
 }
 
 void LoadAndRunFileCodeGenerator::BuildRunBodyPhaseModelExecute(std::vector<BodyItem> &body, VarRef exe_stream,
@@ -412,7 +422,8 @@ void LoadAndRunFileCodeGenerator::BuildRunBodyDeclareTensorIoVars(std::vector<Bo
 
 void LoadAndRunFileCodeGenerator::BuildRunBodyProcessInputsAndAddrRefresh(std::vector<BodyItem> &body,
                                                                           const std::vector<ModelIoEntry> &entries,
-                                                                          const VarRef &exe_stream, bool is_async) {
+                                                                          const VarRef &exe_stream, bool is_async,
+                                                                          bool emit_host_input_code) {
   for (const auto &entry : entries) {
     const std::string tensor_var_name = entry.is_input ? ("input_data_" + std::to_string(entry.index) + "_tensor")
                                                        : ("output_data_" + std::to_string(entry.index) + "_tensor");
@@ -425,7 +436,25 @@ void LoadAndRunFileCodeGenerator::BuildRunBodyProcessInputsAndAddrRefresh(std::v
       }
 
       if (entry.is_input) {
-        body.push_back(ChkStatus(args_table_.Attr("UpdateHostArgs")(0, entry.update_host_args_index, addr_expr)));
+        if (!emit_host_input_code) {
+          body.push_back(ChkStatus(args_table_.Attr("UpdateHostArgs")(0, entry.update_host_args_index, addr_expr)));
+          continue;
+        }
+        // host 输入的数据已由 ProcessHostInputs 搬入槽位：地址改指向槽位（空输入保持地址 0）；
+        // device 输入仍刷新为用户地址
+        const std::string addr_var_name = "input_addr_" + std::to_string(entry.index);
+        auto input_addr = ast_.Var("uintptr_t", addr_var_name);
+        body.push_back(ast_.VarDecl(input_addr, addr_expr));
+        const auto is_on_host = ast_.Call("gert::TensorPlacementUtils::IsOnHost", {tensor.Arrow("GetPlacement")()});
+        const auto slot_addr =
+            ast_.ReinterpretCast("uintptr_t", GetAddr(ast_.Var("void *", "total_dev_mem_ptr_"), entry.memory_offset));
+        (void)body.emplace_back(ast_.If(
+            is_on_host,
+            std::vector<BodyItem>{ast_.Comment("host 输入：地址指向数据落位的槽位"), ast_.Assign(input_addr, slot_addr),
+                                  ast_.If(tensor.Arrow("GetSize")() == ast_.ULong(0U),
+                                          std::vector<BodyItem>{ast_.Assign(input_addr, ast_.ULong(0U))}, {}, false)},
+            {}, false));
+        body.push_back(ChkStatus(args_table_.Attr("UpdateHostArgs")(0, entry.update_host_args_index, input_addr)));
       } else {
         body.push_back(ChkStatus(args_table_.Attr("UpdateHostArgs")(1, entry.update_host_args_index, addr_expr)));
       }
@@ -433,22 +462,38 @@ void LoadAndRunFileCodeGenerator::BuildRunBodyProcessInputsAndAddrRefresh(std::v
       const std::string addr_var_name = "dev_input" + std::to_string(entry.index) + "_ptr";
       auto dev_addr = ast_.Var("auto", addr_var_name);
       body.push_back(ast_.VarDecl(dev_addr, GetAddr(ast_.Var("void *", "total_dev_mem_ptr_"), entry.memory_offset)));
-      // 拷贝越界防护：用户输入 tensor 不得超出模型输入区
-      if (entry.memory_size > 0) {
-        body.push_back(ast_.If(
+      // 拷贝越界防护：用户输入 tensor 不得超出模型输入区。
+      // 发射 host 输入代码的产物（在线）在模型输入大小未知（0）时同样生成检查：与 V1 的 GetValidatedInputBuffer 一致，
+      // 槽位容量未知而用户给了数据时拒绝拷贝
+      std::vector<BodyItem> size_check_items;
+      if ((entry.memory_size > 0) || emit_host_input_code) {
+        size_check_items.push_back(ast_.If(
             tensor.Arrow("GetSize")() > ast_.UInt(static_cast<uint64_t>(entry.memory_size)),
             {ast_.Call("OM2_LOGE", {ast_.Str("input tensor size %zu exceeds model input size %lu, index=%u"),
                                     tensor.Arrow("GetSize")(), ast_.UInt(static_cast<uint64_t>(entry.memory_size)),
                                     ast_.UInt(entry.index)}),
              ast_.Return("ACL_ERROR_FAILURE")}));
       }
+      // host 输入由 ProcessHostInputs 校验并搬运（超过模型输入大小时只搬模型所需大小），拷贝模式的 D2D 不得以 host
+      // 地址为源；越界检查只针对 device 输入
+      std::vector<BodyItem> copy_items;
       if (is_async) {
-        body.push_back(
+        copy_items.push_back(
             ChkStatus(AclrtMemcpyAsync(dev_addr, tensor.Arrow("GetSize")(), tensor.Arrow("GetAddr")(),
                                        tensor.Arrow("GetSize")(), "ACL_MEMCPY_DEVICE_TO_DEVICE", exe_stream)));
       } else {
-        body.push_back(ChkStatus(AclrtMemcpy(dev_addr, tensor.Arrow("GetSize")(), tensor.Arrow("GetAddr")(),
-                                             tensor.Arrow("GetSize")(), "ACL_MEMCPY_DEVICE_TO_DEVICE")));
+        copy_items.push_back(ChkStatus(AclrtMemcpy(dev_addr, tensor.Arrow("GetSize")(), tensor.Arrow("GetAddr")(),
+                                                   tensor.Arrow("GetSize")(), "ACL_MEMCPY_DEVICE_TO_DEVICE")));
+      }
+      if (emit_host_input_code) {
+        const auto is_on_host = ast_.Call("gert::TensorPlacementUtils::IsOnHost", {tensor.Arrow("GetPlacement")()});
+        // 空 device 输入没有数据可搬，源地址可能为空，不下发零字节拷贝
+        std::vector<BodyItem> device_items = size_check_items;
+        device_items.insert(device_items.end(), copy_items.begin(), copy_items.end());
+        body.push_back(ast_.If(!is_on_host && (tensor.Arrow("GetSize")() > ast_.ULong(0U)), device_items, {}, false));
+      } else {
+        body.insert(body.end(), size_check_items.begin(), size_check_items.end());
+        body.insert(body.end(), copy_items.begin(), copy_items.end());
       }
     }
   }

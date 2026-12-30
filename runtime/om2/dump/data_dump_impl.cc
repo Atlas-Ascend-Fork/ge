@@ -18,11 +18,13 @@
 #include "graph/def_types.h"
 #include "rt_external.h"
 #include "acl/acl_rt.h"
+#include "mmpa/mmpa_api.h"
 
 namespace ge {
 namespace dump {
 namespace {
 constexpr uint32_t kAicpuLoadFlag = 1U;
+constexpr uint32_t kAicpuUnloadFlag = 0U;
 constexpr uint32_t kAddrLength = static_cast<uint32_t>(sizeof(void *));
 constexpr uint64_t kOpDebugShape = 2048U;
 constexpr uint64_t kOpDebugSize = 2048U;
@@ -145,7 +147,7 @@ void DataDumpImpl::InitDumpInfo(const GertModelTaskDesc &task_info, ModelTaskTyp
   dump_info.task_id = static_cast<uint32_t>(task_info.task_id);
   dump_info.stream_id = static_cast<uint32_t>(task_info.stream_id);
   dump_info.context_id = static_cast<uint32_t>(task_info.context_id);
-  dump_info.thread_id = static_cast<uint32_t>(task_info.thread_id);
+  dump_info.thread_id = static_cast<uint32_t>(mmGetTid());
   dump_info.task_type = task_type;
   dump_info.stream = stream;
   dump_info.is_op_debug = is_op_debug;
@@ -616,10 +618,88 @@ Status DataDumpImpl::BuildAndLoadDumpTransportInfo(const ModelDumpInfo &model_in
   return SUCCESS;
 }
 
+Status DataDumpImpl::ReloadDumpInfo(const ModelDumpInfo &model_info) {
+  if (load_flag_) {
+    GELOGD("Skip reload for loaded dump info, model_id=%u.", model_info.model_id);
+    return SUCCESS;
+  }
+  // 复用加载时保存的任务和 step 地址，由 BuildOpDebugTask 写入重新注册得到的检测信息。
+  auto &model = dump_transport_base_info_.MutableModel();
+  model.SetDumpPath(DumpConfig::Instance().GetDumpPath() + std::to_string(model_info.device_id) + "/");
+  model.SetDumpStep(DumpConfig::Instance().GetDumpStep());
+  GELOGI("[OM2][Dump] Reload dump info, model_id=%u, dump_path=%s, dump_step=%s.", model_info.model_id,
+         model.GetDumpPath().c_str(), model.GetDumpStep().c_str());
+  return BuildAndLoadDumpTransportInfo(model_info);
+}
+
+Status DataDumpImpl::UnloadDumpInfo() {
+  if (!load_flag_) {
+    return SUCCESS;
+  }
+  // 对齐 v1 DataDumper::UnloadDumpInfo：只带 model_id 与各 task 的 task_id/stream_id，
+  // 不含 Node_OpDebug 伪任务；Flag=0 在 TLV 中省略，消费端按缺省值 0 处理。
+  const uint32_t model_id = dump_transport_info_.GetModel().GetModelId();
+  DumpTransportInfo dump_transport_info;
+  dump_transport_info.MutableModel().SetModelId(model_id);
+  dump_transport_info.MutableModel().SetFlag(kAicpuUnloadFlag);
+  for (const auto &dump_info : task_list_) {
+    DumpTransTaskInfo &task = dump_transport_info.AddTask();
+    task.SetTaskId(dump_info.task_id);
+    task.SetStreamId(dump_info.stream_id);
+  }
+
+  std::vector<uint8_t> payload;
+  const auto encode_status = dump_transport_info.Serialize(payload);
+  if (encode_status != DumpTransStatus::kOk || payload.empty() || payload.size() > UINT32_MAX) {
+    GELOGE(PARAM_INVALID, "Invalid unload payload, model_id=%u, status=%u, size=%zu.", model_id,
+           static_cast<uint32_t>(encode_status), payload.size());
+    return PARAM_INVALID;
+  }
+
+  if (dev_mem_unload_ != nullptr) {
+    GELOGW("dev_mem_unload_ has been used.");
+    (void)aclrtFree(dev_mem_unload_);
+    dev_mem_unload_ = nullptr;
+  }
+  const size_t payload_size = payload.size();
+  const aclError alloc_ret = aclrtMalloc(&dev_mem_unload_, payload_size, ACL_MEM_MALLOC_HUGE_FIRST);
+  if (alloc_ret != ACL_SUCCESS) {
+    GELOGE(RT_FAILED, "[Call][aclrtMalloc] failed, size:%zu, ret:%d", payload_size, alloc_ret);
+    return RT_FAILED;
+  }
+  const aclError copy_ret =
+      aclrtMemcpy(dev_mem_unload_, payload_size, payload.data(), payload_size, ACL_MEMCPY_HOST_TO_DEVICE);
+  if (copy_ret != ACL_SUCCESS) {
+    GELOGE(RT_FAILED, "[Call][aclrtMemcpy] failed, size:%zu, ret:%d", payload_size, copy_ret);
+    (void)aclrtFree(dev_mem_unload_);
+    dev_mem_unload_ = nullptr;
+    return RT_FAILED;
+  }
+  const rtError_t rt_ret = rtDatadumpInfoLoad(dev_mem_unload_, static_cast<uint32_t>(payload_size));
+  if (rt_ret != RT_ERROR_NONE) {
+    GELOGE(RT_FAILED,
+           "[Call][rtDatadumpInfoLoad] failed, length:%zu, ret:%d, driver version=%s. "
+           "An earlier driver package version may cause this failure, "
+           "please check the driver version printed above.",
+           payload_size, rt_ret, GetDriverPkgVersionStr().c_str());
+    (void)aclrtFree(dev_mem_unload_);
+    dev_mem_unload_ = nullptr;
+    return RT_FAILED;
+  }
+
+  load_flag_ = false;
+  GELOGI("UnloadDumpInfo success, payload size is: %zu.", payload_size);
+  return SUCCESS;
+}
+
 void DataDumpImpl::Clear() {
   if (dev_mem_load_ != nullptr) {
     (void)aclrtFree(dev_mem_load_);
     dev_mem_load_ = nullptr;
+  }
+  if (dev_mem_unload_ != nullptr) {
+    (void)aclrtFree(dev_mem_unload_);
+    dev_mem_unload_ = nullptr;
   }
   if (step_id_dev_addr_ != nullptr) {
     (void)aclrtFree(step_id_dev_addr_);

@@ -37,6 +37,8 @@ References:
 - [Ascend Extension for PyTorch](https://gitcode.com/Ascend/pytorch)
 - [Ascend Extension for PyTorch Community Guide](https://hiascend.com/document/redirect/Pytorch-index)
 
+- If importing `pypto` fails because `importlib.metadata` is missing, use a Python environment supported by your CANN toolkit that provides the module.
+
 ## Quick Run
 
 Run in `examples/custom_op/host_cpu_ops/host_cpu_add/python`:

@@ -8,18 +8,25 @@
 
 原始网络模型框架类型。
 
-<!-- npu="960,950,A3,910b" id5 -->
-Caffe框架在如下产品形态已不演进，不保证功能可用：
+<!-- npu="960,950,A3,910b,IPV350" id5 -->
+Caffe框架在如下产品形态已停止演进，不保证功能可用：
 
+<!-- npu="960" id1 -->
 - Ascend 960DT系列产品
+<!-- end id1 -->
+<!-- npu="950" id2 -->
 - Ascend 950PR&950DT系列产品
+<!-- end id2 -->
+<!-- npu="A3" id3 -->
 - Atlas A3系列产品
+<!-- end id3 -->
+<!-- npu="910b" id4 -->
 - Atlas A2系列产品
-<!-- end id5 -->
-
-<!-- npu="IPV350" id4 -->
-IPV350：**不支持Caffe**框架：Caffe框架在该产品形态已不演进，不保证功能可用。
 <!-- end id4 -->
+<!-- npu="IPV350" id6 -->
+- IPV350
+<!-- end id6 -->
+<!-- end id5 -->
 
 <!-- @ref: ge/res/docs/zh/user_guides/atc_tools/CLI_options/--framework_res.md#id1 -->
 
@@ -48,7 +55,7 @@ IPV350：**不支持Caffe**框架：Caffe框架在该产品形态已不演进，
 
 - 当[--mode](--mode.md)为0或3时，该参数必选，可以指定Caffe、TensorFlow、MindSpore或ONNX。
 - 当取值为0时，即为Caffe框架网络模型，模型包括后缀为prototxt的模型文件和后缀为caffemodel的权重文件，并且这两个文件中的op name和op type必须保持一致（包括大小写）。
-- 当取值为3时，即为TensorFlow框架网络模型，只支持FrozenGraphDef格式，即尾缀为pb的模型文件，pb文件采用protobuf格式存储，网络模型和权重数据都存储在同一个文件中。
+- 当取值为3时，即为TensorFlow框架网络模型，只支持FrozenGraphDef格式，即后缀为pb的模型文件，pb文件采用protobuf格式存储，网络模型和权重数据都存储在同一个文件中。
 - 当取值为5时，即为ONNX格式网络模型，支持ai.onnx算子域中opset v11\~v18版本的算子；而PyTorch框架的pth模型，可以转化为ONNX格式的模型或者通过TorchAir export导出标准的\*.air格式文件，然后才能进行模型转换。
 - 当取值为1，且为MindSpore框架网络模型时，请务必查看如下限制：
   - 模型转换时，仅支持后缀为\*.air的模型文件；

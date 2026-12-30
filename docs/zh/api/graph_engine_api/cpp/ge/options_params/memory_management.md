@@ -59,6 +59,8 @@ Host侧输入数据搬运到Device侧时，将用户离散多个输入数据合�
 
 该参数可与`ge.inputBatchCpy`同时配置：满足合并条件的输入优先合并拷贝，其余输入再根据`ge.inputBatchCpy`的配置决定是否批量拷贝。
 
+OM2在线模式（`ge.modelFormat=7`）的静态shape模型同样读取该阈值：模型加载时完成host输入合并拷贝的规划，对通过`RunGraph`、`RunGraphWithStream`、`ExecuteGraphWithStream`传入的host输入生效，修改后需重新加载模型；`ge.exec.reuseZeroCopyMemory=1`时不启用合并拷贝。
+
 **配置示例**：
 
 ```c++

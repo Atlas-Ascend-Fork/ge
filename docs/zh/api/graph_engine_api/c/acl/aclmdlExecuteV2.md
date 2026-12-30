@@ -2,6 +2,9 @@
 
 ## 产品支持情况
 
+<!-- npu="960" id5001 -->
+- Ascend 960DT系列产品：支持
+<!-- end id5001 -->
 <!-- npu="950" id1140 -->
 - Ascend 950PR&950DT系列产品：支持
 <!-- end id1140 -->
@@ -58,7 +61,7 @@ aclError aclmdlExecuteV2(uint32_t modelId, const aclmdlDataset *input, aclmdlDat
 
 ## 约束说明
 
-<!-- npu="950,A3,910b,910,310p,310b" id1 -->
+<!-- npu="960,950,A3,910b,910,310p,310b" id1 -->
 若stream传NULL，则通过[aclmdlSetExecConfigOpt](aclmdlSetExecConfigOpt.md)接口配置的属性值不生效。
 <!-- end id1 -->
 

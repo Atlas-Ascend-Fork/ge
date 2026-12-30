@@ -38,15 +38,6 @@ constexpr char_t const *kGuardCheckSoDataResult = "_guard_check_so_data";
 constexpr size_t kConstLogHeaderLen = 110U;
 const std::regex kSafePathRegex(R"(^(?!.*\.{2})[A-Za-z0-9./+\-_]+$)");  // 允许字母、数字、_ / . -, 但禁止..
 
-Status GenCheckInfos(CodePrinter &printer, const std::vector<SymbolCheckInfo> &symbol_check_infos) {
-  for (const auto &iter : symbol_check_infos) {
-    printer.AddLine(k2Space + "check_result = " + std::string(iter.expr.Str().get()) + ";");
-    printer.AddLine(k2Space + "check_results.emplace_back(check_result);");
-  }
-  GELOGI("GenCheckInfos, symbol_check_infos size: %zu", symbol_check_infos.size());
-  return SUCCESS;
-}
-
 std::string GetFileHeader() {
   std::string file_header = R"(
 #include <cmath>
@@ -157,7 +148,7 @@ struct GraphInputsContext {
   GraphInputsContext(gert::Tensor **tensors, size_t num_tensors)
       : input_tensors_(tensors), num_inputs_(num_tensors) {}
   const gert::Tensor *GetGraphInputTensor(size_t data_index) const {
-    if (data_index > num_inputs_) {
+    if (data_index >= num_inputs_) {
       return nullptr;
     }
     auto *tensor = reinterpret_cast<const gert::Tensor *>(input_tensors_[data_index]);
@@ -175,58 +166,76 @@ private:
   return file_header;
 }
 
-Status GenErrorInfos(CodePrinter &printer, const std::vector<SymbolCheckInfo> &symbol_check_infos) {
-  for (const auto &iter : symbol_check_infos) {
-    printer.AddLine(k2Space + "err_msgs.emplace_back(\"[" + iter.file + ":" + std::to_string(iter.line) +
-                    "] Check Symbol Check Expression: " + std::string(iter.expr.Str().get()) +
-                    " Context Info: " + iter.dfx_info + " missed.\");");
-  }
-  return SUCCESS;
+std::vector<SymbolCheckInfo> CollectUniqueCheckInfos(const ge::ShapeEnvAttr *shape_env_attr) {
+  std::vector<SymbolCheckInfo> unique_infos;
+  std::unordered_set<std::string> seen;
+  const auto append_unique = [&unique_infos, &seen](const std::vector<SymbolCheckInfo> &infos) {
+    for (const auto &info : infos) {
+      const auto expr_str_ptr = info.expr.Str();
+      const std::string expr_str = (expr_str_ptr != nullptr) ? std::string(expr_str_ptr.get()) : "";
+      if (seen.insert(expr_str).second) {
+        unique_infos.push_back(info);
+      }
+    }
+  };
+  append_unique(shape_env_attr->GetAllSymbolCheckInfos());
+  append_unique(shape_env_attr->GetAllSymbolAssertInfos());
+  return unique_infos;
 }
 
 Status GenGetErrorMsg(CodePrinter &printer, const ge::ShapeEnvAttr *shape_env_attr) {
   GE_ASSERT_NOTNULL(shape_env_attr);
-  printer.AddLine(k2Space + "std::vector<std::string> err_msgs;");
-  auto err_size = shape_env_attr->GetAllSymbolCheckInfos().size() + shape_env_attr->GetAllSymbolAssertInfos().size();
-  printer.AddLine(k2Space + "err_msgs.reserve(" + std::to_string(err_size) + ");");
-  GE_ASSERT_SUCCESS(GenErrorInfos(printer, shape_env_attr->GetAllSymbolCheckInfos()));
-  GE_ASSERT_SUCCESS(GenErrorInfos(printer, shape_env_attr->GetAllSymbolAssertInfos()));
-  printer.AddLine(k2Space + "return err_msgs;");
+  const auto unique_infos = CollectUniqueCheckInfos(shape_env_attr);
+  if (unique_infos.empty()) {
+    printer.AddLine(k2Space + "(void)idx;");
+    printer.AddLine(k2Space + "return \"\";");
+    return SUCCESS;
+  }
+  printer.AddLine(k2Space + "static const char *const kErrMsgs[] = {");
+  for (const auto &iter : unique_infos) {
+    printer.AddLine(k2Space + k2Space + "\"[" + iter.file + ":" + std::to_string(iter.line) +
+                    "] Check Symbol Check Expression: " + std::string(iter.expr.Str().get()) +
+                    " Context Info: " + iter.dfx_info + " missed.\",");
+  }
+  printer.AddLine(k2Space + "};");
+  printer.AddLine(k2Space + "return (idx < sizeof(kErrMsgs) / sizeof(kErrMsgs[0])) ? kErrMsgs[idx] : \"\";");
   return SUCCESS;
 }
 
-Status GenGetCheckResults(CodePrinter &printer, ge::ShapeEnvAttr *shape_env_attr) {
+Status GenCheckGuards(CodePrinter &printer, ge::ShapeEnvAttr *shape_env_attr) {
   GE_ASSERT_NOTNULL(shape_env_attr);
+  const auto unique_infos = CollectUniqueCheckInfos(shape_env_attr);
+  printer.AddLine(k2Space + "(void)context;");
+  printer.AddLine(k2Space + "(void)failed_idx;");
+  if (unique_infos.empty()) {
+    printer.AddLine(k2Space + "return true;");
+    return SUCCESS;
+  }
   for (const auto &sym_to_source : shape_env_attr->GetAllSym2Src()) {
     printer.AddLine(k2Space + "const auto " + std::string(sym_to_source.first.Str().get()) +
                     " = static_cast<__int128>(" + sym_to_source.second->GetSourceStr() + ");");
   }
-  printer.AddLine(k2Space + "std::vector<uint8_t> check_results;");
-  auto guard_size = shape_env_attr->GetAllSymbolCheckInfos().size() + shape_env_attr->GetAllSymbolAssertInfos().size();
-  printer.AddLine(k2Space + "check_results.reserve(" + std::to_string(guard_size) + ");");
-  printer.AddLine(k2Space + "uint8_t check_result;");
-  GE_ASSERT_SUCCESS(GenCheckInfos(printer, shape_env_attr->GetAllSymbolCheckInfos()));
-  GE_ASSERT_SUCCESS(GenCheckInfos(printer, shape_env_attr->GetAllSymbolAssertInfos()));
-  printer.AddLine(k2Space + "return check_results;");
+  for (size_t i = 0UL; i < unique_infos.size(); ++i) {
+    printer.AddLine(k2Space + "if (!static_cast<bool>(" + std::string(unique_infos[i].expr.Str().get()) + ")) {");
+    printer.AddLine(k2Space + k2Space + "failed_idx = " + std::to_string(i) + "UL;");
+    printer.AddLine(k2Space + k2Space + "return false;");
+    printer.AddLine(k2Space + "}");
+  }
+  printer.AddLine(k2Space + "return true;");
+  GELOGI("GenCheckGuards, symbol_check_infos size: %zu", unique_infos.size());
   return SUCCESS;
 }
 
 Status GenGuardCheckFunc(CodePrinter &printer) {
-  std::string check_code = R"(  auto context = std::make_unique<GraphInputsContext>(tensors, num_tensors);
-  if (context == nullptr) {
-    return false;
-  }
-  auto check_results = GetCheckResults(context);
-  for (size_t i = 0UL; i < check_results.size(); i++) {
-    if (check_results[i] == 0U) {
-      const char *log_level = std::getenv("ASCEND_GLOBAL_LOG_LEVEL");
-      if ((log_level != nullptr) && (std::atoi(log_level) <= 1)) {
-        auto err_msgs = GetErrorMsg();
-        snprintf_s(reason, reason_size, reason_size - 1, err_msgs[i].c_str());
-        reason[reason_size - 1] = '\0';
-      }
-      return false;
+  const std::string check_code = R"(  const GraphInputsContext context(tensors, num_tensors);
+  size_t failed_idx = 0UL;
+  if (!CheckGuards(&context, failed_idx)) {
+    if ((reason != nullptr) && (reason_size > 0U)) {
+      const char *err_msg = GetErrorMsg(failed_idx);
+      (void)snprintf_s(reason, reason_size, reason_size - 1U, "%s", err_msg);
+      reason[reason_size - 1U] = '\0';
     }
+    return false;
   }
   return true;)";
   printer.AddLine(check_code);
@@ -349,13 +358,12 @@ Status GuardCodegen::GuardFuncCodegenAndCompile(const ComputeGraphPtr &graph) co
   printer.AddLine("using char_t = char;");
   printer.AddNamespaceBegin("");
   // Add Func GetErrorMsg
-  printer.DefineFuncBegin("std::vector<std::string>", "GetErrorMsg", "");
+  printer.DefineFuncBegin("const char *", "GetErrorMsg", "size_t idx");
   GE_ASSERT_SUCCESS(GenGetErrorMsg(printer, shape_env_attr));
   printer.DefineFuncEnd();
-  // Add Func GetCheckResults
-  printer.DefineFuncBegin("std::vector<uint8_t>", "GetCheckResults",
-                          "const std::unique_ptr<GraphInputsContext> &context");
-  GE_ASSERT_SUCCESS(GenGetCheckResults(printer, shape_env_attr));
+  // Add Func CheckGuards
+  printer.DefineFuncBegin("bool", "CheckGuards", "const GraphInputsContext *context, size_t &failed_idx");
+  GE_ASSERT_SUCCESS(GenCheckGuards(printer, shape_env_attr));
   printer.DefineFuncEnd();
   printer.AddNamespaceEnd("");
   printer.AddLine("extern \"C\"");

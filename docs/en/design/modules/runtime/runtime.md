@@ -63,6 +63,10 @@ runtime/v2/
 
 v1 guarantees existing OM model compatibility, v2 provides more flexible infrastructure for dynamic shape scenarios.
 
+### 1.4 OM2 model loading and dump configuration
+
+Both standalone and Bundle entries in `runtime/om2/om2_model_executor.cc` call `ParseDumpConfigBeforeLoad` before `Load`. In the dump library, `DumpCallbackManager` stores the configuration received from Adump and `DumpConfig` parses it before loading. On re-enable, the callback calls `DumpConfig::ParseAndValidate` directly without loading the model again. The executor holds the per-model dump manager handle. Each model registers with `DumpCallbackManager` after the first successful overflow task submission. To disable dumping, the callback selects a device when necessary and calls `ModelDumpManager::UnloadDumpInfo` for each registered model. To resume, `ReloadDumpInfo` reuses the registration and submission code from the initial load. Disabled models retain their callback registration and task list. Before deleting the manager, `Om2DumpManagerDestroy` calls `Clear` to remove the registration and release detection resources. See [OM2 dump switching](../../features/datadump.md#om2-path-runtimeom2dump).
+
 ---
 
 ## 2. v1 Model Loading: Mapping from OM to Device

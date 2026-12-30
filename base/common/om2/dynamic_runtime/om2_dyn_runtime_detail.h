@@ -60,6 +60,10 @@ class OM2_PRIVATE StreamNotifyResources {
 
   aclError Synchronize() const;
 
+  aclrtStream LoadStream() const {
+    return load_stream_;
+  }
+
   // Caller synchronizes before releasing chains that can retain asynchronous task data.
   // Null-initialized slots also make partial creation failures safe to clean up.
   void Release();
@@ -73,12 +77,20 @@ class OM2_PRIVATE StreamNotifyResources {
   std::unique_ptr<uint8_t[]> notifies_;
   std::unique_ptr<uint8_t[]> events_;
 };
+
 struct OM2_PRIVATE RuntimeImpl : Runtime {
+#if defined(OM2_RUNTIME_HAS_MT)
+  // Declared before every borrower, so it is constructed first and released last.
+  std::unique_ptr<SelectedPlan> selected_plan_;
+  explicit RuntimeImpl(std::unique_ptr<SelectedPlan> selected);
+#endif
   explicit RuntimeImpl(const Plan &plan);
 
   ~RuntimeImpl();
 
   OM2_COLD_NOINLINE aclError Load(const GertModelLoadConfig &config);
+
+  OM2_COLD_NOINLINE aclError InitializeSelectedExec(bool log_assignment);
 
   inline aclError PrepareRunStream(aclrtStream stream);
 
@@ -131,7 +143,7 @@ struct OM2_PRIVATE RuntimeImpl : Runtime {
   static OM2_COLD_NOINLINE aclError RestoreCustomOpBinaries(const KernelBinaryView *binaries,
                                                             const size_t binary_count);
 
-  aclError ResolveKernelFuncs(const GeneratedArrayRef<KernelDef> &defs);
+  aclError ResolveKernelFuncs(const KernelArrayRef &defs);
 
   aclError BindLoadValues(const ParsedLoadConfig &config);
 
@@ -140,8 +152,6 @@ struct OM2_PRIVATE RuntimeImpl : Runtime {
   void ClearRunValues();
 
   GeneratedArrayRef<uint32_t> Ports(const PortRange &range) const;
-
-  aclError ValidatePorts() const;
 
   struct ContextSlot {
     size_t offset;
@@ -154,11 +164,12 @@ struct OM2_PRIVATE RuntimeImpl : Runtime {
 
   uint64_t tensor_padding_size_ = 0U;
 
-  OM2_COLD_NOINLINE aclError InitContexts(const GeneratedArrayRef<KernelDef> &defs, uint32_t phase);
+  OM2_COLD_NOINLINE aclError InitContexts(const KernelArrayRef &defs, uint32_t phase);
 
   OM2_COLD_NOINLINE void ReleaseValues();
 
   State state_{State::kCreated};
+  bool init_completed_{false};
   std::unique_ptr<uint8_t[]> model_desc_holder_;
   std::vector<std::unique_ptr<uint8_t[]>> compute_node_info_holders_;
   StreamNotifyResources stream_notify_resources_;
@@ -184,12 +195,16 @@ struct OM2_PRIVATE RuntimeImpl : Runtime {
   ExecConstants exec_constants_;
   std::vector<gert::Chain> chains_;
   const Plan &plan_;
+  const ExecOps *exec_ops_;
+  LoadSelection load_selection_;
   const Om2ModelDef &kOm2Model;
   Exec *exec_{nullptr};
   std::array<std::vector<RunEntry>, 3U> run_entries_;
   aclError CreateContextOutput(const KernelDef &def);
 
   OM2_COLD_NOINLINE aclError InitGeneratedOutputs();
+
+  OM2_COLD_NOINLINE aclError InitGeneratedPhaseOutputs(bool is_main, size_t &cursor);
 
   aclError InitOutputAction(const OutputInitAction &action, const KernelDef &kernel);
 
@@ -199,9 +214,9 @@ struct OM2_PRIVATE RuntimeImpl : Runtime {
   aclError BindLoadRegistries();
 
   aclError BindLoadSession(void *rt_session);
-  bool AssignContextSlot(const GeneratedArrayRef<KernelDef> &defs, size_t index, std::vector<ContextSlot> &slots,
+  bool AssignContextSlot(const KernelArrayRef &defs, size_t index, std::vector<ContextSlot> &slots,
                          size_t &arena_size) const;
-  aclError PlanContextSlots(const GeneratedArrayRef<KernelDef> &defs, uint32_t phase, std::vector<ContextSlot> &slots,
+  aclError PlanContextSlots(const KernelArrayRef &defs, uint32_t phase, std::vector<ContextSlot> &slots,
                             size_t &arena_size) const;
   aclError ConstructKernelContext(const KernelDef &def, const ContextSlot &slot, uint8_t *storage, RunEntry &run_entry);
 };

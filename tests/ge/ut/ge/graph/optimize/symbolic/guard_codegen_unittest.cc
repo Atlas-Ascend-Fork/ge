@@ -866,4 +866,139 @@ TEST_F(GuardCodeGenUT, GuardCheck_RuntimeEvalConsistentWithCompileTime) {
   close(so_fd);
   dlclose(handle);
 }
+
+TEST_F(GuardCodeGenUT, GuardGen_DeduplicatesIdenticalExprAcrossCheckAndAssert) {
+  // slow_test_limit = 2000，包含 1 次 Guard SO g++ 编译。
+  GuardCodegen codegen;
+  auto graph = std::unique_ptr<Graph>(reinterpret_cast<Graph *>(EsBuildGraphAndReset(graph_)));
+  auto compute_graph = GraphUtilsEx::GetComputeGraph(*graph);
+  auto attr = compute_graph->template GetOrCreateAttrsGroup<ShapeEnvAttr>();
+  ASSERT_NE(attr, nullptr);
+  ShapeEnvGuarder guard(attr);
+  const auto s0 = attr->CreateSymbol(4, MakeShared<InputShapeSource>(0, 0));
+  const auto s1 = attr->CreateSymbol(4, MakeShared<InputShapeSource>(1, 0));
+  ASSERT_EQ(attr->AppendSymbolCheckInfo(sym::Eq(s0, s1), "dup_check_a.cc", 101L), GRAPH_SUCCESS);
+  ASSERT_EQ(attr->AppendSymbolCheckInfo(sym::Eq(s0, s1), "dup_check_b.cc", 202L), GRAPH_SUCCESS);
+  ASSERT_EQ(attr->AppendSymbolAssertInfo(sym::Eq(s0, s1), "dup_assert_c.cc", 303L), GRAPH_SUCCESS);
+
+  ASSERT_EQ(codegen.GuardFuncCodegenAndCompile(compute_graph), GRAPH_SUCCESS);
+  std::string buffer;
+  ASSERT_TRUE(AttrUtils::GetStr(compute_graph, "_guard_check_so_data", buffer));
+  EXPECT_NE(buffer.find("dup_check_a.cc:101"), std::string::npos);
+  EXPECT_EQ(buffer.find("dup_check_b.cc:202"), std::string::npos);
+  EXPECT_EQ(buffer.find("dup_assert_c.cc:303"), std::string::npos);
+
+  const int so_fd = memfd_create("libdup_guard.so", 0);
+  ASSERT_GE(so_fd, 0);
+  ASSERT_EQ(write(so_fd, buffer.data(), buffer.size()), static_cast<ssize_t>(buffer.size()));
+  char so_path[128] = {0};
+  snprintf_s(so_path, sizeof(so_path), sizeof(so_path), "/proc/self/fd/%d", so_fd);
+  void *handle = dlopen(so_path, RTLD_NOW | RTLD_LOCAL);
+  ASSERT_NE(handle, nullptr);
+  auto func = reinterpret_cast<GuardCheckFunc>(dlsym(handle, "GuardCheckFunc"));
+  ASSERT_NE(func, nullptr);
+
+  gert::Tensor t0 = {{{4}, {4}}, {ge::FORMAT_ND, ge::FORMAT_ND, {}}, gert::kOnDeviceHbm, ge::DT_FLOAT, nullptr};
+  gert::Tensor t1 = {{{4}, {4}}, {ge::FORMAT_ND, ge::FORMAT_ND, {}}, gert::kOnDeviceHbm, ge::DT_FLOAT, nullptr};
+  std::vector<gert::Tensor *> inputs{&t0, &t1};
+  char_t reason[1024] = {0};
+  EXPECT_TRUE(func(inputs.data(), inputs.size(), reason, sizeof(reason)));
+
+  // source index 1 is out of range when num_tensors is 1; the second tensor must not be read.
+  reason[0] = '\0';
+  EXPECT_FALSE(func(inputs.data(), 1U, reason, sizeof(reason)));
+  EXPECT_NE(std::string(reason).find("ExpectEq(s0, s1)"), std::string::npos);
+
+  t1.MutableOriginShape().SetDim(0, 5);
+  unsetenv("ASCEND_GLOBAL_LOG_LEVEL");
+  EXPECT_FALSE(func(inputs.data(), inputs.size(), reason, sizeof(reason)));
+  EXPECT_NE(std::string(reason).find("dup_check_a.cc:101"), std::string::npos);
+
+  reason[0] = '\0';
+  setenv("ASCEND_GLOBAL_LOG_LEVEL", "3", 1);
+  EXPECT_FALSE(func(inputs.data(), inputs.size(), reason, sizeof(reason)));
+  unsetenv("ASCEND_GLOBAL_LOG_LEVEL");
+  EXPECT_NE(std::string(reason).find("dup_check_a.cc:101"), std::string::npos);
+
+  close(so_fd);
+  dlclose(handle);
+}
+
+TEST_F(GuardCodeGenUT, GuardGen_EmptyAndShortCircuitStackCheck) {
+  // slow_test_limit = 3000，包含 2 次 Guard SO g++ 编译。
+  // 1. Empty guard set compiles cleanly and returns true without heap allocations.
+  {
+    GuardCodegen codegen;
+    auto empty_graph = std::unique_ptr<Graph>(reinterpret_cast<Graph *>(EsBuildGraphAndReset(graph_)));
+    auto compute_graph = GraphUtilsEx::GetComputeGraph(*empty_graph);
+    auto attr = compute_graph->template GetOrCreateAttrsGroup<ShapeEnvAttr>();
+    ASSERT_NE(attr, nullptr);
+    ShapeEnvGuarder guard(attr);
+    ASSERT_EQ(codegen.GuardFuncCodegenAndCompile(compute_graph), GRAPH_SUCCESS);
+
+    std::string buffer;
+    ASSERT_TRUE(AttrUtils::GetStr(compute_graph, "_guard_check_so_data", buffer));
+    const int so_fd = memfd_create("libempty_guard.so", 0);
+    ASSERT_GE(so_fd, 0);
+    ASSERT_EQ(write(so_fd, buffer.data(), buffer.size()), static_cast<ssize_t>(buffer.size()));
+    char so_path[128] = {0};
+    snprintf_s(so_path, sizeof(so_path), sizeof(so_path), "/proc/self/fd/%d", so_fd);
+    void *handle = dlopen(so_path, RTLD_NOW | RTLD_LOCAL);
+    ASSERT_NE(handle, nullptr);
+    auto func = reinterpret_cast<GuardCheckFunc>(dlsym(handle, "GuardCheckFunc"));
+    ASSERT_NE(func, nullptr);
+    char_t reason[1024] = {0};
+    EXPECT_TRUE(func(nullptr, 0U, reason, sizeof(reason)));
+    close(so_fd);
+    dlclose(handle);
+  }
+
+  // 2. Multiple guards short-circuit on the first failing guard in check order.
+  {
+    GuardCodegen codegen;
+    EsCGraphBuilder *sc_builder = EsCreateGraphBuilder("Sc");
+    GE_MAKE_GUARD(destroy_sc_builder, [sc_builder]() { EsDestroyGraphBuilder(sc_builder); });
+    auto graph = std::unique_ptr<Graph>(reinterpret_cast<Graph *>(EsBuildGraphAndReset(sc_builder)));
+    auto compute_graph = GraphUtilsEx::GetComputeGraph(*graph);
+    auto attr = compute_graph->template GetOrCreateAttrsGroup<ShapeEnvAttr>();
+    ASSERT_NE(attr, nullptr);
+    ShapeEnvGuarder guard(attr);
+    const auto s0 = attr->CreateSymbol(3, MakeShared<InputShapeSource>(0, 0));
+    const auto s1 = attr->CreateSymbol(4, MakeShared<InputShapeSource>(0, 1));
+    ASSERT_EQ(attr->AppendSymbolCheckInfo(sym::Eq(s0, Symbol(3)), "sc_first.cc", 11L), GRAPH_SUCCESS);
+    ASSERT_EQ(attr->AppendSymbolCheckInfo(sym::Eq(s1, Symbol(4)), "sc_second.cc", 22L), GRAPH_SUCCESS);
+    ASSERT_EQ(codegen.GuardFuncCodegenAndCompile(compute_graph), GRAPH_SUCCESS);
+
+    std::string buffer;
+    ASSERT_TRUE(AttrUtils::GetStr(compute_graph, "_guard_check_so_data", buffer));
+    const int so_fd = memfd_create("libsc_guard.so", 0);
+    ASSERT_GE(so_fd, 0);
+    ASSERT_EQ(write(so_fd, buffer.data(), buffer.size()), static_cast<ssize_t>(buffer.size()));
+    char so_path[128] = {0};
+    snprintf_s(so_path, sizeof(so_path), sizeof(so_path), "/proc/self/fd/%d", so_fd);
+    void *handle = dlopen(so_path, RTLD_NOW | RTLD_LOCAL);
+    ASSERT_NE(handle, nullptr);
+    auto func = reinterpret_cast<GuardCheckFunc>(dlsym(handle, "GuardCheckFunc"));
+    ASSERT_NE(func, nullptr);
+
+    gert::Tensor t0 = {{{9, 9}, {9, 9}}, {ge::FORMAT_ND, ge::FORMAT_ND, {}}, gert::kOnDeviceHbm, ge::DT_FLOAT, nullptr};
+    std::vector<gert::Tensor *> inputs{&t0};
+    char_t reason[1024] = {0};
+    // Both fail: must report the first guard (sorted canonical order in set).
+    EXPECT_FALSE(func(inputs.data(), inputs.size(), reason, sizeof(reason)));
+    EXPECT_NE(std::string(reason).find("sc_first.cc:11"), std::string::npos);
+
+    t0.MutableOriginShape().SetDim(0, 3);
+    reason[0] = '\0';
+    // Only second fails: must report sc_second.cc:22.
+    EXPECT_FALSE(func(inputs.data(), inputs.size(), reason, sizeof(reason)));
+    EXPECT_NE(std::string(reason).find("sc_second.cc:22"), std::string::npos);
+
+    t0.MutableOriginShape().SetDim(1, 4);
+    EXPECT_TRUE(func(inputs.data(), inputs.size(), reason, sizeof(reason)));
+
+    close(so_fd);
+    dlclose(handle);
+  }
+}
 }  // namespace ge

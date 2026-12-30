@@ -21,12 +21,12 @@
 namespace gert {
 namespace om2 {
 ProgramOptimizer::ProgramOptimizer(ProgramOptimizeOption option) : option_(option) {
-  if (option_.thread_num <= 1U) {
+  if (!option_.IsMultithread()) {
     AddPass(std::make_unique<SyncStreamElidePass>());
     AddPass(std::make_unique<MemoryFastPathPass>());
   }
   AddPass(std::make_unique<CacheableFuncHandlePass>());
-  if (option_.thread_num <= 1U) {
+  if (!option_.IsMultithread()) {
     AddPass(std::make_unique<FuseCodegenGroupPass>());
   }
 }

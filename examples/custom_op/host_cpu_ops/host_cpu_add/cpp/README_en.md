@@ -52,6 +52,7 @@ output values (first 1): 3
 === Scenario2: HostCpu scheduling (Sub + AddCustom + dynamic Sub) ===
 [ShapeInferOp] InferDataType for AddCustom
 [ShapeInferOp] InferShape for AddCustom
+[ShapeInferOp] InferShape for AddCustom
 [HostCpuExecuteOp] Execute for AddCustom
 output shape: [4]
 output values (first 4): 6 8 10 12
@@ -63,6 +64,8 @@ output values (first 4): 6 8 10 12
 output shape: [1024]
 output values (first 10): 6 8 10 12 14 16 18 20 22 24
 ```
+
+This is an example from one run. The number of `InferShape` log lines in Scenario 2 depends on the GE execution path.
 
 ## Scenario Details
 

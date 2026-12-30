@@ -36,11 +36,14 @@
 ### 框架与插件
 
 - Python 3 和 `pip`。
+- `NoRefreshAddCustom` 依赖 CANN 自带的 `acl` Python 包（pyACL），用于加载并下发 kernel。运行前可用 `python3 -c 'import acl'` 检查。
 - ES 构图接口由本样例构建的 `es_custom` wheel 提供，无需额外安装框架插件。
 
 ### 环境变量
 
 - `ASCEND_HOME_PATH`
+- `ASCENDC_NPU_ARCH`（可选，默认 `dav-2201`）设置无地址刷新基线的预编译目标。未设置时兼容旧写法 `ADD_CUSTOM_NPU_ARCH=3510`。
+- `DEVICE_ID`（可选，默认 `0`）
 - `run.sh` 会自动设置 `PYTHONPATH`、`LD_LIBRARY_PATH`、`ASCEND_CUSTOM_OPP_PATH`、`GE_PYTHON_CUSTOM_OP_SOURCE` 和 `GE_PYTHON_CUSTOM_OP_BINARY`。
 
 ### 额外依赖
@@ -84,7 +87,8 @@ bash run.sh
 source ${ASCEND_HOME_PATH}/set_env.sh
 mkdir -p build
 # 1. 编译 Ascend C kernel 并提取 binary
-bisheng -c ../cpp/add_custom_kernel/add_custom.asc -o build/add_custom.host.o --npu-arch=dav-2201
+NPU_ARCH="${ASCENDC_NPU_ARCH:-${ADD_CUSTOM_NPU_ARCH:-dav-2201}}"
+bisheng -c ../cpp/add_custom_kernel/add_custom.asc -o build/add_custom.host.o --npu-arch="dav-${NPU_ARCH#dav-}"
 llvm-objcopy -O binary --only-section=.aicore_binary build/add_custom.host.o build/add_custom.aicore.o
 # 2. 构建 custom OPP 和 ES wheel
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -100,7 +104,7 @@ export GE_PYTHON_CUSTOM_OP_BINARY="$(pwd)/build/add_custom.aicore.o"
 DEVICE_ID=0 python3 src/run.py
 ```
 
-NPU 架构默认 `dav-2201`，可通过 `ADD_CUSTOM_NPU_ARCH` 覆盖；`DEVICE_ID` 默认 `0`。
+例如，运行 `ASCENDC_NPU_ARCH=dav-3510 bash run.sh` 将基线 kernel 编译为 `dav-3510`。
 
 ## 目录结构与关键文件
 
@@ -201,7 +205,7 @@ Task 生成期:
 - `ge.graphRunMode` 设置为 `1`（`PRIORITY_GRAPH`），确保使用在线执行链路。
 - 性能测试使用两套设备内存交替执行，以触发输入/输出地址变化。
 - 加速比受 NPU 型号、系统负载等因素影响，仅供参考。
-- NPU 架构默认 `dav-2201`（Atlas A2），其他型号需通过 `ADD_CUSTOM_NPU_ARCH` 覆盖。
+- `AnnotatedAddCustom` 的 `compile` 回调从 GE 编译平台信息读取 `NpuArch`。
 
 ## 附录
 

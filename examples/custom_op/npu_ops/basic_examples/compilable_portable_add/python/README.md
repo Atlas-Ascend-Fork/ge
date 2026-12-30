@@ -39,7 +39,7 @@
 - 当前环境具备 `ACL`、`GE`、`Graph`、`Ascend C` 相关头文件与库，支持 GE Python 自定义算子（`register_op`、`register_op_impl`、Eager `execute`、`compile`、Portable `serialize`/`deserialize`）、`gen_esb` 和 ASC CMake 工具链。
 - 参考 [安装指导](../../../../../../docs/zh/quick_install.md) 完成 toolkit 和 ops 包安装。
 - `bisheng`、`llvm-objcopy`（CANN 工具链自带，由 Python `compile` 回调调用）。
-- 运行期 `execute` 回调依赖 CANN 自带的 `acl` Python 包（pyACL）。
+- `execute` 回调和离线 `run_model.py` 依赖 CANN 自带的 `acl` Python 包（pyACL）。离线结果校验还需要 NumPy。
 
 ### 框架与插件
 
@@ -95,7 +95,7 @@ bash run_offline.sh
 1. 构建 C++ `REG_OP` 交付件和 ES 构图包；
 2. [build_graph.py](src/build_graph.py) 用 ES GraphBuilder 导出 AIR；
 3. 设置 `ASCEND_CUSTOM_OPP_PATH=<OPP根目录>:<Python插件目录>` 并调用 `python3 -m ge.pyatc`——在当前 `python3` 进程内运行 ATC，使 `compile`/`serialize` 回调与前后两步共用同一解释器。图编译期调用 Python `compile`（BiSheng 编译 kernel），保存 OM 时调用 `serialize` 把 binary 写入 OM；
-4. **只保留 OPP 根目录**（移除 Python 插件目录），在独立 pyacl 进程中 `acl.mdl.load_from_file` 加载 OM。框架从 OM 内嵌的 Python 源码恢复算子定义并调用 `deserialize` 恢复 binary，随后两次 `aclmdlExecute` 各触发一次 Python `execute` 下发。
+4. **只保留 OPP 根目录**（移除 Python 插件目录），在独立 pyACL 进程中通过 `acl.mdl.load_from_file` 加载 OM。框架从 OM 内嵌的 Python 源码恢复算子定义，并调用 `deserialize` 恢复 binary。V1 静态下沉路径在加载期调用一次 Python `execute` 录制任务，随后两次 `acl.mdl.execute` 各重放一次已录制的任务。
 
 第 4 步刻意不带 Python 插件目录：执行期依赖的 binary 必须来自 OM，而不是源码目录。成功时终端最后打印：
 

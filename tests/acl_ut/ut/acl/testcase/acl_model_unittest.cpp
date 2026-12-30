@@ -8573,7 +8573,7 @@ TEST_F(UTEST_ACL_Model, aclmdlExecute_Om2SyncNullOutput_ZeroOutputSize_NoMalloc)
   acl::AclResourceManagerOm2::GetInstance().DeleteOm2Executor(om2_model_id);
 }
 
-TEST_F(UTEST_ACL_Model, aclmdlExecuteAsync_Om2NullOutput_NoMalloc) {
+TEST_F(UTEST_ACL_Model, aclmdlExecuteAsync_Om2StaticModelNullOutput_Rejected) {
   uint32_t om2_model_id = std::numeric_limits<uint32_t>::max() / 2U + 312U;
   auto om2_executor = std::unique_ptr<gert::Om2ModelExecutor>(new (std::nothrow) gert::Om2ModelExecutor);
   ASSERT_NE(om2_executor, nullptr);
@@ -8594,9 +8594,43 @@ TEST_F(UTEST_ACL_Model, aclmdlExecuteAsync_Om2NullOutput_NoMalloc) {
   EXPECT_EQ(aclmdlAddDatasetBuffer(outputDataset, outputBuffer), ACL_SUCCESS);
 
   EXPECT_CALL(MockFunctionTest::aclStubInstance(), aclrtMalloc(_, _, _)).Times(0);
+  EXPECT_EQ(aclmdlExecuteAsync(om2_model_id, inputDataset, outputDataset, nullptr), ACL_ERROR_GE_FAILURE);
+  EXPECT_EQ(aclGetDataBufferAddr(outputBuffer), nullptr);
+
+  aclDestroyDataBuffer(inputBuffer);
+  aclDestroyDataBuffer(outputBuffer);
+  aclmdlDestroyDataset(inputDataset);
+  aclmdlDestroyDataset(outputDataset);
+  acl::AclResourceManagerOm2::GetInstance().DeleteOm2Executor(om2_model_id);
+}
+
+TEST_F(UTEST_ACL_Model, aclmdlExecuteAsync_Om2DynamicModelNullOutput_NoMalloc) {
+  uint32_t om2_model_id = std::numeric_limits<uint32_t>::max() / 2U + 314U;
+  auto om2_executor = std::unique_ptr<gert::Om2ModelExecutor>(new (std::nothrow) gert::Om2ModelExecutor);
+  ASSERT_NE(om2_executor, nullptr);
+  acl::AclResourceManagerOm2::GetInstance().AddOm2Executor(om2_model_id, std::move(om2_executor));
+  EXPECT_CALL(MockFunctionTest::aclStubInstance(), GetModelDescInfo(A<const std::vector<gert::GertTensorDesc> *&>(),
+                                                                    A<const std::vector<gert::GertTensorDesc> *&>(), _))
+      .WillRepeatedly(Invoke(GetOm2ModelDescInfo_Invoke));
+  EXPECT_CALL(MockFunctionTest::aclStubInstance(), IsOm2ModelDynamic()).WillRepeatedly(Return(true));
+
+  aclmdlDataset *inputDataset = aclmdlCreateDataset();
+  ASSERT_NE(inputDataset, nullptr);
+  aclDataBuffer *inputBuffer = aclCreateDataBuffer((void *)0x1, sizeof(float));
+  ASSERT_NE(inputBuffer, nullptr);
+  EXPECT_EQ(aclmdlAddDatasetBuffer(inputDataset, inputBuffer), ACL_SUCCESS);
+  aclmdlDataset *outputDataset = aclmdlCreateDataset();
+  ASSERT_NE(outputDataset, nullptr);
+  aclDataBuffer *outputBuffer = aclCreateDataBuffer(nullptr, 0);
+  ASSERT_NE(outputBuffer, nullptr);
+  EXPECT_EQ(aclmdlAddDatasetBuffer(outputDataset, outputBuffer), ACL_SUCCESS);
+
+  EXPECT_CALL(MockFunctionTest::aclStubInstance(), aclrtMalloc(_, _, _)).Times(0);
   EXPECT_EQ(aclmdlExecuteAsync(om2_model_id, inputDataset, outputDataset, nullptr), ACL_SUCCESS);
   EXPECT_EQ(aclGetDataBufferAddr(outputBuffer), nullptr);
 
+  Mock::VerifyAndClear((void *)(&MockFunctionTest::aclStubInstance()));
+  MockFunctionTest::aclStubInstance().ResetToDefaultMock();
   aclDestroyDataBuffer(inputBuffer);
   aclDestroyDataBuffer(outputBuffer);
   aclmdlDestroyDataset(inputDataset);

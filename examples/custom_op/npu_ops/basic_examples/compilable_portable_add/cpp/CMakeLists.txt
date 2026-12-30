@@ -90,14 +90,17 @@ if(COMPILABLE_ADD_BUILD_CUSTOM_OP)
       "${ASCEND_HOME_PATH}/include/external"
     )
     target_link_directories(cust_opapi PRIVATE "${ASCEND_HOME_PATH}/lib64")
+    # 离线加载通过 dlsym 查找创建器接口，弱引用不会让链接器提取归档成员。
     target_link_libraries(cust_opapi PRIVATE
+      -Wl,--whole-archive
+      "${ASCEND_HOME_PATH}/lib64/libcustom_op_registry_static.a"
+      -Wl,--no-whole-archive
       -Wl,--no-as-needed
       ascendcl
       acl_rtc
       lowering
       register
       gert
-      custom_op_registry_static
       dl
       -Wl,--as-needed
     )

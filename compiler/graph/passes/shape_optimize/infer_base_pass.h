@@ -47,6 +47,10 @@ class InferBasePass : public BaseNodePass {
   virtual graphStatus UpdateOutputFromSubgraphsForSubgraphMultiDims(const std::vector<GeTensorDescPtr> &src,
                                                                     const GeTensorDescPtr &dst) = 0;
 
+  virtual GeTensorDescPtr GetSubgraphInputDesc(const NodePtr &node, uint32_t index) const;
+  virtual graphStatus UpdateParentNodeContainsSubgraphs(
+      const NodePtr &node, const std::vector<std::vector<GeTensorDescPtr>> &ref_out_tensors);
+
  private:
   void AddChangedNodesImmediateRepass(const OrderedNodeSet &changed_nodes);
   bool ContainsSubgraph(const NodePtr &node) const;
@@ -54,8 +58,6 @@ class InferBasePass : public BaseNodePass {
   bool CheckSkipUpdateForMultiDims(const OpDescPtr &op_desc) const;
   graphStatus UpdateTensorDescToSubgraphData(const NodePtr &node);
   graphStatus UpdateTensorDescToParentNodeOutput(const NodePtr &node);
-  graphStatus UpdateParentNodeContainsSubgraphs(const NodePtr &node,
-                                                const std::vector<std::vector<GeTensorDescPtr>> &ref_out_tensors);
   graphStatus UpdateTensorDescToPeerInputs(const NodePtr &node, OrderedNodeSet &changed_nodes);
   void PrintInOutTensors(const NodePtr &node, const std::string &phase) const;
 };

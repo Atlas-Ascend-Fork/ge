@@ -81,9 +81,18 @@ std::string EscapeForStringLiteral(const std::string &value) {
       case '\t':
         escaped.append("\\t");
         break;
-      default:
-        escaped.push_back(c);
+      default: {
+        const auto byte = static_cast<unsigned char>(c);
+        if (byte < 0x20U || byte >= 0x7fU) {
+          escaped.push_back('\\');
+          escaped.push_back(static_cast<char>('0' + ((byte >> 6U) & 7U)));
+          escaped.push_back(static_cast<char>('0' + ((byte >> 3U) & 7U)));
+          escaped.push_back(static_cast<char>('0' + (byte & 7U)));
+        } else {
+          escaped.push_back(c);
+        }
         break;
+      }
     }
   }
   return escaped;
@@ -268,7 +277,7 @@ std::string EmitGertTensorConstRef(const CustomConstRestoreDescriptor &chain, Pl
     value << def.storage_dims[i] << (i + 1U == def.storage_dim_num ? "" : ", ");
   }
   value << "}}";
-  return "&InitGertTensorConst, " + arrays.DeclareLeaf("TensorConstDef", value.str(), 1U);
+  return "&InitGertTensorConst, " + arrays.DeclareLeaf("TensorConstDef", value.str(), 1U, /*local=*/true);
 }
 
 std::string EmitGertTensorDataConstRef(const CustomConstRestoreDescriptor &chain, PlanArrays &arrays) {
@@ -297,7 +306,7 @@ std::string EmitGertTensorDataConstRef(const CustomConstRestoreDescriptor &chain
   }
   std::ostringstream value;
   value << "{" << address << "ULL, " << size << "ULL, " << placement << "}";
-  return "&InitGertTensorDataConst, " + arrays.Declare("TensorDataObjectConstDef", value.str());
+  return "&InitGertTensorDataConst, " + arrays.Declare("TensorDataObjectConstDef", value.str(), 1U);
 }
 
 std::string EmitTensorDataObjectConstRef(const CustomConstRestoreDescriptor &chain, PlanArrays &arrays) {
@@ -330,7 +339,7 @@ std::string EmitTensorDataObjectConstRef(const CustomConstRestoreDescriptor &cha
   }
   std::ostringstream value;
   value << "{" << address << "ULL, " << size << "ULL, " << placement << "}";
-  return "&InitTensorDataObjectConst, " + arrays.Declare("TensorDataObjectConstDef", value.str());
+  return "&InitTensorDataObjectConst, " + arrays.Declare("TensorDataObjectConstDef", value.str(), 1U);
 }
 
 std::string EmitConstInitializer(const CustomConstRestoreDescriptor &chain, PlanArrays &arrays) {
@@ -345,7 +354,7 @@ std::string EmitConstInitializer(const CustomConstRestoreDescriptor &chain, Plan
   }
   if (chain.initializer == "model_buffer_data") {
     const auto bytes = arrays.Ref("uint8_t", EmitByteValues(chain.payload), chain.payload.size());
-    return "&InitModelBufferDataConst, " + arrays.Declare("GeneratedArrayRef<uint8_t>", bytes);
+    return "&InitModelBufferDataConst, " + arrays.Declare("GeneratedArrayRef<uint8_t>", bytes, 1U);
   }
   std::string initializer;
   if (chain.initializer == "aicpu_host_proc_func") {
@@ -363,7 +372,7 @@ std::string EmitConstInitializer(const CustomConstRestoreDescriptor &chain, Plan
     initializer += EmitWrappedStringLiteral(
         std::string(reinterpret_cast<const char *>(chain.payload.data()), chain.payload.size() - 1U), "      ");
   } else {
-    initializer += arrays.Declare("uint8_t", EmitByteValues(chain.payload));
+    initializer += arrays.Declare("uint8_t", EmitByteValues(chain.payload), chain.payload.size());
   }
   return initializer;
 }
@@ -390,7 +399,7 @@ std::string EmitCustomConstChainRef(const DynamicProgramModel &program_model, Pl
        << "      \"" << EscapeForStringLiteral(chain.producer_name) << "\",\n"
        << "      " << initializer << "\n    },\n";
   }
-  return arrays.Ref("CustomConstChainDef", ss.str(), program_model.custom_const_chains.size());
+  return arrays.Ref("CustomConstChainDef", ss.str(), program_model.custom_const_chains.size(), /*local=*/true);
 }
 
 ge::graphStatus CollectHostTensorBindings(const DynamicProgramModel &program_model,
@@ -440,68 +449,80 @@ bool EmitPortRange(const std::vector<uint32_t> &ports, const size_t chain_count,
   return true;
 }
 
-bool EmitProgramPhase(const std::vector<DynamicKernelCodegenInfo> &kernels, const char *symbol, const char *phase_name,
-                      size_t chain_count, size_t &port_count, std::ostringstream &ids, std::ostringstream &tables,
-                      std::ostringstream &program) {
+bool EmitKernelRecord(const DynamicKernelCodegenInfo &kernel, size_t chain_count, size_t phase_begin,
+                      size_t &port_count, std::ostringstream &ids, std::ostringstream &records) {
+  records << "  {\"" << EscapeForStringLiteral(kernel.execution_node_name) << "\", \""
+          << EscapeForStringLiteral(kernel.kernel_type) << "\", ";
+  if (!EmitPortRange(kernel.inputs, chain_count, phase_begin, port_count, ids, records)) {
+    return false;
+  }
+  records << ", ";
+  if (!EmitPortRange(kernel.outputs, chain_count, phase_begin, port_count, ids, records)) {
+    return false;
+  }
+  const auto impl = static_cast<uint32_t>(kernel.impl_type);
+  const auto policy = static_cast<uint32_t>(kernel.output_policy);
+  if (impl >= std::size(kImplNames) || policy >= std::size(kOutputNames)) {
+    return false;
+  }
+  records << ", ";
+  if (kernel.compute_node_index == kInvalidProgramIndex) {
+    records << "kNoComputeNode";
+  } else {
+    records << kernel.compute_node_index << "U";
+  }
+  records << ", " << kImplNames[impl] << ", " << kOutputNames[policy] << ", "
+          << (kernel.is_custom_kernel ? "true" : "false") << "},\n";
+  return true;
+}
+
+bool EmitProgramPhase(const std::vector<DynamicKernelCodegenInfo> &kernels, const char *phase_name, size_t chain_count,
+                      size_t &port_count, std::ostringstream &ids, std::ostringstream &program,
+                      SharedPlanData &shared) {
   if (kernels.empty()) {
     program << ", {nullptr, 0U}";
     return true;
   }
   ids << "\n  // " << phase_name << " offset " << port_count;
   const auto phase_begin = port_count;
-  tables << "const KernelDef " << symbol << "[] = {\n";
+  std::ostringstream records;
   for (const auto &kernel : kernels) {
-    tables << "  {\"" << EscapeForStringLiteral(kernel.execution_node_name) << "\", \""
-           << EscapeForStringLiteral(kernel.kernel_type) << "\", ";
-    if (!EmitPortRange(kernel.inputs, chain_count, phase_begin, port_count, ids, tables)) {
+    if (!EmitKernelRecord(kernel, chain_count, phase_begin, port_count, ids, records)) {
       return false;
     }
-    tables << ", ";
-    if (!EmitPortRange(kernel.outputs, chain_count, phase_begin, port_count, ids, tables)) {
-      return false;
-    }
-    const auto impl = static_cast<uint32_t>(kernel.impl_type);
-    const auto output = static_cast<uint32_t>(kernel.output_policy);
-    if (impl >= std::size(kImplNames) || output >= std::size(kOutputNames)) {
-      return false;
-    }
-    tables << ", ";
-    if (kernel.compute_node_index == kInvalidProgramIndex) {
-      tables << "kNoComputeNode";
-    } else {
-      tables << kernel.compute_node_index << "U";
-    }
-    tables << ", " << kImplNames[impl] << ", " << kOutputNames[output] << ", "
-           << (kernel.is_custom_kernel ? "true" : "false") << "},\n";
   }
-  tables << "};\n";
-  program << ", {" << symbol << ", " << kernels.size() << "U}";
+  const auto reference = shared.Declare("KernelDef", records.str(), kernels.size());
+  program << ", {" << reference << ", " << kernels.size() << "U}";
   return true;
 }
 
-std::string EmitProgramInitializer(const DynamicProgramModel &model, std::ostringstream &source) {
+std::string EmitPortStorage(const std::string &ids, size_t count, SharedPlanData &shared) {
+  if (count == 0U) {
+    return "{nullptr, 0U}";
+  }
+  const auto reference = shared.Declare("uint32_t", ids, count);
+  return "{" + reference + ", " + std::to_string(count) + "U}";
+}
+
+std::string EmitProgramInitializer(const DynamicProgramModel &model, SharedPlanData &shared) {
   std::ostringstream ids;
-  std::ostringstream tables;
   std::ostringstream phases;
   size_t port_count = 0U;
-  const auto chain_count = model.graph_chain_count;
-  if (!EmitProgramPhase(model.init, "kInitKernels", "Init", chain_count, port_count, ids, tables, phases) ||
-      !EmitProgramPhase(model.main, "kMainKernels", "Main", chain_count, port_count, ids, tables, phases) ||
-      !EmitProgramPhase(model.deinit, "kDeinitKernels", "DeInit", chain_count, port_count, ids, tables, phases)) {
+  size_t prefix_count = 0U;
+  std::string prefix = "{nullptr, 0U}";
+  if (!EmitProgramPhase(model.init, "Init", model.graph_chain_count, port_count, ids, phases, shared)) {
     return {};
   }
-  std::ostringstream program;
-  program << "{";
-  if (port_count == 0U) {
-    program << "{nullptr, 0U}";
-  } else {
-    source << "// Init/Main/DeInit; each kernel contributes inputs then outputs in original order.\n"
-           << "const uint32_t kPortChainIds[] = {" << ids.str() << "\n};\n";
-    program << "{kPortChainIds, " << port_count << "U}";
+  prefix_count = port_count;
+  prefix = EmitPortStorage(ids.str(), prefix_count, shared);
+  ids.str({});
+  ids.clear();
+  if (!EmitProgramPhase(model.main, "Main", model.graph_chain_count, port_count, ids, phases, shared) ||
+      !EmitProgramPhase(model.deinit, "DeInit", model.graph_chain_count, port_count, ids, phases, shared)) {
+    return {};
   }
-  source << tables.str();
-  program << phases.str() << "}";
-  return program.str();
+  const auto ports = EmitPortStorage(ids.str(), port_count - prefix_count, shared);
+  return "{" + ports + phases.str() + ", " + prefix + "}";
 }
 
 std::string EmitRuntimeBindingInitializer(const RuntimeBindingSources &bindings, PlanArrays &arrays) {
@@ -547,66 +568,120 @@ std::string EmitRuntimeBindingInitializer(const RuntimeBindingSources &bindings,
   return ss.str();
 }
 
-std::string EmitExecConstTable(const DynamicProgramModel &model) {
-  std::ostringstream out;
-  out << "  static constexpr std::array<ExecConstEntryDef, " << model.exec_const_entries.size()
-      << "U> kExecConstEntries{{\n"
-      << std::boolalpha;
+std::string EmitExecConstTable(const DynamicProgramModel &model, SharedPlanData &shared) {
+  std::ostringstream values;
+  values << std::boolalpha;
   for (const auto &entry : model.exec_const_entries) {
-    out << "    {" << entry.chain_index << "U, " << entry.blob_offset << "ULL, " << entry.arena_offset << "ULL, "
-        << entry.size << "ULL, " << entry.is_string << ", " << entry.is_inline << "},\n";
+    values << "    {" << entry.chain_index << "U, " << entry.blob_offset << "ULL, " << entry.arena_offset << "ULL, "
+           << entry.size << "ULL, " << entry.is_string << ", " << entry.is_inline << "},\n";
   }
-  out << "  }};\n"
-      << "  static constexpr uint64_t kExecConstTotalSize = " << model.exec_const_total_size << "ULL;\n"
+  std::ostringstream out;
+  const auto data = shared.Declare("ExecConstEntryDef", values.str(), model.exec_const_entries.size(), true);
+  out << "  inline static constexpr const auto &kExecConstEntries = " << data << ";\n";
+  out << "  static constexpr uint64_t kExecConstTotalSize = " << model.exec_const_total_size << "ULL;\n"
       << "  static constexpr uint64_t kExecConstHash = " << model.exec_const_hash << "ULL;\n"
       << "  static constexpr uint64_t kExecConstArenaSize = " << model.exec_const_arena_size << "ULL;\n";
   return out.str();
 }
 
-std::string EmitLoadOutputInit(const DynamicProgramModel &model, std::string &view, std::string &initializers) {
+template <typename T>
+std::string EmitInputNumbers(const char *type, ::om2::multithread::ArrayView<T> items, PlanArrays &arrays) {
+  std::ostringstream values;
+  for (size_t i = 0U; i < items.size(); ++i) {
+    values << (i % 16U == 0U ? "\n  " : " ") << static_cast<uint32_t>(items[i]) << "U,";
+  }
+  return arrays.LeafRef(type, values.str(), items.size());
+}
+
+std::string EmitInputRoles(::om2::multithread::ArrayView<::om2::multithread::InputRole> roles, PlanArrays &arrays) {
+  constexpr const char *names[] = {"kNormal", "kMemory", "kLaunch", "kMemoryExceptAt3"};
+  std::ostringstream values;
+  for (size_t i = 0U; i < roles.size(); ++i) {
+    values << (i % 4U == 0U ? "\n  " : " ") << "multithread::InputRole::" << names[static_cast<size_t>(roles[i])]
+           << ",";
+  }
+  return arrays.LeafRef("::om2::multithread::InputRole", values.str(), roles.size());
+}
+
+std::string EmitMultiThreadScheduleDesc(const MultiThreadScheduleDescStorage &storage, PlanArrays &arrays) {
+  using namespace ::om2::multithread;
+  MultiThreadScheduleDescControl control{};
+  const auto view = storage.View(control);
+  std::string description = "nullptr";
+  if (view.control != nullptr) {
+    std::ostringstream ifs, alternatives, groups;
+    for (const auto &info : control.ifs) {
+      ifs << "{" << info.condition_region << "U," << info.selector_chain << "U," << info.alternative_begin << "U,"
+          << info.alternative_count << "U," << info.dispatch_modes << "U},\n";
+    }
+    for (const auto &branch : control.alternatives) {
+      alternatives << "{" << branch.selector_value << "U," << branch.region << "U," << branch.member_begin << "U,"
+                   << branch.member_count << "U},\n";
+    }
+    for (const auto &group : control.groups) {
+      groups << "{" << group.edge_end << "U," << static_cast<uint32_t>(group.action) << "U,"
+             << static_cast<uint32_t>(group.modes) << "U," << static_cast<uint32_t>(group.source_kind) << "U,"
+             << static_cast<uint32_t>(group.target_kind) << "U},\n";
+    }
+    const auto range = [](Range value) {
+      return "{" + std::to_string(value.offset) + "U," + std::to_string(value.count) + "U}";
+    };
+    const auto values =
+        EmitInputNumbers("uint32_t", control.order, arrays) + ",\n" +
+        arrays.LeafRef("::om2::multithread::InputIf", ifs.str(), control.ifs.size()) + ",\n" +
+        arrays.LeafRef("::om2::multithread::InputAlternative", alternatives.str(), control.alternatives.size()) +
+        ",\n" + arrays.LeafRef("::om2::multithread::InputGroup", groups.str(), control.groups.size()) + ",\n" +
+        EmitInputNumbers("uint32_t", control.hold, arrays) + ",\n" + std::to_string(control.root_count) + "U," +
+        std::to_string(control.common_edge_end) + "U," + range(control.hold_at_three) + "," +
+        range(control.hold_after_three);
+    description = arrays.DeclareLeaf("::om2::multithread::MultiThreadScheduleDescControl", "{" + values + "}", 1U);
+  }
+  return "{" + EmitInputRoles(view.roles, arrays) + ",\n" + EmitInputNumbers("uint32_t", view.edges, arrays) + ",\n" +
+         description + "," + std::to_string(view.hard_count) + "U," + (view.wide_edges ? "true}" : "false}");
+}
+
+std::string EmitLoadOutputInit(const DynamicProgramModel &model, std::string &view, OutputInitializerSlots &slots,
+                               const std::string &name) {
   std::ostringstream table;
-  std::ostringstream functions;
-  std::map<std::string_view, uint32_t> slots;
+
   size_t count = 0U;
   for (const bool is_main : {false, true}) {
     const auto &kernels = is_main ? model.main : model.init;
     for (size_t index = 0U; index < kernels.size(); ++index) {
       const auto &kernel = kernels[index];
       const auto &spec = kernel.output_init;
-      uint32_t slot = 0U;
-      bool per_output = false;
-      if (kernel.output_policy == OutputCreatePolicy::kCodegenImpl) {
-        const auto &desc = *spec.initializer;
-        if (slots.size() >= UINT32_MAX) {
-          return {};
-        }
-        const auto inserted = slots.try_emplace(desc.symbol, static_cast<uint32_t>(slots.size() + 1U));
-        slot = inserted.first->second;
-        per_output = desc.per_output;
-        if (inserted.second) {
-          functions << "  &builtin::" << desc.symbol << ",\n";
-        }
-      } else if (kernel.output_policy != OutputCreatePolicy::kOutputsCreator ||
-                 kernel.impl_type != KernelImplType::kRunFuncImpl) {
+      if (kernel.output_policy != OutputCreatePolicy::kCodegenImpl) {
         continue;
       }
-      table << "  {" << slot << "U, " << (is_main ? "true" : "false") << ", " << (per_output ? "true" : "false") << ", "
-            << index << "U, " << spec.chain_index << "U, " << spec.argument << "U},\n";
+      const auto &desc = *spec.initializer;
+      if (slots.symbols.size() >= UINT32_MAX) {
+        return {};
+      }
+      const auto inserted =
+          slots.symbols.try_emplace(std::string(desc.symbol), static_cast<uint32_t>(slots.symbols.size() + 1U));
+      const auto slot = inserted.first->second;
+      if (inserted.second) {
+        slots.functions += "  &builtin::" + std::string(desc.symbol) + ",\n";
+      }
+      const bool per_output = desc.per_output;
+      table << "  {" << slot << "U, " << (per_output ? "true" : "false") << ", " << spec.chain_index << "U, "
+            << spec.argument << "U},\n";
       ++count;
     }
   }
-  initializers =
-      "using OutputInitFn = aclError (*)(gert::Chain &, size_t);\n"
-      "constexpr OutputInitFn kOutputInitializers[] = {\n  nullptr,\n" +
-      functions.str() + "};\n";
   if (count == 0U) {
     view = "{nullptr, 0U}";
     return {};
   }
-  view = "{kOutputInitActions, " + std::to_string(count) + "U}";
-  return "const OutputInitAction kOutputInitActions[] = {\n" + table.str() + "};\n";
+  view = "{" + name + ", " + std::to_string(count) + "U}";
+  return "const OutputInitAction " + name + "[] = {\n" + table.str() + "};\n";
 }
 
+std::string OutputInitializerSlots::Source() const {
+  return "using OutputInitFn = aclError (*)(gert::Chain &, size_t);\n"
+         "constexpr OutputInitFn kOutputInitializers[] = {\n  nullptr,\n" +
+         functions + "};\n";
+}
 }  // namespace codegen_detail
 }  // namespace om2
 }  // namespace gert

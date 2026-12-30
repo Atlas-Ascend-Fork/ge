@@ -35,4 +35,4 @@ graphStatus aclgrphGetIRVersion(int32_t *major_version, int32_t *minor_version, 
 
 ## 约束说明
 
-入参建议采用整型引用的方式调用接口，如传入整型空指针，接口校验到空指针后会返回失败。
+入参建议传入整型变量的地址（int32_t*），如传入整型空指针，接口校验到空指针后会返回失败。

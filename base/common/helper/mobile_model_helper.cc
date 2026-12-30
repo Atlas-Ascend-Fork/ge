@@ -21,6 +21,7 @@
 #include <climits>
 #include <cstdlib>
 #include <cstring>
+#include <sys/stat.h>
 
 #include "common/checker.h"
 #include "common/model/ge_model.h"
@@ -592,7 +593,6 @@ ge::Status AddKernelBinToManager(const ge::GeModelPtr &ge_model, ge::mobile::Ker
   const auto &tbe_kernel_store = ge_model->GetTBEKernelStore();
   // -> <name, offset>
   const auto &graph = ge_model->GetGraph();
-  GELOGI("[Mobile] convert kernel bin.");
   std::set<std::string> added_kernels;
   for (const ge::NodePtr &node : graph->GetNodes(graph->GetGraphUnknownFlag())) {
     const std::string kernel_name_str = "_kernelname";
@@ -605,7 +605,7 @@ ge::Status AddKernelBinToManager(const ge::GeModelPtr &ge_model, ge::mobile::Ker
     GELOGD("[Mobile] node name: %s, kernel name: %s", node_name.c_str(), kernel_name.c_str());
     auto kernel_bin = tbe_kernel_store.FindKernel(kernel_name);
     if (kernel_bin == nullptr) {
-      GELOGI("[Mobile] kernel bin not found.");
+      GELOGD("[Mobile] kernel bin not found.");
       continue;
     }
     GELOGD("[Mobile] kernel bin data size: %d", kernel_bin->GetBinDataSize());
@@ -623,8 +623,6 @@ ge::Status AddKernelBinToManager(const ge::GeModelPtr &ge_model, ge::mobile::Ker
       GELOGD("[Mobile] stub_name: %s", kernel_name.c_str());
       kernelbin_manager.AddKernelBin(mobile_kernel_bin);
       (void)added_kernels.insert(kernel_name);
-    } else {
-      GELOGD("[Mobile] kernel bin already added, skip. kernel name: %s", kernel_name.c_str());
     }
     // replace task->kernel->stub_func -> kernel_name
     for (int i = 0; i < mobile_model_task_def->task_size(); i++) {
@@ -708,13 +706,16 @@ ge::Status CollectFileConstantVarAddrMap(const ge::GeModelPtr &ge_model,
     if (weight_end > max_weight_end) {
       max_weight_end = weight_end;
     }
-    GELOGI("[Mobile] fileconstant %s var addr: 0x%llx, file offset: %llu, length: %llu", node->GetName().c_str(),
+    GELOGD("[Mobile] fileconstant %s var addr: 0x%llx, file offset: %llu, length: %llu", node->GetName().c_str(),
            var_addr, fileconstant_info.weight_offset, fileconstant_info.weight_length);
   }
   return ge::SUCCESS;
 }
 
 ge::Status LoadCombinedWeightFile(const std::string &weight_file_path, std::string &weight_data) {
+  struct stat file_stat{};
+  GE_ASSERT_TRUE((stat(weight_file_path.c_str(), &file_stat) == 0) && S_ISREG(file_stat.st_mode),
+                 "[Mobile] external weight file %s does not exist or is not a regular file.", weight_file_path.c_str());
   std::ifstream ifs(weight_file_path, std::ios::binary | std::ios::ate);
   GE_ASSERT_TRUE(ifs.is_open(), "[Mobile] open external weight file %s failed.", weight_file_path.c_str());
   const std::streampos end_pos = ifs.tellg();
@@ -724,7 +725,8 @@ ge::Status LoadCombinedWeightFile(const std::string &weight_file_path, std::stri
   weight_data.resize(static_cast<size_t>(file_size));
   ifs.seekg(0, std::ios::beg);
   (void)ifs.read(weight_data.data(), static_cast<std::streamsize>(file_size));
-  GE_ASSERT_TRUE(ifs.good(), "[Mobile] read external weight file %s failed.", weight_file_path.c_str());
+  GE_ASSERT_TRUE(ifs.good() && (static_cast<uint64_t>(ifs.gcount()) == file_size),
+                 "[Mobile] read external weight file %s failed.", weight_file_path.c_str());
   GELOGI("[Mobile] load combined weight file %s, size: %llu", weight_file_path.c_str(), file_size);
   return ge::SUCCESS;
 }
@@ -763,7 +765,7 @@ ge::Status RemapVarAddrArgsToWeightAddr(std::shared_ptr<ge::mobile::proto::Model
                      kernel->stub_func().c_str(), j, arg_val);
       args[j] = weight_addr + it->second;
       is_modified = true;
-      GELOGI("[Mobile] kernel %s args[%u] remap var addr 0x%llx to weight addr 0x%llx, file offset: %llu.",
+      GELOGD("[Mobile] kernel %s args[%u] remap var addr 0x%llx to weight addr 0x%llx, file offset: %llu.",
              kernel->stub_func().c_str(), j, arg_val, args[j], it->second);
     }
     if (is_modified) {
@@ -794,7 +796,7 @@ struct UniqueWeight {
 };
 
 // 共享权重白名单: 默认支持 MatMulV3/QuantBatchMatmulV4/RmsNorm,
-// 可通过环境变量 GE_MOBILE_WEIGHT_SHARE_OPS(逗号分隔)追加算子类型
+// 若设置了环境变量 GE_MOBILE_WEIGHT_SHARE_OPS(逗号分隔), 则用其覆盖默认白名单
 std::set<std::string> GetSharedWeightOps() {
   std::set<std::string> ops = {"MatMulV3", "QuantBatchMatmulV4", "RmsNorm"};
   const char *env = std::getenv("GE_MOBILE_WEIGHT_SHARE_OPS");
@@ -807,6 +809,7 @@ std::set<std::string> GetSharedWeightOps() {
     GELOGI("[Mobile] env GE_MOBILE_WEIGHT_SHARE_OPS is empty, use default shared weight ops.");
     return ops;
   }
+  ops.clear();
   size_t start = 0U;
   size_t pos;
   while ((pos = env_str.find(',', start)) != std::string::npos) {
@@ -822,7 +825,7 @@ std::set<std::string> GetSharedWeightOps() {
       ops.insert(op);
     }
   }
-  GELOGD("[Mobile] shared weight ops (default + env GE_MOBILE_WEIGHT_SHARE_OPS): %zu ops", ops.size());
+  GELOGD("[Mobile] shared weight ops (env GE_MOBILE_WEIGHT_SHARE_OPS overrides default): %zu ops", ops.size());
   for (const auto &op : ops) {
     GELOGI("[Mobile]   shared op type: %s", op.c_str());
   }
@@ -836,7 +839,7 @@ void ClassifyFileConstantNodes(const ge::ComputeGraphPtr &graph, const std::set<
     if (shared_ops.find(node->GetType()) == shared_ops.end()) {
       continue;
     }
-    GELOGI("[Mobile] whitelist op %s (type %s), tracing inputs for shared weights.", node->GetName().c_str(),
+    GELOGD("[Mobile] whitelist op %s (type %s), tracing inputs for shared weights.", node->GetName().c_str(),
            node->GetType().c_str());
     for (auto *in_anchor : node->GetAllInDataAnchorsPtr()) {
       if (in_anchor == nullptr) {
@@ -849,7 +852,7 @@ void ClassifyFileConstantNodes(const ge::ComputeGraphPtr &graph, const std::set<
       auto *src_node = peer_anchor->GetOwnerNodeBarePtr();
       if ((src_node != nullptr) && (src_node->GetType() == "FileConstant")) {
         shared_fileconstant_names.insert(src_node->GetName());
-        GELOGI("[Mobile] shared weight: op %s (type %s) input from FileConstant %s", node->GetName().c_str(),
+        GELOGD("[Mobile] shared weight: op %s (type %s) input from FileConstant %s", node->GetName().c_str(),
                node->GetType().c_str(), src_node->GetName().c_str());
       }
     }
@@ -918,6 +921,9 @@ ge::Status ReorderWeights(const ge::ComputeGraphPtr &graph, const std::set<std::
 
   // Step 3: 构建重排后的权重 buffer, 按块从权重文件流式读取对应偏移数据, 整份原始文件不常驻内存
   reordered_weight_data.resize(static_cast<size_t>(total_weight_size), '\0');
+  struct stat file_stat{};
+  GE_ASSERT_TRUE((stat(weight_file_path.c_str(), &file_stat) == 0) && S_ISREG(file_stat.st_mode),
+                 "[Mobile] external weight file %s does not exist or is not a regular file.", weight_file_path.c_str());
   std::ifstream ifs(weight_file_path, std::ios::binary | std::ios::ate);
   GE_ASSERT_TRUE(ifs.is_open(), "[Mobile] open external weight file %s failed.", weight_file_path.c_str());
   const std::streampos end_pos = ifs.tellg();
@@ -939,8 +945,10 @@ ge::Status ReorderWeights(const ge::ComputeGraphPtr &graph, const std::set<std::
       GE_ASSERT_TRUE(ifs.good(), "[Mobile] seek weight file %s to offset %llu bytes failed.", weight_file_path.c_str(),
                      uw.old_file_offset);
       ifs.read(reordered_weight_data.data() + uw.new_file_offset, static_cast<std::streamsize>(uw.weight_length));
-      GE_ASSERT_TRUE(ifs.good(), "[Mobile] read weight %llu bytes from %s offset %llu bytes failed.", uw.weight_length,
-                     weight_file_path.c_str(), uw.old_file_offset);
+      GE_ASSERT_TRUE(
+          ifs.good() && (static_cast<std::streamsize>(ifs.gcount()) == static_cast<std::streamsize>(uw.weight_length)),
+          "[Mobile] read weight %llu bytes from %s offset %llu bytes failed.", uw.weight_length,
+          weight_file_path.c_str(), uw.old_file_offset);
     }
   }
 

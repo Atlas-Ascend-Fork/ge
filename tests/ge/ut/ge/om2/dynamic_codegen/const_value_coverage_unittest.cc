@@ -329,7 +329,7 @@ std::string EmitTensorLeaves(const std::vector<CustomConstRestoreDescriptor> &co
   codegen_detail::PlanArrays arrays;
   RuntimeSourceRequirements requirements;
   EXPECT_FALSE(codegen_detail::EmitCustomConstChainRef(model, arrays, requirements).empty());
-  return arrays.Source();
+  return (arrays.MovedSource() + arrays.LocalSource());
 }
 
 TEST(Om2ConstValueCoverage, TensorLeavesUseValidRankPrefixesAndInternCompleteValues) {

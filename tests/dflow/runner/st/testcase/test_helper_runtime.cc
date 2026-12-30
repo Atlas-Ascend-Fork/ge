@@ -11,6 +11,7 @@
 #include <condition_variable>
 #include <cstdlib>
 #include <iostream>
+#include <sstream>
 #include <string>
 #include <thread>
 #include <memory>
@@ -5875,5 +5876,75 @@ TEST_F(STEST_helper_runtime, TestEngineDaemonAclInitFailed) {
   EXPECT_FALSE(mock_acl->acl_finalize_called);
   AclApiStub::Reset();
   MmpaStub::GetInstance().Reset();
+}
+
+namespace {
+class FakeWeightStreamBuf : public std::streambuf {
+ public:
+  explicit FakeWeightStreamBuf(size_t readable_bytes) {
+    if (readable_bytes > 0U) {
+      data_.assign(readable_bytes, 'a');
+      setg(data_.data(), data_.data(), data_.data() + data_.size());
+    }
+  }
+
+ protected:
+  pos_type seekoff(off_type off, std::ios_base::seekdir dir,
+                   std::ios_base::openmode which = std::ios_base::in | std::ios_base::out) override {
+    (void)which;
+    if (dir == std::ios_base::end) {
+      pos_ = pos_type(4 + off);
+    } else if (dir == std::ios_base::beg) {
+      pos_ = pos_type(off);
+    } else if (dir == std::ios_base::cur) {
+      pos_ = pos_ + off;
+    } else {
+      return pos_type(off_type(-1));
+    }
+    return pos_;
+  }
+
+  int_type underflow() override {
+    return traits_type::eof();
+  }
+
+ private:
+  std::vector<char> data_;
+  pos_type pos_{0};
+};
+}  // namespace
+
+TEST_F(STEST_helper_runtime, TestTransferWeightWithQ) {
+  RuntimeStub::SetInstance(std::make_shared<MockRuntimeForClient>());
+  FlowModelSender flow_model_sender;
+  DeployQueueAttr queue_attr{};
+
+  std::istringstream valid_stream("abcd");
+  EXPECT_EQ(flow_model_sender.TransferWeightWithQ(valid_stream, -1, queue_attr), FAILED);
+
+  std::istringstream bad_stream("abcd");
+  bad_stream.setstate(std::ios::badbit);
+  EXPECT_EQ(flow_model_sender.TransferWeightWithQ(bad_stream, -1, queue_attr), FAILED);
+  EXPECT_EQ(flow_model_sender.TransferWeightWithQ(bad_stream, 0, queue_attr), FAILED);
+
+  std::istringstream mismatch_stream("abcd");
+  EXPECT_EQ(flow_model_sender.TransferWeightWithQ(mismatch_stream, 8, queue_attr), FAILED);
+
+  std::istringstream empty_stream("");
+  EXPECT_EQ(flow_model_sender.TransferWeightWithQ(empty_stream, 0, queue_attr), SUCCESS);
+
+  FakeWeightStreamBuf failing_buf(0U);
+  std::istream failing_stream(&failing_buf);
+  EXPECT_EQ(flow_model_sender.TransferWeightWithQ(failing_stream, 4, queue_attr), FAILED);
+
+  FakeWeightStreamBuf truncated_buf(2U);
+  std::istream truncated_stream(&truncated_buf);
+  EXPECT_EQ(flow_model_sender.TransferWeightWithQ(truncated_stream, 4, queue_attr), FAILED);
+
+  std::istringstream ok_stream("abcd");
+  EXPECT_EQ(flow_model_sender.TransferWeightWithQ(ok_stream, 4, queue_attr), SUCCESS);
+
+  (void)HeterogeneousExchangeService::GetInstance().Finalize();
+  RuntimeStub::Reset();
 }
 }  // namespace ge

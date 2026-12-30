@@ -318,7 +318,7 @@ static Status GetListStrInfo(const uint8_t *const data, const size_t size, std::
   std::vector<uint32_t> second_vec;
   GE_ASSERT_SUCCESS(CheckUint64AddOverflow(offset, sizeof(uint32_t) * num),
                     "[Check][Param] offset:%lu is beyond the UINT64_MAX, info size %u", offset, num);
-  GE_CHECK_LE((offset + sizeof(uint32_t)) * num, size);
+  GE_CHECK_LE(offset + sizeof(uint32_t) * num, size);
 
   for (size_t i = 0U; i < static_cast<size_t>(num); ++i) {
     const uint32_t part_vec_num =

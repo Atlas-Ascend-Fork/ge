@@ -142,6 +142,7 @@ set(DISTINCT_GRAPH_LOAD_TEST_FILES
     "executor/executor_utils_unittest.cc"
     "executor/runtime/om2_without_graph_dump_unittest.cc"
     "executor/runtime/om2_dump_unittest.cc"
+    "executor/runtime/om2_dump_switch_unittest.cc"
     "executor/runtime/om2_dump_wire_unittest.cc"
     "executor/runtime/gert_model_executor_callbacks_unittest.cc"
     "executor/runtime/model_rt_var_manager_unittest.cc"
@@ -151,6 +152,8 @@ set(DISTINCT_GRAPH_LOAD_TEST_FILES
     "graph/load/model_helper_misc_unittest.cc"
     "graph/load/om2_package_helper_unittest.cc"
     "graph/load/om2_dynamic_ge_package_helper_unittest.cc"
+    "${AIR_CODE_DIR}/base/common/om2/dynamic_codegen/multithread_schedule_desc.cc"
+    "graph/load/om2_program_variants_unittest.cc"
     "graph/load/om2_dynamic_graph_package_helper_unittest.cc"
     "graph/load/om2_dynamic_codegen_unittest.cc"
     "graph/load/om_file_helper_unittest.cc"
@@ -463,12 +466,16 @@ set(BASE_COMMON_TEST_FILES
     "om2/dynamic_codegen/exec_const_packer_unittest.cc"
     "om2/dynamic_codegen/kernel_collect_coverage_unittest.cc"
     "om2/dynamic_codegen/program_codegen_coverage_unittest.cc"
+    "om2/dynamic_codegen/kernel_def_unittest.cc"
+    "om2/dynamic_codegen/packed_mt_skeleton_unittest.cc"
     "om2/dynamic_codegen/const_metadata_isolation_unittest.cc"
     "om2/dynamic_codegen/host_metadata_isolation_unittest.cc"
     "om2/dynamic_codegen/kernel_contract_unittest.cc"
     "om2/dynamic_codegen/symbol_metadata_isolation_unittest.cc"
     "om2/dynamic_codegen/weight_metadata_isolation_unittest.cc"
     "om2/dynamic_codegen/multithread_program_plan_unittest.cc"
+    "om2/dynamic_codegen/reference/multithread_program_plan.cc"
+    "om2/dynamic_codegen/mt_skeleton_unittest.cc"
     "om2/dynamic_codegen/program_body_codegen_unittest.cc"
     "om2/dynamic_codegen/shared_library_loading_unittest.cc"
     "om2/dynamic_codegen/control_flow_codegen_unittest.cc"
@@ -598,6 +605,7 @@ set(MULTI_PARTS_TEST_FILES
     "graph/partition/optimizer/host_cpu_fusion_pass_unittest.cc"
     "graph/partition/optimizer/hostcpu_engine_update_pass_unittest.cc"
     "graph/manager/graph_manager_unittest.cc"
+    "graph/manager/om2_option_table_unittest.cc"
     "graph/manager/graph_var_manager_unittest.cc"
     "graph/optimize/mem_rw_conflict_optimize_unittest.cc"
     "graph/optimize/graph_optimize_unittest.cc"
@@ -981,8 +989,16 @@ target_link_libraries(ut_libge_symbol_infer_utest
 add_test(NAME ut_libge_symbol_infer_utest COMMAND ut_libge_symbol_infer_utest --gtest_output=xml:${CMAKE_INSTALL_PREFIX}/report/ut/ut_libge_symbol_infer_utest.xml)
 set_tests_properties(ut_libge_symbol_infer_utest PROPERTIES LABELS "ut;ge_common;ut_libge_symbol_infer_utest")
 
+# Host-side planner tests link the same non-template Load implementation shipped in model sources.
+set(OM2_MT_PLANNER_TEST_SOURCES
+    ${AIR_CODE_DIR}/base/common/om2/dynamic_runtime/multithread/om2_dyn_load.cc.in)
+set_source_files_properties(${OM2_MT_PLANNER_TEST_SOURCES} PROPERTIES LANGUAGE CXX COMPILE_FLAGS "-x c++")
+
 # libge_common_utest
 add_executable(ut_libge_common_utest
+    ${AIR_CODE_DIR}/base/common/om2/dynamic_codegen/plan_emitter.cc
+    ${AIR_CODE_DIR}/base/common/om2/dynamic_codegen/multithread_schedule_desc.cc
+    ${OM2_MT_PLANNER_TEST_SOURCES}
     ${COMMON_TEST_FILES}
     ${BASE_COMMON_TEST_FILES}
     ${OM2_COMPATIBILITY_TEST_FILES}

@@ -12,8 +12,8 @@
 
 #include <algorithm>
 #include <cinttypes>
-#include <cstdlib>
 #include <cstring>
+#include <cstdlib>
 #include <limits>
 #include <map>
 #include <set>
@@ -27,6 +27,8 @@
 #include "common/ge_common/util.h"
 #include "common/helper/model_save_utils.h"
 #include "common/helper/om2/om2_utils.h"
+#include "common/model/ge_root_model.h"
+#include "graph/fast_graph/execute_graph.h"
 #include "common/om2/om2_online_prepare_data.h"
 #include "common/om2/dynamic_codegen/execute_graph_dependencies.h"
 #include "common/om2/dynamic_codegen/info_collect/program_info_collector.h"
@@ -58,6 +60,10 @@
 
 namespace ge {
 namespace {
+struct ProgramGraphs {
+  ExecuteGraphPtr serial;
+  ExecuteGraphPtr multithread;
+};
 struct GraphPostProcessResult {
   gert::GertModelDescInfo model_info;
   std::vector<gert::GertBinaryImage> binaries;
@@ -72,12 +78,12 @@ Status CopyResource(const std::string &name, const std::vector<uint8_t> &bytes, 
   return SUCCESS;
 }
 
-Status PackageExecConstArtifact(const gert::om2::ProgramInfo &program_info, gert::GertModelDataRuntime &runtime) {
-  if (program_info.exec_const_blob.empty()) {
+Status PackageExecConstArtifact(const std::vector<uint8_t> &blob, gert::GertModelDataRuntime &runtime) {
+  if (blob.empty()) {
     return SUCCESS;
   }
   const auto artifact_name = StringUtils::GetFileName(gert::FormatOm2Path(gert::OM2_EXEC_CONST_PATH_FORMAT, "0"));
-  return CopyResource(artifact_name, program_info.exec_const_blob, runtime.exec_const_artifact);
+  return CopyResource(artifact_name, blob, runtime.exec_const_artifact);
 }
 
 Status BuildGraphIo(const std::vector<gert::ModelIoEntry> &entries, std::vector<gert::GertTensorDesc> &descs,
@@ -170,26 +176,50 @@ Status ReorderGraphNodes(ExecuteGraph &graph) {
   return SUCCESS;
 }
 
-bool HasNodeSourceOp(const ExecuteGraph &graph) {
-  const auto nodes = graph.GetAllNodes();
-  return std::any_of(nodes.begin(), nodes.end(), [](const FastNode *node) {
-    return AttrUtils::HasAttr(node->GetOpDescBarePtr(), gert::attr::kSourceOp);
-  });
+graphStatus BuildMultithreadView(const ExecuteGraph &source, bool single_stream, ExecuteGraphPtr &out) {
+  out.reset();
+  const auto *multi_stream = std::getenv("ENABLE_DYNAMIC_SHAPE_MULTI_STREAM");
+  if (!single_stream || (multi_stream != nullptr && std::string(multi_stream) == "1")) {
+    return SUCCESS;
+  }
+  auto candidate = std::make_shared<ExecuteGraph>(source.GetName());
+  GE_ASSERT_SUCCESS(ExecuteGraphUtils::CopyGraph(source, *candidate));
+  out = std::move(candidate);
+  return GRAPH_SUCCESS;
 }
 
-Status PrepareExecuteGraph(ExecuteGraph &graph) {
-  // 外部执行图跳过 RT2 优化 pass，保留拓扑排序和优先级计算。
-  gert::ExecuteGraphPrepareInput input;
-  gert::ExecuteGraphPrepareResult prepared;
-  GE_ASSERT_SUCCESS(gert::PrepareExecuteGraph(graph, gert::LoweringOption{}, input, prepared));
-  // 恢复执行依赖，并在补边后重新排序。
-  GE_ASSERT_SUCCESS(gert::om2::RestoreLaunchFreeDependencies(graph));
-  // 按最终节点 ID 整理节点顺序。
-  GE_ASSERT_SUCCESS(ReorderGraphNodes(graph));
+graphStatus BuildModelView(const ExecuteGraph &source, const gert::ModelDesc &desc, const gert::LoweringOption &option,
+                           ExecuteGraphPtr &out) {
+  out.reset();
+  ExecuteGraphPtr candidate;
+  GE_ASSERT_SUCCESS(
+      BuildMultithreadView(source, desc.GetReusableStreamNum() == 1U && desc.GetAttachedStreamNum() == 0U, candidate));
+  if (candidate != nullptr) {
+    GE_ASSERT_SUCCESS(
+        gert::RunExecuteGraphPasses(*candidate, option, {}, gert::ExecuteGraphPassGroup::kMultiThreadOnly));
+  }
+  out = std::move(candidate);
+  return GRAPH_SUCCESS;
+}
+
+Status PrepareModelGraphs(const GeRootModelPtr &root, ProgramGraphs &graphs) {
+  graphs = {};
+  ProgramGraphs candidate;
+  gert::ModelConverter::Args args;
+  args.for_om2 = true;
+  gert::ExecuteGraphVariantRequest request;
+  request.build = BuildModelView;
+  candidate.serial = gert::ModelConverter().ConvertGeModelToExecuteGraph(root, args, false, &request);
+  GE_ASSERT_NOTNULL(candidate.serial);
+  candidate.multithread = std::move(request.extra);
+  if (candidate.multithread != nullptr) {
+    GE_ASSERT_SUCCESS(gert::om2::RestoreLaunchFreeDependencies(*candidate.multithread));
+  }
+  graphs = std::move(candidate);
   return SUCCESS;
 }
 
-Status PostProcessGraph(const std::shared_ptr<ExecuteGraph> &source_graph, GraphPostProcessResult &result) {
+Status PrepareExternalStages(const std::shared_ptr<ExecuteGraph> &source_graph, GraphPostProcessResult &result) {
   GE_ASSERT_NOTNULL(source_graph);
   GE_ASSERT_SUCCESS(ValidateRequiredExecutionAttrs(*source_graph));
   GE_ASSERT_SUCCESS(gert::NormalizeExecuteGraphConstants(*source_graph));
@@ -211,14 +241,6 @@ Status PostProcessGraph(const std::shared_ptr<ExecuteGraph> &source_graph, Graph
   GE_ASSERT_SUCCESS(SplitGraphStages(*source_graph, outputs));
   DumpGraph(source_graph.get(), "ExecuteGraphAfterStageSplit");
 
-  // 3. 执行图准备，包含依赖整理、排序与优先级计算。
-  GE_ASSERT_SUCCESS(PrepareExecuteGraph(*source_graph));
-
-  // 4. 解析图声明的设备二进制。
-  GE_ASSERT_SUCCESS(gert::ParseGertBinaries(*source_graph, result.binaries));
-
-  // 5. 准备执行图元信息。
-  GE_ASSERT_SUCCESS(gert::PrepareExecuteGraphMetadata(*source_graph, result.model_info));
   return SUCCESS;
 }
 
@@ -237,25 +259,22 @@ Status PrepareGraphModelData(const std::string &model_name, const GraphPostProce
   return BuildGraphBinaries(prepared.binaries, model_data);
 }
 
-Status ResolveDynamicThreadNum(size_t &thread_num) {
-  constexpr int32_t kMinMultiThreadCount = 2;
-  thread_num = 1U;
-  const char *const thread_num_env = std::getenv("MAX_RUNTIME_CORE_NUMBER");
-  if (thread_num_env != nullptr) {
-    int32_t parsed_thread_num = 0;
-    GE_ASSERT_SUCCESS(ConvertToInt32(std::string(thread_num_env), parsed_thread_num),
-                      "Invalid MAX_RUNTIME_CORE_NUMBER value: %s", thread_num_env);
-    if (parsed_thread_num >= kMinMultiThreadCount) {
-      thread_num = static_cast<size_t>(parsed_thread_num);
-    }
+Status CollectOm2ProgramVariants(const ProgramGraphs &graphs, bool defer_data_bindings,
+                                 gert::om2::ProgramVariants &output) {
+  output = {};
+  GE_ASSERT_NOTNULL(graphs.serial);
+  gert::om2::ProgramVariants candidate;
+  GE_ASSERT_SUCCESS(gert::om2::ProgramInfoCollector().Collect(*graphs.serial, candidate.serial, defer_data_bindings));
+  GE_ASSERT_SUCCESS(gert::om2::ProgramOptimizer({gert::om2::ProgramOptimizeMode::kSerial}).Run(candidate.serial));
+  if (graphs.multithread != nullptr) {
+    candidate.multithread = std::make_unique<gert::om2::ProgramInfo>();
+    GE_ASSERT_SUCCESS(
+        gert::om2::ProgramInfoCollector().Collect(*graphs.multithread, *candidate.multithread, defer_data_bindings));
+    GE_ASSERT_SUCCESS(
+        gert::om2::ProgramOptimizer({gert::om2::ProgramOptimizeMode::kMultithread}).Run(*candidate.multithread));
   }
+  output = std::move(candidate);
   return SUCCESS;
-}
-
-Status OptimizeDynamicProgram(gert::om2::ProgramInfo &program_info, size_t thread_num) {
-  gert::om2::ProgramOptimizeOption optimize_option;
-  optimize_option.thread_num = thread_num;
-  return gert::om2::ProgramOptimizer(optimize_option).Run(program_info);
 }
 
 Status BuildDynamicSingleOutputDesc(const OpDescPtr &op_desc, const std::vector<std::string> &out_node_name,
@@ -312,6 +331,58 @@ void PopulateDeterministicOption(const ComputeGraphPtr &root_graph, gert::om2::P
   option.set_deterministic_level = (deterministic != 0) || AttrUtils::HasAttr(root_graph, DETERMINISTIC_LEVEL);
   option.deterministic_level = ((deterministic != 0) && (deterministic_level == 0)) ? 1 : deterministic_level;
 }
+Status CollectOnlinePrepareGraphs(const GeRootModelPtr &ge_root_model, const ComputeGraphPtr &root_graph,
+                                  gert::Om2OnlinePrepareData &online) {
+  std::set<NodePtr> visited;
+  const auto collect = [&online, &visited](const ComputeGraphPtr &graph) -> Status {
+    GE_ASSERT_NOTNULL(graph);
+    online.graphs.emplace_back(graph);
+    for (const auto &node : graph->GetAllNodes()) {
+      if (!visited.insert(node).second) {
+        continue;
+      }
+      if (node->GetType() == VARIABLE) {
+        online.variables.emplace_back(node);
+      } else if (node->GetType() == CONSTANTOP) {
+        online.shared_constants.emplace_back(node);
+      } else if (node->GetType() == FILECONSTANT) {
+        online.file_constants.emplace_back(node);
+      }
+    }
+    return SUCCESS;
+  };
+  GE_ASSERT_SUCCESS(collect(root_graph));
+  for (const auto &entry : ge_root_model->GetSubgraphInstanceNameToModel()) {
+    GE_ASSERT_NOTNULL(entry.second);
+    GE_ASSERT_SUCCESS(collect(entry.second->GetGraph()));
+  }
+  return SUCCESS;
+}
+Status CompileDynamicProgramBodyImpl(const std::string &model_name, uint32_t graph_id,
+                                     std::vector<gert::GertModelDataFile> &&artifacts,
+                                     gert::GertModelDataRuntime &runtime) {
+  GE_ASSERT_TRUE(!artifacts.empty(), "[OM2] Dynamic source artifacts are empty");
+  runtime.source_artifacts = std::move(artifacts);
+  const Om2CompileInfo compile_info{model_name, model_name, graph_id};
+  return Om2Utils::CompileGeneratedCppToSo(runtime.source_artifacts, compile_info, runtime.so_artifact, false);
+}
+
+// 两路在各自完成模型元信息和资源装配后汇合，此处共用 Codegen 和 SO 编译。
+// 模型元信息和资源的提取、装配仍保留在各自的准备函数中。
+Status CompileAndPackageVariants(const gert::om2::ProgramVariants &programs, const std::string &model_name,
+                                 uint32_t graph_id, gert::GertModelData &model_data,
+                                 gert::om2::ProgramBodyCodegenOption option) {
+  option.model_name = model_name;
+  option.source_file_name = model_name + "_program_body.cpp";
+  option.makefile_file_name = "Makefile";
+  gert::om2::ProgramVariantsCodegenResult result;
+  GE_ASSERT_SUCCESS(gert::om2::ProgramBodyCodegen().Generate(programs, option, result));
+  auto &runtime = *model_data.models[0]->runtime;
+  GE_ASSERT_SUCCESS(CompileDynamicProgramBodyImpl(model_name, graph_id, std::move(result.artifacts), runtime));
+  GE_ASSERT_SUCCESS(PackageExecConstArtifact(result.exec_const_blob, runtime));
+  return SUCCESS;
+}
+
 }  // namespace
 
 Status Om2PackageHelper::BuildDynamicOutputDescs(const GeModelPtr &ge_model, const std::vector<OpDescPtr> &output_ops,
@@ -567,53 +638,31 @@ Status Om2PackageHelper::BuildDynamicGertModelData(const GeRootModelPtr &ge_root
   gert::om2::ProgramBodyCodegenOption option;
   GE_ASSERT_SUCCESS(PopulateStreamCoreLimitOption(root_graph, option));
   PopulateDeterministicOption(root_graph, option);
-  // 1. GE lowering，并恢复 OM2 所需的执行依赖。
-  gert::ModelConverter::Args args;
-  args.for_om2 = true;
-  const auto execute_graph = gert::ModelConverter().ConvertGeModelToExecuteGraph(ge_root_model, args);
-  GE_ASSERT_NOTNULL(execute_graph);
-  GE_ASSERT_SUCCESS(gert::om2::RestoreLaunchFreeDependencies(*execute_graph));
-
-  // 2. 从 GE 编译产物提取资源和模型元信息，保留 lowering 分配的权重编号。
+  gert::om2::ProgramVariants programs;
   gert::GertModelData built;
-  gert::InitGertModelData(built);
-  gert::InitGertModelDataUnit(built);
-  built.models[0]->execution_type = gert::GertModelExecutionType::kDynamic;
-  GE_ASSERT_SUCCESS(PrepareDynamicModelData(ge_root_model, built));
+  {
+    // 1. 准备串行和多线程执行图。
+    ProgramGraphs graphs;
+    GE_ASSERT_SUCCESS(PrepareModelGraphs(ge_root_model, graphs));
+    // 2. 装配模型数据并收集两档程序视图。
+    gert::InitGertModelData(built);
+    gert::InitGertModelDataUnit(built);
+    built.models[0]->execution_type = gert::GertModelExecutionType::kDynamic;
+    GE_ASSERT_SUCCESS(PrepareDynamicModelData(ge_root_model, built));
+    GE_ASSERT_SUCCESS(CollectOm2ProgramVariants(graphs, false, programs));
+  }
 
   // 3. 共用 OM2 编译打包流程，仅成功时发布结果。
   auto name = ge_root_model->GetModelName();
   if (name.empty()) {
     name = root_graph->GetName().empty() ? "om2_dynamic" : root_graph->GetName();
   }
-  GE_ASSERT_SUCCESS(CompileAndPackageOm2(execute_graph, name, root_graph->GetGraphID(), built, std::move(option)));
+  GE_ASSERT_SUCCESS(CompileAndPackageVariants(programs, name, root_graph->GetGraphID(), built, std::move(option)));
   GE_ASSERT_SUCCESS(BuildDynamicManifest(built, GetModelsToBuild(nullptr, ge_root_model)));
   auto online = std::make_shared<gert::Om2OnlinePrepareData>();
   online->graph_id = root_graph->GetGraphID();
   online->prepare_ge_variables = true;
-  std::set<NodePtr> visited;
-  const auto collect = [&online, &visited](const ComputeGraphPtr &graph) -> Status {
-    GE_ASSERT_NOTNULL(graph);
-    online->graphs.emplace_back(graph);
-    for (const auto &node : graph->GetAllNodes()) {
-      if (!visited.insert(node).second) {
-        continue;
-      }
-      if (node->GetType() == VARIABLE) {
-        online->variables.emplace_back(node);
-      } else if (node->GetType() == CONSTANTOP) {
-        online->shared_constants.emplace_back(node);
-      } else if (node->GetType() == FILECONSTANT) {
-        online->file_constants.emplace_back(node);
-      }
-    }
-    return SUCCESS;
-  };
-  GE_ASSERT_SUCCESS(collect(root_graph));
-  for (const auto &entry : ge_root_model->GetSubgraphInstanceNameToModel()) {
-    GE_ASSERT_NOTNULL(entry.second);
-    GE_ASSERT_SUCCESS(collect(entry.second->GetGraph()));
-  }
+  GE_ASSERT_SUCCESS(CollectOnlinePrepareGraphs(ge_root_model, root_graph, *online));
   built.online_prepare_data = std::move(online);
   model_data = std::move(built);
   return SUCCESS;
@@ -694,64 +743,61 @@ Status Om2PackageHelper::DeduplicateKernelBinaries(gert::GertModelData &model_da
 Status Om2PackageHelper::CompileDynamicProgramBody(const std::string &model_name, uint32_t graph_id,
                                                    std::vector<gert::GertModelDataFile> &&artifacts,
                                                    gert::GertModelDataRuntime &runtime) {
-  GE_ASSERT_TRUE(!artifacts.empty(), "[OM2] Dynamic source artifacts are empty");
-  runtime.source_artifacts = std::move(artifacts);
-  const Om2CompileInfo compile_info{model_name, model_name, graph_id};
-  return Om2Utils::CompileGeneratedCppToSo(runtime.source_artifacts, compile_info, runtime.so_artifact, false);
+  return CompileDynamicProgramBodyImpl(model_name, graph_id, std::move(artifacts), runtime);
 }
 
-// 两路在各自完成模型元信息和资源装配后汇合，此处共用 Codegen 和 SO 编译。
-// 模型元信息和资源的提取、装配仍保留在各自的准备函数中。
+// Preserve the original class entry; the graph has already completed preparation.
 Status Om2PackageHelper::CompileAndPackageOm2(const std::shared_ptr<ExecuteGraph> &graph, const std::string &model_name,
                                               uint32_t graph_id, gert::GertModelData &model_data,
                                               gert::om2::ProgramBodyCodegenOption option, bool defer_data_bindings) {
-  GE_ASSERT_NOTNULL(graph);
-  GE_ASSERT_SUCCESS(ResolveDynamicThreadNum(option.thread_num));
-
-  // 1. 从最终执行图收集代码生成所需的信息。
-  gert::om2::ProgramInfo program_info;
-  GE_ASSERT_SUCCESS(gert::om2::ProgramInfoCollector().Collect(*graph, program_info, defer_data_bindings));
-
-  // 2. 优化执行计划。
-  GE_ASSERT_SUCCESS(OptimizeDynamicProgram(program_info, option.thread_num));
-
-  // 3. 生成模型源码。
-  gert::om2::ProgramBodyCodegenResult result;
-  option.model_name = model_name;
-  option.source_file_name = model_name + "_program_body.cpp";
-  option.makefile_file_name = "Makefile";
-  GE_ASSERT_SUCCESS(gert::om2::ProgramBodyCodegen().Generate(program_info, option, result));
-
-  // 4. 编译源码并打包执行图常量。
-  auto &runtime = *model_data.models[0]->runtime;
-  GE_ASSERT_SUCCESS(CompileDynamicProgramBody(model_name, graph_id, std::move(result.artifacts), runtime));
-  GE_ASSERT_SUCCESS(PackageExecConstArtifact(program_info, runtime));
-  return SUCCESS;
+  gert::om2::ProgramVariants programs;
+  GE_ASSERT_SUCCESS(CollectOm2ProgramVariants({graph, nullptr}, defer_data_bindings, programs));
+  return CompileAndPackageVariants(programs, model_name, graph_id, model_data, std::move(option));
 }
 
 Status Om2PackageHelper::BuildGertModelDataFromGraph(const Graph &graph, gert::GertModelData &model_data) const {
-  auto execute_graph = GraphUtilsEx::Graph2ExecuteGraph(graph);
-  GE_ASSERT_NOTNULL(execute_graph, "Expected a valid execution graph");
-  if (HasNodeSourceOp(*execute_graph)) {
-    // Stage splitting mutates the graph. Keep the caller's node handles valid for correction and retry.
-    auto work_graph = std::make_shared<ExecuteGraph>(execute_graph->GetName());
-    GE_ASSERT_SUCCESS(ExecuteGraphUtils::CopyGraph(*execute_graph, *work_graph));
-    execute_graph = std::move(work_graph);
-  }
-  // 1. 图后处理。
-  GraphPostProcessResult prepared;
-  GE_ASSERT_SUCCESS(PostProcessGraph(execute_graph, prepared));
-
-  // 2. 从执行图提取资源和模型元信息。
-  const auto name = execute_graph->GetName().empty() ? "om2_dynamic" : execute_graph->GetName();
+  const auto source = GraphUtilsEx::Graph2ExecuteGraph(graph);
+  GE_ASSERT_NOTNULL(source, "Expected a valid execution graph");
+  // CopyGraph omits parent identity; check it before copying the caller graph.
+  GE_ASSERT_TRUE(source->GetParentGraphBarePtr() == nullptr && source->GetParentNodeBarePtr() == nullptr,
+                 "Stage split requires a root execution graph");
+  const auto name = source->GetName().empty() ? "om2_dynamic" : source->GetName();
+  gert::om2::ProgramVariants programs;
   gert::GertModelData built;
-  gert::InitGertModelData(built);
-  gert::InitGertModelDataUnit(built);
-  built.models[0]->execution_type = gert::GertModelExecutionType::kDynamic;
-  GE_ASSERT_SUCCESS(PrepareGraphModelData(name, prepared, built));
-
-  // 3. 共用 OM2 编译打包流程，仅成功时发布结果。
-  GE_ASSERT_SUCCESS(CompileAndPackageOm2(execute_graph, name, 0U, built, {}, /*defer_data_bindings=*/true));
+  {
+    auto serial = std::make_shared<ExecuteGraph>(source->GetName());
+    GE_ASSERT_SUCCESS(ExecuteGraphUtils::CopyGraph(*source, *serial));
+    GraphPostProcessResult prepared;
+    GE_ASSERT_SUCCESS(PrepareExternalStages(serial, prepared));
+    ProgramGraphs graphs;
+    const auto &resources = prepared.model_info.resources;
+    graphs.serial = serial;
+    const gert::LoweringOption option{};
+    const gert::ExecuteGraphPrepareInput input;
+    GE_ASSERT_SUCCESS(BuildMultithreadView(
+        *serial, resources.reusable_stream_num == 1 && resources.attached_stream_num == 0, graphs.multithread));
+    for (const auto &view : {graphs.serial, graphs.multithread}) {
+      if (view != nullptr) {
+        gert::ExecuteGraphPrepareResult result;
+        GE_ASSERT_SUCCESS(gert::PrepareExecuteGraph(*view, option, input, result));
+      }
+    }
+    GE_ASSERT_SUCCESS(gert::ParseGertBinaries(*graphs.serial, prepared.binaries));
+    for (const auto &view : {graphs.serial, graphs.multithread}) {
+      if (view == nullptr) {
+        continue;
+      }
+      GE_ASSERT_SUCCESS(gert::om2::RestoreLaunchFreeDependencies(*view));
+      GE_ASSERT_SUCCESS(ReorderGraphNodes(*view));
+      GE_ASSERT_SUCCESS(gert::PrepareExecuteGraphMetadata(*view, prepared.model_info));
+    }
+    gert::InitGertModelData(built);
+    gert::InitGertModelDataUnit(built);
+    built.models[0]->execution_type = gert::GertModelExecutionType::kDynamic;
+    GE_ASSERT_SUCCESS(PrepareGraphModelData(name, prepared, built));
+    GE_ASSERT_SUCCESS(CollectOm2ProgramVariants(graphs, true, programs));
+  }
+  GE_ASSERT_SUCCESS(CompileAndPackageVariants(programs, name, 0U, built, {}));
   GE_ASSERT_SUCCESS(BuildManifest(built, nullptr));
   built.online_prepare_data = std::make_shared<gert::Om2OnlinePrepareData>();
   model_data = std::move(built);

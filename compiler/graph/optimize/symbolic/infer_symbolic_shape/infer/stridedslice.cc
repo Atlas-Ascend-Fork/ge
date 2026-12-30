@@ -195,8 +195,8 @@ Status AppendNewAxis(const std::pair<int64_t, int64_t> &ellipsis_mask_range, con
                      StrdedSliceIndexInputs &index_input) {
   const size_t begin_len = index_input.start_indexes.size();
   int64_t new_axis_num = 0L;
-  for (size_t i = 0UL; i < begin_len; ++i) {
-    if ((static_cast<size_t>(new_axis_mask) & (1ULL << i)) > 0) {
+  for (size_t i = 0UL; i < begin_len && i < 64UL; ++i) {
+    if ((static_cast<uint64_t>(new_axis_mask) & (1ULL << i)) != 0ULL) {
       new_axis_num++;
     }
   }
@@ -209,7 +209,10 @@ Status AppendNewAxis(const std::pair<int64_t, int64_t> &ellipsis_mask_range, con
       mask_pos++;
       continue;
     }
-    if ((static_cast<size_t>(new_axis_mask) & (1ULL << mask_pos)) > 0) {
+    const bool is_new_axis_bit =
+        mask_pos >= 0L && static_cast<size_t>(mask_pos) < begin_len && mask_pos < 64L &&
+        (static_cast<uint64_t>(new_axis_mask) & (1ULL << static_cast<uint64_t>(mask_pos))) != 0ULL;
+    if (is_new_axis_bit) {
       if (IsInEllipsisMaskRange(ellipsis_mask_range, static_cast<int64_t>(input_append_axis_shape.size()))) {
         input_append_axis_shape.emplace_back(input_dims[i++]);
         index_input.is_new_axis.emplace_back(false);
@@ -225,7 +228,7 @@ Status AppendNewAxis(const std::pair<int64_t, int64_t> &ellipsis_mask_range, con
       mask_pos++;
     }
   }
-  while (0L != new_axis_num) {
+  while (new_axis_num > 0L) {
     input_append_axis_shape.emplace_back(Symbol(1));
     index_input.is_new_axis.emplace_back(true);
     new_axis_num--;
@@ -241,7 +244,8 @@ std::pair<int64_t, int64_t> GetEllipsisMaskRange(const StridedSliceAttr &strided
   const int64_t ellipsis_mask_num = input_size + bit_count - slice_dim_num + 1;
   int64_t pos = 0L;
   for (; pos < slice_dim_num; pos++) {
-    if ((static_cast<uint64_t>(strided_slice_attr.ellipsis_mask) & (1UL << static_cast<uint64_t>(pos))) > 0) {
+    if (pos < 64L &&
+        (static_cast<uint64_t>(strided_slice_attr.ellipsis_mask) & (1ULL << static_cast<uint64_t>(pos))) != 0ULL) {
       break;
     }
   }
@@ -818,7 +822,7 @@ graphStatus InferShape4StridedSlice(gert::InferSymbolContext *context) {
   for (const auto &s : SymbolicInferUtil::GetSymbolDims(*x_shape)) {
     input_x_dims.push_back(s);
   }
-  HandleMaskConflict(strided_slice_attr);
+  HandleMaskConflict(strided_slice_attr, index_input.start_indexes.size());
   const auto ret = ValidateSliceSpec(strided_slice_attr, index_input, static_cast<int64_t>(input_x_dims.size()));
   if (ret != SUCCESS) {
     return ret;

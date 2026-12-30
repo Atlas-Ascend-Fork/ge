@@ -16,7 +16,7 @@
 ## 函数原型
 
 ```c++
-const Shape &GetShape() const
+Shape GetShape() const
 ```
 
 ## 参数说明

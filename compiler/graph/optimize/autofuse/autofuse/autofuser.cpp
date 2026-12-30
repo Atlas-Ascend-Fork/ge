@@ -111,19 +111,11 @@ Autofuser::Autofuser(AutofuserOptions &options, CounterPtr counter) {
 }
 
 namespace {
-constexpr const char *kDisableLoweringPassNpuArch = "2201";
-
 void ForceDisableLoweringPasses() {
-  std::string npu_arch;
-  if (ge::GetAutofusePlatform(npu_arch) != ge::SUCCESS) {
-    return;
-  }
-  if (npu_arch != kDisableLoweringPassNpuArch) {
+  if (!AutofuseUtils::IsLoweringPassForceDisabledByPlatform()) {
     return;
   }
   auto &lowering_config = AutoFuseConfig::MutableLoweringConfig();
-  GELOGI("npu_arch [%s], force disable transpose/gather/slice/split lowering even if enabled by env.",
-         npu_arch.c_str());
   lowering_config.experimental_lowering_transpose = false;
   lowering_config.experimental_lowering_gather = false;
   lowering_config.experimental_lowering_slice = false;

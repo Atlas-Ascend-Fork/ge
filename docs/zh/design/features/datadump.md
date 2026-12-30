@@ -278,6 +278,19 @@ RT2.0（也叫Davinci 2.0）引入了动态shape、多流、多线程执行模�
 - 配置变化在下一个迭代生效，当前迭代正在执行的任务不受影响
 - 动态开关不影响已经在device上的dump信息，需要重新加载才能生效
 
+#### OM2 路线（`runtime/om2/dump/`）
+
+加载前开启 overflow 的模型可以在两次执行之间关闭和重开。切换前应等待上一次执行完成，并与模型加载串行。
+
+1. **接收配置**。Adump 回调把开关和原始配置交给 `DumpCallbackManager`。尚无可重开的模型时只暂存。单模型和 Bundle 子模型都在 `Load` 前调用 `ParseDumpConfigBeforeLoad`，重置并解析最新配置。加载前解析不会让其他模型重发。
+2. **加载模型**。`ModelDumpManager::SetModelDumpInfo` 按配置注册检测。加载过程中收集任务，`DispatchDumpInfo` 成功下发带有 `Node_OpDebug` 的映射后才向 `DumpCallbackManager` 登记。加载时未开 overflow 的模型没有可重发的映射。
+3. **动态关闭**。Disable 清除暂存开关、原始配置和解析结果。已登记模型先发送 `flag=0` 撤销映射，再调用 `rtDebugUnRegister`。反注册后释放 2048 字节的检测内存和 8 字节的 P2P 缓冲区。模型登记、任务表、step 地址保留。TLV 用字段缺省表示 `flag=0`。
+4. **动态重开**。有已登记模型时，Enable 调用现有的 `DumpConfig::ParseAndValidate`，按本次配置遍历模型。首次加载和重开共用 `OpDebugRegister`，仅在未注册时调用 `RegisterForModel` 并将检测信息传给 `DataDumpImpl`。已下发的映射跳过重发。其余模型更新缓存的路径和 step 范围，复用 step 地址和加载时保存的任务，通过 `BuildAndLoadDumpTransportInfo` 重新组装映射。`BuildOpDebugTask` 写入本次注册的任务 ID、流 ID 和地址，`ExecuteLoadDumpInfo` 下发 `flag=1`。
+5. **处理失败**。关闭时若撤销映射失败，该模型保留检测资源，回调继续处理其他模型并返回失败。可再次调用 Disable，Enable 不会补做关闭。反注册沿用原有处理，RT 报错时记录告警并继续释放检测内存。
+6. **销毁模型**。`Om2DumpManagerDestroy` 在删除对象前调用 `Clear`，先移除模型登记并等待在途回调结束。若仍注册了溢出检测，先尝试撤销映射，再反注册并释放资源。普通 data dump 模型直接清理资源。
+
+`DumpCallbackManager::lock_` 串行保护模型登记、摘除和回调遍历。模型集合不持有所有权，模型表在锁外释放执行器。重开沿用调用线程的设备，关闭仅在当前设备无效时临时设置模型设备。
+
 ---
 
 ### 日志与可定界性
@@ -345,5 +358,9 @@ RT2.0（也叫Davinci 2.0）引入了动态shape、多流、多线程执行模�
 | `common/dump/dump_manager.{h,cc}`          | 全局dump配置管理        |
 | `common/dump/dump_properties.{h,cc}`       | dump配置存储            |
 | `common/dump/exception_dumper.{h,cc}`      | 异常dump实现            |
+| `runtime/om2/dump/dump_callback_manager.cc` | 接收 Adump 回调，登记并遍历可重开的 OM2 模型 |
+| `runtime/om2/dump/model_dump_manager.cc` | OM2 模型级 dump 管理与运行期 Reload/Unload |
+| `runtime/om2/dump/data_dump_impl.cc`       | OM2 dump TLV 码流构建与下发 |
+| `runtime/om2/dump/overflow_dump_impl.cc`   | OM2 溢出检测任务注册/反注册与缓冲管理 |
 
 ---

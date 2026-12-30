@@ -29,4 +29,5 @@ set_node_attr_string(tensor: TensorHolder, attr_name: str, value: str) ->�
 ## 约束说明
 
 - 如果参数类型不正确，抛出TypeError。
+- 如果tensor由其他GraphBuilder创建，抛出ValueError。
 - 如果设置失败，抛出RuntimeError。

@@ -13,7 +13,7 @@ Supported on all chips.
 
 ## Description
 
-Sets the input attribute of a Graph. This is a generic attribute API, and the attribute type is attr\_value.
+Sets an attribute on the specified input port of this GNode. This is a generic attribute API, and the attribute type is `AttrValue`.
 
 ## Prototype
 
@@ -26,7 +26,7 @@ graphStatus SetInputAttr(const AscendString &name, uint32_t input_index, const A
 | Parameter | Input/Output | Description |
 | --- | --- | --- |
 | name | Input | Input attribute name. |
-| input_index | Input | Input node index. |
+| input_index | Input | Input port index. |
 | attr_value | Input | Input attribute value. |
 
 ## Return Value

@@ -53,6 +53,7 @@ const std::string kExtendConv2D = "ExtendConv2D";
 const std::string kExtendConv2DBias = "ExtendConv2DBias";
 const std::string kExtendConv2DScale = "ExtendConv2DScale";
 const std::string kExtendConv2DBiasScale = "ExtendConv2DBiasScale";
+const std::string kLoweringForceDisableNpuArch = "2201";
 
 class DefaultCounter : public Counter {
  public:
@@ -70,6 +71,14 @@ class AutofuseUtils {
  public:
   static int64_t GenUniqueNumber();
   static void ClearUniqueNumber();
+
+  static bool IsLoweringPassForceDisabledByPlatform() {
+    std::string npu_arch;
+    if (ge::GetAutofusePlatform(npu_arch) != ge::SUCCESS) {
+      return false;
+    }
+    return npu_arch == kLoweringForceDisableNpuArch;
+  }
 
   // 拷出符号Shape的所有维度（SymbolShape公开面只提供逐元素接口）
   static std::vector<ge::Expression> GetSymbolDims(const gert::SymbolShape &shape);

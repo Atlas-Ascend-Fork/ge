@@ -27,9 +27,11 @@
 #include "graph/utils/tensor_utils.h"
 #include "rt_external.h"
 
+#include <algorithm>
 #include <cinttypes>
 #include <cstdlib>
 #include <fstream>
+#include <functional>
 #include <map>
 #include <sstream>
 #include <sys/stat.h>
@@ -41,6 +43,8 @@
 #include "aicpu_task_struct.h"
 #include "engine/aicpu/kernel/aicpu_ext_info_handle.h"
 #include "common/om2/codegen/om2_aicpu_ext_info_handler.h"
+#include "common/om2/codegen/om2_code_printer.h"
+#include "common/helper/om2/om2_utils.h"
 #include "framework/common/gert_model_data_utils.h"
 #include "graph/ge_local_context.h"
 #include "common/helper/om2/om2_utils.h"
@@ -1460,7 +1464,12 @@ GeRootModelPtr CreateGeRootModelWithHcclOnlyOp() {
   return ge_root_model;
 }
 
-ProgramGenerator CreateProgramGenerator(GeRootModelPtr &ge_root_model, bool has_custom_kernel = false) {
+// patch：builder.Build 之后、生成器构造之前改写 codegen_model，用于构造生成器层面的特定输入形态
+// （如 refreshable 候选、不同输入数），不等价于完整编译链路产物
+using CodegenModelPatch = std::function<void(Om2CodegenModel &)>;
+
+ProgramGenerator CreateProgramGenerator(GeRootModelPtr &ge_root_model, bool has_custom_kernel = false,
+                                        const bool is_offline = false, const CodegenModelPatch &patch = nullptr) {
   static AstContext ast_ctx;
   static AstBuildContext ast(ast_ctx);
   // 旧 bool 形参语义为 eager∪portable 混合支持段开关：映射为 needs 的三个任务/状态位同时置位，
@@ -1485,9 +1494,12 @@ ProgramGenerator CreateProgramGenerator(GeRootModelPtr &ge_root_model, bool has_
   Om2CodegenModelBuilder builder;
   std::vector<gert::GertModelDataConstMeta> const_metas;
   std::vector<VarSlotMeta> var_metas;
-  if (builder.Build(ge_model, task_code_builders, codegen_model, const_metas, var_metas) != SUCCESS) {
+  if (builder.Build(ge_model, task_code_builders, codegen_model, const_metas, var_metas, is_offline) != SUCCESS) {
     ADD_FAILURE() << "[OM2] Failed to build om2 codegen model";
     return ProgramGenerator(ast, {}, Om2CodegenModel(), custom_needs);
+  }
+  if (patch != nullptr) {
+    patch(codegen_model);
   }
   codegen_model.artifact_name = codegen_model.model_name;
   return ProgramGenerator(ast, task_code_builders, std::move(codegen_model), custom_needs);
@@ -1874,6 +1886,7 @@ TEST_F(ProgramGeneratorUt, GenerateResourcesSource_Ok) {
   const std::string expected = R"(#line 1 "g1_resources.cpp"
 #include "g1_internal.h"
 
+#include "securec.h"
 namespace om2 {
 Om2Model::Om2Model(const char **bin_files, const void **bin_data, uint64_t *bin_size, size_t bin_num, void **constants, const GertModelVarContext *var_context, void *work_ptr, uint64_t *session_id, uint32_t model_id, void *instance_handle, const GertModelLoadCallbacks *callbacks)
   : constants_(constants), var_context_(var_context), model_handle_(nullptr), total_dev_mem_ptr_(work_ptr), owns_total_dev_mem_(false), session_id_(session_id), model_id_(model_id), instance_handle_(instance_handle), callbacks_(*callbacks), kernel_id_(0), session_scope_mem_ptr_(nullptr), is_external_rt_model_(false), is_external_streams_(false), is_external_notifies_(false), is_external_events_(false), is_external_labels_(false), is_stream_list_bind_(false) {
@@ -1892,7 +1905,7 @@ Om2Model::~Om2Model() {
   (void)ReleaseResources();
 }
 
-aclError Om2Model::InitResources(int32_t priority, uint64_t reuse_zero_copy, const GertModelExternalResources &external_resources) {
+aclError Om2Model::InitResources(int32_t priority, uint64_t reuse_zero_copy, const GertModelExternalResources &external_resources, uint64_t input_fusion_size) {
   OM2_LOGI("InitResources begin");
 
   OM2_LOGI("model_id=%u, InitResources: work_ptr=%p, work_size=%zu, zero_copy_size=%zu", model_id_, total_dev_mem_ptr_, kModelWorkSize, kModelZeroCopySize);
@@ -1945,6 +1958,8 @@ aclError Om2Model::InitResources(int32_t priority, uint64_t reuse_zero_copy, con
   auto bind0_flag = RT_HEAD_STREAM;
   OM2_CHK_STATUS(aclmdlRIBindStream(model_handle_, stream_list_[0], bind0_flag));
   is_stream_list_bind_ = true;
+  is_reuse_zero_copy_ = (reuse_zero_copy != 0);
+  (void)InitInputMergeBuffers(input_fusion_size);
   OM2_CHK_STATUS(args_table_.Init());
   OM2_CHK_STATUS(args_table_.ResolveActiveBases(total_dev_mem_ptr_));
   OM2_LOGI("InitResources done");
@@ -1953,6 +1968,7 @@ aclError Om2Model::InitResources(int32_t priority, uint64_t reuse_zero_copy, con
 
 aclError Om2Model::ReleaseResources() {
   OM2_LOGI("ReleaseResources begin");
+  (void)ReleaseInputMergeBuffer();
   if (is_stream_list_bind_) {
     for (auto stream : stream_list_) {
       OM2_CHK_STATUS(aclmdlRIUnbindStream(model_handle_, stream));
@@ -2010,6 +2026,88 @@ void Om2Model::GetStreamList(aclrtStream **streams, uint64_t *stream_num) {
   *streams = stream_list_.data();
   *stream_num = static_cast<uint64_t>(stream_list_.size());
 }
+
+aclError Om2Model::InitInputMergeBuffers(uint64_t input_fusion_size) {
+  if (is_reuse_zero_copy_) {
+    OM2_LOGI("[InputMergeCopy] reuseZeroCopyMemory is enabled or the external work memory excludes the "
+             "zero-copy region, input merge copy is disabled and refreshable host inputs will "
+             "be rejected.");
+    return ACL_SUCCESS;
+  }
+  if (input_fusion_size == 0U) {
+    OM2_LOGI("[InputMergeCopy] input fusion size is 0, input merge copy is disabled.");
+    return ACL_SUCCESS;
+  }
+  uint32_t candidate_count = 0U;
+  uint64_t merge_start_offset = UINT64_MAX;
+  uint64_t merge_end_offset = 0U;
+  for (size_t i = 0UL; i < static_cast<size_t>(INPUT_NUM); ++i) {
+    const HostInputEntry &entry = kHostInputTable[i];
+    input_merge_state_.is_candidate[i] =
+        ((entry.kind == HOST_INPUT_MERGEABLE) && (entry.memory_size <= input_fusion_size));
+    if (!input_merge_state_.is_candidate[i]) {
+      continue;
+    }
+    const uint64_t end_offset = entry.memory_offset + entry.memory_size;
+    if (end_offset < entry.memory_offset) {
+      OM2_LOGW("[InputMergeCopy] input[%zu] slot range overflow, input merge copy is disabled.", i);
+      return ACL_SUCCESS;
+    }
+    if (entry.memory_offset < merge_start_offset) {
+      merge_start_offset = entry.memory_offset;
+    }
+    if (end_offset > merge_end_offset) {
+      merge_end_offset = end_offset;
+    }
+    ++candidate_count;
+  }
+  if (candidate_count < 2U) {
+    OM2_LOGI("[InputMergeCopy] mergeable input count %u is less than 2, input merge copy is disabled.",
+             candidate_count);
+    return ACL_SUCCESS;
+  }
+  const uint64_t capacity = merge_end_offset - merge_start_offset;
+  const aclError malloc_ret = AclrtMalloc(&input_merge_state_.host_buf, static_cast<size_t>(capacity),
+                                           RT_MEMORY_HOST, 0U);
+  if ((malloc_ret != ACL_SUCCESS) || (input_merge_state_.host_buf == nullptr)) {
+    input_merge_state_.host_buf = nullptr;
+    OM2_LOGW("[InputMergeCopy] host staging buffer alloc failed, ret=%d, capacity=%" PRIu64
+             ", input merge copy is disabled; host inputs fall back to per-input H2D.",
+             static_cast<int32_t>(malloc_ret), capacity);
+    return ACL_SUCCESS;
+  }
+  if (memset_s(input_merge_state_.host_buf, static_cast<size_t>(capacity), 0, static_cast<size_t>(capacity)) != EOK) {
+    // 初始化失败时释放暂存区并禁用合并，host 输入回退为逐个 H2D；释放失败则保留指针，由释放流程重试
+    OM2_LOGW("[InputMergeCopy] staging buffer memset_s failed, capacity=%" PRIu64 ", input merge copy is disabled.",
+             capacity);
+    if (aclrtFreeHost(input_merge_state_.host_buf) == ACL_SUCCESS) {
+      input_merge_state_.host_buf = nullptr;
+    }
+    return ACL_SUCCESS;
+  }
+  input_merge_state_.start_offset = merge_start_offset;
+  input_merge_state_.capacity = capacity;
+  input_merge_state_.enabled = true;
+  OM2_LOGI("[InputMergeCopy] enabled: threshold=%" PRIu64 ", candidates=%u, start_offset=%" PRIu64
+           ", capacity=%" PRIu64 ", staging buffer=%p.",
+           input_fusion_size, candidate_count, merge_start_offset, capacity, input_merge_state_.host_buf);
+  return ACL_SUCCESS;
+}
+
+void Om2Model::ReleaseInputMergeBuffer() {
+  if (input_merge_state_.host_buf != nullptr) {
+    const aclError free_ret = aclrtFreeHost(input_merge_state_.host_buf);
+    if (free_ret != ACL_SUCCESS) {
+      // 释放失败时保留指针：析构会再次进入本函数，可重试释放
+      OM2_LOGW("[InputMergeCopy] aclrtFreeHost failed, ret=%d.", static_cast<int32_t>(free_ret));
+    } else {
+      input_merge_state_.host_buf = nullptr;
+    }
+  }
+  OM2_LOGI("[InputMergeCopy] merged frames=%" PRIu64 ", single member frames=%" PRIu64 ".",
+           input_merge_state_.frame_count, input_merge_state_.single_count);
+}
+
 } // namespace om2)";
   ASSERT_EQ(outputs[GeneratedFileIndex::kResourcesFile], expected + "\n");
 }
@@ -2328,6 +2426,33 @@ constexpr int32_t INPUT_NUM = 2;
 constexpr int32_t OUTPUT_NUM = 1;
 constexpr size_t kModelWorkSize = 2048UL;
 constexpr size_t kModelZeroCopySize = 0UL;
+enum HostInputKind : uint32_t {
+  HOST_INPUT_SINGLE = 0U,      // 单独拷贝：H2D 到自己的槽位后刷新 args
+  HOST_INPUT_MERGEABLE = 1U,   // 潜在合并候选：地址可刷新、size 在 (0, 上限] 内、非 host 标记输入
+  HOST_INPUT_ADDR_FIXED = 2U,  // 地址编译期固定（拷贝模式）：落位后免刷新 args
+};
+
+struct HostInputEntry {
+  uint64_t memory_offset;
+  uint64_t memory_size;
+  HostInputKind kind;
+};
+
+// 输入合并拷贝的运行期状态（仅数据，不含方法）
+struct InputMergeState {
+  bool enabled = false;    // 合并拷贝是否启用
+  void *host_buf = nullptr;  // host 暂存区
+  uint64_t start_offset = 0U;  // 合并范围起点（设备内存偏移）
+  uint64_t capacity = 0U;  // 暂存区大小（字节）
+  std::array<bool, static_cast<size_t>(INPUT_NUM)> is_candidate{};  // 每个输入是否为合并候选
+  uint64_t frame_count = 0U;  // 统计：发生合并的帧数
+  uint64_t single_count = 0U;  // 统计：仅有单个成员的帧数
+};
+
+static constexpr HostInputEntry kHostInputTable[INPUT_NUM] = {
+  {1024UL, 0UL, HOST_INPUT_ADDR_FIXED},
+  {1024UL, 0UL, HOST_INPUT_ADDR_FIXED},
+};
 inline aclError AclrtMalloc(void **ptr, size_t size, uint32_t mem_type, uint16_t module_id) {
   *ptr = nullptr;
   if (size == 0U) {
@@ -2850,7 +2975,7 @@ class Om2Model {
   public:
     Om2Model(const char **bin_files, const void **bin_data, uint64_t *bin_size, size_t bin_num, void **constants, const GertModelVarContext *var_context, void *work_ptr, uint64_t *session_id, uint32_t model_id, void *instance_handle, const GertModelLoadCallbacks *callbacks);
     ~Om2Model();
-    aclError InitResources(int32_t priority, uint64_t reuse_zero_copy, const GertModelExternalResources &external_resources);
+    aclError InitResources(int32_t priority, uint64_t reuse_zero_copy, const GertModelExternalResources &external_resources, uint64_t input_fusion_size);
     aclError RegisterKernels();
     aclError Load(const GertModelLoadCallbacks *callbacks);
     aclmdlRI GetRtModelHandle();
@@ -2884,6 +3009,11 @@ class Om2Model {
     bool owns_total_dev_mem_ = false;
     bool is_stream_list_bind_;
     std::unordered_map<std::string, BinDataInfo> bin_info_map_;
+    bool is_reuse_zero_copy_ = false;
+    InputMergeState input_merge_state_{};
+    aclError InitInputMergeBuffers(uint64_t input_fusion_size);
+    void ReleaseInputMergeBuffer();
+    aclError ProcessHostInputs(gert::Tensor **input_data, aclrtStream exe_stream, bool is_async);
     Om2ArgsTable args_table_;
     uint64_t *session_id_;
     void *step_id_dev_addr_ = nullptr;
@@ -2918,7 +3048,8 @@ class Om2Model {
   EXPECT_NE(internal_header.find("ACL_RT_MEM_ATTR_MODULE_ID"), std::string::npos);
   EXPECT_NE(internal_header.find("    case RT_MEMORY_HBM:\n    default:\n      return aclrtMallocWithCfg"),
             std::string::npos);
-  EXPECT_EQ(internal_header.find("reuse_zero_copy_"), std::string::npos);
+  EXPECT_EQ(internal_header.find("bool reuse_zero_copy_"), std::string::npos);
+  EXPECT_EQ(internal_header.find("uint64_t reuse_zero_copy_"), std::string::npos);
 }
 
 TEST_F(ProgramGeneratorUt, GenerateKernelRegSource_Ok) {
@@ -3128,7 +3259,6 @@ TEST_F(ProgramGeneratorUt, GenerateLoadAndRunSource_Ok) {
 
   const std::string expected = R"(#line 1 "g1_load_and_run.cpp"
 #include "g1_internal.h"
-#include "mmpa/mmpa_api.h"
 #include "securec.h"
 
 namespace om2 {
@@ -3174,7 +3304,7 @@ aclError AssembleOm2TaskInfo(GertModelTaskDesc *task_info, const char *op_name, 
   task_info->task_id = task_id;
   task_info->stream_id = stream_id;
   task_info->context_id = 0U;
-  task_info->thread_id = static_cast<uint32_t>(mmGetTid());
+  task_info->thread_id = 0U;
   task_info->block_dim = block_dim;
   task_info->op_desc_id = op_desc_id;
   task_info->args_base = args_base;
@@ -3608,10 +3738,23 @@ aclError Om2Model::RunAsync(aclrtStream &exe_stream, size_t input_count, gert::T
   auto input_data_0_tensor = input_data[0];
   auto input_data_1_tensor = input_data[1];
   auto output_data_0_tensor = output_data[0];
+  OM2_CHK_STATUS(ProcessHostInputs(input_data, exe_stream, true));
   auto dev_input0_ptr = GET_ADDR(total_dev_mem_ptr_, 1024);
-  OM2_CHK_STATUS(aclrtMemcpyAsync(dev_input0_ptr, input_data_0_tensor->GetSize(), input_data_0_tensor->GetAddr(), input_data_0_tensor->GetSize(), ACL_MEMCPY_DEVICE_TO_DEVICE, exe_stream));
+  if (!gert::TensorPlacementUtils::IsOnHost(input_data_0_tensor->GetPlacement()) && (input_data_0_tensor->GetSize() > 0UL)) {
+    if (input_data_0_tensor->GetSize() > 0U) {
+      OM2_LOGE("input tensor size %zu exceeds model input size %lu, index=%u", input_data_0_tensor->GetSize(), 0U, 0U);
+      return ACL_ERROR_FAILURE;
+    }
+    OM2_CHK_STATUS(aclrtMemcpyAsync(dev_input0_ptr, input_data_0_tensor->GetSize(), input_data_0_tensor->GetAddr(), input_data_0_tensor->GetSize(), ACL_MEMCPY_DEVICE_TO_DEVICE, exe_stream));
+  }
   auto dev_input1_ptr = GET_ADDR(total_dev_mem_ptr_, 1024);
-  OM2_CHK_STATUS(aclrtMemcpyAsync(dev_input1_ptr, input_data_1_tensor->GetSize(), input_data_1_tensor->GetAddr(), input_data_1_tensor->GetSize(), ACL_MEMCPY_DEVICE_TO_DEVICE, exe_stream));
+  if (!gert::TensorPlacementUtils::IsOnHost(input_data_1_tensor->GetPlacement()) && (input_data_1_tensor->GetSize() > 0UL)) {
+    if (input_data_1_tensor->GetSize() > 0U) {
+      OM2_LOGE("input tensor size %zu exceeds model input size %lu, index=%u", input_data_1_tensor->GetSize(), 0U, 1U);
+      return ACL_ERROR_FAILURE;
+    }
+    OM2_CHK_STATUS(aclrtMemcpyAsync(dev_input1_ptr, input_data_1_tensor->GetSize(), input_data_1_tensor->GetAddr(), input_data_1_tensor->GetSize(), ACL_MEMCPY_DEVICE_TO_DEVICE, exe_stream));
+  }
   OM2_CHK_STATUS(args_table_.UpdateHostArgs(1, 0, reinterpret_cast<uintptr_t>(output_data_0_tensor->GetAddr())));
   if ((run_callbacks != nullptr) && (run_callbacks->report_run_info_preprocess != nullptr)) {
     GertModelRunReportInfo _r = {sizeof(GertModelRunReportInfo), model_id_, exe_stream, 1ULL};
@@ -3640,10 +3783,23 @@ aclError Om2Model::Run(size_t input_count, gert::Tensor **input_data, size_t out
   auto input_data_0_tensor = input_data[0];
   auto input_data_1_tensor = input_data[1];
   auto output_data_0_tensor = output_data[0];
+  OM2_CHK_STATUS(ProcessHostInputs(input_data, nullptr, false));
   auto dev_input0_ptr = GET_ADDR(total_dev_mem_ptr_, 1024);
-  OM2_CHK_STATUS(aclrtMemcpy(dev_input0_ptr, input_data_0_tensor->GetSize(), input_data_0_tensor->GetAddr(), input_data_0_tensor->GetSize(), ACL_MEMCPY_DEVICE_TO_DEVICE));
+  if (!gert::TensorPlacementUtils::IsOnHost(input_data_0_tensor->GetPlacement()) && (input_data_0_tensor->GetSize() > 0UL)) {
+    if (input_data_0_tensor->GetSize() > 0U) {
+      OM2_LOGE("input tensor size %zu exceeds model input size %lu, index=%u", input_data_0_tensor->GetSize(), 0U, 0U);
+      return ACL_ERROR_FAILURE;
+    }
+    OM2_CHK_STATUS(aclrtMemcpy(dev_input0_ptr, input_data_0_tensor->GetSize(), input_data_0_tensor->GetAddr(), input_data_0_tensor->GetSize(), ACL_MEMCPY_DEVICE_TO_DEVICE));
+  }
   auto dev_input1_ptr = GET_ADDR(total_dev_mem_ptr_, 1024);
-  OM2_CHK_STATUS(aclrtMemcpy(dev_input1_ptr, input_data_1_tensor->GetSize(), input_data_1_tensor->GetAddr(), input_data_1_tensor->GetSize(), ACL_MEMCPY_DEVICE_TO_DEVICE));
+  if (!gert::TensorPlacementUtils::IsOnHost(input_data_1_tensor->GetPlacement()) && (input_data_1_tensor->GetSize() > 0UL)) {
+    if (input_data_1_tensor->GetSize() > 0U) {
+      OM2_LOGE("input tensor size %zu exceeds model input size %lu, index=%u", input_data_1_tensor->GetSize(), 0U, 1U);
+      return ACL_ERROR_FAILURE;
+    }
+    OM2_CHK_STATUS(aclrtMemcpy(dev_input1_ptr, input_data_1_tensor->GetSize(), input_data_1_tensor->GetAddr(), input_data_1_tensor->GetSize(), ACL_MEMCPY_DEVICE_TO_DEVICE));
+  }
   OM2_CHK_STATUS(args_table_.UpdateHostArgs(1, 0, reinterpret_cast<uintptr_t>(output_data_0_tensor->GetAddr())));
   if ((run_callbacks != nullptr) && (run_callbacks->report_run_info_preprocess != nullptr)) {
     GertModelRunReportInfo _r = {sizeof(GertModelRunReportInfo), model_id_, nullptr, 0ULL};
@@ -3661,6 +3817,144 @@ aclError Om2Model::Run(size_t input_count, gert::Tensor **input_data, size_t out
   OM2_LOGI("Run done");
   return ACL_SUCCESS;
 }
+
+static inline bool IsHostInputMergeCandidate(size_t index, gert::Tensor *tensor,
+                                             const std::array<bool, static_cast<size_t>(INPUT_NUM)> &is_candidate) {
+  return gert::TensorPlacementUtils::IsOnHost(tensor->GetPlacement()) &&
+         (kHostInputTable[index].kind == HOST_INPUT_MERGEABLE) && is_candidate[index];
+}
+
+// H2H 入暂存：偏移越界、剩余空间不足、拷贝失败三重校验，任一失败即报错
+static inline aclError StageHostInput(uint8_t *stage_buf, uint64_t capacity, uint64_t offset,
+                                     const void *src, uint64_t size, size_t index) {
+  if ((offset > capacity) || (size > (capacity - offset))) {
+    OM2_LOGE("[InputMergeCopy] input[%zu] staging out of range, offset=%" PRIu64 ", size=%" PRIu64
+             ", capacity=%" PRIu64 ".", index, offset, size, capacity);
+    return ACL_ERROR_FAILURE;
+  }
+  if (memcpy_s(stage_buf + offset, static_cast<size_t>(capacity - offset), src,
+                static_cast<size_t>(size)) != EOK) {
+    OM2_LOGE("[InputMergeCopy] input[%zu] staging memcpy_s failed, size=%" PRIu64 ".", index, size);
+    return ACL_ERROR_FAILURE;
+  }
+  return ACL_SUCCESS;
+}
+
+// 与 V1 一致（DavinciModel::CopyInputForNoZeroCopy）：用户缓冲区大于模型输入时只搬模型所需大小。
+// 模型输入大小为 0（大小未知或空输入）而用户给了数据时，无法确定安全的拷贝长度，按越界处理
+static inline bool GetHostInputCopySize(const gert::Tensor &tensor, const HostInputEntry &entry,
+                                        uint64_t &copy_size) {
+  const uint64_t user_size = static_cast<uint64_t>(tensor.GetSize());
+  if ((entry.memory_size == 0U) && (user_size > 0U)) {
+    return false;
+  }
+  copy_size = (user_size > entry.memory_size) ? entry.memory_size : user_size;
+  return true;
+}
+
+// 与 V1 一致按执行模式选择接口：同步模式走 aclrtMemcpy；异步模式一律走备份式异步 H2D（exe_stream 为空即
+// 默认流），调用返回后调用方的 host buffer 即可复用
+static inline aclError HostToDevice(void *dst, size_t dst_size, const void *src, size_t size,
+                                   aclrtStream exe_stream, bool is_async) {
+  if (size == 0U) {
+    return ACL_SUCCESS;
+  }
+  if (!is_async) {
+    return aclrtMemcpy(dst, dst_size, src, size, ACL_MEMCPY_HOST_TO_DEVICE);
+  }
+  return aclrtMemcpyAsync(dst, dst_size, src, size, ACL_MEMCPY_HOST_TO_BUF_TO_DEVICE, exe_stream);
+}
+
+// host 输入搬运：入口拒检（仅 reuse）→ 扫描成组（合并 H2H + 单次 H2D）→ 其余 host 输入逐个 H2D 入槽位。
+// 只搬数据不改写 args：地址由随后的逐输入刷新按输入位置选择（host 指向槽位，device 指向用户地址）。
+// 循环查 kHostInputTable，代码尺寸与输入数无关；全路径每帧零分配。
+aclError Om2Model::ProcessHostInputs(gert::Tensor **input_data, aclrtStream exe_stream, bool is_async) {
+  // 入口拒检（与 V1 的 CheckHostPlacementZeroCopyMemory 一致）：零拷贝槽位没有内存背书时（reuse 模式，
+  // 或外置工作内存不含零拷贝区），数据需要落进零拷贝区的输入必须位于 device
+  if (is_reuse_zero_copy_) {
+    for (size_t i = 0UL; i < static_cast<size_t>(INPUT_NUM); ++i) {
+      if ((kHostInputTable[i].kind != HOST_INPUT_ADDR_FIXED) &&
+          gert::TensorPlacementUtils::IsOnHost(input_data[i]->GetPlacement())) {
+        OM2_LOGE("[InputMergeCopy] input[%zu] is host memory while reuseZeroCopyMemory is enabled "
+                 "or the external work memory excludes the zero-copy region; refreshable input must "
+                 "be device memory, use device input, disable reuseZeroCopyMemory, or provide work "
+                 "memory covering the zero-copy region, then reload.", i);
+        return ACL_ERROR_GE_PARAM_INVALID;
+      }
+    }
+  }
+  // 扫描成组：合并候选 >= 2 时 H2H 对号入座后单次 H2D 落 FM 首候选槽位
+  bool merged = false;
+  if (input_merge_state_.enabled) {
+    uint32_t merge_count = 0U;
+    uint64_t merge_span = 0U;
+    for (size_t i = 0UL; i < static_cast<size_t>(INPUT_NUM); ++i) {
+      if (!IsHostInputMergeCandidate(i, input_data[i], input_merge_state_.is_candidate)) {
+        continue;
+      }
+      uint64_t copy_size = 0U;
+      if (!GetHostInputCopySize(*input_data[i], kHostInputTable[i], copy_size)) {
+        OM2_LOGE("[InputMergeCopy] input[%zu] size %zu exceeds model input size %" PRIu64 ".", i,
+                 input_data[i]->GetSize(), kHostInputTable[i].memory_size);
+        return ACL_ERROR_FAILURE;
+      }
+      const uint64_t member_end =
+          kHostInputTable[i].memory_offset + kHostInputTable[i].memory_size - input_merge_state_.start_offset;
+      if (member_end > merge_span) {
+        merge_span = member_end;
+      }
+      ++merge_count;
+    }
+    if (merge_count >= 2U) {
+      for (size_t i = 0UL; i < static_cast<size_t>(INPUT_NUM); ++i) {
+        if (!IsHostInputMergeCandidate(i, input_data[i], input_merge_state_.is_candidate)) {
+          continue;
+        }
+        uint64_t copy_size = 0U;
+        if (!GetHostInputCopySize(*input_data[i], kHostInputTable[i], copy_size) || (copy_size == 0U)) {
+          continue;  // 越界输入已在扫描阶段报错；空输入无数据可搬
+        }
+        OM2_CHK_STATUS(StageHostInput(static_cast<uint8_t *>(input_merge_state_.host_buf),
+                                      input_merge_state_.capacity,
+                                      kHostInputTable[i].memory_offset - input_merge_state_.start_offset,
+                                      input_data[i]->GetAddr(), copy_size, i),
+                       "[InputMergeCopy] stage input[%zu] failed.", i);
+      }
+      OM2_CHK_STATUS(HostToDevice(GET_ADDR(total_dev_mem_ptr_, input_merge_state_.start_offset), merge_span,
+                                  input_merge_state_.host_buf, merge_span, exe_stream, is_async),
+                     "[InputMergeCopy] merged H2D failed, span=%" PRIu64 ".", merge_span);
+      merged = true;
+      ++input_merge_state_.frame_count;
+    } else if (merge_count == 1U) {
+      ++input_merge_state_.single_count;
+    }
+  }
+  // 其余 host 输入逐个 H2D 直投自己的槽位；空输入无数据可搬
+  for (size_t i = 0UL; i < static_cast<size_t>(INPUT_NUM); ++i) {
+    gert::Tensor *tensor = input_data[i];
+    if (!gert::TensorPlacementUtils::IsOnHost(tensor->GetPlacement())) {
+      continue;  // device 输入由逐输入处理刷新为用户地址或 D2D 入槽位
+    }
+    if (merged && IsHostInputMergeCandidate(i, tensor, input_merge_state_.is_candidate)) {
+      continue;  // 已随合并 H2D 落位
+    }
+    const HostInputEntry &entry = kHostInputTable[i];
+    uint64_t copy_size = 0U;
+    if (!GetHostInputCopySize(*tensor, entry, copy_size)) {
+      OM2_LOGE("[InputMergeCopy] input[%zu] size %zu exceeds model input size %" PRIu64 ".", i,
+               tensor->GetSize(), entry.memory_size);
+      return ACL_ERROR_FAILURE;
+    }
+    if (copy_size == 0U) {
+      continue;  // 空输入无数据可搬
+    }
+    OM2_CHK_STATUS(HostToDevice(GET_ADDR(total_dev_mem_ptr_, entry.memory_offset),
+                                static_cast<size_t>(entry.memory_size), tensor->GetAddr(), static_cast<size_t>(copy_size),
+                                exe_stream, is_async),
+                   "[InputMergeCopy] H2D input[%zu] failed.", i);
+  }
+  return ACL_SUCCESS;
+}
 } // namespace om2
 // ==================== model load/run/unload api ====================
 
@@ -3673,6 +3967,15 @@ int32_t GertModelLoad(const struct GertModelLoadConfig *config, GertModelHandle 
   if (output != nullptr) {
     OM2_LOGE("GertModelLoad: output is reserved, should be null");
     return ACL_ERROR_FAILURE;
+  }
+  // host 输入合并拷贝阈值：仅当调用方结构体覆盖 options 及其 input_fusion_size 字段时读取，否则按 0（关闭）处理
+  uint64_t input_fusion_size = 0U;
+  if ((config->struct_size >= offsetof(GertModelLoadConfig, options) + sizeof(config->options)) &&
+      (config->options != nullptr)) {
+    if (config->options->struct_size >=
+        offsetof(GertModelLoadOptions, input_fusion_size) + sizeof(config->options->input_fusion_size)) {
+      input_fusion_size = config->options->input_fusion_size;
+    }
   }
   // Create Model
   auto *obj = new om2::Om2Model(config->bin_files, config->bin_data, config->bin_size,
@@ -3690,7 +3993,8 @@ int32_t GertModelLoad(const struct GertModelLoadConfig *config, GertModelHandle 
                                  config->external_streams, config->external_stream_num,
                                  config->external_notifies, config->external_notify_num,
                                  config->external_events, config->external_event_num,
-                                 config->external_labels, config->external_label_num});
+                                 config->external_labels, config->external_label_num},
+                                input_fusion_size);
   if (ret != ACL_SUCCESS) {
     OM2_LOGE("GertModelLoad: InitResources failed, ret: %d", ret);
     delete obj;
@@ -3704,8 +4008,8 @@ int32_t GertModelLoad(const struct GertModelLoadConfig *config, GertModelHandle 
   }
   *model_handle = reinterpret_cast<GertModelHandle>(obj);
   OM2_LOGI("GertModelLoad: handle=%p, model_id=%" PRIu64 ", priority=%" PRIi64 ","
-           " bin_num=%" PRIu64 "", *model_handle, config->model_id,
-           config->priority, config->bin_num);
+           " bin_num=%" PRIu64 ", input_fusion_size=%" PRIu64 "", *model_handle, config->model_id,
+           config->priority, config->bin_num, input_fusion_size);
   // Load Model
   return static_cast<om2::Om2Model *>(*model_handle)->Load(config->callbacks);
 }
@@ -3830,7 +4134,6 @@ TEST_F(ProgramGeneratorUt, GenerateLoadAndRunSource2_Ok) {
 
   const std::string expected = R"(#line 1 "g1_load_and_run.cpp"
 #include "g1_internal.h"
-#include "mmpa/mmpa_api.h"
 #include "securec.h"
 
 namespace om2 {
@@ -3876,7 +4179,7 @@ aclError AssembleOm2TaskInfo(GertModelTaskDesc *task_info, const char *op_name, 
   task_info->task_id = task_id;
   task_info->stream_id = stream_id;
   task_info->context_id = 0U;
-  task_info->thread_id = static_cast<uint32_t>(mmGetTid());
+  task_info->thread_id = 0U;
   task_info->block_dim = block_dim;
   task_info->op_desc_id = op_desc_id;
   task_info->args_base = args_base;
@@ -4310,10 +4613,23 @@ aclError Om2Model::RunAsync(aclrtStream &exe_stream, size_t input_count, gert::T
   auto input_data_0_tensor = input_data[0];
   auto input_data_1_tensor = input_data[1];
   auto output_data_0_tensor = output_data[0];
+  OM2_CHK_STATUS(ProcessHostInputs(input_data, exe_stream, true));
   auto dev_input0_ptr = GET_ADDR(total_dev_mem_ptr_, 1024);
-  OM2_CHK_STATUS(aclrtMemcpyAsync(dev_input0_ptr, input_data_0_tensor->GetSize(), input_data_0_tensor->GetAddr(), input_data_0_tensor->GetSize(), ACL_MEMCPY_DEVICE_TO_DEVICE, exe_stream));
+  if (!gert::TensorPlacementUtils::IsOnHost(input_data_0_tensor->GetPlacement()) && (input_data_0_tensor->GetSize() > 0UL)) {
+    if (input_data_0_tensor->GetSize() > 0U) {
+      OM2_LOGE("input tensor size %zu exceeds model input size %lu, index=%u", input_data_0_tensor->GetSize(), 0U, 0U);
+      return ACL_ERROR_FAILURE;
+    }
+    OM2_CHK_STATUS(aclrtMemcpyAsync(dev_input0_ptr, input_data_0_tensor->GetSize(), input_data_0_tensor->GetAddr(), input_data_0_tensor->GetSize(), ACL_MEMCPY_DEVICE_TO_DEVICE, exe_stream));
+  }
   auto dev_input1_ptr = GET_ADDR(total_dev_mem_ptr_, 1024);
-  OM2_CHK_STATUS(aclrtMemcpyAsync(dev_input1_ptr, input_data_1_tensor->GetSize(), input_data_1_tensor->GetAddr(), input_data_1_tensor->GetSize(), ACL_MEMCPY_DEVICE_TO_DEVICE, exe_stream));
+  if (!gert::TensorPlacementUtils::IsOnHost(input_data_1_tensor->GetPlacement()) && (input_data_1_tensor->GetSize() > 0UL)) {
+    if (input_data_1_tensor->GetSize() > 0U) {
+      OM2_LOGE("input tensor size %zu exceeds model input size %lu, index=%u", input_data_1_tensor->GetSize(), 0U, 1U);
+      return ACL_ERROR_FAILURE;
+    }
+    OM2_CHK_STATUS(aclrtMemcpyAsync(dev_input1_ptr, input_data_1_tensor->GetSize(), input_data_1_tensor->GetAddr(), input_data_1_tensor->GetSize(), ACL_MEMCPY_DEVICE_TO_DEVICE, exe_stream));
+  }
   OM2_CHK_STATUS(args_table_.UpdateHostArgs(1, 0, reinterpret_cast<uintptr_t>(output_data_0_tensor->GetAddr())));
   if ((run_callbacks != nullptr) && (run_callbacks->report_run_info_preprocess != nullptr)) {
     GertModelRunReportInfo _r = {sizeof(GertModelRunReportInfo), model_id_, exe_stream, 1ULL};
@@ -4342,10 +4658,23 @@ aclError Om2Model::Run(size_t input_count, gert::Tensor **input_data, size_t out
   auto input_data_0_tensor = input_data[0];
   auto input_data_1_tensor = input_data[1];
   auto output_data_0_tensor = output_data[0];
+  OM2_CHK_STATUS(ProcessHostInputs(input_data, nullptr, false));
   auto dev_input0_ptr = GET_ADDR(total_dev_mem_ptr_, 1024);
-  OM2_CHK_STATUS(aclrtMemcpy(dev_input0_ptr, input_data_0_tensor->GetSize(), input_data_0_tensor->GetAddr(), input_data_0_tensor->GetSize(), ACL_MEMCPY_DEVICE_TO_DEVICE));
+  if (!gert::TensorPlacementUtils::IsOnHost(input_data_0_tensor->GetPlacement()) && (input_data_0_tensor->GetSize() > 0UL)) {
+    if (input_data_0_tensor->GetSize() > 0U) {
+      OM2_LOGE("input tensor size %zu exceeds model input size %lu, index=%u", input_data_0_tensor->GetSize(), 0U, 0U);
+      return ACL_ERROR_FAILURE;
+    }
+    OM2_CHK_STATUS(aclrtMemcpy(dev_input0_ptr, input_data_0_tensor->GetSize(), input_data_0_tensor->GetAddr(), input_data_0_tensor->GetSize(), ACL_MEMCPY_DEVICE_TO_DEVICE));
+  }
   auto dev_input1_ptr = GET_ADDR(total_dev_mem_ptr_, 1024);
-  OM2_CHK_STATUS(aclrtMemcpy(dev_input1_ptr, input_data_1_tensor->GetSize(), input_data_1_tensor->GetAddr(), input_data_1_tensor->GetSize(), ACL_MEMCPY_DEVICE_TO_DEVICE));
+  if (!gert::TensorPlacementUtils::IsOnHost(input_data_1_tensor->GetPlacement()) && (input_data_1_tensor->GetSize() > 0UL)) {
+    if (input_data_1_tensor->GetSize() > 0U) {
+      OM2_LOGE("input tensor size %zu exceeds model input size %lu, index=%u", input_data_1_tensor->GetSize(), 0U, 1U);
+      return ACL_ERROR_FAILURE;
+    }
+    OM2_CHK_STATUS(aclrtMemcpy(dev_input1_ptr, input_data_1_tensor->GetSize(), input_data_1_tensor->GetAddr(), input_data_1_tensor->GetSize(), ACL_MEMCPY_DEVICE_TO_DEVICE));
+  }
   OM2_CHK_STATUS(args_table_.UpdateHostArgs(1, 0, reinterpret_cast<uintptr_t>(output_data_0_tensor->GetAddr())));
   if ((run_callbacks != nullptr) && (run_callbacks->report_run_info_preprocess != nullptr)) {
     GertModelRunReportInfo _r = {sizeof(GertModelRunReportInfo), model_id_, nullptr, 0ULL};
@@ -4363,6 +4692,144 @@ aclError Om2Model::Run(size_t input_count, gert::Tensor **input_data, size_t out
   OM2_LOGI("Run done");
   return ACL_SUCCESS;
 }
+
+static inline bool IsHostInputMergeCandidate(size_t index, gert::Tensor *tensor,
+                                             const std::array<bool, static_cast<size_t>(INPUT_NUM)> &is_candidate) {
+  return gert::TensorPlacementUtils::IsOnHost(tensor->GetPlacement()) &&
+         (kHostInputTable[index].kind == HOST_INPUT_MERGEABLE) && is_candidate[index];
+}
+
+// H2H 入暂存：偏移越界、剩余空间不足、拷贝失败三重校验，任一失败即报错
+static inline aclError StageHostInput(uint8_t *stage_buf, uint64_t capacity, uint64_t offset,
+                                     const void *src, uint64_t size, size_t index) {
+  if ((offset > capacity) || (size > (capacity - offset))) {
+    OM2_LOGE("[InputMergeCopy] input[%zu] staging out of range, offset=%" PRIu64 ", size=%" PRIu64
+             ", capacity=%" PRIu64 ".", index, offset, size, capacity);
+    return ACL_ERROR_FAILURE;
+  }
+  if (memcpy_s(stage_buf + offset, static_cast<size_t>(capacity - offset), src,
+                static_cast<size_t>(size)) != EOK) {
+    OM2_LOGE("[InputMergeCopy] input[%zu] staging memcpy_s failed, size=%" PRIu64 ".", index, size);
+    return ACL_ERROR_FAILURE;
+  }
+  return ACL_SUCCESS;
+}
+
+// 与 V1 一致（DavinciModel::CopyInputForNoZeroCopy）：用户缓冲区大于模型输入时只搬模型所需大小。
+// 模型输入大小为 0（大小未知或空输入）而用户给了数据时，无法确定安全的拷贝长度，按越界处理
+static inline bool GetHostInputCopySize(const gert::Tensor &tensor, const HostInputEntry &entry,
+                                        uint64_t &copy_size) {
+  const uint64_t user_size = static_cast<uint64_t>(tensor.GetSize());
+  if ((entry.memory_size == 0U) && (user_size > 0U)) {
+    return false;
+  }
+  copy_size = (user_size > entry.memory_size) ? entry.memory_size : user_size;
+  return true;
+}
+
+// 与 V1 一致按执行模式选择接口：同步模式走 aclrtMemcpy；异步模式一律走备份式异步 H2D（exe_stream 为空即
+// 默认流），调用返回后调用方的 host buffer 即可复用
+static inline aclError HostToDevice(void *dst, size_t dst_size, const void *src, size_t size,
+                                   aclrtStream exe_stream, bool is_async) {
+  if (size == 0U) {
+    return ACL_SUCCESS;
+  }
+  if (!is_async) {
+    return aclrtMemcpy(dst, dst_size, src, size, ACL_MEMCPY_HOST_TO_DEVICE);
+  }
+  return aclrtMemcpyAsync(dst, dst_size, src, size, ACL_MEMCPY_HOST_TO_BUF_TO_DEVICE, exe_stream);
+}
+
+// host 输入搬运：入口拒检（仅 reuse）→ 扫描成组（合并 H2H + 单次 H2D）→ 其余 host 输入逐个 H2D 入槽位。
+// 只搬数据不改写 args：地址由随后的逐输入刷新按输入位置选择（host 指向槽位，device 指向用户地址）。
+// 循环查 kHostInputTable，代码尺寸与输入数无关；全路径每帧零分配。
+aclError Om2Model::ProcessHostInputs(gert::Tensor **input_data, aclrtStream exe_stream, bool is_async) {
+  // 入口拒检（与 V1 的 CheckHostPlacementZeroCopyMemory 一致）：零拷贝槽位没有内存背书时（reuse 模式，
+  // 或外置工作内存不含零拷贝区），数据需要落进零拷贝区的输入必须位于 device
+  if (is_reuse_zero_copy_) {
+    for (size_t i = 0UL; i < static_cast<size_t>(INPUT_NUM); ++i) {
+      if ((kHostInputTable[i].kind != HOST_INPUT_ADDR_FIXED) &&
+          gert::TensorPlacementUtils::IsOnHost(input_data[i]->GetPlacement())) {
+        OM2_LOGE("[InputMergeCopy] input[%zu] is host memory while reuseZeroCopyMemory is enabled "
+                 "or the external work memory excludes the zero-copy region; refreshable input must "
+                 "be device memory, use device input, disable reuseZeroCopyMemory, or provide work "
+                 "memory covering the zero-copy region, then reload.", i);
+        return ACL_ERROR_GE_PARAM_INVALID;
+      }
+    }
+  }
+  // 扫描成组：合并候选 >= 2 时 H2H 对号入座后单次 H2D 落 FM 首候选槽位
+  bool merged = false;
+  if (input_merge_state_.enabled) {
+    uint32_t merge_count = 0U;
+    uint64_t merge_span = 0U;
+    for (size_t i = 0UL; i < static_cast<size_t>(INPUT_NUM); ++i) {
+      if (!IsHostInputMergeCandidate(i, input_data[i], input_merge_state_.is_candidate)) {
+        continue;
+      }
+      uint64_t copy_size = 0U;
+      if (!GetHostInputCopySize(*input_data[i], kHostInputTable[i], copy_size)) {
+        OM2_LOGE("[InputMergeCopy] input[%zu] size %zu exceeds model input size %" PRIu64 ".", i,
+                 input_data[i]->GetSize(), kHostInputTable[i].memory_size);
+        return ACL_ERROR_FAILURE;
+      }
+      const uint64_t member_end =
+          kHostInputTable[i].memory_offset + kHostInputTable[i].memory_size - input_merge_state_.start_offset;
+      if (member_end > merge_span) {
+        merge_span = member_end;
+      }
+      ++merge_count;
+    }
+    if (merge_count >= 2U) {
+      for (size_t i = 0UL; i < static_cast<size_t>(INPUT_NUM); ++i) {
+        if (!IsHostInputMergeCandidate(i, input_data[i], input_merge_state_.is_candidate)) {
+          continue;
+        }
+        uint64_t copy_size = 0U;
+        if (!GetHostInputCopySize(*input_data[i], kHostInputTable[i], copy_size) || (copy_size == 0U)) {
+          continue;  // 越界输入已在扫描阶段报错；空输入无数据可搬
+        }
+        OM2_CHK_STATUS(StageHostInput(static_cast<uint8_t *>(input_merge_state_.host_buf),
+                                      input_merge_state_.capacity,
+                                      kHostInputTable[i].memory_offset - input_merge_state_.start_offset,
+                                      input_data[i]->GetAddr(), copy_size, i),
+                       "[InputMergeCopy] stage input[%zu] failed.", i);
+      }
+      OM2_CHK_STATUS(HostToDevice(GET_ADDR(total_dev_mem_ptr_, input_merge_state_.start_offset), merge_span,
+                                  input_merge_state_.host_buf, merge_span, exe_stream, is_async),
+                     "[InputMergeCopy] merged H2D failed, span=%" PRIu64 ".", merge_span);
+      merged = true;
+      ++input_merge_state_.frame_count;
+    } else if (merge_count == 1U) {
+      ++input_merge_state_.single_count;
+    }
+  }
+  // 其余 host 输入逐个 H2D 直投自己的槽位；空输入无数据可搬
+  for (size_t i = 0UL; i < static_cast<size_t>(INPUT_NUM); ++i) {
+    gert::Tensor *tensor = input_data[i];
+    if (!gert::TensorPlacementUtils::IsOnHost(tensor->GetPlacement())) {
+      continue;  // device 输入由逐输入处理刷新为用户地址或 D2D 入槽位
+    }
+    if (merged && IsHostInputMergeCandidate(i, tensor, input_merge_state_.is_candidate)) {
+      continue;  // 已随合并 H2D 落位
+    }
+    const HostInputEntry &entry = kHostInputTable[i];
+    uint64_t copy_size = 0U;
+    if (!GetHostInputCopySize(*tensor, entry, copy_size)) {
+      OM2_LOGE("[InputMergeCopy] input[%zu] size %zu exceeds model input size %" PRIu64 ".", i,
+               tensor->GetSize(), entry.memory_size);
+      return ACL_ERROR_FAILURE;
+    }
+    if (copy_size == 0U) {
+      continue;  // 空输入无数据可搬
+    }
+    OM2_CHK_STATUS(HostToDevice(GET_ADDR(total_dev_mem_ptr_, entry.memory_offset),
+                                static_cast<size_t>(entry.memory_size), tensor->GetAddr(), static_cast<size_t>(copy_size),
+                                exe_stream, is_async),
+                   "[InputMergeCopy] H2D input[%zu] failed.", i);
+  }
+  return ACL_SUCCESS;
+}
 } // namespace om2
 // ==================== model load/run/unload api ====================
 
@@ -4375,6 +4842,15 @@ int32_t GertModelLoad(const struct GertModelLoadConfig *config, GertModelHandle 
   if (output != nullptr) {
     OM2_LOGE("GertModelLoad: output is reserved, should be null");
     return ACL_ERROR_FAILURE;
+  }
+  // host 输入合并拷贝阈值：仅当调用方结构体覆盖 options 及其 input_fusion_size 字段时读取，否则按 0（关闭）处理
+  uint64_t input_fusion_size = 0U;
+  if ((config->struct_size >= offsetof(GertModelLoadConfig, options) + sizeof(config->options)) &&
+      (config->options != nullptr)) {
+    if (config->options->struct_size >=
+        offsetof(GertModelLoadOptions, input_fusion_size) + sizeof(config->options->input_fusion_size)) {
+      input_fusion_size = config->options->input_fusion_size;
+    }
   }
   // Create Model
   auto *obj = new om2::Om2Model(config->bin_files, config->bin_data, config->bin_size,
@@ -4392,7 +4868,8 @@ int32_t GertModelLoad(const struct GertModelLoadConfig *config, GertModelHandle 
                                  config->external_streams, config->external_stream_num,
                                  config->external_notifies, config->external_notify_num,
                                  config->external_events, config->external_event_num,
-                                 config->external_labels, config->external_label_num});
+                                 config->external_labels, config->external_label_num},
+                                input_fusion_size);
   if (ret != ACL_SUCCESS) {
     OM2_LOGE("GertModelLoad: InitResources failed, ret: %d", ret);
     delete obj;
@@ -4406,8 +4883,8 @@ int32_t GertModelLoad(const struct GertModelLoadConfig *config, GertModelHandle 
   }
   *model_handle = reinterpret_cast<GertModelHandle>(obj);
   OM2_LOGI("GertModelLoad: handle=%p, model_id=%" PRIu64 ", priority=%" PRIi64 ","
-           " bin_num=%" PRIu64 "", *model_handle, config->model_id,
-           config->priority, config->bin_num);
+           " bin_num=%" PRIu64 ", input_fusion_size=%" PRIu64 "", *model_handle, config->model_id,
+           config->priority, config->bin_num, input_fusion_size);
   // Load Model
   return static_cast<om2::Om2Model *>(*model_handle)->Load(config->callbacks);
 }
@@ -4550,8 +5027,10 @@ TEST_F(ProgramGeneratorUt, GenerateLoadAndRunSource_HcclDirectIo_CopyMode_Ok) {
   EXPECT_NE(load_run.find("dev_input0_ptr"), std::string::npos);
   EXPECT_NE(load_run.find("dev_output0_ptr"), std::string::npos);
   EXPECT_NE(load_run.find("ACL_MEMCPY_DEVICE_TO_DEVICE"), std::string::npos);
-  // 输入/输出不再走地址刷新；拷贝越界防护生成
-  EXPECT_EQ(load_run.find("UpdateHostArgs"), std::string::npos);
+  // 输入/输出不再走逐 entry 地址刷新（host 输入消化固定方法内的按行刷新 UpdateHostArgs(0, i, ...)
+  // 除外）；拷贝越界防护生成
+  EXPECT_EQ(load_run.find("args_table_.UpdateHostArgs(0, 0,"), std::string::npos);
+  EXPECT_EQ(load_run.find("args_table_.UpdateHostArgs(1,"), std::string::npos);
   EXPECT_NE(load_run.find("exceeds model input size"), std::string::npos);
   EXPECT_NE(load_run.find("exceeds model output size"), std::string::npos);
   // need_refresh 烘焙为 0（FeatureMap 刷新默认关闭）
@@ -4590,7 +5069,6 @@ TEST_F(ProgramGeneratorUt, GenerateLoadAndRunSourceForAicpu_Ok) {
 
   const std::string expected = R"(#line 1 "g1_load_and_run.cpp"
 #include "g1_internal.h"
-#include "mmpa/mmpa_api.h"
 #include "securec.h"
 
 namespace om2 {
@@ -4636,7 +5114,7 @@ aclError AssembleOm2TaskInfo(GertModelTaskDesc *task_info, const char *op_name, 
   task_info->task_id = task_id;
   task_info->stream_id = stream_id;
   task_info->context_id = 0U;
-  task_info->thread_id = static_cast<uint32_t>(mmGetTid());
+  task_info->thread_id = 0U;
   task_info->block_dim = block_dim;
   task_info->op_desc_id = op_desc_id;
   task_info->args_base = args_base;
@@ -5105,10 +5583,23 @@ aclError Om2Model::RunAsync(aclrtStream &exe_stream, size_t input_count, gert::T
   auto input_data_0_tensor = input_data[0];
   auto input_data_1_tensor = input_data[1];
   auto output_data_0_tensor = output_data[0];
+  OM2_CHK_STATUS(ProcessHostInputs(input_data, exe_stream, true));
   auto dev_input0_ptr = GET_ADDR(total_dev_mem_ptr_, 1024);
-  OM2_CHK_STATUS(aclrtMemcpyAsync(dev_input0_ptr, input_data_0_tensor->GetSize(), input_data_0_tensor->GetAddr(), input_data_0_tensor->GetSize(), ACL_MEMCPY_DEVICE_TO_DEVICE, exe_stream));
+  if (!gert::TensorPlacementUtils::IsOnHost(input_data_0_tensor->GetPlacement()) && (input_data_0_tensor->GetSize() > 0UL)) {
+    if (input_data_0_tensor->GetSize() > 0U) {
+      OM2_LOGE("input tensor size %zu exceeds model input size %lu, index=%u", input_data_0_tensor->GetSize(), 0U, 0U);
+      return ACL_ERROR_FAILURE;
+    }
+    OM2_CHK_STATUS(aclrtMemcpyAsync(dev_input0_ptr, input_data_0_tensor->GetSize(), input_data_0_tensor->GetAddr(), input_data_0_tensor->GetSize(), ACL_MEMCPY_DEVICE_TO_DEVICE, exe_stream));
+  }
   auto dev_input1_ptr = GET_ADDR(total_dev_mem_ptr_, 1024);
-  OM2_CHK_STATUS(aclrtMemcpyAsync(dev_input1_ptr, input_data_1_tensor->GetSize(), input_data_1_tensor->GetAddr(), input_data_1_tensor->GetSize(), ACL_MEMCPY_DEVICE_TO_DEVICE, exe_stream));
+  if (!gert::TensorPlacementUtils::IsOnHost(input_data_1_tensor->GetPlacement()) && (input_data_1_tensor->GetSize() > 0UL)) {
+    if (input_data_1_tensor->GetSize() > 0U) {
+      OM2_LOGE("input tensor size %zu exceeds model input size %lu, index=%u", input_data_1_tensor->GetSize(), 0U, 1U);
+      return ACL_ERROR_FAILURE;
+    }
+    OM2_CHK_STATUS(aclrtMemcpyAsync(dev_input1_ptr, input_data_1_tensor->GetSize(), input_data_1_tensor->GetAddr(), input_data_1_tensor->GetSize(), ACL_MEMCPY_DEVICE_TO_DEVICE, exe_stream));
+  }
   OM2_CHK_STATUS(args_table_.UpdateHostArgs(1, 0, reinterpret_cast<uintptr_t>(output_data_0_tensor->GetAddr())));
   if ((run_callbacks != nullptr) && (run_callbacks->report_run_info_preprocess != nullptr)) {
     GertModelRunReportInfo _r = {sizeof(GertModelRunReportInfo), model_id_, exe_stream, 1ULL};
@@ -5137,10 +5628,23 @@ aclError Om2Model::Run(size_t input_count, gert::Tensor **input_data, size_t out
   auto input_data_0_tensor = input_data[0];
   auto input_data_1_tensor = input_data[1];
   auto output_data_0_tensor = output_data[0];
+  OM2_CHK_STATUS(ProcessHostInputs(input_data, nullptr, false));
   auto dev_input0_ptr = GET_ADDR(total_dev_mem_ptr_, 1024);
-  OM2_CHK_STATUS(aclrtMemcpy(dev_input0_ptr, input_data_0_tensor->GetSize(), input_data_0_tensor->GetAddr(), input_data_0_tensor->GetSize(), ACL_MEMCPY_DEVICE_TO_DEVICE));
+  if (!gert::TensorPlacementUtils::IsOnHost(input_data_0_tensor->GetPlacement()) && (input_data_0_tensor->GetSize() > 0UL)) {
+    if (input_data_0_tensor->GetSize() > 0U) {
+      OM2_LOGE("input tensor size %zu exceeds model input size %lu, index=%u", input_data_0_tensor->GetSize(), 0U, 0U);
+      return ACL_ERROR_FAILURE;
+    }
+    OM2_CHK_STATUS(aclrtMemcpy(dev_input0_ptr, input_data_0_tensor->GetSize(), input_data_0_tensor->GetAddr(), input_data_0_tensor->GetSize(), ACL_MEMCPY_DEVICE_TO_DEVICE));
+  }
   auto dev_input1_ptr = GET_ADDR(total_dev_mem_ptr_, 1024);
-  OM2_CHK_STATUS(aclrtMemcpy(dev_input1_ptr, input_data_1_tensor->GetSize(), input_data_1_tensor->GetAddr(), input_data_1_tensor->GetSize(), ACL_MEMCPY_DEVICE_TO_DEVICE));
+  if (!gert::TensorPlacementUtils::IsOnHost(input_data_1_tensor->GetPlacement()) && (input_data_1_tensor->GetSize() > 0UL)) {
+    if (input_data_1_tensor->GetSize() > 0U) {
+      OM2_LOGE("input tensor size %zu exceeds model input size %lu, index=%u", input_data_1_tensor->GetSize(), 0U, 1U);
+      return ACL_ERROR_FAILURE;
+    }
+    OM2_CHK_STATUS(aclrtMemcpy(dev_input1_ptr, input_data_1_tensor->GetSize(), input_data_1_tensor->GetAddr(), input_data_1_tensor->GetSize(), ACL_MEMCPY_DEVICE_TO_DEVICE));
+  }
   OM2_CHK_STATUS(args_table_.UpdateHostArgs(1, 0, reinterpret_cast<uintptr_t>(output_data_0_tensor->GetAddr())));
   if ((run_callbacks != nullptr) && (run_callbacks->report_run_info_preprocess != nullptr)) {
     GertModelRunReportInfo _r = {sizeof(GertModelRunReportInfo), model_id_, nullptr, 0ULL};
@@ -5158,6 +5662,144 @@ aclError Om2Model::Run(size_t input_count, gert::Tensor **input_data, size_t out
   OM2_LOGI("Run done");
   return ACL_SUCCESS;
 }
+
+static inline bool IsHostInputMergeCandidate(size_t index, gert::Tensor *tensor,
+                                             const std::array<bool, static_cast<size_t>(INPUT_NUM)> &is_candidate) {
+  return gert::TensorPlacementUtils::IsOnHost(tensor->GetPlacement()) &&
+         (kHostInputTable[index].kind == HOST_INPUT_MERGEABLE) && is_candidate[index];
+}
+
+// H2H 入暂存：偏移越界、剩余空间不足、拷贝失败三重校验，任一失败即报错
+static inline aclError StageHostInput(uint8_t *stage_buf, uint64_t capacity, uint64_t offset,
+                                     const void *src, uint64_t size, size_t index) {
+  if ((offset > capacity) || (size > (capacity - offset))) {
+    OM2_LOGE("[InputMergeCopy] input[%zu] staging out of range, offset=%" PRIu64 ", size=%" PRIu64
+             ", capacity=%" PRIu64 ".", index, offset, size, capacity);
+    return ACL_ERROR_FAILURE;
+  }
+  if (memcpy_s(stage_buf + offset, static_cast<size_t>(capacity - offset), src,
+                static_cast<size_t>(size)) != EOK) {
+    OM2_LOGE("[InputMergeCopy] input[%zu] staging memcpy_s failed, size=%" PRIu64 ".", index, size);
+    return ACL_ERROR_FAILURE;
+  }
+  return ACL_SUCCESS;
+}
+
+// 与 V1 一致（DavinciModel::CopyInputForNoZeroCopy）：用户缓冲区大于模型输入时只搬模型所需大小。
+// 模型输入大小为 0（大小未知或空输入）而用户给了数据时，无法确定安全的拷贝长度，按越界处理
+static inline bool GetHostInputCopySize(const gert::Tensor &tensor, const HostInputEntry &entry,
+                                        uint64_t &copy_size) {
+  const uint64_t user_size = static_cast<uint64_t>(tensor.GetSize());
+  if ((entry.memory_size == 0U) && (user_size > 0U)) {
+    return false;
+  }
+  copy_size = (user_size > entry.memory_size) ? entry.memory_size : user_size;
+  return true;
+}
+
+// 与 V1 一致按执行模式选择接口：同步模式走 aclrtMemcpy；异步模式一律走备份式异步 H2D（exe_stream 为空即
+// 默认流），调用返回后调用方的 host buffer 即可复用
+static inline aclError HostToDevice(void *dst, size_t dst_size, const void *src, size_t size,
+                                   aclrtStream exe_stream, bool is_async) {
+  if (size == 0U) {
+    return ACL_SUCCESS;
+  }
+  if (!is_async) {
+    return aclrtMemcpy(dst, dst_size, src, size, ACL_MEMCPY_HOST_TO_DEVICE);
+  }
+  return aclrtMemcpyAsync(dst, dst_size, src, size, ACL_MEMCPY_HOST_TO_BUF_TO_DEVICE, exe_stream);
+}
+
+// host 输入搬运：入口拒检（仅 reuse）→ 扫描成组（合并 H2H + 单次 H2D）→ 其余 host 输入逐个 H2D 入槽位。
+// 只搬数据不改写 args：地址由随后的逐输入刷新按输入位置选择（host 指向槽位，device 指向用户地址）。
+// 循环查 kHostInputTable，代码尺寸与输入数无关；全路径每帧零分配。
+aclError Om2Model::ProcessHostInputs(gert::Tensor **input_data, aclrtStream exe_stream, bool is_async) {
+  // 入口拒检（与 V1 的 CheckHostPlacementZeroCopyMemory 一致）：零拷贝槽位没有内存背书时（reuse 模式，
+  // 或外置工作内存不含零拷贝区），数据需要落进零拷贝区的输入必须位于 device
+  if (is_reuse_zero_copy_) {
+    for (size_t i = 0UL; i < static_cast<size_t>(INPUT_NUM); ++i) {
+      if ((kHostInputTable[i].kind != HOST_INPUT_ADDR_FIXED) &&
+          gert::TensorPlacementUtils::IsOnHost(input_data[i]->GetPlacement())) {
+        OM2_LOGE("[InputMergeCopy] input[%zu] is host memory while reuseZeroCopyMemory is enabled "
+                 "or the external work memory excludes the zero-copy region; refreshable input must "
+                 "be device memory, use device input, disable reuseZeroCopyMemory, or provide work "
+                 "memory covering the zero-copy region, then reload.", i);
+        return ACL_ERROR_GE_PARAM_INVALID;
+      }
+    }
+  }
+  // 扫描成组：合并候选 >= 2 时 H2H 对号入座后单次 H2D 落 FM 首候选槽位
+  bool merged = false;
+  if (input_merge_state_.enabled) {
+    uint32_t merge_count = 0U;
+    uint64_t merge_span = 0U;
+    for (size_t i = 0UL; i < static_cast<size_t>(INPUT_NUM); ++i) {
+      if (!IsHostInputMergeCandidate(i, input_data[i], input_merge_state_.is_candidate)) {
+        continue;
+      }
+      uint64_t copy_size = 0U;
+      if (!GetHostInputCopySize(*input_data[i], kHostInputTable[i], copy_size)) {
+        OM2_LOGE("[InputMergeCopy] input[%zu] size %zu exceeds model input size %" PRIu64 ".", i,
+                 input_data[i]->GetSize(), kHostInputTable[i].memory_size);
+        return ACL_ERROR_FAILURE;
+      }
+      const uint64_t member_end =
+          kHostInputTable[i].memory_offset + kHostInputTable[i].memory_size - input_merge_state_.start_offset;
+      if (member_end > merge_span) {
+        merge_span = member_end;
+      }
+      ++merge_count;
+    }
+    if (merge_count >= 2U) {
+      for (size_t i = 0UL; i < static_cast<size_t>(INPUT_NUM); ++i) {
+        if (!IsHostInputMergeCandidate(i, input_data[i], input_merge_state_.is_candidate)) {
+          continue;
+        }
+        uint64_t copy_size = 0U;
+        if (!GetHostInputCopySize(*input_data[i], kHostInputTable[i], copy_size) || (copy_size == 0U)) {
+          continue;  // 越界输入已在扫描阶段报错；空输入无数据可搬
+        }
+        OM2_CHK_STATUS(StageHostInput(static_cast<uint8_t *>(input_merge_state_.host_buf),
+                                      input_merge_state_.capacity,
+                                      kHostInputTable[i].memory_offset - input_merge_state_.start_offset,
+                                      input_data[i]->GetAddr(), copy_size, i),
+                       "[InputMergeCopy] stage input[%zu] failed.", i);
+      }
+      OM2_CHK_STATUS(HostToDevice(GET_ADDR(total_dev_mem_ptr_, input_merge_state_.start_offset), merge_span,
+                                  input_merge_state_.host_buf, merge_span, exe_stream, is_async),
+                     "[InputMergeCopy] merged H2D failed, span=%" PRIu64 ".", merge_span);
+      merged = true;
+      ++input_merge_state_.frame_count;
+    } else if (merge_count == 1U) {
+      ++input_merge_state_.single_count;
+    }
+  }
+  // 其余 host 输入逐个 H2D 直投自己的槽位；空输入无数据可搬
+  for (size_t i = 0UL; i < static_cast<size_t>(INPUT_NUM); ++i) {
+    gert::Tensor *tensor = input_data[i];
+    if (!gert::TensorPlacementUtils::IsOnHost(tensor->GetPlacement())) {
+      continue;  // device 输入由逐输入处理刷新为用户地址或 D2D 入槽位
+    }
+    if (merged && IsHostInputMergeCandidate(i, tensor, input_merge_state_.is_candidate)) {
+      continue;  // 已随合并 H2D 落位
+    }
+    const HostInputEntry &entry = kHostInputTable[i];
+    uint64_t copy_size = 0U;
+    if (!GetHostInputCopySize(*tensor, entry, copy_size)) {
+      OM2_LOGE("[InputMergeCopy] input[%zu] size %zu exceeds model input size %" PRIu64 ".", i,
+               tensor->GetSize(), entry.memory_size);
+      return ACL_ERROR_FAILURE;
+    }
+    if (copy_size == 0U) {
+      continue;  // 空输入无数据可搬
+    }
+    OM2_CHK_STATUS(HostToDevice(GET_ADDR(total_dev_mem_ptr_, entry.memory_offset),
+                                static_cast<size_t>(entry.memory_size), tensor->GetAddr(), static_cast<size_t>(copy_size),
+                                exe_stream, is_async),
+                   "[InputMergeCopy] H2D input[%zu] failed.", i);
+  }
+  return ACL_SUCCESS;
+}
 } // namespace om2
 // ==================== model load/run/unload api ====================
 
@@ -5170,6 +5812,15 @@ int32_t GertModelLoad(const struct GertModelLoadConfig *config, GertModelHandle 
   if (output != nullptr) {
     OM2_LOGE("GertModelLoad: output is reserved, should be null");
     return ACL_ERROR_FAILURE;
+  }
+  // host 输入合并拷贝阈值：仅当调用方结构体覆盖 options 及其 input_fusion_size 字段时读取，否则按 0（关闭）处理
+  uint64_t input_fusion_size = 0U;
+  if ((config->struct_size >= offsetof(GertModelLoadConfig, options) + sizeof(config->options)) &&
+      (config->options != nullptr)) {
+    if (config->options->struct_size >=
+        offsetof(GertModelLoadOptions, input_fusion_size) + sizeof(config->options->input_fusion_size)) {
+      input_fusion_size = config->options->input_fusion_size;
+    }
   }
   // Create Model
   auto *obj = new om2::Om2Model(config->bin_files, config->bin_data, config->bin_size,
@@ -5187,7 +5838,8 @@ int32_t GertModelLoad(const struct GertModelLoadConfig *config, GertModelHandle 
                                  config->external_streams, config->external_stream_num,
                                  config->external_notifies, config->external_notify_num,
                                  config->external_events, config->external_event_num,
-                                 config->external_labels, config->external_label_num});
+                                 config->external_labels, config->external_label_num},
+                                input_fusion_size);
   if (ret != ACL_SUCCESS) {
     OM2_LOGE("GertModelLoad: InitResources failed, ret: %d", ret);
     delete obj;
@@ -5201,8 +5853,8 @@ int32_t GertModelLoad(const struct GertModelLoadConfig *config, GertModelHandle 
   }
   *model_handle = reinterpret_cast<GertModelHandle>(obj);
   OM2_LOGI("GertModelLoad: handle=%p, model_id=%" PRIu64 ", priority=%" PRIi64 ","
-           " bin_num=%" PRIu64 "", *model_handle, config->model_id,
-           config->priority, config->bin_num);
+           " bin_num=%" PRIu64 ", input_fusion_size=%" PRIu64 "", *model_handle, config->model_id,
+           config->priority, config->bin_num, input_fusion_size);
   // Load Model
   return static_cast<om2::Om2Model *>(*model_handle)->Load(config->callbacks);
 }
@@ -5327,7 +5979,6 @@ TEST_F(ProgramGeneratorUt, GenerateLoadAndRunSourceForDynamicIo_Ok) {
 
   const std::string expected = R"(#line 1 "g1_load_and_run.cpp"
 #include "g1_internal.h"
-#include "mmpa/mmpa_api.h"
 #include "securec.h"
 
 namespace om2 {
@@ -5373,7 +6024,7 @@ aclError AssembleOm2TaskInfo(GertModelTaskDesc *task_info, const char *op_name, 
   task_info->task_id = task_id;
   task_info->stream_id = stream_id;
   task_info->context_id = 0U;
-  task_info->thread_id = static_cast<uint32_t>(mmGetTid());
+  task_info->thread_id = 0U;
   task_info->block_dim = block_dim;
   task_info->op_desc_id = op_desc_id;
   task_info->args_base = args_base;
@@ -5827,10 +6478,23 @@ aclError Om2Model::RunAsync(aclrtStream &exe_stream, size_t input_count, gert::T
   auto input_data_0_tensor = input_data[0];
   auto input_data_1_tensor = input_data[1];
   auto output_data_0_tensor = output_data[0];
+  OM2_CHK_STATUS(ProcessHostInputs(input_data, exe_stream, true));
   auto dev_input0_ptr = GET_ADDR(total_dev_mem_ptr_, 1024);
-  OM2_CHK_STATUS(aclrtMemcpyAsync(dev_input0_ptr, input_data_0_tensor->GetSize(), input_data_0_tensor->GetAddr(), input_data_0_tensor->GetSize(), ACL_MEMCPY_DEVICE_TO_DEVICE, exe_stream));
+  if (!gert::TensorPlacementUtils::IsOnHost(input_data_0_tensor->GetPlacement()) && (input_data_0_tensor->GetSize() > 0UL)) {
+    if (input_data_0_tensor->GetSize() > 0U) {
+      OM2_LOGE("input tensor size %zu exceeds model input size %lu, index=%u", input_data_0_tensor->GetSize(), 0U, 0U);
+      return ACL_ERROR_FAILURE;
+    }
+    OM2_CHK_STATUS(aclrtMemcpyAsync(dev_input0_ptr, input_data_0_tensor->GetSize(), input_data_0_tensor->GetAddr(), input_data_0_tensor->GetSize(), ACL_MEMCPY_DEVICE_TO_DEVICE, exe_stream));
+  }
   auto dev_input1_ptr = GET_ADDR(total_dev_mem_ptr_, 1024);
-  OM2_CHK_STATUS(aclrtMemcpyAsync(dev_input1_ptr, input_data_1_tensor->GetSize(), input_data_1_tensor->GetAddr(), input_data_1_tensor->GetSize(), ACL_MEMCPY_DEVICE_TO_DEVICE, exe_stream));
+  if (!gert::TensorPlacementUtils::IsOnHost(input_data_1_tensor->GetPlacement()) && (input_data_1_tensor->GetSize() > 0UL)) {
+    if (input_data_1_tensor->GetSize() > 0U) {
+      OM2_LOGE("input tensor size %zu exceeds model input size %lu, index=%u", input_data_1_tensor->GetSize(), 0U, 1U);
+      return ACL_ERROR_FAILURE;
+    }
+    OM2_CHK_STATUS(aclrtMemcpyAsync(dev_input1_ptr, input_data_1_tensor->GetSize(), input_data_1_tensor->GetAddr(), input_data_1_tensor->GetSize(), ACL_MEMCPY_DEVICE_TO_DEVICE, exe_stream));
+  }
   OM2_CHK_STATUS(args_table_.UpdateHostArgs(1, 0, reinterpret_cast<uintptr_t>(output_data_0_tensor->GetAddr())));
   if ((run_callbacks != nullptr) && (run_callbacks->report_run_info_preprocess != nullptr)) {
     GertModelRunReportInfo _r = {sizeof(GertModelRunReportInfo), model_id_, exe_stream, 1ULL};
@@ -5859,10 +6523,23 @@ aclError Om2Model::Run(size_t input_count, gert::Tensor **input_data, size_t out
   auto input_data_0_tensor = input_data[0];
   auto input_data_1_tensor = input_data[1];
   auto output_data_0_tensor = output_data[0];
+  OM2_CHK_STATUS(ProcessHostInputs(input_data, nullptr, false));
   auto dev_input0_ptr = GET_ADDR(total_dev_mem_ptr_, 1024);
-  OM2_CHK_STATUS(aclrtMemcpy(dev_input0_ptr, input_data_0_tensor->GetSize(), input_data_0_tensor->GetAddr(), input_data_0_tensor->GetSize(), ACL_MEMCPY_DEVICE_TO_DEVICE));
+  if (!gert::TensorPlacementUtils::IsOnHost(input_data_0_tensor->GetPlacement()) && (input_data_0_tensor->GetSize() > 0UL)) {
+    if (input_data_0_tensor->GetSize() > 0U) {
+      OM2_LOGE("input tensor size %zu exceeds model input size %lu, index=%u", input_data_0_tensor->GetSize(), 0U, 0U);
+      return ACL_ERROR_FAILURE;
+    }
+    OM2_CHK_STATUS(aclrtMemcpy(dev_input0_ptr, input_data_0_tensor->GetSize(), input_data_0_tensor->GetAddr(), input_data_0_tensor->GetSize(), ACL_MEMCPY_DEVICE_TO_DEVICE));
+  }
   auto dev_input1_ptr = GET_ADDR(total_dev_mem_ptr_, 1024);
-  OM2_CHK_STATUS(aclrtMemcpy(dev_input1_ptr, input_data_1_tensor->GetSize(), input_data_1_tensor->GetAddr(), input_data_1_tensor->GetSize(), ACL_MEMCPY_DEVICE_TO_DEVICE));
+  if (!gert::TensorPlacementUtils::IsOnHost(input_data_1_tensor->GetPlacement()) && (input_data_1_tensor->GetSize() > 0UL)) {
+    if (input_data_1_tensor->GetSize() > 0U) {
+      OM2_LOGE("input tensor size %zu exceeds model input size %lu, index=%u", input_data_1_tensor->GetSize(), 0U, 1U);
+      return ACL_ERROR_FAILURE;
+    }
+    OM2_CHK_STATUS(aclrtMemcpy(dev_input1_ptr, input_data_1_tensor->GetSize(), input_data_1_tensor->GetAddr(), input_data_1_tensor->GetSize(), ACL_MEMCPY_DEVICE_TO_DEVICE));
+  }
   OM2_CHK_STATUS(args_table_.UpdateHostArgs(1, 0, reinterpret_cast<uintptr_t>(output_data_0_tensor->GetAddr())));
   if ((run_callbacks != nullptr) && (run_callbacks->report_run_info_preprocess != nullptr)) {
     GertModelRunReportInfo _r = {sizeof(GertModelRunReportInfo), model_id_, nullptr, 0ULL};
@@ -5880,6 +6557,144 @@ aclError Om2Model::Run(size_t input_count, gert::Tensor **input_data, size_t out
   OM2_LOGI("Run done");
   return ACL_SUCCESS;
 }
+
+static inline bool IsHostInputMergeCandidate(size_t index, gert::Tensor *tensor,
+                                             const std::array<bool, static_cast<size_t>(INPUT_NUM)> &is_candidate) {
+  return gert::TensorPlacementUtils::IsOnHost(tensor->GetPlacement()) &&
+         (kHostInputTable[index].kind == HOST_INPUT_MERGEABLE) && is_candidate[index];
+}
+
+// H2H 入暂存：偏移越界、剩余空间不足、拷贝失败三重校验，任一失败即报错
+static inline aclError StageHostInput(uint8_t *stage_buf, uint64_t capacity, uint64_t offset,
+                                     const void *src, uint64_t size, size_t index) {
+  if ((offset > capacity) || (size > (capacity - offset))) {
+    OM2_LOGE("[InputMergeCopy] input[%zu] staging out of range, offset=%" PRIu64 ", size=%" PRIu64
+             ", capacity=%" PRIu64 ".", index, offset, size, capacity);
+    return ACL_ERROR_FAILURE;
+  }
+  if (memcpy_s(stage_buf + offset, static_cast<size_t>(capacity - offset), src,
+                static_cast<size_t>(size)) != EOK) {
+    OM2_LOGE("[InputMergeCopy] input[%zu] staging memcpy_s failed, size=%" PRIu64 ".", index, size);
+    return ACL_ERROR_FAILURE;
+  }
+  return ACL_SUCCESS;
+}
+
+// 与 V1 一致（DavinciModel::CopyInputForNoZeroCopy）：用户缓冲区大于模型输入时只搬模型所需大小。
+// 模型输入大小为 0（大小未知或空输入）而用户给了数据时，无法确定安全的拷贝长度，按越界处理
+static inline bool GetHostInputCopySize(const gert::Tensor &tensor, const HostInputEntry &entry,
+                                        uint64_t &copy_size) {
+  const uint64_t user_size = static_cast<uint64_t>(tensor.GetSize());
+  if ((entry.memory_size == 0U) && (user_size > 0U)) {
+    return false;
+  }
+  copy_size = (user_size > entry.memory_size) ? entry.memory_size : user_size;
+  return true;
+}
+
+// 与 V1 一致按执行模式选择接口：同步模式走 aclrtMemcpy；异步模式一律走备份式异步 H2D（exe_stream 为空即
+// 默认流），调用返回后调用方的 host buffer 即可复用
+static inline aclError HostToDevice(void *dst, size_t dst_size, const void *src, size_t size,
+                                   aclrtStream exe_stream, bool is_async) {
+  if (size == 0U) {
+    return ACL_SUCCESS;
+  }
+  if (!is_async) {
+    return aclrtMemcpy(dst, dst_size, src, size, ACL_MEMCPY_HOST_TO_DEVICE);
+  }
+  return aclrtMemcpyAsync(dst, dst_size, src, size, ACL_MEMCPY_HOST_TO_BUF_TO_DEVICE, exe_stream);
+}
+
+// host 输入搬运：入口拒检（仅 reuse）→ 扫描成组（合并 H2H + 单次 H2D）→ 其余 host 输入逐个 H2D 入槽位。
+// 只搬数据不改写 args：地址由随后的逐输入刷新按输入位置选择（host 指向槽位，device 指向用户地址）。
+// 循环查 kHostInputTable，代码尺寸与输入数无关；全路径每帧零分配。
+aclError Om2Model::ProcessHostInputs(gert::Tensor **input_data, aclrtStream exe_stream, bool is_async) {
+  // 入口拒检（与 V1 的 CheckHostPlacementZeroCopyMemory 一致）：零拷贝槽位没有内存背书时（reuse 模式，
+  // 或外置工作内存不含零拷贝区），数据需要落进零拷贝区的输入必须位于 device
+  if (is_reuse_zero_copy_) {
+    for (size_t i = 0UL; i < static_cast<size_t>(INPUT_NUM); ++i) {
+      if ((kHostInputTable[i].kind != HOST_INPUT_ADDR_FIXED) &&
+          gert::TensorPlacementUtils::IsOnHost(input_data[i]->GetPlacement())) {
+        OM2_LOGE("[InputMergeCopy] input[%zu] is host memory while reuseZeroCopyMemory is enabled "
+                 "or the external work memory excludes the zero-copy region; refreshable input must "
+                 "be device memory, use device input, disable reuseZeroCopyMemory, or provide work "
+                 "memory covering the zero-copy region, then reload.", i);
+        return ACL_ERROR_GE_PARAM_INVALID;
+      }
+    }
+  }
+  // 扫描成组：合并候选 >= 2 时 H2H 对号入座后单次 H2D 落 FM 首候选槽位
+  bool merged = false;
+  if (input_merge_state_.enabled) {
+    uint32_t merge_count = 0U;
+    uint64_t merge_span = 0U;
+    for (size_t i = 0UL; i < static_cast<size_t>(INPUT_NUM); ++i) {
+      if (!IsHostInputMergeCandidate(i, input_data[i], input_merge_state_.is_candidate)) {
+        continue;
+      }
+      uint64_t copy_size = 0U;
+      if (!GetHostInputCopySize(*input_data[i], kHostInputTable[i], copy_size)) {
+        OM2_LOGE("[InputMergeCopy] input[%zu] size %zu exceeds model input size %" PRIu64 ".", i,
+                 input_data[i]->GetSize(), kHostInputTable[i].memory_size);
+        return ACL_ERROR_FAILURE;
+      }
+      const uint64_t member_end =
+          kHostInputTable[i].memory_offset + kHostInputTable[i].memory_size - input_merge_state_.start_offset;
+      if (member_end > merge_span) {
+        merge_span = member_end;
+      }
+      ++merge_count;
+    }
+    if (merge_count >= 2U) {
+      for (size_t i = 0UL; i < static_cast<size_t>(INPUT_NUM); ++i) {
+        if (!IsHostInputMergeCandidate(i, input_data[i], input_merge_state_.is_candidate)) {
+          continue;
+        }
+        uint64_t copy_size = 0U;
+        if (!GetHostInputCopySize(*input_data[i], kHostInputTable[i], copy_size) || (copy_size == 0U)) {
+          continue;  // 越界输入已在扫描阶段报错；空输入无数据可搬
+        }
+        OM2_CHK_STATUS(StageHostInput(static_cast<uint8_t *>(input_merge_state_.host_buf),
+                                      input_merge_state_.capacity,
+                                      kHostInputTable[i].memory_offset - input_merge_state_.start_offset,
+                                      input_data[i]->GetAddr(), copy_size, i),
+                       "[InputMergeCopy] stage input[%zu] failed.", i);
+      }
+      OM2_CHK_STATUS(HostToDevice(GET_ADDR(total_dev_mem_ptr_, input_merge_state_.start_offset), merge_span,
+                                  input_merge_state_.host_buf, merge_span, exe_stream, is_async),
+                     "[InputMergeCopy] merged H2D failed, span=%" PRIu64 ".", merge_span);
+      merged = true;
+      ++input_merge_state_.frame_count;
+    } else if (merge_count == 1U) {
+      ++input_merge_state_.single_count;
+    }
+  }
+  // 其余 host 输入逐个 H2D 直投自己的槽位；空输入无数据可搬
+  for (size_t i = 0UL; i < static_cast<size_t>(INPUT_NUM); ++i) {
+    gert::Tensor *tensor = input_data[i];
+    if (!gert::TensorPlacementUtils::IsOnHost(tensor->GetPlacement())) {
+      continue;  // device 输入由逐输入处理刷新为用户地址或 D2D 入槽位
+    }
+    if (merged && IsHostInputMergeCandidate(i, tensor, input_merge_state_.is_candidate)) {
+      continue;  // 已随合并 H2D 落位
+    }
+    const HostInputEntry &entry = kHostInputTable[i];
+    uint64_t copy_size = 0U;
+    if (!GetHostInputCopySize(*tensor, entry, copy_size)) {
+      OM2_LOGE("[InputMergeCopy] input[%zu] size %zu exceeds model input size %" PRIu64 ".", i,
+               tensor->GetSize(), entry.memory_size);
+      return ACL_ERROR_FAILURE;
+    }
+    if (copy_size == 0U) {
+      continue;  // 空输入无数据可搬
+    }
+    OM2_CHK_STATUS(HostToDevice(GET_ADDR(total_dev_mem_ptr_, entry.memory_offset),
+                                static_cast<size_t>(entry.memory_size), tensor->GetAddr(), static_cast<size_t>(copy_size),
+                                exe_stream, is_async),
+                   "[InputMergeCopy] H2D input[%zu] failed.", i);
+  }
+  return ACL_SUCCESS;
+}
 } // namespace om2
 // ==================== model load/run/unload api ====================
 
@@ -5892,6 +6707,15 @@ int32_t GertModelLoad(const struct GertModelLoadConfig *config, GertModelHandle 
   if (output != nullptr) {
     OM2_LOGE("GertModelLoad: output is reserved, should be null");
     return ACL_ERROR_FAILURE;
+  }
+  // host 输入合并拷贝阈值：仅当调用方结构体覆盖 options 及其 input_fusion_size 字段时读取，否则按 0（关闭）处理
+  uint64_t input_fusion_size = 0U;
+  if ((config->struct_size >= offsetof(GertModelLoadConfig, options) + sizeof(config->options)) &&
+      (config->options != nullptr)) {
+    if (config->options->struct_size >=
+        offsetof(GertModelLoadOptions, input_fusion_size) + sizeof(config->options->input_fusion_size)) {
+      input_fusion_size = config->options->input_fusion_size;
+    }
   }
   // Create Model
   auto *obj = new om2::Om2Model(config->bin_files, config->bin_data, config->bin_size,
@@ -5909,7 +6733,8 @@ int32_t GertModelLoad(const struct GertModelLoadConfig *config, GertModelHandle 
                                  config->external_streams, config->external_stream_num,
                                  config->external_notifies, config->external_notify_num,
                                  config->external_events, config->external_event_num,
-                                 config->external_labels, config->external_label_num});
+                                 config->external_labels, config->external_label_num},
+                                input_fusion_size);
   if (ret != ACL_SUCCESS) {
     OM2_LOGE("GertModelLoad: InitResources failed, ret: %d", ret);
     delete obj;
@@ -5923,8 +6748,8 @@ int32_t GertModelLoad(const struct GertModelLoadConfig *config, GertModelHandle 
   }
   *model_handle = reinterpret_cast<GertModelHandle>(obj);
   OM2_LOGI("GertModelLoad: handle=%p, model_id=%" PRIu64 ", priority=%" PRIi64 ","
-           " bin_num=%" PRIu64 "", *model_handle, config->model_id,
-           config->priority, config->bin_num);
+           " bin_num=%" PRIu64 ", input_fusion_size=%" PRIu64 "", *model_handle, config->model_id,
+           config->priority, config->bin_num, input_fusion_size);
   // Load Model
   return static_cast<om2::Om2Model *>(*model_handle)->Load(config->callbacks);
 }
@@ -8041,12 +8866,11 @@ TEST_F(ProgramGeneratorUt, GenerateHeaders_ContainsProfilingTypes) {
   const auto &model_api_header = outputs[GeneratedFileIndex::kModelApiHeaderFile];
   const auto &internal_header = outputs[GeneratedFileIndex::kInterfaceHeaderFile];
 
-  // profiling/prof_common.h 与 mmpa/mmpa_api.h 均不被生成代码使用：前者无符号引用，后者仅被 load_and_run.cpp
-  // 使用（mmGetTid）。
+  // profiling/prof_common.h 与 mmpa/mmpa_api.h 均不被生成代码使用。
   EXPECT_EQ(internal_header.find("#include \"profiling/prof_common.h\""), std::string::npos);
   EXPECT_EQ(internal_header.find("#include \"mmpa/mmpa_api.h\""), std::string::npos);
   const auto &load_and_run_source = outputs[GeneratedFileIndex::kLoadingAndRunningFile];
-  EXPECT_NE(load_and_run_source.find("#include \"mmpa/mmpa_api.h\""), std::string::npos);
+  EXPECT_EQ(load_and_run_source.find("#include \"mmpa/mmpa_api.h\""), std::string::npos);
   // GertModelRunCallbacks 和 GertModelRunReportInfo 结构体应该存在
   EXPECT_NE(model_api_header.find("struct GertModelRunCallbacks"), std::string::npos);
   EXPECT_NE(model_api_header.find("struct GertModelRunReportInfo"), std::string::npos);
@@ -8600,7 +9424,8 @@ TEST_F(ProgramGeneratorUt, GenerateLoadAndRunSource_WithoutCustomKernel_Omitted)
 namespace {
 // Callback 端到端用例按断言对象拆分为 setup + 4 个检查组（codecheck 超大函数规则：单函数 nbnc ≤ 50 行），
 // 断言内容与执行顺序与拆分前一致；helper 内 ASSERT 失败后由 HasFatalFailure 提前结束用例。
-void BuildArgsRefreshCallbackOutputs(std::map<GeneratedFileIndex, std::string> &outputs) {
+void BuildArgsRefreshCallbackOutputs(std::map<GeneratedFileIndex, std::string> &outputs,
+                                     const bool is_offline = false) {
   auto graph = gert::ShareGraph::BuildCustomOpGraph();
   ASSERT_NE(graph, nullptr);
   gert::GeModelBuilder builder(graph);
@@ -8636,7 +9461,7 @@ void BuildArgsRefreshCallbackOutputs(std::map<GeneratedFileIndex, std::string> &
   (void)AttrUtils::SetInt(ge_model, ATTR_MODEL_WEIGHT_SIZE, weight_size);
   (void)AttrUtils::SetInt(ge_model, ATTR_MODEL_STREAM_NUM, 1);
 
-  auto generator = CreateProgramGenerator(ge_root_model, true);
+  auto generator = CreateProgramGenerator(ge_root_model, true, is_offline);
   ASSERT_EQ(GenerateProgramFiles(generator, outputs), SUCCESS);
 }
 
@@ -8751,6 +9576,32 @@ TEST_F(ProgramGeneratorUt, GenerateProgramFiles_CustomKernelArgsRefreshCallback_
   CheckArgsRefreshCallbackResources(outputs);
 }
 
+// UpdateCustomOpHostArgs 的模型输入分支有两个变体：发射 host 输入消化代码的产物让回调与其他算子共用 host 输入的
+// 设备槽位地址；离线产物保持原文本（模型输入仍取用户传入的地址），生成代码不随 host 输入功能增长
+TEST_F(ProgramGeneratorUt, GenerateProgramFiles_UpdateCustomOpHostArgsHostInputVariant_Ok) {
+  std::map<GeneratedFileIndex, std::string> online_outputs;
+  BuildArgsRefreshCallbackOutputs(online_outputs);
+  if (HasFatalFailure()) {
+    return;
+  }
+  const auto &online = online_outputs[GeneratedFileIndex::kLoadingAndRunningFile];
+  EXPECT_NE(online.find("gert::Tensor *src_tensor = input_data[refresh.source_index];"), std::string::npos);
+  EXPECT_NE(online.find("kHostInputTable[refresh.source_index].memory_offset"), std::string::npos);
+  EXPECT_EQ(online.find("base = reinterpret_cast<uintptr_t>(input_data[refresh.source_index]->GetAddr());"),
+            std::string::npos);
+
+  std::map<GeneratedFileIndex, std::string> offline_outputs;
+  BuildArgsRefreshCallbackOutputs(offline_outputs, true);
+  if (HasFatalFailure()) {
+    return;
+  }
+  const auto &offline = offline_outputs[GeneratedFileIndex::kLoadingAndRunningFile];
+  EXPECT_NE(offline.find("base = reinterpret_cast<uintptr_t>(input_data[refresh.source_index]->GetAddr());"),
+            std::string::npos);
+  EXPECT_EQ(offline.find("src_tensor"), std::string::npos);
+  EXPECT_EQ(offline.find("kHostInputTable"), std::string::npos);
+}
+
 namespace {
 #define OM2_LOGW(...) \
   do {                \
@@ -8843,5 +9694,351 @@ TEST_F(ProgramGeneratorUt, ChkRtIgnoreNotSupport_OtherError_Returns) {
   RTS_STUB_RETURN_VALUE(rtKernelFusionStart, rtError_t, -1);
   EXPECT_EQ(FusionStartTolerantly(), ACL_ERROR_FAILURE);
   rtStubTearDown();
+}
+
+// ===== host 输入合并拷贝（om2_input_merge_copy）：发射门控与描述符表 =====
+namespace {
+// 在 main 之前求值：om2_package_helper_unittest.cc 会 unsetenv("ASCEND_HOME_PATH") 且不恢复，
+// 先例见 om2_var_product_compile_unittest.cc。
+const std::string kSavedAscendHomePath = [] {
+  const char *value = getenv("ASCEND_HOME_PATH");
+  return (value != nullptr) ? std::string(value) : std::string();
+}();
+
+class HostInputScopedEnvVar {
+ public:
+  HostInputScopedEnvVar(const char *name, const char *value) : name_(name) {
+    const char *old_value = getenv(name);
+    if (old_value != nullptr) {
+      old_value_ = old_value;
+      has_old_value_ = true;
+    }
+    (void)setenv(name, value, 1);
+  }
+  ~HostInputScopedEnvVar() {
+    if (has_old_value_) {
+      (void)setenv(name_.c_str(), old_value_.c_str(), 1);
+      return;
+    }
+    (void)unsetenv(name_.c_str());
+  }
+
+ private:
+  std::string name_;
+  std::string old_value_;
+  bool has_old_value_ = false;
+};
+
+size_t CountLines(const std::string &text) {
+  return static_cast<size_t>(std::count(text.begin(), text.end(), '\n'));
+}
+
+// 结构与数据层：仅在线编译产物发射（行文本取自 CreateGeRootModelWithAicoreOp 的两输入模型）
+void CheckHostInputStructuresEmitted(const std::string &internal_header, const bool expected) {
+  for (const std::string &marker :
+       {std::string("enum HostInputKind : uint32_t {"), std::string("struct HostInputEntry {"),
+        std::string("static constexpr HostInputEntry kHostInputTable[INPUT_NUM] = {"),
+        std::string("struct InputMergeState {"), std::string("  bool enabled = false;"),
+        std::string("  void *host_buf = nullptr;"), std::string("  uint64_t start_offset = 0U;"),
+        std::string("  uint64_t capacity = 0U;"),
+        std::string("  std::array<bool, static_cast<size_t>(INPUT_NUM)> is_candidate{};"),
+        std::string("  uint64_t frame_count = 0U;"), std::string("  uint64_t single_count = 0U;"),
+        std::string("    bool is_reuse_zero_copy_ = false;"),
+        std::string("    InputMergeState input_merge_state_{};")}) {
+    if (expected) {
+      EXPECT_NE(internal_header.find(marker), std::string::npos) << marker;
+    } else {
+      EXPECT_EQ(internal_header.find(marker), std::string::npos) << marker;
+    }
+  }
+}
+
+// 代码层：仅在线编译产物发射的 host 输入搬运代码
+const std::vector<std::string> kHostInputHeaderDigestMarkers = {
+    "    aclError InitInputMergeBuffers(uint64_t input_fusion_size);", "    void ReleaseInputMergeBuffer();",
+    "    aclError ProcessHostInputs(gert::Tensor **input_data, aclrtStream exe_stream, bool is_async);",
+    "    aclError InitResources(int32_t priority, uint64_t reuse_zero_copy, const GertModelExternalResources "
+    "&external_resources, uint64_t input_fusion_size);"};
+// 标记均取本特性独有的符号：ACL_MEMCPY_HOST_TO_BUF_TO_DEVICE 等通用串在产物其他代码中也会出现，不可用作判据
+const std::vector<std::string> kHostInputResourcesDigestMarkers = {
+    "is_reuse_zero_copy_ = (reuse_zero_copy != 0);",
+    "(void)InitInputMergeBuffers(input_fusion_size);",
+    "(void)ReleaseInputMergeBuffer();",
+    "aclError Om2Model::InitInputMergeBuffers(uint64_t input_fusion_size) {",
+    "void Om2Model::ReleaseInputMergeBuffer() {",
+    "AclrtMalloc(&input_merge_state_.host_buf",
+    "aclrtFreeHost(input_merge_state_.host_buf)",
+    "memset_s(input_merge_state_.host_buf"};
+const std::vector<std::string> kHostInputLoadAndRunDigestMarkers = {
+    // Run 同步形态与 RunAsync 备份式异步形态各一个调用点
+    "OM2_CHK_STATUS(ProcessHostInputs(input_data, nullptr, false));",
+    "OM2_CHK_STATUS(ProcessHostInputs(input_data, exe_stream, true));",
+    // 拷贝模式 entry 的 D2D 以 IsOnHost 为 guard
+    "if (!gert::TensorPlacementUtils::IsOnHost(input_data_0_tensor->GetPlacement()) && (input_data_0_tensor->GetSize() "
+    "> 0UL)) {",
+    "aclError Om2Model::ProcessHostInputs(gert::Tensor **input_data, aclrtStream exe_stream, bool is_async) {",
+    "offsetof(GertModelLoadConfig, options)", "offsetof(GertModelLoadOptions, input_fusion_size)",
+    "static inline aclError StageHostInput(", "static inline bool GetHostInputCopySize(",
+    "static inline aclError HostToDevice("};
+
+void CheckHostInputDigestCode(const std::map<GeneratedFileIndex, std::string> &outputs, const bool expected) {
+  const auto check = [&expected](const std::string &text, const std::vector<std::string> &markers) {
+    for (const auto &marker : markers) {
+      if (expected) {
+        EXPECT_NE(text.find(marker), std::string::npos) << marker;
+      } else {
+        EXPECT_EQ(text.find(marker), std::string::npos) << marker;
+      }
+    }
+  };
+  check(outputs.at(GeneratedFileIndex::kInterfaceHeaderFile), kHostInputHeaderDigestMarkers);
+  check(outputs.at(GeneratedFileIndex::kResourcesFile), kHostInputResourcesDigestMarkers);
+  check(outputs.at(GeneratedFileIndex::kLoadingAndRunningFile), kHostInputLoadAndRunDigestMarkers);
+}
+}  // namespace
+
+TEST_F(ProgramGeneratorUt, GenerateHostInput_OnlineEmitsDigestCode_Ok) {
+  GeRootModelPtr ge_root_model = CreateGeRootModelWithAicoreOp();
+  auto generator = CreateProgramGenerator(ge_root_model);
+  std::map<GeneratedFileIndex, std::string> outputs;
+  ASSERT_EQ(GenerateProgramFiles(generator, outputs), SUCCESS);
+
+  const auto &internal_header = outputs[GeneratedFileIndex::kInterfaceHeaderFile];
+  CheckHostInputStructuresEmitted(internal_header, true);
+  CheckHostInputDigestCode(outputs, true);
+  // 该模型两个输入均为拷贝模式：表逐行烘焙为 ADDR_FIXED
+  EXPECT_NE(internal_header.find("static constexpr HostInputEntry kHostInputTable[INPUT_NUM] = {\n"
+                                 "  {1024UL, 0UL, HOST_INPUT_ADDR_FIXED},\n"
+                                 "  {1024UL, 0UL, HOST_INPUT_ADDR_FIXED},\n"
+                                 "};"),
+            std::string::npos);
+  // 执行顺序：host 输入搬运先于逐输入的地址刷新
+  const auto &load_run = outputs[GeneratedFileIndex::kLoadingAndRunningFile];
+  for (const std::string &call : {std::string("ProcessHostInputs(input_data, nullptr, false));"),
+                                  std::string("ProcessHostInputs(input_data, exe_stream, true));")}) {
+    const auto call_pos = load_run.find(call);
+    ASSERT_NE(call_pos, std::string::npos) << call;
+    EXPECT_LT(call_pos, load_run.find("args_table_.UpdateHostArgs(0,", call_pos));
+  }
+}
+
+TEST_F(ProgramGeneratorUt, GenerateHostInput_OfflineOmitsDigestCode_Ok) {
+  GeRootModelPtr ge_root_model = CreateGeRootModelWithAicoreOp();
+  auto generator = CreateProgramGenerator(ge_root_model, false, true);
+  std::map<GeneratedFileIndex, std::string> outputs;
+  ASSERT_EQ(GenerateProgramFiles(generator, outputs), SUCCESS);
+
+  const auto &internal_header = outputs[GeneratedFileIndex::kInterfaceHeaderFile];
+  const auto &resources = outputs[GeneratedFileIndex::kResourcesFile];
+  const auto &load_run = outputs[GeneratedFileIndex::kLoadingAndRunningFile];
+  // 离线编译产物的输入恒为 device：类型/描述符表/成员与 host 输入消化代码均不发射
+  CheckHostInputStructuresEmitted(internal_header, false);
+  CheckHostInputDigestCode(outputs, false);
+  // InitResources 与 GertModelLoad 保持三形参/三实参
+  EXPECT_NE(internal_header.find("    aclError InitResources(int32_t priority, uint64_t reuse_zero_copy, "
+                                 "const GertModelExternalResources &external_resources);"),
+            std::string::npos);
+  EXPECT_EQ(resources.find("gert::TensorPlacementUtils"), std::string::npos);
+  EXPECT_EQ(resources.find("[InputMergeCopy]"), std::string::npos);
+  EXPECT_EQ(load_run.find("gert::TensorPlacementUtils"), std::string::npos);
+  EXPECT_EQ(load_run.find("[InputMergeCopy]"), std::string::npos);
+  EXPECT_NE(load_run.find("                                 config->external_labels, config->external_label_num});\n"),
+            std::string::npos);
+  // GertModelLoad 与 GertModelRunAsync 之间只有一个空行
+  EXPECT_NE(load_run.find("->Load(config->callbacks);\n}\n\nint32_t GertModelRunAsync("), std::string::npos);
+}
+
+// 在线编译产物不含输入时同样没有 host 输入可消化：不发射任何 host 输入相关内容
+// 拷贝模式输入的越界检查只针对 device 输入：host 输入由 ProcessHostInputs 按模型所需大小截断搬运，不再重复拦截
+TEST_F(ProgramGeneratorUt, GenerateHostInput_CopyModeSizeCheckOnlyForDeviceInput_Ok) {
+  GeRootModelPtr ge_root_model = CreateGeRootModelWithAicoreOp();
+  for (const auto &node : ge_root_model->GetRootGraph()->GetDirectNode()) {
+    if ((node->GetOpDesc() != nullptr) && (node->GetOpDesc()->GetType() == DATA)) {
+      (void)TensorUtils::SetSize(*(node->GetOpDesc()->MutableOutputDesc(0U)), 1024);
+    }
+  }
+  auto generator = CreateProgramGenerator(ge_root_model);
+  std::map<GeneratedFileIndex, std::string> outputs;
+  ASSERT_EQ(GenerateProgramFiles(generator, outputs), SUCCESS);
+
+  const auto &load_run = outputs[GeneratedFileIndex::kLoadingAndRunningFile];
+  const std::string guard =
+      "if (!gert::TensorPlacementUtils::IsOnHost(input_data_0_tensor->GetPlacement()) && "
+      "(input_data_0_tensor->GetSize() > 0UL)) {";
+  const std::string size_check = "if (input_data_0_tensor->GetSize() > 1024U) {";
+  const auto guard_pos = load_run.find(guard);
+  ASSERT_NE(guard_pos, std::string::npos);
+  const auto check_pos = load_run.find(size_check, guard_pos);
+  ASSERT_NE(check_pos, std::string::npos);
+  // 越界检查位于 device 条件内、D2D 之前，且在 device 条件之前没有出现
+  EXPECT_LT(check_pos, load_run.find("ACL_MEMCPY_DEVICE_TO_DEVICE", guard_pos));
+  EXPECT_EQ(load_run.find(size_check), check_pos);
+}
+
+// 不发射 host 输入代码的产物（离线）保持原有顺序：越界检查在前，D2D 在后，不带 host 判断
+TEST_F(ProgramGeneratorUt, GenerateCopyModeSizeCheckPrecedesD2D_WithoutHostInputCode_Ok) {
+  GeRootModelPtr ge_root_model = CreateGeRootModelWithAicoreOp();
+  for (const auto &node : ge_root_model->GetRootGraph()->GetDirectNode()) {
+    if ((node->GetOpDesc() != nullptr) && (node->GetOpDesc()->GetType() == DATA)) {
+      (void)TensorUtils::SetSize(*(node->GetOpDesc()->MutableOutputDesc(0U)), 1024);
+    }
+  }
+  auto generator = CreateProgramGenerator(ge_root_model, false, true);
+  std::map<GeneratedFileIndex, std::string> outputs;
+  ASSERT_EQ(GenerateProgramFiles(generator, outputs), SUCCESS);
+
+  const auto &load_run = outputs[GeneratedFileIndex::kLoadingAndRunningFile];
+  const std::string size_check = "if (input_data_0_tensor->GetSize() > 1024U) {";
+  const auto check_pos = load_run.find(size_check);
+  ASSERT_NE(check_pos, std::string::npos);
+  EXPECT_LT(check_pos, load_run.find("ACL_MEMCPY_DEVICE_TO_DEVICE"));
+  EXPECT_EQ(load_run.find("gert::TensorPlacementUtils::IsOnHost"), std::string::npos);
+}
+TEST_F(ProgramGeneratorUt, GenerateHostInput_OnlineModelWithoutInputOmitsHostInput_Ok) {
+  GeRootModelPtr ge_root_model = CreateGeRootModelWithAicoreOp();
+  const auto patch = [](Om2CodegenModel &codegen_model) {
+    codegen_model.input_merge.host_inputs.clear();
+    codegen_model.model_io.input_count = 0U;
+  };
+  auto generator = CreateProgramGenerator(ge_root_model, false, false, patch);
+  std::map<GeneratedFileIndex, std::string> outputs;
+  ASSERT_EQ(GenerateProgramFiles(generator, outputs), SUCCESS);
+
+  CheckHostInputStructuresEmitted(outputs[GeneratedFileIndex::kInterfaceHeaderFile], false);
+  CheckHostInputDigestCode(outputs, false);
+}
+
+TEST_F(ProgramGeneratorUt, GenerateHostInput_TableBakesPlannedRowsInInputOrder_Ok) {
+  GeRootModelPtr ge_root_model = CreateGeRootModelWithAicoreOp();
+  const auto patch = [](Om2CodegenModel &codegen_model) {
+    // 模拟合并规划结果：行序=用户输入索引序，kind 依次为 MERGEABLE / ADDR_FIXED / SINGLE
+    codegen_model.input_merge.host_inputs = {HostInputEntry{0x100000, 16384, HOST_INPUT_MERGEABLE},
+                                             HostInputEntry{0x020000, 512, HOST_INPUT_ADDR_FIXED},
+                                             HostInputEntry{0x104000, 1048576, HOST_INPUT_SINGLE}};
+    codegen_model.model_io.input_count = 3U;
+  };
+  auto generator = CreateProgramGenerator(ge_root_model, false, false, patch);
+  std::map<GeneratedFileIndex, std::string> outputs;
+  ASSERT_EQ(GenerateProgramFiles(generator, outputs), SUCCESS);
+
+  const auto &internal_header = outputs[GeneratedFileIndex::kInterfaceHeaderFile];
+  // 表数据直接写出枚举名
+  EXPECT_NE(internal_header.find("static constexpr HostInputEntry kHostInputTable[INPUT_NUM] = {\n"
+                                 "  {1048576UL, 16384UL, HOST_INPUT_MERGEABLE},\n"
+                                 "  {131072UL, 512UL, HOST_INPUT_ADDR_FIXED},\n"
+                                 "  {1064960UL, 1048576UL, HOST_INPUT_SINGLE},\n"
+                                 "};"),
+            std::string::npos);
+  EXPECT_NE(internal_header.find("  std::array<bool, static_cast<size_t>(INPUT_NUM)> is_candidate{};"),
+            std::string::npos);
+  CheckHostInputDigestCode(outputs, true);
+}
+
+// host 输入搬运方法与加载期规划的代码量与输入个数无关：输入数 2 与 6 的在线产物相比，
+// resources 与 load_and_run 的行数相同，interface header 的行数差仅来自描述符表的数据行
+// （逐输入的地址刷新按输入条目生成，不在本用例的比较范围内）
+TEST_F(ProgramGeneratorUt, GenerateHostInput_CodeSizeIndependentOfInputCount_Ok) {
+  GeRootModelPtr ge_root_model = CreateGeRootModelWithAicoreOp();
+  const auto make_patch = [](const size_t row_count) {
+    return [row_count](Om2CodegenModel &codegen_model) {
+      codegen_model.input_merge.host_inputs.clear();
+      for (size_t i = 0U; i < row_count; ++i) {
+        codegen_model.input_merge.host_inputs.push_back(
+            HostInputEntry{static_cast<int64_t>(1024U * (i + 1U)), 512, HOST_INPUT_MERGEABLE});
+      }
+      codegen_model.model_io.input_count = static_cast<uint32_t>(row_count);
+    };
+  };
+  std::map<GeneratedFileIndex, std::string> two_rows;
+  std::map<GeneratedFileIndex, std::string> six_rows;
+  auto two_rows_generator = CreateProgramGenerator(ge_root_model, false, false, make_patch(2U));
+  ASSERT_EQ(GenerateProgramFiles(two_rows_generator, two_rows), SUCCESS);
+  auto six_rows_generator = CreateProgramGenerator(ge_root_model, false, false, make_patch(6U));
+  ASSERT_EQ(GenerateProgramFiles(six_rows_generator, six_rows), SUCCESS);
+
+  for (const auto file_index : {GeneratedFileIndex::kResourcesFile, GeneratedFileIndex::kLoadingAndRunningFile}) {
+    EXPECT_EQ(CountLines(six_rows.at(file_index)), CountLines(two_rows.at(file_index)));
+  }
+  EXPECT_EQ(CountLines(six_rows.at(GeneratedFileIndex::kInterfaceHeaderFile)) -
+                CountLines(two_rows.at(GeneratedFileIndex::kInterfaceHeaderFile)),
+            4U);
+}
+
+// 地址可刷新的输入：host 输入的数据先由 ProcessHostInputs 搬入槽位，逐输入刷新再按位置选择地址
+TEST_F(ProgramGeneratorUt, GenerateHostInput_RefreshableInputPicksAddressByPlacement_Ok) {
+  GeRootModelPtr ge_root_model = CreateGeRootModelWithAicoreOp();
+  const auto patch = [](Om2CodegenModel &codegen_model) {
+    for (auto &entry : codegen_model.model_io.entries) {
+      if (entry.is_input) {
+        entry.is_addr_refreshable = true;
+        entry.memory_size = 16384;
+      }
+    }
+    codegen_model.input_merge.host_inputs = {HostInputEntry{1024, 16384, HOST_INPUT_MERGEABLE},
+                                             HostInputEntry{1024, 16384, HOST_INPUT_MERGEABLE}};
+  };
+  auto generator = CreateProgramGenerator(ge_root_model, false, false, patch);
+  std::map<GeneratedFileIndex, std::string> outputs;
+  ASSERT_EQ(GenerateProgramFiles(generator, outputs), SUCCESS);
+
+  const auto &load_run = outputs[GeneratedFileIndex::kLoadingAndRunningFile];
+  // 同步与异步两条路径各一处：先搬运 host 输入，再按位置选择地址刷新
+  // （host 输入指向数据落位的槽位、空输入为 0；device 输入仍指向用户地址）
+  const std::string expected_refresh =
+      "  uintptr_t input_addr_0 = reinterpret_cast<uintptr_t>(input_data_0_tensor->GetAddr());\n"
+      "  if (gert::TensorPlacementUtils::IsOnHost(input_data_0_tensor->GetPlacement())) {\n"
+      "    // host 输入：地址指向数据落位的槽位\n"
+      "    input_addr_0 = reinterpret_cast<uintptr_t>(GET_ADDR(total_dev_mem_ptr_, 1024));\n"
+      "    if (input_data_0_tensor->GetSize() == 0UL) {\n"
+      "      input_addr_0 = 0UL;\n"
+      "    }\n"
+      "  }\n"
+      "  OM2_CHK_STATUS(args_table_.UpdateHostArgs(0, 0, input_addr_0));\n";
+  for (const std::string &call : {std::string("OM2_CHK_STATUS(ProcessHostInputs(input_data, nullptr, false));\n"),
+                                  std::string("OM2_CHK_STATUS(ProcessHostInputs(input_data, exe_stream, true));\n")}) {
+    const auto call_pos = load_run.find(call);
+    ASSERT_NE(call_pos, std::string::npos) << call;
+    EXPECT_EQ(load_run.find(expected_refresh, call_pos), call_pos + call.size()) << call;
+  }
+  // 拷贝模式的 D2D 不再出现：两个输入均已改为地址可刷新
+  EXPECT_EQ(load_run.find("ACL_MEMCPY_DEVICE_TO_DEVICE"), std::string::npos);
+}
+
+// 真 SO 编译验证：在线/离线产物的全部 csrc 经生产路径 CompileGeneratedCppToSo 编译通过
+TEST_F(ProgramGeneratorUt, GenerateHostInput_OnlineAndOfflineProgramsCompile_Ok) {
+  // slow_test_limit = 60000, 在线/离线两份产物均经真实 g++ 编译
+  if (!kSavedAscendHomePath.empty()) {
+    (void)setenv("ASCEND_HOME_PATH", kSavedAscendHomePath.c_str(), 1);
+  }
+  if ((getenv("ASCEND_HOME_PATH") == nullptr) && (getenv("CANN_ROOT") == nullptr)) {
+    GTEST_SKIP() << "toolkit headers are unreachable without ASCEND_HOME_PATH or CANN_ROOT";
+  }
+  // 抑制子进程（make/g++）的 LSAN 检测，先例见 om2_var_product_compile_unittest.cc
+  HostInputScopedEnvVar asan_guard("ASAN_OPTIONS", "detect_leaks=0:halt_on_error=0");
+  HostInputScopedEnvVar lsan_guard("LSAN_OPTIONS", "exitcode=0");
+  GeRootModelPtr ge_root_model = CreateGeRootModelWithAicoreOp();
+  // 追加一个地址可刷新输入的在线模型：覆盖逐输入刷新按位置选择地址的生成代码
+  const CodegenModelPatch refreshable_inputs = [](Om2CodegenModel &codegen_model) {
+    for (auto &entry : codegen_model.model_io.entries) {
+      if (entry.is_input) {
+        entry.is_addr_refreshable = true;
+        entry.memory_size = 16384;
+      }
+    }
+  };
+  for (const auto &variant : std::vector<std::pair<bool, CodegenModelPatch>>{
+           {false, nullptr}, {true, nullptr}, {false, refreshable_inputs}}) {
+    const bool is_offline = variant.first;
+    auto generator = CreateProgramGenerator(ge_root_model, false, is_offline, variant.second);
+    Om2CodePrinter code_printer("g1");
+    ASSERT_EQ(generator.GenerateProgram(code_printer), SUCCESS);
+    std::vector<gert::GertModelDataFile> artifacts;
+    code_printer.GetOutputFiles(artifacts);
+    gert::GertModelDataFile so_artifact;
+    ASSERT_EQ(Om2Utils::CompileGeneratedCppToSo(artifacts, Om2CompileInfo{"g1", "g1", 0U}, so_artifact, false), SUCCESS)
+        << "is_offline=" << is_offline;
+    EXPECT_EQ(std::string(gert::GertGetStr(so_artifact.file_name)), "libg1_om2.so");
+    EXPECT_TRUE(so_artifact.data != nullptr);
+  }
 }
 }  // namespace ge

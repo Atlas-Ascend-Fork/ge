@@ -35,7 +35,7 @@
 
 关于环境变量的详细说明可参见《[环境变量参考](https://gitcode.com/cann/docs/blob/master/docs/zh/env-vars/README.md)》。
 
-配置示例：
+**配置示例**：
 
 ```c++
 std::map<ge::AscendString, ge::AscendString> ge_options = {"ge.exec.enable_exception_dump", "0"},

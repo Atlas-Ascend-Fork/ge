@@ -285,6 +285,20 @@ aclError Om2MallocOutputBufferIfNeed(aclmdlDataset *const output, const std::vec
   return ACL_SUCCESS;
 }
 
+// 异步执行不会为输出补分配内存，静态模型的输出缓冲必须由用户提前分配
+aclError Om2CheckAsyncOutputBuffers(const aclmdlDataset *const output, const uint32_t modelId) {
+  for (size_t i = 0UL; i < output->blobs.size(); ++i) {
+    const auto dataBuffer = output->blobs[i].dataBuf;
+    if ((dataBuffer == nullptr) || (dataBuffer->data == nullptr)) {
+      ACL_LOG_ERROR("[Check][dataBuffer]output dataset blobs data is null, modelId[%d], index[%zu]", modelId, i);
+      acl::AclErrorLogManager::ReportInputError(acl::INVALID_NULL_POINTER_MSG, std::vector<const char *>({"param"}),
+                                                std::vector<const char *>({"dataBuffer->data"}));
+      return ACL_ERROR_GE_FAILURE;
+    }
+  }
+  return ACL_SUCCESS;
+}
+
 // Internal OM2 model loading functions
 aclError ConstructOm2ModelLoadArg(
     void *workPtr, size_t workSize, void *weightPtr, size_t weightSize, int32_t priority,
@@ -471,6 +485,14 @@ aclError Om2ModelExecuteCommon(uint32_t modelId, const aclmdlDataset *input, acl
           (void)storageShape.SetDim(j, dims[j]);
         }
       }
+    }
+  }
+
+  if (isAsync && (!executor->IsDynamicModel())) {
+    ret = Om2CheckAsyncOutputBuffers(output, modelId);
+    if (ret != ACL_SUCCESS) {
+      ACL_LOG_ERROR("Check async output buffers failed.");
+      return ret;
     }
   }
 

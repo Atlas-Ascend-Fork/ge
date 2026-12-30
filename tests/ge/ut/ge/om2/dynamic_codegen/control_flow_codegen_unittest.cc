@@ -335,6 +335,7 @@ class BranchDispatchProbe final : public ge::AclRuntimeStub {
     allocation_failed = false;
     free_done = false;
     launch_submitted = false;
+    launch_started = false;
     sync_calls = 0U;
     root_ready = false;
     branch_ready = false;
@@ -387,6 +388,7 @@ class BranchDispatchProbe final : public ge::AclRuntimeStub {
   std::atomic<bool> release_launch{false};
   std::atomic<bool> free_done{false};
   std::atomic<bool> launch_submitted{false};
+  std::atomic<bool> launch_started{false};
   std::atomic<bool> root_ready{false};
   std::atomic<bool> branch_ready{false};
   std::atomic<bool> guarded_free_done{false};
@@ -422,7 +424,7 @@ class BranchDispatchProbe final : public ge::AclRuntimeStub {
     ge::MemBlock block_{*this, reinterpret_cast<void *>(0x1000), 1024U * 1024U};
   };
 
-  aclError RunAllocation(ProbeAction action) {
+  aclError RunAllocation(ProbeAction) {
     RecoveryAllocator l1(*this);
     memory::L2MemPool allocator(&l1, AllocatorStream());
     // ACL stub installation is local to the actual MEMORY worker.
@@ -435,9 +437,6 @@ class BranchDispatchProbe final : public ge::AclRuntimeStub {
     }
     block->Free();
     allocation_succeeded = true;
-    if (!force_oom_ && action == ProbeAction::kAllocate) {
-      release_launch = true;
-    }
     return static_cast<aclError>(allocator.Finalize());
   }
 
@@ -448,7 +447,8 @@ class BranchDispatchProbe final : public ge::AclRuntimeStub {
     ++branch_calls[branch];
     switch (action) {
       case ProbeAction::kLaunch:
-        if (!WaitUntil(free_done) || !WaitUntil(release_launch)) {
+        launch_started = true;
+        if (!WaitUntil(release_launch)) {
           return ACL_ERROR_FAILURE;
         }
         if (fail_launch_) {
@@ -593,25 +593,41 @@ ProgramInfo DispatchProgram(BranchDispatchProbe &probe) {
   return program;
 }
 
+void CheckUnsubmittedRecovery(BranchDispatchProbe &probe, bool oom) {
+  EXPECT_TRUE(BranchDispatchProbe::WaitUntil(probe.free_done));
+  // Logical Free can proceed. Only actual MEMORY pressure waits for submission.
+  if (oom) {
+    EXPECT_TRUE(BranchDispatchProbe::WaitUntil(probe.allocation_failed));
+    EXPECT_FALSE(probe.allocation_succeeded.load());
+  } else {
+    EXPECT_TRUE(BranchDispatchProbe::WaitUntil(probe.allocation_succeeded));
+    EXPECT_FALSE(probe.allocation_failed.load());
+  }
+  EXPECT_FALSE(probe.launch_submitted.load());
+  EXPECT_EQ(probe.sync_calls.load(), 0U);
+}
+
 void RunDispatchCase(BranchDispatchProbe &probe, ge::om2_test::GeneratedModelRunner &runner, uint32_t selection,
                      bool oom, bool fail_launch, bool fail_condition, aclError expected) {
   SCOPED_TRACE(selection);
   probe.Reset(oom, fail_launch, fail_condition);
   probe.events[2] = selection;
   auto result = std::async(std::launch::async, [&] { return runner.Run(GertModelRunConfig{}); });
-  if (oom) {
-    EXPECT_TRUE(BranchDispatchProbe::WaitUntil(probe.allocation_failed));
-    // The allocator must wait for this branch's Launch even though Free has completed.
+  const bool runs_branch = !fail_condition && selection < 2U;
+  if (runs_branch) {
+    EXPECT_TRUE(BranchDispatchProbe::WaitUntil(probe.launch_started));
     EXPECT_EQ(result.wait_for(std::chrono::milliseconds(50)), std::future_status::timeout);
-    EXPECT_EQ(probe.sync_calls.load(), 0U);
-    probe.release_launch.store(true);
+    CheckUnsubmittedRecovery(probe, oom);
   }
+  probe.release_launch = true;
   EXPECT_EQ(result.get(), expected == ACL_SUCCESS ? ACL_SUCCESS : ACL_ERROR_FAILURE);
   EXPECT_EQ(probe.source_error.load(), (fail_launch || fail_condition) ? expected : ACL_SUCCESS);
   const bool success = expected == ACL_SUCCESS;
   for (size_t branch = 0U; branch < probe.branch_calls.size(); ++branch) {
-    EXPECT_EQ(probe.branch_calls[branch].load(), (!fail_condition && selection == branch) ? 4U : 0U);
+    const auto calls = !runs_branch || selection != branch ? 0U : fail_launch && branch == 0U ? 3U : 4U;
+    EXPECT_EQ(probe.branch_calls[branch].load(), calls);
   }
+  EXPECT_EQ(probe.free_done.load(), runs_branch);
   EXPECT_EQ(probe.sync_calls.load(), (oom && success) ? 1U : 0U);
   EXPECT_EQ(probe.events[3], success ? 10U + selection : 0U);
 }
@@ -625,16 +641,17 @@ TEST_F(ControlFlowCodegenUT, GeneratedDispatchExecutesSelectedBranchAndRecoversF
         "LDLIBS='-lgert -lregister -lopp_registry -lmetadef -lacl_rt -lc_sec'"}});
   for (size_t threads : {2U, 3U}) {
     SCOPED_TRACE(threads);
+    const ge::om2_test::ScopedEnvVar workers("MAX_RUNTIME_CORE_NUMBER", std::to_string(threads).c_str());
     GertRuntimeStub stub(std::make_unique<RuntimeStubImpl>(), true, nullptr);
     BranchDispatchProbe probe;
     ProgramBodyCodegenOption option;
     option.model_name = "branch_dispatch_probe_" + std::to_string(threads);
     option.source_file_name = option.model_name + ".cpp";
     option.makefile_file_name = "Makefile";
-    option.thread_num = threads;
+    option.reserved_thread_num = threads;
     ProgramBodyCodegenResult generated;
-    const auto program = DispatchProgram(probe);
-    ASSERT_EQ(ProgramBodyCodegen().Generate(program, option, generated), ge::SUCCESS);
+    auto program = DispatchProgram(probe);
+    ASSERT_EQ(program_body_fixture::GenerateLoadFixture(program, option, generated), ge::SUCCESS);
     GertModelDataFile so;
     ASSERT_EQ(ge::Om2Utils::CompileGeneratedCppToSo(generated.artifacts, {option.model_name, option.model_name, 0U}, so,
                                                     false),
@@ -692,10 +709,39 @@ class DispatchPipelineFixture {
   }
 };
 
+void AddParentFreeEvidence(ProgramBodyCodegenResult &generated) {
+  for (auto &artifact : generated.artifacts) {
+    if (std::string(GertGetStr(artifact.file_name)) != "runtime/om2_dyn_runtime.cc") {
+      continue;
+    }
+    std::string source(reinterpret_cast<const char *>(artifact.data.get()), artifact.data_size);
+    source += R"PROBE(
+extern "C" OM2_EXPORT uint32_t Om2ParentFreeEvidence(GertModelHandle handle, uint32_t index, const char *name) {
+  auto &runtime = om2::AsRuntime(*static_cast<om2::Runtime *>(handle));
+  const auto &original = om2::kModelPlans.multithread->model->program.main;
+  const auto &selected = runtime.kOm2Model.program.main;
+  if (index >= original.size || index >= selected.size) { return 0U; }
+  const auto source = original[index];
+  const auto bound = selected[index];
+  return (std::strcmp(source.execution_node_name, name) == 0 ? 1U : 0U) |
+         (std::strcmp(source.kernel_type, "FreeMemory") == 0 ? 2U : 0U) |
+         (std::strcmp(bound.execution_node_name, name) == 0 ? 4U : 0U) |
+         (std::strcmp(bound.kernel_type, "FreeMemoryHoldAddr") == 0 ? 8U : 0U);
+}
+)PROBE";
+    artifact.data = GertMakeFileData(source.data(), source.size());
+    artifact.data_size = source.size();
+    return;
+  }
+  FAIL() << "Generated runtime TU is missing";
+}
+
 void LoadDispatchPipeline(DispatchPipelineFixture &fixture, size_t threads, ge::om2_test::GeneratedModelRunner &runner,
-                          BranchDispatchProbe &probe, ProgramBodyCodegenResult &generated) {
+                          BranchDispatchProbe &probe, ProgramBodyCodegenResult &generated,
+                          bool inspect_parent_free = false) {
   BindControlActions(fixture.program, fixture.actions);
-  const auto &program = fixture.program;
+  auto &program = fixture.program;
+  const ge::om2_test::ScopedEnvVar workers("MAX_RUNTIME_CORE_NUMBER", std::to_string(threads).c_str());
   probe.events[5U] = reinterpret_cast<uintptr_t>(&fixture.actions);
   ge::GetThreadLocalContext().SetGraphOption(
       {{"ge.buildConfig",
@@ -705,8 +751,11 @@ void LoadDispatchPipeline(DispatchPipelineFixture &fixture, size_t threads, ge::
   option.model_name = "dispatch_pipeline_" + std::to_string(threads);
   option.source_file_name = option.model_name + ".cpp";
   option.makefile_file_name = "Makefile";
-  option.thread_num = threads;
-  ASSERT_EQ(ProgramBodyCodegen().Generate(program, option, generated), ge::SUCCESS);
+  option.reserved_thread_num = threads;
+  ASSERT_EQ(program_body_fixture::GenerateLoadFixture(program, option, generated), ge::SUCCESS);
+  if (inspect_parent_free) {
+    ASSERT_NO_FATAL_FAILURE(AddParentFreeEvidence(generated));
+  }
   GertModelDataFile so;
   ASSERT_EQ(
       ge::Om2Utils::CompileGeneratedCppToSo(generated.artifacts, {option.model_name, option.model_name, 0U}, so, false),
@@ -764,18 +813,18 @@ TEST_F(ControlFlowCodegenUT, IndependentIfWorkOverlapsLaunchWhileRecoveryAndCont
     SCOPED_TRACE(oom);
     probe.Reset(oom, false, false);
     auto result = std::async(std::launch::async, [&] { return runner.Run(GertModelRunConfig{}); });
+    EXPECT_TRUE(BranchDispatchProbe::WaitUntil(probe.launch_started));
     EXPECT_TRUE(BranchDispatchProbe::WaitUntil(probe.root_ready));
-    EXPECT_TRUE(BranchDispatchProbe::WaitUntil(probe.branch_ready));
-    EXPECT_TRUE(BranchDispatchProbe::WaitUntil(probe.free_done));
-    // The fast path has already completed the next If's allocation, leaving only the
-    // explicit control edge to prevent the root Free from running ahead of Launch.
-    EXPECT_TRUE(BranchDispatchProbe::WaitUntil(oom ? probe.allocation_failed : probe.allocation_succeeded));
+    CheckUnsubmittedRecovery(probe, oom);
     EXPECT_EQ(result.wait_for(std::chrono::milliseconds(50)), std::future_status::timeout);
     EXPECT_FALSE(probe.launch_submitted.load());
     EXPECT_FALSE(probe.guarded_free_done.load());
     EXPECT_EQ(probe.sync_calls.load(), 0U);
     probe.release_launch = true;
     EXPECT_EQ(result.get(), ACL_SUCCESS);
+    EXPECT_TRUE(probe.root_ready.load());
+    EXPECT_TRUE(probe.branch_ready.load());
+    EXPECT_TRUE(probe.free_done.load());
     EXPECT_TRUE(probe.guarded_free_done.load());
     EXPECT_EQ(probe.sync_calls.load(), oom ? 1U : 0U);
   }
@@ -880,7 +929,7 @@ ge::graphStatus WaitForBranchTensorRelease(void *address, TensorOperateType oper
   return ge::GRAPH_SUCCESS;
 }
 
-TEST_F(ControlFlowCodegenUT, CrossLaneSelectorAndBranchWaitPreserveObservableRootProgressDuringFusion) {
+TEST_F(ControlFlowCodegenUT, CrossLaneSelectorAndBranchWaitPreserveObservableRootProgress) {
   // slow_test_limit = 10000
   // Compiles generated model SOs as part of this test.
   DispatchPipelineFixture fixture;
@@ -895,8 +944,11 @@ TEST_F(ControlFlowCodegenUT, CrossLaneSelectorAndBranchWaitPreserveObservableRoo
   for (const auto &artifact : generated.artifacts) {
     generated_source.append(reinterpret_cast<const char *>(artifact.data.get()), artifact.data_size);
   }
-  EXPECT_NE(generated_source.find("main_fused_w3_u2"), std::string::npos);
-  EXPECT_EQ(generated_source.find("main_fused_w3_u1"), std::string::npos);
+  EXPECT_EQ(generated_source.find("main_fused_w"), std::string::npos);
+  ::om2::multithread::MultiThreadSchedule selector_schedule;
+  ASSERT_TRUE(program_body_fixture::BuildFixtureSchedule(program, 4U, selector_schedule));
+  ASSERT_EQ(selector_schedule.worker_types.size(), 4U);
+  ASSERT_FALSE(selector_schedule.dispatches.empty());
   probe.Reset(false, false, false);
   Tensor tensor;
   tensor.SetData(TensorData(&probe, WaitForBranchTensorRelease, sizeof(probe), kOnHost));
@@ -915,6 +967,7 @@ TEST_F(ControlFlowCodegenUT, CrossLaneSelectorAndBranchWaitPreserveObservableRoo
 class ParentFreeMemBlock final : public GertMemBlock {
  public:
   void Free(int64_t) override {
+    // Retire into this test cache; the block stays alive through Run completion.
     freed = true;
   }
 
@@ -975,6 +1028,31 @@ uint32_t BuildParentFreeProgram(DispatchPipelineFixture &fixture) {
   return free;
 }
 
+void CheckParentFreeBinding(ge::om2_test::GeneratedModelRunner &runner, const ProgramInfo &program,
+                            BranchDispatchProbe &probe, uint32_t index) {
+  const auto load = runner.GetSymbol<decltype(&GertModelLoad)>("GertModelLoad");
+  const auto unload = runner.GetSymbol<decltype(&GertModelUnload)>("GertModelUnload");
+  const auto evidence =
+      runner.GetSymbol<uint32_t (*)(GertModelHandle, uint32_t, const char *)>("Om2ParentFreeEvidence");
+  ASSERT_NE(load, nullptr);
+  ASSERT_NE(unload, nullptr);
+  ASSERT_NE(evidence, nullptr);
+  const ge::om2_test::ScopedEnvVar workers("MAX_RUNTIME_CORE_NUMBER", "3");
+  GertModelDynamicLoadConfig dynamic;
+  dynamic.rt_session = probe.events.data();
+  dynamic.exec_const_data = program.exec_const_blob.data();
+  dynamic.exec_const_size = program.exec_const_blob.size();
+  GertModelLoadConfig config;
+  config.dynamic_config = &dynamic;
+  GertModelLoadOutput output;
+  GertModelHandle handle = nullptr;
+  ASSERT_EQ(load(&config, &handle, &output), ACL_SUCCESS);
+  EXPECT_EQ(evidence(handle, index, program.main.kernels[index].execution_node_name.c_str()), 15U);
+  GertModelUnloadConfig unload_config;
+  GertModelUnloadOutput unload_output;
+  EXPECT_EQ(unload(handle, &unload_config, &unload_output), ACL_SUCCESS);
+}
+
 void RunParentFreeCases(BranchDispatchProbe &probe, ge::om2_test::GeneratedModelRunner &runner) {
   for (const auto mode : {0U, 1U, 2U, 1U}) {
     SCOPED_TRACE(mode);
@@ -985,9 +1063,9 @@ void RunParentFreeCases(BranchDispatchProbe &probe, ge::om2_test::GeneratedModel
     GertTensorData tensor(64U, kOnDeviceHbm, 0, &block);
     probe.events[4U] = reinterpret_cast<uintptr_t>(&tensor);
     auto result = std::async(std::launch::async, [&] { return runner.Run(GertModelRunConfig{}); });
+    EXPECT_TRUE(BranchDispatchProbe::WaitUntil(probe.launch_started));
     EXPECT_TRUE(BranchDispatchProbe::WaitUntil(block.freed));
-    EXPECT_TRUE(BranchDispatchProbe::WaitUntil(oom ? probe.allocation_failed : probe.allocation_succeeded));
-    EXPECT_FALSE(probe.launch_submitted.load());
+    CheckUnsubmittedRecovery(probe, oom);
     EXPECT_FALSE(probe.guarded_free_done.load());
     EXPECT_EQ(probe.sync_calls.load(), 0U);
     probe.release_launch = true;
@@ -1002,11 +1080,14 @@ void RunParentFreeCases(BranchDispatchProbe &probe, ge::om2_test::GeneratedModel
     EXPECT_EQ(probe.source_error.load(), fail_launch ? BranchDispatchProbe::kLaunchFailure : ACL_SUCCESS);
     EXPECT_EQ(probe.sync_calls.load(), oom && !fail_launch ? 1U : 0U);
     EXPECT_EQ(probe.guarded_free_done.load(), !fail_launch);
+    if (!fail_launch) {
+      EXPECT_TRUE(block.freed.load());
+    }
     EXPECT_EQ(tensor.GetAddr(), block.GetAddr());
   }
 }
 
-TEST_F(ControlFlowCodegenUT, RunsUpgradedParentFreeEarlyAndWaitsForDispatchExitOnlyOnOOM) {
+TEST_F(ControlFlowCodegenUT, GuardsUnknownParentFreeUntilLaunchAndDispatchExit) {
   // slow_test_limit = 10000
   // Compiles generated model SOs as part of this test.
   DispatchPipelineFixture fixture;
@@ -1017,7 +1098,8 @@ TEST_F(ControlFlowCodegenUT, RunsUpgradedParentFreeEarlyAndWaitsForDispatchExitO
   BranchDispatchProbe probe;
   ge::om2_test::GeneratedModelRunner runner;
   ProgramBodyCodegenResult generated;
-  ASSERT_NO_FATAL_FAILURE(LoadDispatchPipeline(fixture, 3U, runner, probe, generated));
+  ASSERT_NO_FATAL_FAILURE(LoadDispatchPipeline(fixture, 3U, runner, probe, generated, true));
+  ASSERT_NO_FATAL_FAILURE(CheckParentFreeBinding(runner, program, probe, free));
   const auto generated_source = [](const ProgramBodyCodegenResult &result) {
     std::string text;
     for (const auto &artifact : result.artifacts) {
@@ -1025,8 +1107,12 @@ TEST_F(ControlFlowCodegenUT, RunsUpgradedParentFreeEarlyAndWaitsForDispatchExitO
     }
     return text;
   };
-  EXPECT_NE(generated_source(generated).find("parent_free\", \"FreeMemoryHoldAddr\""), std::string::npos);
-  EXPECT_NE(generated_source(generated).find("#define OM2_MODEL_MT_SUBMISSIONS 1"), std::string::npos);
+  // The runtime probe decodes the generated view and checks the selected HoldAddr override.
+  ::om2::multithread::MultiThreadSchedule parent_schedule;
+  ASSERT_TRUE(program_body_fixture::BuildFixtureSchedule(program, 3U, parent_schedule));
+  EXPECT_TRUE(parent_schedule.RequiresSubmissionWait());
+  EXPECT_NE(std::find(parent_schedule.hold_overrides.begin(), parent_schedule.hold_overrides.end(), free),
+            parent_schedule.hold_overrides.end());
   EXPECT_EQ(main.kernels[free].kernel_type, "FreeMemory");
   ProgramBodyCodegenOption serial_option;
   serial_option.model_name = "parent_free_serial";
@@ -1035,13 +1121,13 @@ TEST_F(ControlFlowCodegenUT, RunsUpgradedParentFreeEarlyAndWaitsForDispatchExitO
   ProgramBodyCodegenResult serial;
   ASSERT_EQ(ProgramBodyCodegen().Generate(program, serial_option, serial), ge::SUCCESS);
   EXPECT_NE(generated_source(serial).find("parent_free\", \"FreeMemory\""), std::string::npos);
-  EXPECT_EQ(generated_source(serial).find("#define OM2_MODEL_MT_SUBMISSIONS 1"), std::string::npos);
+  EXPECT_EQ(generated_source(serial).find("#define OM2_RUNTIME_HAS_MT 1"), std::string::npos);
   auto undispatched = program;
   undispatched.main.restored_launch_free_edges.clear();
-  serial_option.thread_num = 3U;
+  serial_option.reserved_thread_num = 3U;
   ASSERT_EQ(ProgramBodyCodegen().Generate(undispatched, serial_option, serial), ge::SUCCESS);
   EXPECT_NE(generated_source(serial).find("parent_free\", \"FreeMemory\""), std::string::npos);
-  EXPECT_EQ(generated_source(serial).find("#define OM2_MODEL_MT_SUBMISSIONS 1"), std::string::npos);
+  EXPECT_EQ(generated_source(serial).find("#define OM2_RUNTIME_HAS_MT 1"), std::string::npos);
 
   RunParentFreeCases(probe, runner);
   EXPECT_EQ(runner.Unload(), ACL_SUCCESS);
@@ -1170,7 +1256,18 @@ DispatchPipelineFixture ConsecutiveIfProgram(bool pure_second_if) {
   return fixture;
 }
 
-TEST_F(ControlFlowCodegenUT, ExplicitDeviceOrderAllowsCrossIfPipelineAndPreservesOOMRecovery) {
+void CheckConsecutiveIfSchedule(const ::om2::multithread::MultiThreadSchedule &schedule) {
+  for (const auto expected :
+       {::om2::multithread::ScheduleRow{::om2::multithread::ScheduleOp::kRunKernel, 3U, 0U, 1U},
+        ::om2::multithread::ScheduleRow{::om2::multithread::ScheduleOp::kRunBranchDispatch, 0U, 0U, 3U},
+        ::om2::multithread::ScheduleRow{::om2::multithread::ScheduleOp::kRunKernel, 9U, 0U, 0U}}) {
+    EXPECT_TRUE(std::any_of(schedule.rows.begin(), schedule.rows.end(), [expected](const auto &row) {
+      return row.op == expected.op && row.a == expected.a && row.b == expected.b && row.c == expected.c;
+    }));
+  }
+}
+
+TEST_F(ControlFlowCodegenUT, ExplicitDeviceOrderPreservesProtectedCrossIfExecutionAndOomRecovery) {
   // slow_test_limit = 10000
   // Compiles generated model SOs as part of this test.
   GertRuntimeStub stub(std::make_unique<RuntimeStubImpl>(), true, nullptr);
@@ -1184,9 +1281,9 @@ TEST_F(ControlFlowCodegenUT, ExplicitDeviceOrderAllowsCrossIfPipelineAndPreserve
     generated_source.append(reinterpret_cast<const char *>(artifact.data.get()), artifact.data_size);
   }
   // Both the branch-local and the parent Free may make OOM recovery observe LAUNCH progress.
-  EXPECT_NE(generated_source.find("MtRow{MtOp::kRunKernel, 3U, 0U, 1U}"), std::string::npos);
-  EXPECT_NE(generated_source.find("MtRow{MtOp::kRunBranchDispatch, 0U, 0U, 3U}"), std::string::npos);
-  EXPECT_NE(generated_source.find("MtRow{MtOp::kRunKernel, 9U, 0U, 0U}"), std::string::npos);
+  ::om2::multithread::MultiThreadSchedule schedule;
+  ASSERT_TRUE(program_body_fixture::BuildFixtureSchedule(fixture.program, 3U, schedule));
+  CheckConsecutiveIfSchedule(schedule);
   for (const bool oom : {false, true}) {
     SCOPED_TRACE(oom);
     probe.Reset(oom, false, false);
@@ -1194,9 +1291,10 @@ TEST_F(ControlFlowCodegenUT, ExplicitDeviceOrderAllowsCrossIfPipelineAndPreserve
     GertTensorData tensor(64U, kOnDeviceHbm, 0, &block);
     probe.events[4U] = reinterpret_cast<uintptr_t>(&tensor);
     auto result = std::async(std::launch::async, [&] { return runner.Run(GertModelRunConfig{}); });
-    EXPECT_TRUE(BranchDispatchProbe::WaitUntil(probe.branch_ready));
+    EXPECT_TRUE(BranchDispatchProbe::WaitUntil(probe.launch_started));
     EXPECT_TRUE(BranchDispatchProbe::WaitUntil(block.freed));
-    EXPECT_TRUE(BranchDispatchProbe::WaitUntil(oom ? probe.allocation_failed : probe.allocation_succeeded));
+    EXPECT_TRUE(BranchDispatchProbe::WaitUntil(probe.branch_ready));
+    CheckUnsubmittedRecovery(probe, oom);
     if (!oom) {
       EXPECT_TRUE(BranchDispatchProbe::WaitUntil(probe.second_workspace_freed));
     }
@@ -1210,6 +1308,8 @@ TEST_F(ControlFlowCodegenUT, ExplicitDeviceOrderAllowsCrossIfPipelineAndPreserve
     EXPECT_FALSE(probe.second_launch_done.load());
     probe.release_dispatch_tail = true;
     EXPECT_EQ(result.get(), ACL_SUCCESS);
+    EXPECT_TRUE(probe.branch_ready.load());
+    EXPECT_TRUE(block.freed.load());
     EXPECT_TRUE(probe.second_workspace_freed.load());
     EXPECT_TRUE(probe.second_launch_done.load());
     EXPECT_EQ(probe.sync_calls.load(), oom ? 1U : 0U);
@@ -1232,6 +1332,7 @@ TEST_F(ControlFlowCodegenUT, NonWhitelistedSecondIfConditionStillWaitsForUpstrea
   GertTensorData tensor(64U, kOnDeviceHbm, 0, &block);
   probe.events[4U] = reinterpret_cast<uintptr_t>(&tensor);
   auto result = std::async(std::launch::async, [&] { return runner.Run(GertModelRunConfig{}); });
+  EXPECT_TRUE(BranchDispatchProbe::WaitUntil(probe.launch_started));
   EXPECT_TRUE(BranchDispatchProbe::WaitUntil(block.freed));
   EXPECT_EQ(result.wait_for(std::chrono::milliseconds(50)), std::future_status::timeout);
   EXPECT_FALSE(probe.root_ready.load());
@@ -1395,22 +1496,23 @@ void ExpectDirectSuccessLayout(const std::array<uint64_t, 8U> &events, GertRunti
   const auto stride = sizeof(KernelContext) + 2U * sizeof(AsyncAnyValue *) + sizeof(KernelExtendInfo);
   const auto alignment = alignof(std::max_align_t);
   EXPECT_EQ(events[1], events[0] + (stride + alignment - 1U) / alignment * alignment);
-  const auto logs = runtime_stub.GetSlogStub().GetLogs(DLOG_INFO);
+  const auto logs = runtime_stub.GetSlogStub().GetLogs(DLOG_DEBUG);
   const auto count = [&](const std::string &prefix) {
-    return std::count_if(logs.begin(), logs.end(),
-                         [&](const auto &log) { return log.content.find(prefix) != std::string::npos; });
+    return std::count_if(logs.begin(), logs.end(), [&](const auto &log) {
+      return log.content.find(prefix) != std::string::npos &&
+             log.content.find("[phase=1][index=1][type=Om2DirectContextProbe][context_first]") != std::string::npos;
+    });
   };
-  EXPECT_EQ(count("[KernelTrace][Begin][phase=1][index=1][context_first][func=0x"), trace ? 1 : 0);
-  EXPECT_EQ(count("[KernelTrace][context_first]"), trace ? 1 : 0);
+  EXPECT_EQ(count("[KernelTrace][Begin]"), trace ? 1 : 0);
+  EXPECT_EQ(count("[KernelTrace][End]"), trace ? 1 : 0);
 }
 
 void CheckDirectSuccessfulRun(std::array<uint64_t, 8U> &events, ge::om2_test::GeneratedModelRunner &runner,
                               GertRuntimeStub &runtime, GertModelRunConfig &run, const int level) {
-  runtime.GetSlogStub().SetLevel(level);
   events.fill(0U);
   runtime.GetSlogStub().Clear();
   ASSERT_EQ(runner.Run(run), ACL_SUCCESS);
-  ExpectDirectSuccessLayout(events, runtime, level == DLOG_INFO);
+  ExpectDirectSuccessLayout(events, runtime, level == DLOG_DEBUG && runtime.GetSlogStub().GetLevel() == DLOG_DEBUG);
 }
 
 void CheckDirectFailuresAndRecovery(std::array<uint64_t, 8U> &events, ge::om2_test::GeneratedModelRunner &runner,
@@ -1439,8 +1541,16 @@ TEST_F(ControlFlowCodegenUT, DirectSequentialStepsPreserveErrorsTraceAndContextL
   ASSERT_NO_FATAL_FAILURE(CompileDirectSequentialProgram(program, so));
 
   GertRuntimeStub runtime_stub;
+  const auto *funcs = KernelRegistry::GetInstance().FindKernelFuncs("CalcUnalignedTensorSizeFromStorage");
+  ASSERT_NE(funcs, nullptr);
+  auto calc_funcs = *funcs;
+  calc_funcs.trace_printer = [](const KernelContext *) -> std::vector<std::string> {
+    ADD_FAILURE() << "Built-in Exec_* must not invoke the registered trace printer";
+    return {};
+  };
+  runtime_stub.GetKernelStub().SetUp("CalcUnalignedTensorSizeFromStorage", calc_funcs);
   SyncResultProbe sync;
-  for (const int level : {DLOG_ERROR, DLOG_INFO}) {
+  for (const int level : {DLOG_ERROR, DLOG_DEBUG}) {
     runtime_stub.GetSlogStub().SetLevel(level);
     std::array<uint64_t, 8U> events{};
     ge::om2_test::GeneratedModelRunner runner;
@@ -1454,11 +1564,263 @@ TEST_F(ControlFlowCodegenUT, DirectSequentialStepsPreserveErrorsTraceAndContextL
       load.dynamic_config = &dynamic;
       ASSERT_EQ(runner.Load(load), ACL_SUCCESS);
       GertModelRunConfig run;
-      for (const int run_level : {DLOG_ERROR, DLOG_INFO, DLOG_ERROR}) {
-        ASSERT_NO_FATAL_FAILURE(CheckDirectSuccessfulRun(events, runner, runtime_stub, run, run_level));
+      for (const int run_level : {DLOG_ERROR, DLOG_DEBUG, DLOG_ERROR}) {
+        runtime_stub.GetSlogStub().SetLevel(run_level);
+        ASSERT_NO_FATAL_FAILURE(CheckDirectSuccessfulRun(events, runner, runtime_stub, run, level));
       }
       ASSERT_NO_FATAL_FAILURE(CheckDirectFailuresAndRecovery(events, runner, runtime_stub, run, sync, level));
       ASSERT_EQ(runner.Unload(), ACL_SUCCESS);
+    }
+  }
+}
+
+struct KernelTraceProbe {
+  size_t runs = 0U;
+  size_t printers = 0U;
+  bool fail = false;
+  bool valid_context = true;
+  std::thread::id caller = std::this_thread::get_id();
+  bool ran_on_worker = false;
+};
+thread_local const KernelContext *last_trace_context = nullptr;
+
+ge::graphStatus RunKernelTraceProbe(KernelContext *context) {
+  auto *probe = context->GetInputValue<KernelTraceProbe *>(0U);
+  ++probe->runs;
+  probe->ran_on_worker = probe->ran_on_worker || (std::this_thread::get_id() != probe->caller);
+  last_trace_context = context;
+  return probe->fail ? ge::GRAPH_PARAM_INVALID : ge::GRAPH_SUCCESS;
+}
+
+std::string KernelTraceHexPayload() {
+  std::string payload;
+  for (size_t byte = 0U; byte < 200U; ++byte) {
+    payload += "0xab ";
+  }
+  return payload;
+}
+
+struct KernelTraceNameCase {
+  std::string name;
+  std::string payload;
+  bool include_node_name;
+};
+
+const std::vector<KernelTraceNameCase> &KernelTraceNameCases() {
+  static const std::vector<KernelTraceNameCase> cases{
+      {std::string(256U, 'b'), "boundary_256_payload: " + std::string(2000U, 'b') + "tail", true},
+      {std::string(257U, 'c'), "boundary_257_payload: " + std::string(2000U, 'c') + "tail", false},
+      {"op[0]", "bracket_pair_payload: " + std::string(2000U, 'd') + "tail", false},
+      {"op]x", "closing_bracket_payload: " + std::string(2000U, 'e') + "tail", false},
+      {"op[a", "opening_bracket_payload: " + std::string(2000U, 'f') + "tail", true}};
+  return cases;
+}
+
+std::vector<std::string> PrintKernelTraceProbe(const KernelContext *context) {
+  auto *probe = context->GetInputValue<KernelTraceProbe *>(0U);
+  ++probe->printers;
+  probe->valid_context = probe->valid_context && (last_trace_context == context);
+  const auto *info = static_cast<const KernelExtendInfo *>(context->GetContext()->kernel_extend_info);
+  const std::string name = info->GetKernelName();
+  if (name == "trace_empty") {
+    return {};
+  }
+  for (const auto &test_case : KernelTraceNameCases()) {
+    if (name == test_case.name) {
+      return {test_case.payload};
+    }
+  }
+  if (name.size() > 1024U) {
+    return {"long node detail", std::string(5000U, 'y') + "tail"};
+  }
+  return {"Tiling cache status: hit\nsecond line",
+          "Tiling address offset 64, Tiling data(200 bytes): " + KernelTraceHexPayload(), "",
+          std::string(5000U, 'x') + "tail"};
+}
+REGISTER_KERNEL(Om2KernelTraceProbe).RunFunc(RunKernelTraceProbe).TracePrinter(PrintKernelTraceProbe);
+REGISTER_KERNEL(Om2KernelTraceAbsent).RunFunc(RunKernelTraceProbe);
+
+void CompileKernelTraceProgram(GertModelDataFile &so) {
+  ProgramInfo program;
+  control_flow_fixture::InitializeBranchResources(program);
+  program.main.root_region_index = 0U;
+  program.main.regions.resize(1U);
+  std::vector<std::string> names{"trace_details", "trace_empty", "trace_absent", std::string(1200U, 'n')};
+  for (const auto &test_case : KernelTraceNameCases()) {
+    names.push_back(test_case.name);
+  }
+  for (uint32_t i = 0U; i < names.size(); ++i) {
+    KernelProgramInfo kernel;
+    program_body_fixture::UseRegisteredKernel(kernel, i == 2U ? "Om2KernelTraceAbsent" : "Om2KernelTraceProbe", {{0U}});
+    kernel.execution_node_name = names[i];
+    program.main.kernels.push_back(std::move(kernel));
+    program.main.regions[0].steps.push_back(control_flow_fixture::KernelStep(i));
+    if (i > 0U) {
+      program.main.kernel_dependencies.push_back({i - 1U, i});
+    }
+  }
+  ge::GetThreadLocalContext().SetGraphOption(
+      {{"ge.buildConfig", "make -s CXXFLAGS='-std=c++17 -fPIC -O0 -D_GLIBCXX_USE_CXX11_ABI=0'"}});
+  ProgramBodyCodegenOption option;
+  option.model_name = "kernel_trace_registered";
+  option.source_file_name = option.model_name + ".cpp";
+  option.makefile_file_name = "Makefile";
+  ProgramBodyCodegenResult generated;
+  ASSERT_EQ(program_body_fixture::GenerateLoadFixture(program, option, generated), ge::SUCCESS);
+  ASSERT_EQ(
+      ge::Om2Utils::CompileGeneratedCppToSo(generated.artifacts, {option.model_name, option.model_name, 0U}, so, false),
+      ge::SUCCESS);
+}
+
+void ExpectSegmentedTraceMessage(GertRuntimeStub &runtime, const std::string &prefix, const std::string &message) {
+  const std::string header = "OM2 TraceKernelDetails: " + prefix;
+  std::string reconstructed;
+  size_t chunks = 0U;
+  for (const auto &log : runtime.GetSlogStub().GetLogs(DLOG_INFO)) {
+    const auto pos = log.content.find(header);
+    if (pos != std::string::npos) {
+      const auto chunk = log.content.substr(pos + header.size());
+      if (reconstructed.empty() && (chunk.find(message.substr(0U, 16U)) != 0U)) {
+        continue;
+      }
+      EXPECT_EQ(log.content.find("[OM2]"), std::string::npos);
+      EXPECT_EQ(log.content.find("[OM2] RunKernel:"), std::string::npos);
+      reconstructed += chunk;
+      EXPECT_LT(log.content.size(), 1024U);
+      ++chunks;
+      if (reconstructed.size() >= message.size()) {
+        break;
+      }
+    }
+  }
+  EXPECT_GT(chunks, 1U);
+  EXPECT_EQ(reconstructed, message);
+}
+
+void ExpectTraceTilingBytes(GertRuntimeStub &runtime) {
+  const std::string header = "Tiling address offset 64, Tiling data(200 bytes): ";
+  const auto expected = header + KernelTraceHexPayload();
+  std::string reconstructed;
+  size_t chunks = 0U;
+  for (const auto &log : runtime.GetSlogStub().GetLogs(DLOG_INFO)) {
+    if (log.content.find("OM2 TraceKernelDetails: [KernelTrace][trace_details]") == std::string::npos) {
+      continue;
+    }
+    size_t column = 0U;
+    // slog adds [INFO]; file:line, KernelTrace and node supply the other three closing brackets.
+    for (size_t field = 0U; field < 4U; ++field) {
+      const auto bracket = log.content.find(']', column);
+      ASSERT_NE(bracket, std::string::npos);
+      column = bracket + 1U;
+    }
+    const auto payload = log.content.substr(column);
+    if (reconstructed.empty() && (payload.find(header) != 0U)) {
+      continue;
+    }
+    reconstructed += payload;
+    ++chunks;
+    if (reconstructed.size() >= expected.size()) {
+      break;
+    }
+  }
+  ASSERT_EQ(reconstructed, expected);
+  EXPECT_GT(chunks, 1U);
+  size_t bytes = 0U;
+  for (size_t offset = header.size(); offset < reconstructed.size(); offset += 5U) {
+    EXPECT_EQ(reconstructed.substr(offset, 5U), "0xab ");
+    ++bytes;
+  }
+  EXPECT_EQ(bytes, 200U);
+}
+
+void ExpectKernelTraceDetails(GertRuntimeStub &runtime) {
+  const auto logs = runtime.GetSlogStub().GetLogs(DLOG_INFO);
+  const auto count = [&](const std::string &text) {
+    return std::count_if(logs.begin(), logs.end(),
+                         [&](const auto &log) { return log.content.find(text) != std::string::npos; });
+  };
+  for (const auto *name : {"trace_details", "trace_empty", "trace_absent"}) {
+    EXPECT_EQ(count(std::string("[OM2] RunKernel: [KernelTrace][") + name + "]"), 1);
+  }
+  const std::string detail = "OM2 TraceKernelDetails: [KernelTrace][trace_details]";
+  EXPECT_EQ(count(detail + "Tiling cache status: hit"), 1);
+  EXPECT_EQ(count(detail + "second line"), 1);
+  ASSERT_NO_FATAL_FAILURE(ExpectTraceTilingBytes(runtime));
+  EXPECT_EQ(count("OM2 TraceKernelDetails: [KernelTrace][trace_empty]"), 0);
+  EXPECT_EQ(count("OM2 TraceKernelDetails: [KernelTrace][trace_absent]"), 0);
+  EXPECT_EQ(count("[OM2] TraceKernelDetails:"), 0);
+  EXPECT_EQ(count("[KernelTrace][Detail]"), 0);
+  EXPECT_EQ(count("[OM2] RunKernel: [KernelTrace][" + std::string(1200U, 'n') + "]"), 1);
+  EXPECT_EQ(count("[KernelTrace][" + std::string(256U, 'n') + "]"), 0);
+  EXPECT_EQ(count("OM2 TraceKernelDetails: long node detail"), 1);
+  EXPECT_EQ(count("[KernelTraceDetail]"), 0);
+  ExpectSegmentedTraceMessage(runtime, "[KernelTrace][trace_details]", std::string(5000U, 'x') + "tail");
+  ExpectSegmentedTraceMessage(runtime, "", std::string(5000U, 'y') + "tail");
+  for (const auto &test_case : KernelTraceNameCases()) {
+    EXPECT_EQ(count("[OM2] RunKernel: [KernelTrace][" + test_case.name + "]"), 1);
+    const std::string prefix = test_case.include_node_name ? "[KernelTrace][" + test_case.name + "]" : "";
+    EXPECT_EQ(count("OM2 TraceKernelDetails: " + prefix + test_case.payload.substr(0U, 16U)), 1);
+    if (!test_case.include_node_name) {
+      EXPECT_EQ(count("OM2 TraceKernelDetails: [KernelTrace][" + test_case.name.substr(0U, 256U)), 0);
+    }
+    ExpectSegmentedTraceMessage(runtime, prefix, test_case.payload);
+  }
+}
+
+void RunFrozenKernelTrace(ge::om2_test::GeneratedModelRunner &runner, GertRuntimeStub &runtime, KernelTraceProbe &probe,
+                          size_t workers, bool enabled) {
+  GertModelRunConfig run;
+  for (const int level : {DLOG_DEBUG, DLOG_ERROR, DLOG_INFO}) {
+    runtime.GetSlogStub().SetLevel(level);
+    runtime.GetSlogStub().Clear();
+    probe = {};
+    ASSERT_EQ(runner.Run(run), ACL_SUCCESS);
+    EXPECT_EQ(probe.runs, 4U + KernelTraceNameCases().size());
+    EXPECT_EQ(probe.ran_on_worker, workers > 1U);
+    EXPECT_EQ(probe.printers, enabled ? 3U + KernelTraceNameCases().size() : 0U);
+    EXPECT_TRUE(probe.valid_context);
+    if (enabled && level <= DLOG_INFO) {
+      ASSERT_NO_FATAL_FAILURE(ExpectKernelTraceDetails(runtime));
+    } else {
+      EXPECT_EQ(runtime.GetSlogStub().FindLog(DLOG_INFO, "OM2 TraceKernelDetails:"), -1);
+      EXPECT_EQ(runtime.GetSlogStub().FindLog(DLOG_INFO, "[OM2] RunKernel: [KernelTrace]"), -1);
+    }
+  }
+}
+
+void CheckKernelTraceInstance(ge::om2_test::GeneratedModelRunner &runner, GertRuntimeStub &runtime, size_t workers,
+                              int load_level) {
+  const ge::om2_test::ScopedEnvVar requested("MAX_RUNTIME_CORE_NUMBER", std::to_string(workers).c_str());
+  runtime.GetSlogStub().SetLevel(load_level);
+  KernelTraceProbe probe;
+  GertModelDynamicLoadConfig dynamic;
+  dynamic.rt_session = &probe;
+  GertModelLoadConfig load;
+  load.dynamic_config = &dynamic;
+  ASSERT_EQ(runner.Load(load), ACL_SUCCESS);
+  ASSERT_NO_FATAL_FAILURE(RunFrozenKernelTrace(runner, runtime, probe, workers, load_level == DLOG_DEBUG));
+  probe = {};
+  probe.fail = true;
+  runtime.GetSlogStub().Clear();
+  EXPECT_EQ(runner.Run(GertModelRunConfig{}), ACL_ERROR_FAILURE);
+  EXPECT_EQ(probe.runs, 1U);
+  EXPECT_EQ(probe.printers, 0U);
+  EXPECT_EQ(runtime.GetSlogStub().FindLog(DLOG_INFO, "[KernelTrace][trace_details]"), -1);
+  EXPECT_EQ(runner.Unload(), ACL_SUCCESS);
+}
+
+TEST_F(ControlFlowCodegenUT, RegisteredKernelTracePrintsDetailsInSerialAndWorkerThreads) {
+  // slow_test_limit = 20000
+  // One dual-view SO; Load selects workers and freezes the DEBUG execution template.
+  GertModelDataFile so;
+  ASSERT_NO_FATAL_FAILURE(CompileKernelTraceProgram(so));
+  GertRuntimeStub runtime;
+  ge::om2_test::GeneratedModelRunner runner;
+  ASSERT_TRUE(runner.Open(so)) << runner.Error();
+  for (const size_t workers : {1U, 3U}) {
+    for (const int load_level : {DLOG_INFO, DLOG_DEBUG, DLOG_ERROR}) {
+      SCOPED_TRACE(std::to_string(workers) + "/" + std::to_string(load_level));
+      ASSERT_NO_FATAL_FAILURE(CheckKernelTraceInstance(runner, runtime, workers, load_level));
     }
   }
 }

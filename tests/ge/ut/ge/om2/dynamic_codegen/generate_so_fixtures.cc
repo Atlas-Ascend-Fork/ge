@@ -25,10 +25,16 @@ void WriteFile(const std::filesystem::path &path, const void *data, const size_t
 }
 
 void CompileModel(const std::filesystem::path &root, const gert::om2::ProgramInfo &program,
-                  const gert::om2::ProgramBodyCodegenOption &option) {
+                  const gert::om2::ProgramBodyCodegenOption &option, const bool plan_set = false,
+                  const bool include_mt = false) {
   const auto &name = option.model_name;
   gert::om2::ProgramBodyCodegenResult generated;
-  ASSERT_EQ(gert::om2::ProgramBodyCodegen().Generate(program, option, generated), ge::SUCCESS);
+  if (plan_set) {
+    auto copy = program;
+    ASSERT_EQ(gert::om2::program_body_fixture::GenerateLoadFixture(copy, option, generated, include_mt), ge::SUCCESS);
+  } else {
+    ASSERT_EQ(gert::om2::ProgramBodyCodegen().Generate(program, option, generated), ge::SUCCESS);
+  }
   gert::GertModelDataFile so;
   ASSERT_EQ(ge::Om2Utils::CompileGeneratedCppToSo(generated.artifacts, {name, name, 0U}, so, false), ge::SUCCESS);
   for (const auto &artifact : generated.artifacts) {
@@ -72,7 +78,8 @@ void GenerateFixtures(const std::filesystem::path &root) {
   ASSERT_NO_FATAL_FAILURE(CompileModel(root, "lifecycle_probe", program_body_fixture::LifecycleProgram()));
   const auto core_program = program_body_fixture::StreamCoreProgram();
   for (const auto threads : {1U, 3U}) {
-    ASSERT_NO_FATAL_FAILURE(CompileModel(root, core_program, program_body_fixture::StreamCoreOption(threads)));
+    ASSERT_NO_FATAL_FAILURE(
+        CompileModel(root, core_program, program_body_fixture::StreamCoreOption(threads), true, threads > 1U));
   }
   ProgramInfo exec_const_program;
   ASSERT_NO_FATAL_FAILURE(program_body_fixture::BuildExecConstProgram(exec_const_program));

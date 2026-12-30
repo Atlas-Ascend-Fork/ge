@@ -7,7 +7,7 @@
 - Compilation mode: `JIT` (compiled at the first execute callback, reused from the in-process cache)
 - Model sinking capability: `N/A`
 - Core path: `PyPTO kernel -> Python custom-op execute callback -> torchair zero-copy bridge -> GE graph execution`
-- Difference from other samples: this sample wires a PyPTO JIT kernel into the Python `execute` callback of a GE custom operator. No `.so` or kernel binary is compiled, and model sinking is not involved.
+- The build produces the OPP registration library and the ES shared library. On the RT2 dynamic execution path, the GE custom operator's Python `execute` callback uses `@pypto.jit` to compile and run the device kernel.
 
 This sample registers the `PyptoAddCustom` custom operator: `@register_op` registers the prototype and `infer_meta`, and `@register_op_impl` registers the schema-bound `execute(x, y)` implementation. At run time the execute callback allocates the output tensor through the GE `EagerOpExecutionContext`, wraps the input/output device memory as torch tensors through a zero-copy torchair bridge (`as_torch_tensors`), and invokes the Add kernel defined with `@pypto.jit`. The PyPTO kernel is JIT-compiled at the first execute callback; later executions reuse the in-process compilation cache.
 
@@ -42,6 +42,7 @@ References:
 ### Additional Dependencies
 
 - `cmake`, Python 3/`pip`
+- If importing `pypto` fails because `importlib.metadata` is missing, use a Python environment supported by your CANN toolkit that provides the module.
 
 ## Quick Run
 
@@ -56,7 +57,7 @@ bash run.sh
 
 `run.sh` automatically builds, installs, and runs the online graph:
 
-1. Builds the custom OPP registration library and the ES Python graph-building APIs (all artifacts are placed under `build/`).
+1. Builds the custom OPP registration library under `output/` and the ES shared library and Python graph-building artifacts under `build/`.
 2. Runs `src/run.py`: builds the `PyptoAddCustom` graph and executes it online; the PyPTO kernel is compiled at the first execution.
 
 On success the terminal prints something like:

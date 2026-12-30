@@ -10,10 +10,13 @@
 
 #include "graph/manager/graph_manager.h"
 #include "graph/fast_graph/execute_graph.h"
+#include "framework/common/util.h"
+#include "ge/ge_error_codes.h"
 #include <cinttypes>
 #include <cstdlib>
 
 #include <pthread.h>
+#include <sys/utsname.h>
 #include <future>
 #include <set>
 #include <sstream>
@@ -478,12 +481,154 @@ Status OptimizeTensorMove(ge::ComputeGraphPtr &compute_graph) {
   return SUCCESS;
 }
 
+std::string Om2Option(const char *key) {
+  std::string value;
+  (void)GetContext().GetOption(key, value);
+  return value;
+}
+
+std::string Om2Env(const char *key) {
+  const auto *value = std::getenv(key);
+  return value == nullptr ? "" : value;
+}
+
+Status RejectOm2Option(const char *key, const char *reason = nullptr) {
+  reason = reason == nullptr ? "Not supported by online dynamic OM2" : reason;
+  const auto option = Om2Option(key);
+  const auto value = option.empty() ? Om2Env(key) : option;
+  (void)REPORT_PREDEFINED_ERR_MSG("E10001", std::vector<const char *>({"parameter", "value", "reason"}),
+                                  std::vector<const char *>({key, value.c_str(), reason}));
+  GELOGE(ACL_ERROR_GE_PARAM_INVALID, "[OM2] %s: %s", key, reason);
+  return ACL_ERROR_GE_PARAM_INVALID;
+}
+
+bool HasStaticOm2Tasks(const GeRootModel &model) {
+  for (const auto &entry : model.GetSubgraphInstanceNameToModel()) {
+    const auto &sub = entry.second;
+    if (sub == nullptr || sub->GetGraph() == nullptr || gert::GraphUnfolder::IsGraphDynamicCompiled(sub->GetGraph())) {
+      continue;
+    }
+    const auto &tasks = sub->GetModelTaskDefPtr();
+    if (!sub->GetTBEKernelStore().IsEmpty() || !sub->GetCustAICPUKernelStore().IsEmpty() ||
+        (tasks != nullptr && tasks->task_size() > 1)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool Om2IntAbove(const char *key, int64_t limit) {
+  int64_t value = 0;
+  return !Om2Option(key).empty() && ConvertToInt64(Om2Option(key), value) == SUCCESS && value > limit;
+}
+
+bool IsForeignHostCpu() {
+  const auto cpu = Om2Option("ge.host_env_cpu");
+  struct utsname host;
+  return !cpu.empty() &&
+         (uname(&host) != 0 || Om2Utils::NormalizeCpuArch(cpu) != Om2Utils::NormalizeCpuArch(host.machine));
+}
+
+bool OptNonEmpty(const char *key, const ComputeGraphPtr &, bool) {
+  return !Om2Option(key).empty();
+}
+
+bool OptIsOne(const char *key, const ComputeGraphPtr &, bool) {
+  return Om2Option(key) == "1";
+}
+
+struct Om2OptionRule {
+  const char *key;
+  bool (*is_invalid)(const char *, const ComputeGraphPtr &, bool);
+  const char *reason = nullptr;
+};
+
+const Om2OptionRule kOm2DynamicOptionRules[] = {
+    {"ge.exec.placement", [](const char *, const ComputeGraphPtr &, bool) { return GetContext().GetHostExecFlag(); }},
+    {"ge.exec.frozenInputIndexes", OptNonEmpty},
+    {"ge.externalWeight",
+     [](const char *key, const ComputeGraphPtr &, bool) { return Om2Option(key) == "1" || Om2Option(key) == "2"; }},
+    {"iterations_per_loop", [](const char *key, const ComputeGraphPtr &graph,
+                               bool) { return graph->GetNeedIteration() && Om2IntAbove(key, 1); }},
+    {"ge.graphMaxParallelModelNum", [](const char *key, const ComputeGraphPtr &, bool) { return Om2IntAbove(key, 1); }},
+    {"ge.graph_key", [](const char *key, const ComputeGraphPtr &,
+                        bool) { return !Om2Option(key).empty() && !Om2Option("ge.graph_compiler_cache_dir").empty(); }},
+    {"ge.exec.enableCopyOutputAddr",
+     [](const char *key, const ComputeGraphPtr &, bool) {
+       return Om2Option(key) == "1" && Om2Option("ge.exec.dynamicGraphExecuteMode") == "lazy_recompile";
+     }},
+    {"ge.exec.disableReuseMemory", OptIsOne},
+    {"ge.featureBaseRefreshable", OptIsOne},
+    {"ge.inputBatchCpy", OptIsOne},
+    {"ge.exec.overflow", OptIsOne},
+    {"ge.exec.enableDumpDebug", OptIsOne},
+    {"ac_parallel_enable", OptIsOne},
+    {"ge.compileHybridMode", OptIsOne},
+    {"ge.exec.static_model_addr_fixed",
+     [](const char *key, const ComputeGraphPtr &, bool has_static) { return has_static && !Om2Option(key).empty(); }},
+    {"GE_USE_STATIC_MEMORY",
+     [](const char *key, const ComputeGraphPtr &, bool) { return Om2Env(key) == "3" || Om2Env(key) == "4"; }},
+    {"ge.exec.staticMemoryPolicy",
+     [](const char *key, const ComputeGraphPtr &, bool) { return Om2Option(key) == "3" || Om2Option(key) == "4"; }},
+    {"ge.exec.input_fusion_size",
+     [](const char *key, const ComputeGraphPtr &, bool) {
+       return !Om2Option(key).empty() && GetContext().GetInputFusionSize() > 0U;
+     }},
+    {"event_sync_timeout", [](const char *key, const ComputeGraphPtr &, bool) { return Om2IntAbove(key, 0); }},
+    {"stream_sync_timeout", [](const char *key, const ComputeGraphPtr &, bool) { return Om2IntAbove(key, 0); }},
+    {"ge.exec.enableDump",
+     [](const char *key, const ComputeGraphPtr &, bool) {
+       return Om2Option(key) == "1" || DumpManager::GetInstance().CheckIfAclDumpOpen();
+     }},
+    {"ge.exec.enable_exception_dump",
+     [](const char *key, const ComputeGraphPtr &, bool) {
+       return Om2Option(key) == "1" || Om2Option(key) == "2" || DumpManager::GetInstance().IsDumpExceptionOpen();
+     }},
+    {"NPU_COLLECT_PATH", [](const char *key, const ComputeGraphPtr &, bool) { return !Om2Env(key).empty(); }},
+    {"NPU_COLLECT_PATH_EXE", [](const char *key, const ComputeGraphPtr &,
+                                bool) { return std::getenv("NPU_COLLECT_PATH") == nullptr && !Om2Env(key).empty(); }},
+    {"ge.exec.profilingMode",
+     [](const char *key, const ComputeGraphPtr &, bool) {
+       return Om2Option(key) == "1" && !Om2Option("ge.exec.profilingOptions").empty();
+     }},
+    {"PROFILING_MODE", [](const char *key, const ComputeGraphPtr &, bool) { return Om2Env(key) == "true"; }},
+    {"ENABLE_DYNAMIC_SHAPE_MULTI_STREAM",
+     [](const char *key, const ComputeGraphPtr &, bool) { return Om2Env(key) == "1"; }},
+    {"ge.autoMultistreamParallelMode", [](const char *key, const ComputeGraphPtr &,
+                                          bool) { return !Om2Option(key).empty() && Om2Option(key) != "default"; }},
+    {"ge.host_env_os", [](const char *key, const ComputeGraphPtr &,
+                          bool) { return !Om2Option(key).empty() && Om2Option(key) != "linux"; }},
+    {"ge.host_env_cpu", [](const char *, const ComputeGraphPtr &, bool) { return IsForeignHostCpu(); },
+     "Expected the native host CPU architecture"},
+    {"ge.experiment.dynamicGraphParallelMode",
+     [](const char *key, const ComputeGraphPtr &, bool) {
+       return !Om2Option(key).empty() && Om2Option(key) != "0" && Om2Option(key) != "1" && Om2Option(key) != "2";
+     },
+     "Expected 0, 1 or 2"},
+};
+
+Status CheckDynamicOm2Options(const GeRootModel &model) {
+  bool dynamic = false;
+  GE_ASSERT_SUCCESS(model.CheckIsUnknownShape(dynamic));
+  if (!dynamic) {
+    return SUCCESS;
+  }
+  const bool has_static = HasStaticOm2Tasks(model);
+  for (const auto &rule : kOm2DynamicOptionRules) {
+    if (rule.is_invalid(rule.key, model.GetRootGraph(), has_static)) {
+      return RejectOm2Option(rule.key, rule.reason);
+    }
+  }
+  return SUCCESS;
+}
+
 ge::Status BuildOm2PackageIfNeeded(const GraphNodePtr &graph_node, const GeRootModelPtr &ge_root_model) {
   if (!IsOm2OnlineMode()) {
     return ge::SUCCESS;
   }
   GE_ASSERT_NOTNULL(ge_root_model);
 
+  GE_CHK_STATUS_RET_NOLOG(CheckDynamicOm2Options(*ge_root_model));
   GE_ASSERT_SUCCESS(Om2PackageHelper::EnsureGertModelData(ge_root_model));
 
   GELOGI("OM2 model data built successfully for graph %u", graph_node->GetGraphId());
@@ -5552,7 +5697,7 @@ Status GraphManager::CompileComputeGraph(const GraphNodePtr &graph_node, uint64_
   const auto ret = PreRun(graph_node, ge_tensor_inputs, ge_root_model, session_id);
   GE_ASSERT_SUCCESS(ret, "[Call][PreRun] Failed, graph_id:%u, session_id:%" PRIu64 ".", graph_node->GetGraphId(),
                     session_id);
-  GE_ASSERT_SUCCESS(BuildOm2PackageIfNeeded(graph_node, ge_root_model));
+  GE_CHK_STATUS_RET_NOLOG(BuildOm2PackageIfNeeded(graph_node, ge_root_model));
 
   return SUCCESS;
 }

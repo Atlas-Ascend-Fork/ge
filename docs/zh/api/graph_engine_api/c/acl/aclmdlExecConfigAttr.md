@@ -26,7 +26,7 @@ typedef enum {
 | ACL_MDL_AICOST_SIZET | 预留配置。 |
 | ACL_MDL_MEC_TIMETHR_SIZET | 预留配置。 |
 
-<!-- npu="950,A3,910b,910,310p,310b" id1 -->
+<!-- npu="960,950,A3,910b,910,310p,310b" id1 -->
 注意，当前仅支持ACL\_MDL\_STREAM\_SYNC\_TIMEOUT和ACL\_MDL\_EVENT\_SYNC\_TIMEOUT。
 <!-- end id1 -->
 

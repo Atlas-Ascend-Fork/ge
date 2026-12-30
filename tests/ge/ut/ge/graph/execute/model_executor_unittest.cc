@@ -14,6 +14,7 @@
 #include "graph/fast_graph/execute_graph.h"
 #include "graph/utils/graph_utils_ex.h"
 #include <atomic>
+#include <algorithm>
 #include <mutex>
 #include <future>
 #include <chrono>
@@ -29,6 +30,10 @@
 #include "graph/manager/mem_manager.h"
 #include "graph/manager/graph_var_manager.h"
 #include "graph/load/model_manager/model_manager.h"
+#include "graph/load/model_manager/model_utils.h"
+#include "runtime/om2/om2_model_manager.h"
+#include "graph/op_so_bin.h"
+#include "graph/op_kernel_bin.h"
 #include "compiler/graph/build/graph_compile_summary_impl.h"
 #include "tests/ge/ut/ge/graph/passes/graph_builder_utils.h"
 #include "base/common/model/external_allocator_manager.h"
@@ -2086,7 +2091,8 @@ TEST_F(UtestModelExecutorOm2Test, LoadAndUnload_Success) {
   EXPECT_EQ(model_executor.Finalize(), SUCCESS);
 }
 
-TEST_F(UtestModelExecutorOm2Test, LoadGraph_StaticModel_ReturnsUnsupported) {
+// 静态模型（未设置 Unknown 标志）在 OM2 online 模式下允许加载与卸载：host 输入由模型 SO 原生消化
+TEST_F(UtestModelExecutorOm2Test, LoadGraph_StaticModel_Success) {
   EnableOm2OnlineMode();
 
   ModelExecutor model_executor;
@@ -2095,14 +2101,24 @@ TEST_F(UtestModelExecutorOm2Test, LoadGraph_StaticModel_ReturnsUnsupported) {
   auto compute_graph = MakeShared<ComputeGraph>("static_graph");
   auto ge_root_model = MakeShared<GeRootModel>();
   ASSERT_EQ(ge_root_model->Initialize(compute_graph), SUCCESS);
-  auto graph_node = MakeShared<GraphNode>(3014U);
+
+  GeModelPtr ge_model = MakeShared<GeModel>();
+  ge_model->SetGraph(compute_graph);
+  ge_root_model->SetSubgraphInstanceNameToModel(compute_graph->GetName(), ge_model);
+
+  GraphId graph_id = 3014U;
+  auto graph_node = MakeShared<GraphNode>(graph_id);
   graph_node->SetGeRootModel(ge_root_model);
 
-  EXPECT_EQ(model_executor.LoadGraph(ge_root_model, graph_node), GE_GRAPH_UNSUPPORTED);
+  auto model_data = MakeShared<gert::GertModelData>(MakeOm2ModelDataWithFakeSo(fake_so_path_));
+  ge_root_model->SetOm2ModelData(model_data);
+
+  EXPECT_EQ(model_executor.LoadGraph(ge_root_model, graph_node), SUCCESS);
+  EXPECT_EQ(model_executor.UnloadGraph(ge_root_model, graph_id), SUCCESS);
   EXPECT_EQ(model_executor.Finalize(), SUCCESS);
 }
 
-TEST_F(UtestModelExecutorOm2Test, UnloadGraph_StaticModel_ReturnsUnsupported) {
+TEST_F(UtestModelExecutorOm2Test, UnloadGraph_StaticModelNotLoaded_ReturnsSuccess) {
   EnableOm2OnlineMode();
 
   ModelExecutor model_executor;
@@ -2112,7 +2128,7 @@ TEST_F(UtestModelExecutorOm2Test, UnloadGraph_StaticModel_ReturnsUnsupported) {
   auto ge_root_model = MakeShared<GeRootModel>();
   ASSERT_EQ(ge_root_model->Initialize(compute_graph), SUCCESS);
 
-  EXPECT_EQ(model_executor.UnloadGraph(ge_root_model, 3015U), GE_GRAPH_UNSUPPORTED);
+  EXPECT_EQ(model_executor.UnloadGraph(ge_root_model, 3015U), SUCCESS);
   EXPECT_EQ(model_executor.Finalize(), SUCCESS);
 }
 
@@ -2562,6 +2578,169 @@ TEST_F(UtestModelExecutorOm2Test, ExternalExecuteGraphLoadsAndExecutesWithoutMod
   EXPECT_EQ(model_executor.ExecuteGraphWithStream(node, graph_id, &stream_token, inputs, outputs), SUCCESS);
   EXPECT_EQ(model_executor.UnloadGraph(root, graph_id, true), SUCCESS);
   EXPECT_EQ(model_executor.Finalize(), SUCCESS);
+}
+
+namespace {
+constexpr char kOm2MasterVendor[] = "/opp/vendors/om2_load_ut/op_impl/ai_core/tbe/op_master_device/lib";
+constexpr char kOm2MasterName[] = "libcust_opmaster.so";
+constexpr char kOm2MasterPayload[] = "om2-op-master-memory-ut";
+
+class Om2OpMasterLoadUT : public testing::Test {
+ protected:
+  void SetUp() override {
+    current_ = this;
+    EnableOm2OnlineMode();
+    auto &manager = ModelManager::GetInstance();
+    const std::lock_guard<std::mutex> lock(manager.op_master_device_mutex_);
+    bins_ = manager.cust_op_master_so_names_to_bin_;
+    names_ = manager.cust_op_master_so_names_to_unique_name_;
+    contents_ = manager.cust_op_master_so_datas_to_name_;
+    MOCKER(ModelUtils::SetDevice).stubs().will(returnValue(SUCCESS));
+    MOCKER_CPP(&Om2ModelManager::LoadModel).stubs().will(invoke(ObserveLoadModel));
+  }
+  void TearDown() override {
+    GlobalMockObject::verify();
+    GlobalMockObject::reset();
+    auto &manager = ModelManager::GetInstance();
+    const std::lock_guard<std::mutex> lock(manager.op_master_device_mutex_);
+    manager.cust_op_master_so_names_to_bin_ = bins_;
+    manager.cust_op_master_so_names_to_unique_name_ = names_;
+    manager.cust_op_master_so_datas_to_name_ = contents_;
+    current_ = nullptr;
+  }
+  void MakeRoot(const bool with_static) {
+    root_ = std::make_shared<GeRootModel>();
+    root_->SetRootGraph(std::make_shared<ComputeGraph>("om2_memory_load"));
+    root_->GetRootGraph()->SetGraphUnknownFlag(true);
+    root_->SetModelId(INVALID_MODEL_ID);
+    root_->SetCurModelId(INVALID_MODEL_ID);
+    root_->SetOm2ModelData(std::make_shared<gert::GertModelData>());
+    auto main = std::make_shared<GeModel>();
+    main->SetGraph(root_->GetRootGraph());
+    main->SetModelId(INVALID_MODEL_ID);
+    root_->SetSubgraphInstanceNameToModel("main", main);
+    if (with_static) {
+      auto sub = std::make_shared<GeModel>();
+      sub->SetGraph(std::make_shared<ComputeGraph>("static_part"));
+      sub->SetModelId(INVALID_MODEL_ID);
+      root_->SetSubgraphInstanceNameToModel("static", sub);
+      root_->SetGraphToStaticModels({{"static_part", sub}});
+    }
+  }
+  void AddDeviceSo() {
+    auto tasks = std::make_shared<domi::ModelTaskDef>();
+    auto *task = tasks->add_task();
+    task->set_type(static_cast<uint32_t>(ModelTaskType::MODEL_TASK_PREPROCESS_KERNEL));
+    task->mutable_kernel()->set_so_name(std::string(kOm2MasterVendor) + "/" + kOm2MasterName);
+    root_->GetSubgraphInstanceNameToModel().at("static")->SetModelTaskDef(tasks);
+    constexpr uint32_t size = sizeof(kOm2MasterPayload) - 1U;
+    auto data = std::make_unique<char[]>(size);
+    std::copy_n(kOm2MasterPayload, size, data.get());
+    root_->op_so_store_.AddKernel(
+        std::make_shared<OpSoBin>(kOm2MasterName, kOm2MasterVendor, std::move(data), size, SoBinType::kOpMasterDevice));
+    expect_bin_ = true;
+  }
+  Status Load() {
+    node_ = std::make_shared<GraphNode>(9001U + static_cast<uint32_t>(load_calls_));
+    node_->SetGeRootModel(root_);
+    const auto status = executor_.LoadOm2Graph(root_, node_, nullptr, nullptr);
+    EXPECT_EQ(node_->GetLoadFlag(), status == SUCCESS);
+    return status;
+  }
+  void CheckDeviceSo(const uint32_t model_id) {
+    auto &manager = ModelManager::GetInstance();
+    const auto name =
+        manager.GetCustTilingDeviceUniqueSoName(model_id, std::string(kOm2MasterVendor) + "/" + kOm2MasterName);
+    ASSERT_FALSE(name.empty());
+    const auto bin = manager.GetCustTilingDeviceSoBin(name);
+    ASSERT_NE(bin, nullptr);
+    EXPECT_EQ(bin->GetBinDataSize(), sizeof(kOm2MasterPayload) - 1U);
+    EXPECT_EQ(std::string(reinterpret_cast<const char *>(bin->GetBinData()), bin->GetBinDataSize()), kOm2MasterPayload);
+  }
+  static Status ObserveLoadModel(Om2ModelManager *, const uint32_t model_id, const gert::GertModelData &model_data,
+                                 const gert::Om2ModelLoadArg &load_arg, uint64_t, void *) {
+    auto &test = *current_;
+    ++test.load_calls_;
+    EXPECT_EQ(model_id, test.root_->GetModelId());
+    EXPECT_EQ(load_arg.model_id, model_id);
+    EXPECT_EQ(&model_data, test.root_->GetOm2ModelData().get());
+    EXPECT_FALSE(test.node_->GetLoadFlag());
+    if (!test.root_->GetGraphToStaticModels().empty()) {
+      EXPECT_EQ(test.root_->GetCurModelId(), model_id);
+      for (const auto &item : test.root_->GetSubgraphInstanceNameToModel()) {
+        EXPECT_EQ(item.second->GetModelId(), model_id);
+      }
+    }
+    if (test.expect_bin_) {
+      test.CheckDeviceSo(model_id);
+    }
+    return SUCCESS;
+  }
+  inline static Om2OpMasterLoadUT *current_ = nullptr;
+  GraphOptionsGuard options_;
+  ModelExecutor executor_;
+  GeRootModelPtr root_;
+  GraphNodePtr node_;
+  size_t load_calls_ = 0U;
+  bool expect_bin_ = false;
+  std::unordered_map<std::string, OpSoBinPtr> bins_;
+  std::unordered_map<std::string, std::string> names_, contents_;
+};
+}  // namespace
+
+TEST_F(Om2OpMasterLoadUT, RegistersDeviceSoAndAlignsStaticIdsBeforeLoadingWithExistingId) {
+  MakeRoot(true);
+  AddDeviceSo();
+  uint32_t reserved = INVALID_MODEL_ID;
+  ModelManager::GetInstance().GenModelId(reserved);
+  root_->SetModelId(reserved);
+  ASSERT_EQ(Load(), SUCCESS);
+  EXPECT_EQ(load_calls_, 1U);
+  EXPECT_EQ(root_->GetModelId(), reserved);
+  uint32_t next = INVALID_MODEL_ID;
+  ModelManager::GetInstance().GenModelId(next);
+  EXPECT_EQ(next, reserved + 1U);
+}
+
+TEST_F(Om2OpMasterLoadUT, AutomaticOm2IdsShareTheModelManagerSequence) {
+  uint32_t before = INVALID_MODEL_ID;
+  ModelManager::GetInstance().GenModelId(before);
+  for (uint32_t i = 1U; i <= 2U; ++i) {
+    MakeRoot(false);
+    ASSERT_EQ(Load(), SUCCESS);
+    EXPECT_EQ(root_->GetModelId(), before + i);
+  }
+  uint32_t after = INVALID_MODEL_ID;
+  ModelManager::GetInstance().GenModelId(after);
+  EXPECT_EQ(after, before + 3U);
+  EXPECT_EQ(load_calls_, 2U);
+}
+
+TEST_F(Om2OpMasterLoadUT, EmptyStaticMapSkipsDeviceSoInitialization) {
+  MakeRoot(false);
+  MOCKER_CPP(&ModelManager::InitOpMasterDeviceSo).expects(exactly(0));
+  EXPECT_EQ(Load(), SUCCESS);
+  EXPECT_EQ(load_calls_, 1U);
+  EXPECT_EQ(root_->GetCurModelId(), INVALID_MODEL_ID);
+  EXPECT_EQ(root_->GetSubgraphInstanceNameToModel().at("main")->GetModelId(), INVALID_MODEL_ID);
+}
+
+TEST_F(Om2OpMasterLoadUT, TasklessStaticModelsSkipBinaryCollection) {
+  MakeRoot(true);
+  MOCKER(ModelUtils::GetOpMasterDevice).expects(exactly(0));
+  EXPECT_EQ(Load(), SUCCESS);
+  EXPECT_EQ(load_calls_, 1U);
+  EXPECT_TRUE(root_->GetOpMasterDeviceSoSet().empty());
+  EXPECT_EQ(root_->GetSoInOmFlag(), 0U);
+  EXPECT_EQ(ModelManager::GetInstance().cust_op_master_so_names_to_bin_.size(), bins_.size());
+}
+
+TEST_F(Om2OpMasterLoadUT, InitializationFailurePreservesStatusAndPreventsLoading) {
+  MakeRoot(true);
+  MOCKER_CPP(&ModelManager::InitOpMasterDeviceSo).stubs().will(returnValue(145000U));
+  EXPECT_EQ(Load(), 145000U);
+  EXPECT_EQ(load_calls_, 0U);
+  EXPECT_FALSE(node_->GetLoadFlag());
 }
 
 }  // namespace ge

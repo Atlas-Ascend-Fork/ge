@@ -234,7 +234,7 @@ RunInfo = namedtuple("RunInfo", "findings api_changes src json_path total_change
 
 SUPPRESS_RE = re.compile(r"api-spec-ignore((?:\s+[\d.]+)*)")
 NAMESPACE_RE = re.compile(
-    r"^\s*(?:inline\s+)?namespace\s+([A-Za-z_]\w*)(?:::[A-Za-z_]\w*)*\s*(?:\{|$)"
+    r"^\s*(?:inline\s+)?namespace\s+([A-Za-z_]\w*)(?:\s*::\s*[A-Za-z_]\w*)*\s*(?:\{|$)"
 )
 NAMESPACE_ALIAS_RE = re.compile(r"^\s*namespace\s+[A-Za-z_]\w*\s*=")
 EXTERN_C_RE = re.compile(r'extern\s*"[^"]*"\s*\{')
@@ -769,11 +769,16 @@ def strip_comments_and_strings(text):
     out = list(text)
     n = len(text)
     i = 0
+    # Skip numeric tokens before interpreting apostrophes as character quotes.
+    number_re = re.compile(r"(?<!\w)(?:\d|\.\d)(?:[eEpP][+-]|[\w.]|'\w)*")
     raw_re = re.compile(r'R"([^()\\ \t\n]*)\(')
     while i < n:
         ch = text[i]
         nxt = text[i + 1] if i + 1 < n else ""
-        if ch == "/" and nxt == "/":
+        if ch.isdigit() or (ch == "." and nxt.isdigit()):
+            number = number_re.match(text, i)
+            i = number.end() if number else i + 1
+        elif ch == "/" and nxt == "/":
             i = _blank_range(out, text, i, text.find("\n", i), n)
         elif ch == "/" and nxt == "*":
             i = _blank_range(out, text, i, _block_comment_end(text, i, n), n)

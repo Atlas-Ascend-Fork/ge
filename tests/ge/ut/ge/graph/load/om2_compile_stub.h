@@ -86,24 +86,30 @@ inline void ExpectRuntimeSourceOrder(std::string_view source, std::initializer_l
 }
 
 inline void ExpectRunPreparationOrder(std::string_view core) {
+  std::string_view load;
+  ASSERT_NO_FATAL_FAILURE(GetRuntimeFunctionSource(core, "RuntimeImpl::Load(", load));
+  EXPECT_NE(load.find("Om2IsLogEnable(DLOG_INFO)"), std::string_view::npos);
+  EXPECT_NE(load.find("Om2IsLogEnable(DLOG_DEBUG)"), std::string_view::npos);
   std::string_view prepare;
   ASSERT_NO_FATAL_FAILURE(GetRuntimeFunctionSource(core, "RuntimeImpl::PrepareRunStream(", prepare));
+  EXPECT_EQ(prepare.find("Om2IsLogEnable("), std::string_view::npos);
   ASSERT_NO_FATAL_FAILURE(ExpectRuntimeSourceOrder(
-      prepare, {"BindRunStream(", "Om2IsLogEnable(DLOG_INFO)", "#if defined(OM2_RUNTIME_DETERMINISTIC_LEVEL)",
-                "aclrtSetSysParamOpt(", "ACL_OPT_DETERMINISTIC", "OM2_RUNTIME_DETERMINISTIC_LEVEL",
-                "aclrtCtxSetSysParamOpt(", "ACL_OPT_DETERMINISTIC", "OM2_RUNTIME_DETERMINISTIC_LEVEL",
-                "#if defined(OM2_RUNTIME_CUBE_CORES)", "aclrtSetStreamResLimit(", "ACL_RT_DEV_RES_CUBE_CORE",
-                "OM2_RUNTIME_CUBE_CORES", "#if defined(OM2_RUNTIME_VECTOR_CORES)", "aclrtSetStreamResLimit(",
-                "ACL_RT_DEV_RES_VECTOR_CORE", "OM2_RUNTIME_VECTOR_CORES"}));
+      prepare,
+      {"BindRunStream(", "#if defined(OM2_RUNTIME_DETERMINISTIC_LEVEL)", "aclrtSetSysParamOpt(",
+       "ACL_OPT_DETERMINISTIC", "OM2_RUNTIME_DETERMINISTIC_LEVEL", "aclrtCtxSetSysParamOpt(", "ACL_OPT_DETERMINISTIC",
+       "OM2_RUNTIME_DETERMINISTIC_LEVEL", "#if defined(OM2_RUNTIME_CUBE_CORES)", "aclrtSetStreamResLimit(",
+       "ACL_RT_DEV_RES_CUBE_CORE", "OM2_RUNTIME_CUBE_CORES", "#if defined(OM2_RUNTIME_VECTOR_CORES)",
+       "aclrtSetStreamResLimit(", "ACL_RT_DEV_RES_VECTOR_CORE", "OM2_RUNTIME_VECTOR_CORES"}));
 }
 
 inline void ExpectStreamCoreRunOrder(std::string_view core) {
   ASSERT_NO_FATAL_FAILURE(ExpectRunPreparationOrder(core));
   std::string_view run;
   ASSERT_NO_FATAL_FAILURE(GetRuntimeFunctionSource(core, "RuntimeImpl::RunAsync(", run));
+  EXPECT_EQ(run.find("Om2IsLogEnable("), std::string_view::npos);
   ASSERT_NO_FATAL_FAILURE(ExpectRuntimeSourceOrder(
       run, {"ValidateRunConfig(", "GetExternalAllocator(", "PrepareRunStream(", "aclrtUseStreamResInCurrentThread(",
-            "StreamCoreLimitGuard ", "->report_run_info_preprocess(", "BindRunValues(", "plan_.exec.main(", "}",
+            "StreamCoreLimitGuard ", "->report_run_info_preprocess(", "BindRunValues(", "exec_ops_->main(", "}",
             "aclrtSynchronizeStreamWithTimeout(", "ClearRunValues(", "->report_run_info_postprocess("}));
   const auto validation = run.find("ValidateRunConfig(");
   ASSERT_NE(validation, std::string_view::npos);
@@ -157,8 +163,14 @@ inline void ExpectDeterministicSource(const gert::GertModelData &data, const std
 // compiler boundary returns a placeholder; these bytes must never be loaded as an SO.
 class Om2CompileStub {
  public:
-  Om2CompileStub() {
-    MOCKER(Om2Utils::CompileGeneratedCppToSo).expects(once()).will(invoke(Compile));
+  explicit Om2CompileStub(bool expect_compile = true, Status compile_status = SUCCESS) {
+    if (expect_compile && compile_status != SUCCESS) {
+      MOCKER(Om2Utils::CompileGeneratedCppToSo).expects(once()).will(returnValue(compile_status));
+    } else if (expect_compile) {
+      MOCKER(Om2Utils::CompileGeneratedCppToSo).expects(once()).will(invoke(Compile));
+    } else {
+      MOCKER(Om2Utils::CompileGeneratedCppToSo).expects(never());
+    }
   }
   ~Om2CompileStub() {
     EXPECT_NO_THROW(GlobalMockObject::verify());

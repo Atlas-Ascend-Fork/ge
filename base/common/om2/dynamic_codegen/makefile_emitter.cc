@@ -44,6 +44,11 @@ std::string EmitMakefile(const std::string &model, std::string_view source, cons
          EmitDynamicMakefileVariables(source, headers, kDynamicRuntimeSourceMetadata) +
          R"(
 LOCAL_INCLUDES := $(if $(HDR_FILES),-iquote .)
+# The first five objects own the execution hot paths. Only the appended Load units use -Os.
+OM2_LOAD_OBJECTS := $(wordlist 6,$(words $(OBJ_FILES)),$(OBJ_FILES))
+# Preserve explicit debugging; otherwise apply the per-unit Release policy last.
+OM2_REQUESTED_OPT := $(lastword $(filter -O%,$(CXXFLAGS)))
+OM2_TU_OPT = $(if $(filter -O0 -Og,$(OM2_REQUESTED_OPT)),$(OM2_REQUESTED_OPT),$(if $(filter $@,$(OM2_LOAD_OBJECTS)),-Os,-O2))
 
 ifndef CPPFLAGS
 CPPFLAGS := \
@@ -80,7 +85,7 @@ all: $(TARGET)
 )" + EmitDynamicMakefileRules(kDynamicRuntimeSourceMetadata.size()) +
          R"(
 $(OBJ_FILES):
-	@$(CXX) $(LOCAL_INCLUDES) $(CPPFLAGS) -fvisibility-inlines-hidden $(CXXFLAGS) -x c++ -c "$<" -o "$@"
+	@$(CXX) $(LOCAL_INCLUDES) $(CPPFLAGS) -fvisibility-inlines-hidden $(CXXFLAGS) $(OM2_TU_OPT) $(if $(filter $@,$(OM2_LOAD_OBJECTS)),-fvisibility=hidden) -x c++ -c "$<" -o "$@"
 
 $(TARGET): $(OBJ_FILES)
 	@$(CXX) $(CPPFLAGS) $(CXXFLAGS) -x none -o "$@" $(OBJ_FILES) $(LDFLAGS) $(LDLIBS)

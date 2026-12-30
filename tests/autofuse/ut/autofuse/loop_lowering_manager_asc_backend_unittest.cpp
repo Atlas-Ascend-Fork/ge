@@ -19,6 +19,7 @@
 #include "esb_graph.h"
 #include "lowering/asc_lowerer/loop_api.h"
 #include "ascendc_ir/ascendc_ir_core/asc_graph_ge_bridge.h"
+#include "scoped_autofuse_test_utils.h"
 
 namespace af {
 static bool g_inject_wrong_sum_ir_attr = false;
@@ -4013,5 +4014,46 @@ tmp14 = ascir.Store(Store_0, [tmp13])
 tmp14.attr = {axis = [0, 1, 2], repeats = [s0, s1, s2], strides = [(s1 * s2), s2, 1]}
 tmp15 = ascir.Output(Output_0, [tmp14])
 )");
+}
+
+TEST_F(LoopLoweringToAscBackendUT, DisabledSliceLoweringIsSilentOnForceDisablePlatform) {
+  const auto build_slice_graph = [] {
+    es::Graph es_graph("graph");
+    auto data0 = es_graph.CreateInput(0, "data0", nullptr);
+    data0.SetSymbolShape({"192", "64", "33"});
+    auto offset = CreateConst(es_graph, ge::DT_INT64, {3}, std::vector<int64_t>{0, 0, 1});
+    auto size = CreateConst(es_graph, ge::DT_INT32, {3}, std::vector<int32_t>{-1, -1, 32});
+    auto slice = es::Slice(data0, offset, size);
+    slice.SetSymbolShape({"192", "64", "32"});
+    es_graph.SetOutput(slice, 0);
+    auto graph = es_graph.Build();
+    return GraphUtilsEx::GetComputeGraph(*graph);
+  };
+  auto &lowering_config = AutoFuseConfig::MutableLoweringConfig();
+  lowering_config.experimental_lowering_slice = false;
+
+  ScopedLogRecorder log;
+  {
+    const ScopedAutofusePlatformGuard platform("3510");
+    ASSERT_EQ(platform.Status(), ge::SUCCESS);
+    const auto cg = build_slice_graph();
+    ASSERT_EQ(LoweringManager::LoweringGraph(cg), GRAPH_SUCCESS);
+    const auto slice = cg->FindNode("Slice_2");
+    ASSERT_NE(slice, nullptr);
+    EXPECT_TRUE(loop::GetKernelBox(slice->GetOutDataAnchor(0)).IsExternKernel());
+    EXPECT_EQ(log.Recorder()->CountContains("--autofuse_enable_pass=slice"), 1U);
+  }
+
+  log.Recorder()->Clear();
+  {
+    const ScopedAutofusePlatformGuard platform("2201");
+    ASSERT_EQ(platform.Status(), ge::SUCCESS);
+    const auto cg = build_slice_graph();
+    ASSERT_EQ(LoweringManager::LoweringGraph(cg), GRAPH_SUCCESS);
+    const auto slice = cg->FindNode("Slice_2");
+    ASSERT_NE(slice, nullptr);
+    EXPECT_TRUE(loop::GetKernelBox(slice->GetOutDataAnchor(0)).IsExternKernel());
+    EXPECT_EQ(log.Recorder()->CountContains("--autofuse_enable_pass=slice"), 0U);
+  }
 }
 }  // namespace ge

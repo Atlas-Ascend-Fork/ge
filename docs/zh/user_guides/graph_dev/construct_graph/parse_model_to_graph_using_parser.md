@@ -13,7 +13,9 @@
 - 解析TensorFlow模型：[aclgrphParseTensorFlow](../../../api/graph_engine_api/cpp/ge/aclgrphParseTensorFlow.md)
 - 解析Caffe模型：[aclgrphParseCaffe](../../../api/graph_engine_api/cpp/ge/aclgrphParseCaffe.md)
 
+    <!-- npu="960,950,A3,910b,IPV350" id7 -->
     Caffe框架在该以下产品形态已不演进，不保证功能可用：
+    <!-- end id7 -->
 
     <!-- npu="960" id1 -->
     Ascend 960DT系列产品
@@ -30,6 +32,10 @@
     <!-- npu="910b" id5 -->
     Atlas A2系列产品
     <!-- end id5 -->
+
+    <!-- npu="IPV350" id6 -->
+    IPV350
+    <!-- end id6 -->
 
     <!-- @ref: ge/res/docs/zh/user_guides/graph_dev/parse_model_to_graph_using_parser_res.md#id1 -->
 

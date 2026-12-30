@@ -2,6 +2,9 @@
 
 ## 产品支持情况
 
+<!-- npu="960" id5001 -->
+- Ascend 960DT系列产品：支持
+<!-- end id5001 -->
 <!-- npu="950" id1112 -->
 - Ascend 950PR&950DT系列产品：支持
 <!-- end id1112 -->
@@ -39,7 +42,7 @@ void aclSetTensorDescName(aclTensorDesc *desc, const char *name)
 
 | 参数名 | 输入/输出 | 说明 |
 | --- | --- | --- |
-| desc | 输出 | aclTensorDesc类型的指针。<br>需提前调用[aclCreateTensorDesc](aclCreateTensorDesc.md)接口创建aclTensorDesc类型。 |
+| desc | 输入&输出 | aclTensorDesc类型的指针。<br>需提前调用[aclCreateTensorDesc](aclCreateTensorDesc.md)接口创建aclTensorDesc类型。 |
 | name | 输入 | TensorDesc名称的指针。 |
 
 ## 返回值说明

@@ -161,7 +161,7 @@ class OpOverrides {
 
   virtual CseVar RandInt64(const CseVar &seed, const CseVar &offset, const CseVar &low, const CseVar &high) = 0;
 
-  virtual CseVar Cast(const CseVar &x, ge::DataType dst_type) = 0;
+  virtual CseVar Cast(const CseVar &x, ge::DataType dst_type, bool auto_inserted = false) = 0;
   virtual CseVar Ceil2Int(const CseVar &x, ge::DataType dst_type) = 0;
   virtual CseVar Floor2Int(const CseVar &x, ge::DataType dst_type) = 0;
   virtual CseVar IndexExpr(const CseVar &x, ge::DataType dst_type) = 0;

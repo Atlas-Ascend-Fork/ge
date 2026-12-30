@@ -71,6 +71,10 @@ RTS custom launch 使用已安装或其他流程准备的 SO。CPU Engine 的 CU
 先重置已有 lease，释放错误继续上报。缺 bin 不再触发 Init 空指针断言，
 但 SO 或函数在旧加载环境中也不存在时仍返回真实 runtime 错误。
 
+### 1.4 OM2 模型加载与 dump 配置
+
+`runtime/om2/om2_model_executor.cc` 的单模型和 Bundle 子模型入口都在 `Load` 前调用 `ParseDumpConfigBeforeLoad`。dump 库中的 `DumpCallbackManager` 暂存 Adump 传入的配置，加载前由 `DumpConfig` 解析。运行期重开时，回调直接复用 `DumpConfig::ParseAndValidate`，无需再次加载模型。执行器持有每个模型的 dump manager 句柄。首次成功下发 overflow 任务后，模型向 `DumpCallbackManager` 登记，回调遍历已登记的模型，关闭时按需切换设备并调用 `ModelDumpManager::UnloadDumpInfo`，重开时调用 `ReloadDumpInfo`，复用首次加载的注册和下发流程。动态关闭保留回调登记和任务表。销毁时，`Om2DumpManagerDestroy` 在删除对象前通过 `Clear` 移除登记并清理检测资源。详见 [OM2 动态开关](../../features/datadump.md#om2-路线runtimeom2dump)。
+
 ---
 
 ## 2. v1 模型加载：从 OM 到设备的映射

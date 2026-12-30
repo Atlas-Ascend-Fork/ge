@@ -150,14 +150,6 @@ Status ModelExecutor::LoadGraph(const GeRootModelPtr &ge_root_model, const Graph
   const auto graph = graph_node->GetGraph();
   const bool is_om2_online = IsOm2OnlineMode(graph != nullptr && GraphUtilsEx::IsExecuteGraph(*graph));
   if (is_om2_online) {
-    bool is_dynamic_shape = true;
-    const Status check_ret = ge_root_model->CheckIsUnknownShape(is_dynamic_shape);
-    if (check_ret != SUCCESS) {
-      GELOGW("[LoadGraph] Failed to check unknown shape, skip static model validation.");
-    } else if (!is_dynamic_shape) {
-      GELOGE(GE_GRAPH_UNSUPPORTED, "[LoadGraph] OM2 online model only supports dynamic shape models.");
-      return GE_GRAPH_UNSUPPORTED;
-    }
     return LoadOm2Graph(ge_root_model, graph_node, stream, external_allocators);
   }
   return ModelLoad(ge_root_model, graph_node, stream);
@@ -179,16 +171,6 @@ Status ModelExecutor::UnloadGraph(const GeRootModelPtr &ge_root_model, const uin
                                   const bool is_execute_graph) {
   GE_CHECK_NOTNULL(ge_root_model);
   const bool is_om2_online = IsOm2OnlineMode(is_execute_graph) || (ge_root_model->GetOm2ModelData() != nullptr);
-  if (is_om2_online) {
-    bool is_dynamic_shape = true;
-    const Status check_ret = ge_root_model->CheckIsUnknownShape(is_dynamic_shape);
-    if (check_ret != SUCCESS) {
-      GELOGW("[UnloadGraph] Failed to check unknown shape, skip static model validation.");
-    } else if (!is_dynamic_shape) {
-      GELOGW("[UnloadGraph] OM2 online model only supports dynamic shape models.");
-      return GE_GRAPH_UNSUPPORTED;
-    }
-  }
   GE_CHK_ACL_RET(aclrtSetDevice(static_cast<int32_t>(GetContext().DeviceId())));
 
   Status unload_ret;
@@ -1094,8 +1076,20 @@ Status ModelExecutor::LoadOm2Graph(const GeRootModelPtr &ge_root_model, const Gr
   const uint32_t graph_id = graph_node->GetGraphId();
   uint32_t model_id = ge_root_model->GetModelId();
   if (model_id == INVALID_MODEL_ID) {
-    model_id = Om2ModelManager::GetInstance().GenModelId();
+    // NOTE: 动态 OM2 内嵌静态子图复用 DavinciModel，加载前需调用
+    // ModelManager::InitOpMasterDeviceSo 注册设备 tiling SO，其查找键包含 model_id。
+    // 统一使用 ModelManager 的全局递增发号器，避免与同进程 OM1/RT2 在 ModelManager 全局表中撞键，
+    // 也避免静/动态 OM2 在 Om2ModelManager::model_map_ 中撞 ID；OM2 生命周期仍由 Om2ModelManager 管理。
+    ModelManager::GetInstance().GenModelId(model_id);
     ge_root_model->SetModelId(model_id);
+  }
+  if (!ge_root_model->GetGraphToStaticModels().empty()) {
+    ge_root_model->SetCurModelId(model_id);
+    for (const auto &named_model : ge_root_model->GetSubgraphInstanceNameToModel()) {
+      GE_ASSERT_NOTNULL(named_model.second);
+      named_model.second->SetModelId(model_id);
+    }
+    GE_CHK_STATUS_RET_NOLOG(ModelManager::GetInstance().InitOpMasterDeviceSo(model_id, ge_root_model));
   }
 
   // NOTE: OM2 路径不需要调用 MallocFixedFeatureMemoryIfNeed。
@@ -1108,6 +1102,7 @@ Status ModelExecutor::LoadOm2Graph(const GeRootModelPtr &ge_root_model, const Gr
   load_arg.model_id = model_id;
   load_arg.reuse_zero_copy = ModelUtils::IsReuseZeroCopyMemory();
   load_arg.external_allocator = external_allocators;
+  load_arg.input_fusion_size = GetContext().GetInputFusionSize();
 
   std::unique_lock<std::mutex> load_lock(mutex_);
   const auto &const_mem = graph_node->GetConstMemoryBase();
@@ -1210,26 +1205,12 @@ Status ModelExecutor::RunOm2Graph(const GraphNodePtr &graph_node, uint32_t graph
     }
   });
 
-  std::vector<gert::Tensor> host_input_tensors(inputs.size());
+  // host 输入由模型 SO 原生消化（合并或直投 FM 槽位），静态模型输入恒直通。
+  // 直通的前提：本路径的 GertModelData 只由进程内直构产生（EnsureGertModelData / BuildExecuteGraphModel），
+  // 模型 SO 与执行器同版本、必含 host 输入消化代码；离线 OM2 包不挂载 GertModelData，进不了本路径。
   std::vector<gert::Tensor *> input_ptrs(inputs.size());
   for (size_t i = 0U; i < inputs.size(); ++i) {
-    if (gert::TensorPlacementUtils::IsOnHost(inputs[i].GetPlacement())) {
-      const size_t size = inputs[i].GetSize();
-      void *device_addr = nullptr;
-      if (size > 0U) {
-        GE_ASSERT_RT_OK(aclrtMalloc(&device_addr, size, ACL_MEM_MALLOC_HUGE_FIRST));
-        temp_device_buffers.push_back(device_addr);
-        GE_ASSERT_RT_OK(aclrtMemcpy(device_addr, size, inputs[i].GetAddr(), size, ACL_MEMCPY_HOST_TO_DEVICE));
-      }
-      host_input_tensors[i].MutableFormat() = inputs[i].GetFormat();
-      host_input_tensors[i].MutableOriginShape() = inputs[i].GetOriginShape();
-      host_input_tensors[i].MutableStorageShape() = inputs[i].GetStorageShape();
-      host_input_tensors[i].SetDataType(inputs[i].GetDataType());
-      host_input_tensors[i].SetData(gert::TensorData(device_addr, nullptr, size, gert::kOnDeviceHbm));
-      input_ptrs[i] = &host_input_tensors[i];
-    } else {
-      input_ptrs[i] = const_cast<gert::Tensor *>(&inputs[i]);
-    }
+    input_ptrs[i] = const_cast<gert::Tensor *>(&inputs[i]);
   }
 
   std::vector<gert::Tensor> host_output_tensors(outputs.size());
@@ -1276,15 +1257,6 @@ Status ModelExecutor::RunOm2GraphAsync(const std::shared_ptr<RunArgs> &args, std
   const auto &graph_node = args->graph_node;
   const auto &ge_root_model = graph_node->GetGeRootModel();
   GE_CHECK_NOTNULL(ge_root_model);
-  bool is_dynamic_shape = true;
-  const Status check_ret = ge_root_model->CheckIsUnknownShape(is_dynamic_shape);
-  if (check_ret != SUCCESS) {
-    GELOGW("[RunGraphAsync] Failed to check unknown shape, skip static model validation.");
-  } else if (!is_dynamic_shape) {
-    GELOGE(GE_GRAPH_UNSUPPORTED, "[RunGraphAsync] OM2 online model only supports dynamic shape models, graph_id=%u.",
-           args->graph_id);
-    return GE_GRAPH_UNSUPPORTED;
-  }
   graph_node->UpdateLoadFlag();
   if (!graph_node->GetLoadFlag()) {
     GE_CHK_STATUS_RET(LoadOm2Graph(ge_root_model, graph_node, nullptr, nullptr), "[OM2] LoadGraphAsync failed.");

@@ -20,7 +20,7 @@ class Om2Codegen {
  public:
   Status Om2CodegenAndCompile(const GeModelPtr &ge_model, const gert::GertModelData &model_data,
                               gert::GertModelDataModel &unit, std::unique_ptr<gert::GertModelDataFile> &var_weight_slot,
-                              const size_t model_index) const;
+                              const size_t model_index, const bool is_offline = false) const;
 };
 }  // namespace ge
 

@@ -13,7 +13,7 @@
 
 设置算子属性的属性值。
 
-算子可以包括多个属性，初次设置值后，算子属性值的类型固定，算子属性值的类型包括：
+算子可以包括多个属性，重复设置同名属性时，新值会替换旧值，并可更新为其他受支持的属性类型。算子属性值的类型包括：
 
 - 整型：接受int64\_t、uint32\_t、int32\_t类型的整型值
 
@@ -28,7 +28,7 @@
 - 布尔列表：std::vector<bool\>
 - Tensor：Tensor
 - Tensor列表：std::vector<Tensor\>
-- Bytes：字节数组，SetAttr接受通过OpBytes（即vector<uint8\_t\>），和（const uint8\_t\* data, size\_t size）表示的字节数组
+- Bytes：字节数组，SetAttr接受通过OpBytes（即vector<uint8\_t\>）表示的字节数组
 - AttrValue类型
 - 整型二维列表类型：std::vector<std::vector\<int64\_t\>\>
 - DataType列表类型：std::vector\<ge::DataType\>
@@ -103,17 +103,14 @@ Operator &SetAttr(const char_t *name, const std::vector<ge::NamedAttrs> &attr_va
 | attr_value | 输入 | 需设置的std::initializer_list<int64_t>&&表示的整型列表类型属性值。 |
 | attr_value | 输入 | 需设置的浮点类型的属性值。 |
 | attr_value | 输入 | 需设置的浮点列表类型的属性值。 |
-| attr_value | 输入 | 需设置的布尔类型的属性值。 |
-| attr_value | 输入 | 需设置的布尔列表类型的属性值。 |
 | attr_value | 输入 | 需设置的AttrValue类型的属性值。 |
 | attr_value | 输入 | 需设置的字符串类型的属性值。 |
 | attr_value | 输入 | 需设置的字符串列表类型的属性值。 |
+| attr_value | 输入 | 需设置的布尔类型的属性值。 |
+| attr_value | 输入 | 需设置的布尔列表类型的属性值。 |
 | attr_value | 输入 | 需设置的Tensor类型的属性值。 |
 | attr_value | 输入 | 需设置的Tensor列表类型的属性值。 |
 | attr_value | 输入 | 需设置的Bytes，即字节数组类型的属性值，OpBytes即vector<uint8_t>。 |
-| data | 输入 | 需设置的Bytes，即字节数组类型的属性值，指定了字节流的首地址。 |
-| size | 输入 | 需设置的Bytes，即字节数组类型的属性值，指定了字节流的长度。 |
-| attr_value | 输入 | 需设置的量化数据的属性值。 |
 | attr_value | 输入 | 需设置的vector<vector<int64_t>>表示的整型二维列表类型属性值。 |
 | attr_value | 输入 | 需设置的vector\<ge::DataType>表示的DataType列表类型属性值。 |
 | attr_value | 输入 | 需设置的DataType类型的属性值。 |

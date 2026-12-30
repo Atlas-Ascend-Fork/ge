@@ -26,6 +26,8 @@ void Om2DumpManagerDestroy(void *handle) {
     return;
   }
   auto *mgr = static_cast<ge::dump::ModelDumpManager *>(handle);
+  // 在析构开始前摘除模型，等待正在使用该对象的回调结束。
+  mgr->Clear();
   delete mgr;
 }
 

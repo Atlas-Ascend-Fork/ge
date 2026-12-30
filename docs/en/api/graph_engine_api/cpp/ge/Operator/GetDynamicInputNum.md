@@ -35,7 +35,7 @@ int32_t GetDynamicInputNum(const char_t *name) const
 
 The actual number of dynamic inputs.
 
-Returns **-1** if name is invalid or the operator has no dynamic input.
+Returns **0** if name is invalid or the operator has no dynamic input.
 
 ## Constraints
 

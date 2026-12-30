@@ -25,7 +25,9 @@ KernelLaunchInfo &operator=(KernelLaunchInfo &&other) noexcept
 
 ## 参数说明
 
-无
+| 参数名 | 输入/输出 | 说明 |
+| --- | --- | --- |
+| other | 输入 | 另一个KernelLaunchInfo对象。 |
 
 ## 返回值说明
 

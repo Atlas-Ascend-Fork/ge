@@ -25,48 +25,48 @@ NN模型执行时调用的HCCL集合通信接口是双边通信，即需要两�
 
     ```python
     # P侧脚本
-    from llm_datadist import LLMDataDist, LLMRole, LLMStatusCode, LLMClusterInfo
+    from llm_datadist import LLMDataDist, LLMRole, LLMStatusCode, LLMClusterInfo, LLMConfig, LLMException
 
-     # llm datadist初始化
-     llm_datadist = LLMDataDist(LLMRole.Prompt, cluster_id=0)
-     llm_config = LLMConfig()
-     llm_config.listen_ip_info ="192.168.1.1:26000"# local_ip + port
-     llm_config.device_id =0  # 此处的device_id需要和local_ip匹配
-     llm_options = llm_config.generate_options()
-     llm_datadist.init(llm_options)
+    # llm datadist初始化
+    llm_datadist = LLMDataDist(LLMRole.PROMPT, cluster_id=1)
+    llm_config = LLMConfig()
+    llm_config.listen_ip_info ="192.168.1.1:26000"# local_ip + port
+    llm_config.device_id =0  # 此处的device_id需要和local_ip匹配
+    llm_options = llm_config.generate_options()
+    llm_datadist.init(llm_options)
     ```
 
     ```python
     # D侧脚本
-    from llm_datadist import LLMDataDist, LLMRole, LLMStatusCode, LLMClusterInfo
+    from llm_datadist import LLMDataDist, LLMRole, LLMStatusCode, LLMClusterInfo, LLMConfig, LLMException
 
-     # llm datadist初始化
-     llm_datadist = LLMDataDist(LLMRole.DECODER, cluster_id=0)
-     llm_config = LLMConfig()
-     llm_config.device_id =0
-     llm_options = llm_config.generate_options()
-     llm_datadist.init(llm_options)
+    # llm datadist初始化
+    llm_datadist = LLMDataDist(LLMRole.DECODER, cluster_id=0)
+    llm_config = LLMConfig()
+    llm_config.device_id =0
+    llm_options = llm_config.generate_options()
+    llm_datadist.init(llm_options)
     ```
 
 2. 在D侧脚本中调用link\_clusters发起建链操作，当业务退出时在D侧调用unlink\_clusters进行断链。
 
     ```python
-     # 生成cluster info信息用于建链
-     cluster = LLMClusterInfo()
-     cluster.remote_cluster_id = 1  # 此处的remote_cluster_id需要和P侧创建的LLMDataDist对应
-     cluster.append_local_ip_info("192.168.2.1", 26000) # local_ip_info的IP是本机需要建链的Device IP地址
-     cluster.append_remote_ip_info("192.168.1.1", 26000) # remote_ip_info的IP是想和对端建链的Device IP地址
+    # 生成cluster info信息用于建链
+    cluster = LLMClusterInfo()
+    cluster.remote_cluster_id = 1  # 此处的remote_cluster_id需要和P侧创建的LLMDataDist对应
+    cluster.append_local_ip_info("192.168.2.1", 26000) # local_ip_info的IP是本机需要建链的Device IP地址
+    cluster.append_remote_ip_info("192.168.1.1", 26000) # remote_ip_info的IP是想和对端建链的Device IP地址
 
-     # 调用link_clusters进行建链
-     # ret是接口的返回值，rets表示每个cluster建链的结果
-     ret, rets = llm_datadist.link_clusters([cluster], timeout=5000)
-     # 判断建链结果
-     if ret != LLMStatusCode.LLM_SUCCESS:
-         raise Exception("link failed.")
-     for cluster_i in range(len(rets)):
-         link_ret = rets[cluster_i]
-         if link_ret != LLMStatusCode.LLM_SUCCESS:
-             print(f"{cluster_i} link failed.")
+    # 调用link_clusters进行建链
+    # ret是接口的返回值，rets表示每个cluster建链的结果
+    ret, rets = llm_datadist.link_clusters([cluster], timeout=5000)
+    # 判断建链结果
+    if ret != LLMStatusCode.LLM_SUCCESS:
+        raise Exception("link failed.")
+    for cluster_i in range(len(rets)):
+        link_ret = rets[cluster_i]
+        if link_ret != LLMStatusCode.LLM_SUCCESS:
+            print(f"{cluster_i} link failed.")
     ```
 
 3. 在D侧可以调用check\_link\_status快速检查链路传输数据是否正常。
@@ -82,25 +82,25 @@ NN模型执行时调用的HCCL集合通信接口是双边通信，即需要两�
 4. 业务结束D侧进行断链，P和D都调用llm\_datadist的finalize释放资源。
 
     ```python
-     # P侧脚本
-     # 调用llm_datadist申请KV Cache
-     # 执行业务推理
-     # ...
+    # P侧脚本
+    # 调用llm_datadist申请KV Cache
+    # 执行业务推理
+    # ...
 
-     # 业务退出，需等D侧断链后调用
-     llm_datadist.finalize()
+    # 业务退出，需等D侧断链后调用
+    llm_datadist.finalize()
     ```
 
     ```python
-     # D侧脚本
-     # pull_cache、模型推理
-     # ...
+    # D侧脚本
+    # pull_cache、模型推理
+    # ...
 
-     # 业务退出，调用unlink_clusters进行断链
-     ret, rets = llm_datadist.unlink_clusters([cluster], timeout=5000)
-     if ret != LLMStatusCode.LLM_SUCCESS:
-         raise RuntimeError(f'[unlink_cluster] failed, ret={ret}')
-     llm_datadist.finalize()
+    # 业务退出，调用unlink_clusters进行断链
+    ret, rets = llm_datadist.unlink_clusters([cluster], timeout=5000)
+    if ret != LLMStatusCode.LLM_SUCCESS:
+        raise RuntimeError(f'[unlink_cluster] failed, ret={ret}')
+    llm_datadist.finalize()
     ```
 
 当新增节点或者已下线节点再上线时，需要执行一遍上述使用流程。当下线节点时，正常情况下D侧需要主动调用unlink\_clusters接口_，_如果D侧无法调用unlink\_clusters接口，则需要P侧调用unlink\_clusters接口。
@@ -115,9 +115,9 @@ unlink\_clusters接口提供了强制断链的能力，该能力适用于链路�
 
 ```python
 # 强制断链
- ret, rets = llm_datadist.unlink_clusters([cluster], timeout=5000, force=True)
- if ret != LLMStatusCode.LLM_SUCCESS:
-     raise RuntimeError(f'[unlink_clusters] failed, ret={ret}')
+ret, rets = llm_datadist.unlink_clusters([cluster], timeout=5000, force=True)
+if ret != LLMStatusCode.LLM_SUCCESS:
+    raise RuntimeError(f'[unlink_clusters] failed, ret={ret}')
 ```
 
 ## KV Cache管理
@@ -166,7 +166,7 @@ KV Cache管理涉及的主要接口及功能如下：
     cache_desc = CacheDesc(num_tensors=4, shape=[4, 4, 8], data_type=DataType.DT_FLOAT16)
     # 根据初始化llm_datadist时的cluster_id创建对应请求的cache_key，当P侧是多batch模型时，需要创建batch数量的cache_key
     batch_num = 8
-    kv_cache = kv_cache_manager.allocate_cache(cache_desc, [CacheKey(prompt_cluster_id=0, req_id=i, model_id=0) for i in range(batch_num)])
+    kv_cache = kv_cache_manager.allocate_cache(cache_desc, [CacheKey(prompt_cluster_id=1, req_id=i, model_id=0) for i in range(batch_num)])
 
     # 将申请好的KV Cache转换为torch tensor
     kv_tensor_addrs = kv_cache.per_device_tensor_addrs[0]
@@ -190,7 +190,7 @@ KV Cache管理涉及的主要接口及功能如下：
 
         ```python
         # 创建和P侧申请cache时相同的cache_key，用于拉取对应的KV Cache
-        cache_key = CacheKey(prompt_cluster_id=0, req_id=1, model_id=0)
+        cache_key = CacheKey(prompt_cluster_id=1, req_id=1, model_id=0)
         kv_cache_manager.pull_cache(cache_key, kv_cache, batch_index=1) # 拉到batch index为1的位置上
         ```
 
@@ -270,7 +270,7 @@ KV Cache管理涉及的主要接口及功能如下：
     block_mem_size = 128
     cache_desc = CacheDesc(num_tensors=4, shape=[num_blocks, block_mem_size], data_type=DataType.DT_FLOAT16)
     # 根据初始化llm_datadist时的cluster_id创建对应请求的BlocksCacheKey
-    cache_key = BlocksCacheKey(prompt_cluster_id=0, model_id=0)
+    cache_key = BlocksCacheKey(prompt_cluster_id=1, model_id=0)
     # 调用allocate_blocks_cache接口申请KV Cache内存
     kv_cache = kv_cache_manager.allocate_blocks_cache(cache_desc, cache_key)
 
@@ -298,7 +298,7 @@ KV Cache管理涉及的主要接口及功能如下：
         ```python
         # D侧根据P侧传过来的信息，添加新请求，并申请对应的block_table
         # D侧根据传过来请求的src_block_table和新申请的dst_block_table拉取KV到对应block
-        cache_key = BlocksCacheKey(prompt_cluster_id=0, model_id=0) # P侧allocate_blocks_cache时的入参
+        cache_key = BlocksCacheKey(prompt_cluster_id=1, model_id=0) # P侧allocate_blocks_cache时的入参
         kv_cache_manager.pull_blocks(cache_key, cache, [0, 1], [2, 3]) # 将P侧0, 1 block位置上的数据拉到D侧2, 3 block位置上
         ```
 

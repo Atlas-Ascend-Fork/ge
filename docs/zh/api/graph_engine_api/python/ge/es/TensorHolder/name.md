@@ -11,7 +11,7 @@
 ## 函数原型
 
 ```python
-name(self) -> str
+name -> str
 ```
 
 ## 参数说明

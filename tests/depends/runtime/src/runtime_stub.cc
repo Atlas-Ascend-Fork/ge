@@ -1368,11 +1368,11 @@ rtError_t rtSetTaskFailCallback(rtTaskFailCallback callback) {
 }
 
 rtError_t rtDebugRegister(rtModel_t model, uint32_t flag, const void *addr, uint32_t *streamId, uint32_t *taskId) {
-  return RT_ERROR_NONE;
+  return ge::RuntimeStub::GetInstance()->rtDebugRegister(model, flag, addr, streamId, taskId);
 }
 
 rtError_t rtDebugUnRegister(rtModel_t model) {
-  return RT_ERROR_NONE;
+  return ge::RuntimeStub::GetInstance()->rtDebugUnRegister(model);
 }
 
 rtError_t rtDumpAddrSet(rtModel_t model, void *addr, uint32_t dumpSize, uint32_t flag) {

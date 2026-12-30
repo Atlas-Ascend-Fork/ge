@@ -91,6 +91,31 @@ DeclNode *InterfaceFileCodeGenerator::BuildHcclFollowStreamCountMap(const Om2Cod
                     ast_.InitList(pairs));
 }
 
+namespace {
+const char *HostInputKindName(const HostInputKind kind) {
+  switch (kind) {
+    case HOST_INPUT_MERGEABLE:
+      return "HOST_INPUT_MERGEABLE";
+    case HOST_INPUT_ADDR_FIXED:
+      return "HOST_INPUT_ADDR_FIXED";
+    case HOST_INPUT_SINGLE:
+    default:
+      return "HOST_INPUT_SINGLE";
+  }
+}
+}  // namespace
+
+DeclNode *InterfaceFileCodeGenerator::BuildHostInputTable(const Om2CodegenModel &codegen_model) const {
+  std::vector<Arg> rows;
+  rows.reserve(codegen_model.input_merge.host_inputs.size());
+  for (const auto &host_input : codegen_model.input_merge.host_inputs) {
+    rows.push_back(ast_.InitList({ast_.ULong(static_cast<uint64_t>(host_input.memory_offset)),
+                                  ast_.ULong(static_cast<uint64_t>(host_input.memory_size)),
+                                  Arg(HostInputKindName(host_input.kind))}));
+  }
+  return ast_.Field("static constexpr HostInputEntry", "kHostInputTable[INPUT_NUM]", ast_.InitList(rows, true));
+}
+
 FunctionDef *InterfaceFileCodeGenerator::BuildAclrtMallocFunction() const {
   auto ptr = ast_.Var("void **", "ptr");
   auto size = ast_.Var("size_t", "size");
@@ -183,6 +208,15 @@ ClassDecl *InterfaceFileCodeGenerator::BuildOm2ArgsTableClass(bool has_reserved_
 
 ClassDecl *InterfaceFileCodeGenerator::BuildOm2ModelClass(const Om2CodegenModel &codegen_model) {
   const auto &runtime = codegen_model.runtime;
+  const bool emit_host_input_code = EmitHostInputCode(codegen_model);
+  const auto init_resources_params = [this, emit_host_input_code]() -> std::vector<VarRef> {
+    std::vector<VarRef> params = {ast_.Var("int32_t", "priority"), ast_.Var("uint64_t", "reuse_zero_copy"),
+                                  ast_.Var("const GertModelExternalResources &", "external_resources")};
+    if (emit_host_input_code) {
+      params.push_back(ast_.Var("uint64_t", "input_fusion_size"));
+    }
+    return params;
+  }();
   std::vector<DeclNode *> items = {
       ast_.Public(),
       ast_.DeclareMethod(
@@ -194,10 +228,7 @@ ClassDecl *InterfaceFileCodeGenerator::BuildOm2ModelClass(const Om2CodegenModel 
            ast_.Var("void *", "instance_handle"), ast_.Var("const GertModelLoadCallbacks *", "callbacks")},
           ""),
       ast_.DeclareMethod("~Om2Model", {}, ""),
-      ast_.DeclareMethod("InitResources",
-                         {ast_.Var("int32_t", "priority"), ast_.Var("uint64_t", "reuse_zero_copy"),
-                          ast_.Var("const GertModelExternalResources &", "external_resources")},
-                         "aclError"),
+      ast_.DeclareMethod("InitResources", init_resources_params, "aclError"),
       ast_.DeclareMethod("RegisterKernels", {}, "aclError"),
       ast_.DeclareMethod("Load", {ast_.Var("const GertModelLoadCallbacks *", "callbacks")}, "aclError"),
       ast_.DeclareMethod("GetRtModelHandle", {}, "aclmdlRI"),
@@ -239,6 +270,19 @@ ClassDecl *InterfaceFileCodeGenerator::BuildOm2ModelClass(const Om2CodegenModel 
   items.push_back(ast_.Field("bool", "owns_total_dev_mem_", false));
   items.push_back(ast_.Field("bool", "is_stream_list_bind_"));
   items.push_back(ast_.Field("std::unordered_map<std::string, BinDataInfo>", "bin_info_map_"));
+  // 输入合并拷贝的模型级状态：is_reuse_zero_copy_ 为零拷贝内存复用模式，其余收拢在 InputMergeState；
+  // 阈值本身不落成员（InitResources 形参局部消费）
+  if (emit_host_input_code) {
+    items.push_back(ast_.Field("bool", "is_reuse_zero_copy_", false));
+    items.push_back(ast_.Field("InputMergeState", "input_merge_state_{}"));
+    items.push_back(
+        ast_.DeclareMethod("InitInputMergeBuffers", {ast_.Var("uint64_t", "input_fusion_size")}, "aclError"));
+    items.push_back(ast_.DeclareMethod("ReleaseInputMergeBuffer", {}, "void"));
+    items.push_back(ast_.DeclareMethod("ProcessHostInputs",
+                                       {ast_.Var("gert::Tensor **", "input_data"),
+                                        ast_.Var("aclrtStream", "exe_stream"), ast_.Var("bool", "is_async")},
+                                       "aclError"));
+  }
   items.push_back(ast_.Field("Om2ArgsTable", "args_table_"));
   if (codegen_model.args_table.has_reserved_args_table) {
     // 声明位置约束：必须在 args_table_ 之后，使逆序析构时先于 args_table_ 释放——

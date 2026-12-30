@@ -15,7 +15,7 @@ Supported on all chips.
 
 Sets the attribute value of an operator attribute.
 
-An operator can have multiple attributes. After the initial value is set, the type of the operator attribute value is fixed. The types of operator attribute values include:
+An operator can have multiple attributes. When the same attribute name is set repeatedly, the new value replaces the old value, and the type can be updated to another supported attribute type. The types of operator attribute values include:
 
 - Integer: accepts integer values of the int64\_t, uint32\_t, and int32\_t types
 
@@ -30,7 +30,7 @@ An operator can have multiple attributes. After the initial value is set, the ty
 - Boolean list: std::vector<bool\>
 - Tensor: Tensor
 - Tensor list: std::vector<Tensor\>
-- Bytes: byte array. SetAttr accepts a byte array represented by OpBytes (that is, vector<uint8\_t\>) and (const uint8\_t\* data, size\_t size)
+- Bytes: byte array. SetAttr accepts a byte array represented by OpBytes (that is, vector<uint8\_t\>)
 - AttrValue type
 - 2D integer list type: std::vector<std::vector\<int64\_t\>\>
 - DataType list type: std::vector\<ge::DataType\>
@@ -105,17 +105,14 @@ Operator &SetAttr(const char_t *name, const std::vector<ge::NamedAttrs> &attr_va
 | attr_value | Input | Integer list type attribute value to set, represented by std::initializer_list<int64_t>&&. |
 | attr_value | Input | Floating-point attribute value to set. |
 | attr_value | Input | Floating-point list type attribute value to set. |
-| attr_value | Input | Boolean attribute value to set. |
-| attr_value | Input | Boolean list type attribute value to set. |
 | attr_value | Input | AttrValue type attribute value to set. |
 | attr_value | Input | String type attribute value to set. |
 | attr_value | Input | String list type attribute value to set. |
+| attr_value | Input | Boolean attribute value to set. |
+| attr_value | Input | Boolean list type attribute value to set. |
 | attr_value | Input | Tensor type attribute value to set. |
 | attr_value | Input | Tensor list type attribute value to set. |
 | attr_value | Input | Bytes, that is, byte array type attribute value to set. OpBytes is vector<uint8_t>. |
-| data | Input | Bytes, that is, byte array type attribute value to set, specifying the start address of the byte stream. |
-| size | Input | Bytes, that is, byte array type attribute value to set, specifying the length of the byte stream. |
-| attr_value | Input | Quantized data attribute value to set. |
 | attr_value | Input | Integer two-dimensional list type attribute value to set, represented by vector<vector<int64_t>>. |
 | attr_value | Input | DataType list type attribute value to set, represented by vector\<ge::DataType>. |
 | attr_value | Input | DataType type attribute value to set. |

@@ -31,7 +31,7 @@ Tensor(data: Optional[UnionTensorDataType] = None, file_path: Optional[str]
 
 ## 约束说明
 
-- data和file\_path必须二选一。
+- data和file\_path均可省略，此时Tensor()创建默认Tensor对象。
 - 如果两者都提供，抛出RuntimeError。
 - shape必须是整数列表。
 - 用data列表构造时，各维必须在非负int64范围内，元素数必须等于各维乘积。shape=None或shape=[]需要一个元素，任一维为0时需要空列表。维度超出范围或元素数不符时抛出ValueError。
