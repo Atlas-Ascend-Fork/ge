@@ -1,4 +1,4 @@
-# Data Dependent Shape 自定义算子(三类算子)样例
+# 数据依赖 Shape 自定义算子样例（三类算子）
 
 ## 样例概述
 
@@ -7,18 +7,18 @@
 - 编译方式：`.asc` 与 `.cpp` 同 target 编译
 - 模型下沉能力：`不涉及`
 - 核心链路：`Ascend C kernel 与 host 侧 custom op 同库编译 -> GE 交付件 -> 进程内构图 -> Session::RunGraph -> hybrid/RT2 动态执行`
-- 与其他 sample 的区别：本样例聚焦三类自定义算子在 `unknown graph` 动态执行场景下的 shape buffer 用法。
+- 与其他 sample 的区别：三类算子的输出 Shape 取决于运行时计算结果，执行前只能确定输出 Shape 的上界。本样例展示如何在动态图中通过 shape buffer 回传实际输出 Shape。参见[自定义算子开发指南](../../../../../docs/zh/user_guides/custom_op/custom_op_v2/custom_op_development_guide.md)。
 
 本样例展示一条最小可运行的三类自定义算子执行链路：在进程内构图后直接调用 `Session::RunGraph`，由 CMake 将 Ascend C kernel 和 host 侧 custom op 编译到同一个 `libwhere_like_custom_op.so`，再由 `WhereLikeCustom::Execute()` 申请最大输出和 shape buffer，最终在 device 侧写回实际输出 shape。
 
-`WhereLikeCustom` 输入为 `bool[N]`，用于返回输入中值为 `true` 的元素下标，输出为 `int64[true_count, rank]`。由于 `true_count` 依赖运行时输入数据，编译期只能确定输出上界，实际 shape 需要通过三类 custom op 的 shape buffer 协议在执行后回传。
+`WhereLikeCustom` 输入为 `bool[N]`，用于返回输入中值为 `true` 的元素下标，输出为 `int64[true_count, rank]`。由于 `true_count` 依赖运行时输入数据，编译期只能确定输出上界，实际 shape 需要通过三类自定义算子的 shape buffer 协议在执行后回传。
 
 ## 适用场景
 
 - 想看三类自定义算子在 `Session::RunGraph` 动态执行链路中的最小实现方式。
 - 想参考用户在 `Execute` 内自行同步 stream、回读 shape buffer 并更新输出 shape 的方式。
 - 想看 `.asc` 和 `.cpp` 直接一起编译，并在 `Execute` 中发起 kernel 调用的完整流程。
-- 不适合用于了解 `ATC离线编译 -> om离线模型` 下沉链路。
+- 不适合用于了解 `ATC 离线编译 -> 离线 OM 模型` 下沉链路。
 
 ## 前置依赖
 

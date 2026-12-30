@@ -8,11 +8,11 @@
 | --- | --- |
 | [GE 原生 Add（C++）](./npu_ops/basic_examples/getting_started_add/cpp/README.md) · `bash run.sh` | [GE 原生 Add（Python）](./npu_ops/basic_examples/getting_started_add/python/README.md) · `bash run.sh` · 仍需 C++ 工具链编译 REG_OP 原型 |
 
-要先初步了解语言无关自定义算子的接入方式，可以从这个最简单的样例开始，开发者可以根据自己希望使用的语言来选择不同入口，在所选入口目录运行命令。这两种语言都通过 GE Session 运行预编译的 Ascend C kernel。此Ascend C算子有两个连续的 `[8192]` FP32 ND 输入，计算 `z[i] = x[i] + y[i]`。样例的自检功能会覆盖同图两次运行的全部 8192 个结果，以及错误长度和 dtype 在下发前被拒绝。
+要先初步了解语言无关自定义算子的接入方式，可以从这个最简单的样例开始，开发者可以根据自己希望使用的语言来选择不同入口，在所选入口目录运行命令。这两种语言都通过 GE Session 运行预编译的 Ascend C kernel。此 Ascend C 算子有两个连续的 `[8192]` FP32 ND 输入，计算 `z[i] = x[i] + y[i]`。样例的自检功能会覆盖同图两次运行的全部 8192 个结果，以及错误长度和 dtype 在下发前被拒绝。
 
 > **Python 入口的工具链说明**：当前 Python 入口的算子原型（`REG_OP`）和 ES 构图 wrapper 仍由 C++ 工具链编译生成（`gen_esb` 从原型库生成 ES API），因此 Python 入口同样需要 `cmake` 和支持 C++17 的 `g++`；纯 Python 化（原型与 ES API 生成免编译）是后续阶段目标。
 
-运行入门样例后，可以继续学习算子 kernel 在线编译、编译产物支持离线序列化与恢复、支持地址刷新和申请辅流资源等进阶功能。如果希望了解输出Shape推导功能则可参考[Shape推导](#shape推导)章节的两个样例。希望在 Host CPU 上计算的开发者可直接进入 [Host CPU 算子样例](#host-cpu-算子样例)。
+运行入门样例后，可以继续学习算子 kernel 在线编译、编译产物支持离线序列化与恢复、支持地址刷新和申请辅流资源等进阶功能。如果希望了解输出 Shape 推导功能则可参考[Shape 推导](#shape-推导)章节的两个样例。希望在 Host CPU 上计算的开发者可直接进入 [Host CPU 算子样例](#host-cpu-算子样例)。
 
 ## NPU 算子样例
 
@@ -22,7 +22,7 @@
 | --- | --- | --- |
 | 首个 Add：注册、推导、执行 | 无 | [`getting_started_add`](./npu_ops/basic_examples/getting_started_add/README.md)：从上方选 C++ 或 Python，跟踪预编译 kernel 下发。 |
 | 在线编译 | 入门 | 命令式（`Compile` 生成 binary、`Execute` 消费它）：[C++](./npu_ops/basic_examples/compilable_portable_add/cpp/README.md#在线-session-编译与执行推荐先读)（`bash run_online.sh`）用 RTC；[Python](./npu_ops/basic_examples/compilable_portable_add/python/README.md#在线-session-编译与执行推荐先读)（`bash run_online.sh`）用 BiSheng，接口与 C++ 逐项对应。声明式（`compile` 后用 `declare_launch_args` 交给 GE 下发）：[Python：`annotated_args_refresh_add`](./npu_ops/address_refresh/annotated_args_refresh_add/online/python/README.md)（`bash run.sh`）。各入口的输入契约见各自 README。 |
-| 编译产物支持离线序列化与恢复 | 在线编译 | [C++](./npu_ops/basic_examples/compilable_portable_add/cpp/README.md#离线-om-序列化与恢复)（`bash run.sh`）：通过 `Serialize` 将在线编译生成的二进制数据保存到离线OM模型中，然后在独立 ACL 进程加载离线模型时通过 `Deserialize` 恢复，并用于kernel下发。[Python](./npu_ops/basic_examples/compilable_portable_add/python/README.md#离线-om-序列化与恢复)（`bash run_offline.sh`）：`serialize`/`deserialize` 与 C++ 逐项对应，同一链路跨进程恢复。 |
+| 编译产物支持离线序列化与恢复 | 在线编译 | [C++](./npu_ops/basic_examples/compilable_portable_add/cpp/README.md#离线-om-序列化与恢复)（`bash run.sh`）：通过 `Serialize` 将在线编译生成的二进制数据保存到离线 OM 模型中，然后在独立 ACL 进程加载离线模型时通过 `Deserialize` 恢复，并用于 kernel下发。[Python](./npu_ops/basic_examples/compilable_portable_add/python/README.md#离线-om-序列化与恢复)（`bash run_offline.sh`）：`serialize`/`deserialize` 与 C++ 逐项对应，同一链路跨进程恢复。 |
 
 ### 地址刷新与任务下发
 
@@ -30,7 +30,7 @@
 | --- | --- | --- |
 | 回调式刷新 | 入门 | [`args_refresh_add_custom`](./npu_ops/address_refresh/args_refresh_add_custom/cpp/README.md)（仅 C++）：`MallocReadOnlyDevArgs` 分配参数，`ArgsUpdater::UpdateHostArgs` 更新地址；样例对比有无地址刷新。 |
 | 声明式在线刷新 | 在线编译 Add | [`annotated_args_refresh_add` 在线](./npu_ops/address_refresh/annotated_args_refresh_add/README.md)：[C++](./npu_ops/address_refresh/annotated_args_refresh_add/online/cpp/README.md) / [Python](./npu_ops/address_refresh/annotated_args_refresh_add/online/python/README.md) 声明 I/O 地址槽，由 GE 生成任务并刷新地址。 |
-| 声明式离线交付 | 声明式在线刷新 | [`annotated_args_refresh_add` 离线](./npu_ops/address_refresh/annotated_args_refresh_add/README.md)：[C++](./npu_ops/address_refresh/annotated_args_refresh_add/offline/cpp/README.md) / [Python](./npu_ops/address_refresh/annotated_args_refresh_add/offline/python/README.md) 由 GE 将声明的下发数据随 OM 保存。此样例展示实现了声明式地址刷新接口的算子如果只用于静态shape场景，则可以在不实现序列化反序列化能力的情况下支持离线OM交付。 |
+| 声明式离线交付 | 声明式在线刷新 | [`annotated_args_refresh_add` 离线](./npu_ops/address_refresh/annotated_args_refresh_add/README.md)：[C++](./npu_ops/address_refresh/annotated_args_refresh_add/offline/cpp/README.md) / [Python](./npu_ops/address_refresh/annotated_args_refresh_add/offline/python/README.md) 由 GE 将声明的下发数据随 OM 保存。此样例展示实现了声明式地址刷新接口的算子如果只用于静态 shape场景，则可以在不实现序列化反序列化能力的情况下支持离线 OM 交付。 |
 
 ### 申请辅流
 
@@ -38,7 +38,7 @@
 | --- | --- | --- |
 | 申报和申请辅流 | 入门 Add | [C++](./npu_ops/attached_stream/eager_attached_stream_add/README.md) 和 [Python](./npu_ops/attached_stream/eager_attached_stream_add/python/README.md) 均展示辅流申请、主辅流 event 同步和辅流 kernel 下发。C++ 入口还通过 `DeclareResourceUsage` 在编译期申报同一个辅流 key，并用 `GetStreamNum` 查询整图流数。 |
 
-### Shape推导
+### Shape 推导
 
 | 学习目标 | 前置 | 入口与观察点 |
 | --- | --- | --- |
@@ -116,7 +116,7 @@
 │               └── libxxx_custom_op.so
 └── framework
     └── tensorflow
-        └── npu_supported_ops.json  // Tensorflow入图时需要
+        └── npu_supported_ops.json  // TensorFlow 入图时需要
 ```
 GE构图配置方式：
 
@@ -124,7 +124,7 @@ GE构图配置方式：
 export ASCEND_CUSTOM_OPP_PATH="<custom_opp_root>:$ASCEND_CUSTOM_OPP_PATH"
 ```
 
-`<os>/<arch>` 按运行环境选择，例如 `linux/x86_64`、`linux/aarch64`。离线保存 OM 时，如果模型需要携带自定义算子 so，GE会基于运行环境读取 `<custom_opp_root>/op_graph/lib/<os>/<arch>/` 下的 `.so` 交付件。
+`<os>/<arch>` 按运行环境选择，例如 `linux/x86_64`、`linux/aarch64`。离线保存 OM 时，如果模型需要携带自定义算子 so，GE 会基于运行环境读取 `<custom_opp_root>/op_graph/lib/<os>/<arch>/` 下的 `.so` 交付件。
 
 样例的 OPP 交付件统一放在各入口目录下的 `output/`。`compilable_portable_add` 的 Python 入口分别将在线和离线 OPP 包放在 `output/online/` 和 `output/offline/`，避免同名库相互覆盖。手动配置 `ASCEND_CUSTOM_OPP_PATH` 时，请指向对应的 OPP 根目录；Python 样例还需按各自 README 配置插件目录。
 
@@ -148,7 +148,7 @@ PyTorch / TorchAir 入图时，除了 GE 侧自定义算子 `.so`，还需要 Py
 | 方式 | 说明                              | 接口要求 |
 | --- |---------------------------------| --- |
 | 在线 / 直接执行 | 进程内构图后直接执行，或框架图模式运行时执行。         | 通常需要 `EagerExecuteOp`，并按需实现 `ShapeInferOp`。 |
-| 离线 OM | 构图后经 ATC 生成 离线OM模型，再由 ACL 加载执行。 | 根据执行路径选择自定义数据和 kernel 下发数据的保存方式。 |
+| 离线 OM | 构图后经 ATC 生成离线 OM 模型，再由 ACL 加载执行。 | 根据执行路径选择自定义数据和 kernel 下发数据的保存方式。 |
 
 离线交付包含三个部分：
 

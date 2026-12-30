@@ -56,6 +56,8 @@ bash run.sh --scenario=all      # 运行三个场景（默认）
 可通过 `DEVICE_ID`（默认 `0`）选择 NPU。退出码：0 全部通过，1 构建/执行/校验失败，2 前置环境缺失（缺少命令、`ASCEND_HOME_PATH`，或 torch/torch_npu/pypto/torchair 依赖）。运行成功时，终端应打印：
 
 ```text
+Running scenario: all
+
 === Scenario1: Constant folding (Const + Const -> AddCustom, folded at compile time) ===
 [Python] HostCpu execute for AddCustom
 output shape: [1]
@@ -134,7 +136,7 @@ host_cpu_add/python
 
 - `@register_op(op_type="AddCustom")` 注册原型和 `infer_meta`，输出元信息由两个输入的 shape/dtype 校验收敛得到。
 - `@register_op_impl(op_type="AddCustom")` 在同一个类中声明两个后端实现：
-  - `execute` + `@register_kernel(backend=OpBackend.HOST)`：HostCpu 后端。通过 `get_execute_ctx()` 获取 `HostCpuOpExecutionContext`，用 `malloc_output_tensor` 申请输出，按 `Tensor.addr` 以 `ctypes` 读写 host 内存完成 float32 相加（与 C++ 对照样例一致）。场景 1 由 `ConstantFoldingPass` 在编译期调用，场景 2 由 `HostcpuEngineUpdatePass` 调度后在运行期调用，两条路径进入同一个回调。
+  - `execute` + `@register_kernel(backend=OpBackend.HOST)`：HostCpu 后端。通过 `get_execute_ctx()` 获取 `HostCpuOpExecutionContext`，用 `malloc_output_tensor` 申请输出，按 `Tensor.addr` 以 `ctypes` 读写 host 内存完成 float32 相加。Python 样例仅支持 float32，C++ 对照样例还支持 float16。场景 1 由 `ConstantFoldingPass` 在编译期调用，场景 2 由 `HostcpuEngineUpdatePass` 调度后在运行期调用，两条路径进入同一个回调。
   - `execute` + `@register_kernel(backend=OpBackend.DEVICE)`：device 后端。通过零拷贝桥接，在设备同步保护下发射 PyPTO kernel。
 - `src/run.py` 用两个独立的 GE 生命周期运行三组场景：场景 1 以默认选项初始化（折叠后的图只剩一个 Const，必须走默认静态执行路径）；场景 2/3 以 `ge.exec.static_model_ops_lower_limit=-1` 初始化，使 execute 回调在每次图执行时带真实输入被调用。两组选项互斥，不能共用一个 Session。
 

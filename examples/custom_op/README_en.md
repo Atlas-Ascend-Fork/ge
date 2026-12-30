@@ -116,7 +116,7 @@ Custom operator deliverables need to be exposed to GE / ATC / framework plugins 
 │               └── libxxx_custom_op.so
 └── framework
     └── tensorflow
-        └── npu_supported_ops.json  // Needed when Tensorflow enters graph
+        └── npu_supported_ops.json  // Needed when TensorFlow enters graph
 ```
 
 GE graph composition configuration method:

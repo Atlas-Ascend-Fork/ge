@@ -59,6 +59,8 @@ bash run.sh --scenario=all      # All three scenarios (default)
 Select the NPU through `DEVICE_ID` (`0` by default). Exit codes: 0 all passed, 1 build/execution/verification failure, 2 missing prerequisites (a required command, `ASCEND_HOME_PATH`, or the torch/torch_npu/pypto/torchair dependencies). Expected output includes:
 
 ```text
+Running scenario: all
+
 === Scenario1: Constant folding (Const + Const -> AddCustom, folded at compile time) ===
 [Python] HostCpu execute for AddCustom
 output shape: [1]
@@ -137,7 +139,7 @@ host_cpu_add/python
 
 - `@register_op(op_type="AddCustom")` registers the prototype and `infer_meta`; the output metadata is derived from the shape/dtype checks of the two inputs.
 - `@register_op_impl(op_type="AddCustom")` declares both backend implementations in one class:
-  - `execute` + `@register_kernel(backend=OpBackend.HOST)`: the HostCpu backend. It obtains the `HostCpuOpExecutionContext` through `get_execute_ctx()`, allocates the output with `malloc_output_tensor`, and reads or writes host memory through `ctypes` at `Tensor.addr` for the float32 add (same as the C++ counterpart). Scenario 1 calls it from `ConstantFoldingPass` at compile time, and scenario 2 calls it at run time after `HostcpuEngineUpdatePass` scheduling; both paths enter the same callback.
+  - `execute` + `@register_kernel(backend=OpBackend.HOST)`: the HostCpu backend. It obtains the `HostCpuOpExecutionContext` through `get_execute_ctx()`, allocates the output with `malloc_output_tensor`, and reads or writes host memory through `ctypes` at `Tensor.addr` for the float32 addition. The Python sample supports float32 only. The C++ sample also supports float16. Scenario 1 calls it from `ConstantFoldingPass` at compile time, and scenario 2 calls it at run time after `HostcpuEngineUpdatePass` scheduling; both paths enter the same callback.
   - `execute` + `@register_kernel(backend=OpBackend.DEVICE)`: the device backend. It launches the PyPTO kernel under device-wide synchronization through the zero-copy bridge.
 - `src/run.py` runs the three scenarios in two separate GE life cycles: scenario 1 is initialized with the default options (the folded graph is a bare Const and must take the default static execution path), while scenarios 2/3 are initialized with `ge.exec.static_model_ops_lower_limit=-1` so the execute callback runs on every graph execution with real input data. The two option sets are mutually exclusive and must not share one Session.
 

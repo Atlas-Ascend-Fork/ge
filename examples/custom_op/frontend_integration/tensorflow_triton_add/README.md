@@ -15,7 +15,7 @@
 - 想看 `TensorFlow + Triton` 场景下的自定义算子入图示例。
 - 想参考 `npubin`、TensorFlow 交付件和 GE 交付件之间的配合方式。
 - 想验证 Triton kernel 在 TensorFlow 图中的数值正确性。
-- 不适合用于了解 `TorchAir` 或 `ATC离线编译 -> om离线模型` 链路。
+- 不适合用于了解 `TorchAir` 或 `ATC 离线编译 -> 离线 OM 模型` 链路。
 
 ## 前置依赖
 
@@ -71,7 +71,7 @@ try:
     from triton.backends.ascend.driver import NPUUtils
     arch = NPUUtils().get_arch()
 except Exception as e:
-    # 暂露真实原因，不静默退回已废弃接口
+    # 暴露真实原因，不静默退回已废弃接口
     print("NPUUtils failed:", e)
     from triton.backends.ascend.utils import get_ascend_arch_from_env
     arch = get_ascend_arch_from_env()
@@ -228,9 +228,9 @@ tensorflow_triton_add
 custom_op.parameter_map["compile_dynamic_mode"].b = True
 ```
 
-### 静态 shape dump data配置
+### 静态 shape 数据 dump 配置
 
-在 `script/run_add_custom_tf_1_15.py` 中可通过以下配置启用dump data能力：
+在 `script/run_add_custom_tf_1_15.py` 中可通过以下配置启用数据 dump：
 
 ```python
 custom_op.parameter_map["enable_dump"].b = True

@@ -42,6 +42,8 @@ bash run.sh --scenario=all      # Run all three scenarios (default)
 The script configures, builds, and installs. Expected output includes:
 
 ```text
+Running scenario: all
+
 === Scenario1: Constant folding (Const + Const -> AddCustom, folded at compile time) ===
 [ShapeInferOp] InferDataType for AddCustom
 [ShapeInferOp] InferShape for AddCustom

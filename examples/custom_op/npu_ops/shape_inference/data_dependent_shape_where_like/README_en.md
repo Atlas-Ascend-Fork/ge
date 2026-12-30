@@ -1,4 +1,4 @@
-# Data Dependent Shape Custom Operator (Type III Operator) Sample
+# Data-Dependent Shape Custom Operator Sample (Type-3 Operator)
 
 ## Sample Overview
 
@@ -7,15 +7,15 @@
 - Compilation method: `.asc` and `.cpp` compiled in same target
 - Model sinking capability: `Not applicable`
 - Core pipeline: `Ascend C kernel and host-side custom op compiled in same library -> GE deliverables -> In-process graph construction -> Session::RunGraph -> hybrid/RT2 dynamic execution`
-- Difference from other samples: This sample focuses on shape buffer usage in unknown graph dynamic execution scenarios for type III custom operators.
+- The output shape of a type-3 operator depends on the computation result. Before execution, only the upper bound is known. This sample shows how a shape buffer returns the actual output shape in a dynamic graph. See the [Custom Operator Development Guide](../../../../../docs/en/user_guides/custom_op/custom_op_v2/custom_op_development_guide.md).
 
-This sample demonstrates a minimum runnable type III custom operator execution pipeline: after in-process graph construction, directly call `Session::RunGraph`, compile Ascend C kernel and host-side custom op to same `libwhere_like_custom_op.so` by CMake, then `WhereLikeCustom::Execute()` allocates maximum output and shape buffer, finally writes back actual output shape on device side.
+This sample demonstrates a minimum runnable type-3 custom operator execution pipeline: after in-process graph construction, directly call `Session::RunGraph`, compile Ascend C kernel and host-side custom op to same `libwhere_like_custom_op.so` by CMake, then `WhereLikeCustom::Execute()` allocates maximum output and shape buffer, finally writes back actual output shape on device side.
 
-`WhereLikeCustom` input is `bool[N]`, used to return indices of elements with value `true` in input, output is `int64[true_count, rank]`. Since `true_count` depends on runtime input data, only output upper bound can be determined at compile time, actual shape needs to be passed back through type III custom op shape buffer protocol after execution.
+`WhereLikeCustom` input is `bool[N]`, used to return indices of elements with value `true` in input, output is `int64[true_count, rank]`. Since `true_count` depends on runtime input data, only output upper bound can be determined at compile time, actual shape needs to be passed back through type-3 custom op shape buffer protocol after execution.
 
 ## Applicable Scenarios
 
-- Want to see minimum implementation of type III custom operators in `Session::RunGraph` dynamic execution pipeline.
+- Want to see minimum implementation of type-3 custom operators in `Session::RunGraph` dynamic execution pipeline.
 - Want to reference how user synchronizes stream, reads back shape buffer and updates output shape in `Execute`.
 - Want to see complete process of `.asc` and `.cpp` compiled directly together and initiating kernel calls in `Execute`.
 - Not suitable for understanding `ATC offline compilation -> om offline model` sinking pipeline.

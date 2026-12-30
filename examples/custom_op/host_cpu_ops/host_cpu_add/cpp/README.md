@@ -42,6 +42,8 @@ bash run.sh --scenario=all      # 运行三个场景（默认）
 脚本会完成 configure、build、install。运行成功时，终端应打印：
 
 ```text
+Running scenario: all
+
 === Scenario1: Constant folding (Const + Const -> AddCustom, folded at compile time) ===
 [ShapeInferOp] InferDataType for AddCustom
 [ShapeInferOp] InferShape for AddCustom

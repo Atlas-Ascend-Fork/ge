@@ -145,6 +145,8 @@ To change where the `npubin` is generated, set `TRITON_CACHE_DIR` first.
 
 `ffts_addr` is the C2C control region address obtained through `aclrtGetHardwareSyncAddr`. Set `TRITON_ADD_FFTS_ADDR` according to step 0 before starting TensorFlow; no source edit or rebuild is needed. A mismatched layout can cause a failed launch or incorrect output. Each launch prints `TRITON_ADD_ARGS_LAYOUT ffts_addr=<0|1> bytes=<56|64>` for verification.
 
+`aclrtGetHardwareSyncAddr` is supported on the Atlas A3 and Atlas A2 series. Ascend 950PR/950DT and Atlas 200I/500 A2 do not support this API. See the kernel loading and execution section of the [Runtime API Reference](https://gitcode.com/cann/runtime/blob/master/docs/zh/api_ref/README.md).
+
 ## Directory Structure and Key Files
 
 ```text

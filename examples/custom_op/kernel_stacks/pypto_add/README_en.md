@@ -101,7 +101,7 @@ Key files:
 1. `run.py` imports torch/torch_npu/pypto on the main thread so the plugins are preloaded before GE initialization.
 2. `run.py` initializes GE with `ge.exec.static_model_ops_lower_limit=-1` so the graph takes the RT2 dynamic execution path, where the Python execute callback runs for every graph execution.
 3. `infer_meta` validates the inputs and returns the output metadata.
-4. `execute` allocates the output through `ctx.malloc_output_tensor` and wraps the x/y/z device device memory as torch tensors through the zero-copy torchair bridge.
+4. `execute` allocates the output through `ctx.malloc_output_tensor` and wraps the x/y/z device memory as torch tensors through the zero-copy torchair bridge.
 5. `execute` invokes the PyPTO kernel (current torch stream) under device synchronization; the result is consumed by the subsequent tasks of the GE graph.
 
 ## Build Artifacts

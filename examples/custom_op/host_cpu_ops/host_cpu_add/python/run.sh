@@ -98,7 +98,8 @@ export PYTHONPATH="${ES_PYTHON_PACKAGE_DIR}:${SCRIPT_DIR}/src${PYTHONPATH:+:${PY
 export LD_LIBRARY_PATH="${ES_LIB_DIR}${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
 
 info "Step 3/3: run the constant-folding/HostCpu/device sample"
-if run_python_sample "${SCRIPT_DIR}/src/run.py" "${EXTRA_ARGS[@]}"; then
+# Bash 4.3 及更早版本在 nounset 下需要显式处理空数组。
+if run_python_sample "${SCRIPT_DIR}/src/run.py" ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"}; then
   info "HostCpu Add Python pipeline succeeded"
 else
   error "HostCpu Add Python pipeline failed"

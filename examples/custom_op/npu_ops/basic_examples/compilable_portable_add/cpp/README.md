@@ -119,7 +119,7 @@ cpp
 ├── session_run
 │   └── main.cc               // 在线 Session 驱动：首次 RunGraph 触发图编译生成 binary，执行阶段消费（同图两组数据）
 └── model_exec
-    └── main.cc               // 加载 om离线模型并执行
+    └── main.cc               // 加载 离线 OM 模型并执行
 ```
 
 重点文件：
@@ -131,7 +131,7 @@ cpp
 - `graph_build/main.cc` 构建最小 Add 图并导出 `single_add.air`。
 - `session_run/main.cc` 在线 Session 驱动：构建入门 Add 契约的双输入单节点 Add 图，首次 `RunGraph` 的图构建触发 RTC 编译生成 binary，执行阶段 `Execute` 直接加载该 binary，并逐元素校验两次运行的全部输出。
 - `model_exec/main.cc` 加载离线 OM，检查模型输入输出描述，用同一模型执行并逐元素验证两组数据。
-- `run.sh` 串起 configure、build、install、ATC离线编译和模型执行。
+- `run.sh` 串起 configure、build、install、ATC 离线编译和模型执行。
 
 ## 回调顺序
 
@@ -144,15 +144,15 @@ cpp
 
 ## 构建产物
 
-- `output/op_graph/lib/linux/x86_64/libcust_opapi.so` Linux x86_64 环境下 GE/ATC离线编译使用的自定义算子交付件；aarch64 环境对应 `output/op_graph/lib/linux/aarch64/libcust_opapi.so`。
+- `output/op_graph/lib/linux/x86_64/libcust_opapi.so` Linux x86_64 环境下 GE/ATC 离线编译使用的自定义算子交付件；aarch64 环境对应 `output/op_graph/lib/linux/aarch64/libcust_opapi.so`。
   构建时完整链接 CANN 的 `libcustom_op_registry_static.a`，使 OM 加载器可以从该共享库解析算子创建器接口。
 - `output/op_graph/include/add_custom.h` 构图侧可直接使用的 AddCustom proto 头文件，由构建阶段从 `ge/add_custom.h` 复制生成。
 - `output/op_graph/lib/linux/x86_64/add_custom_kernel.cpp` 随交付件一起输出的 kernel 源码文件，供图编译阶段读取；aarch64 环境对应 `output/op_graph/lib/linux/aarch64/add_custom_kernel.cpp`。
-- `output/single_add.air` 构图程序导出的 AIR 文件，作为 ATC离线编译输入。
-- `output/single_add.om` ATC离线编译生成的 `.om` 离线模型文件。
+- `output/single_add.air` 构图程序导出的 AIR 文件，作为 ATC 离线编译输入。
+- `output/single_add.om` ATC 离线编译生成的 `.om` 离线模型文件。
 - `build/compilable_add_graph_build` graph_build 程序。
 - `build_online/compilable_add_session_run` 在线 Session 自检程序（`run_online.sh` 使用）。
-- `build/compilable_add_model_exec` om离线模型执行程序。
+- `build/compilable_add_model_exec` 离线 OM 模型执行程序。
 
 ## 离线结果校验
 
@@ -177,7 +177,7 @@ PASS: 2 cases (first run, second run)
 ## 注意事项 / 限制
 
 - `build/compilable_add_model_exec` 需要以位置参数传入模型路径。
-- `run.sh` 会自动将 `ASCEND_CUSTOM_OPP_PATH` 追加为 `output/`，以便 `ATC离线编译` 按 `op_graph/lib/<os>/<arch>/` 目录规范加载 `libcust_opapi.so`。
+- `run.sh` 会自动将 `ASCEND_CUSTOM_OPP_PATH` 追加为 `output/`，以便 `ATC 离线编译` 按 `op_graph/lib/<os>/<arch>/` 目录规范加载 `libcust_opapi.so`。
 - 本例只保存一份 binary，kernel 固定为 FP32 ND `[8192]`，8 个 block，每个 block 1024 个元素；不支持广播、其他长度、dtype 或格式。
 - 当前 sample 依赖已安装的 CANN toolkit 头文件，并直接通过 `OpCompileContext::GetInputTensor` 读取编译期输入。
 
