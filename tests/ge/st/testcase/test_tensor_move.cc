@@ -1969,3 +1969,342 @@ TEST_F(TensorMoveTest, InnerIdentity_Delete1) {
     ASSERT_EQ(identity, nullptr);
   };
 }
+
+/**
+ * 用例描述：outputReuseInputMemIndexes="0,1" 时，Output[0] 路径上的 TensorMove 不应被误删
+ * 预置条件：
+ *   1. 设置 O3 优化级别及 ge.exec.outputReuseInputMemIndexes="0,1"
+ * 测试步骤：
+ *   1. 构造图：Data(0) -> TensorMove -> NetOutput[0]，Data(0) -> Add -> NetOutput[1]
+ *   2. 执行 TensorMoveDeletePass
+ * 预期结果：
+ *   1. TensorMove 保留，仍连接 Data(0) 与 NetOutput[0]
+ */
+TEST_F(TensorMoveTest, TensorMove_OutputReuseInputMismatchedOutputIndex_Kept) {
+  std::map<std::string, std::string> options;
+  options[OPTION_OUTPUT_REUSE_INPUT_MEM_INDEXES] = "0,1";
+  options["ge.oo.level"] = "O3";
+  ge::GetThreadLocalContext().SetGraphOption(options);
+
+  auto graph = std::make_shared<ComputeGraph>("g1");
+  auto data = AddTestNode(graph, "arg0_1", DATA, 0, 1);
+  auto tensor_move = AddTestNode(graph, "TensorMove", TENSORMOVE, 1, 1);
+  auto add = AddTestNode(graph, "Add", ADD, 1, 1);
+  auto netoutput = AddTestNode(graph, "NetOutput", NETOUTPUT, 2, 0);
+  AttrUtils::SetInt(data->GetOpDesc(), ATTR_NAME_INDEX, 0);
+
+  GraphUtils::AddEdge(data->GetOutDataAnchor(0), tensor_move->GetInDataAnchor(0));
+  GraphUtils::AddEdge(tensor_move->GetOutDataAnchor(0), netoutput->GetInDataAnchor(0));
+  GraphUtils::AddEdge(data->GetOutDataAnchor(0), add->GetInDataAnchor(0));
+  GraphUtils::AddEdge(add->GetOutDataAnchor(0), netoutput->GetInDataAnchor(1));
+
+  TensorMoveDeletePass tensor_move_delete_pass;
+  ASSERT_EQ(tensor_move_delete_pass.Init(graph), SUCCESS);
+  ge::GEPass pass(graph);
+  ge::NamesToPass names_to_pass;
+  names_to_pass.emplace_back("TensorMoveDeletePass", &tensor_move_delete_pass);
+  EXPECT_EQ(pass.Run(names_to_pass), SUCCESS);
+
+  EXPECT_NE(graph->FindNode("TensorMove"), nullptr);
+  EXPECT_TRUE(tensor_move->GetOutDataAnchor(0)->IsLinkedWith(netoutput->GetInDataAnchor(0)));
+}
+
+/**
+ * 用例描述：outputReuseInputMemIndexes="0,1" 下单消费者经 RefOp 到达未配对输出或与写者无序时，保留 TM
+ * 预置条件：
+ *   1. 设置 O3 优化级别及 ge.exec.outputReuseInputMemIndexes="0,1"
+ * 测试步骤：
+ *   1. 分别构造经 RefOp 到未配对 NetOutput[0] 及非 NetOutput 读者与写者无序两种图结构
+ *   2. 执行 TensorMoveDeletePass
+ * 预期结果：
+ *   1. 两种场景均保留 TensorMove
+ */
+TEST_F(TensorMoveTest, TensorMove_OutputReuseInputSingleConsumerMismatchOrUnordered_Kept) {
+  std::map<std::string, std::string> options;
+  options[OPTION_OUTPUT_REUSE_INPUT_MEM_INDEXES] = "0,1";
+  options["ge.oo.level"] = "O3";
+  ge::GetThreadLocalContext().SetGraphOption(options);
+
+  // 1. 经 RefOp 到达未配对 NetOutput[0]
+  {
+    auto graph = std::make_shared<ComputeGraph>("g_ref_mismatch");
+    auto data0 = AddTestNode(graph, "Data0", DATA, 0, 1);
+    auto data1 = AddTestNode(graph, "Data1", DATA, 0, 1);
+    auto tensor_move = AddTestNode(graph, "TensorMove", TENSORMOVE, 1, 1);
+    auto reshape = AddTestNode(graph, "Reshape", RESHAPE, 1, 1);
+    auto add = AddTestNode(graph, "Add", ADD, 1, 1);
+    auto netoutput = AddTestNode(graph, "NetOutput", NETOUTPUT, 2, 0);
+    AttrUtils::SetInt(data0->GetOpDesc(), ATTR_NAME_INDEX, 0);
+    AttrUtils::SetInt(data1->GetOpDesc(), ATTR_NAME_INDEX, 1);
+    GraphUtils::AddEdge(data0->GetOutDataAnchor(0), tensor_move->GetInDataAnchor(0));
+    GraphUtils::AddEdge(tensor_move->GetOutDataAnchor(0), reshape->GetInDataAnchor(0));
+    GraphUtils::AddEdge(reshape->GetOutDataAnchor(0), netoutput->GetInDataAnchor(0));
+    GraphUtils::AddEdge(data1->GetOutDataAnchor(0), add->GetInDataAnchor(0));
+    GraphUtils::AddEdge(add->GetOutDataAnchor(0), netoutput->GetInDataAnchor(1));
+
+    EXPECT_EQ(RunTensorMoveDeletePass(graph), SUCCESS);
+    EXPECT_NE(graph->FindNode("TensorMove"), nullptr);
+  }
+
+  // 2. 非 NetOutput 读者与复用输出生产者无序
+  {
+    auto graph = std::make_shared<ComputeGraph>("g_unordered_reader");
+    auto data0 = AddTestNode(graph, "Data0", DATA, 0, 1);
+    auto data1 = AddTestNode(graph, "Data1", DATA, 0, 1);
+    auto tensor_move = AddTestNode(graph, "TensorMove", TENSORMOVE, 1, 1);
+    auto relu = AddTestNode(graph, "Relu", RELU, 1, 1);
+    auto add = AddTestNode(graph, "Add", ADD, 1, 1);
+    auto netoutput = AddTestNode(graph, "NetOutput", NETOUTPUT, 2, 0);
+    AttrUtils::SetInt(data0->GetOpDesc(), ATTR_NAME_INDEX, 0);
+    AttrUtils::SetInt(data1->GetOpDesc(), ATTR_NAME_INDEX, 1);
+    GraphUtils::AddEdge(data0->GetOutDataAnchor(0), tensor_move->GetInDataAnchor(0));
+    GraphUtils::AddEdge(tensor_move->GetOutDataAnchor(0), relu->GetInDataAnchor(0));
+    GraphUtils::AddEdge(relu->GetOutDataAnchor(0), netoutput->GetInDataAnchor(0));
+    GraphUtils::AddEdge(data1->GetOutDataAnchor(0), add->GetInDataAnchor(0));
+    GraphUtils::AddEdge(add->GetOutDataAnchor(0), netoutput->GetInDataAnchor(1));
+
+    EXPECT_EQ(RunTensorMoveDeletePass(graph), SUCCESS);
+    EXPECT_NE(graph->FindNode("TensorMove"), nullptr);
+  }
+}
+
+/**
+ * 用例描述：outputReuseInputMemIndexes="0,0" 下源 Data 存在未保序纯读旁路时，保留 TM
+ * 预置条件：
+ *   1. 设置 O3 优化级别及 ge.exec.outputReuseInputMemIndexes="0,0"
+ * 测试步骤：
+ *   1. 构造图：Data(0) -> TM -> Add -> NetOutput[0]，Data(0) -> Relu -> NetOutput[1]
+ *   2. 执行 TensorMoveDeletePass
+ * 预期结果：
+ *   1. TensorMove 保留
+ */
+TEST_F(TensorMoveTest, TensorMove_OutputReuseInputUnorderedSiblingWithWriterSucc_Kept) {
+  std::map<std::string, std::string> options;
+  options[OPTION_OUTPUT_REUSE_INPUT_MEM_INDEXES] = "0,0";
+  options["ge.oo.level"] = "O3";
+  ge::GetThreadLocalContext().SetGraphOption(options);
+
+  auto graph = std::make_shared<ComputeGraph>("g_sibling_unordered");
+  auto data0 = AddTestNode(graph, "Data0", DATA, 0, 1);
+  auto tensor_move = AddTestNode(graph, "TensorMove", TENSORMOVE, 1, 1);
+  auto add = AddTestNode(graph, "Add", ADD, 1, 1);
+  auto relu = AddTestNode(graph, "Relu", RELU, 1, 1);
+  auto netoutput = AddTestNode(graph, "NetOutput", NETOUTPUT, 2, 0);
+  AttrUtils::SetInt(data0->GetOpDesc(), ATTR_NAME_INDEX, 0);
+  AttrUtils::SetListListInt(add->GetOpDesc(), ATTR_NAME_OUTPUT_INPLACE_ABILITY, {{0, 0}});
+  GraphUtils::AddEdge(data0->GetOutDataAnchor(0), tensor_move->GetInDataAnchor(0));
+  GraphUtils::AddEdge(tensor_move->GetOutDataAnchor(0), add->GetInDataAnchor(0));
+  GraphUtils::AddEdge(add->GetOutDataAnchor(0), netoutput->GetInDataAnchor(0));
+  GraphUtils::AddEdge(data0->GetOutDataAnchor(0), relu->GetInDataAnchor(0));
+  GraphUtils::AddEdge(relu->GetOutDataAnchor(0), netoutput->GetInDataAnchor(1));
+
+  EXPECT_EQ(RunTensorMoveDeletePass(graph), SUCCESS);
+  EXPECT_NE(graph->FindNode("TensorMove"), nullptr);
+}
+
+/**
+ * 用例描述：配对输出经 Reshape 透传且实际写者 Add 先于读者 Relu 执行时，保留 TM
+ * 预置条件：
+ *   1. 设置 O3 优化级别及 ge.exec.outputReuseInputMemIndexes="0,1"
+ * 测试步骤：
+ *   1. 构造 Data(0)->TM->Relu 与 Data(1)->Add->Reshape->NetOutput[1]，加控制边 TM->Add->Relu->Reshape
+ *   2. 执行 TensorMoveDeletePass
+ * 预期结果：
+ *   1. 识别 Add 为实际写者，因 Relu 未先于 Add 执行而保留 TensorMove
+ */
+TEST_F(TensorMoveTest, TensorMove_OutputReuseInputAliasWriterBehindReshape_Kept) {
+  std::map<std::string, std::string> options;
+  options[OPTION_OUTPUT_REUSE_INPUT_MEM_INDEXES] = "0,1";
+  options["ge.oo.level"] = "O3";
+  ge::GetThreadLocalContext().SetGraphOption(options);
+
+  auto graph = std::make_shared<ComputeGraph>("g_st_reshape_writer");
+  auto data0 = AddTestNode(graph, "Data0", DATA, 0, 1);
+  auto data1 = AddTestNode(graph, "Data1", DATA, 0, 1);
+  auto tensor_move = AddTestNode(graph, "TensorMove", TENSORMOVE, 1, 1);
+  auto relu = AddTestNode(graph, "Relu", RELU, 1, 1);
+  auto add = AddTestNode(graph, "Add", ADD, 1, 1);
+  auto reshape = AddTestNode(graph, "Reshape", RESHAPE, 1, 1);
+  auto netoutput = AddTestNode(graph, "NetOutput", NETOUTPUT, 2, 0);
+  AttrUtils::SetInt(data0->GetOpDesc(), ATTR_NAME_INDEX, 0);
+  AttrUtils::SetInt(data1->GetOpDesc(), ATTR_NAME_INDEX, 1);
+
+  GraphUtils::AddEdge(data0->GetOutDataAnchor(0), tensor_move->GetInDataAnchor(0));
+  GraphUtils::AddEdge(tensor_move->GetOutDataAnchor(0), relu->GetInDataAnchor(0));
+  GraphUtils::AddEdge(relu->GetOutDataAnchor(0), netoutput->GetInDataAnchor(0));
+  GraphUtils::AddEdge(data1->GetOutDataAnchor(0), add->GetInDataAnchor(0));
+  GraphUtils::AddEdge(add->GetOutDataAnchor(0), reshape->GetInDataAnchor(0));
+  GraphUtils::AddEdge(reshape->GetOutDataAnchor(0), netoutput->GetInDataAnchor(1));
+  GraphUtils::AddEdge(tensor_move->GetOutControlAnchor(), add->GetInControlAnchor());
+  GraphUtils::AddEdge(add->GetOutControlAnchor(), relu->GetInControlAnchor());
+  GraphUtils::AddEdge(relu->GetOutControlAnchor(), reshape->GetInControlAnchor());
+
+  EXPECT_EQ(RunTensorMoveDeletePass(graph), SUCCESS);
+  EXPECT_NE(graph->FindNode("TensorMove"), nullptr);
+}
+
+/**
+ * 用例描述：单子图纯透传命中配对输出时保留拷贝消除能力
+ * 预置条件：
+ *   1. 设置 O3 优化级别及 ge.exec.outputReuseInputMemIndexes="0,0"
+ * 测试步骤：
+ *   1. 构造 Data(0)->TM->PartitionedCall(Data->NetOutput)->NetOutput[0]
+ *   2. 执行 TensorMoveDeletePass
+ * 预期结果：
+ *   1. TensorMove 被删除，Data(0) 直连 PartitionedCall
+ */
+TEST_F(TensorMoveTest, TensorMove_OutputReuseInputSingleSubgraphPassthrough_Deleted) {
+  std::map<std::string, std::string> options;
+  options[OPTION_OUTPUT_REUSE_INPUT_MEM_INDEXES] = "0,0";
+  options["ge.oo.level"] = "O3";
+  ge::GetThreadLocalContext().SetGraphOption(options);
+
+  const auto sub_data_cfg = OP_CFG(DATA).ParentNodeIndex(0);
+  DEF_GRAPH(sub_st_output_reuse_passthrough) {
+    CHAIN(NODE("sub_data", sub_data_cfg)->NODE("sub_netoutput", NETOUTPUT));
+  };
+
+  const auto data0_cfg = OP_CFG(DATA).Attr(ATTR_NAME_INDEX, 0);
+  DEF_GRAPH(g1) {
+    CHAIN(NODE("data0", data0_cfg)
+              ->EDGE(0, 0)
+              ->NODE("tensor_move", TENSORMOVE)
+              ->EDGE(0, 0)
+              ->NODE("partitioned_call", PARTITIONEDCALL, sub_st_output_reuse_passthrough)
+              ->EDGE(0, 0)
+              ->NODE("netoutput", NETOUTPUT));
+  };
+
+  auto compute_graph = ToComputeGraph(g1);
+  const auto sub_graph = compute_graph->GetSubgraph("sub_st_output_reuse_passthrough");
+  ASSERT_NE(sub_graph, nullptr);
+  auto p_call_node = compute_graph->FindNode("partitioned_call");
+  auto data0 = compute_graph->FindNode("data0");
+  ASSERT_NE(p_call_node, nullptr);
+  ASSERT_NE(data0, nullptr);
+  sub_graph->SetParentGraph(compute_graph);
+  sub_graph->SetParentNode(p_call_node);
+
+  NetoutputParentIndexes indexes{{"sub_netoutput", {0}}};
+  ASSERT_TRUE(AddParentIndexForNetoutput(compute_graph, indexes));
+
+  EXPECT_EQ(RunTensorMoveDeletePass(compute_graph), SUCCESS);
+  EXPECT_EQ(compute_graph->FindNode("tensor_move"), nullptr);
+  EXPECT_TRUE(data0->GetOutDataAnchor(0)->IsLinkedWith(p_call_node->GetInDataAnchor(0)));
+}
+
+/**
+ * 用例描述：单子图内读者节点经父节点控制边先于配对输出写者执行时，删除 TM
+ * 预置条件：
+ *   1. 设置 O3 优化级别及 ge.exec.outputReuseInputMemIndexes="0,1"
+ * 测试步骤：
+ *   1. 构造 Data(0)->TM->PartitionedCall(Data->Relu->NetOutput)->NetOutput[0] 与 Add->NetOutput[1]，加控制边
+ *   2. 执行 TensorMoveDeletePass
+ * 预期结果：
+ *   1. TensorMove 被删除
+ */
+TEST_F(TensorMoveTest, TensorMove_OutputReuseInputSingleSubgraphReaderOrdered_Deleted) {
+  std::map<std::string, std::string> options;
+  options[OPTION_OUTPUT_REUSE_INPUT_MEM_INDEXES] = "0,1";
+  options["ge.oo.level"] = "O3";
+  ge::GetThreadLocalContext().SetGraphOption(options);
+
+  const auto sub_data_cfg = OP_CFG(DATA).ParentNodeIndex(0);
+  DEF_GRAPH(sub_st_output_reuse_reader_ordered) {
+    CHAIN(NODE("sub_data", sub_data_cfg)->NODE("sub_relu", RELU)->NODE("sub_netoutput", NETOUTPUT));
+  };
+
+  const auto data0_cfg = OP_CFG(DATA).Attr(ATTR_NAME_INDEX, 0);
+  const auto data1_cfg = OP_CFG(DATA).Attr(ATTR_NAME_INDEX, 1);
+  DEF_GRAPH(g1) {
+    CHAIN(NODE("data0", data0_cfg)
+              ->EDGE(0, 0)
+              ->NODE("tensor_move", TENSORMOVE)
+              ->EDGE(0, 0)
+              ->NODE("partitioned_call", PARTITIONEDCALL, sub_st_output_reuse_reader_ordered)
+              ->EDGE(0, 0)
+              ->NODE("netoutput", NETOUTPUT));
+    CHAIN(NODE("data1", data1_cfg)->EDGE(0, 0)->NODE("add", ADD)->EDGE(0, 1)->NODE("netoutput"));
+  };
+
+  auto compute_graph = ToComputeGraph(g1);
+  const auto sub_graph = compute_graph->GetSubgraph("sub_st_output_reuse_reader_ordered");
+  ASSERT_NE(sub_graph, nullptr);
+  auto p_call_node = compute_graph->FindNode("partitioned_call");
+  auto add_node = compute_graph->FindNode("add");
+  ASSERT_NE(p_call_node, nullptr);
+  ASSERT_NE(add_node, nullptr);
+  sub_graph->SetParentGraph(compute_graph);
+  sub_graph->SetParentNode(p_call_node);
+  GraphUtils::AddEdge(p_call_node->GetOutControlAnchor(), add_node->GetInControlAnchor());
+
+  NetoutputParentIndexes indexes{{"sub_netoutput", {0}}};
+  ASSERT_TRUE(AddParentIndexForNetoutput(compute_graph, indexes));
+
+  EXPECT_EQ(RunTensorMoveDeletePass(compute_graph), SUCCESS);
+  EXPECT_EQ(compute_graph->FindNode("tensor_move"), nullptr);
+}
+
+/**
+ * 用例描述：读者与写者为同一非原地算子（Transpose）时，保留 TM 避免输入输出同址覆写
+ * 预置条件：
+ *   1. 设置 O3 优化级别及 ge.exec.outputReuseInputMemIndexes="0,0"
+ * 测试步骤：
+ *   1. 构造 Data(0) -> TensorMove -> Transpose -> NetOutput[0]
+ *   2. 执行 TensorMoveDeletePass
+ * 预期结果：
+ *   1. Transpose 未声明原地能力，保留 TensorMove
+ */
+TEST_F(TensorMoveTest, TensorMove_OutputReuseInputSameNodeNonInplaceWriter_Kept) {
+  std::map<std::string, std::string> options;
+  options[OPTION_OUTPUT_REUSE_INPUT_MEM_INDEXES] = "0,0";
+  options["ge.oo.level"] = "O3";
+  ge::GetThreadLocalContext().SetGraphOption(options);
+
+  auto graph = std::make_shared<ComputeGraph>("g_st_transpose_non_inplace");
+  auto data0 = AddTestNode(graph, "Data0", DATA, 0, 1);
+  auto tensor_move = AddTestNode(graph, "TensorMove", TENSORMOVE, 1, 1);
+  auto transpose = AddTestNode(graph, "Transpose", "Transpose", 1, 1);
+  auto netoutput = AddTestNode(graph, "NetOutput", NETOUTPUT, 1, 0);
+  AttrUtils::SetInt(data0->GetOpDesc(), ATTR_NAME_INDEX, 0);
+
+  GraphUtils::AddEdge(data0->GetOutDataAnchor(0), tensor_move->GetInDataAnchor(0));
+  GraphUtils::AddEdge(tensor_move->GetOutDataAnchor(0), transpose->GetInDataAnchor(0));
+  GraphUtils::AddEdge(transpose->GetOutDataAnchor(0), netoutput->GetInDataAnchor(0));
+
+  EXPECT_EQ(RunTensorMoveDeletePass(graph), SUCCESS);
+  EXPECT_NE(graph->FindNode("TensorMove"), nullptr);
+}
+
+/**
+ * 用例描述：读者与写者为同一算子且显式声明对应端口原地能力时，删除 TM
+ * 预置条件：
+ *   1. 设置 O3 优化级别及 ge.exec.outputReuseInputMemIndexes="0,0"
+ * 测试步骤：
+ *   1. 构造 Data(0) -> TensorMove -> Add -> NetOutput[0]，为 Add 设置 _output_inplace_ability={{0, 0}}
+ *   2. 执行 TensorMoveDeletePass
+ * 预期结果：
+ *   1. TensorMove 被删除，Data(0) 直连 Add
+ */
+TEST_F(TensorMoveTest, TensorMove_OutputReuseInputSameNodeInplaceWriter_Deleted) {
+  std::map<std::string, std::string> options;
+  options[OPTION_OUTPUT_REUSE_INPUT_MEM_INDEXES] = "0,0";
+  options["ge.oo.level"] = "O3";
+  ge::GetThreadLocalContext().SetGraphOption(options);
+
+  auto graph = std::make_shared<ComputeGraph>("g_st_inplace_writer");
+  auto data0 = AddTestNode(graph, "Data0", DATA, 0, 1);
+  auto tensor_move = AddTestNode(graph, "TensorMove", TENSORMOVE, 1, 1);
+  auto add = AddTestNode(graph, "Add", ADD, 1, 1);
+  auto netoutput = AddTestNode(graph, "NetOutput", NETOUTPUT, 1, 0);
+  AttrUtils::SetInt(data0->GetOpDesc(), ATTR_NAME_INDEX, 0);
+  AttrUtils::SetListListInt(add->GetOpDesc(), ATTR_NAME_OUTPUT_INPLACE_ABILITY, {{0, 0}});
+
+  GraphUtils::AddEdge(data0->GetOutDataAnchor(0), tensor_move->GetInDataAnchor(0));
+  GraphUtils::AddEdge(tensor_move->GetOutDataAnchor(0), add->GetInDataAnchor(0));
+  GraphUtils::AddEdge(add->GetOutDataAnchor(0), netoutput->GetInDataAnchor(0));
+
+  EXPECT_EQ(RunTensorMoveDeletePass(graph), SUCCESS);
+  EXPECT_EQ(graph->FindNode("TensorMove"), nullptr);
+  EXPECT_TRUE(data0->GetOutDataAnchor(0)->IsLinkedWith(add->GetInDataAnchor(0)));
+}

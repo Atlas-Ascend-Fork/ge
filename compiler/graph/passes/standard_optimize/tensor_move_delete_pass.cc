@@ -707,27 +707,254 @@ bool IsSourceNodeWithSinglePath(const NodePtr &tensor_move_node,
   return true;
 }
 
+bool PushSubgraphNetOutputParentAnchor(const NodePtr &netoutput_node, const int32_t cur_in_idx,
+                                       std::unordered_set<const OutDataAnchor *> &alias_out_anchors,
+                                       std::stack<OutDataAnchorPtr> &pending) {
+  int32_t parent_out_idx = -1;
+  const auto owner_graph = netoutput_node->GetOwnerComputeGraph();
+  const auto parent_node = (owner_graph == nullptr) ? nullptr : owner_graph->GetParentNode();
+  const auto in_desc = netoutput_node->GetOpDesc()->GetInputDesc(static_cast<uint32_t>(cur_in_idx));
+  const auto parent_out = ((parent_node != nullptr) && !NodeUtils::IsMultiBranchControlFlowOp(parent_node) &&
+                           AttrUtils::GetInt(in_desc, ATTR_NAME_PARENT_NODE_INDEX, parent_out_idx))
+                              ? parent_node->GetOutDataAnchor(parent_out_idx)
+                              : nullptr;
+  if (parent_out == nullptr) {
+    return false;
+  }
+  if (alias_out_anchors.emplace(parent_out.get()).second) {
+    pending.push(parent_out);
+  }
+  return true;
+}
+
+bool PushSingleSubgraphWrapperDataAnchors(const NodePtr &wrapper_node, const int32_t cur_in_idx,
+                                          std::unordered_set<const OutDataAnchor *> &alias_out_anchors,
+                                          std::stack<OutDataAnchorPtr> &pending) {
+  if (wrapper_node->GetOpDesc()->GetSubgraphInstanceNames().size() != 1U) {
+    return false;
+  }
+  const auto sub_data_nodes = NodeUtils::GetSubgraphDataNodesByIndex(*wrapper_node, cur_in_idx);
+  if (sub_data_nodes.empty()) {
+    return false;
+  }
+  for (const auto &sub_data : sub_data_nodes) {
+    const auto sub_out = (sub_data == nullptr) ? nullptr : sub_data->GetOutDataAnchor(0);
+    if (sub_out == nullptr) {
+      return false;
+    }
+    if (alias_out_anchors.emplace(sub_out.get()).second) {
+      pending.push(sub_out);
+    }
+  }
+  return true;
+}
+
+using AliasReader = std::pair<NodePtr, int32_t>;
+
+bool VisitForwardAliasPeer(const InDataAnchor *peer_in, const std::unordered_set<size_t> &reused_output_indexes,
+                           std::unordered_set<const OutDataAnchor *> &alias_out_anchors,
+                           std::vector<AliasReader> &readers, bool &reaches_root_netoutput,
+                           std::stack<OutDataAnchorPtr> &pending) {
+  const auto next_node = (peer_in == nullptr) ? nullptr : peer_in->GetOwnerNode();
+  if ((next_node == nullptr) || (next_node->GetOpDesc() == nullptr)) {
+    return false;
+  }
+  const int32_t cur_in_idx = peer_in->GetIdx();
+  if (OpTypeUtils::IsGraphOutputNode(next_node->GetType())) {
+    if (NodeUtils::IsNodeInRootGraph(next_node)) {
+      reaches_root_netoutput = true;
+      return reused_output_indexes.count(static_cast<size_t>(cur_in_idx)) > 0U;
+    }
+    return PushSubgraphNetOutputParentAnchor(next_node, cur_in_idx, alias_out_anchors, pending);
+  }
+  if (NodeUtils::IsMultiBranchControlFlowOp(next_node)) {
+    return false;
+  }
+  if (NodeUtils::IsWrapperNode(next_node)) {
+    return PushSingleSubgraphWrapperDataAnchors(next_node, cur_in_idx, alias_out_anchors, pending);
+  }
+  bool has_connected_ref_output = false;
+  for (const auto &out_anchor : next_node->GetAllOutDataAnchors()) {
+    int32_t reuse_in_idx = -1;
+    if (GraphUtils::IsRefFromInput(out_anchor, reuse_in_idx) && (reuse_in_idx == cur_in_idx) &&
+        !out_anchor->GetPeerInDataAnchorsPtr().empty()) {
+      has_connected_ref_output = true;
+      if (alias_out_anchors.emplace(out_anchor.get()).second) {
+        pending.push(out_anchor);
+      }
+    }
+  }
+  if (!has_connected_ref_output) {
+    readers.emplace_back(next_node, cur_in_idx);
+  }
+  return true;
+}
+
+bool CollectOutputReuseForwardState(const NodePtr &tensor_move_node,
+                                    const std::unordered_set<size_t> &reused_output_indexes,
+                                    std::unordered_set<const OutDataAnchor *> &alias_out_anchors,
+                                    std::vector<AliasReader> &readers, bool &reaches_root_netoutput) {
+  reaches_root_netoutput = false;
+  const auto tm_out = tensor_move_node->GetOutDataAnchor(0);
+  if (tm_out == nullptr) {
+    return false;
+  }
+
+  std::stack<OutDataAnchorPtr> pending;
+  pending.push(tm_out);
+  alias_out_anchors.emplace(tm_out.get());
+
+  while (!pending.empty()) {
+    const auto cur_out = pending.top();
+    pending.pop();
+    for (const auto peer_in : cur_out->GetPeerInDataAnchorsPtr()) {
+      if (!VisitForwardAliasPeer(peer_in, reused_output_indexes, alias_out_anchors, readers, reaches_root_netoutput,
+                                 pending)) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+NodePtr LiftToRootGraphNode(const NodePtr &node) {
+  NodePtr cur = node;
+  while ((cur != nullptr) && !NodeUtils::IsNodeInRootGraph(cur)) {
+    const auto owner_graph = cur->GetOwnerComputeGraph();
+    cur = (owner_graph == nullptr) ? nullptr : owner_graph->GetParentNode();
+  }
+  return cur;
+}
+
+bool IsNodeOrderedBefore(const NodePtr &before, const NodePtr &after) {
+  if (before == after) {
+    return false;
+  }
+  if (before->GetOwnerComputeGraph() == after->GetOwnerComputeGraph()) {
+    return IsReachableThroughDataOrControlEdges(before, after);
+  }
+  const auto root_before = LiftToRootGraphNode(before);
+  const auto root_after = LiftToRootGraphNode(after);
+  if ((root_before == nullptr) || (root_after == nullptr) || (root_before == root_after)) {
+    return false;
+  }
+  return IsReachableThroughDataOrControlEdges(root_before, root_after);
+}
+
+bool IsSameNodeInplaceSafe(const NodePtr &node, const int32_t in_idx, const OutDataAnchorPtr &out_anchor) {
+  if (node->GetType() == TENSORMOVE) {
+    return true;
+  }
+  const auto op_desc = node->GetOpDesc();
+  std::vector<std::vector<int64_t>> output_inplace_ability;
+  if ((op_desc == nullptr) || (out_anchor == nullptr) ||
+      !AttrUtils::GetListListInt(op_desc, ATTR_NAME_OUTPUT_INPLACE_ABILITY, output_inplace_ability)) {
+    return false;
+  }
+  constexpr size_t kInplacePairSize = 2U;
+  const int64_t target_out_idx = static_cast<int64_t>(out_anchor->GetIdx());
+  const int64_t target_in_idx = static_cast<int64_t>(in_idx);
+  return std::any_of(output_inplace_ability.cbegin(), output_inplace_ability.cend(),
+                     [target_out_idx, target_in_idx](const std::vector<int64_t> &pair) {
+                       return (pair.size() == kInplacePairSize) && (pair[0U] == target_out_idx) &&
+                              (pair[1U] == target_in_idx);
+                     });
+}
+
+bool AreReadersOrderedBeforeProducer(const NodePtr &src_node, const NodePtr &tensor_move_node,
+                                     const std::vector<AliasReader> &readers, const NodePtr &writer,
+                                     const OutDataAnchorPtr &writer_out_anchor) {
+  for (const auto &reader : readers) {
+    const bool ordered = (reader.first == writer) ? IsSameNodeInplaceSafe(writer, reader.second, writer_out_anchor)
+                                                  : IsNodeOrderedBefore(reader.first, writer);
+    if (!ordered) {
+      return false;
+    }
+  }
+  const auto src_out = src_node->GetOutDataAnchor(0);
+  if ((src_out == nullptr) || (writer->GetType() == TENSORMOVE)) {
+    return true;
+  }
+  const auto root_writer = LiftToRootGraphNode(writer);
+  for (const auto peer_in : src_out->GetPeerInDataAnchorsPtr()) {
+    const auto sibling = (peer_in == nullptr) ? nullptr : peer_in->GetOwnerNode();
+    if ((sibling == nullptr) || (sibling == tensor_move_node) || (sibling == writer) || (sibling == root_writer)) {
+      continue;
+    }
+    if (!IsNodeOrderedBefore(sibling, writer)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool CheckOutputReuseInputMemIndexes(const NodePtr &src_node, const NodePtr &tensor_move_node,
+                                     const std::unordered_set<size_t> &reused_output_indexes) {
+  // 1. 沿 RefOp / 单子图边界正向检查：若到达根图 NetOutput[m]，要求 m 在配对输出集合内
+  std::unordered_set<const OutDataAnchor *> alias_out_anchors;
+  std::vector<AliasReader> readers;
+  bool reaches_root_netoutput = false;
+  if (!CollectOutputReuseForwardState(tensor_move_node, reused_output_indexes, alias_out_anchors, readers,
+                                      reaches_root_netoutput)) {
+    return false;
+  }
+
+  // 2. 沿配对输出的别名链逆向定位实际写者：非 TM 别名链自身产出时，要求读者与源 Data 旁路先于写者执行
+  const auto root_graph = GraphUtils::FindRootGraph(src_node->GetOwnerComputeGraph());
+  const auto root_netoutput = (root_graph == nullptr) ? nullptr : root_graph->GetOrUpdateNetOutputNode();
+  if (root_netoutput == nullptr) {
+    return false;
+  }
+  for (const size_t out_idx : reused_output_indexes) {
+    const auto in_anchor = root_netoutput->GetInDataAnchor(static_cast<int32_t>(out_idx));
+    const auto peer_out = (in_anchor == nullptr) ? nullptr : in_anchor->GetPeerOutAnchor();
+    if (peer_out == nullptr) {
+      return false;
+    }
+    if (alias_out_anchors.count(peer_out.get()) > 0U) {
+      continue;
+    }
+    std::vector<std::pair<NodePtr, OutDataAnchorPtr>> writer_path;
+    if ((TraceRealSourceNode(root_netoutput, static_cast<int32_t>(out_idx), writer_path) != SUCCESS) ||
+        writer_path.empty() || (writer_path.back().first == nullptr)) {
+      return false;
+    }
+    const auto &writer = writer_path.back().first;
+    const auto &writer_out_anchor = writer_path.back().second;
+    if (reaches_root_netoutput ||
+        !AreReadersOrderedBeforeProducer(src_node, tensor_move_node, readers, writer, writer_out_anchor)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /**
  * @brief 检查当前源输入节点索引是否在允许的内存复用配置中
- * @param src_out_idx 源节点（通常为 Data 节点）的输出索引，表示第几个输入
- * @param node_name 当前处理的节点名称（用于日志记录）
- * @return 如果该输入索引存在于全局配置中则返回 true，否则返回 false
+ * @param src_node 源节点（通常为 Data 节点）
+ * @param src_out_idx 源节点的输入索引（ATTR_NAME_INDEX）
+ * @param tensor_move_node 当前处理的 TensorMove 节点
+ * @return 如果该输入索引存在于全局配置且满足复用安全校验则返回 true，否则返回 false
  */
-bool IsMemoryReuseAllowed(int32_t src_out_idx, const std::string &node_name) {
+bool IsMemoryReuseAllowed(const NodePtr &src_node, int32_t src_out_idx, const NodePtr &tensor_move_node) {
+  const std::string &node_name = tensor_move_node->GetName();
   // Check ge.exec.outputReuseInputMemIndexes first
   std::string output_reuse_input_config;
   if (GetThreadLocalContext().GetOption(OPTION_OUTPUT_REUSE_INPUT_MEM_INDEXES, output_reuse_input_config) == SUCCESS) {
     std::vector<std::pair<size_t, size_t>> io_same_addr_pairs;
     ParseOutputReuseInputMemIndexes(output_reuse_input_config, io_same_addr_pairs);
 
+    std::unordered_set<size_t> reused_output_indexes;
     for (const auto &pair : io_same_addr_pairs) {
       if (pair.first == static_cast<size_t>(src_out_idx)) {
-        GELOGI(
-            "Memory reuse check passed: input index %d found in ge.exec.outputReuseInputMemIndexes config %s for node "
-            "%s.",
-            src_out_idx, output_reuse_input_config.c_str(), node_name.c_str());
-        return true;
+        reused_output_indexes.emplace(pair.second);
       }
+    }
+    if (!reused_output_indexes.empty()) {
+      const bool allowed = CheckOutputReuseInputMemIndexes(src_node, tensor_move_node, reused_output_indexes);
+      GELOGI("Memory reuse check %s: input index %d under ge.exec.outputReuseInputMemIndexes config %s for node %s.",
+             allowed ? "passed" : "failed", src_out_idx, output_reuse_input_config.c_str(), node_name.c_str());
+      return allowed;
     }
   }
 
@@ -867,7 +1094,7 @@ DeleteRule CheckSourceNodeReuse = [](const TensorMoveDeleteContext &ctx) {
   }
 
   // 校验内存复用配置
-  if (!IsMemoryReuseAllowed(static_cast<int32_t>(input_index), ctx.tensor_move->GetName())) {
+  if (!IsMemoryReuseAllowed(src_node, static_cast<int32_t>(input_index), ctx.tensor_move)) {
     return false;
   }
 
