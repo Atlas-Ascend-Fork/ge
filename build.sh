@@ -200,6 +200,11 @@ checkopts() {
         exit 0
         ;;
       -j)
+        if [[ ! "$2" =~ ^[1-9][0-9]*$ ]]; then
+          usage
+          echo "Error: Invalid thread count '$2' for option '$1', expected a positive integer"
+          exit 1
+        fi
         THREAD_NUM="$2"
         shift 2
         ;;
@@ -237,11 +242,29 @@ checkopts() {
         shift
         ;;
       --cann_3rd_lib_path)
-        CANN_3RD_LIB_PATH="$(realpath "$2")"
+        if [ -z "$2" ] || [[ "$2" == -* ]]; then
+          usage
+          echo "Error: Option '$1' requires a non-empty path"
+          exit 1
+        fi
+        if ! CANN_3RD_LIB_PATH="$(realpath -m -- "$2")"; then
+          usage
+          echo "Error: Invalid path '$2' for option '$1'"
+          exit 1
+        fi
         shift 2
         ;;
       --output_path)
-        OUTPUT_PATH="$(realpath "$2")"
+        if [ -z "$2" ] || [[ "$2" == -* ]]; then
+          usage
+          echo "Error: Option '$1' requires a non-empty path"
+          exit 1
+        fi
+        if ! OUTPUT_PATH="$(realpath -m -- "$2")"; then
+          usage
+          echo "Error: Invalid path '$2' for option '$1'"
+          exit 1
+        fi
         shift 2
         ;;
       --build-type)
@@ -259,6 +282,11 @@ checkopts() {
         shift 2
         ;;
       --python_path)
+        if [ -z "$2" ] || [[ "$2" == -* ]]; then
+          usage
+          echo "Error: Option '$1' requires a non-empty value"
+          exit 1
+        fi
         PYTHON_PATH="$2"
         shift 2
         ;;
@@ -267,10 +295,24 @@ checkopts() {
         shift
         ;;
       --sign-script)
-        CUSTOM_SIGN_SCRIPT="$(realpath "$2")"
+        if [ -z "$2" ] || [[ "$2" == -* ]]; then
+          usage
+          echo "Error: Option '$1' requires a non-empty path"
+          exit 1
+        fi
+        if ! CUSTOM_SIGN_SCRIPT="$(realpath -- "$2")"; then
+          usage
+          echo "Error: Path '$2' for option '$1' does not exist"
+          exit 1
+        fi
         shift 2
         ;;
       --version)
+        if [ -z "$2" ] || [[ "$2" == -* ]]; then
+          usage
+          echo "Error: Option '$1' requires a non-empty value"
+          exit 1
+        fi
         VERSION_INFO=$2
         shift 2
         ;;
