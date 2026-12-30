@@ -509,4 +509,37 @@ TEST_F(GuardCodeGenST, GuardCodegen_Int64MaxSentinelGuardPassAtRuntime) {
   close(so_fd);
   dlclose(handle);
 }
+
+/**
+ * 用例描述：Guard 中的 Mod 表达式支持系数与有理数折叠，零除数在反序列化与 hint 求值入口按失败返回
+ * 预置条件：构造可系数约简的 Mod、含 Rational Mod 的序列化表达式、零除数表达式及 hint 为零的 ShapeEnvAttr
+ * 测试步骤：
+ *   1. 检查 (6*s0) mod 3 的系数约简，并反序列化 Rational Mod 表达式检查精确折叠结果
+ *   2. 反序列化零除数 Mod 表达式并检查无效结果
+ *   3. 对零除数 Mod 表达式执行 ComputeHint
+ * 预期结果：正常表达式精确折叠，两个异常入口均不抛异常并分别返回无效表达式和 false
+ */
+TEST_F(GuardCodeGenST, GuardExpressionModApiBoundaries) {
+  const Symbol s0("s0");
+  EXPECT_EQ(sym::Mod(Symbol(6) * s0, Symbol(3)), Symbol(0));
+
+  Expression rational;
+  EXPECT_NO_THROW(rational = Expression::Deserialize("Mod(Rational(7 , 2), 2)"));
+  ASSERT_TRUE(rational.IsValid());
+  EXPECT_EQ(rational, sym::Rational(3, 2));
+
+  Expression invalid;
+  EXPECT_NO_THROW(invalid = Expression::Deserialize("Mod(s0, 0)"));
+  EXPECT_FALSE(invalid.IsValid());
+
+  ShapeEnvAttr shape_env;
+  ShapeEnvGuarder guard(&shape_env);
+  const Symbol divisor = shape_env.CreateSymbol(0, MakeShared<InputShapeSource>(0, 0));
+  const Expression expr = sym::Mod(Symbol(1), divisor);
+  int64_t hint = -1;
+  bool ret = true;
+  EXPECT_NO_THROW(ret = expr.ComputeHint(hint));
+  EXPECT_FALSE(ret);
+  EXPECT_EQ(hint, -1);
+}
 }  // namespace ge

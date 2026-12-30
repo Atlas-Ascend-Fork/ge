@@ -12,6 +12,7 @@
 #include <vector>
 #include <map>
 #include <symengine/rational.h>
+#include <symengine/symengine_exception.h>
 #include "graph/symbolizer/symbolic.h"
 #include "graph/symbolizer/expression_ext.h"
 #include "attribute_group/attr_group_shape_env.h"
@@ -293,7 +294,12 @@ Expression::ComputeHint(T &hint) const {
     GELOGW("Shape env is nullptr, cannot compute hint, expr: %s", Str().get());
     return false;
   }
-  return GetCurShapeEnvContext()->EvaluateExpr(*this).GetConstValue(hint);
+  try {
+    return GetCurShapeEnvContext()->EvaluateExpr(*this).GetConstValue(hint);
+  } catch (const SymEngine::SymEngineException &e) {
+    GELOGW("Cannot compute hint with SymEngine exception: %s", e.what());
+    return false;
+  }
 }
 
 template bool Expression::ComputeHint<int32_t>(int32_t &) const;    // 实例化 int32 类型

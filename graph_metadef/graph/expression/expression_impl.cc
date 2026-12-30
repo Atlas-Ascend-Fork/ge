@@ -21,6 +21,7 @@
 #include <symengine/visitor.h>
 #include <symengine/logic.h>
 #include <symengine/parser.h>
+#include <symengine/symengine_exception.h>
 
 #include "expr_print_manager.h"
 #include "const_values.h"
@@ -123,6 +124,102 @@ SymEngineExprPtr DivByFactor(const SymEngineExprPtr &x, const SymEngine::integer
     return x;
   }
 }
+
+SymEngineExprPtr CreateGeMod(const SymEngineExprPtr &dividend, const SymEngineExprPtr &divisor);
+
+class GeModFunction final : public SymEngine::FunctionSymbol {
+ public:
+  GeModFunction(const SymEngineExprPtr &a, const SymEngineExprPtr &b) : SymEngine::FunctionSymbol("Mod", {a, b}) {}
+
+  // subs / xreplace / simplify 替换参数后自动回调，保持常量折叠行为。
+  SymEngineExprPtr create(const SymEngine::vec_basic &v) const override {
+    if (v.size() != kSizeTwo) {
+      throw SymEngine::SymEngineException("Mod expects exactly 2 arguments.");
+    }
+    return CreateGeMod(v[0], v[1]);
+  }
+};
+
+bool IsPositiveInteger(const SymEngine::Basic &expr) {
+  return SymEngine::is_a<SymEngine::Integer>(expr) &&
+         SymEngine::down_cast<const SymEngine::Integer &>(expr).is_positive();
+}
+
+bool IsIntegralExpr(const SymEngine::Basic &expr) {
+  if (SymEngine::is_a<SymEngine::Integer>(expr) || SymEngine::is_a<SymEngine::Symbol>(expr)) {
+    return true;
+  }
+  if (SymEngine::is_a<SymEngine::Pow>(expr)) {
+    const auto &pow_expr = SymEngine::down_cast<const SymEngine::Pow &>(expr);
+    return IsPositiveInteger(*pow_expr.get_exp()) && IsIntegralExpr(*pow_expr.get_base());
+  }
+  if (SymEngine::is_a<SymEngine::Mul>(expr)) {
+    const auto &mul_expr = SymEngine::down_cast<const SymEngine::Mul &>(expr);
+    if (!SymEngine::is_a<SymEngine::Integer>(*mul_expr.get_coef())) {
+      return false;
+    }
+    for (const auto &factor : mul_expr.get_dict()) {
+      if (!IsPositiveInteger(*factor.second) || !IsIntegralExpr(*factor.first)) {
+        return false;
+      }
+    }
+    return true;
+  }
+  if (SymEngine::is_a<SymEngine::Add>(expr)) {
+    const auto &add_expr = SymEngine::down_cast<const SymEngine::Add &>(expr);
+    if (!SymEngine::is_a<SymEngine::Integer>(*add_expr.get_coef())) {
+      return false;
+    }
+    for (const auto &term : add_expr.get_dict()) {
+      if (!SymEngine::is_a<SymEngine::Integer>(*term.second) || !IsIntegralExpr(*term.first)) {
+        return false;
+      }
+    }
+    return true;
+  }
+  return false;
+}
+
+SymEngineExprPtr CreateGeMod(const SymEngineExprPtr &a, const SymEngineExprPtr &b) {
+  if (SymEngine::is_number_and_zero(*b)) {
+    throw SymEngine::SymEngineException("divisor must not be zero.");
+  }
+  if (SymEngine::is_number_and_zero(*a)) {
+    return SymEngine::zero;
+  }
+  if (!SymEngine::is_a<SymEngine::Integer>(*b)) {
+    return SymEngine::make_rcp<const GeModFunction>(a, b);
+  }
+  const auto &int_b = SymEngine::down_cast<const SymEngine::Integer &>(*b);
+  const SymEngine::integer_class &mod_val = int_b.as_integer_class();
+  if (SymEngine::is_a<SymEngine::Integer>(*a)) {
+    const SymEngine::integer_class &ia = SymEngine::down_cast<const SymEngine::Integer &>(*a).as_integer_class();
+    return SymEngine::integer(ia % mod_val);
+  }
+  if (SymEngine::is_a<SymEngine::Rational>(*a)) {
+    const auto &rat = SymEngine::down_cast<const SymEngine::Rational &>(*a);
+    const SymEngine::integer_class &num = SymEngine::get_num(rat.as_rational_class());
+    const SymEngine::integer_class &den = SymEngine::get_den(rat.as_rational_class());
+    const SymEngine::integer_class rem = num % (den * mod_val);
+    return SymEngine::Rational::from_mpq(SymEngine::rational_class(rem, den));
+  }
+  if (!IsIntegralExpr(*a)) {
+    return SymEngine::make_rcp<const GeModFunction>(a, b);
+  }
+  if (int_b.is_one()) {
+    return SymEngine::zero;
+  }
+  // 仅对确认整值的乘法做系数整除约简：(k * x) mod m 且 k % m == 0 => 0。
+  if (SymEngine::is_a<SymEngine::Mul>(*a)) {
+    const auto &mul_a = SymEngine::down_cast<const SymEngine::Mul &>(*a);
+    const SymEngine::integer_class &coef =
+        SymEngine::down_cast<const SymEngine::Integer &>(*mul_a.get_coef()).as_integer_class();
+    if (coef % mod_val == 0) {
+      return SymEngine::zero;
+    }
+  }
+  return SymEngine::make_rcp<const GeModFunction>(a, b);
+}
 }  // namespace
 
 ExpressionImplPtr ExpressionImpl::CreateExpressionImpl(const std::string &name) {
@@ -152,26 +249,33 @@ std::string ExpressionImpl::Str(const StrType type) const {
   return sym_expr_->__str__();
 }
 
+namespace {
+ExpressionImplPtr ParseExpressionImpl(const std::string &expr_str, bool require_end) {
+  try {
+    Scanner scanner(expr_str);
+    ge::ExprParser expr_parser(scanner);
+    ExpressionImplPtr ret = expr_parser.ParserExpression();
+    if (ret == nullptr || (require_end && !expr_parser.IsAtEnd())) {
+      return nullptr;
+    }
+    return ret;
+  } catch (const SymEngine::SymEngineException &e) {
+    GELOGE(ge::FAILED, "Parse expression %s failed with SymEngine exception: %s", expr_str.c_str(), e.what());
+    return nullptr;
+  }
+}
+
+// 完整解析输入串：解析失败或输入串存在未消费的残留 token（如 "a(s0)" 被截断为 "a"）均视为失败
+ExpressionImplPtr ParseWholeExpression(const std::string &expr_str) {
+  return ParseExpressionImpl(expr_str, true);
+}
+}  // namespace
+
 ExpressionImplPtr ExpressionImpl::Parse(const std::string &expr_str) {
-  Scanner scanner(expr_str);
-  ge::ExprParser expr_parser(scanner);
-  auto ret = expr_parser.ParserExpression();
+  ExpressionImplPtr ret = ParseExpressionImpl(expr_str, false);
   GE_WARN_ASSERT(ret != nullptr, "Parse expression %s abnormal.", expr_str.c_str());
   return ret;
 }
-
-namespace {
-// 完整解析输入串：解析失败或输入串存在未消费的残留 token（如 "a(s0)" 被截断为 "a"）均视为失败
-ExpressionImplPtr ParseWholeExpression(const std::string &expr_str) {
-  Scanner scanner(expr_str);
-  ge::ExprParser expr_parser(scanner);
-  auto ret = expr_parser.ParserExpression();
-  if ((ret == nullptr) || !expr_parser.IsAtEnd()) {
-    return nullptr;
-  }
-  return ret;
-}
-}  // namespace
 
 ExpressionImplPtr ExpressionImpl::Deserialize(const std::string &expr_str) {
   auto ret = ParseWholeExpression(expr_str);
@@ -456,7 +560,8 @@ OperationType ExpressionImpl::GetOpType() const {
   if (SymEngine::is_a<SymEngine::Pow>(*sym_expr_)) {
     return OperationType::kOpPow;
   }
-  if (SymEngine::is_a<SymEngine::Mod>(*sym_expr_)) {
+  if (SymEngine::is_a<SymEngine::FunctionSymbol>(*sym_expr_) &&
+      SymEngine::down_cast<const SymEngine::FunctionSymbol &>(*sym_expr_).get_name() == "Mod") {
     return OperationType::kOpMod;
   }
   if (SymEngine::is_a<SymEngine::Log>(*sym_expr_)) {
@@ -630,7 +735,7 @@ ExpressionImplPtr Mod(const ExpressionImplPtr &a, const ExpressionImplPtr &b) {
   GE_ASSERT_NOTNULL(b);
   GE_ASSERT_TRUE(!a->sym_expr_.is_null());
   GE_ASSERT_TRUE(!b->sym_expr_.is_null());
-  SymEngineExprPtr sym_expr = SymEngine::mod(a->sym_expr_, b->sym_expr_);
+  SymEngineExprPtr sym_expr = CreateGeMod(a->sym_expr_, b->sym_expr_);
   return ExpressionImpl::CreateExpressionImpl<const SymEngineExprPtr &>(sym_expr);
 }
 

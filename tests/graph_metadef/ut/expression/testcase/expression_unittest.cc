@@ -2123,4 +2123,82 @@ TEST_F(UtestExpression, RationalGuardLeDirection) {
   EXPECT_EQ(std::string(producer_infos[0].expr.Str().get()), "ExpectLe(s0, 200)");
   SetCurShapeEnvContext(nullptr);
 }
+
+TEST_F(UtestExpression, ModSimplifyPreservesExponentAndRoundTrips) {
+  const Symbol s0("s0");
+  const Symbol s1("s1");
+  const Symbol s2("s2");
+
+  // 原 symengine_add_mod.patch 的 simplify.cpp 误对 Mul 指数取模，导致 s0^2 * s1 mod 2 丢掉 s0
+  const Expression mod_sq = sym::Mod(s0 * s0 * s1, Symbol(2)).Simplify();
+  const Expression eval_sq = mod_sq.Subs({{s0, Symbol(2)}, {s1, Symbol(1)}});
+  EXPECT_EQ(eval_sq, Symbol(0)) << "simplified=" << mod_sq.Str().get();
+
+  // 原 simplify.cpp 会把 Mod(s0 * s1, s2) 改写为嵌套 Pow(..., Mod(1, s2))
+  const Expression mod_prod = sym::Mod(s0 * s1, s2).Simplify();
+  const std::string serialized = mod_prod.Serialize().get();
+  EXPECT_EQ(serialized, "Mod((s0 * s1), s2)");
+  const Expression deserialized = Expression::Deserialize(serialized.c_str());
+  ASSERT_TRUE(deserialized.IsValid());
+  EXPECT_EQ(std::string(deserialized.Serialize().get()), serialized);
+
+  EXPECT_EQ(sym::Mod(Symbol(6) * s0, Symbol(3)), Symbol(0));
+  EXPECT_EQ(sym::Mod(s0, Symbol(1)), Symbol(0));
+  EXPECT_EQ(sym::Mod(Symbol(7), Symbol(3)), Symbol(1));
+
+  // 非整值/含分母表达式不得误折为 0
+  const Expression frac_mul = sym::Mod((Symbol(6) * s0) / s1, Symbol(3));
+  EXPECT_NE(frac_mul, Symbol(0));
+  EXPECT_EQ(frac_mul.Subs({{s0, Symbol(1)}, {s1, Symbol(3)}}), Symbol(2));
+  EXPECT_NE(sym::Mod(s0 / s1, Symbol(1)), Symbol(0));
+  EXPECT_NE(sym::Mod(sym::Pow(s0, Symbol(-1)), Symbol(1)), Symbol(0));
+  EXPECT_NE(sym::Mod(sym::Rational(1, 2) * s0, Symbol(1)), Symbol(0));
+  EXPECT_NE(sym::Mod(s0 + sym::Rational(1, 2), Symbol(1)), Symbol(0));
+  EXPECT_NE(sym::Mod(s0 + sym::Rational(1, 2) * s1, Symbol(1)), Symbol(0));
+  EXPECT_NE(sym::Mod(sym::Log(s0), Symbol(1)), Symbol(0));
+
+  // 整值表达式仍可安全折叠为 0
+  EXPECT_EQ(sym::Mod(sym::Pow(s0, Symbol(2)), Symbol(1)), Symbol(0));
+  EXPECT_EQ(sym::Mod(s0 * s1, Symbol(1)), Symbol(0));
+  EXPECT_EQ(sym::Mod(s0 + Symbol(1), Symbol(1)), Symbol(0));
+  EXPECT_EQ(sym::Mod(Symbol(6) * (s0 + Symbol(1)), Symbol(3)), Symbol(0));
+}
+
+TEST_F(UtestExpression, ModDeserializeZeroDivisorReturnsInvalid) {
+  Expression expr;
+  EXPECT_NO_THROW(expr = Expression::Deserialize("Mod(s0, 0)"));
+  EXPECT_FALSE(expr.IsValid());
+
+  Expression parsed;
+  EXPECT_NO_THROW(parsed = expr_ext::Parse("Mod(s0, 0)"));
+  EXPECT_FALSE(parsed.IsValid());
+}
+
+TEST_F(UtestExpression, ModComputeHintZeroDivisorReturnsFalse) {
+  ShapeEnvAttr shape_env;
+  SetCurShapeEnvContext(&shape_env);
+  const Symbol divisor = shape_env.CreateSymbol(0, MakeShared<GraphInputShapeSourceStub>(0, 0));
+  const Expression expr = sym::Mod(Symbol(1), divisor);
+  int64_t hint = -1;
+  bool ret = true;
+  EXPECT_NO_THROW(ret = expr.ComputeHint(hint));
+  EXPECT_FALSE(ret);
+  EXPECT_EQ(hint, -1);
+  SetCurShapeEnvContext(nullptr);
+}
+
+TEST_F(UtestExpression, ModRationalConstantFolding) {
+  EXPECT_EQ(sym::Mod(sym::Rational(7, 2), Symbol(2)), sym::Rational(3, 2));
+  EXPECT_EQ(sym::Mod(sym::Rational(-7, 2), Symbol(2)), sym::Rational(-3, 2));
+  EXPECT_EQ(sym::Mod(sym::Rational(3, 2), Symbol(1)), sym::Rational(1, 2));
+}
+
+TEST_F(UtestExpression, ModFunctionSymbolCreateRejectsInvalidArity) {
+  const Expression mod = sym::Mod(Symbol("s0"), Symbol("s1"));
+  ASSERT_NE(mod.impl_, nullptr);
+  const auto &sym_expr = mod.impl_->sym_expr_;
+  ASSERT_TRUE(SymEngine::is_a<SymEngine::FunctionSymbol>(*sym_expr));
+  const auto &function = SymEngine::down_cast<const SymEngine::FunctionSymbol &>(*sym_expr);
+  EXPECT_THROW(function.create({SymEngine::integer(1)}), SymEngine::SymEngineException);
+}
 }  // namespace ge

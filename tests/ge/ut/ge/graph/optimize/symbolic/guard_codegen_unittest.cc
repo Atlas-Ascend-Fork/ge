@@ -28,6 +28,7 @@
 #include "graph/optimize/symbolic/shape_env_guarder.h"
 #include "compiler/graph/optimize/symbolic/infer_symbolic_shape/symbolic_shape_inference.h"
 #include "compiler/graph/optimize/symbolic/infer_symbolic_shape/symbolic_shape_symbolizer.h"
+#include "compiler/graph/optimize/symbolic/infer_symbolic_shape/symbolic_infer_util.h"
 #include "depends/mmpa/src/mmpa_stub.h"
 #include "graph/symbolizer/guard_dfx_context.h"
 #include "graph/ge_local_context.h"
@@ -1000,5 +1001,50 @@ TEST_F(GuardCodeGenUT, GuardGen_EmptyAndShortCircuitStackCheck) {
     close(so_fd);
     dlclose(handle);
   }
+}
+
+TEST_F(GuardCodeGenUT, ReshapeDivisibilityGuardPreservesExactShapeForPrime41) {
+  GuardCodegen codegen;
+  auto graph = std::unique_ptr<Graph>(reinterpret_cast<Graph *>(EsBuildGraphAndReset(graph_)));
+  auto compute_graph = GraphUtilsEx::GetComputeGraph(*graph);
+  auto attr = compute_graph->template GetOrCreateAttrsGroup<ShapeEnvAttr>();
+  ASSERT_NE(attr, nullptr);
+  ShapeEnvGuarder guard(attr);
+
+  const Symbol s0 = attr->CreateSymbol(41, MakeShared<InputShapeSource>(0, 0));
+  gert::SymbolShape input_shape;
+  input_shape.AppendDim(s0);
+  input_shape.AppendDim(Symbol(1));
+  gert::SymbolTensor shape_tensor;
+  SymbolicInferUtil::SetSymbolicValues(shape_tensor, {Symbol(41), Symbol(-1)});
+  std::vector<Expression> out_dims;
+  ASSERT_EQ(InferReshapeDims(input_shape, shape_tensor, out_dims), ge::GRAPH_SUCCESS);
+
+  ASSERT_EQ(codegen.GuardFuncCodegenAndCompile(compute_graph), ge::GRAPH_SUCCESS);
+  std::string buffer;
+  ASSERT_TRUE(AttrUtils::GetStr(compute_graph, "_guard_check_so_data", buffer));
+
+  const int so_fd = memfd_create("libguard_reshape_prime41.so", 0);
+  ASSERT_GE(so_fd, 0);
+  ASSERT_EQ(write(so_fd, buffer.data(), buffer.size()), static_cast<ssize_t>(buffer.size()));
+  char so_path[128] = {0};
+  snprintf_s(so_path, sizeof(so_path), sizeof(so_path), "/proc/self/fd/%d", so_fd);
+  void *handle = dlopen(so_path, RTLD_NOW | RTLD_LOCAL);
+  ASSERT_NE(handle, nullptr);
+  auto func = reinterpret_cast<GuardCheckFunc>(dlsym(handle, "GuardCheckFunc"));
+  ASSERT_NE(func, nullptr);
+
+  gert::Tensor tensor = {
+      {{41, 1}, {41, 1}}, {ge::FORMAT_ND, ge::FORMAT_ND, {}}, gert::kOnDeviceHbm, ge::DT_FLOAT, nullptr};
+  std::vector<gert::Tensor *> inputs{&tensor};
+  char_t reason[1024] = {0};
+  EXPECT_TRUE(func(inputs.data(), inputs.size(), reason, sizeof(reason))) << reason;
+
+  tensor.MutableOriginShape().SetDim(0, 40);
+  reason[0] = '\0';
+  EXPECT_FALSE(func(inputs.data(), inputs.size(), reason, sizeof(reason)));
+
+  close(so_fd);
+  dlclose(handle);
 }
 }  // namespace ge

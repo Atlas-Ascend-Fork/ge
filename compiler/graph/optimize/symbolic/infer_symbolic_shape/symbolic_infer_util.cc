@@ -518,8 +518,10 @@ graphStatus InferReshapeDims(const gert::SymbolShape &input_shape, const gert::S
           return UNSUPPORTED;
         }
         dynamic_dim = input_size / output_size;
-        // 使用等价的 Floor 等式登记整除 guard，规避第三方 Mod 表达式序列化不稳定。
-        ASSERT_SYMBOL_EQ(input_size, output_size * sym::Floor(dynamic_dim));
+        Expression numer;
+        Expression denom;
+        dynamic_dim.AsNumerDenom(numer, denom);
+        ASSERT_SYMBOL_EQ(sym::Mod(numer, denom), kSymbolZero);
       }
     }
     dims[unknown_dim_idx] = dynamic_dim;
