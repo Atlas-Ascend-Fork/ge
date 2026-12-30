@@ -1076,8 +1076,20 @@ Status ModelExecutor::LoadOm2Graph(const GeRootModelPtr &ge_root_model, const Gr
   const uint32_t graph_id = graph_node->GetGraphId();
   uint32_t model_id = ge_root_model->GetModelId();
   if (model_id == INVALID_MODEL_ID) {
-    model_id = Om2ModelManager::GetInstance().GenModelId();
+    // NOTE: 动态 OM2 内嵌静态子图复用 DavinciModel，加载前需调用
+    // ModelManager::InitOpMasterDeviceSo 注册设备 tiling SO，其查找键包含 model_id。
+    // 统一使用 ModelManager 的全局递增发号器，避免与同进程 OM1/RT2 在 ModelManager 全局表中撞键，
+    // 也避免静/动态 OM2 在 Om2ModelManager::model_map_ 中撞 ID；OM2 生命周期仍由 Om2ModelManager 管理。
+    ModelManager::GetInstance().GenModelId(model_id);
     ge_root_model->SetModelId(model_id);
+  }
+  if (!ge_root_model->GetGraphToStaticModels().empty()) {
+    ge_root_model->SetCurModelId(model_id);
+    for (const auto &named_model : ge_root_model->GetSubgraphInstanceNameToModel()) {
+      GE_ASSERT_NOTNULL(named_model.second);
+      named_model.second->SetModelId(model_id);
+    }
+    GE_CHK_STATUS_RET_NOLOG(ModelManager::GetInstance().InitOpMasterDeviceSo(model_id, ge_root_model));
   }
 
   // NOTE: OM2 路径不需要调用 MallocFixedFeatureMemoryIfNeed。

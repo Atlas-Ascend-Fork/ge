@@ -486,7 +486,7 @@ aclError RuntimeImpl::BindLoadSession(void *rt_session) {
     if (chain_index >= chains_.size()) {
       return kFailed;
     }
-    chains_[chain_index].Set(&session_id_, nullptr);
+    *chains_[chain_index].GetPointer<uint64_t>() = session_id_;
   }
   if ((bindings.rt_sessions.size != 0U) && (rt_session == nullptr)) {
     (void)std::fprintf(stderr, "[OM2][ProgramBody] model has %zu rt_session chains but none supplied\n",

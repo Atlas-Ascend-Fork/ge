@@ -15,11 +15,13 @@
 #include <condition_variable>
 #include <filesystem>
 #include <future>
+#include <initializer_list>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <set>
 #include <string>
+#include <sys/utsname.h>
 #include <vector>
 #include "exe_graph/lowering/exe_graph_attrs.h"
 #include "ge/ge_api_v2.h"
@@ -41,6 +43,8 @@
 #include "graph/utils/op_desc_utils.h"
 #include "graph/utils/attr_utils.h"
 #include "register/core_num_utils.h"
+#include "common/util/error_manager/error_manager.h"
+#include "ge_running_env/ge_running_env_faker.h"
 #include "session/ge_session_impl.h"
 #include "../../common/om2_generated_model_runner.h"
 #include "graph/utils/op_desc_utils_ex.h"
@@ -78,6 +82,35 @@ class Om2DynamicOnlineST : public om2_test::DynamicPackageTest {
     session_.reset();
     EXPECT_EQ(GEFinalizeV2(), SUCCESS);
     DynamicPackageTest::TearDown();
+  }
+  void ExpectRejectedSourceOptions(std::initializer_list<std::pair<const char *, const char *>> cases,
+                                   const bool mode_sentinel = false) {
+    GeRunningEnvFaker().InstallDefault();
+    uint32_t id = 991U;
+    for (const auto &option : cases) {
+      SCOPED_TRACE(option.first);
+      om2_test::ScopedEnvVar multi("ENABLE_DYNAMIC_SHAPE_MULTI_STREAM",
+                                   std::string(option.first) == "ENABLE_DYNAMIC_SHAPE_MULTI_STREAM" ? "1" : "");
+      om2_test::ScopedEnvVar memory("GE_USE_STATIC_MEMORY",
+                                    std::string(option.first) == "GE_USE_STATIC_MEMORY" ? option.second : "");
+      auto graph = gert::ShareGraph::OnlyDataGraph({-1, 2, 3, 4}, {-1, 2, 3, 4});
+      std::map<AscendString, AscendString> options{{"ge.modelFormat", "7"}, {option.first, option.second}};
+      const auto *error_key = mode_sentinel ? "ge.experiment.dynamicGraphParallelMode" : option.first;
+      if (mode_sentinel) {
+        options[error_key] = "3";
+      }
+      ASSERT_EQ(session_->AddGraph(id, graph, options), SUCCESS);
+      (void)ErrorManager::GetInstance().GetErrorMessage();
+      EXPECT_EQ(session_->impl_->CompileGraph(id, {}), 145000U);
+      const auto message = ErrorManager::GetInstance().GetErrorMessage();
+      EXPECT_NE(message.find("E10001"), std::string::npos);
+      EXPECT_NE(message.find(error_key), std::string::npos);
+      if (mode_sentinel) {
+        EXPECT_EQ(message.find(option.first), std::string::npos);
+      }
+      EXPECT_FALSE(session_->impl_->GetBuildFlag(id));
+      EXPECT_EQ(session_->RemoveGraph(id++), SUCCESS);
+    }
   }
   void AddAffine(const uint32_t id, const bool fail = false) {
     auto graph = gert::om2_test::AffineGraph(false, fail);
@@ -803,6 +836,124 @@ TEST_F(Om2DynamicOnlineST, GeGeneratedModelRunsThroughDynamicOnlineExecutor) {
       ASSERT_NO_FATAL_FAILURE(RunGatherSerial(acl, resources, node, config, writes, inputs_by_shape));
       ASSERT_EQ(resources.executor.UnloadGraph(root, node->GetGraphId()), SUCCESS);
     }
+  }
+}
+/**
+ * 用例描述：在线动态 source graph 的基础不支持配置在生成 SO 前返回内部校验结果。
+ * 预置条件：无算子的动态直连图，默认非 AutoFuse 路径，无需编译或加载模型 SO。
+ * 测试步骤：逐项配置冻结、实例数、内存策略/环境 3、4 及输入优化阈值，调用真实内部 CompileGraph（GraphManager 路径）。
+ * 预期结果：返回含配置名的 145000/E10001，图未构建且可删除。
+ */
+TEST_F(Om2DynamicOnlineST, UnsupportedSourceOptionsAreRejectedBeforeSharedObjectGeneration) {
+  ExpectRejectedSourceOptions({{"ge.exec.frozenInputIndexes", "0"},
+                               {"ge.graphMaxParallelModelNum", "2"},
+                               {"GE_USE_STATIC_MEMORY", "3"},
+                               {"ge.exec.staticMemoryPolicy", "3"},
+                               {"ge.exec.staticMemoryPolicy", "4"},
+                               {"GE_USE_STATIC_MEMORY", "4"},
+                               {"ge.exec.input_fusion_size", "1"},
+                               {"event_sync_timeout", "1"}});
+}
+
+/**
+ * 用例描述：在线动态 source graph 的通信标识和拓扑参数通过配置拦截层。
+ * 预置条件：无通信算子的动态直连图，额外配置非法并行 mode=3 哨兵，避免生成 SO。
+ * 测试步骤：逐项配置通信组、rank、rank 表和算法，调用真实内部 CompileGraph（GraphManager 路径）。
+ * 预期结果：145000/E10001 只指向哨兵而不含通信键；仅验证检查层放行，不代表 SO 执行。
+ */
+TEST_F(Om2DynamicOnlineST, CommunicationParametersAreAcceptedBeforeSentinelRejection) {
+  ExpectRejectedSourceOptions({{"ge.exec.hcomGrouplist", "group0"},
+                               {"ge.exec.rankId", "0"},
+                               {"ge.exec.rankMap", "0"},
+                               {"ge.exec.rankTable", "0"},
+                               {"ge.exec.rankTableAddr", "0"},
+                               {"ge.exec.rankTableFile", "0"},
+                               {"ge.exec.rankTableLen", "1"},
+                               {"HCCL_algorithm", "0"}},
+                              /*mode_sentinel=*/true);
+}
+
+/**
+ * 用例描述：在线动态 source graph 的通信开关、通信阈值及零拷贝复用通过配置拦截层。
+ * 预置条件：不含静态任务的动态直连图，以非法并行 mode=3 哨兵阻止后续 SO 生成。
+ * 测试步骤：逐项配置通信超时、融合阈值、通信功能和复用开关，调用真实内部 CompileGraph（GraphManager 路径）。
+ * 预期结果：145000/E10001 只指向哨兵而不含待验键；不据此宣称静态任务或 SO 执行通过。
+ */
+TEST_F(Om2DynamicOnlineST, CommunicationSwitchesAndReuseAreAcceptedBeforeSentinelRejection) {
+  ExpectRejectedSourceOptions({{"ge.exec.hcclExecuteTimeOut", "1"},
+                               {"ge.fusionTensorSize", "1"},
+                               {"ge.exec.hcclFlag", "1"},
+                               {"ge.exec.isUseHcom", "1"},
+                               {"ge.hcomParallel", "1"},
+                               {"ge.hcomMultiMode", "1"},
+                               {"ge.exec.hccl_tailing_optimize", "1"},
+                               {"ge.exec.reuseZeroCopyMemory", "1"}},
+                              /*mode_sentinel=*/true);
+}
+
+/**
+ * 用例描述：在线动态 source graph 拒绝未适配的并行模式和跨平台配置。
+ * 预置条件：动态直连图，按本机 uname 选择异架构 CPU，逐项隔离多流环境变量。
+ * 测试步骤：逐项配置模式、超时、多流、混合分档及异机 OS/CPU，调用真实内部 CompileGraph（GraphManager 路径）。
+ * 预期结果：返回含配置名的 145000/E10001，图未构建且可删除。
+ */
+TEST_F(Om2DynamicOnlineST, ParallelModesAndPlatformsAreRejectedBeforeSharedObjectGeneration) {
+  struct utsname host;
+  ASSERT_EQ(uname(&host), 0);
+  const std::string cpu = host.machine;
+  const std::string foreign = (cpu == "aarch64" || cpu == "arm64") ? "x86_64" : "aarch64";
+  ExpectRejectedSourceOptions({{"stream_sync_timeout", "1"},
+                               {"ge.experiment.dynamicGraphParallelMode", "3"},
+                               {"ENABLE_DYNAMIC_SHAPE_MULTI_STREAM", "1"},
+                               {"ge.autoMultistreamParallelMode", "cv"},
+                               {"ac_parallel_enable", "1"},
+                               {"ge.compileHybridMode", "1"},
+                               {"ge.host_env_os", "windows"},
+                               {"ge.host_env_cpu", foreign.c_str()}});
+}
+
+/**
+ * 用例描述：代编译的加载和带流首跑接口保持既有失败返回及在线动态 OM2 的错误详情。
+ * 预置条件：动态直连图启用通信/复用及内存策略和环境 1、2，以非法 mode 为哨兵。
+ * 测试步骤：分别直接 LoadGraph 和 RunGraphWithStreamAsync 触发编译，不执行 SO 路径。
+ * 预期结果：两接口均返回 FAILED，ErrorManager 保留 E10001，图保持未构建，输出为空，图可删除。
+ */
+TEST_F(Om2DynamicOnlineST, LoadAndFirstStreamRunPreserveSourceOptionError) {
+  GeRunningEnvFaker().InstallDefault();
+  om2_test::ScopedEnvVar multi("ENABLE_DYNAMIC_SHAPE_MULTI_STREAM", "");
+  struct utsname host;
+  ASSERT_EQ(uname(&host), 0);
+  const std::string native = std::string(host.machine) == "aarch64" ? "arm64" : host.machine;
+  for (const uint32_t id : {1005U, 1006U}) {
+    const char *policy = id == 1005U ? "1" : "2";
+    om2_test::ScopedEnvVar memory("GE_USE_STATIC_MEMORY", policy);
+    auto graph = gert::ShareGraph::OnlyDataGraph({-1, 2, 3, 4}, {-1, 2, 3, 4});
+    const std::map<AscendString, AscendString> options{{"ge.modelFormat", "7"},
+                                                       {"ge.experiment.dynamicGraphParallelMode", "3"},
+                                                       {"ge.exec.hcclFlag", "1"},
+                                                       {"ge.exec.isUseHcom", "1"},
+                                                       {"ge.hcomParallel", "1"},
+                                                       {"ge.hcomMultiMode", "1"},
+                                                       {"ge.exec.hccl_tailing_optimize", "1"},
+                                                       {"ge.exec.reuseZeroCopyMemory", "1"},
+                                                       {"ge.exec.staticMemoryPolicy", policy},
+                                                       {"ge.autoMultistreamParallelMode", "default"},
+                                                       {"ge.host_env_os", "linux"},
+                                                       {"ge.host_env_cpu", native.c_str()}};
+    ASSERT_EQ(session_->AddGraph(id, graph, options), SUCCESS);
+    (void)ErrorManager::GetInstance().GetErrorMessage();
+    std::vector<gert::Tensor> outputs;
+    const auto status = id == 1005U ? session_->LoadGraph(id, {}, nullptr)
+                                    : session_->RunGraphWithStreamAsync(id, nullptr, {}, outputs);
+    EXPECT_EQ(status, FAILED);
+    const auto message = ErrorManager::GetInstance().GetErrorMessage();
+    EXPECT_NE(message.find("E10001"), std::string::npos);
+    EXPECT_NE(message.find("ge.experiment.dynamicGraphParallelMode"), std::string::npos);
+    EXPECT_EQ(message.find("ge.exec.staticMemoryPolicy"), std::string::npos);
+    EXPECT_EQ(message.find("GE_USE_STATIC_MEMORY"), std::string::npos);
+    EXPECT_FALSE(session_->impl_->GetBuildFlag(id));
+    EXPECT_TRUE(outputs.empty());
+    EXPECT_EQ(session_->RemoveGraph(id), SUCCESS);
   }
 }
 }  // namespace

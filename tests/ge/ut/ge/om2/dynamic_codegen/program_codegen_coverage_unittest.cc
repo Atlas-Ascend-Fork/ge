@@ -26,6 +26,7 @@
 #include <limits>
 #include <utility>
 #include "stub/gert_runtime_stub.h"
+#include "faker/kernel_run_context_facker.h"
 #include "common/om2/dynamic_codegen/pass/program_optimizer.h"
 
 namespace gert {
@@ -1731,6 +1732,36 @@ TEST(ProgramCodegenCoverage, ColdSharedTablesLeaveInitializerCallbacksInModel) {
   EXPECT_NE(shared.LocalSource().find("LocalInitializer"), std::string::npos);
   EXPECT_NE(shared.Declarations().find("extern OM2_PRIVATE const uint32_t"), std::string::npos);
   EXPECT_EQ(shared.Declarations().find("CustomConstChainDef"), std::string::npos);
+}
+
+TEST(ProgramCodegenCoverage, SessionIdBindingStoresInlineScalarInsteadOfMemberAddress) {
+  ProgramBodyCodegenResult generated;
+  ASSERT_EQ(ProgramBodyCodegen().Generate(ConstantProgram(), CoverageOptions(), generated), ge::SUCCESS);
+  std::string runtime;
+  ASSERT_NO_FATAL_FAILURE(GeneratedArtifactText(generated, "runtime/om2_dyn_runtime.cc", runtime));
+  const auto begin = runtime.find("aclError RuntimeImpl::BindLoadSession(");
+  ASSERT_NE(begin, std::string::npos);
+  const auto binding = runtime.substr(begin, runtime.find("\n}\n", begin) + 2U - begin);
+  ASSERT_NE(binding.find("*chains_[chain_index].GetPointer<uint64_t>() = session_id_;"), std::string::npos);
+  EXPECT_EQ(binding.find("Set(&session_id_"), std::string::npos);
+
+  auto holder = KernelRunContextFaker().KernelIONum(2U, 0U).Build();
+  auto *context = holder.GetContext<KernelContext>();
+  uint64_t session_id = 0U;
+  for (const auto value : std::array<uint64_t, 4U>{0U, 1U, UINT64_C(0x123456789abcdef0), UINT64_MAX}) {
+    session_id = value;
+    for (size_t index = 0U; index < 2U; ++index) {
+      auto &chain = *context->MutableInput(index);
+      EXPECT_FALSE(chain.HasDeleter());
+      *chain.GetPointer<uint64_t>() = session_id;
+      EXPECT_EQ(*chain.GetPointer<uint64_t>(), value);
+      EXPECT_EQ(*context->GetInputPointer<uint64_t>(index), value);
+      EXPECT_NE(*context->GetInputPointer<uint64_t>(index), reinterpret_cast<uintptr_t>(&session_id));
+      EXPECT_FALSE(chain.HasDeleter());
+    }
+    session_id = ~value;
+    EXPECT_EQ(*context->GetInputPointer<uint64_t>(0U), value);
+  }
 }
 
 }  // namespace

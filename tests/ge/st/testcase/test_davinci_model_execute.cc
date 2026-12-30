@@ -9,6 +9,7 @@
  */
 
 #include "gtest/gtest.h"
+#include <algorithm>
 #include <array>
 #include <mockcpp/mockcpp.hpp>
 #include "init_ge.h"
@@ -71,6 +72,10 @@
 #include "ge_running_env/fake_op.h"
 #include "utils/mock_ops_kernel_builder.h"
 #include "common/tbe_handle_store/tbe_handle_store.h"
+#include "runtime/om2/om2_model_manager.h"
+#include "framework/runtime/om2_model_executor.h"
+#include "framework/om2/model_data/gert_model_data.h"
+#include "common/op_so_store/op_so_store.h"
 
 #define private public
 #include "common/dump/data_dumper.h"
@@ -7514,5 +7519,189 @@ TEST_F(DavinciModelTest, DavinciModelExecute_SubgraphDump_Blacklist_RootGraph) {
   EXPECT_EQ(model_executor.Finalize(), SUCCESS);
 
   DumpManager::GetInstance().RemoveDumpProperties(session_id);
+}
+
+namespace {
+GeRootModelPtr g_om2_dependency_root;
+bool g_expect_opmaster_bin = false;
+
+Status CheckOm2StaticDependencies(Om2ModelManager *, uint32_t model_id, const gert::GertModelData &,
+                                  const gert::Om2ModelLoadArg &arg, uint64_t, void *) {
+  EXPECT_NE(g_om2_dependency_root, nullptr);
+  EXPECT_EQ(g_om2_dependency_root->GetModelId(), model_id);
+  EXPECT_EQ(arg.model_id, model_id);
+  if (!g_om2_dependency_root->GetGraphToStaticModels().empty()) {
+    EXPECT_EQ(g_om2_dependency_root->GetCurModelId(), model_id);
+    for (const auto &item : g_om2_dependency_root->GetSubgraphInstanceNameToModel()) {
+      EXPECT_EQ(item.second->GetModelId(), model_id);
+    }
+  }
+  if (g_expect_opmaster_bin) {
+    const auto key = ModelUtils::GetOpMasterDeviceKey(model_id, "/opp/vendors/om2_st/op_impl/libcust_opmaster.so");
+    const auto bin = ModelManager::GetInstance().GetCustTilingDeviceSoBin(key);
+    EXPECT_NE(bin, nullptr);
+    if (bin != nullptr) {
+      EXPECT_EQ(bin->GetBinDataSize(), 4U);
+      EXPECT_EQ(std::string(reinterpret_cast<const char *>(bin->GetBinData()), bin->GetBinDataSize()), "OM2S");
+    }
+  }
+  return SUCCESS;
+}
+
+class Om2StaticDependencyLoadST : public testing::Test {
+ protected:
+  void SetUp() override {
+    RTS_STUB_SETUP();
+    old_options_ = GetThreadLocalContext().GetAllGraphOptions();
+    GetThreadLocalContext().SetGraphOption({{"ge.modelFormat", "7"}});
+    g_expect_opmaster_bin = false;
+    auto &manager = ModelManager::GetInstance();
+    builtin_bins_ = manager.built_in_op_master_so_names_to_bin_;
+    custom_bins_ = manager.cust_op_master_so_names_to_bin_;
+    custom_names_ = manager.cust_op_master_so_names_to_unique_name_;
+    custom_data_ = manager.cust_op_master_so_datas_to_name_;
+  }
+  void TearDown() override {
+    GlobalMockObject::verify();
+    auto &manager = ModelManager::GetInstance();
+    manager.built_in_op_master_so_names_to_bin_ = std::move(builtin_bins_);
+    manager.cust_op_master_so_names_to_bin_ = std::move(custom_bins_);
+    manager.cust_op_master_so_names_to_unique_name_ = std::move(custom_names_);
+    manager.cust_op_master_so_datas_to_name_ = std::move(custom_data_);
+    g_om2_dependency_root.reset();
+    GetThreadLocalContext().SetGraphOption(old_options_);
+    RTS_STUB_TEARDOWN();
+  }
+  GeRootModelPtr MakeRoot(const bool has_static, const bool preprocess = false, const bool invalid_so = false) {
+    auto root = std::make_shared<GeRootModel>();
+    root->SetRootGraph(std::make_shared<ComputeGraph>("om2_static_dependency"));
+    root->SetOm2ModelData(std::make_shared<gert::GertModelData>());
+    if (has_static) {
+      auto model = std::make_shared<GeModel>();
+      if (preprocess) {
+        auto tasks = std::make_shared<domi::ModelTaskDef>();
+        auto task = tasks->add_task();
+        task->set_type(static_cast<uint32_t>(ModelTaskType::MODEL_TASK_PREPROCESS_KERNEL));
+        if (!invalid_so) {
+          task->mutable_kernel()->set_so_name("libcust_opmaster.so");
+        }
+        model->SetModelTaskDef(tasks);
+      }
+      root->SetSubgraphInstanceNameToModel("static_child", model);
+      root->SetGraphToStaticModels({{"static_child", model}});
+    }
+    g_om2_dependency_root = root;
+    return root;
+  }
+  void MockFinalLoad() {
+    MOCKER_CPP(&Om2ModelManager::LoadModel).expects(once()).will(invoke(CheckOm2StaticDependencies));
+  }
+  std::map<std::string, std::string> old_options_;
+  std::unordered_map<std::string, OpSoBinPtr> builtin_bins_;
+  std::unordered_map<std::string, OpSoBinPtr> custom_bins_;
+  std::unordered_map<std::string, std::string> custom_names_;
+  std::unordered_map<std::string, std::string> custom_data_;
+};
+}  // namespace
+
+/**
+ * 用例描述：OM2 混合模型加载前初始化内存中的自定义设备 SO 依赖。
+ * 预置条件：静态子模型含 PREPROCESS_KERNEL，OpSoStore 中已有假二进制。
+ * 测试步骤：通过公开 LoadGraph 加载，最终 LoadModel 替身检查依赖及模型 ID。
+ * 预期结果：根模型和子模型 ID 一致，加载回调前可获取完整二进制，无 SO 编译。
+ */
+TEST_F(Om2StaticDependencyLoadST, RegistersInMemoryOpMasterBeforeFinalLoad) {
+  const auto root = MakeRoot(true, true);
+  auto data = std::make_unique<char[]>(4U);
+  std::copy_n("OM2S", 4U, data.get());
+  OpSoStore store;
+  store.AddKernel(std::make_shared<OpSoBin>("libcust_opmaster.so", "/opp/vendors/om2_st/op_impl", std::move(data), 4U,
+                                            SoBinType::kOpMasterDevice));
+  ASSERT_TRUE(store.Build());
+  ASSERT_TRUE(root->LoadSoBinData(store.Data(), store.DataSize()));
+  g_expect_opmaster_bin = true;
+  MockFinalLoad();
+  auto node = std::make_shared<GraphNode>(13001U);
+  node->SetGeRootModel(root);
+  ModelExecutor executor;
+  EXPECT_EQ(executor.LoadGraph(root, node), SUCCESS);
+  EXPECT_TRUE(node->GetLoadFlag());
+}
+
+/**
+ * 用例描述：纯动态 OM2 加载与 OM1 共用自动模型 ID 分配器。
+ * 预置条件：根模型 ID 无效且不含静态子模型。
+ * 测试步骤：在 LoadGraph 前后从 ModelManager 分配 ID，禁止静态依赖初始化。
+ * 预期结果：OM2 使用中间的共享 ID，纯动态路径不初始化静态依赖。
+ */
+TEST_F(Om2StaticDependencyLoadST, DynamicOnlyLoadSharesModelIdsAndSkipsStaticInitialization) {
+  const auto root = MakeRoot(false);
+  uint32_t before = INVALID_MODEL_ID;
+  ModelManager::GetInstance().GenModelId(before);
+  MOCKER_CPP(&ModelManager::InitOpMasterDeviceSo).expects(never());
+  MockFinalLoad();
+  auto node = std::make_shared<GraphNode>(13002U);
+  node->SetGeRootModel(root);
+  ModelExecutor executor;
+  ASSERT_EQ(executor.LoadGraph(root, node), SUCCESS);
+  uint32_t after = INVALID_MODEL_ID;
+  ModelManager::GetInstance().GenModelId(after);
+  EXPECT_EQ(root->GetModelId(), before + 1U);
+  EXPECT_EQ(after, before + 2U);
+}
+
+/**
+ * 用例描述：已有模型 ID 的无任务静态子模型正常经过依赖初始化。
+ * 预置条件：静态映射非空，子模型没有任务，根模型已有合法 ID。
+ * 测试步骤：调用 LoadGraph 并检查最终加载回调及共享分配器。
+ * 预期结果：保留已有 ID，根/子模型 ID 对齐，不额外分配模型 ID。
+ */
+TEST_F(Om2StaticDependencyLoadST, StaticModelWithoutTasksPreservesAssignedId) {
+  const auto root = MakeRoot(true);
+  uint32_t assigned = INVALID_MODEL_ID;
+  ModelManager::GetInstance().GenModelId(assigned);
+  root->SetModelId(assigned);
+  MockFinalLoad();
+  auto node = std::make_shared<GraphNode>(13003U);
+  node->SetGeRootModel(root);
+  ModelExecutor executor;
+  ASSERT_EQ(executor.LoadGraph(root, node), SUCCESS);
+  uint32_t after = INVALID_MODEL_ID;
+  ModelManager::GetInstance().GenModelId(after);
+  EXPECT_EQ(after, assigned + 1U);
+  EXPECT_EQ(root->GetModelId(), assigned);
+}
+
+/**
+ * 用例描述：静态依赖初始化失败时禁止进入最终 OM2 加载。
+ * 预置条件：PREPROCESS_KERNEL 缺少必需的 so_name。
+ * 测试步骤：通过 LoadGraph 执行真实依赖初始化，禁止 LoadModel 调用。
+ * 预期结果：返回失败且图未加载，不继续访问或执行 SO。
+ */
+TEST_F(Om2StaticDependencyLoadST, InvalidPreprocessDependencyStopsBeforeFinalLoad) {
+  const auto root = MakeRoot(true, true, true);
+  MOCKER_CPP(&Om2ModelManager::LoadModel).expects(never());
+  auto node = std::make_shared<GraphNode>(13004U);
+  node->SetGeRootModel(root);
+  ModelExecutor executor;
+  EXPECT_NE(executor.LoadGraph(root, node), SUCCESS);
+  EXPECT_FALSE(node->GetLoadFlag());
+}
+
+/**
+ * 用例描述：静态依赖初始化的公开错误码完整透传。
+ * 预置条件：静态映射非空，依赖初始化返回 145000。
+ * 测试步骤：替换初始化失败结果，禁止最终 LoadModel 调用。
+ * 预期结果：LoadGraph 原样返回 145000，图未加载。
+ */
+TEST_F(Om2StaticDependencyLoadST, DependencyInitializationPreservesPublicErrorCode) {
+  const auto root = MakeRoot(true);
+  MOCKER_CPP(&ModelManager::InitOpMasterDeviceSo).expects(once()).will(returnValue(static_cast<Status>(145000U)));
+  MOCKER_CPP(&Om2ModelManager::LoadModel).expects(never());
+  auto node = std::make_shared<GraphNode>(13005U);
+  node->SetGeRootModel(root);
+  ModelExecutor executor;
+  EXPECT_EQ(executor.LoadGraph(root, node), 145000U);
+  EXPECT_FALSE(node->GetLoadFlag());
 }
 }  // namespace ge

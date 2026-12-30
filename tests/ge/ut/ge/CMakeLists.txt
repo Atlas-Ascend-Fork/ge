@@ -605,6 +605,7 @@ set(MULTI_PARTS_TEST_FILES
     "graph/partition/optimizer/host_cpu_fusion_pass_unittest.cc"
     "graph/partition/optimizer/hostcpu_engine_update_pass_unittest.cc"
     "graph/manager/graph_manager_unittest.cc"
+    "graph/manager/om2_option_table_unittest.cc"
     "graph/manager/graph_var_manager_unittest.cc"
     "graph/optimize/mem_rw_conflict_optimize_unittest.cc"
     "graph/optimize/graph_optimize_unittest.cc"
