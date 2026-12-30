@@ -198,6 +198,15 @@ class SymbolicInferUtil {
     return result;
   }
   /**
+   * 广播单个维度 `lhs` 与 `rhs`，按静态判定与 hint 路由仅生成最小必要正向 guard，避免级联 `!=` 冗余 guard。
+   * @param lhs 左维度表达式
+   * @param rhs 右维度表达式
+   * @param out 广播后的维度表达式
+   * @return SUCCESS 为成功
+   */
+  static Status BroadcastDim(const Expression &lhs, const Expression &rhs, Expression &out);
+
+  /**
    * 广播`shapes`，生成`b_shape`，并标记`need_broadcast`。
    * @param shapes 输入的shape，每个元素是一个shape，每个shape是一个维度数组
    * @param b_shape 广播后输出的shape，如果不需要广播，那么`b_shape`为空

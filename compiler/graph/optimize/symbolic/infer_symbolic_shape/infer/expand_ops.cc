@@ -14,6 +14,7 @@
 #include "common/checker.h"
 #include "common/framework_types_internal.h"
 #include "graph/utils/type_utils.h"
+#include "graph/symbolizer/symbolic_utils.h"
 #include "graph/optimize/symbolic/infer_symbolic_shape/symbolic_infer_util.h"
 
 namespace ge {
@@ -35,19 +36,15 @@ graphStatus ExpandShapeInference(const gert::SymbolShape *input_shape, const std
         continue;
       }
 
-      if (EXPECT_SYMBOL_EQ(input_shape->GetDim(i), Symbol(1))) {
-        output_shape->AppendDim(dim);
-      } else if (EXPECT_SYMBOL_EQ(dim, Symbol(1))) {
-        output_shape->AppendDim(input_shape->GetDim(i));
-      } else if (EXPECT_SYMBOL_EQ(input_shape->GetDim(i), dim)) {
-        output_shape->AppendDim(dim);
-      } else {
+      Expression out_dim;
+      if (SymbolicInferUtil::BroadcastDim(input_shape->GetDim(i), dim, out_dim) != SUCCESS) {
         GELOGE(GRAPH_PARAM_INVALID,
                "[InferSymbolShape4Expand], input dims cannot expand to target's dim, when input dim is %s, target dim "
                "is %s",
                input_shape->GetDim(i).Str().get(), dim.Str().get());
         return GRAPH_PARAM_INVALID;
       }
+      output_shape->AppendDim(out_dim);
     }
   } else {
     for (size_t i = 0; i < diff; ++i) {
@@ -61,19 +58,15 @@ graphStatus ExpandShapeInference(const gert::SymbolShape *input_shape, const std
         continue;
       }
 
-      if (EXPECT_SYMBOL_EQ(input_shape->GetDim(i - diff), Symbol(1))) {
-        output_shape->AppendDim(dim);
-      } else if (EXPECT_SYMBOL_EQ(dim, Symbol(1))) {
-        output_shape->AppendDim(input_shape->GetDim(i - diff));
-      } else if (EXPECT_SYMBOL_EQ(input_shape->GetDim(i - diff), dim)) {
-        output_shape->AppendDim(input_shape->GetDim(i - diff));
-      } else {
+      Expression out_dim;
+      if (SymbolicInferUtil::BroadcastDim(input_shape->GetDim(i - diff), dim, out_dim) != SUCCESS) {
         GELOGE(GRAPH_PARAM_INVALID,
                "[InferSymbolShape4Expand], input dims cannot expand to target's dim, when input dim is %s, target dim "
                "is %s",
                input_shape->GetDim(i - diff).Str().get(), dim.Str().get());
         return GRAPH_PARAM_INVALID;
       }
+      output_shape->AppendDim(out_dim);
     }
   }
   return GRAPH_SUCCESS;
@@ -161,8 +154,13 @@ graphStatus InferShape4BroadcastTo(gert::InferSymbolContext *context) {
     if (i < diff) {
       continue;
     }
-    GE_ASSERT_TRUE(EXPECT_SYMBOL_OR(sym::Eq(out_shape->GetDim(i), in_shape->GetDim(i - diff)),
-                                    sym::Eq(in_shape->GetDim(i - diff), kSymbolOne)));
+    const Expression &out_dim = out_shape->GetDim(i);
+    const Expression &in_dim = in_shape->GetDim(i - diff);
+    if (SymbolicUtils::StaticCheckEq(out_dim, in_dim) == TriBool::kTrue ||
+        SymbolicUtils::StaticCheckEq(in_dim, kSymbolOne) == TriBool::kTrue) {
+      continue;
+    }
+    GE_ASSERT_TRUE(EXPECT_SYMBOL_OR(sym::Eq(out_dim, in_dim), sym::Eq(in_dim, kSymbolOne)));
   }
   return ge::GRAPH_SUCCESS;
 }

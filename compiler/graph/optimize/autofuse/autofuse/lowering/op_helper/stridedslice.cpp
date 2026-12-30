@@ -13,6 +13,7 @@
 #include "common/util/mem_utils.h"
 #include "common/checker.h"
 #include "graph/compute_graph.h"
+#include "graph/symbolizer/symbolic_utils.h"
 #include "exe_graph/runtime/infer_symbol_context.h"
 #include "register/op_impl_registry.h"
 
@@ -20,16 +21,45 @@
 
 namespace ge {
 namespace {
-// 如果begin是负数的时候，需要调整为正数
-Status NormalizeInput(std::vector<Expression> &input_indexes, const std::vector<Expression> &input_dims) {
-  GE_ASSERT_TRUE(input_indexes.size() <= input_dims.size(),
-                 "input indexes size: %zu should not be more than input shape size: %zu", input_indexes.size(),
-                 input_dims.size());
-  for (size_t i = 0UL; i < input_indexes.size(); i++) {
-    const bool lt_zero = EXPECT_SYMBOL_LT(input_indexes[i], Symbol(0));
-    input_indexes[i] = (lt_zero == true) ? input_indexes[i] + input_dims[i] : input_indexes[i];
+// 负索引归一化后恒小于 input_dim，仅需下界裁剪
+Expression ClampLowerZero(const Expression &index) {
+  if (SymbolicUtils::StaticCheckLe(index, Symbol(0)) == TriBool::kTrue) {
+    return Symbol(0);
   }
-  return SUCCESS;
+  if (SymbolicUtils::StaticCheckLe(Symbol(0), index) == TriBool::kTrue) {
+    return index;
+  }
+  int64_t index_hint = 0L;
+  if (index.GetHint(index_hint) && index_hint < 0L) {
+    return EXPECT_SYMBOL_LE(index, Symbol(0)) ? Symbol(0) : index;
+  }
+  return EXPECT_SYMBOL_LE(Symbol(0), index) ? index : Symbol(0);
+}
+
+// 非负索引恒不小于 0，仅需上界裁剪
+Expression ClampUpperDim(const Expression &index, const Expression &input_dim) {
+  if (SymbolicUtils::StaticCheckLe(index, input_dim) == TriBool::kTrue) {
+    return index;
+  }
+  if (SymbolicUtils::StaticCheckLe(input_dim, index) == TriBool::kTrue) {
+    return input_dim;
+  }
+  int64_t index_hint = 0L;
+  int64_t dim_hint = 0L;
+  if (index.GetHint(index_hint) && input_dim.GetHint(dim_hint) && index_hint < dim_hint) {
+    return EXPECT_SYMBOL_LE(index, input_dim) ? index : input_dim;
+  }
+  return EXPECT_SYMBOL_LE(input_dim, index) ? input_dim : index;
+}
+
+Expression NormalizeAndClampStartIndex(const Expression &start_index, const Expression &input_dim) {
+  const TriBool lt_zero = SymbolicUtils::StaticCheckLt(start_index, Symbol(0));
+  const bool is_negative =
+      lt_zero == TriBool::kTrue || (lt_zero == TriBool::kUnknown && EXPECT_SYMBOL_LT(start_index, Symbol(0)));
+  if (is_negative) {
+    return ClampLowerZero(start_index + input_dim);
+  }
+  return ClampUpperDim(start_index, input_dim);
 }
 
 // 截断超出 slice spec 长度的高位 mask，并消除 new_axis_mask/shrink_axis_mask 与 ellipsis_mask 的位冲突
@@ -137,17 +167,17 @@ Status HandleEllipsisMask(const int64_t ellipsis_mask_index, StrdedSliceIndexInp
 }
 
 Status FillMissionIndex(const std::pair<int64_t, int64_t> &ellipsis_mask_range,
-                        const std::vector<Expression> &input_dims, StrdedSliceIndexInputs &index_input) {
+                        const std::vector<Expression> &input_dims, const StridedSliceMaskAttr &strided_slice_attr,
+                        StrdedSliceIndexInputs &index_input) {
   std::vector<Expression> origin_start_indexes = index_input.start_indexes;
   std::vector<Expression> origin_strides_indexes = index_input.strides_indexes;
-  const auto ori_start_size = origin_start_indexes.size();
+  const size_t ori_start_size = origin_start_indexes.size();
   for (size_t i = ori_start_size; i < input_dims.size(); i++) {
     origin_start_indexes.emplace_back(Symbol(0));
     origin_strides_indexes.emplace_back(Symbol(1));
   }
   origin_start_indexes.resize(input_dims.size());
   origin_strides_indexes.resize(input_dims.size());
-  GE_ASSERT_SUCCESS(NormalizeInput(origin_start_indexes, input_dims));
   index_input.start_indexes.clear();
   index_input.strides_indexes.clear();
   int64_t start_index_pos = 0L;
@@ -160,10 +190,18 @@ Status FillMissionIndex(const std::pair<int64_t, int64_t> &ellipsis_mask_range,
       }
       continue;
     }
-    if (EXPECT_SYMBOL_LT(origin_start_indexes[start_index_pos], input_dims[i])) {
-      index_input.start_indexes.emplace_back(origin_start_indexes[start_index_pos]);
+    const uint64_t mask_bit =
+        (start_index_pos >= 0L && start_index_pos < 64L) ? (1ULL << static_cast<uint64_t>(start_index_pos)) : 0ULL;
+    const bool has_begin_mask = (static_cast<uint64_t>(strided_slice_attr.begin_mask) & mask_bit) != 0ULL;
+    if (has_begin_mask) {
+      int64_t strides_value = 0L;
+      GE_ASSERT_TRUE(origin_strides_indexes[start_index_pos].GetConstValue(strides_value));
+      index_input.start_indexes.emplace_back((strides_value > 0L) ? Symbol(0) : input_dims[i] - Symbol(1));
+    } else if (static_cast<size_t>(start_index_pos) >= ori_start_size) {
+      index_input.start_indexes.emplace_back(Symbol(0));
     } else {
-      index_input.start_indexes.emplace_back(input_dims[i]);
+      index_input.start_indexes.emplace_back(
+          NormalizeAndClampStartIndex(origin_start_indexes[start_index_pos], input_dims[i]));
     }
     index_input.strides_indexes.emplace_back(origin_strides_indexes[start_index_pos]);
     start_index_pos++;
@@ -171,40 +209,13 @@ Status FillMissionIndex(const std::pair<int64_t, int64_t> &ellipsis_mask_range,
   return ge::SUCCESS;
 }
 
-Status HandleBeginMask(const StridedSliceMaskAttr &strided_slice_attr, const std::vector<Expression> &input_dims,
-                       const std::pair<int64_t, int64_t> &ellipsis_mask_range, StrdedSliceIndexInputs &index_input) {
-  if (strided_slice_attr.begin_mask == 0U) {
-    GELOGI("begin_mask is 0, skip HandleBeginMask.");
-    return SUCCESS;
-  }
-  uint64_t mask_pos = 0U;
-  for (size_t i = 0UL; i < index_input.start_indexes.size(); i++) {
-    if (IsInEllipsisMaskRange(ellipsis_mask_range, static_cast<int64_t>(i))) {
-      if (static_cast<int64_t>(i) == ellipsis_mask_range.first) {
-        mask_pos++;
-      }
-      continue;
-    }
-    int64_t strides_value = 0L;
-    GE_ASSERT_TRUE(index_input.strides_indexes[i].GetConstValue(strides_value));
-    if ((static_cast<uint64_t>(strided_slice_attr.begin_mask) & (1 << mask_pos)) > 0) {
-      index_input.start_indexes[i] = (strides_value > 0) ? Symbol(0) : input_dims[i] - Symbol(1);
-    }
-    mask_pos++;
-  }
-  return SUCCESS;
-}
-
 Status HandleMaskAttr(const std::pair<int64_t, int64_t> &ellipsis_mask_range,
                       const std::vector<Expression> &input_append_axis_shape,
                       const StridedSliceMaskAttr &strided_slice_attr, StrdedSliceIndexInputs &index_input) {
   // 处理ellipsis_mask
   GE_ASSERT_SUCCESS(HandleEllipsisMask(ellipsis_mask_range.first, index_input));
-  // 补充缺省的index维度
-  GE_ASSERT_SUCCESS(FillMissionIndex(ellipsis_mask_range, input_append_axis_shape, index_input));
-  // 处理begin_mask
-  HandleBeginMask(strided_slice_attr, input_append_axis_shape, ellipsis_mask_range, index_input);
-  return SUCCESS;
+  // 补充缺省的index维度并优先处理 begin_mask，避免在被覆盖的 begin 上生成无效 guard
+  return FillMissionIndex(ellipsis_mask_range, input_append_axis_shape, strided_slice_attr, index_input);
 }
 }  // namespace
 

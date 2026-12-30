@@ -1530,9 +1530,9 @@ TEST_F(SymbolicShapeInferenceUT, InferShapeForBroadCastGraphWithGuard) {
   td1.SetOriginShape(shape1);
   ge::Tensor tensor1{td1};
   input_vec.emplace_back(ge::TensorAdapter::AsGeTensor(tensor1));
-  const std::set<std::string> expect_guard = {"ExpectNe(1, s4)", "ExpectEq(3, s3)", "ExpectEq(s0, s2)",
-                                              "ExpectNe(1, s1)", "ExpectNe(0, s0)", "ExpectNe(0, s1)",
-                                              "ExpectNe(0, s2)", "ExpectNe(0, s3)", "ExpectNe(0, s4)"};
+  const std::set<std::string> expect_guard = {"ExpectEq(3, s3)", "ExpectEq(s0, s2)", "ExpectNe(0, s0)",
+                                              "ExpectNe(0, s1)", "ExpectNe(0, s2)",  "ExpectNe(0, s3)",
+                                              "ExpectNe(0, s4)"};
   std::vector<Expression> expect_output_shape = {Symbol("s2"), Symbol("s1"), Symbol(3), Symbol("s4")};
   ExpectNodeInfo expect_node1("Add", expect_output_shape, expect_guard, {}, {});
   std::vector<ExpectNodeInfo> expect_node_vec;
@@ -2311,9 +2311,9 @@ TEST_F(SymbolicShapeInferenceUT, InferShapeForBatchMatmulGraphWithGuard) {
   td1.SetOriginShape(shape1);
   ge::Tensor tensor1{td1};
   input_vec.emplace_back(ge::TensorAdapter::AsGeTensor(tensor1));
-  const std::set<std::string> expect_guard = {
-      "ExpectEq(1, s6)", "ExpectNe(3, s6)", "ExpectNe(1, s5)", "ExpectNe(1, s2)", "ExpectNe(0, s0)", "ExpectNe(0, s1)",
-      "ExpectNe(0, s2)", "ExpectNe(0, s3)", "ExpectNe(0, s4)", "ExpectNe(0, s5)", "ExpectNe(0, s6)", "ExpectNe(0, s7)"};
+  const std::set<std::string> expect_guard = {"ExpectEq(1, s6)", "ExpectNe(0, s0)", "ExpectNe(0, s1)",
+                                              "ExpectNe(0, s2)", "ExpectNe(0, s3)", "ExpectNe(0, s4)",
+                                              "ExpectNe(0, s5)", "ExpectNe(0, s6)", "ExpectNe(0, s7)"};
   const std::set<std::string> expect_assert = {"ExpectEq(2, s4)"};
   const std::vector<Expression> expect_symbol_output_shape = {Symbol("s0"), Symbol("s1"), Symbol("s5"), Symbol("s2"),
                                                               Symbol(3),    Symbol("s3"), Symbol("s7")};
@@ -4118,7 +4118,7 @@ TEST_F(SymbolicShapeInferenceUT, InferShapeForExpandSymbolDiff) {
 
   input_vec.emplace_back(ge::TensorAdapter::AsGeTensor(tensor0));
 
-  std::vector<Expression> expect_dims = {Symbol(0), Symbol(1), Symbol(1), Symbol("s1")};
+  std::vector<Expression> expect_dims = {Symbol(0), Symbol(1), Symbol("s0"), Symbol("s1")};
   ExpectNodeInfo expect_node("Expand", expect_dims, {}, {}, {});
   std::vector<ExpectNodeInfo> expect_node_vec;
   expect_node_vec.push_back(expect_node);

@@ -11,6 +11,7 @@
 #include <string>
 #include "common/checker.h"
 #include "graph/symbolizer/symbolic.h"
+#include "graph/symbolizer/symbolic_utils.h"
 #include "common/framework_types_internal.h"
 #include "graph/optimize/symbolic/infer_symbolic_shape/symbolic_infer_util.h"
 #include "exe_graph/runtime/infer_symbol_context.h"
@@ -85,6 +86,7 @@ struct Conv2DAttrs {
   Expression padb{kSymbolZero};
   Expression padl{kSymbolZero};
   Expression padr{kSymbolZero};
+  bool is_same_padding{false};
 };
 
 ge::graphStatus GetConv2DXShapeDim(const gert::InferSymbolContext *context, Conv2DInputShapes &x_shapes) {
@@ -289,30 +291,6 @@ ge::graphStatus GetConv2DDilations(const gert::InferSymbolContext *context, Conv
   return ge::GRAPH_SUCCESS;
 }
 
-ge::graphStatus CutPads(const Conv2DInputShapes &x_shapes, const Conv2DInputShapes &w_shapes, Conv2DAttrs &attrs) {
-  // 当输出尺寸恰好为 1 时，存在“右/下侧 pad 过量但不改变输出”的场景。
-  // 这里把可裁掉的余量从 bottom/right 中扣除，目的：
-  // 1) 保持与 host 端推导一致；
-  // 2) 让符号表达式更简洁，减少后续不必要约束。
-  const Expression ho =
-      (x_shapes.ih + attrs.padt + attrs.padb - (w_shapes.ih - kSymbolOne) * attrs.dilh - kSymbolOne) / attrs.strh +
-      kSymbolOne;
-  Expression hr = (x_shapes.ih + attrs.padt + attrs.padb - (w_shapes.ih - kSymbolOne) * attrs.dilh - kSymbolOne);
-  hr = sym::Mod(hr, attrs.strh);
-  if (EXPECT_SYMBOL_EQ(ho, kSymbolOne) && EXPECT_SYMBOL_LE(hr, attrs.padb)) {
-    attrs.padb = attrs.padb - hr;
-  }
-  const Expression wo =
-      (x_shapes.iw + attrs.padl + attrs.padr - (w_shapes.iw - kSymbolOne) * attrs.dilw - kSymbolOne) / attrs.strw +
-      kSymbolOne;
-  Expression wr = (x_shapes.iw + attrs.padl + attrs.padr - (w_shapes.iw - kSymbolOne) * attrs.dilw - kSymbolOne);
-  wr = sym::Mod(wr, attrs.strw);
-  if (EXPECT_SYMBOL_EQ(wo, kSymbolOne) && EXPECT_SYMBOL_LE(wr, attrs.padr)) {
-    attrs.padr = attrs.padr - wr;
-  }
-  return ge::GRAPH_SUCCESS;
-}
-
 ge::graphStatus CheckPositivePads(const Conv2DAttrs &conv2d_attrs) {
   ASSERT_SYMBOL_GE(conv2d_attrs.padt, kSymbolZero);
   ASSERT_SYMBOL_GE(conv2d_attrs.padb, kSymbolZero);
@@ -328,68 +306,7 @@ void SetAllPadsZero(Conv2DAttrs &conv2d_attrs) {
   conv2d_attrs.padr = kSymbolZero;
 }
 
-Expression InferSameModePadNeeded(const Expression &input, const Expression &kernel, const Expression &stride,
-                                  const Expression &dilation) {
-  const auto tails = sym::Mod(input, stride);
-  const auto dk = dilation * (kernel - kSymbolOne) + kSymbolOne;
-  if (EXPECT_SYMBOL_GT(tails, kSymbolZero)) {
-    return dk - tails;
-  }
-  return dk - stride;
-}
-
-void SplitPadByMode(const Expression &pad, const bool same_lower, Expression &pad_begin, Expression &pad_end) {
-  if (!EXPECT_SYMBOL_GT(pad, kSymbolZero)) {
-    pad_begin = kSymbolZero;
-    pad_end = kSymbolZero;
-    return;
-  }
-  const auto half = sym::Floor(pad / kSymbolTwo);
-  const auto rem = sym::Mod(pad, kSymbolTwo);
-  if (same_lower) {
-    pad_begin = half + rem;
-    pad_end = half;
-    return;
-  }
-  pad_begin = half;
-  pad_end = half + rem;
-}
-
-ge::graphStatus InferConv2DSameModePads(const Conv2DInputShapes &x_shapes, const Conv2DInputShapes &w_shapes,
-                                        const std::string &padding_mode, Conv2DAttrs &conv2d_attrs) {
-  const auto pad_h = InferSameModePadNeeded(x_shapes.ih, w_shapes.ih, conv2d_attrs.strh, conv2d_attrs.dilh);
-  const auto pad_w = InferSameModePadNeeded(x_shapes.iw, w_shapes.iw, conv2d_attrs.strw, conv2d_attrs.dilw);
-  const bool same_lower = (padding_mode == "SAME_LOWER");
-  SplitPadByMode(pad_h, same_lower, conv2d_attrs.padt, conv2d_attrs.padb);
-  SplitPadByMode(pad_w, same_lower, conv2d_attrs.padl, conv2d_attrs.padr);
-  return ge::GRAPH_SUCCESS;
-}
-
-ge::graphStatus InferConv2DPadsWithLegacySame(const Conv2DInputShapes &x_shapes, const Conv2DInputShapes &w_shapes,
-                                              Conv2DAttrs &conv2d_attrs) {
-  const auto tails_h = sym::Mod(x_shapes.ih, conv2d_attrs.strh);
-  const auto tails_w = sym::Mod(x_shapes.iw, conv2d_attrs.strw);
-  const auto dk_h = conv2d_attrs.dilh * (w_shapes.ih - kSymbolOne) + kSymbolOne;
-  const auto dk_w = conv2d_attrs.dilw * (w_shapes.iw - kSymbolOne) + kSymbolOne;
-  auto pad_h = kSymbolZero;
-  auto pad_w = kSymbolZero;
-  if (EXPECT_SYMBOL_GT(tails_h, kSymbolZero)) {
-    pad_h = dk_h - tails_h;
-  } else {
-    pad_h = dk_h - conv2d_attrs.strh;
-  }
-  if (EXPECT_SYMBOL_GT(tails_w, kSymbolZero)) {
-    pad_w = dk_w - tails_w;
-  } else {
-    pad_w = dk_w - conv2d_attrs.strw;
-  }
-  SplitPadByMode(pad_h, false, conv2d_attrs.padt, conv2d_attrs.padb);
-  SplitPadByMode(pad_w, false, conv2d_attrs.padl, conv2d_attrs.padr);
-  return ge::GRAPH_SUCCESS;
-}
-
-ge::graphStatus InferConv2DPadsWithPadding(const size_t pad_size, const Conv2DInputShapes &x_shapes,
-                                           const Conv2DInputShapes &w_shapes, const std::string &padding_mode,
+ge::graphStatus InferConv2DPadsWithPadding(const size_t pad_size, const std::string &padding_mode,
                                            const bool is_conv2dv2, Conv2DAttrs &conv2d_attrs) {
   if (padding_mode.empty()) {
     return ge::GRAPH_SUCCESS;  // no padding on node, return
@@ -400,7 +317,9 @@ ge::graphStatus InferConv2DPadsWithPadding(const size_t pad_size, const Conv2DIn
       return ge::GRAPH_SUCCESS;
     }
     if (padding_mode == "SAME") {
-      return InferConv2DPadsWithLegacySame(x_shapes, w_shapes, conv2d_attrs);
+      conv2d_attrs.is_same_padding = true;
+      SetAllPadsZero(conv2d_attrs);
+      return ge::GRAPH_SUCCESS;
     }
     if (padding_mode == "VALID") {
       SetAllPadsZero(conv2d_attrs);
@@ -414,7 +333,9 @@ ge::graphStatus InferConv2DPadsWithPadding(const size_t pad_size, const Conv2DIn
     return ge::GRAPH_SUCCESS;
   }
   if ((padding_mode == "SAME") || (padding_mode == "SAME_UPPER") || (padding_mode == "SAME_LOWER")) {
-    return InferConv2DSameModePads(x_shapes, w_shapes, padding_mode, conv2d_attrs);
+    conv2d_attrs.is_same_padding = true;
+    SetAllPadsZero(conv2d_attrs);
+    return ge::GRAPH_SUCCESS;
   }
   if (padding_mode == "VALID") {
     SetAllPadsZero(conv2d_attrs);
@@ -426,8 +347,7 @@ ge::graphStatus InferConv2DPadsWithPadding(const size_t pad_size, const Conv2DIn
   return ge::PARAM_INVALID;
 }
 
-ge::graphStatus GetConv2DPads(const gert::InferSymbolContext *context, const Conv2DInputShapes &x_shapes,
-                              const Conv2DInputShapes &w_shapes, Conv2DAttrs &conv2d_attrs) {
+ge::graphStatus GetConv2DPads(const gert::InferSymbolContext *context, Conv2DAttrs &conv2d_attrs) {
   GE_ASSERT_NOTNULL(context);
   const gert::RuntimeAttrs *attrs = context->GetAttrs();
   GE_ASSERT_NOTNULL(attrs);
@@ -453,12 +373,8 @@ ge::graphStatus GetConv2DPads(const gert::InferSymbolContext *context, const Con
     const bool is_conv2dv2 =
         (node_type != nullptr) && (std::string(node_type) == "Conv2DV2" || std::string(node_type) == "ExtendConv2D");
 
-    GE_ASSERT_GRAPH_SUCCESS(
-        InferConv2DPadsWithPadding(pads_size, x_shapes, w_shapes, padding_ptr, is_conv2dv2, conv2d_attrs));
+    GE_ASSERT_GRAPH_SUCCESS(InferConv2DPadsWithPadding(pads_size, padding_ptr, is_conv2dv2, conv2d_attrs));
   }
-  // >>> start: cut off right/bottom pad when output size is 1
-  CutPads(x_shapes, w_shapes, conv2d_attrs);
-  // <<< end: cut off right/bottom pad when output size is 1
   return CheckPositivePads(conv2d_attrs);
 }
 
@@ -534,11 +450,20 @@ ge::graphStatus SetConv2DOutputSymbolShape(gert::InferSymbolContext *context, co
 void InferOutputIsZeroTensor(const Conv2DInputShapes &x_shapes, const Conv2DInputShapes &w_shapes,
                              Conv2DOutputShape &y_shape) {
   // 只要输入特征图或卷积核的关键维度出现 0，输出进入 zero tensor 路径。
-  // 这不是错误场景，而是框架允许的退化形态。
-  if (EXPECT_SYMBOL_EQ(x_shapes.in, kSymbolZero) || EXPECT_SYMBOL_EQ(x_shapes.ic, kSymbolZero) ||
-      EXPECT_SYMBOL_EQ(x_shapes.ih, kSymbolZero) || EXPECT_SYMBOL_EQ(x_shapes.iw, kSymbolZero) ||
-      EXPECT_SYMBOL_EQ(w_shapes.in, kSymbolZero) || EXPECT_SYMBOL_EQ(w_shapes.ic, kSymbolZero)) {
-    // input is zero tensor
+  // 优先基于已有静态约束短路，剩余未知维度使用复合 LogicalOr 避免 C++ 短路求值撕裂 guard。
+  const std::vector<Expression> key_dims = {x_shapes.in, x_shapes.ic, x_shapes.ih,
+                                            x_shapes.iw, w_shapes.in, w_shapes.ic};
+  std::vector<Expression> eq_zero_exprs;
+  for (const auto &dim : key_dims) {
+    if (SymbolicUtils::StaticCheckEq(dim, kSymbolZero) == TriBool::kTrue) {
+      y_shape.is_zero_tensor = true;
+      return;
+    }
+    if (SymbolicUtils::StaticCheckNe(dim, kSymbolZero) != TriBool::kTrue) {
+      eq_zero_exprs.emplace_back(sym::Eq(dim, kSymbolZero));
+    }
+  }
+  if (!eq_zero_exprs.empty() && EXPECT_SYMBOL_CHECK(sym::LogicalOr(eq_zero_exprs), __FILE__, __LINE__)) {
     y_shape.is_zero_tensor = true;
   }
 }
@@ -553,8 +478,17 @@ ge::graphStatus CheckOutputZeroTensor(const Conv2DOutputShape &y_shape) {
   ASSERT_SYMBOL_GE(y_shape.oc, kSymbolZero);
   ASSERT_SYMBOL_GE(y_shape.oh, kSymbolZero);
   ASSERT_SYMBOL_GE(y_shape.ow, kSymbolZero);
-  if (EXPECT_SYMBOL_NE(y_shape.on, kSymbolZero) && EXPECT_SYMBOL_NE(y_shape.oc, kSymbolZero) &&
-      EXPECT_SYMBOL_NE(y_shape.oh, kSymbolZero) && EXPECT_SYMBOL_NE(y_shape.ow, kSymbolZero)) {
+  const std::vector<Expression> out_dims = {y_shape.on, y_shape.oc, y_shape.oh, y_shape.ow};
+  std::vector<Expression> ne_zero_exprs;
+  for (const auto &dim : out_dims) {
+    if (SymbolicUtils::StaticCheckEq(dim, kSymbolZero) == TriBool::kTrue) {
+      return ge::GRAPH_SUCCESS;
+    }
+    if (SymbolicUtils::StaticCheckNe(dim, kSymbolZero) != TriBool::kTrue) {
+      ne_zero_exprs.emplace_back(sym::Ne(dim, kSymbolZero));
+    }
+  }
+  if (ne_zero_exprs.empty() || EXPECT_SYMBOL_CHECK(sym::LogicalAnd(ne_zero_exprs), __FILE__, __LINE__)) {
     GELOGE(PARAM_INVALID,
            "output shape should be zero tensor but dims are not zero, dims: on = %s, oc = %s, oh = %s, ow = %s",
            y_shape.on.Str().get(), y_shape.oc.Str().get(), y_shape.oh.Str().get(), y_shape.ow.Str().get());
@@ -566,7 +500,11 @@ ge::graphStatus CheckOutputZeroTensor(const Conv2DOutputShape &y_shape) {
 ge::graphStatus CheckFcKcEqualInZeroTensor(const Conv2DInputShapes &x_shapes, const Conv2DInputShapes &w_shapes) {
   // 当 ic/kc 存在 0 时，额外保持 x.ic 与 w.ic 的一致性约束，
   // 防止 zero tensor 场景下出现“通道语义不一致但被掩盖”的情况。
-  if (EXPECT_SYMBOL_NE(x_shapes.ic, kSymbolZero) && EXPECT_SYMBOL_NE(w_shapes.ic, kSymbolZero)) {
+  if (SymbolicUtils::StaticCheckNe(x_shapes.ic, kSymbolZero) == TriBool::kTrue &&
+      SymbolicUtils::StaticCheckNe(w_shapes.ic, kSymbolZero) == TriBool::kTrue) {
+    return ge::GRAPH_SUCCESS;
+  }
+  if (EXPECT_SYMBOL_AND(sym::Ne(x_shapes.ic, kSymbolZero), sym::Ne(w_shapes.ic, kSymbolZero))) {
     return ge::GRAPH_SUCCESS;
   }
   ASSERT_SYMBOL_EQ(x_shapes.ic, w_shapes.ic);
@@ -621,16 +559,26 @@ graphStatus InferShape4Conv2D(gert::InferSymbolContext *context) {
   Conv2DAttrs conv2d_attrs;
   GE_ASSERT_GRAPH_SUCCESS(GetConv2DStrides(context, conv2d_attrs));
   GE_ASSERT_GRAPH_SUCCESS(GetConv2DDilations(context, conv2d_attrs));
-  GE_ASSERT_GRAPH_SUCCESS(GetConv2DPads(context, x_shapes, w_shapes, conv2d_attrs));
+  GE_ASSERT_GRAPH_SUCCESS(GetConv2DPads(context, conv2d_attrs));
 
-  // 标准 Conv2D 公式：
+  // SAME/SAME_UPPER/SAME_LOWER 直接用 ceil(in / stride) 表达，避免 Mod(in, stride) 锁死奇偶性 guard；
+  // 其余模式沿用标准卷积公式：
   // out = floor((in + pad_before + pad_after - dilation * (kernel - 1) - 1) / stride) + 1
-  Expression ih_pad =
-      x_shapes.ih + conv2d_attrs.padt + conv2d_attrs.padb - conv2d_attrs.dilh * (w_shapes.ih - kSymbolOne) - kSymbolOne;
-  Expression iw_pad =
-      x_shapes.iw + conv2d_attrs.padl + conv2d_attrs.padr - conv2d_attrs.dilw * (w_shapes.iw - kSymbolOne) - kSymbolOne;
-  Expression oh = sym::Floor(ih_pad / conv2d_attrs.strh) + kSymbolOne;
-  Expression ow = sym::Floor(iw_pad / conv2d_attrs.strw) + kSymbolOne;
+  Expression ih_pad{kSymbolZero};
+  Expression iw_pad{kSymbolZero};
+  Expression oh{kSymbolZero};
+  Expression ow{kSymbolZero};
+  if (conv2d_attrs.is_same_padding) {
+    oh = sym::Ceiling(x_shapes.ih / conv2d_attrs.strh);
+    ow = sym::Ceiling(x_shapes.iw / conv2d_attrs.strw);
+  } else {
+    ih_pad = x_shapes.ih + conv2d_attrs.padt + conv2d_attrs.padb - conv2d_attrs.dilh * (w_shapes.ih - kSymbolOne) -
+             kSymbolOne;
+    iw_pad = x_shapes.iw + conv2d_attrs.padl + conv2d_attrs.padr - conv2d_attrs.dilw * (w_shapes.iw - kSymbolOne) -
+             kSymbolOne;
+    oh = sym::Floor(ih_pad / conv2d_attrs.strh) + kSymbolOne;
+    ow = sym::Floor(iw_pad / conv2d_attrs.strw) + kSymbolOne;
+  }
   Conv2DOutputShape y_shape;
   y_shape.on = x_shapes.in;
   // 若已知 x.ic 为 0，则输出通道强制为 0；否则取 filter 的输出通道数。
@@ -640,9 +588,8 @@ graphStatus InferShape4Conv2D(gert::InferSymbolContext *context) {
   InferOutputIsZeroTensor(x_shapes, w_shapes, y_shape);
   GE_ASSERT_GRAPH_SUCCESS(CheckFcKcEqualInZeroTensor(x_shapes, w_shapes));
 
-  // zero tensor 输入是框架允许的合法路径：
-  // 跳过 ih/iw 的 padded-size 合法性检查，转由 zero-tensor 规则校验。
-  if (!y_shape.is_zero_tensor) {
+  // zero tensor 输入及 SAME 模式跳过 padded-size 下界检查
+  if (!y_shape.is_zero_tensor && !conv2d_attrs.is_same_padding) {
     GE_ASSERT_GRAPH_SUCCESS(CheckConv2DInputWithPad(ih_pad, iw_pad));
   }
   GE_ASSERT_GRAPH_SUCCESS(CheckOutputZeroTensor(y_shape));

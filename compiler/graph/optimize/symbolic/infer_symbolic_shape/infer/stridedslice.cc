@@ -70,6 +70,56 @@ bool IsIndexSentinelMin(const int64_t index_const) {
   return index_const == std::numeric_limits<int64_t>::min() || index_const == std::numeric_limits<int32_t>::min();
 }
 
+Status ClampIndexLowerBound(const Expression &normalized, const Expression &lower, const bool require_hint,
+                            Expression &index_value, bool &clamped) {
+  if (SymbolicUtils::StaticCheckLe(normalized, lower) == TriBool::kTrue) {
+    index_value = lower;
+    clamped = true;
+    return SUCCESS;
+  }
+  if (SymbolicUtils::StaticCheckLe(lower, normalized) == TriBool::kTrue) {
+    clamped = false;
+    return SUCCESS;
+  }
+  int64_t norm_hint = 0L;
+  int64_t lower_hint = 0L;
+  const bool has_hint = normalized.GetHint(norm_hint) && lower.GetHint(lower_hint);
+  if (require_hint) {
+    // 与下界关系未知：hint 不可得属异常场景，直接断言暴露，禁止无 guard 原始索引进入输出 shape
+    GE_ASSERT_TRUE(has_hint, "StridedSlice symbolic infer: index lower bound hint is unavailable, index=%s.",
+                   normalized.Str().get());
+  }
+  clamped =
+      has_hint && norm_hint < lower_hint ? EXPECT_SYMBOL_LE(normalized, lower) : !EXPECT_SYMBOL_LE(lower, normalized);
+  if (clamped) {
+    index_value = lower;
+  }
+  return SUCCESS;
+}
+
+Status ClampIndexUpperBound(const Expression &normalized, const Expression &upper, const bool require_hint,
+                            Expression &index_value) {
+  if (SymbolicUtils::StaticCheckLe(normalized, upper) == TriBool::kTrue) {
+    index_value = normalized;
+    return SUCCESS;
+  }
+  if (SymbolicUtils::StaticCheckLe(upper, normalized) == TriBool::kTrue) {
+    index_value = upper;
+    return SUCCESS;
+  }
+  int64_t norm_hint = 0L;
+  int64_t upper_hint = 0L;
+  const bool has_hint = normalized.GetHint(norm_hint) && upper.GetHint(upper_hint);
+  if (require_hint) {
+    // 与上界关系未知：hint 不可得属异常场景，直接断言暴露（同上）
+    GE_ASSERT_TRUE(has_hint, "StridedSlice symbolic infer: index upper bound hint is unavailable, index=%s.",
+                   normalized.Str().get());
+  }
+  index_value = has_hint && norm_hint < upper_hint ? (EXPECT_SYMBOL_LE(normalized, upper) ? normalized : upper)
+                                                   : (EXPECT_SYMBOL_LE(upper, normalized) ? upper : normalized);
+  return SUCCESS;
+}
+
 Status CalculateConstIndexValue(const Expression &index_input, const Expression &input_dim, const int64_t index_const,
                                 const bool negative_stride, const bool is_begin, Expression &index_value) {
   const Expression lower = negative_stride ? Symbol(-1) : kSymbolZero;
@@ -93,14 +143,14 @@ Status CalculateConstIndexValue(const Expression &index_input, const Expression 
   // Preserve the hint-selected branch and emit the corresponding guard.
   // Building an unconditional Min/Max here loses the exact symbolic input
   // expression (for example, end=5 with a dimension s0 whose hint is 4).
-  if (index_const < 0L && EXPECT_SYMBOL_LT(normalized, lower)) {
-    index_value = lower;
-  } else if (negative_stride) {
-    index_value = EXPECT_SYMBOL_LT(upper, normalized) ? upper : normalized;
-  } else {
-    index_value = EXPECT_SYMBOL_LT(normalized, upper) ? normalized : upper;
+  if (index_const < 0L) {
+    bool clamped = false;
+    GE_CHK_STATUS_RET_NOLOG(ClampIndexLowerBound(normalized, lower, false, index_value, clamped));
+    if (clamped) {
+      return SUCCESS;
+    }
   }
-  return SUCCESS;
+  return ClampIndexUpperBound(normalized, upper, false, index_value);
 }
 
 Status CalculateSymbolicIndexValue(const Expression &index_input, const Expression &input_dim,
@@ -127,38 +177,12 @@ Status CalculateSymbolicIndexValue(const Expression &index_input, const Expressi
                    "StridedSlice symbolic infer: index sign hint is unavailable, index=%s.", index_input.Str().get());
     normalized = EXPECT_SYMBOL_LT(index_input, kSymbolZero) ? (index_input + input_dim) : index_input;
   }
-  const auto below_lower = SymbolicUtils::StaticCheckLt(normalized, lower);
-  if (below_lower == TriBool::kTrue) {
-    index_value = lower;
+  bool clamped = false;
+  GE_CHK_STATUS_RET_NOLOG(ClampIndexLowerBound(normalized, lower, true, index_value, clamped));
+  if (clamped) {
     return SUCCESS;
   }
-  if (below_lower == TriBool::kUnknown) {
-    // 与下界关系未知：hint 不可得属异常场景，直接断言暴露（同上）
-    bool below_lower_hint = false;
-    GE_ASSERT_TRUE(ge::sym::Lt(normalized, lower).GetHint(below_lower_hint),
-                   "StridedSlice symbolic infer: index lower bound hint is unavailable, index=%s.",
-                   normalized.Str().get());
-    if (EXPECT_SYMBOL_LT(normalized, lower)) {
-      index_value = lower;
-      return SUCCESS;
-    }
-  }
-  const auto above_upper = SymbolicUtils::StaticCheckLt(upper, normalized);
-  if (above_upper == TriBool::kTrue) {
-    index_value = upper;
-    return SUCCESS;
-  }
-  if (above_upper == TriBool::kUnknown) {
-    // 与上界关系未知：hint 不可得属异常场景，直接断言暴露（同上）
-    bool above_upper_hint = false;
-    GE_ASSERT_TRUE(ge::sym::Lt(upper, normalized).GetHint(above_upper_hint),
-                   "StridedSlice symbolic infer: index upper bound hint is unavailable, index=%s.",
-                   normalized.Str().get());
-    index_value = EXPECT_SYMBOL_LT(upper, normalized) ? upper : normalized;
-    return SUCCESS;
-  }
-  index_value = normalized;
-  return SUCCESS;
+  return ClampIndexUpperBound(normalized, upper, true, index_value);
 }
 
 Status CalculateIndexValue(const Expression &index_input, const Expression &input_dim, const Expression &stride,
@@ -343,16 +367,33 @@ bool ShouldFillFullRange(const StrdedSliceIndexInputs &index_input, const int64_
 }
 
 Status ResolveAxisRange(const Expression &origin_start, const Expression &origin_end, const Expression &origin_stride,
-                        const Expression &input_dim, const bool fill_full_range, Expression &begin_value,
+                        const Expression &input_dim, const bool fill_full_range, const bool has_begin_mask,
+                        const bool has_end_mask, const bool has_shrink_mask, Expression &begin_value,
                         Expression &end_value) {
   if (fill_full_range) {
     begin_value = Symbol(0);
     end_value = input_dim;
     return SUCCESS;
   }
-  auto ret = CalculateIndexValue(origin_start, input_dim, origin_stride, true, begin_value);
-  if (ret != SUCCESS) {
-    return ret;
+  int64_t stride_value = 0L;
+  if (has_begin_mask || has_end_mask || has_shrink_mask) {
+    if (SymbolicInferUtil::TryGetConstInt(origin_stride, stride_value) != GRAPH_SUCCESS || stride_value == 0L) {
+      GELOGW("StridedSlice symbolic infer unsupported: stride is not a non-zero integer constant.");
+      return UNSUPPORTED;
+    }
+  }
+  if (has_begin_mask) {
+    begin_value = (stride_value > 0L) ? Symbol(0) : input_dim - Symbol(1);
+  } else {
+    GE_CHK_STATUS_RET_NOLOG(CalculateIndexValue(origin_start, input_dim, origin_stride, true, begin_value));
+  }
+  if (has_shrink_mask) {
+    end_value = begin_value + Symbol(1);
+    return SUCCESS;
+  }
+  if (has_end_mask) {
+    end_value = (stride_value > 0L) ? input_dim : Symbol(-1);
+    return SUCCESS;
   }
   return CalculateIndexValue(origin_end, input_dim, origin_stride, false, end_value);
 }
@@ -420,7 +461,8 @@ bool TryAppendNonSpecAxis(const size_t i, const std::pair<int64_t, int64_t> &ell
 }
 
 Status FillMissionIndex(const std::pair<int64_t, int64_t> &ellipsis_mask_range,
-                        const std::vector<Expression> &input_dims, StrdedSliceIndexInputs &index_input) {
+                        const std::vector<Expression> &input_dims, const StridedSliceAttr &strided_slice_attr,
+                        StrdedSliceIndexInputs &index_input) {
   const auto sparse_spec_size = index_input.start_indexes.size();
   std::vector<Expression> origin_start_indexes;
   std::vector<Expression> origin_end_indexes;
@@ -438,11 +480,16 @@ Status FillMissionIndex(const std::pair<int64_t, int64_t> &ellipsis_mask_range,
     }
     const bool fill_full_range =
         ShouldFillFullRange(index_input, start_index_pos, ellipsis_mask_range, i, sparse_spec_size);
+    const uint64_t mask_bit =
+        (start_index_pos >= 0L && start_index_pos < 64L) ? (1ULL << static_cast<uint64_t>(start_index_pos)) : 0ULL;
+    const bool has_begin_mask = (static_cast<uint64_t>(strided_slice_attr.begin_mask) & mask_bit) != 0ULL;
+    const bool has_end_mask = (static_cast<uint64_t>(strided_slice_attr.end_mask) & mask_bit) != 0ULL;
+    const bool has_shrink_mask = (static_cast<uint64_t>(strided_slice_attr.shrink_axis_mask) & mask_bit) != 0ULL;
     Expression begin_value;
     Expression end_value;
-    const auto ret = ResolveAxisRange(origin_start_indexes[start_index_pos], origin_end_indexes[start_index_pos],
-                                      origin_strides_indexes[start_index_pos], input_dims[i], fill_full_range,
-                                      begin_value, end_value);
+    const Status ret = ResolveAxisRange(origin_start_indexes[start_index_pos], origin_end_indexes[start_index_pos],
+                                        origin_strides_indexes[start_index_pos], input_dims[i], fill_full_range,
+                                        has_begin_mask, has_end_mask, has_shrink_mask, begin_value, end_value);
     if (ret != SUCCESS) {
       return ret;
     }
@@ -467,43 +514,6 @@ Status FillMissionIndex(const std::pair<int64_t, int64_t> &ellipsis_mask_range,
   GELOGD("strides index after insert handle fill missing: %s",
          SymbolicInferUtil::VectorExpressionToStr(index_input.strides_indexes).c_str());
   return ge::SUCCESS;
-}
-
-Status HandleBeginEndMask(const StridedSliceAttr &strided_slice_attr, const std::vector<Expression> &input_dims,
-                          const std::pair<int64_t, int64_t> &ellipsis_mask_range, StrdedSliceIndexInputs &index_input) {
-  uint64_t mask_pos = 0ULL;
-  for (size_t i = 0UL; i < index_input.start_indexes.size(); i++) {
-    // A zero-width ellipsis occupies one mask position but no physical axis.
-    if (ellipsis_mask_range.first == ellipsis_mask_range.second &&
-        static_cast<int64_t>(i) == ellipsis_mask_range.first) {
-      mask_pos++;
-    }
-    if (IsInEllipsisMaskRange(ellipsis_mask_range, static_cast<int64_t>(i))) {
-      if (static_cast<int64_t>(i) == ellipsis_mask_range.first) {
-        mask_pos++;
-      }
-      continue;
-    }
-    int64_t strides_value = 0L;
-    if (SymbolicInferUtil::TryGetConstInt(index_input.strides_indexes[i], strides_value) != GRAPH_SUCCESS) {
-      GELOGW("StridedSlice symbolic infer unsupported: stride is not an integer constant.");
-      return UNSUPPORTED;
-    }
-    if ((static_cast<uint64_t>(strided_slice_attr.begin_mask) & (1ULL << mask_pos)) > 0) {
-      index_input.start_indexes[i] = (strides_value > 0) ? Symbol(0) : input_dims[i] - Symbol(1);
-    }
-    if ((static_cast<uint64_t>(strided_slice_attr.end_mask) & (1ULL << mask_pos)) > 0) {
-      index_input.end_indexes[i] = (strides_value > 0) ? input_dims[i] : Symbol(-1);
-    }
-    mask_pos++;
-  }
-  GELOGI("start index after insert handle begin end mask: %s",
-         SymbolicInferUtil::VectorExpressionToStr(index_input.start_indexes).c_str());
-  GELOGI("end index after insert handle begin end mask: %s",
-         SymbolicInferUtil::VectorExpressionToStr(index_input.end_indexes).c_str());
-  GELOGI("strides index after insert handle begin end mask: %s",
-         SymbolicInferUtil::VectorExpressionToStr(index_input.strides_indexes).c_str());
-  return SUCCESS;
 }
 
 Status CalcOutputShape(const int64_t shrink_axis_mask, const std::pair<int64_t, int64_t> &ellipsis_mask_range,
@@ -786,14 +796,8 @@ Status HandleMaskAttr(const std::pair<int64_t, int64_t> &ellipsis_mask_range,
                       const StridedSliceAttr &strided_slice_attr, StrdedSliceIndexInputs &index_input) {
   // 处理ellipsis_mask
   GE_ASSERT_SUCCESS(HandleEllipsisMask(ellipsis_mask_range, input_append_axis_shape, index_input));
-  // 补充缺省的index维度
-  const auto fill_ret = FillMissionIndex(ellipsis_mask_range, input_append_axis_shape, index_input);
-  if (fill_ret != SUCCESS) {
-    return fill_ret;
-  }
-  // 处理begin_mask和end_mask
-  HandleBeginEndMask(strided_slice_attr, input_append_axis_shape, ellipsis_mask_range, index_input);
-  return SUCCESS;
+  // 补充缺省的index维度并优先应用 begin_mask/end_mask/shrink_axis_mask，避免在被丢弃的索引上生成无效 guard
+  return FillMissionIndex(ellipsis_mask_range, input_append_axis_shape, strided_slice_attr, index_input);
 }
 
 graphStatus InferShape4StridedSlice(gert::InferSymbolContext *context) {

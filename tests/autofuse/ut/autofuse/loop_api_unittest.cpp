@@ -15,6 +15,8 @@
 #include "graph/attribute_group/attr_group_symbolic_desc.h"
 #include "graph/debug/ge_attr_define.h"
 #include "graph/utils/graph_utils_ex.h"
+#include "attribute_group/attr_group_shape_env.h"
+#include "expression/testcase/source_stub.h"
 
 #include "compliant_op_desc_builder.h"
 #include "all_ops_cpp.h"
@@ -1382,5 +1384,58 @@ TEST_F(LoopApiUT, StoreIgnoredOutputIsNotExtern) {
   auto ignored = loop::StoreIgnoredOutput(pack->GetOutDataAnchor(0));
   EXPECT_FALSE(ignored.IsExternKernel());
   EXPECT_TRUE(ignored.IsCube());
+}
+
+TEST_F(LoopApiUT, GuardGen_BroadcastStaticOneAndDynamicHintRoutingNoSpuriousNe) {
+  [this]() {
+    auto data0 = es_graph_->CreateInput(0, "data0", nullptr);
+    data0.SetSymbolShape({"1", "s1"});
+    auto relu = es::Relu(data0);
+    relu.SetSymbolShape({"1", "s1"});
+    es_graph_->SetOutput(relu, 0);
+  }();
+  auto graph = es_graph_->Build();
+  auto cg = GraphUtilsEx::GetComputeGraph(*graph);
+  auto relu = cg->FindNode("Relu_0");
+  ASSERT_NE(relu, nullptr);
+
+  auto shape_env = ShapeEnvAttr(ShapeEnvSetting(false, DynamicMode::kDynamic));
+  SetCurShapeEnvContext(&shape_env);
+  GE_MAKE_GUARD(reset_env, []() { SetCurShapeEnvContext(nullptr); });
+  const auto s0 = shape_env.CreateSymbol(8, std::make_shared<GraphInputShapeSourceStub>(0, 0));
+  const auto s1 = shape_env.CreateSymbol(1, std::make_shared<GraphInputShapeSourceStub>(0, 1));
+  const auto s2 = shape_env.CreateSymbol(8, std::make_shared<GraphInputShapeSourceStub>(1, 1));
+
+  auto box = loop::Load(relu->GetInDataAnchor(0));
+  auto bcast = loop::Broadcast(box, {Symbol(1), s1}, {s0, s2});
+  ASSERT_TRUE(bcast.IsValid());
+  const auto &guards = shape_env.GetAllSymbolCheckInfos();
+  ASSERT_EQ(guards.size(), 1U);
+  EXPECT_EQ(std::string(guards[0].expr.Str().get()), "ExpectEq(1, s1)");
+}
+
+TEST_F(LoopApiUT, GuardGen_TransposeDoesNotEliminateDynamicDimWithHintOne) {
+  [this]() {
+    auto data0 = es_graph_->CreateInput(0, "data0", nullptr);
+    data0.SetSymbolShape({"s0", "s1"});
+    auto relu = es::Relu(data0);
+    relu.SetSymbolShape({"s0", "s1"});
+    es_graph_->SetOutput(relu, 0);
+  }();
+  auto graph = es_graph_->Build();
+  auto cg = GraphUtilsEx::GetComputeGraph(*graph);
+  auto relu = cg->FindNode("Relu_0");
+  ASSERT_NE(relu, nullptr);
+
+  auto shape_env = ShapeEnvAttr(ShapeEnvSetting(false, DynamicMode::kDynamic));
+  SetCurShapeEnvContext(&shape_env);
+  GE_MAKE_GUARD(reset_env, []() { SetCurShapeEnvContext(nullptr); });
+  const auto s0 = shape_env.CreateSymbol(1, std::make_shared<GraphInputShapeSourceStub>(0, 0));
+  const auto s1 = shape_env.CreateSymbol(8, std::make_shared<GraphInputShapeSourceStub>(0, 1));
+
+  auto box = loop::Load(relu->GetInDataAnchor(0));
+  auto transposed = loop::Transpose(box, {s0, s1}, {1, 0});
+  EXPECT_NE(transposed.Readable().find("ops.Permute"), std::string::npos);
+  EXPECT_EQ(transposed.Readable().find("ops.Squeeze"), std::string::npos);
 }
 }  // namespace ge

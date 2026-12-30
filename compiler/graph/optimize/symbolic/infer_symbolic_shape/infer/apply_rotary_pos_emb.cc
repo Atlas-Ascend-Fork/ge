@@ -13,6 +13,7 @@
 #include "common/framework_types_internal.h"
 #include "exe_graph/runtime/infer_symbol_context.h"
 #include "graph/optimize/symbolic/infer_symbolic_shape/symbolic_infer_util.h"
+#include "graph/symbolizer/symbolic_utils.h"
 
 namespace ge {
 namespace {
@@ -24,15 +25,29 @@ constexpr size_t kKeyOutputIndex = 1UL;
 
 bool BroadcastDim(const Expression &input_dim, const Expression &other_dim, Expression &output_dim) {
   output_dim = input_dim;
-  if (EXPECT_SYMBOL_OR(sym::Eq(input_dim, other_dim), sym::Eq(other_dim, Symbol(1)))) {
+  if (SymbolicUtils::StaticCheckEq(input_dim, other_dim) == TriBool::kTrue ||
+      SymbolicUtils::StaticCheckEq(other_dim, kSymbolOne) == TriBool::kTrue ||
+      SymbolicUtils::StaticCheckGt(input_dim, other_dim) == TriBool::kTrue) {
     return true;
   }
-  if (EXPECT_SYMBOL_EQ(input_dim, Symbol(1))) {
+  if (SymbolicUtils::StaticCheckEq(input_dim, kSymbolOne) == TriBool::kTrue) {
     output_dim = other_dim;
     return true;
   }
-  // ApplyRotaryPosEmb supports cos/sin covering only part of the rotary dimension.
-  return EXPECT_SYMBOL_GT(input_dim, other_dim);
+  int64_t input_hint = 0;
+  int64_t other_hint = 0;
+  if (!input_dim.GetHint(input_hint) || !other_dim.GetHint(other_hint)) {
+    return false;
+  }
+  if (input_hint >= other_hint || other_hint == 1) {
+    // ApplyRotaryPosEmb supports equal, rotary dim == 1, or partial rotary (input_dim > other_dim).
+    return EXPECT_SYMBOL_OR(sym::Ge(input_dim, other_dim), sym::Eq(other_dim, kSymbolOne));
+  }
+  if (input_hint == 1 && EXPECT_SYMBOL_EQ(input_dim, kSymbolOne)) {
+    output_dim = other_dim;
+    return true;
+  }
+  return false;
 }
 
 graphStatus BroadcastShape(const gert::SymbolShape &input, const gert::SymbolShape &other, gert::SymbolShape &output) {

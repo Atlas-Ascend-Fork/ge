@@ -108,12 +108,8 @@ graphStatus InferShape4Range(gert::InferSymbolContext *context) {
            valid_limit, valid_delta, context->GetNodeName(), context->GetNodeType());
     return UNSUPPORTED;
   }
-  if (EXPECT_SYMBOL_GT(limit, start)) {
-    ASSERT_SYMBOL_GT(delta, kSymbolZero);
-  } else if (EXPECT_SYMBOL_LT(limit, start)) {
-    ASSERT_SYMBOL_LT(delta, kSymbolZero);
-  }
   ASSERT_SYMBOL_NE(delta, kSymbolZero);
+  ASSERT_SYMBOL_GE((limit - start) * delta, kSymbolZero);
   auto range_length = limit - start;
   auto range_num = sym::Ceiling(range_length / delta);
   out_shape->Clear();

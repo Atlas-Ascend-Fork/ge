@@ -132,21 +132,13 @@ bool CheckEquation(const std::string &equation, const size_t input_num, std::vec
 // - 任一为 1：可广播；
 // - 其余情况：报错。
 graphStatus MergeBroadcastDim(const Expression &new_dim, Expression &cur_dim) {
-  if (EXPECT_SYMBOL_EQ(cur_dim, new_dim)) {
-    if (new_dim.IsConstExpr()) {
-      cur_dim = new_dim;
-    }
-    return GRAPH_SUCCESS;
+  Expression out_dim;
+  if (SymbolicInferUtil::BroadcastDim(cur_dim, new_dim, out_dim) != SUCCESS) {
+    GELOGE(PARAM_INVALID, "Cannot broadcast dim[%s] with dim[%s].", cur_dim.Str().get(), new_dim.Str().get());
+    return PARAM_INVALID;
   }
-  if (EXPECT_SYMBOL_EQ(new_dim, kSymbolOne)) {
-    return GRAPH_SUCCESS;
-  }
-  if (EXPECT_SYMBOL_EQ(cur_dim, kSymbolOne)) {
-    cur_dim = new_dim;
-    return GRAPH_SUCCESS;
-  }
-  GELOGE(PARAM_INVALID, "Cannot broadcast dim[%s] with dim[%s].", cur_dim.Str().get(), new_dim.Str().get());
-  return PARAM_INVALID;
+  cur_dim = std::move(out_dim);
+  return GRAPH_SUCCESS;
 }
 
 // 合并普通标签维度时使用“严格相等”规则：

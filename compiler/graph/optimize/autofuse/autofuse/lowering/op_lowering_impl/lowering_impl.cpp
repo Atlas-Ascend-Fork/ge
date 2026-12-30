@@ -654,6 +654,21 @@ graphStatus Broadcast(const std::vector<loop::Index> &indices, loop::Index &broa
   return GRAPH_SUCCESS;
 }
 
+static bool IsBroadcastDimByLoopRoute(const Expression &input_dim, const Expression &output_dim) {
+  if (SymbolicUtils::StaticCheckEq(input_dim, output_dim) == TriBool::kTrue) {
+    return false;
+  }
+  if (SymbolicUtils::StaticCheckEq(input_dim, Symbol(1)) == TriBool::kTrue) {
+    return true;
+  }
+  int64_t input_hint = 0;
+  int64_t output_hint = 0;
+  if (!input_dim.GetHint(input_hint) || !output_dim.GetHint(output_hint) || input_hint == output_hint) {
+    return false;
+  }
+  return input_hint == 1;
+}
+
 static bool HasUnsupportedComplementaryBroadcast(const NodePtr &node, const std::vector<loop::Index> &indices,
                                                  const std::vector<ge::DataType> &dtypes,
                                                  const loop::Index &broadcasted) {
@@ -670,7 +685,7 @@ static bool HasUnsupportedComplementaryBroadcast(const NodePtr &node, const std:
   size_t broadcast_axes[2] = {0U, 0U};
   size_t effective_axis = 0U;
   for (size_t axis = 0U; axis < broadcasted.size(); ++axis) {
-    if (EXPECT_SYMBOL_EQ(broadcasted[axis], Symbol(1))) {
+    if (SymbolicUtils::StaticCheckEq(broadcasted[axis], Symbol(1)) == TriBool::kTrue) {
       continue;
     }
     if (effective_axis >= 2U) {
@@ -680,15 +695,15 @@ static bool HasUnsupportedComplementaryBroadcast(const NodePtr &node, const std:
     for (size_t input = 0U; input < indices.size(); ++input) {
       const auto &input_dims = indices[input];
       const size_t offset = broadcasted.size() - input_dims.size();
-      const auto &input_dim = axis < offset ? Symbol(1) : input_dims[axis - offset];
-      if (EXPECT_SYMBOL_EQ(input_dim, Symbol(1))) {
+      const Expression input_dim = axis < offset ? Symbol(1) : input_dims[axis - offset];
+      if (IsBroadcastDimByLoopRoute(input_dim, broadcasted[axis])) {
         broadcast_axes[input] |= (1U << effective_axis);
       }
     }
     ++effective_axis;
   }
-  return effective_axis == 2U &&
-         ((broadcast_axes[0] == 1U && broadcast_axes[1] == 2U) || (broadcast_axes[0] == 2U && broadcast_axes[1] == 1U));
+  return effective_axis == 2U && ((broadcast_axes[0U] == 1U && broadcast_axes[1U] == 2U) ||
+                                  (broadcast_axes[0U] == 2U && broadcast_axes[1U] == 1U));
 }
 
 graphStatus LowerPointwise(const NodePtr &node,
@@ -1078,7 +1093,7 @@ graphStatus LowerStridedSlice(const NodePtr &node) {
     const auto stride = stride_at(i);
     LOWERING_WARN_RECORD_REASON(stride >= 0, node, "The value stride is %ld, it must be greater than or equal to zero.",
                                 stride);
-    index_input.start_indexes.push_back(begin_list[i] >= 0 ? Symbol(begin_list[i]) : Symbol(begin_list[i]) + x_dims[i]);
+    index_input.start_indexes.push_back(Symbol(begin_list[i]));
     index_input.strides_indexes.push_back(Symbol(stride));
   }
   LOWERING_WARN_RECORD_REASON(InferShapeStridedSlice(x_dims, mask_attr, index_input) == GRAPH_SUCCESS, node,
@@ -1141,8 +1156,7 @@ graphStatus ParseV3IndexInputs(const NodePtr &node, const std::vector<ge::Expres
     if (i < stride_list.size()) {
       LOWERING_WARN_RECORD_REASON(stride_list[i] >= 0, node, "Stride is %ld, it must be >= 0", stride_list[i]);
     }
-    bool is_negative_begin = (i < begin_list.size() && begin_list[i] < 0);
-    idx_in.start_indexes.push_back(is_negative_begin ? (begin_expr_list[i] + src_dims[i]) : begin_expr_list[i]);
+    idx_in.start_indexes.push_back(begin_expr_list[i]);
     idx_in.strides_indexes.push_back(stride_expr_list[i]);
   }
   return GRAPH_SUCCESS;
@@ -1376,14 +1390,16 @@ graphStatus TryLowerBatchMatMulToVector(const NodePtr &node, const MatMulAttr &m
   const auto &m_size = x_dims[1];
   const auto &k_size = y_dims[1];
   const auto &n_size = y_dims[2];
-  LOWERING_WARN_RECORD_REASON(EXPECT_SYMBOL_EQ(Symbol(1), n_size), node,
-                              "n %s is not 1 when trying to lowering to reduce.", n_size.Str().get());
-  int64_t const_k = 0U;
+  int64_t const_k = 0;
   LOWERING_WARN_RECORD_REASON(k_size.GetConstValue(const_k), node, "k %s not const when trying to lowering to reduce.",
                               k_size.Str().get());
   const int64_t max_k = AutoFuseConfig::LoweringConfig().max_k_for_vectorize_mm;
   LOWERING_WARN_RECORD_REASON((const_k <= max_k), node, "k %ld > %ld when trying to lowering to reduce.", const_k,
                               max_k);
+  int64_t n_hint = 0;
+  const bool n_is_one = (SymbolicUtils::StaticCheckEq(Symbol(1), n_size) == TriBool::kTrue) ||
+                        (n_size.GetHint(n_hint) && n_hint == 1 && EXPECT_SYMBOL_EQ(Symbol(1), n_size));
+  LOWERING_WARN_RECORD_REASON(n_is_one, node, "n %s is not 1 when trying to lowering to reduce.", n_size.Str().get());
 
   // [BS, M, K] * [BS, K, 1] -> [BS, M, 1]
   auto x = loop::Load(x_anchor);
@@ -1426,14 +1442,16 @@ graphStatus TryLowerMatMulToVector(const NodePtr &node, const MatMulAttr &matmul
   const auto &m_size = x_dims[0];
   const auto &k_size = y_dims[0];
   const auto &n_size = y_dims[1];
-  LOWERING_WARN_RECORD_REASON(EXPECT_SYMBOL_EQ(Symbol(1), n_size), node,
-                              "n %s is not 1 when trying to lowering to reduce.", n_size.Str().get());
-  int64_t const_k = 0U;
+  int64_t const_k = 0;
   LOWERING_WARN_RECORD_REASON(k_size.GetConstValue(const_k), node, "k %s not const when trying to lowering to reduce.",
                               k_size.Str().get());
   const int64_t max_k = AutoFuseConfig::LoweringConfig().max_k_for_vectorize_mm;
   LOWERING_WARN_RECORD_REASON((const_k <= max_k), node, "k %ld > %ld when trying to lowering to reduce.", const_k,
                               max_k);
+  int64_t n_hint = 0;
+  const bool n_is_one = (SymbolicUtils::StaticCheckEq(Symbol(1), n_size) == TriBool::kTrue) ||
+                        (n_size.GetHint(n_hint) && n_hint == 1 && EXPECT_SYMBOL_EQ(Symbol(1), n_size));
+  LOWERING_WARN_RECORD_REASON(n_is_one, node, "n %s is not 1 when trying to lowering to reduce.", n_size.Str().get());
 
   // [M, K] * [K, 1] -> [M, 1]
   auto x = loop::Load(x_anchor);

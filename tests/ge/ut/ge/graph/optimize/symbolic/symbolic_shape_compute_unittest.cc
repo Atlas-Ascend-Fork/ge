@@ -6633,4 +6633,151 @@ TEST_F(SymbolicShapeComputeUT, infer_numeric_max_of_casted_equal_clip_chain_no_e
   EXPECT_EQ(output_attr->symbolic_tensor.GetValueCount(), 0U);
 }
 
+TEST_F(SymbolicShapeComputeUT, GuardGen_RealDivAndModUnsupportedDoNotLeakGuards) {
+  for (const bool is_mod : {false, true}) {
+    auto *builder = EsCreateGraphBuilder(is_mod ? "mod_noleak" : "realdiv_noleak");
+    auto lhs = EsCreateGraphInputWithDetails(builder, 0, "lhs", nullptr, C_DataType::C_DT_INT32, C_Format::C_FORMAT_ND,
+                                             nullptr, 0);
+    auto rhs = EsCreateGraphInputWithDetails(builder, 1, "rhs", nullptr, C_DataType::C_DT_INT32, C_Format::C_FORMAT_ND,
+                                             nullptr, 0);
+    auto op = is_mod ? EsMod(lhs, rhs) : EsDiv(lhs, rhs);
+    ASSERT_NE(op, nullptr);
+    ASSERT_EQ(EsSetGraphOutput(op, 0), 0);
+    auto graph = std::unique_ptr<Graph>(reinterpret_cast<Graph *>(EsBuildGraphAndReset(builder)));
+    EsDestroyGraphBuilder(builder);
+    auto cg = GraphUtilsEx::GetComputeGraph(*graph);
+    ASSERT_NE(cg, nullptr);
+    auto node = cg->FindFirstNodeMatchType(is_mod ? "Mod" : "Div");
+    ASSERT_NE(node, nullptr);
+    if (!is_mod) {
+      node->GetOpDesc()->SetType("RealDiv");
+    }
+    for (const auto *name : {"lhs", "rhs"}) {
+      auto desc = cg->FindNode(name)->GetOpDesc()->MutableOutputDesc(0);
+      desc->SetShape(GeShape({2}));
+      desc->SetOriginShape(GeShape({2}));
+      desc->SetDataType(DT_INT32);
+    }
+    node->GetOpDesc()->MutableInputDesc(0)->SetShape(GeShape({2}));
+    node->GetOpDesc()->MutableInputDesc(1)->SetShape(GeShape({2}));
+    node->GetOpDesc()->MutableOutputDesc(0)->SetShape(GeShape({2}));
+    node->GetOpDesc()->MutableInputDesc(0)->SetDataType(DT_INT32);
+    node->GetOpDesc()->MutableInputDesc(1)->SetDataType(DT_INT32);
+    node->GetOpDesc()->MutableOutputDesc(0)->SetDataType(DT_INT32);
+
+    auto env = ge::GraphUtils::FindRootGraph(cg)->GetOrCreateAttrsGroup<ShapeEnvAttr>();
+    ASSERT_NE(env, nullptr);
+    ShapeEnvGuarder guarder(env);
+    const auto s0 = env->CreateSymbol(8, MakeShared<InputShapeSource>(0, 0));
+    const auto s1 = env->CreateSymbol(7, MakeShared<InputShapeSource>(0, 1));
+    const auto s2 = env->CreateSymbol(2, MakeShared<InputShapeSource>(1, 0));
+    const auto s3 = env->CreateSymbol(0, MakeShared<InputShapeSource>(1, 1));
+    auto lhs_attr = cg->FindNode("lhs")->GetOpDesc()->MutableOutputDesc(0)->GetOrCreateAttrsGroup<SymbolicDescAttr>();
+    lhs_attr->symbolic_tensor.SetOriginSymbolShape(gert::SymbolShape({Symbol(2)}));
+    SymbolicInferUtil::SetSymbolicValues(lhs_attr->symbolic_tensor, std::vector<Expression>{s0, s1});
+    auto rhs_attr = cg->FindNode("rhs")->GetOpDesc()->MutableOutputDesc(0)->GetOrCreateAttrsGroup<SymbolicDescAttr>();
+    rhs_attr->symbolic_tensor.SetOriginSymbolShape(gert::SymbolShape({Symbol(2)}));
+    SymbolicInferUtil::SetSymbolicValues(rhs_attr->symbolic_tensor, std::vector<Expression>{s2, s3});
+
+    SymbolicShapeInference ssi;
+    ASSERT_EQ(ssi.Infer(cg), SUCCESS);
+    auto out_attr = node->GetOpDesc()->GetOutputDesc(0).GetAttrsGroup<SymbolicDescAttr>();
+    ASSERT_NE(out_attr, nullptr);
+    EXPECT_EQ(out_attr->symbolic_tensor.GetValueCount(), 0U);
+    EXPECT_TRUE(env->GetAllSymbolCheckInfos().empty());
+  }
+}
+
+TEST_F(SymbolicShapeComputeUT, GuardGen_SelectV2EqualBranchesSkipGuardAndFailureNoLeak) {
+  {
+    auto *builder = EsCreateGraphBuilder("select_equal_branches");
+    auto cond = EsCreateGraphInputWithDetails(builder, 0, "cond_in", nullptr, C_DataType::C_DT_INT32,
+                                              C_Format::C_FORMAT_ND, nullptr, 0);
+    auto x1 = EsCreateGraphInputWithDetails(builder, 1, "x1_in", nullptr, C_DataType::C_DT_INT32, C_Format::C_FORMAT_ND,
+                                            nullptr, 0);
+    auto x2 = EsCreateGraphInputWithDetails(builder, 2, "x2_in", nullptr, C_DataType::C_DT_INT32, C_Format::C_FORMAT_ND,
+                                            nullptr, 0);
+    auto select = EsSelectV2(cond, x1, x2);
+    ASSERT_EQ(EsSetGraphOutput(select, 0), 0);
+    auto graph = std::unique_ptr<Graph>(reinterpret_cast<Graph *>(EsBuildGraphAndReset(builder)));
+    EsDestroyGraphBuilder(builder);
+    auto cg = GraphUtilsEx::GetComputeGraph(*graph);
+    ASSERT_NE(cg, nullptr);
+    auto env = ge::GraphUtils::FindRootGraph(cg)->GetOrCreateAttrsGroup<ShapeEnvAttr>();
+    ASSERT_NE(env, nullptr);
+    ShapeEnvGuarder guarder(env);
+    const auto s_cond = env->CreateSymbol(1, MakeShared<InputShapeSource>(0, 0));
+    const auto s_val = env->CreateSymbol(4, MakeShared<InputShapeSource>(1, 0));
+    for (const auto *name : {"cond_in", "x1_in", "x2_in"}) {
+      auto desc = cg->FindNode(name)->GetOpDesc()->MutableOutputDesc(0);
+      desc->SetShape(GeShape({1}));
+      desc->SetOriginShape(GeShape({1}));
+    }
+    auto cond_attr =
+        cg->FindNode("cond_in")->GetOpDesc()->MutableOutputDesc(0)->GetOrCreateAttrsGroup<SymbolicDescAttr>();
+    cond_attr->symbolic_tensor.SetOriginSymbolShape(gert::SymbolShape({Symbol(1)}));
+    SymbolicInferUtil::SetSymbolicValues(cond_attr->symbolic_tensor, std::vector<Expression>{s_cond});
+    auto x1_attr = cg->FindNode("x1_in")->GetOpDesc()->MutableOutputDesc(0)->GetOrCreateAttrsGroup<SymbolicDescAttr>();
+    x1_attr->symbolic_tensor.SetOriginSymbolShape(gert::SymbolShape({Symbol(1)}));
+    SymbolicInferUtil::SetSymbolicValues(x1_attr->symbolic_tensor, std::vector<Expression>{s_val});
+    auto x2_attr = cg->FindNode("x2_in")->GetOpDesc()->MutableOutputDesc(0)->GetOrCreateAttrsGroup<SymbolicDescAttr>();
+    x2_attr->symbolic_tensor.SetOriginSymbolShape(gert::SymbolShape({Symbol(1)}));
+    SymbolicInferUtil::SetSymbolicValues(x2_attr->symbolic_tensor, std::vector<Expression>{s_val});
+
+    SymbolicShapeInference ssi;
+    ASSERT_EQ(ssi.Infer(cg), SUCCESS);
+    auto select_node = cg->FindFirstNodeMatchType("SelectV2");
+    ASSERT_NE(select_node, nullptr);
+    auto out_attr = select_node->GetOpDesc()->GetOutputDesc(0).GetAttrsGroup<SymbolicDescAttr>();
+    ASSERT_NE(out_attr, nullptr);
+    ASSERT_EQ(out_attr->symbolic_tensor.GetValueCount(), 1U);
+    EXPECT_EQ(out_attr->symbolic_tensor.GetValue(0), s_val);
+    EXPECT_TRUE(env->GetAllSymbolCheckInfos().empty());
+  }
+  {
+    auto *builder = EsCreateGraphBuilder("select_partial_fail_noleak");
+    auto cond = EsCreateGraphInputWithDetails(builder, 0, "cond_in", nullptr, C_DataType::C_DT_INT32,
+                                              C_Format::C_FORMAT_ND, nullptr, 0);
+    auto x1 = EsCreateGraphInputWithDetails(builder, 1, "x1_in", nullptr, C_DataType::C_DT_INT32, C_Format::C_FORMAT_ND,
+                                            nullptr, 0);
+    auto x2 = EsCreateGraphInputWithDetails(builder, 2, "x2_in", nullptr, C_DataType::C_DT_INT32, C_Format::C_FORMAT_ND,
+                                            nullptr, 0);
+    auto select = EsSelectV2(cond, x1, x2);
+    ASSERT_EQ(EsSetGraphOutput(select, 0), 0);
+    auto graph = std::unique_ptr<Graph>(reinterpret_cast<Graph *>(EsBuildGraphAndReset(builder)));
+    EsDestroyGraphBuilder(builder);
+    auto cg = GraphUtilsEx::GetComputeGraph(*graph);
+    ASSERT_NE(cg, nullptr);
+    auto env = ge::GraphUtils::FindRootGraph(cg)->GetOrCreateAttrsGroup<ShapeEnvAttr>();
+    ASSERT_NE(env, nullptr);
+    ShapeEnvGuarder guarder(env);
+    const auto s_cond = env->CreateSymbol(1, MakeShared<InputShapeSource>(0, 0));
+    const auto unhinted = Symbol("unhinted_cond");
+    for (const auto *name : {"cond_in", "x1_in", "x2_in"}) {
+      auto desc = cg->FindNode(name)->GetOpDesc()->MutableOutputDesc(0);
+      desc->SetShape(GeShape({2}));
+      desc->SetOriginShape(GeShape({2}));
+    }
+    auto cond_attr =
+        cg->FindNode("cond_in")->GetOpDesc()->MutableOutputDesc(0)->GetOrCreateAttrsGroup<SymbolicDescAttr>();
+    cond_attr->symbolic_tensor.SetOriginSymbolShape(gert::SymbolShape({Symbol(2)}));
+    SymbolicInferUtil::SetSymbolicValues(cond_attr->symbolic_tensor, std::vector<Expression>{s_cond, unhinted});
+    auto x1_attr = cg->FindNode("x1_in")->GetOpDesc()->MutableOutputDesc(0)->GetOrCreateAttrsGroup<SymbolicDescAttr>();
+    x1_attr->symbolic_tensor.SetOriginSymbolShape(gert::SymbolShape({Symbol(2)}));
+    SymbolicInferUtil::SetSymbolicValues(x1_attr->symbolic_tensor, std::vector<Expression>{Symbol(1), Symbol(2)});
+    auto x2_attr = cg->FindNode("x2_in")->GetOpDesc()->MutableOutputDesc(0)->GetOrCreateAttrsGroup<SymbolicDescAttr>();
+    x2_attr->symbolic_tensor.SetOriginSymbolShape(gert::SymbolShape({Symbol(2)}));
+    SymbolicInferUtil::SetSymbolicValues(x2_attr->symbolic_tensor, std::vector<Expression>{Symbol(3), Symbol(4)});
+
+    SymbolicShapeInference ssi;
+    ASSERT_EQ(ssi.Infer(cg), SUCCESS);
+    auto select_node = cg->FindFirstNodeMatchType("SelectV2");
+    ASSERT_NE(select_node, nullptr);
+    auto out_attr = select_node->GetOpDesc()->GetOutputDesc(0).GetAttrsGroup<SymbolicDescAttr>();
+    ASSERT_NE(out_attr, nullptr);
+    EXPECT_EQ(out_attr->symbolic_tensor.GetValueCount(), 0U);
+    EXPECT_TRUE(env->GetAllSymbolCheckInfos().empty());
+  }
+}
+
 }  // namespace ge

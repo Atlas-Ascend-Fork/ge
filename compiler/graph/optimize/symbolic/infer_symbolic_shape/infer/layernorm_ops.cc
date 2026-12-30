@@ -127,37 +127,16 @@ graphStatus InferShape4SoftmaxCrossEntropyWithLogits(gert::InferSymbolContext *c
                  "[Node:%s(%s)] input invalid, input1 dim:%zu, input2 dim:%zu. Inputdims must be two or four",
                  context->GetNodeName(), context->GetNodeType(), in_shape->GetDimNum(), in1_shape->GetDimNum());
 
-  auto feature_0 = in_shape->GetDim(kZero);
-  auto labels_0 = in1_shape->GetDim(kZero);
-  auto feature_1 = in_shape->GetDim(kOne);
-  auto labels_1 = in1_shape->GetDim(kOne);
-  auto dim_0 = in1_shape->GetDim(kZero);
-  if (EXPECT_SYMBOL_GE(feature_0, labels_0)) {
-    dim_0 = in_shape->GetDim(kZero);
-  }
-  auto dim_1 = in1_shape->GetDim(kOne);
-  if (EXPECT_SYMBOL_GE(feature_1, labels_1)) {
-    dim_1 = in_shape->GetDim(kOne);
-  }
+  const Expression dim_0 = sym::Max(in_shape->GetDim(kZero), in1_shape->GetDim(kZero));
+  const Expression dim_1 = sym::Max(in_shape->GetDim(kOne), in1_shape->GetDim(kOne));
   out_shape->AppendDim(dim_0);
   out1_shape->AppendDim(dim_0);
   out1_shape->AppendDim(dim_1);
 
   if (in_shape->GetDimNum() == kFour && in1_shape->GetDimNum() == kFour) {
-    auto feature_2 = in_shape->GetDim(kTwo);
-    auto labels_2 = in1_shape->GetDim(kTwo);
-    auto feature_3 = in_shape->GetDim(kThree);
-    auto labels_3 = in1_shape->GetDim(kThree);
     out_shape->AppendDim(dim_1);
-
-    auto dim_2 = in1_shape->GetDim(kTwo);
-    if (EXPECT_SYMBOL_GE(feature_2, labels_2)) {
-      dim_2 = in_shape->GetDim(kTwo);
-    }
-    auto dim_3 = in1_shape->GetDim(kThree);
-    if (EXPECT_SYMBOL_GE(feature_3, labels_3)) {
-      dim_3 = in_shape->GetDim(kThree);
-    }
+    const Expression dim_2 = sym::Max(in_shape->GetDim(kTwo), in1_shape->GetDim(kTwo));
+    const Expression dim_3 = sym::Max(in_shape->GetDim(kThree), in1_shape->GetDim(kThree));
     out_shape->AppendDim(dim_2);
     out1_shape->AppendDim(dim_2);
     out_shape->AppendDim(dim_3);

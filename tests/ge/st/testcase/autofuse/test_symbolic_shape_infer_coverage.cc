@@ -21,6 +21,8 @@
 #include "faker/space_registry_faker.h"
 #include "graph/compute_graph.h"
 #include "graph/optimize/symbolic/infer_symbolic_shape/symbolic_infer_util.h"
+#include "graph/optimize/symbolic/infer_symbolic_shape/symbolic_shape_symbolizer.h"
+#include "graph/optimize/symbolic/shape_env_guarder.h"
 #include "graph/optimize/symbolic/symbol_compute_context.h"
 #include "graph/optimize/symbolic/symbolic_kernel_factory.h"
 #include "graph/utils/attr_utils.h"
@@ -417,6 +419,7 @@ class KernelComputeContextBuilder {
   ~KernelComputeContextBuilder() {
     inputs_.clear();
     outputs_.clear();
+    tensor_outputs_.clear();
     op_desc_.reset();
     context_holder_.value_holder_.clear();
     context_holder_.context_holder_.reset();
@@ -454,14 +457,29 @@ class KernelComputeContextBuilder {
     return *this;
   }
 
+  KernelComputeContextBuilder &TensorOutputs(size_t count) {
+    tensor_outputs_.reserve(count);
+    for (size_t i = 0U; i < count; ++i) {
+      tensor_outputs_.emplace_back(ge::ComGraphMakeUnique<gert::SymbolTensor>());
+    }
+    return *this;
+  }
+
   gert::InferSymbolComputeContext *Build() {
     if (op_desc_ == nullptr) {
       return nullptr;
     }
-    context_holder_ = gert::KernelRunContextBuilder()
-                          .Inputs(GetVoidPtr<gert::SymbolTensor>(inputs_))
-                          .Outputs(GetVoidPtr<gert::SymbolShape>(outputs_))
-                          .Build(op_desc_);
+    if (!tensor_outputs_.empty()) {
+      context_holder_ = gert::KernelRunContextBuilder()
+                            .Inputs(GetVoidPtr<gert::SymbolTensor>(inputs_))
+                            .Outputs(GetVoidPtr<gert::SymbolTensor>(tensor_outputs_))
+                            .Build(op_desc_);
+    } else {
+      context_holder_ = gert::KernelRunContextBuilder()
+                            .Inputs(GetVoidPtr<gert::SymbolTensor>(inputs_))
+                            .Outputs(GetVoidPtr<gert::SymbolShape>(outputs_))
+                            .Build(op_desc_);
+    }
     return reinterpret_cast<gert::InferSymbolComputeContext *>(context_holder_.context_);
   }
 
@@ -471,6 +489,7 @@ class KernelComputeContextBuilder {
   OpDescPtr op_desc_;
   std::vector<std::unique_ptr<gert::SymbolTensor>> inputs_;
   std::vector<std::unique_ptr<gert::SymbolShape>> outputs_;
+  std::vector<std::unique_ptr<gert::SymbolTensor>> tensor_outputs_;
   gert::KernelContextHolder context_holder_;
 };
 
@@ -1268,6 +1287,289 @@ TEST_F(SymbolicShapeInferCoverageST, ChunkGatedDeltaRuleSymbolShape) {
   ASSERT_EQ(infer(context), GRAPH_SUCCESS);
   EXPECT_EQ(*context->GetOutputSymbolShape(0), value);
   EXPECT_EQ(*context->GetOutputSymbolShape(1), state);
+}
+
+TEST_F(SymbolicShapeInferCoverageST, ApplyRotaryPosEmbHintedBroadcast) {
+  const auto infer = GetInferFunc("ApplyRotaryPosEmb");
+  ASSERT_NE(infer, nullptr);
+  ShapeEnvAttr shape_env(ShapeEnvSetting(false, DynamicMode::kDynamic));
+  ShapeEnvGuarder guarder(&shape_env);
+  const auto b = shape_env.CreateSymbol(1, MakeShared<InputShapeSource>(0, 0));
+  const auto cos_b = shape_env.CreateSymbol(4, MakeShared<InputShapeSource>(2, 0));
+  const auto s = shape_env.CreateSymbol(8, MakeShared<InputShapeSource>(0, 2));
+  const auto d = shape_env.CreateSymbol(16, MakeShared<InputShapeSource>(0, 3));
+  const auto rd = shape_env.CreateSymbol(8, MakeShared<InputShapeSource>(2, 3));
+  InferContextBuilder builder("ApplyRotaryPosEmb", "apply_rotary_hinted_broadcast");
+  auto *context = builder.Input(gert::SymbolShape({b, Symbol(4), s, d}))
+                      .Input(gert::SymbolShape({b, Symbol(5), s, d}))
+                      .Input(gert::SymbolShape({cos_b, Symbol(1), s, rd}))
+                      .Input(gert::SymbolShape({cos_b, Symbol(1), s, rd}))
+                      .Outputs(2U)
+                      .Build();
+  ASSERT_NE(context, nullptr);
+  EXPECT_EQ(infer(context), GRAPH_SUCCESS);
+  EXPECT_EQ(*context->GetOutputSymbolShape(0), gert::SymbolShape({cos_b, Symbol(4), s, d}));
+  EXPECT_EQ(*context->GetOutputSymbolShape(1), gert::SymbolShape({cos_b, Symbol(5), s, d}));
+}
+
+TEST_F(SymbolicShapeInferCoverageST, ApplyRotaryPosEmbHintFailures) {
+  const auto infer = GetInferFunc("ApplyRotaryPosEmb");
+  ASSERT_NE(infer, nullptr);
+  {
+    InferContextBuilder builder("ApplyRotaryPosEmb", "apply_rotary_without_hint");
+    auto *context = builder.Input(gert::SymbolShape({Symbol(2)}))
+                        .Input(gert::SymbolShape({Symbol(2)}))
+                        .Input(gert::SymbolShape({Symbol("rd_without_hint")}))
+                        .Input(gert::SymbolShape({Symbol("rd_without_hint")}))
+                        .Outputs(2U)
+                        .Build();
+    ASSERT_NE(context, nullptr);
+    EXPECT_EQ(infer(context), UNSUPPORTED);
+  }
+  ShapeEnvAttr shape_env(ShapeEnvSetting(false, DynamicMode::kDynamic));
+  ShapeEnvGuarder guarder(&shape_env);
+  const auto d = shape_env.CreateSymbol(4, MakeShared<InputShapeSource>(0, 3));
+  const auto rd = shape_env.CreateSymbol(8, MakeShared<InputShapeSource>(2, 3));
+  InferContextBuilder builder("ApplyRotaryPosEmb", "apply_rotary_hint_mismatch");
+  auto *context = builder.Input(gert::SymbolShape({d}))
+                      .Input(gert::SymbolShape({d}))
+                      .Input(gert::SymbolShape({rd}))
+                      .Input(gert::SymbolShape({rd}))
+                      .Outputs(2U)
+                      .Build();
+  ASSERT_NE(context, nullptr);
+  EXPECT_EQ(infer(context), UNSUPPORTED);
+}
+
+TEST_F(SymbolicShapeInferCoverageST, EinsumEllipsisBroadcastMismatch) {
+  const auto infer = GetInferFunc("Einsum");
+  ASSERT_NE(infer, nullptr);
+  InferContextBuilder builder("Einsum", "einsum_ellipsis_broadcast_mismatch");
+  auto desc = builder.GetOrCreateOpDesc();
+  desc->AppendIrAttrName("equation");
+  desc->AppendIrAttrName("N");
+  AttrUtils::SetStr(desc, "equation", "...a,...a->...a");
+  AttrUtils::SetInt(desc, "N", 2);
+  auto *context = builder.Input(gert::SymbolShape({Symbol(3), Symbol("s0")}))
+                      .Input(gert::SymbolShape({Symbol(4), Symbol("s0")}))
+                      .Outputs(1U)
+                      .Build();
+  ASSERT_NE(context, nullptr);
+  EXPECT_EQ(infer(context), PARAM_INVALID);
+}
+
+TEST_F(SymbolicShapeInferCoverageST, ModValidationAndGuards) {
+  const auto kernel = SymbolicKernelFactory::GetInstance().Create("Mod");
+  ASSERT_NE(kernel, nullptr);
+  ShapeEnvAttr shape_env(ShapeEnvSetting(false, DynamicMode::kDynamic));
+  ShapeEnvGuarder guarder(&shape_env);
+  const auto negative = shape_env.CreateSymbol(-1, MakeShared<InputShapeSource>(0, 0));
+  const auto zero = shape_env.CreateSymbol(0, MakeShared<InputShapeSource>(1, 0));
+  const auto seven = shape_env.CreateSymbol(7, MakeShared<InputShapeSource>(0, 1));
+  const auto two = shape_env.CreateSymbol(2, MakeShared<InputShapeSource>(1, 1));
+  const auto run = [&kernel](const Expression &lhs, const Expression &rhs) {
+    KernelComputeContextBuilder builder("Mod", "mod_validation");
+    auto *context = builder.Input({1}, {lhs}).Input({1}, {rhs}).TensorOutputs(1U).Build();
+    return context == nullptr ? GRAPH_FAILED : kernel(context);
+  };
+  EXPECT_EQ(run(Symbol(-1), Symbol(1)), UNSUPPORTED);
+  EXPECT_EQ(run(Symbol(1), Symbol(0)), UNSUPPORTED);
+  EXPECT_EQ(run(negative, Symbol(1)), UNSUPPORTED);
+  EXPECT_EQ(run(Symbol(1), zero), UNSUPPORTED);
+  EXPECT_EQ(run(seven, two), GRAPH_SUCCESS);
+  EXPECT_TRUE(shape_env.HasSymbolCheckInfo(sym::Ge(seven, kSymbolZero)));
+  EXPECT_TRUE(shape_env.HasSymbolCheckInfo(sym::Gt(two, kSymbolZero)));
+  EXPECT_EQ(shape_env.GetAllSymbolCheckInfos().size(), 2U);
+}
+
+TEST_F(SymbolicShapeInferCoverageST, SelectConditionBranches) {
+  const auto kernel = SymbolicKernelFactory::GetInstance().Create("Select");
+  ASSERT_NE(kernel, nullptr);
+  ShapeEnvAttr shape_env(ShapeEnvSetting(false, DynamicMode::kDynamic));
+  ShapeEnvGuarder guarder(&shape_env);
+  const auto hinted = shape_env.CreateSymbol(1, MakeShared<InputShapeSource>(0, 0));
+  const auto same = Symbol("same");
+  const std::vector<Expression> condition = {sym::Eq(Symbol(1), Symbol(1)), sym::Lt(hinted, Symbol(2)), hinted,
+                                             Symbol("unused_condition")};
+  const std::vector<Expression> x1 = {Symbol(7), Symbol(8), Symbol(9), same};
+  const std::vector<Expression> x2 = {Symbol(70), Symbol(80), Symbol(90), same};
+  KernelComputeContextBuilder builder("Select", "select_condition_branches");
+  auto *context = builder.Input({4}, condition).Input({4}, x1).Input({4}, x2).TensorOutputs(1U).Build();
+  ASSERT_NE(context, nullptr);
+  ASSERT_EQ(kernel(context), GRAPH_SUCCESS);
+  const auto output = context->GetOutputSymbolTensor(0U);
+  ASSERT_NE(output, nullptr);
+  EXPECT_EQ(SymbolicInferUtil::GetSymbolicValues(*output), x1);
+  EXPECT_EQ(shape_env.GetAllSymbolCheckInfos().size(), 2U);
+}
+
+TEST_F(SymbolicShapeInferCoverageST, SelectConditionWithoutHint) {
+  const auto kernel = SymbolicKernelFactory::GetInstance().Create("Select");
+  ASSERT_NE(kernel, nullptr);
+  ShapeEnvAttr shape_env(ShapeEnvSetting(false, DynamicMode::kDynamic));
+  ShapeEnvGuarder guarder(&shape_env);
+  KernelComputeContextBuilder builder("Select", "select_condition_without_hint");
+  auto *context = builder.Input({1}, {sym::Lt(Symbol("a"), Symbol("b"))})
+                      .Input({1}, {Symbol(1)})
+                      .Input({1}, {Symbol(2)})
+                      .TensorOutputs(1U)
+                      .Build();
+  ASSERT_NE(context, nullptr);
+  EXPECT_EQ(kernel(context), UNSUPPORTED);
+  EXPECT_TRUE(shape_env.GetAllSymbolCheckInfos().empty());
+}
+
+gert::InferSymbolContext *BuildStridedSliceContext(InferContextBuilder &builder, const gert::SymbolShape &x_shape,
+                                                   const std::vector<Expression> &begin,
+                                                   const std::vector<Expression> &end,
+                                                   const std::vector<Expression> &strides, int64_t begin_mask = 0L,
+                                                   int64_t end_mask = 0L, int64_t shrink_mask = 0L) {
+  OpDescPtr desc = builder.GetOrCreateOpDesc();
+  desc->AppendIrAttrName("start_mask");
+  desc->AppendIrAttrName("end_mask");
+  desc->AppendIrAttrName("ellipsis_mask");
+  desc->AppendIrAttrName("new_axis_mask");
+  desc->AppendIrAttrName("shrink_axis_mask");
+  (void)AttrUtils::SetInt(desc, "start_mask", begin_mask);
+  (void)AttrUtils::SetInt(desc, "end_mask", end_mask);
+  (void)AttrUtils::SetInt(desc, "ellipsis_mask", 0L);
+  (void)AttrUtils::SetInt(desc, "new_axis_mask", 0L);
+  (void)AttrUtils::SetInt(desc, "shrink_axis_mask", shrink_mask);
+  const gert::SymbolShape begin_shape({Symbol(begin.size())});
+  const gert::SymbolShape end_shape({Symbol(end.size())});
+  const gert::SymbolShape stride_shape({Symbol(strides.size())});
+  return builder.Input(x_shape)
+      .InputWithValues(begin_shape, begin)
+      .InputWithValues(end_shape, end)
+      .InputWithValues(stride_shape, strides)
+      .Outputs(1U)
+      .Build();
+}
+
+TEST_F(SymbolicShapeInferCoverageST, StridedSliceConstClampEquality) {
+  const auto infer = GetInferFunc("StridedSlice");
+  ASSERT_NE(infer, nullptr);
+  const auto run_const = [&infer](const Expression &dim, const Expression &begin, const Expression &end,
+                                  const Expression &expected) {
+    InferContextBuilder builder("StridedSlice", "slice_const_clamp");
+    gert::InferSymbolContext *ctx =
+        BuildStridedSliceContext(builder, gert::SymbolShape({dim}), {begin}, {end}, {Symbol(1)});
+    ASSERT_NE(ctx, nullptr);
+    ASSERT_EQ(infer(ctx), GRAPH_SUCCESS);
+    EXPECT_EQ(ctx->GetOutputSymbolShape(0U)->GetDim(0U), expected);
+  };
+  run_const(Symbol(4), Symbol(-10), Symbol(4), Symbol(4));
+  run_const(Symbol(4), Symbol(10), Symbol(10), Symbol(0));
+  run_const(Symbol(8), Symbol(-6), Symbol(4), Symbol(2));
+
+  const auto run_sym = [&infer](int64_t dim_hint, const Expression &begin, const Expression &end, int64_t end_mask,
+                                const Expression &expected_guard, const Expression &unexpected_guard) {
+    ShapeEnvAttr shape_env(ShapeEnvSetting(false, DynamicMode::kDynamic));
+    ShapeEnvGuarder guarder(&shape_env);
+    const Expression s0 = shape_env.CreateSymbol(dim_hint, MakeShared<InputShapeSource>(0, 0));
+    InferContextBuilder builder("StridedSlice", "slice_dyn_clamp");
+    gert::InferSymbolContext *ctx =
+        BuildStridedSliceContext(builder, gert::SymbolShape({s0}), {begin}, {end}, {Symbol(1)}, 0L, end_mask, 0L);
+    ASSERT_NE(ctx, nullptr);
+    ASSERT_EQ(infer(ctx), GRAPH_SUCCESS);
+    const Expression g_expect = expected_guard.Replace({{Symbol("s0"), s0}});
+    const Expression g_unexpect = unexpected_guard.Replace({{Symbol("s0"), s0}});
+    EXPECT_TRUE(shape_env.HasSymbolCheckInfo(g_expect));
+    EXPECT_FALSE(shape_env.HasSymbolCheckInfo(g_unexpect));
+  };
+  const Expression s0_ph = Symbol("s0");
+  run_sym(4, Symbol(-8), Symbol(4), 1L, sym::Le(s0_ph - Symbol(8), Symbol(0)), sym::Lt(s0_ph - Symbol(8), Symbol(0)));
+  run_sym(8, Symbol(-2), Symbol(4), 1L, sym::Le(Symbol(0), s0_ph - Symbol(2)), sym::Lt(Symbol(0), s0_ph - Symbol(2)));
+  run_sym(4, Symbol(8), Symbol(4), 1L, sym::Le(s0_ph, Symbol(8)), sym::Lt(s0_ph, Symbol(8)));
+  run_sym(10, Symbol(0), Symbol(5), 0L, sym::Le(Symbol(5), s0_ph), sym::Lt(Symbol(5), s0_ph));
+}
+
+TEST_F(SymbolicShapeInferCoverageST, StridedSliceSymbolicIndexClampEquality) {
+  const auto infer = GetInferFunc("StridedSlice");
+  ASSERT_NE(infer, nullptr);
+  {
+    ShapeEnvAttr shape_env(ShapeEnvSetting(false, DynamicMode::kDynamic));
+    ShapeEnvGuarder guarder(&shape_env);
+    const Expression s0 = shape_env.CreateSymbol(4, MakeShared<InputShapeSource>(0, 0));
+    const Expression s1 = shape_env.CreateSymbol(8, MakeShared<InputShapeSource>(1, 0));
+    InferContextBuilder b_up("StridedSlice", "slice_sym_upper");
+    gert::InferSymbolContext *c_up =
+        BuildStridedSliceContext(b_up, gert::SymbolShape({s0}), {s1}, {Symbol(4)}, {Symbol(1)}, 0L, 1L, 0L);
+    ASSERT_NE(c_up, nullptr);
+    ASSERT_EQ(infer(c_up), GRAPH_SUCCESS);
+    EXPECT_TRUE(shape_env.HasSymbolCheckInfo(sym::Le(s0, s1)));
+    EXPECT_FALSE(shape_env.HasSymbolCheckInfo(sym::Lt(s0, s1)));
+  }
+  {
+    ShapeEnvAttr shape_env(ShapeEnvSetting(false, DynamicMode::kDynamic));
+    ShapeEnvGuarder guarder(&shape_env);
+    const Expression s0 = shape_env.CreateSymbol(4, MakeShared<InputShapeSource>(0, 0));
+    const Expression s1 = shape_env.CreateSymbol(-8, MakeShared<InputShapeSource>(1, 0));
+    InferContextBuilder b_low("StridedSlice", "slice_sym_lower");
+    gert::InferSymbolContext *c_low =
+        BuildStridedSliceContext(b_low, gert::SymbolShape({s0}), {s1}, {Symbol(4)}, {Symbol(1)}, 0L, 1L, 0L);
+    ASSERT_NE(c_low, nullptr);
+    ASSERT_EQ(infer(c_low), GRAPH_SUCCESS);
+    EXPECT_TRUE(shape_env.HasSymbolCheckInfo(sym::Le(s0 + s1, Symbol(0))));
+    EXPECT_FALSE(shape_env.HasSymbolCheckInfo(sym::Lt(s0 + s1, Symbol(0))));
+  }
+}
+
+TEST_F(SymbolicShapeInferCoverageST, StridedSliceMaskPrecedence) {
+  const auto infer = GetInferFunc("StridedSlice");
+  ASSERT_NE(infer, nullptr);
+  ShapeEnvAttr shape_env(ShapeEnvSetting(false, DynamicMode::kDynamic));
+  ShapeEnvGuarder guarder(&shape_env);
+  const Expression s0 = shape_env.CreateSymbol(10, MakeShared<InputShapeSource>(0, 0));
+  const Expression s1 = shape_env.CreateSymbol(2, MakeShared<InputShapeSource>(1, 0));
+  const Expression s2 = shape_env.CreateSymbol(8, MakeShared<InputShapeSource>(2, 0));
+  InferContextBuilder b_pos("StridedSlice", "slice_mask_pos");
+  gert::InferSymbolContext *c_pos =
+      BuildStridedSliceContext(b_pos, gert::SymbolShape({s0}), {s1}, {s2}, {Symbol(1)}, 1L, 1L, 0L);
+  ASSERT_NE(c_pos, nullptr);
+  ASSERT_EQ(infer(c_pos), GRAPH_SUCCESS);
+  EXPECT_EQ(c_pos->GetOutputSymbolShape(0U)->GetDim(0U), s0);
+  InferContextBuilder b_neg("StridedSlice", "slice_mask_neg");
+  gert::InferSymbolContext *c_neg =
+      BuildStridedSliceContext(b_neg, gert::SymbolShape({s0}), {s1}, {s2}, {Symbol(-1)}, 1L, 1L, 0L);
+  ASSERT_NE(c_neg, nullptr);
+  ASSERT_EQ(infer(c_neg), GRAPH_SUCCESS);
+  EXPECT_EQ(c_neg->GetOutputSymbolShape(0U)->GetDim(0U), s0);
+  const std::string s1_name(s1.Str().get());
+  const std::string s2_name(s2.Str().get());
+  for (const auto &info : shape_env.GetAllSymbolCheckInfos()) {
+    const std::string expr_str(info.expr.Str().get());
+    EXPECT_EQ(expr_str.find(s1_name), std::string::npos);
+    EXPECT_EQ(expr_str.find(s2_name), std::string::npos);
+  }
+  InferContextBuilder b_shrink("StridedSlice", "slice_shrink");
+  gert::InferSymbolContext *c_shrink =
+      BuildStridedSliceContext(b_shrink, gert::SymbolShape({s0}), {Symbol(0)}, {s2}, {Symbol(1)}, 0L, 0L, 1L);
+  ASSERT_NE(c_shrink, nullptr);
+  ASSERT_EQ(infer(c_shrink), GRAPH_SUCCESS);
+  for (const auto &info : shape_env.GetAllSymbolCheckInfos()) {
+    EXPECT_EQ(std::string(info.expr.Str().get()).find(s2_name), std::string::npos);
+  }
+}
+
+TEST_F(SymbolicShapeInferCoverageST, StridedSliceSymbolicClampMissingHint) {
+  const auto infer = GetInferFunc("StridedSlice");
+  ASSERT_NE(infer, nullptr);
+  ShapeEnvAttr shape_env(ShapeEnvSetting(false, DynamicMode::kDynamic));
+  ShapeEnvGuarder guarder(&shape_env);
+  const Expression s_pos = shape_env.CreateSymbol(8, MakeShared<InputShapeSource>(1, 0));
+  const Expression s_neg = shape_env.CreateSymbol(-8, MakeShared<InputShapeSource>(2, 0));
+  const Expression dim_no_hint = Symbol("dim_no_hint");
+  InferContextBuilder b_up("StridedSlice", "slice_upper_no_hint");
+  gert::InferSymbolContext *c_up =
+      BuildStridedSliceContext(b_up, gert::SymbolShape({dim_no_hint}), {s_pos}, {Symbol(4)}, {Symbol(1)}, 0L, 1L, 0L);
+  ASSERT_NE(c_up, nullptr);
+  EXPECT_NE(infer(c_up), GRAPH_SUCCESS);
+  InferContextBuilder b_low("StridedSlice", "slice_lower_no_hint");
+  gert::InferSymbolContext *c_low =
+      BuildStridedSliceContext(b_low, gert::SymbolShape({dim_no_hint}), {s_neg}, {Symbol(4)}, {Symbol(1)}, 0L, 1L, 0L);
+  ASSERT_NE(c_low, nullptr);
+  EXPECT_NE(infer(c_low), GRAPH_SUCCESS);
 }
 
 }  // namespace

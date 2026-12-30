@@ -15,6 +15,8 @@
 #include "graph/attribute_group/attr_group_symbolic_desc.h"
 #include "graph/debug/ge_attr_define.h"
 #include "graph/debug/ge_op_types.h"
+#include "attribute_group/attr_group_shape_env.h"
+#include "expression/testcase/source_stub.h"
 
 #include "graph/utils/graph_utils.h"
 #include "graph/utils/graph_utils_ex.h"
@@ -22,6 +24,7 @@
 #include "lowering/asc_lowerer/asc_overrides.h"
 #include "lowering/lowerings.h"
 #include "lowering/op_lowering_impl/lowering_impl.h"
+#include "lowering/op_helper/stridedslice.h"
 #include "utils/auto_fuse_config.h"
 #include "ascgen_log.h"
 #include "common/autofuse_platform_api.h"
@@ -5219,6 +5222,220 @@ TEST_F(LoopNodeLoweringUT, DisabledGatherLoweringIsSilentOnForceDisablePlatform)
   EXPECT_TRUE(loop::GetKernelBox(gather->GetOutDataAnchor(0)).IsExternKernel());
   EXPECT_EQ(log.Recorder()->CountContains("--autofuse_enable_pass=gather"), 0U);
   EXPECT_EQ(log.Recorder()->CountContains("--autofuse_enable_pass=split"), 0U);
+}
+
+TEST_F(LoopNodeLoweringUT, GuardGen_MatMulFallbackToCubeDoesNotLeakVectorGuard) {
+  const bool origin = ge::autofuse::AutoFuseConfig::LoweringConfig().experimental_lowering_matmul;
+  GE_MAKE_GUARD(config, [origin]() {
+    ge::autofuse::AutoFuseConfig::MutableLoweringConfig().experimental_lowering_matmul = origin;
+  });
+  ge::autofuse::AutoFuseConfig::MutableLoweringConfig().experimental_lowering_matmul = true;
+
+  auto verify = [](const char *name, bool is_bmm, const std::vector<const char *> &sx,
+                   const std::vector<const char *> &sy, const std::vector<const char *> &so,
+                   const std::vector<std::tuple<int64_t, size_t, size_t>> &syms) {
+    es::Graph builder(name);
+    auto x = builder.CreateInput(0, "x", nullptr);
+    auto y = builder.CreateInput(1, "y", nullptr);
+    x.SetSymbolShape(sx);
+    y.SetSymbolShape(sy);
+    auto out = is_bmm ? es::BatchMatMulV2(x, y, nullptr, nullptr) : es::MatMulV2(x, y, nullptr, nullptr);
+    out.SetSymbolShape(so);
+    builder.SetOutput(out, 0);
+    auto graph = builder.Build();
+    auto cg = GraphUtilsEx::GetComputeGraph(*graph);
+    auto node = cg->FindFirstNodeMatchType(is_bmm ? "BatchMatMulV2" : "MatMulV2");
+    ASSERT_NE(node, nullptr);
+
+    auto shape_env = ShapeEnvAttr(ShapeEnvSetting(false, DynamicMode::kDynamic));
+    SetCurShapeEnvContext(&shape_env);
+    GE_MAKE_GUARD(reset_env, []() { SetCurShapeEnvContext(nullptr); });
+    for (const auto &s : syms) {
+      (void)shape_env.CreateSymbol(std::get<0>(s),
+                                   std::make_shared<GraphInputShapeSourceStub>(std::get<1>(s), std::get<2>(s)));
+    }
+    ASSERT_EQ(LoweringManager::Lowering(node), GRAPH_SUCCESS);
+    EXPECT_TRUE(loop::GetKernelBox(node->GetOutDataAnchor(0)).IsCube());
+    EXPECT_TRUE(shape_env.GetAllSymbolCheckInfos().empty());
+  };
+
+  verify("matmul_dynamic_k_n_hint_1", false, {"s0", "s1"}, {"s1", "s2"}, {"s0", "s2"},
+         {{4, 0, 0}, {16, 0, 1}, {1, 1, 1}});
+  verify("bmm_large_k_n_hint_8", true, {"s0", "s1", "64"}, {"s0", "64", "s2"}, {"s0", "s1", "s2"},
+         {{2, 0, 0}, {4, 0, 1}, {8, 1, 2}});
+}
+
+TEST_F(LoopNodeLoweringUT, GuardGen_ComplementaryBroadcastCheckNoSpuriousOrLeakedGuards) {
+  ScopedAutofusePlatform platform("2201");
+  ASSERT_EQ(platform.Status(), GRAPH_SUCCESS);
+  {
+    es::Graph builder("logical_and_identical_shapes");
+    auto x = builder.CreateInput(0, "x", nullptr);
+    auto y = builder.CreateInput(1, "y", nullptr);
+    x.SetSymbolShape({"s0", "s1"});
+    y.SetSymbolShape({"s0", "s1"});
+    auto logical = es::LogicalAnd(x, y);
+    logical.SetSymbolShape({"s0", "s1"});
+    builder.SetOutput(logical, 0);
+    auto graph = builder.Build();
+    auto cg = GraphUtilsEx::GetComputeGraph(*graph);
+    auto node = cg->FindFirstNodeMatchType("LogicalAnd");
+    ASSERT_NE(node, nullptr);
+    for (const auto &in : node->GetInDataNodes()) {
+      in->GetOpDesc()->MutableOutputDesc(0)->SetDataType(DT_BOOL);
+    }
+    node->GetOpDesc()->MutableOutputDesc(0)->SetDataType(DT_BOOL);
+
+    auto shape_env = ShapeEnvAttr(ShapeEnvSetting(false, DynamicMode::kDynamic));
+    SetCurShapeEnvContext(&shape_env);
+    GE_MAKE_GUARD(reset_env, []() { SetCurShapeEnvContext(nullptr); });
+    (void)shape_env.CreateSymbol(4, std::make_shared<GraphInputShapeSourceStub>(0, 0));
+    (void)shape_env.CreateSymbol(8, std::make_shared<GraphInputShapeSourceStub>(0, 1));
+
+    ASSERT_EQ(LoweringManager::LoweringGraph(cg), GRAPH_SUCCESS);
+    EXPECT_FALSE(loop::GetKernelBox(node->GetOutDataAnchor(0)).IsExternKernel());
+    EXPECT_TRUE(shape_env.GetAllSymbolCheckInfos().empty());
+  }
+  {
+    es::Graph builder("logical_and_complementary_rejected");
+    auto x = builder.CreateInput(0, "x", nullptr);
+    auto y = builder.CreateInput(1, "y", nullptr);
+    x.SetSymbolShape({"s0", "1"});
+    y.SetSymbolShape({"1", "s1"});
+    auto logical = es::LogicalAnd(x, y);
+    logical.SetSymbolShape({"s0", "s1"});
+    builder.SetOutput(logical, 0);
+    auto graph = builder.Build();
+    auto cg = GraphUtilsEx::GetComputeGraph(*graph);
+    auto node = cg->FindFirstNodeMatchType("LogicalAnd");
+    ASSERT_NE(node, nullptr);
+    for (const auto &in : node->GetInDataNodes()) {
+      in->GetOpDesc()->MutableOutputDesc(0)->SetDataType(DT_BOOL);
+    }
+    node->GetOpDesc()->MutableOutputDesc(0)->SetDataType(DT_BOOL);
+
+    auto shape_env = ShapeEnvAttr(ShapeEnvSetting(false, DynamicMode::kDynamic));
+    SetCurShapeEnvContext(&shape_env);
+    GE_MAKE_GUARD(reset_env, []() { SetCurShapeEnvContext(nullptr); });
+    (void)shape_env.CreateSymbol(1, std::make_shared<GraphInputShapeSourceStub>(0, 0));
+    (void)shape_env.CreateSymbol(8, std::make_shared<GraphInputShapeSourceStub>(1, 1));
+
+    ASSERT_EQ(LoweringManager::LoweringGraph(cg), GRAPH_SUCCESS);
+    EXPECT_TRUE(loop::GetKernelBox(node->GetOutDataAnchor(0)).IsExternKernel());
+    EXPECT_TRUE(shape_env.GetAllSymbolCheckInfos().empty());
+  }
+  {
+    es::Graph builder("logical_and_dynamic_complementary_rejected");
+    auto x = builder.CreateInput(0, "x", nullptr);
+    auto y = builder.CreateInput(1, "y", nullptr);
+    x.SetSymbolShape({"1", "s1"});
+    y.SetSymbolShape({"s0", "s2"});
+    auto logical = es::LogicalAnd(x, y);
+    logical.SetSymbolShape({"s0", "s1"});
+    builder.SetOutput(logical, 0);
+    auto graph = builder.Build();
+    auto cg = GraphUtilsEx::GetComputeGraph(*graph);
+    auto node = cg->FindFirstNodeMatchType("LogicalAnd");
+    ASSERT_NE(node, nullptr);
+    for (const auto &in : node->GetInDataNodes()) {
+      in->GetOpDesc()->MutableOutputDesc(0)->SetDataType(DT_BOOL);
+    }
+    node->GetOpDesc()->MutableOutputDesc(0)->SetDataType(DT_BOOL);
+
+    auto shape_env = ShapeEnvAttr(ShapeEnvSetting(false, DynamicMode::kDynamic));
+    SetCurShapeEnvContext(&shape_env);
+    GE_MAKE_GUARD(reset_env, []() { SetCurShapeEnvContext(nullptr); });
+    (void)shape_env.CreateSymbol(4, std::make_shared<GraphInputShapeSourceStub>(1, 0));
+    (void)shape_env.CreateSymbol(8, std::make_shared<GraphInputShapeSourceStub>(0, 1));
+    (void)shape_env.CreateSymbol(1, std::make_shared<GraphInputShapeSourceStub>(1, 1));
+
+    ASSERT_EQ(LoweringManager::LoweringGraph(cg), GRAPH_SUCCESS);
+    EXPECT_TRUE(loop::GetKernelBox(node->GetOutDataAnchor(0)).IsExternKernel());
+    EXPECT_TRUE(shape_env.GetAllSymbolCheckInfos().empty());
+  }
+}
+
+TEST_F(LoopNodeLoweringUT, GuardGen_StridedSliceLoweringBeginMaskAndNegativeBegin) {
+  es::Graph builder("strided_slice_d_begin_mask");
+  auto x = builder.CreateInput(0, "x", nullptr);
+  x.SetSymbolShape({"s0", "s1"});
+  auto slice = es::StridedSliceD(x, {-1, 100}, {8, 16}, {1, 1}, 2, 0, 0, 0, 0);
+  slice.SetSymbolShape({"1", "s1"});
+  builder.SetOutput(slice, 0);
+  auto graph = builder.Build();
+  auto cg = GraphUtilsEx::GetComputeGraph(*graph);
+  auto node = cg->FindFirstNodeMatchType("StridedSliceD");
+  ASSERT_NE(node, nullptr);
+
+  auto shape_env = ShapeEnvAttr(ShapeEnvSetting(false, DynamicMode::kDynamic));
+  SetCurShapeEnvContext(&shape_env);
+  GE_MAKE_GUARD(reset_env, []() { SetCurShapeEnvContext(nullptr); });
+  (void)shape_env.CreateSymbol(8, std::make_shared<GraphInputShapeSourceStub>(0, 0));
+  (void)shape_env.CreateSymbol(16, std::make_shared<GraphInputShapeSourceStub>(0, 1));
+
+  ASSERT_EQ(LoweringManager::Lowering(node), GRAPH_SUCCESS);
+  const size_t guard_count = shape_env.GetAllSymbolCheckInfos().size();
+  ASSERT_EQ(guard_count, 1U);
+  EXPECT_TRUE(shape_env.HasSymbolCheckInfo(sym::Not(sym::Lt(Symbol("s0") - Symbol(1), Symbol(0)))));
+
+  StrdedSliceIndexInputs clamped{{Symbol(-16)}, {Symbol(1)}, {}};
+  ASSERT_EQ(InferShapeStridedSlice({Symbol(8)}, StridedSliceMaskAttr{}, clamped), GRAPH_SUCCESS);
+  ASSERT_EQ(clamped.start_indexes.size(), 1U);
+  EXPECT_EQ(clamped.start_indexes[0], Symbol(0));
+  EXPECT_EQ(shape_env.GetAllSymbolCheckInfos().size(), guard_count);
+}
+
+TEST_F(LoopNodeLoweringUT, GuardGen_StridedSliceClampEqualityBoundaryDoesNotMiss) {
+  {
+    ShapeEnvAttr shape_env(ShapeEnvSetting(false, DynamicMode::kDynamic));
+    SetCurShapeEnvContext(&shape_env);
+    GE_MAKE_GUARD(reset_env, []() { SetCurShapeEnvContext(nullptr); });
+    const Expression s0 = shape_env.CreateSymbol(4, std::make_shared<GraphInputShapeSourceStub>(0, 0));
+
+    StrdedSliceIndexInputs upper_clamped{{Symbol(8)}, {Symbol(1)}, {}};
+    ASSERT_EQ(InferShapeStridedSlice({s0}, StridedSliceMaskAttr{}, upper_clamped), GRAPH_SUCCESS);
+    ASSERT_EQ(upper_clamped.start_indexes.size(), 1U);
+    EXPECT_EQ(upper_clamped.start_indexes[0], s0);
+    EXPECT_TRUE(shape_env.HasSymbolCheckInfo(sym::Le(s0, Symbol(8))));
+    EXPECT_FALSE(shape_env.HasSymbolCheckInfo(sym::Lt(s0, Symbol(8))));
+    for (const auto &info : shape_env.GetAllSymbolCheckInfos()) {
+      const Expression at_eq = info.expr.Replace({{s0, Symbol(8)}}).Simplify();
+      bool holds = false;
+      ASSERT_TRUE(at_eq.GetConstValue(holds)) << info.expr.Str().get();
+      EXPECT_TRUE(holds) << info.expr.Str().get();
+    }
+  }
+  {
+    ShapeEnvAttr shape_env(ShapeEnvSetting(false, DynamicMode::kDynamic));
+    SetCurShapeEnvContext(&shape_env);
+    GE_MAKE_GUARD(reset_env, []() { SetCurShapeEnvContext(nullptr); });
+    const Expression s0 = shape_env.CreateSymbol(4, std::make_shared<GraphInputShapeSourceStub>(0, 0));
+    ASSERT_TRUE(EXPECT_SYMBOL_LE(s0, Symbol(8)));
+    const size_t before_count = shape_env.GetAllSymbolCheckInfos().size();
+
+    StrdedSliceIndexInputs upper_clamped{{Symbol(8)}, {Symbol(1)}, {}};
+    ASSERT_EQ(InferShapeStridedSlice({s0}, StridedSliceMaskAttr{}, upper_clamped), GRAPH_SUCCESS);
+    EXPECT_EQ(shape_env.GetAllSymbolCheckInfos().size(), before_count);
+  }
+  {
+    ShapeEnvAttr shape_env(ShapeEnvSetting(false, DynamicMode::kDynamic));
+    SetCurShapeEnvContext(&shape_env);
+    GE_MAKE_GUARD(reset_env, []() { SetCurShapeEnvContext(nullptr); });
+    const Expression s0 = shape_env.CreateSymbol(4, std::make_shared<GraphInputShapeSourceStub>(0, 0));
+
+    StrdedSliceIndexInputs lower_clamped{{Symbol(-8)}, {Symbol(1)}, {}};
+    ASSERT_EQ(InferShapeStridedSlice({s0}, StridedSliceMaskAttr{}, lower_clamped), GRAPH_SUCCESS);
+    ASSERT_EQ(lower_clamped.start_indexes.size(), 1U);
+    EXPECT_EQ(lower_clamped.start_indexes[0], Symbol(0));
+    EXPECT_TRUE(shape_env.HasSymbolCheckInfo(sym::Le(s0 - Symbol(8), Symbol(0))));
+    EXPECT_FALSE(shape_env.HasSymbolCheckInfo(sym::Lt(s0 - Symbol(8), Symbol(0))));
+    for (const auto &info : shape_env.GetAllSymbolCheckInfos()) {
+      const Expression at_eq = info.expr.Replace({{s0, Symbol(8)}}).Simplify();
+      bool holds = false;
+      ASSERT_TRUE(at_eq.GetConstValue(holds)) << info.expr.Str().get();
+      EXPECT_TRUE(holds) << info.expr.Str().get();
+    }
+  }
 }
 
 }  // namespace ge

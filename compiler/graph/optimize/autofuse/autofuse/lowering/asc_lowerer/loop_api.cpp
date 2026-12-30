@@ -441,16 +441,29 @@ LoopVar Broadcast(const LoopVar &op, std::vector<Expression> src, std::vector<Ex
   auto *src_p = src.data();
   auto *dst_p = dst.data() + num_new_axis;
   for (size_t i = 0U; i < src.size(); i++) {
-    // 依赖符号化ShapeEnv的能力增强，例如符号化推导阶段，ge.Add([s0], [s1]) ->
-    // [s0]，s1和s0会guard相等，此时判断s0和s1相等要返回true
-    if (EXPECT_SYMBOL_EQ(src_p[i], dst_p[i])) {
+    // 优先静态判定，动态维度按 hint 路由避免级联 ExpectNe 冗余 guard
+    if (ge::SymbolicUtils::StaticCheckEq(src_p[i], dst_p[i]) == ge::TriBool::kTrue) {
       status.push_back(BroadcastOp::DimKind::NORMAL);
-    } else if (EXPECT_SYMBOL_EQ(src_p[i], Symbol(1))) {
-      status.push_back(BroadcastOp::DimKind::BROADCAST);
-    } else {
-      GELOGW("Failed broadcast %s to %s", src_p[i].Str().get(), dst_p[i].Str().get());
-      return LoopVar(nullptr);
+      continue;
     }
+    if (ge::SymbolicUtils::StaticCheckEq(src_p[i], Symbol(1)) == ge::TriBool::kTrue) {
+      status.push_back(BroadcastOp::DimKind::BROADCAST);
+      continue;
+    }
+    int64_t src_hint = 0;
+    int64_t dst_hint = 0;
+    if (src_p[i].GetHint(src_hint) && dst_p[i].GetHint(dst_hint)) {
+      if (src_hint == dst_hint && EXPECT_SYMBOL_EQ(src_p[i], dst_p[i])) {
+        status.push_back(BroadcastOp::DimKind::NORMAL);
+        continue;
+      }
+      if (src_hint == 1 && EXPECT_SYMBOL_EQ(src_p[i], Symbol(1))) {
+        status.push_back(BroadcastOp::DimKind::BROADCAST);
+        continue;
+      }
+    }
+    GELOGW("Failed broadcast %s to %s", src_p[i].Str().get(), dst_p[i].Str().get());
+    return LoopVar(nullptr);
   }
   return LoopVar(Broadcast(op, std::move(status)));
 }
@@ -785,23 +798,17 @@ LoopVar Reshape(const LoopVar &op, const std::vector<Expression> &src_dims, cons
 bool IsInvalidTranspose(const std::vector<ge::Expression> &dims, const std::vector<int64_t> &perm,
                         std::vector<int64_t> &squeeze_axis) {
   GE_ASSERT_TRUE(dims.size() == perm.size(), "dims and perm dimensions are not equal.");
-  // 1.过滤掉dim为1的轴
+  // 1. 仅过滤静态可证明等于 1 的轴，避免仅凭 hint 消除 Permute 而缺失 guard
   std::vector<size_t> filtered_input_axis;
   std::vector<size_t> filtered_output_axis;
   for (size_t i = 0U; i < perm.size(); ++i) {
-    auto in_dim_hint = -1;
-    GE_ASSERT_TRUE(dims[i].GetHint(in_dim_hint), "Failed to get int value, expr = %s",
-                   ge::SymbolicUtils::ToString(dims[i]).c_str());
-    if (in_dim_hint != 1) {
+    if (ge::SymbolicUtils::StaticCheckEq(dims[i], ge::Symbol(1)) != ge::TriBool::kTrue) {
       filtered_input_axis.push_back(i);
     } else {
       squeeze_axis.push_back(static_cast<int64_t>(i));
     }
-    GE_ASSERT_TRUE(perm[i] < static_cast<int64_t>(dims.size()), "Invalid perm index");
-    auto out_dim_hint = -1;
-    GE_ASSERT_TRUE(dims[perm[i]].GetHint(out_dim_hint), "Failed to get int value, expr = %s",
-                   ge::SymbolicUtils::ToString(dims[perm[i]]).c_str());
-    if (out_dim_hint != 1) {
+    GE_ASSERT_TRUE(perm[i] >= 0 && perm[i] < static_cast<int64_t>(dims.size()), "Invalid perm index");
+    if (ge::SymbolicUtils::StaticCheckEq(dims[perm[i]], ge::Symbol(1)) != ge::TriBool::kTrue) {
       filtered_output_axis.push_back(perm[i]);
     }
   }

@@ -19,6 +19,7 @@
 #include "graph/optimize/symbolic/symbol_compute_context.h"
 #include "graph/optimize/symbolic/symbolic_kernel_factory.h"
 #include "graph/symbolizer/symbolic.h"
+#include "graph/symbolizer/symbolic_utils.h"
 
 namespace ge {
 namespace {
@@ -191,6 +192,75 @@ bool IsShapeIntegerType(const DataType dtype) {
   return dtype == DT_INT32 || dtype == DT_INT64;
 }
 
+bool IsNonNegativeDividendAndPositiveDivisor(const Expression &dividend, const Expression &divisor) {
+  int64_t val = 0L;
+  if (dividend.IsConstExpr()) {
+    if (dividend.GetExprType() != ExprType::kExprConstantInteger || !dividend.GetConstValue(val) || val < 0L) {
+      return false;
+    }
+  } else if (SymbolicUtils::StaticCheckGe(dividend, kSymbolZero) != TriBool::kTrue &&
+             (!dividend.GetHint(val) || val < 0L)) {
+    return false;
+  }
+  if (divisor.IsConstExpr()) {
+    if (divisor.GetExprType() != ExprType::kExprConstantInteger || !divisor.GetConstValue(val) || val <= 0L) {
+      return false;
+    }
+  } else if (SymbolicUtils::StaticCheckGt(divisor, kSymbolZero) != TriBool::kTrue &&
+             (!divisor.GetHint(val) || val <= 0L)) {
+    return false;
+  }
+  return true;
+}
+
+graphStatus DivModSymbolicKernelCompute(gert::InferSymbolComputeContext *context, const BinaryCompute &compute_expr) {
+  GE_ASSERT_NOTNULL(context);
+  auto x1 = context->GetInputSymbolTensor(0U);
+  auto x2 = context->GetInputSymbolTensor(1U);
+  GE_UNSUPPORTED_IF_NULL(x1);
+  GE_UNSUPPORTED_IF_NULL(x2);
+  GE_UNSUPPORTED_IF(!x1->HasValue());
+  GE_UNSUPPORTED_IF(!x2->HasValue());
+  const auto x1_value = SymbolicInferUtil::GetSymbolicValues(*x1);
+  const auto x2_value = SymbolicInferUtil::GetSymbolicValues(*x2);
+  std::vector<int64_t> x1_dims;
+  std::vector<int64_t> x2_dims;
+  std::vector<int64_t> out_dims;
+  std::vector<Expression> x1_broadcast;
+  std::vector<Expression> x2_broadcast;
+  GE_CHK_BOOL_RET_STATUS_NOLOG(PrepareBroadcastValues(context, x1_value, x2_value, x1_dims, x2_dims, x1_broadcast,
+                                                      x2_broadcast, out_dims) == SUCCESS,
+                               UNSUPPORTED);
+  std::vector<Expression> out_value;
+  out_value.reserve(x1_broadcast.size());
+  for (size_t i = 0U; i < x1_broadcast.size(); ++i) {
+    GE_CHK_BOOL_RET_STATUS_NOLOG(IsNonNegativeDividendAndPositiveDivisor(x1_broadcast[i], x2_broadcast[i]),
+                                 UNSUPPORTED);
+    Expression value = compute_expr(x1_broadcast[i], x2_broadcast[i]).Simplify();
+    GE_CHK_BOOL_RET_STATUS_NOLOG(value.IsValid(), UNSUPPORTED);
+    out_value.emplace_back(std::move(value));
+  }
+  for (size_t i = 0U; i < x1_broadcast.size(); ++i) {
+    if (!x1_broadcast[i].IsConstExpr() &&
+        SymbolicUtils::StaticCheckGe(x1_broadcast[i], kSymbolZero) != TriBool::kTrue) {
+      (void)EXPECT_SYMBOL_GE(x1_broadcast[i], kSymbolZero);
+    }
+    if (!x2_broadcast[i].IsConstExpr() &&
+        SymbolicUtils::StaticCheckGt(x2_broadcast[i], kSymbolZero) != TriBool::kTrue) {
+      (void)EXPECT_SYMBOL_GT(x2_broadcast[i], kSymbolZero);
+    }
+  }
+  auto out = context->GetOutputSymbolTensor(0U);
+  GE_ASSERT_NOTNULL(out);
+  std::vector<Expression> out_shape;
+  GE_ASSERT_SUCCESS(SymbolicInferUtil::Broadcast({SymbolicInferUtil::GetSymbolDims(x1->GetOriginSymbolShape()),
+                                                  SymbolicInferUtil::GetSymbolDims(x2->GetOriginSymbolShape())},
+                                                 out_shape));
+  SymbolicInferUtil::SetSymbolDims(*out, out_shape);
+  SymbolicInferUtil::SetSymbolicValues(*out, out_value);
+  return SUCCESS;
+}
+
 graphStatus RealDivSymbolicKernelCompute(gert::InferSymbolComputeContext *context) {
   GE_ASSERT_NOTNULL(context);
   const auto *x1_desc = context->GetInputDesc(0U);
@@ -199,61 +269,19 @@ graphStatus RealDivSymbolicKernelCompute(gert::InferSymbolComputeContext *contex
   GE_UNSUPPORTED_IF_NULL(x1_desc);
   GE_UNSUPPORTED_IF_NULL(x2_desc);
   GE_UNSUPPORTED_IF_NULL(out_desc);
-  const auto dtype = x1_desc->GetDataType();
+  const DataType dtype = x1_desc->GetDataType();
   if (!IsShapeIntegerType(dtype) || x2_desc->GetDataType() != dtype || out_desc->GetDataType() != dtype) {
     GELOGW("RealDiv symbolic kernel unsupported: data type is not integer or mismatched, node %s[%s].",
            context->GetNodeName(), context->GetNodeType());
     return UNSUPPORTED;
   }
-
-  return BinarySymbolicKernelCompute(
-      context, [](const Expression &dividend, const Expression &divisor, Expression &out) -> graphStatus {
-        int64_t const_value = 0L;
-        if (dividend.IsConstExpr()) {
-          if (dividend.GetExprType() != ExprType::kExprConstantInteger || !dividend.GetConstValue(const_value) ||
-              const_value < 0L) {
-            return UNSUPPORTED;
-          }
-        } else if (!EXPECT_SYMBOL_GE(dividend, Symbol(0))) {
-          return UNSUPPORTED;
-        }
-        if (divisor.IsConstExpr()) {
-          if (divisor.GetExprType() != ExprType::kExprConstantInteger || !divisor.GetConstValue(const_value) ||
-              const_value <= 0L) {
-            return UNSUPPORTED;
-          }
-        } else if (!EXPECT_SYMBOL_GT(divisor, Symbol(0))) {
-          return UNSUPPORTED;
-        }
-        out = sym::Floor(dividend / divisor).Simplify();
-        return out.IsValid() ? SUCCESS : UNSUPPORTED;
-      });
+  return DivModSymbolicKernelCompute(
+      context, [](const Expression &dividend, const Expression &divisor) { return sym::Floor(dividend / divisor); });
 }
 
 graphStatus ModSymbolicKernelCompute(gert::InferSymbolComputeContext *context) {
-  GE_ASSERT_NOTNULL(context);
-  return BinarySymbolicKernelCompute(
-      context, [](const Expression &dividend, const Expression &divisor, Expression &out) -> graphStatus {
-        int64_t const_value = 0L;
-        if (dividend.IsConstExpr()) {
-          if (dividend.GetExprType() != ExprType::kExprConstantInteger || !dividend.GetConstValue(const_value) ||
-              const_value < 0L) {
-            return UNSUPPORTED;
-          }
-        } else if (!EXPECT_SYMBOL_GE(dividend, kSymbolZero)) {
-          return UNSUPPORTED;
-        }
-        if (divisor.IsConstExpr()) {
-          if (divisor.GetExprType() != ExprType::kExprConstantInteger || !divisor.GetConstValue(const_value) ||
-              const_value <= 0L) {
-            return UNSUPPORTED;
-          }
-        } else if (!EXPECT_SYMBOL_GT(divisor, kSymbolZero)) {
-          return UNSUPPORTED;
-        }
-        out = sym::Mod(dividend, divisor).Simplify();
-        return out.IsValid() ? SUCCESS : UNSUPPORTED;
-      });
+  return DivModSymbolicKernelCompute(
+      context, [](const Expression &dividend, const Expression &divisor) { return sym::Mod(dividend, divisor); });
 }
 
 bool TryGetIntegerConstant(const Expression &expr, int64_t &value) {

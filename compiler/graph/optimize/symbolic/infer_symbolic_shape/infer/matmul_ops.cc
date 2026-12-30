@@ -91,23 +91,16 @@ Status CalBatchOutShape(gert::SymbolShape *out_shape, const gert::SymbolShape &s
     out_shape->AppendDim(shape_long.GetDim(i));
   }
 
-  const auto sym_1 = kSymbolOne;
   for (size_t i = valid_offset; i < shape_long.GetDimNum() - kMatmulDimNum; ++i) {
     const auto &dim_long = shape_long.GetDim(i);
     const auto &dim_short = shape_short.GetDim(i - valid_offset);
-    // 添加guard 如果dim_long和dim_short需要相等或者为1
-    if (EXPECT_SYMBOL_EQ(dim_long, dim_short)) {
-      auto dim_out = dim_long.IsConstExpr() ? dim_long : dim_short;
-      out_shape->AppendDim(dim_out);
-    } else if (EXPECT_SYMBOL_EQ(dim_long, sym_1)) {
-      out_shape->AppendDim(dim_short);
-    } else if (EXPECT_SYMBOL_EQ(dim_short, sym_1)) {
-      out_shape->AppendDim(dim_long);
-    } else {
+    Expression dim_out;
+    if (SymbolicInferUtil::BroadcastDim(dim_long, dim_short, dim_out) != SUCCESS) {
       GELOGE(ge::FAILED, "Symbol input0[%zu]:%s is not equal to input1[%zu]:%s which cannot broadcast.", i,
              dim_long.Str().get(), (i - valid_offset), dim_short.Str().get());
       return FAILED;
     }
+    out_shape->AppendDim(dim_out);
   }
   return SUCCESS;
 }

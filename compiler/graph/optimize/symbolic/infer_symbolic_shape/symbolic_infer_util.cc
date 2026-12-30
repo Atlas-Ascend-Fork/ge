@@ -15,6 +15,7 @@
 #include <unordered_set>
 #include <vector>
 #include "graph/symbolizer/symbolic.h"
+#include "graph/symbolizer/symbolic_utils.h"
 #include "graph/utils/node_utils.h"
 #include "graph/utils/op_desc_utils.h"
 #include "graph/utils/attr_utils.h"
@@ -286,6 +287,40 @@ graphStatus SymbolicInferUtil::TryGetConstInt(const Expression &expr, int64_t &v
   return expr.GetConstValue(value) ? GRAPH_SUCCESS : UNSUPPORTED;
 }
 
+Status SymbolicInferUtil::BroadcastDim(const Expression &lhs, const Expression &rhs, Expression &out) {
+  if (SymbolicUtils::StaticCheckEq(lhs, rhs) == TriBool::kTrue) {
+    out = rhs.IsConstExpr() ? rhs : lhs;
+    return SUCCESS;
+  }
+  if (SymbolicUtils::StaticCheckEq(rhs, kSymbolOne) == TriBool::kTrue) {
+    out = lhs;
+    return SUCCESS;
+  }
+  if (SymbolicUtils::StaticCheckEq(lhs, kSymbolOne) == TriBool::kTrue) {
+    out = rhs;
+    return SUCCESS;
+  }
+  int64_t lhs_hint = 0;
+  int64_t rhs_hint = 0;
+  GE_CHK_BOOL_RET_STATUS_NOLOG(lhs.GetHint(lhs_hint) && rhs.GetHint(rhs_hint), FAILED);
+  if (lhs_hint == rhs_hint) {
+    GE_CHK_BOOL_RET_STATUS_NOLOG(EXPECT_SYMBOL_EQ(lhs, rhs), FAILED);
+    out = rhs.IsConstExpr() ? rhs : lhs;
+    return SUCCESS;
+  }
+  if (rhs_hint == 1) {
+    GE_CHK_BOOL_RET_STATUS_NOLOG(EXPECT_SYMBOL_EQ(rhs, kSymbolOne), FAILED);
+    out = lhs;
+    return SUCCESS;
+  }
+  if (lhs_hint == 1) {
+    GE_CHK_BOOL_RET_STATUS_NOLOG(EXPECT_SYMBOL_EQ(lhs, kSymbolOne), FAILED);
+    out = rhs;
+    return SUCCESS;
+  }
+  return FAILED;
+}
+
 Status SymbolicInferUtil::Broadcast(const std::vector<std::vector<Expression>> &shapes,
                                     std::vector<Expression> &b_shape) {
   if (shapes.empty()) {
@@ -311,24 +346,13 @@ Status SymbolicInferUtil::Broadcast(const std::vector<std::vector<Expression>> &
           found = true;
           continue;
         }
-        if (EXPECT_SYMBOL_EQ(b_shape[dim], s)) {
-          if (s.IsConstExpr()) {
-            b_shape[dim] = s;
-          }
-          GELOGI("Symbol input0[%zu]:%s is equal to input1[%zu]:%s, no need broadcast.", true_idx,
-                 b_shape[dim].Str().get(), true_idx, s.Str().get());
-        } else if (EXPECT_SYMBOL_EQ(s, Symbol(1))) {
-          GELOGI("Symbol input1[%zu]:%s is equal to symbol(1), should broadcast to input0[%zu]:%s.", true_idx,
-                 s.Str().get(), true_idx, b_shape[dim].Str().get());
-        } else if (EXPECT_SYMBOL_EQ(b_shape[dim], Symbol(1))) {
-          GELOGI("Symbol input0[%zu]:%s is equal to symbol(1), should broadcast to input1[%zu]:%s.", true_idx,
-                 b_shape[dim].Str().get(), true_idx, s.Str().get());
-          b_shape[dim] = s;
-        } else {
+        Expression out_dim;
+        if (BroadcastDim(b_shape[dim], s, out_dim) != SUCCESS) {
           GELOGE(ge::FAILED, "Symbol input0[%zu]:%s is not equal to input1[%zu]:%s which cannot broadcast.", true_idx,
                  b_shape[dim].Str().get(), true_idx, s.Str().get());
           return FAILED;
         }
+        b_shape[dim] = std::move(out_dim);
       }
     }
   }
