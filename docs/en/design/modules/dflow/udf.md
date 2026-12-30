@@ -47,8 +47,8 @@ UDF code is located in `dflow/udf/`. The core runtime is in `flow_func/`, the ex
 
 Users inherit `MetaFlowFunc` (single Func) or `MetaMultiFunc` (multi Func), implement `Init` and `Proc`, and register with registration macros:
 
-- **Single Func**: `REGISTER_FLOW_FUNC("MyAdd", MyAddFunc)`, implement `Init()` and `Proc(vector<FlowMsg>)` (`inc/external/flow_func/meta_flow_func.h`)
-- **Multi Func**: `FLOW_FUNC_REGISTRAR(MyFunc).RegProcFunc("Proc1", &MyFunc::Proc1).RegProcFunc("Proc2", &MyFunc::Proc2)`, registering multiple processing functions in one node, with the runtime controlling which one to activate based on upstream (`inc/external/flow_func/meta_multi_func.h`)
+- **Single Func**: `REGISTER_FLOW_FUNC("MyAdd", MyAddFunc)`, implement `Init()` and `Proc(vector<FlowMsg>)` (`dflow/udf/inc/external/flow_func/meta_flow_func.h`)
+- **Multi Func**: `FLOW_FUNC_REGISTRAR(MyFunc).RegProcFunc("Proc1", &MyFunc::Proc1).RegProcFunc("Proc2", &MyFunc::Proc2)`, registering multiple processing functions in one node, with the runtime controlling which one to activate based on upstream (`dflow/udf/inc/external/flow_func/meta_multi_func.h`)
 
 In `Proc`, users allocate output through `context_->AllocTensorMsg()`, output results through `context_->SetOutput(idx, msg)`, read attributes set during graph construction through `context_->GetAttr()`, and invoke NN model inference through `context_->RunFlowModel()`.
 
@@ -278,7 +278,7 @@ Exception linkage: `AddExceptionTransId` discards all cached data for that trans
 
 ## 6. Context System
 
-Four layers of context with separated responsibilities (`inc/external/flow_func/` + `flow_func/`):
+Four layers of context with separated responsibilities (`dflow/udf/inc/external/flow_func/` + `flow_func/`):
 
 ```mermaid
 graph LR
@@ -298,9 +298,9 @@ graph LR
     FC -->|delegates| FRC
 ```
 
-- **MetaParams** (`inc/external/flow_func/meta_params.h`): Deployment parameter access. `FlowFuncParams` (`flow_func/flow_func_params.h`) additionally holds attr_map, flow_models_, output_queue_locks_, scope, balance flags, and other deployment information.
-- **MetaContext** (`inc/external/flow_func/meta_context.h`): Context held by single Func users. `FlowFuncContext` (`flow_func/flow_func_context.h`) is a **pure delegation** to `run_context_` -- it provides single Func users with a different interface appearance from MetaRunContext, but actual capabilities come from RunContext.
-- **MetaRunContext** (`inc/external/flow_func/meta_run_context.h`): Context received by multi Func proc methods, with additional `AllocRawDataMsg`/`AllocTensorListMsg`/`ToFlowMsg` compared to MetaContext. `FlowFuncRunContext` (`flow_func/flow_func_run_context.h`) holds `WriterCallback` (bound to `Processor::SetOutput`), `device_id_`, `input_mbuf_head_` (output inherits input trans_id, and so on), and exception cache.
+- **MetaParams** (`dflow/udf/inc/external/flow_func/meta_params.h`): Deployment parameter access. `FlowFuncParams` (`flow_func/flow_func_params.h`) additionally holds attr_map, flow_models_, output_queue_locks_, scope, balance flags, and other deployment information.
+- **MetaContext** (`dflow/udf/inc/external/flow_func/meta_context.h`): Context held by single Func users. `FlowFuncContext` (`flow_func/flow_func_context.h`) is a **pure delegation** to `run_context_` -- it provides single Func users with a different interface appearance from MetaRunContext, but actual capabilities come from RunContext.
+- **MetaRunContext** (`dflow/udf/inc/external/flow_func/meta_run_context.h`): Context received by multi Func proc methods, with additional `AllocRawDataMsg`/`AllocTensorListMsg`/`ToFlowMsg` compared to MetaContext. `FlowFuncRunContext` (`flow_func/flow_func_run_context.h`) holds `WriterCallback` (bound to `Processor::SetOutput`), `device_id_`, `input_mbuf_head_` (output inherits input trans_id, and so on), and exception cache.
 
 **SetOutput chain**: User `context_->SetOutput` to `FlowFuncContext::SetOutput` to `FlowFuncRunContext::SetOutput` to `writer_call_back_` to `FlowFuncProcessor::SetOutput` to `MbufWriter::WriteData` to `QueueWrapper::Enqueue` to `halQueueEnQueue`.
 
@@ -312,7 +312,7 @@ graph LR
 
 ### 7.1 FlowMsg / Tensor (Public Abstraction)
 
-`Tensor` (`inc/external/flow_func/flow_msg.h`): GetShape/GetDataType/GetData/GetDataSize/GetElementCnt/Reshape.
+`Tensor` (`dflow/udf/inc/external/flow_func/flow_msg.h`): GetShape/GetDataType/GetData/GetDataSize/GetElementCnt/Reshape.
 
 `FlowMsg` (same file): GetMsgType/GetTensor/GetRetCode/SetRetCode/GetTransactionId/GetFlowFlags/GetRouteLabel/GetRawData.
 
@@ -329,7 +329,7 @@ graph LR
 
 ## 8. Load Balancing: OutOptions / BalanceConfig
 
-Used for data splitting and routing in Scatter/Gather nodes (`inc/external/flow_func/balance_config.h`, `flow_func/out_options.cpp`).
+Used for data splitting and routing in Scatter/Gather nodes (`dflow/udf/inc/external/flow_func/balance_config.h`, `flow_func/out_options.cpp`).
 
 **BalanceConfig**:
 - `AffinityPolicy`: NO_AFFINITY / ROW_AFFINITY / COL_AFFINITY
@@ -472,7 +472,7 @@ User SOs are untrusted code; the device-side udf_executor guarantees security th
 
 ## 13. External Header Files
 
-`inc/external/flow_func/` provides all interfaces for UDF development:
+`dflow/udf/inc/external/flow_func/` provides all interfaces for UDF development:
 
 | Header File | Content |
 |-------------|---------|
@@ -552,5 +552,5 @@ Reports through status queue to head node broadcast to each node executor awaren
 | `execute/main.cpp` | Executor process entry |
 | `built_in/time_batch_flow_func.cpp` | Built-in TimeBatch UDF |
 | `built_in/count_batch_flow_func.cpp` | Built-in CountBatch UDF |
-| `inc/external/flow_func/meta_flow_func.h` | Single Func base class + registration macro |
-| `inc/external/flow_func/meta_multi_func.h` | Multi Func base class + registration macro |
+| `dflow/udf/inc/external/flow_func/meta_flow_func.h` | Single Func base class + registration macro |
+| `dflow/udf/inc/external/flow_func/meta_multi_func.h` | Multi Func base class + registration macro |

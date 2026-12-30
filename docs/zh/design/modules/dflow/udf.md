@@ -47,8 +47,8 @@ UDF 代码位于 `dflow/udf/`。核心运行时在 `flow_func/`，执行器进�
 
 用户继承 `MetaFlowFunc`（单 Func）或 `MetaMultiFunc`（多 Func），实现 `Init` 和 `Proc`，用注册宏注册：
 
-- **单 Func**：`REGISTER_FLOW_FUNC("MyAdd", MyAddFunc)`，实现 `Init()` 和 `Proc(vector<FlowMsg>)`（`inc/external/flow_func/meta_flow_func.h`）
-- **多 Func**：`FLOW_FUNC_REGISTRAR(MyFunc).RegProcFunc("Proc1", &MyFunc::Proc1).RegProcFunc("Proc2", &MyFunc::Proc2)`，一个节点内注册多个处理函数，运行时由上游控制激活哪个（`inc/external/flow_func/meta_multi_func.h`）
+- **单 Func**：`REGISTER_FLOW_FUNC("MyAdd", MyAddFunc)`，实现 `Init()` 和 `Proc(vector<FlowMsg>)`（`dflow/udf/inc/external/flow_func/meta_flow_func.h`）
+- **多 Func**：`FLOW_FUNC_REGISTRAR(MyFunc).RegProcFunc("Proc1", &MyFunc::Proc1).RegProcFunc("Proc2", &MyFunc::Proc2)`，一个节点内注册多个处理函数，运行时由上游控制激活哪个（`dflow/udf/inc/external/flow_func/meta_multi_func.h`）
 
 用户在 `Proc` 中通过 `context_->AllocTensorMsg()` 分配输出、`context_->SetOutput(idx, msg)` 输出结果、`context_->GetAttr()` 读取构图时设置的属性、`context_->RunFlowModel()` 调用 NN 模型推理。
 
@@ -278,7 +278,7 @@ executor 线程池中，main 线程处理队列事件（E2NE/F2NF）→ 提交 `
 
 ## 6. 上下文体系
 
-四层上下文，职责分离（`inc/external/flow_func/` + `flow_func/`）：
+四层上下文，职责分离（`dflow/udf/inc/external/flow_func/` + `flow_func/`）：
 
 ```mermaid
 graph LR
@@ -298,9 +298,9 @@ graph LR
     FC -->|委托| FRC
 ```
 
-- **MetaParams**（`inc/external/flow_func/meta_params.h`）：部署参数访问。`FlowFuncParams`（`flow_func/flow_func_params.h`）实现额外持有 attr_map、flow_models_、output_queue_locks_、scope、balance 标志等部署信息。
-- **MetaContext**（`inc/external/flow_func/meta_context.h`）：单 Func 用户持有的上下文。`FlowFuncContext`（`flow_func/flow_func_context.h`）实现是**纯委托**给 `run_context_`——它给单 Func 用户一个与 MetaRunContext 不同的接口外观，实际能力来自 RunContext。
-- **MetaRunContext**（`inc/external/flow_func/meta_run_context.h`）：多 Func proc 方法收到的上下文，比 MetaContext 多 `AllocRawDataMsg`/`AllocTensorListMsg`/`ToFlowMsg`。`FlowFuncRunContext`（`flow_func/flow_func_run_context.h`）持有 `WriterCallback`（绑定 `Processor::SetOutput`）、`device_id_`、`input_mbuf_head_`（输出继承输入 trans_id 等）、异常缓存。
+- **MetaParams**（`dflow/udf/inc/external/flow_func/meta_params.h`）：部署参数访问。`FlowFuncParams`（`flow_func/flow_func_params.h`）实现额外持有 attr_map、flow_models_、output_queue_locks_、scope、balance 标志等部署信息。
+- **MetaContext**（`dflow/udf/inc/external/flow_func/meta_context.h`）：单 Func 用户持有的上下文。`FlowFuncContext`（`flow_func/flow_func_context.h`）实现是**纯委托**给 `run_context_`——它给单 Func 用户一个与 MetaRunContext 不同的接口外观，实际能力来自 RunContext。
+- **MetaRunContext**（`dflow/udf/inc/external/flow_func/meta_run_context.h`）：多 Func proc 方法收到的上下文，比 MetaContext 多 `AllocRawDataMsg`/`AllocTensorListMsg`/`ToFlowMsg`。`FlowFuncRunContext`（`flow_func/flow_func_run_context.h`）持有 `WriterCallback`（绑定 `Processor::SetOutput`）、`device_id_`、`input_mbuf_head_`（输出继承输入 trans_id 等）、异常缓存。
 
 **SetOutput 链路**：用户 `context_->SetOutput` → `FlowFuncContext::SetOutput` → `FlowFuncRunContext::SetOutput` → `writer_call_back_` → `FlowFuncProcessor::SetOutput` → `MbufWriter::WriteData` → `QueueWrapper::Enqueue` → `halQueueEnQueue`。
 
@@ -312,7 +312,7 @@ graph LR
 
 ### 7.1 FlowMsg / Tensor（公开抽象）
 
-`Tensor`（`inc/external/flow_func/flow_msg.h`）：GetShape/GetDataType/GetData/GetDataSize/GetElementCnt/Reshape。
+`Tensor`（`dflow/udf/inc/external/flow_func/flow_msg.h`）：GetShape/GetDataType/GetData/GetDataSize/GetElementCnt/Reshape。
 
 `FlowMsg`（同文件）：GetMsgType/GetTensor/GetRetCode/SetRetCode/GetTransactionId/GetFlowFlags/GetRouteLabel/GetRawData。
 
@@ -329,7 +329,7 @@ graph LR
 
 ## 8. 负载均衡：OutOptions / BalanceConfig
 
-用于 Scatter/Gather 节点的数据拆分路由（`inc/external/flow_func/balance_config.h`、`flow_func/out_options.cpp`）。
+用于 Scatter/Gather 节点的数据拆分路由（`dflow/udf/inc/external/flow_func/balance_config.h`、`flow_func/out_options.cpp`）。
 
 **BalanceConfig**：
 - `AffinityPolicy`：NO_AFFINITY / ROW_AFFINITY / COL_AFFINITY
@@ -472,7 +472,7 @@ UDF 的输入输出数据支持落盘，用于数据问题定位，经以下 GE 
 
 ## 13. 对外头文件
 
-`inc/external/flow_func/` 提供用户开发 UDF 的全部接口：
+`dflow/udf/inc/external/flow_func/` 提供用户开发 UDF 的全部接口：
 
 | 头文件 | 内容 |
 |--------|------|
@@ -552,5 +552,5 @@ Processor 不轮询，靠队列事件唤醒；executor 用 AICPU esched 事件 +
 | `execute/main.cpp` | executor 进程入口 |
 | `built_in/time_batch_flow_func.cpp` | 内置 TimeBatch UDF |
 | `built_in/count_batch_flow_func.cpp` | 内置 CountBatch UDF |
-| `inc/external/flow_func/meta_flow_func.h` | 单 Func 基类 + 注册宏 |
-| `inc/external/flow_func/meta_multi_func.h` | 多 Func 基类 + 注册宏 |
+| `dflow/udf/inc/external/flow_func/meta_flow_func.h` | 单 Func 基类 + 注册宏 |
+| `dflow/udf/inc/external/flow_func/meta_multi_func.h` | 多 Func 基类 + 注册宏 |
