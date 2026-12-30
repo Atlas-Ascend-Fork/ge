@@ -218,6 +218,11 @@ bool ModelCompressManager::CheckNeedCompress(const GeModelPtr &ge_model) {
 
 Status ModelCompressManager::CpyModelAttrs2Dst(const GeModelPtr &src_ge_model, const GeModelPtr &dst_ge_model) {
   const std::lock_guard<std::mutex> lock(mutex_);
+  int64_t dst_compress_version = 0;
+  if (AttrUtils::GetInt(dst_ge_model, ATTR_MODEL_OM_COMPRESS_VERSION, dst_compress_version)) {
+    GELOGI("dst model already has attr compression dict, skip copying from src.");
+    return SUCCESS;
+  }
   GE_ASSERT_SUCCESS(GetEnumAttrsFromModel(src_ge_model));
   if (om_compress_version_ == kNoNeedCompress) {
     GELOGI("no need to copy model attrs.");

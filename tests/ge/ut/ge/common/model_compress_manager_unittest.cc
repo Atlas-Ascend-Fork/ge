@@ -346,6 +346,58 @@ TEST_F(UtestModelCompressManager, Compress_Decompress_With_Opname_Kernelname) {
   EXPECT_EQ(ret, SUCCESS);
 }
 
+TEST_F(UtestModelCompressManager, CpyModelAttrs2Dst_PreserveDstCompressDict) {
+  vector<int64_t> dynamic_shape = {-1, -1};
+  auto src_add = OP_CFG(ADD).Attr("OUTPUT_IS_VAR", "string_value");
+  auto src_data = OP_CFG(DATA);
+  auto src_output = OP_CFG(NETOUTPUT);
+  DEF_GRAPH(src_g) {
+    CHAIN(NODE("data", src_data)->EDGE(0, 0)->NODE("add", src_add));
+    CHAIN(NODE("add", src_add)->EDGE(0, 0)->NODE("output", src_output));
+  };
+  auto dst_add = OP_CFG(ADD).Attr("OUTPUT_IS_VAR", dynamic_shape);
+  auto dst_data = OP_CFG(DATA);
+  auto dst_output = OP_CFG(NETOUTPUT);
+  DEF_GRAPH(dst_g) {
+    CHAIN(NODE("data", dst_data)->EDGE(0, 0)->NODE("add", dst_add));
+    CHAIN(NODE("add", dst_add)->EDGE(0, 0)->NODE("output", dst_output));
+  };
+  GeModelPtr src_model = std::make_shared<GeModel>();
+  src_model->SetGraph(ToComputeGraph(src_g));
+  GeModelPtr dst_model = std::make_shared<GeModel>();
+  dst_model->SetGraph(ToComputeGraph(dst_g));
+
+  ASSERT_EQ(ModelCompressManager::Compress(src_model), SUCCESS);
+  ASSERT_EQ(ModelCompressManager::Compress(dst_model), SUCCESS);
+
+  GeAttrValue attr_value;
+  vector<bool> src_use_string;
+  (void)src_model->GetAttr(ATTR_MODEL_ATTRS_USE_STRING_VALUE, attr_value);
+  attr_value.GetValue(src_use_string);
+  ASSERT_FALSE(src_use_string.empty());
+  ASSERT_TRUE(src_use_string[0]);
+
+  vector<bool> dst_use_string;
+  (void)dst_model->GetAttr(ATTR_MODEL_ATTRS_USE_STRING_VALUE, attr_value);
+  attr_value.GetValue(dst_use_string);
+  ASSERT_FALSE(dst_use_string.empty());
+  ASSERT_FALSE(dst_use_string[0]);
+
+  ASSERT_EQ(ModelCompressManager::CpyModelAttrs2Dst(src_model, dst_model), SUCCESS);
+
+  vector<bool> dst_use_string_after_copy;
+  (void)dst_model->GetAttr(ATTR_MODEL_ATTRS_USE_STRING_VALUE, attr_value);
+  attr_value.GetValue(dst_use_string_after_copy);
+  ASSERT_EQ(dst_use_string_after_copy, dst_use_string);
+
+  ASSERT_EQ(ModelCompressManager::Decompress(dst_model), SUCCESS);
+  const auto add_node = dst_model->GetGraph()->FindNode("add");
+  ASSERT_NE(add_node, nullptr);
+  vector<int64_t> restored_shape;
+  ASSERT_TRUE(AttrUtils::GetListInt(add_node->GetOpDesc(), "OUTPUT_IS_VAR", restored_shape));
+  EXPECT_EQ(restored_shape, dynamic_shape);
+}
+
 TEST_F(UtestModelCompressManager, common_graph) {
   vector<ComputeGraphPtr> all_graph = {};
   all_graph.emplace_back(gert::ShareGraph::AicoreGraph());
