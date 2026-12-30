@@ -75,6 +75,21 @@ require_opt_value() {
   exit 1
 }
 
+validate_model_name() {
+  case "${MODEL_NAME}" in
+    "autofuse" | "common" | "ascendc_api" | "framework" | "all")
+      return 0
+      ;;
+    "e2e")
+      if [[ "${ENABLE_ST}" = "on" && "${ENABLE_UT}" = "off" ]]; then
+        return 0
+      fi
+      ;;
+  esac
+  echo "Invalid module '${MODEL_NAME}' for selected test mode." >&2
+  return 1
+}
+
 # parse and set options
 checkopts() {
   ENABLE_UT="off"
@@ -170,6 +185,10 @@ checkopts() {
         ;;
     esac
   done
+
+  if [[ "${ENABLE_UT}" = "on" || "${ENABLE_ST}" = "on" ]]; then
+    validate_model_name || exit 1
+  fi
 }
 
 mk_dir() {
@@ -412,7 +431,8 @@ build_ut() {
       build_test || { echo "test build failed."; exit 1; }
       ;;
     *)
-      echo "输入无效，输入范围autofuse/all."
+      echo "输入无效，输入范围autofuse/common/ascendc_api/framework/all." >&2
+      return 1
       ;;
   esac
 }
@@ -438,7 +458,8 @@ build_st() {
       build_st_common || { echo "run common st failed."; exit 1; }
       ;;
     *)
-      echo "输入无效，输入范围autofuse/common/all."
+      echo "输入无效，输入范围autofuse/common/e2e/ascendc_api/framework/all." >&2
+      return 1
       ;;
   esac
 }
