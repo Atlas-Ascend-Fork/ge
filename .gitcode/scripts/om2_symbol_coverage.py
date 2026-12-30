@@ -205,8 +205,13 @@ class AstSymbolCollector:
                 cur = cur.get(k) if isinstance(cur, dict) else None
                 if cur is None:
                     break
-            if isinstance(cur, dict) and "file" in cur:
-                self.last_file = cur["file"]
+            if not isinstance(cur, dict):
+                continue
+            # Clang emits spellingLoc first, then expansionLoc. Either may
+            # omit the filename when it matches the preceding location.
+            for loc in (cur, cur.get("spellingLoc"), cur.get("expansionLoc")):
+                if isinstance(loc, dict) and "file" in loc:
+                    self.last_file = loc["file"]
 
     def _in_headers(self):
         return (
